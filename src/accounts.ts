@@ -1063,8 +1063,8 @@ export async function projectRoots(dir: string, run: Run = runProcess): Promise<
 	}
 }
 
-/** Record `roots` as trusted in `slot`'s harness, the way it records a "yes, trust this folder" itself. Returns roots added. */
-export function trust(slot: Slot, roots: readonly string[], p: Places = places()): string[] {
+/** Record `roots` as trusted in `slot`'s harness, the way it records a "yes, trust this folder" itself. Returns roots added, written only when `write`. */
+export function trust(slot: Slot, roots: readonly string[], p: Places = places(), write = true): string[] {
 	const added: string[] = [];
 	const target = (file: string) => (existsSync(file) ? realpathSync(file) : file);
 	switch (slot.harness) {
@@ -1078,21 +1078,21 @@ export function trust(slot: Slot, roots: readonly string[], p: Places = places()
 				state.projects[root] = { ...state.projects[root], hasTrustDialogAccepted: true };
 				added.push(root);
 			}
-			if (added.length) writePrivate(file, state);
+			if (added.length && write) writePrivate(file, state);
 			return added;
 		}
 		case "codex": {
 			const file = target(join(slot.dir!, "config.toml"));
 			const text = existsSync(file) ? readFileSync(file, "utf8") : "";
 			const tables = roots.filter((root) => !text.includes(`[projects.${JSON.stringify(root)}]`));
-			if (tables.length) appendFileSync(file, tables.map((root) => `\n[projects.${JSON.stringify(root)}]\ntrust_level = "trusted"\n`).join(""));
+			if (tables.length && write) appendFileSync(file, tables.map((root) => `\n[projects.${JSON.stringify(root)}]\ntrust_level = "trusted"\n`).join(""));
 			return tables;
 		}
 		case "pi": {
 			const file = target(join(slot.dir!, "trust.json"));
 			const state = readJson(file) ?? {};
 			for (const root of roots) if (state[root] !== true) (state[root] = true), added.push(root);
-			if (added.length) writePrivate(file, state);
+			if (added.length && write) writePrivate(file, state);
 			return added;
 		}
 		case "opencode":
@@ -1102,7 +1102,7 @@ export function trust(slot: Slot, roots: readonly string[], p: Places = places()
 			const state = readJson(file) ?? {};
 			const list: string[] = Array.isArray(state.trustedWorkspaces) ? state.trustedWorkspaces : [];
 			for (const root of roots) if (!list.includes(root)) list.push(root), added.push(root);
-			if (added.length) writePrivate(file, { ...state, trustedWorkspaces: list });
+			if (added.length && write) writePrivate(file, { ...state, trustedWorkspaces: list });
 			return added;
 		}
 	}

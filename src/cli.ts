@@ -56,7 +56,7 @@ const USAGE = `usage:
   june accounts [--json]  this host's numbered logins (claude1, codex2, ...): present, as whom, and any problem
   june accounts apply [--json]
                           make the account folders and wrappers that config.json's accounts names, and give each
-                          Claude folder its trust, MCP servers and first-run answers (agents apply)
+                          Claude folder its trust, MCP servers and first-run answers from ~/.agents/claude
   june accounts login [NAME]
                           sign in each login this host lacks, or NAME, as the person ACCOUNTS.org names
   june accounts pick HARNESS [--model MODEL] [--explain] [--trust]
@@ -588,15 +588,16 @@ async function accountsCommand(p: ReturnType<typeof paths>, args: string[], json
 	}
 	if (args[0] === "apply" && args.length === 1) {
 		const result = a.apply(config);
-		const deployed = config.harnesses.claude ? claudeState() : undefined;
-		if (deployed) result.problems.push(deployed);
-		if (json) console.log(JSON.stringify(result));
+		const claude = await claudeStates(a, config, true);
+		const updated = claude.flatMap((c) => (c.error || !c.parts.length ? [] : [`${c.name}: ${c.parts.join(", ")}`]));
+		result.problems.push(...claude.flatMap((c) => (c.error ? [`${c.name}: ${c.error}`] : [])));
+		if (json) console.log(JSON.stringify({ ...result, claude: updated }));
 		else {
 			for (const f of result.folders) console.log(`made    ${f}`);
 			if (result.links) console.log(`linked  ${result.links} shared entries`);
 			for (const w of result.wrappers) console.log(`wrote   ${w}`);
 			for (const r of result.removed) console.log(`removed ${r}`);
-			if (config.harnesses.claude && !deployed) console.log("agents  Claude trust, MCP servers and onboarding in each Claude account folder");
+			for (const u of updated) console.log(`updated ${u}`);
 			for (const problem of result.problems) console.log(`problem ${problem}`);
 		}
 		return result.problems.length ? 1 : 0;
@@ -638,6 +639,11 @@ async function accountsCommand(p: ReturnType<typeof paths>, args: string[], json
 		return 2;
 	}
 	const rows = await a.status(config, people(p, a.parseAccountsOrg));
+	for (const c of await claudeStates(a, config, false)) {
+		const row = rows.find((r) => r.name === c.name);
+		if (c.error) row?.problems.push(c.error);
+		else if (c.parts.length) row?.problems.push(`Claude ${c.parts.join(", ")} out of date; run june accounts apply`);
+	}
 	if (json) {
 		console.log(JSON.stringify(rows));
 		return 0;
@@ -653,17 +659,26 @@ async function accountsCommand(p: ReturnType<typeof paths>, args: string[], json
 }
 
 /**
- * `agents apply` for Claude alone, which writes workspace trust, MCP servers and the first-run answers into each Claude
- * account folder's own .claude.json, so a new login opens like the others. A problem line, or undefined when it worked.
+ * Each Claude account folder's trust, MCP servers and first-run answers, brought up to ~/.agents/claude's declarations
+ * when `write` (claude-state.ts): per folder, what was out of date, or why it could not be.
  */
-function claudeState(): string | undefined {
-	const env: NodeJS.ProcessEnv = { ...process.env, AGENTS_HARNESSES: "claude" };
-	// Set, it would limit agents apply to that one folder.
-	delete env.CLAUDE_CONFIG_DIR;
-	const run = spawnSync("agents", ["apply"], { env, encoding: "utf8" });
-	if (run.error) return `agents apply: ${run.error.message}; Claude account folders lack trust, MCP servers and onboarding`;
-	if (run.status !== 0) return `agents apply failed: ${(run.stderr || run.stdout).trim().split("\n").at(-1)}`;
-	return undefined;
+async function claudeStates(
+	a: typeof import("./accounts.ts"),
+	config: import("./accounts.ts").AccountsConfig,
+	write: boolean,
+): Promise<{ name: string; parts: string[]; error?: string }[]> {
+	const accounts = a.slots(config).filter((s) => s.harness === "claude" && s.dir && existsSync(s.dir));
+	if (!accounts.length) return [];
+	const c = await import("./claude-state.ts");
+	const p = a.places();
+	const roots = c.pretrustRoots(p.home);
+	return accounts.map((slot) => {
+		try {
+			return { name: slot.name, parts: c.claudeState(slot, p, roots, write) };
+		} catch (error) {
+			return { name: slot.name, parts: [], error: (error as Error).message };
+		}
+	});
 }
 
 /** `june accounts login [NAME]`: sign in each login this host lacks, or NAME, as the person ACCOUNTS.org names. */
@@ -695,10 +710,8 @@ async function accountsLogin(a: typeof import("./accounts.ts"), config: import("
 			failed++;
 		} else console.log(`${slot.name}: signed in as ${now.email ?? "an account June cannot name"}.`);
 	}
-	if (chosen.some((s) => s.harness === "claude")) {
-		const deployed = claudeState();
-		if (deployed) console.log(deployed);
-	}
+	if (chosen.some((s) => s.harness === "claude"))
+		for (const c of await claudeStates(a, config, true)) if (c.error) console.log(`${c.name}: ${c.error}`);
 	return failed ? 1 : 0;
 }
 
