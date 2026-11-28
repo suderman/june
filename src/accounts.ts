@@ -5,7 +5,8 @@
 // have how many accounts is `accounts` in config.json; who each number is, and the address each login must be, is the
 // private ACCOUNTS.org table beside SOUL.org. Quota is read from each provider's usage endpoint with a login's own token,
 // as CLIProxyAPI's sampler did; tokens are read, never refreshed or printed.
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, type HarnessName, type Provider } from "../desktop/harnesses.mjs";
@@ -15,8 +16,12 @@ export type { HarnessName, Provider };
 
 type Harness = {
 	provider: Provider;
-	/** The variable that points the harness at an account folder; none means one login per host, in the harness's own place. */
+	/** The variable that points the harness at an account folder. With neither it nor `folderFlag`, one login per host. */
 	env?: string;
+	/** A flag that points the harness at an account folder, relative to this folder under $HOME. */
+	folderFlag?: { flag: string; relativeTo: string };
+	/** A file in the account folder dated into the future at each launch (see harnesses.mjs). */
+	marker?: string;
 	/** The harness's usual home, relative to $HOME, whose contents the account folders share. */
 	base: string;
 	/** Subdirectory inside the account folder where the harness reads its files (e.g. XDG_DATA_HOME/opencode). */
@@ -52,6 +57,8 @@ export const HARNESSES: Record<HarnessName, Harness> = Object.fromEntries(
 			{
 				provider: spec.provider,
 				...(a.env ? { env: a.env } : {}),
+				...(a.folderFlag ? { folderFlag: a.folderFlag } : {}),
+				...(a.marker ? { marker: a.marker } : {}),
 				base: a.base,
 				...(a.subdir ? { subdir: a.subdir } : {}),
 				...(a.extraEnv
@@ -64,6 +71,9 @@ export const HARNESSES: Record<HarnessName, Harness> = Object.fromEntries(
 		];
 	}),
 ) as Record<HarnessName, Harness>;
+
+/** Whether each login of a harness gets its own folder, by a variable or a flag. */
+const hasFolders = (spec: Harness) => !!(spec.env || spec.folderFlag);
 
 export const PROVIDERS: Record<Provider, string> = { openai: "ChatGPT", anthropic: "Claude", google: "Antigravity" };
 
@@ -78,7 +88,7 @@ export function accountsConfig(raw: unknown): AccountsConfig {
 	for (const [name, count] of Object.entries(counts)) {
 		if (!(name in HARNESSES)) throw new Error(`accounts.${name}: unknown harness; known are ${Object.keys(HARNESSES).join(", ")}`);
 		if (!(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= 9)) throw new Error(`accounts.${name} must be a count from 1 to 9`);
-		if (!HARNESSES[name as HarnessName].env && (count as number) > 1)
+		if (!hasFolders(HARNESSES[name as HarnessName]) && (count as number) > 1)
 			throw new Error(`accounts.${name}: one account per host, since its login lives in the system keyring`);
 		harnesses[name as HarnessName] = count as number;
 	}
@@ -140,7 +150,7 @@ export function slots(config: AccountsConfig, p: Places = places()): Slot[] {
 		Array.from({ length: count }, (_, i) => {
 			const name = `${harness}${i + 1}`;
 			const spec = HARNESSES[harness];
-			return { name, harness, number: i + 1, provider: spec.provider, ...(spec.env ? { dir: join(p.root, name) } : {}) };
+			return { name, harness, number: i + 1, provider: spec.provider, ...(hasFolders(spec) ? { dir: join(p.root, name) } : {}) };
 		}),
 	);
 }
@@ -160,8 +170,15 @@ export function wrapper(slot: Slot, command: string, p: Places = places(), hando
 		...(spec.env && slot.dir
 			? [`export ${spec.env}="${rel(slot.dir)}"`, `[ -d "$${spec.env}" ] || { echo "${slot.name}: no account folder; run june accounts apply" >&2; exit 1; }`]
 			: []),
+		...(spec.folderFlag && slot.dir ? [`[ -d "${rel(slot.dir)}" ] || { echo "${slot.name}: no account folder; run june accounts apply" >&2; exit 1; }`] : []),
+		...(spec.marker && slot.dir
+			? [
+					"# Without a fresh marker the harness falls back to the one shared keyring login, another account's.",
+					`mkdir -p "${rel(dirname(join(slot.dir, spec.marker)))}" && touch -d '+10 years' "${rel(join(slot.dir, spec.marker))}" || { echo "${slot.name}: cannot write ${spec.marker}; not starting on the shared keyring login" >&2; exit 1; }`,
+				]
+			: []),
 		...(spec.extraEnv ? spec.extraEnv() : []),
-		...(handover ? [`[ -x "${rel(join(p.libexec, slot.harness))}" ] && exec "${rel(join(p.libexec, slot.harness))}" "$@"`] : []),
+		...(handover ? [`[ -x "${rel(join(p.libexec, slot.harness))}" ] && exec "${rel(join(p.libexec, slot.harness))}"${folderArgs(slot, p)} "$@"`] : []),
 		"# Otherwise the first command of this name on PATH that is not one of June's wrappers.",
 		`june_bin="${rel(p.bin)}"`,
 		"IFS=:",
@@ -169,7 +186,7 @@ export function wrapper(slot: Slot, command: string, p: Places = places(), hando
 		`  cmd="$dir/${command}"`,
 		'  [ -x "$cmd" ] || continue',
 		'  case "$(readlink -f "$cmd")" in "$june_bin"/*) continue ;; esac',
-		'  exec "$cmd" "$@"',
+		`  exec "$cmd"${folderArgs(slot, p)} "$@"`,
 		"done",
 		`echo "${slot.name}: ${command} not found on PATH" >&2`,
 		"exit 127",
@@ -177,7 +194,13 @@ export function wrapper(slot: Slot, command: string, p: Places = places(), hando
 	].join("\n");
 }
 
-export type Applied = { folders: string[]; links: number; wrappers: string[]; removed: string[]; problems: string[] };
+/** The flag naming `slot`'s folder, for a harness that takes one, as " --flag=relative/path". */
+function folderArgs(slot: Slot, p: Places): string {
+	const flag = HARNESSES[slot.harness].folderFlag;
+	return flag && slot.dir ? ` ${flag.flag}=${relative(join(p.home, flag.relativeTo), slot.dir)}` : "";
+}
+
+export type Applied = { folders: string[]; links: number; wrappers: string[]; removed: string[]; adopted: string[]; problems: string[] };
 
 const isLinkTo = (path: string, target: string) => {
 	try {
@@ -195,9 +218,19 @@ const exists = (path: string) => {
 	}
 };
 
+/** The one Antigravity login in the shared keyring item, as agy stores it there; undefined when there is none. */
+export type Keyring = () => string | undefined;
+const systemKeyring: Keyring = () => {
+	try {
+		return execFileSync("secret-tool", ["lookup", "service", "gemini", "username", "antigravity"], { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] });
+	} catch {
+		return undefined;
+	}
+};
+
 /** Make each account folder, link its shared entries, write its wrapper and link it into ~/.local/bin. Never replaces a real file. */
-export function apply(config: AccountsConfig, p: Places = places()): Applied {
-	const result: Applied = { folders: [], links: 0, wrappers: [], removed: [], problems: [] };
+export function apply(config: AccountsConfig, p: Places = places(), keyring: Keyring = p.home === homedir() ? systemKeyring : () => undefined): Applied {
+	const result: Applied = { folders: [], links: 0, wrappers: [], removed: [], adopted: [], problems: [] };
 	mkdirSync(p.bin, { recursive: true, mode: 0o700 });
 	mkdirSync(p.links, { recursive: true });
 	const wanted = slots(config, p);
@@ -237,6 +270,8 @@ export function apply(config: AccountsConfig, p: Places = places()): Applied {
 				chmodSync(targetDir, 0o700);
 			}
 			linkEntries(base, targetDir, spec.own);
+			if (spec.marker) freshMarker(join(slot.dir, spec.marker));
+			if (slot.harness === "agy" && slot.number === 1 && adoptKeyringLogin(slot, base, keyring)) result.adopted.push(`${slot.name}: the login agy kept in the keyring`);
 			if (spec.settings) {
 				const shared = join(base, spec.settings.file);
 				const values = existsSync(shared) ? (JSON.parse(readFileSync(shared, "utf8")) as Record<string, unknown>) : {};
@@ -266,6 +301,46 @@ export function apply(config: AccountsConfig, p: Places = places()): Applied {
 		result.removed.push(entry);
 	}
 	return result;
+}
+
+/** Antigravity keeps a folder's login here once the keyring is marked unavailable. */
+const AGY_TOKEN = "antigravity-oauth-token";
+// Far enough ahead that the marker never lapses between launches; agy honours a marker dated in the future.
+const MARKER_YEARS = 10;
+
+/** Date `file` MARKER_YEARS ahead, making it if need be. */
+export function freshMarker(file: string): void {
+	mkdirSync(dirname(file), { recursive: true });
+	if (!existsSync(file)) writeFileSync(file, "");
+	const ahead = new Date(Date.now() + MARKER_YEARS * 365 * 86_400_000);
+	utimesSync(file, ahead, ahead);
+}
+
+/** Whether `file` is dated at least a year ahead, so the harness will not fall back to the keyring before next launch. */
+export const markerFresh = (file: string, now = Date.now()) => (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > now + 365 * 86_400_000;
+
+/**
+ * Before account folders, agy kept its one login in the keyring item every agy shares (service gemini, username
+ * antigravity), and that was agy1. Copy it into agy1's own token file once, the same JSON agy writes there, so agy1
+ * keeps its login, with the state agy kept beside it for that login (onboarding, default project, summaries) so it
+ * opens as before. The keyring item is left as it was; no account reads it now.
+ */
+function adoptKeyringLogin(slot: Slot, base: string, keyring: Keyring): boolean {
+	const file = join(slot.dir!, AGY_TOKEN);
+	if (exists(file)) return false;
+	let secret: any;
+	try {
+		secret = JSON.parse(keyring() ?? "");
+	} catch {
+		return false;
+	}
+	if (!secret?.token?.access_token) return false;
+	for (const own of HARNESSES.agy.own) {
+		const from = join(base, own);
+		if (own !== AGY_TOKEN && existsSync(from)) cpSync(from, join(slot.dir!, own), { recursive: true, force: false, errorOnExist: false });
+	}
+	writePrivate(file, secret);
+	return true;
 }
 
 /** Write wrapper NAME when it changed, and link it into DIR unless something else holds that name there. */
@@ -393,12 +468,7 @@ export async function login(slot: Slot, run: Run = runProcess): Promise<Login | 
 			};
 		}
 		case "agy": {
-			let secret: any;
-			try {
-				secret = JSON.parse(await run(["secret-tool", "lookup", "service", "gemini", "username", "antigravity"], 10_000));
-			} catch {
-				return undefined;
-			}
+			const secret = readJson(join(slot.dir!, AGY_TOKEN));
 			const token = secret?.token;
 			if (!token?.access_token) return undefined;
 			const expires = Date.parse(token.expiry ?? "");
@@ -418,6 +488,9 @@ export async function status(config: AccountsConfig, people: People, p: Places =
 		const problems: string[] = [];
 		if (slot.dir && !existsSync(slot.dir)) problems.push("no account folder; run june accounts apply");
 		if (!existsSync(join(p.links, slot.name))) problems.push("no wrapper on PATH; run june accounts apply");
+		const marker = HARNESSES[slot.harness].marker;
+		if (marker && slot.dir && existsSync(slot.dir) && !markerFresh(join(slot.dir, marker)))
+			problems.push(`${marker} is missing or lapsing, so ${slot.harness} would use the shared keyring login; run june accounts apply`);
 		const found = slot.dir && !existsSync(slot.dir) ? undefined : await login(slot, run);
 		if (found?.email && expected && found.email !== expected) problems.push(`logged in as ${found.email}, but ACCOUNTS.org says ${expected}`);
 		if (!expected) problems.push(`ACCOUNTS.org names no ${PROVIDERS[slot.provider]} account ${slot.number}`);
@@ -1098,7 +1171,7 @@ export function trust(slot: Slot, roots: readonly string[], p: Places = places()
 		case "opencode":
 			return [];
 		case "agy": {
-			const file = target(join(p.home, HARNESSES.agy.base, "antigravity-cli/settings.json"));
+			const file = target(join(p.home, HARNESSES.agy.base, "settings.json"));
 			const state = readJson(file) ?? {};
 			const list: string[] = Array.isArray(state.trustedWorkspaces) ? state.trustedWorkspaces : [];
 			for (const root of roots) if (!list.includes(root)) list.push(root), added.push(root);

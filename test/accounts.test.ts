@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
@@ -13,7 +13,7 @@ test("accounts config takes harness counts and refuses unknown harnesses and a s
 	assert.deepEqual(accountsConfig(undefined).harnesses, {});
 	assert.throws(() => accountsConfig({ gemini: 1 }), /unknown harness/);
 	assert.throws(() => accountsConfig({ codex: 0 }), /count from 1 to 9/);
-	assert.throws(() => accountsConfig({ agy: 2 }), /system keyring/);
+	assert.deepEqual(accountsConfig({ agy: 2 }).harnesses, { agy: 2 }, "every harness can have numbered accounts");
 	assert.throws(() => accountsConfig({ commands: { codex: "codex --x" } }), /command name/);
 });
 
@@ -45,8 +45,9 @@ test("apply makes account folders that keep their own login and share the rest, 
 	mkdirSync(join(home, ".pi/agent"), { recursive: true });
 	writeFileSync(join(home, ".pi/agent/settings.json"), JSON.stringify({ defaultProvider: "cliproxyapi", theme: "x", enabledModels: ["cliproxyapi/gpt-6.2-sol:high"] }));
 	writeFileSync(join(home, ".pi/agent/auth.json"), "{}");
+	mkdirSync(join(home, ".gemini/antigravity-cli/conversations"), { recursive: true });
 	const config = accountsConfig({ claude: 2, pi: 1, agy: 1 });
-	const first = apply(config, p);
+	const first = apply(config, p, () => undefined);
 	assert.deepEqual(first.problems, []);
 	assert.deepEqual(first.wrappers.sort(), ["agy", "agy1", "claude", "claude1", "claude2", "pi", "pi1"]);
 	assert.equal(readlinkSync(join(p.links, "claude")), join(p.bin, "claude"));
@@ -56,17 +57,17 @@ test("apply makes account folders that keep their own login and share the rest, 
 	assert.equal(lstatSync(claude2).mode & 0o777, 0o700);
 	assert.deepEqual(JSON.parse(readFileSync(join(p.root, "pi1/settings.json"), "utf8")), { defaultProvider: "openai-codex", theme: "x", enabledModels: ["openai-codex/gpt-6.2-sol:high"] });
 	assert.equal(existsSync(join(p.root, "pi1/auth.json")), false);
-	assert.equal(existsSync(join(p.root, "agy1")), false, "agy keeps one login in the keyring");
+	assert.equal(readlinkSync(join(p.root, "agy1/conversations")), join(home, ".gemini/antigravity-cli/conversations"), "agy accounts share conversations");
 	assert.equal(readlinkSync(join(p.links, "claude2")), join(p.bin, "claude2"));
 	// Repeat applies change nothing; a real file where a link belongs is reported, not replaced.
-	assert.deepEqual(apply(config, p), { folders: [], links: 0, wrappers: [], removed: [], problems: [] });
+	assert.deepEqual(apply(config, p), { folders: [], links: 0, wrappers: [], removed: [], adopted: [], problems: [] });
 	writeFileSync(join(home, ".claude/history.jsonl"), "");
 	writeFileSync(join(claude2, "history.jsonl"), "mine");
 	const again = apply(config, p);
 	assert.match(again.problems.join("\n"), /claude2: history\.jsonl is the folder's own copy/);
 	assert.equal(readFileSync(join(claude2, "history.jsonl"), "utf8"), "mine");
 	// Dropping an account removes its wrapper and link but keeps its folder and login.
-	const fewer = apply(accountsConfig({ claude: 1, pi: 1, agy: 1 }), p);
+	const fewer = apply(accountsConfig({ claude: 1, pi: 1, agy: 1 }), p, () => undefined);
 	assert.deepEqual(fewer.removed, ["claude2"]);
 	assert.equal(existsSync(join(p.links, "claude2")), false);
 	assert.equal(existsSync(claude2), true);
@@ -401,6 +402,7 @@ test("a numbered wrapper runs the launcher the host hands over in libexec, and p
 	const home = tmp.dir;
 	const p = places(home);
 	mkdirSync(join(home, ".pi/agent"), { recursive: true });
+	mkdirSync(join(home, ".gemini/antigravity-cli"), { recursive: true });
 	mkdirSync(p.libexec, { recursive: true });
 	writeFileSync(join(p.libexec, "pi"), '#!/bin/sh\necho "handed $PI_CODING_AGENT_DIR $*"\n');
 	chmodSync(join(p.libexec, "pi"), 0o755);
@@ -413,7 +415,7 @@ test("a numbered wrapper runs the launcher the host hands over in libexec, and p
 	// Something else holding a name in ~/.local/bin is reported and left alone.
 	mkdirSync(p.links, { recursive: true });
 	writeFileSync(join(p.links, "agy"), "#!/bin/sh\n");
-	const result = apply(accountsConfig({ pi: 1, agy: 1 }), p);
+	const result = apply(accountsConfig({ pi: 1, agy: 1 }), p, () => undefined);
 	assert.deepEqual(result.problems, [`${join(p.links, "agy")} exists and is not June's wrapper; left alone`]);
 	assert.equal(existsSync(join(home, "bin", "pi")), false);
 	assert.equal(existsSync(join(home, "bin", "mine")), true);
@@ -538,7 +540,7 @@ test("OpenCode account folders isolate auth.json under XDG_DATA_HOME while shari
 	assert.equal(readlinkSync(join(oc1, "opencode/mcp-auth.json")), join(home, ".local/share/opencode/mcp-auth.json"));
 	assert.equal(existsSync(join(oc1, "opencode/auth.json")), false, "auth.json is per account");
 	assert.equal(existsSync(join(oc1, "opencode/opencode.db")), false, "database is opened directly via OPENCODE_DB");
-	assert.deepEqual(apply(config, p), { folders: [], links: 0, wrappers: [], removed: [], problems: [] });
+	assert.deepEqual(apply(config, p), { folders: [], links: 0, wrappers: [], removed: [], adopted: [], problems: [] });
 
 	// Wrapper sets XDG_DATA_HOME and OPENCODE_DB, and plain opencode refuses auth/providers subcommands.
 	mkdirSync(join(home, "real"));
@@ -630,4 +632,52 @@ test("one reader keeps the quota: a fresh copy stands, a busy lock leaves it, an
 	assert.deepEqual(asked, [], "another reader holds the lock");
 	assert.equal(held.length, 2);
 	assert.equal(savedQuotas(file)!.quotas.length, 2);
+});
+
+test("each Antigravity account keeps its login in its own folder, never the shared keyring item", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const p = places(home);
+	const base = join(home, ".gemini/antigravity-cli");
+	mkdirSync(join(base, "conversations"), { recursive: true });
+	mkdirSync(join(base, "cache"));
+	writeFileSync(join(base, "settings.json"), "{}");
+	writeFileSync(join(base, "jetbox_summaries_proto.pb"), "shared summaries");
+	const login = { auth_method: "oauth", id_token_email: "A@Example.com", token: { access_token: "t1", refresh_token: "r1", expiry: "2026-12-01T00:00:00Z" } };
+	const config = accountsConfig({ agy: 2 });
+	const result = apply(config, p, () => JSON.stringify(login));
+	assert.deepEqual(result.problems, []);
+	assert.deepEqual(result.adopted, ["agy1: the login agy kept in the keyring"], "agy1 takes over the login agy kept in the keyring");
+	const [agy1, agy2] = slots(config, p);
+	assert.equal(statSync(join(agy1!.dir!, "antigravity-oauth-token")).mode & 0o777, 0o600);
+	assert.equal(existsSync(join(agy2!.dir!, "antigravity-oauth-token")), false, "a second account signs in itself");
+	assert.equal(readFileSync(join(agy1!.dir!, "jetbox_summaries_proto.pb"), "utf8"), "shared summaries", "agy1 keeps what agy held for its login");
+	assert.equal(existsSync(join(agy2!.dir!, "jetbox_summaries_proto.pb")), false, "a new account starts its own");
+	for (const own of ["cache", "jetbox_summaries_proto.pb"]) assert.equal(lstatSync(join(agy2!.dir!, own), { throwIfNoEntry: false })?.isSymbolicLink() ?? false, false, `${own} is the account's own`);
+	assert.equal(readlinkSync(join(agy2!.dir!, "settings.json")), join(base, "settings.json"));
+	const marker = join(agy2!.dir!, "cache/antigravity-keyring-unavailable");
+	assert.ok(statSync(marker).mtimeMs > Date.now() + 5 * 365 * 86_400_000, "the marker is dated years ahead");
+	assert.deepEqual(apply(config, p, () => JSON.stringify(login)).adopted, [], "only once");
+
+	const script = readFileSync(join(p.bin, "agy2"), "utf8");
+	assert.match(script, /touch -d '\+10 years' "\$HOME\/\.local\/state\/june\/accounts\/agy2\/cache\/antigravity-keyring-unavailable" \|\| \{/);
+	assert.match(script, /exec "\$cmd" --app_data_dir=\.\.\/\.local\/state\/june\/accounts\/agy2 "\$@"/);
+	// The wrapper runs agy with its folder and refreshes the marker first.
+	mkdirSync(join(home, "fake"));
+	writeFileSync(join(home, "fake/agy"), '#!/bin/sh\necho "agy $*"\n');
+	chmodSync(join(home, "fake/agy"), 0o755);
+	utimesSync(marker, new Date(0), new Date(0));
+	const env = { HOME: home, PATH: `${join(home, "fake")}:/run/current-system/sw/bin:/usr/bin:/bin` };
+	assert.equal(execFileSync(join(p.bin, "agy2"), ["models"], { env, encoding: "utf8" }).trim(), "agy --app_data_dir=../.local/state/june/accounts/agy2 models");
+	assert.ok(statSync(marker).mtimeMs > Date.now(), "each launch dates the marker ahead again");
+
+	writeFileSync(join(agy2!.dir!, "antigravity-oauth-token"), JSON.stringify({ ...login, id_token_email: "b@example.com" }));
+	const people = { labels: new Map(), emails: new Map([["google" as const, new Map([[1, "a@example.com"], [2, "b@example.com"]])]]) };
+	utimesSync(marker, new Date(), new Date());
+	const rows = await status(config, people, p);
+	assert.deepEqual(rows.map((r) => [r.name, r.email, r.loggedIn]), [["agy1", "a@example.com", true], ["agy2", "b@example.com", true]], "each login is read from its own folder");
+	assert.match(rows[1]!.problems.join("\n"), /antigravity-keyring-unavailable is missing or lapsing/);
+	assert.deepEqual(trust(agy2!, ["/r"], p), ["/r"]);
+	assert.deepEqual(JSON.parse(readFileSync(join(base, "settings.json"), "utf8")).trustedWorkspaces, ["/r"], "trust lands in the shared settings");
 });

@@ -20,7 +20,13 @@ export type HarnessSpec = {
 	readonly aliases?: readonly string[];
 	readonly colours: { readonly eye: string; readonly band: string; readonly paper: string; readonly neon: string };
 	readonly account: {
+		/** The variable that points the harness at an account folder. */
 		readonly env?: string;
+		/** Or a flag that does, given the folder relative to `relativeTo` under $HOME (the harness refuses absolute paths). */
+		readonly folderFlag?: { readonly flag: string; readonly relativeTo: string };
+		/** A file in the account folder the wrapper dates into the future at each launch, as for Antigravity's
+		 * "keyring unavailable" marker, which keeps the login in the folder instead of the shared keyring item. */
+		readonly marker?: string;
 		readonly base: string;
 		readonly subdir?: string;
 		readonly own: readonly string[];

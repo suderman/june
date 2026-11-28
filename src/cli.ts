@@ -627,6 +627,7 @@ async function accountsCommand(p: ReturnType<typeof paths>, args: string[], json
 			if (result.links) console.log(`linked  ${result.links} shared entries`);
 			for (const w of result.wrappers) console.log(`wrote   ${w}`);
 			for (const r of result.removed) console.log(`removed ${r}`);
+			for (const a of result.adopted) console.log(`adopted ${a}`);
 			for (const u of updated) console.log(`updated ${u}`);
 			for (const problem of result.problems) console.log(`problem ${problem}`);
 		}
