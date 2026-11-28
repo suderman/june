@@ -73,6 +73,11 @@ const USAGE = `usage:
   june device add NAME    allow a device on the WebSocket and print its token, once
   june device list        devices, when each was added, and live connections
   june device revoke NAME remove a device and close its connections
+  june harness apply      deploy ~/.agents' declared config over each harness's own home (AGENTS_HARNESSES limits it)
+  june harness doctor     check that deployment, read-only
+  june harness sync       fast-forward ~/.agents from its upstream, then apply
+  june harness skill list|add NAME GIT [--path P] [--ref R]|remove NAME|update
+                          the community skills ~/.agents/skills.lock pins
   june doctor             check configuration and dependencies
   june init [NAME]        create missing personal files from the templates, for NAME or user.name
   june serve              run the daemon
@@ -129,6 +134,8 @@ async function main(argv: string[]): Promise<number> {
 			return quotaCommand(p, args, json);
 		case "doctor":
 			return doctor();
+		case "harness":
+			return harnessCommand(args);
 		case "init": {
 			const { init } = await import("./init.ts");
 			const name = args.join(" ") || String(readConfigFile(p).user?.name ?? "");
@@ -143,6 +150,29 @@ async function main(argv: string[]): Promise<number> {
 		default:
 			console.error(USAGE);
 			return 2;
+	}
+}
+
+/** `june harness apply|doctor|sync|skill`, on this host's harness homes. */
+async function harnessCommand(args: string[]): Promise<number> {
+	const h = await import("./harness/deploy.ts");
+	const [sub, ...rest] = args;
+	try {
+		if (sub === "apply" && !rest.length) h.apply();
+		else if (sub === "doctor" && !rest.length) return h.doctor() ? 1 : 0;
+		else if (sub === "sync" && !rest.length) h.sync();
+		else if (sub === "skill") {
+			const { skillCommand } = await import("./harness/skills.ts");
+			const c = h.context();
+			for (const line of skillCommand(rest, c.data, c.home)) console.log(line);
+		} else {
+			console.error(USAGE);
+			return 2;
+		}
+		return 0;
+	} catch (error) {
+		console.error(`june harness: ${(error as Error).message}`);
+		return 1;
 	}
 }
 

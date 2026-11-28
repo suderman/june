@@ -1,5 +1,5 @@
 // Paths and runtime configuration, in XDG directories. The config directory holds config.json and AGENTS.md, which
-// `agents apply` copies there from ~/.agents; the data directory holds what June keeps herself: SOUL.org, MEMORY.org,
+// `june harness apply` copies there from ~/.agents; the data directory holds what June keeps herself: SOUL.org, MEMORY.org,
 // and JOURNAL.org. Machine plumbing comes from the environment June's Home Manager module sets: JUNE_DAEMON_HOST,
 // JUNE_REMOTE_PORT, and TELEGRAM_ALLOWED_USERS beside the bot token.
 import { existsSync, readFileSync } from "node:fs";
