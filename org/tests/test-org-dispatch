@@ -377,18 +377,8 @@ check "archived Claude link still routes to native resume" has "$calls" "^run .*
 calls=$(link pi)
 check "archived pi link still routes to its saved session file" has "$calls" "^run .* pi --session .*2026_$FAKE_SESSION.jsonl$"
 check "historical resume routing preserves Org and both saved sessions" test "$before" = "$(sha256sum "$HOME/org/work/suderman/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")"
-# A session under ~/.claude-NAME resumes through that account's claude-NAME.
-mkdir -p "$HOME/.claude-team/projects/x"
-mv "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.claude-team/projects/x/"
-printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/claude-team"
-chmod +x "$fixture/bin/claude-team"
-calls=$(link claude)
-check "herdr-link resumes an account session through its launcher" has "$calls" "^run .* -- sh -c exec claude-team --resume $FAKE_SESSION "
-rm -f "$fixture/bin/claude-team"
-calls=$(link claude)
-check "herdr-link names the directory when the account launcher is missing" has "$calls" "^run .* CLAUDE_CONFIG_DIR='$HOME/.claude-team' claude-direct --resume $FAKE_SESSION "
 # A deleted session says so instead of starting an empty agent.
-rm -rf "$HOME/.claude-team"
+rm -f "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
 out=$("$org/bin/herdr-link" attach "herdr:$host/claude:$FAKE_SESSION@t7" 2>&1 || true)
 check "herdr-link reports a session that no longer exists" has "$out" "not found on $host"
 rm -f "$fixture/bin/claude-direct"
@@ -1076,40 +1066,6 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                  (should (equal (cadr (member "--resume" argv)) test-session))
                  (should-not (string-search "fresh session" (car (last argv)))))))))
       (delete-directory (expand-file-name "~/.claude") t))))
-
-(ert-deftest closed-claude-sessions-resume-through-their-account-launcher ()
-  ;; claude-auto may choose either account; only the session's own launcher can
-  ;; resume it. A missing launcher keeps the fresh-restart fallback.
-  (let* ((bin (make-temp-file "launchers" t))
-         (exec-path (cons bin exec-path))
-         (dir (expand-file-name "~/.claude-acct/projects/x")))
-    (unwind-protect
-        (test-with-hc
-         (let ((test-agent "claude"))
-           (test-with-command "claude" "claude-auto"
-             (make-directory dir t)
-             (write-region "{}\n" nil (expand-file-name (concat test-session ".jsonl") dir))
-             (should-not (org-dispatch--claude-launcher test-session))
-             (let ((launcher (expand-file-name "claude-acct" bin)))
-               (write-region "" nil launcher)
-               (set-file-modes launcher #o755))
-             (should (equal (org-dispatch--claude-launcher test-session) "claude-acct"))
-             (should-not (org-dispatch--claude-launcher "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
-             (let ((task (test-task test-agent t)))
-               (should (org-dispatch--launch task))
-               (let ((argv (test-argv)))
-                 (should (equal (car argv) "claude-acct"))
-                 (should (equal (cadr (member "--resume" argv)) test-session))
-                 (should-not (string-search "fresh session" (car (last argv))))))
-             ;; A live terminal is still adopted without starting anything.
-             (setq test-calls nil test-terminals nil)
-             (test-terminal "t-live" "claude" test-session)
-             (let ((task (test-task test-agent t)))
-               (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id)))
-               (should (org-dispatch--launch task))
-               (should-not (test-run-call))))))
-      (delete-directory (expand-file-name "~/.claude-acct") t)
-      (delete-directory bin t))))
 
 (ert-deftest startup-failures-go-to-jon-with-the-terminal-to-inspect ()
   (dolist (failure '(blocked exited))

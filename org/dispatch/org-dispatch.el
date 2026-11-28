@@ -619,20 +619,6 @@ hidden."
 account folders (claude1, claude2, ...) share, so any of them resumes it."
   (file-expand-wildcards (format "~/.claude/projects/*/%s.jsonl" uuid)))
 
-(defun org-dispatch--claude-launcher (uuid)
-  "Account launcher for the Claude config directory holding session UUID.
-A launcher such as claude-work fixes CLAUDE_CONFIG_DIR to ~/.claude-work, so
-only claude-NAME can resume a session saved under ~/.claude-NAME. Return nil
-when the session is elsewhere or that launcher is missing."
-  (seq-some (lambda (dir)
-              (let ((launcher (and (string-match "/\\.claude-\\([^/]+\\)\\'" dir)
-                                   (concat "claude-" (match-string 1 dir)))))
-                (and launcher
-                     (file-expand-wildcards (format "%s/projects/*/%s.jsonl" dir uuid))
-                     (executable-find launcher)
-                     launcher)))
-            (file-expand-wildcards "~/.claude-*" t)))
-
 (defun org-dispatch--session-file (uuid)
   (car (append (file-expand-wildcards
                 (format "~/.local/state/pi/sessions/*/*_%s.jsonl" uuid) t)
@@ -1880,12 +1866,8 @@ is accepted as unknown, which the watcher never mistakes for idle."
              (session (or resume (org-id-uuid)))
              (run (org-id-uuid))
              (lookup (alist-get 'sessionLookup (alist-get 'dispatch (org-dispatch--harness agent))))
-             ;; A closed Claude session resumes through its own account's
-             ;; launcher; a custom chooser such as claude-auto may pick another.
-             (native (and resume (not live) (equal lookup "claude")
-                          (org-dispatch--claude-launcher resume)))
-             (custom (unless (or live native) (org-dispatch--command agent)))
-             (command (or native custom agent))
+             (custom (unless live (org-dispatch--command agent)))
+             (command (or custom agent))
              ;; A custom launcher may choose another account. June's account
              ;; folders share ~/.claude's session store, so a session there
              ;; resumes on any of them; one only in a separate store restarts
@@ -2319,8 +2301,7 @@ only files whose text contains one of those strings."
   "Non-nil when SESSION (AGENT . UUID) can be reopened from its Org link."
   (pcase (alist-get 'sessionLookup (alist-get 'dispatch (org-dispatch--harness (car session))))
     ("pi" (org-dispatch--session-file (cdr session)))
-    ("claude" (or (org-dispatch--claude-launcher (cdr session))
-                  (org-dispatch--shared-claude-session-p (cdr session))))
+    ("claude" (org-dispatch--shared-claude-session-p (cdr session)))
     ("codex" (file-expand-wildcards (format (expand-file-name "~/.codex/sessions/*/*/*/rollout-*-%s.jsonl") (cdr session))))
     ("agy" (file-exists-p (expand-file-name (concat (cdr session) ".db") "~/.gemini/antigravity-cli/conversations")))))
 
