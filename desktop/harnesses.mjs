@@ -99,7 +99,7 @@ export const HARNESSES = {
 		"colours": { "eye": "#8b63d9", "band": "#6a45b3", "paper": "#6a45b3", "neon": "#b48cff" },
 		"account": {
 			"base": ".gemini/antigravity-cli",
-			"own": ["antigravity-oauth-token", "cache", "jetbox_summaries_proto.pb"],
+			"own": ["antigravity-oauth-token", "cache", "cli.log", "jetbox_summaries_proto.pb", "settings.json"],
 			"folderFlag": { "flag": "--app_data_dir", "relativeTo": ".gemini" },
 			"marker": "cache/antigravity-keyring-unavailable",
 			"command": "agy"

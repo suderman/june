@@ -271,6 +271,7 @@ export function apply(config: AccountsConfig, p: Places = places(), keyring: Key
 			}
 			linkEntries(base, targetDir, spec.own);
 			if (spec.marker) freshMarker(join(slot.dir, spec.marker));
+			if (slot.harness === "agy") agySettings(slot, p);
 			if (slot.harness === "agy" && slot.number === 1 && adoptKeyringLogin(slot, base, keyring)) result.adopted.push(`${slot.name}: the login agy kept in the keyring`);
 			if (spec.settings) {
 				const shared = join(base, spec.settings.file);
@@ -301,6 +302,26 @@ export function apply(config: AccountsConfig, p: Places = places(), keyring: Key
 		result.removed.push(entry);
 	}
 	return result;
+}
+
+/**
+ * agy rewrites settings.json by replacing it, so a link to the shared one would not last; each account keeps its own.
+ * Bring it up to date: the account's settings (the shared ones, the first time), the declared ones from ~/.agents/agy
+ * over them as `june harness apply` lays them over the shared file, and every workspace trusted in either. Returns
+ * whether it changed.
+ */
+export function agySettings(slot: Slot, p: Places = places()): boolean {
+	const file = join(slot.dir!, "settings.json");
+	const shared = readJson(join(p.home, HARNESSES.agy.base, "settings.json")) ?? {};
+	const linked = lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+	const own = linked || !existsSync(file) ? { ...shared } : (readJson(file) ?? {});
+	const declared = readJson(join(p.home, ".agents/agy/settings.json")) ?? {};
+	const trusted = [...new Set([...(Array.isArray(own.trustedWorkspaces) ? own.trustedWorkspaces : []), ...(Array.isArray(shared.trustedWorkspaces) ? shared.trustedWorkspaces : [])])];
+	const next = { ...own, ...declared, ...(trusted.length ? { trustedWorkspaces: trusted } : {}) };
+	if (!linked && existsSync(file) && JSON.stringify(next) === JSON.stringify(own)) return false;
+	if (linked) rmSync(file);
+	writePrivate(file, next);
+	return true;
 }
 
 /** Antigravity keeps a folder's login here once the keyring is marked unavailable. */
@@ -1189,7 +1210,8 @@ export function trust(slot: Slot, roots: readonly string[], p: Places = places()
 		case "opencode":
 			return [];
 		case "agy": {
-			const file = target(join(p.home, HARNESSES.agy.base, "settings.json"));
+			// Each agy account keeps its own settings.json (agySettings), where agy reads its trusted workspaces.
+			const file = target(slot.dir ? join(slot.dir, "settings.json") : join(p.home, HARNESSES.agy.base, "settings.json"));
 			const state = readJson(file) ?? {};
 			const list: string[] = Array.isArray(state.trustedWorkspaces) ? state.trustedWorkspaces : [];
 			for (const root of roots) if (!list.includes(root)) list.push(root), added.push(root);

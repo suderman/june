@@ -470,7 +470,7 @@ test("trust records a root the way each harness records its own yes, once", asyn
 	assert.equal(readFileSync(join(home, ".codex/config.toml"), "utf8"), 'model_reasoning_effort = "high"\n\n[projects."/r"]\ntrust_level = "trusted"\n');
 	assert.ok(lstatSync(join(p.root, "codex1/config.toml")).isSymbolicLink(), "the shared config stays shared");
 	assert.deepEqual(JSON.parse(readFileSync(join(home, ".pi/agent/trust.json"), "utf8")), { "/a": true, "/r": true });
-	assert.deepEqual(JSON.parse(readFileSync(join(home, ".gemini/antigravity-cli/settings.json"), "utf8")), { toolPermission: "always-proceed", trustedWorkspaces: ["/a", "/r"] });
+	assert.deepEqual(JSON.parse(readFileSync(join(p.root, "agy1/settings.json"), "utf8")), { toolPermission: "always-proceed", trustedWorkspaces: ["/a", "/r"] }, "agy trust lands in the account's own settings");
 });
 
 test("wrappers trust the folder they start in: the plain name through pick, a numbered one itself", async (t) => {
@@ -643,8 +643,10 @@ test("each Antigravity account keeps its login in its own folder, never the shar
 	const base = join(home, ".gemini/antigravity-cli");
 	mkdirSync(join(base, "conversations"), { recursive: true });
 	mkdirSync(join(base, "cache"));
-	writeFileSync(join(base, "settings.json"), "{}");
+	writeFileSync(join(base, "settings.json"), JSON.stringify({ theme: "x", trustedWorkspaces: ["/old"] }));
 	writeFileSync(join(base, "jetbox_summaries_proto.pb"), "shared summaries");
+	mkdirSync(join(tmp.dir, ".agents/agy"), { recursive: true });
+	writeFileSync(join(tmp.dir, ".agents/agy/settings.json"), JSON.stringify({ toolPermission: "always-proceed" }));
 	const login = { auth_method: "oauth", id_token_email: "A@Example.com", token: { access_token: "t1", refresh_token: "r1", expiry: "2026-12-01T00:00:00Z" } };
 	const config = accountsConfig({ agy: 2 });
 	const result = apply(config, p, () => JSON.stringify(login));
@@ -656,7 +658,9 @@ test("each Antigravity account keeps its login in its own folder, never the shar
 	assert.equal(readFileSync(join(agy1!.dir!, "jetbox_summaries_proto.pb"), "utf8"), "shared summaries", "agy1 keeps what agy held for its login");
 	assert.equal(existsSync(join(agy2!.dir!, "jetbox_summaries_proto.pb")), false, "a new account starts its own");
 	for (const own of ["cache", "jetbox_summaries_proto.pb"]) assert.equal(lstatSync(join(agy2!.dir!, own), { throwIfNoEntry: false })?.isSymbolicLink() ?? false, false, `${own} is the account's own`);
-	assert.equal(readlinkSync(join(agy2!.dir!, "settings.json")), join(base, "settings.json"));
+	// agy replaces settings.json when it writes it, so each account keeps its own, with the declared settings.
+	assert.deepEqual(JSON.parse(readFileSync(join(agy2!.dir!, "settings.json"), "utf8")), { theme: "x", trustedWorkspaces: ["/old"], toolPermission: "always-proceed" });
+	assert.equal(lstatSync(join(agy2!.dir!, "settings.json")).isSymbolicLink(), false);
 	const marker = join(agy2!.dir!, "cache/antigravity-keyring-unavailable");
 	assert.ok(statSync(marker).mtimeMs > Date.now() + 5 * 365 * 86_400_000, "the marker is dated years ahead");
 	assert.deepEqual(apply(config, p, () => JSON.stringify(login)).adopted, [], "only once");
@@ -680,7 +684,11 @@ test("each Antigravity account keeps its login in its own folder, never the shar
 	assert.deepEqual(rows.map((r) => [r.name, r.email, r.loggedIn]), [["agy1", "a@example.com", true], ["agy2", "b@example.com", true]], "each login is read from its own folder");
 	assert.match(rows[1]!.problems.join("\n"), /antigravity-keyring-unavailable is missing or lapsing/);
 	assert.deepEqual(trust(agy2!, ["/r"], p), ["/r"]);
-	assert.deepEqual(JSON.parse(readFileSync(join(base, "settings.json"), "utf8")).trustedWorkspaces, ["/r"], "trust lands in the shared settings");
+	assert.deepEqual(JSON.parse(readFileSync(join(agy2!.dir!, "settings.json"), "utf8")).trustedWorkspaces, ["/old", "/r"], "trust lands where the account reads it");
+	// A folder trusted in the shared settings reaches an account whose own copy agy already wrote.
+	writeFileSync(join(base, "settings.json"), JSON.stringify({ theme: "x", trustedWorkspaces: ["/old", "/new"] }));
+	apply(config, p, () => undefined);
+	assert.deepEqual(JSON.parse(readFileSync(join(agy2!.dir!, "settings.json"), "utf8")).trustedWorkspaces, ["/old", "/r", "/new"]);
 });
 
 test("June renews a lapsing Antigravity token by having agy itself call through the account's wrapper", async (t) => {
