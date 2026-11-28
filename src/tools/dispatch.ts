@@ -48,6 +48,8 @@ export type QueueRequest = {
 	 * :AGENT:; the dispatcher gives the task to the first free one, unless a later one would lose quota soon. */
 	agents?: readonly string[];
 	dir?: string;
+	/** The task never edits its directory, so it runs beside other tasks there (:SHARE_DIR: yes). */
+	shareDir?: boolean;
 	/** true: the user reviews at EVAL; false: waived; "agent": a standing independent agent review (REVIEW agent). */
 	review: boolean | "agent";
 	/** Stable across a tool's replay, so a rerun finds its own heading instead of writing a second one. */
@@ -64,6 +66,7 @@ export function renderTask(request: QueueRequest, id: string, stamp?: string): s
 	const agent = request.agents?.length ? `:AGENTS: ${request.agents.join(" ")}` : `:AGENT: ${request.agent ?? "pi"}`;
 	const properties = [`:ID: ${id}`, agent, `:HOST: ${request.host}`, `:JUNE_REQUEST: ${request.key}`];
 	if (request.dir) properties.push(`:DIR: ${request.dir}`);
+	if (request.shareDir) properties.push(":SHARE_DIR: yes");
 	if (request.review === false) properties.push(":REVIEW: no");
 	if (request.review === "agent") properties.push(":REVIEW: agent");
 	const body = request.body.trim();
@@ -228,6 +231,7 @@ export type PlanTask = {
 	agent?: string;
 	agents?: readonly string[];
 	dir?: string;
+	shareDir?: boolean;
 	review?: boolean | "agent";
 };
 
@@ -442,6 +446,7 @@ export class Dispatch {
 				...(task.agents?.length ? { agents: [...task.agents] } : owners.length ? { agents: owners } : { agent: task.agent ?? defaultAgent }),
 				...(task.depends?.length ? { depends: [...task.depends] } : {}),
 				...(task.dir ? { dir: task.dir } : {}),
+				...(task.shareDir ? { shareDir: true } : {}),
 				...(task.review === false || task.review === "agent" ? { review: task.review } : {}),
 			});
 		}
@@ -813,6 +818,7 @@ export function createDispatchExtension(
 					agent: agentParameter(`Coding agent the dispatcher starts: ${agents.join(" or ")}; default ${defaultAgent}. Choose one when ${user()} names it. It is written as :AGENT: in the drawer, which the dispatcher reads before any agent tag, so no tag is needed`),
 					agents: agentsParameter(),
 					dir: opt(str({ description: "Existing working directory override, usually one of the project's local repository links. Omit for one-offs without a checkout: the dispatcher uses the project directory" })),
+					shareDir: opt(bool({ description: "true only when the worker never writes in its directory: a read-only review, audit or research, or work done in its own git worktree or copy elsewhere. It then runs beside other tasks in the same checkout instead of waiting for them, and holds no one up. Leave it unset for a task that edits, builds, commits or runs tests there. Agent review always holds the directory" })),
 review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at EVAL for ${user()}'s review, including read-only lookups you will review yourself. "agent" only when ${user()} asks for agent review: when the worker finishes at EVAL, the dispatcher starts an independent agent review of its exact commit, sends in-scope fixes back to the same worker, and brings the task to ${user()} only for named human checks or a decision; it needs a Git repository. Set false only when ${user()} explicitly waives review` })),
 					scheduled: opt(str({ description: `Only when ${user()} wants it to start later: the earliest start, in Calgary time as the dispatcher reads it, as a date (2026-11-07, today, tomorrow, fri, +2d; a weekday name is the next one, never today) and optional time (09:30). Omit to start now. It goes into the heading before the file is saved, so the task cannot launch early; a time already past is refused` })),
 				}),
@@ -843,6 +849,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 						agent: agentParameter(`Coding agent: ${agents.join(" or ")}; default ${defaultAgent}`),
 						agents: agentsParameter(),
 						dir: opt(str({ description: "Existing working directory, usually one of the project's local repository links; omit to use the project directory" })),
+						shareDir: opt(bool({ description: "true only when the worker never writes in its directory: a read-only review, audit or research, or work done in its own git worktree or copy elsewhere. It then runs beside other tasks in the same checkout instead of waiting for them, and holds no one up. Leave it unset for a task that edits, builds, commits or runs tests there. Agent review always holds the directory" })),
 						review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at EVAL for review. "agent" only when ${user()} asks for agent review of this task (see org_queue_task). Set false only when ${user()} explicitly waives review for this task` })),
 					}), { minItems: 1 }),
 				}),

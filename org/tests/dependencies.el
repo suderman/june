@@ -195,6 +195,21 @@
      (setf (alist-get 'title spec) "Changed plan")
      (should-error (org-dispatch--queue-plan spec)))))
 
+(ert-deftest plan-writes-share-dir-only-for-a-task-that-asks ()
+  (dep-fixture
+   (dep-plan-files)
+   (let* ((spec (dep-spec)))
+     (setf (alist-get 'shareDir (car (alist-get 'tasks spec))) t)
+     (let* ((result (org-dispatch--queue-plan spec)))
+       (should (plist-get (dep-get (plist-get (car result) :id)) :share-dir))
+       (should-not (plist-get (dep-get (plist-get (cadr result) :id)) :share-dir))))
+   (let ((spec (dep-spec)))
+     (setf (alist-get 'key spec) "bad-plan")
+     (setf (alist-get 'shareDir (car (alist-get 'tasks spec))) "yes")
+     (should (string-match-p "shareDir must be a boolean"
+                             (condition-case err (progn (org-dispatch--queue-plan spec) "")
+                               (error (error-message-string err))))))))
+
 (ert-deftest plan-rejects-bad-input-before-any-task-is-published ()
   (dep-fixture
    (dep-plan-files)

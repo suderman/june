@@ -168,6 +168,11 @@ test("renderTask writes who reviews: nothing for the user, no when waived, agent
 	assert.deepEqual([drawer(true), drawer(false), drawer("agent")], [undefined, ":REVIEW: no", ":REVIEW: agent"]);
 });
 
+test("renderTask marks a task that shares its directory, and nothing otherwise", () => {
+	assert.match(renderTask({ ...request, body: "Body.", shareDir: true }, "id-1"), /^:SHARE_DIR: yes$/m);
+	assert.doesNotMatch(renderTask({ ...request, body: "Body." }, "id-1"), /SHARE_DIR/);
+});
+
 test("queueing refuses files and requests the dispatcher should not get", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
@@ -499,7 +504,7 @@ test("a plan is checked before org-dispatch plan sees it, and its tasks are June
 	assert.equal(f.runs.length, 0, "nothing reached the dispatcher");
 
 	const ids = ["11111111-0000-5000-a000-000000000001", "11111111-0000-5000-a000-000000000002"];
-	let spec: { tasks: { key: string; depends?: string[]; host: string; agent: string }[] } | undefined;
+	let spec: { tasks: { key: string; depends?: string[]; host: string; agent: string; shareDir?: boolean }[] } | undefined;
 	const dispatch = new Dispatch(new Org(f.root), f.config, async (argv) => {
 		if (argv[0] === "org-edit") return "";
 		spec = JSON.parse(await readFile(argv[2]!, "utf8"));
@@ -508,8 +513,8 @@ test("a plan is checked before org-dispatch plan sees it, and its tasks are June
 		await writeFile(f.project, `${text}\n* EVAL Task a\n:PROPERTIES:\n:ID: ${ids[0]}\n:PLAN_REQUEST: june-inst-3\n:END:\n${planTask("a").body}\n`);
 		return `could not read org-agenda-files; using the cache\n${JSON.stringify(ids.map((id) => ({ id, file: f.project })))}\n`;
 	});
-	const planned = await dispatch.plan({ ...plan, tasks: [planTask("a"), planTask("b", { depends: ["a", "id:22222222-0000-5000-a000-000000000009"] })] });
-	assert.deepEqual(spec!.tasks.map((task) => [task.key, task.depends, task.host, task.agent]), [["a", undefined, "kit", "pi"], ["b", ["a", "id:22222222-0000-5000-a000-000000000009"], "kit", "pi"]]);
+	const planned = await dispatch.plan({ ...plan, tasks: [planTask("a"), planTask("b", { depends: ["a", "id:22222222-0000-5000-a000-000000000009"], shareDir: true })] });
+	assert.deepEqual(spec!.tasks.map((task) => [task.key, task.depends, task.host, task.agent, task.shareDir]), [["a", undefined, "kit", "pi", undefined], ["b", ["a", "id:22222222-0000-5000-a000-000000000009"], "kit", "pi", true]]);
 	assert.deepEqual(planned.map((task) => [task.key, task.id, task.file, task.depends]), [
 		["a", ids[0], request.file, []],
 		["b", ids[1], request.file, [ids[0], "22222222-0000-5000-a000-000000000009"]],

@@ -26,6 +26,10 @@
      (or (seq-find (lambda (worker) (equal (alist-get 'address worker) address)) test-review-workers)
          (signal 'org-dispatch-hc (list "not_found" address))))
     (_ (error "unexpected hc input %S" args))))
+(defun test-review-launchable (tasks)
+  "TASKS from a dry-run `org-dispatch--eligible' that would launch, without the waits it reports."
+  (seq-remove (lambda (task) (plist-get task :dependency)) tasks))
+
 (defconst test-review-id "00000000-0000-0000-0000-000000000001")
 (defconst test-review-developer "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 (defconst test-review-reviewer "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
@@ -317,8 +321,8 @@
            (org-dispatch-max-agents 10))
       (make-symbolic-link test-review-repo alias)
       (should (= 2 (length (org-dispatch--eligible (list source-task review-task) nil t))))
-      (should (= 1 (length (org-dispatch--eligible (list source-task (plist-put (copy-sequence source-task) :dir alias)) nil t))))
-      (should-not (org-dispatch--eligible (list source-task) (list (list :id "other" :status "running" :dir alias)) t)))))
+      (should (= 1 (length (test-review-launchable (org-dispatch--eligible (list source-task (plist-put (copy-sequence source-task) :dir alias)) nil t)))))
+      (should-not (test-review-launchable (org-dispatch--eligible (list source-task) (list (list :id "other" :status "running" :dir alias)) t))))))
 
 (ert-deftest review-generic-complete-and-resume-cannot-strand-or-reassign-a-linked-review ()
   (test-with-review
@@ -342,8 +346,47 @@
            (one (list :id "one" :host "kit" :agent "pi" :june t :dir test-review-repo :hash "a"))
            (two (list :id "two" :host "kit" :agent "pi" :june t :dir subdir :hash "b")))
       (make-directory subdir)
-      (should (= 1 (length (org-dispatch--eligible (list one two) nil t))))
-      (should-not (org-dispatch--eligible (list two) (list (list :id "one" :status "running" :dir test-review-repo)) t)))))
+      (should (= 1 (length (test-review-launchable (org-dispatch--eligible (list one two) nil t)))))
+      (should-not (test-review-launchable (org-dispatch--eligible (list two) (list (list :id "one" :status "running" :dir test-review-repo)) t))))))
+
+(ert-deftest dispatch-reports-and-logs-a-task-waiting-for-its-worktree-once ()
+  (test-with-review
+    (let* ((org-dispatch-max-agents 10)
+           (running (list (list :id "art" :heading "Draw the README art" :status "running" :dir test-review-repo)))
+           (review (list :id "review" :heading "Review the report" :host "kit" :agent "pi" :june t
+                         :dir test-review-repo :hash "a"))
+           (reports (org-dispatch--eligible (list review) running t)))
+      (should (equal (mapcar (lambda (task) (plist-get task :dependency)) reports)
+                     (list (format "waiting: %s is in use by Draw the README art"
+                                   (abbreviate-file-name test-review-repo)))))
+      (let ((log (with-output-to-string
+                   (should-not (org-dispatch--eligible (list review) running))
+                   (should-not (org-dispatch--eligible (list review) running)))))
+        (should (= 1 (seq-count (lambda (line) (string-match-p "waiting Review the report: .* is in use by Draw the README art" line))
+                                (split-string log "\n"))))))))
+
+(ert-deftest dispatch-share-dir-tasks-neither-wait-for-nor-hold-their-worktree ()
+  (test-with-review
+    (let* ((org-dispatch-max-agents 10)
+           (writer (list :id "writer" :heading "Edit" :host "kit" :agent "pi" :june t :dir test-review-repo :hash "a"))
+           (reader (list :id "reader" :heading "Read" :host "kit" :agent "pi" :june t :dir test-review-repo :hash "b"
+                         :share-dir t))
+           (running-writer (list (list :id "w" :heading "Edit" :status "running" :dir test-review-repo)))
+           (running-reader (list (list :id "r" :heading "Read" :status "running" :dir test-review-repo :share-dir t))))
+      (should (= 2 (length (test-review-launchable (org-dispatch--eligible (list writer reader) nil t)))))
+      (should (equal (mapcar (lambda (task) (plist-get task :id))
+                             (test-review-launchable (org-dispatch--eligible (list reader) running-writer t)))
+                     '("reader")))
+      (should (equal (mapcar (lambda (task) (plist-get task :id))
+                             (test-review-launchable (org-dispatch--eligible (list writer) running-reader t)))
+                     '("writer"))))
+    ;; The property sets it, the run state keeps it, and agent review overrides it.
+    (test-review-at test-review-id (lambda () (org-entry-put nil "SHARE_DIR" "yes")))
+    (should (eq t (test-review-at test-review-id (lambda () (plist-get (org-dispatch--task) :share-dir)))))
+    (test-review-at test-review-id (lambda () (org-entry-put nil "REVIEW" "agent")))
+    (should-not (test-review-at test-review-id (lambda () (plist-get (org-dispatch--task) :share-dir))))
+    (org-dispatch--save-state (list :id "0000beef-0000-0000-0000-000000000001" :status "running" :dir test-review-repo :share-dir t))
+    (should (eq t (plist-get (car (org-dispatch--states)) :share-dir)))))
 
 (ert-deftest review-next-round-refuses-changed-repository-before-consuming-round ()
   (test-with-review
@@ -377,7 +420,7 @@
       (let ((command-line-args-left (list test-review-file (concat "id:" id) "AUTO")))
         (should-error (org-edit-todo)))
       (let ((alias (list :id "other" :host "kit" :agent "pi" :june t :dir (plist-get loop :snapshot) :hash "x")))
-        (should-not (org-dispatch--eligible (list alias) (org-dispatch--states) t))))))
+        (should-not (test-review-launchable (org-dispatch--eligible (list alias) (org-dispatch--states) t)))))))
 
 (ert-deftest review-launch-error-keeps-its-receipt-and-never-retries ()
   (test-with-review

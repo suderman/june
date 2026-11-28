@@ -459,6 +459,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                                           :review-loop 0 :started (float-time) :nudges 0
                                           :switches 0 :handoffs (1+ handoffs) :tried (string-join tried " ")
                                           :repeat (or (plist-get state :repeat) 0))
+                                    (when (plist-get state :share-dir) (list :share-dir t))
                                     (when model (list :model model))
                                     (when card (list :card (org-dispatch--json card))))))
             (condition-case err
@@ -1030,6 +1031,12 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
           :review (not (eq (org-dispatch--review-mode) 'none))
           :agent-review (eq (org-dispatch--review-mode) 'agent)
           :deploy (equal (downcase (or (org-entry-get nil "DEPLOY") "no")) "yes")
+          ;; A task that never edits its directory, such as a read-only review
+          ;; or one working in its own worktree, neither waits for it nor holds
+          ;; it. Agent review commits in the worktree, so it always holds it.
+          :share-dir (and (equal (downcase (or (org-entry-get nil "SHARE_DIR") "no")) "yes")
+                          (not (eq (org-dispatch--review-mode) 'agent))
+                          (not (org-dispatch--in-loop-p)))
           :live-content live-content
           :branch (org-entry-get nil "BRANCH")
           :model (or (org-entry-get nil "MODEL")
@@ -1342,6 +1349,7 @@ replaying the same key and spec; missing prerequisites block partial plans."
              (agents (alist-get 'agents task))
              (dir (alist-get 'dir task))
              (review (alist-get 'review task 'yes))
+             (share (alist-get 'shareDir task))
              (refs (alist-get 'depends task))
              (existing (gethash id index))
              depends)
@@ -1357,6 +1365,7 @@ replaying the same key and spec; missing prerequisites block partial plans."
             (error "Unknown agent %s" agent)))
         (unless (or (memq review '(yes t :false)) (equal review "agent"))
           (error "review must be a boolean or \"agent\""))
+        (unless (memq share '(nil t :false)) (error "shareDir must be a boolean"))
         (when dir
           (org-dispatch--plan-line dir "dir")
           (unless (and (or (file-name-absolute-p dir) (string-prefix-p "~/" dir))
@@ -1374,11 +1383,12 @@ replaying the same key and spec; missing prerequisites block partial plans."
           (puthash id (list :id id :file file :heading heading :todo "AUTO" :depends depends) index))
         (push (list :id id :file (if existing (plist-get existing :file) file)
                     :heading heading :depends depends :existing existing
-                    :text (format "* AUTO %s\n:PROPERTIES:\n:ID: %s\n:HOST: %s\n%s\n:PLAN_REQUEST: %s\n:PLAN_HASH: %s\n%s%s%s:END:\n%s\n"
+                    :text (format "* AUTO %s\n:PROPERTIES:\n:ID: %s\n:HOST: %s\n%s\n:PLAN_REQUEST: %s\n:PLAN_HASH: %s\n%s%s%s%s:END:\n%s\n"
                                   heading id host
                                   (if agents (concat ":AGENTS: " (string-join (append agents nil) " ")) (concat ":AGENT: " agent))
                                   key hash
                                   (if dir (concat ":DIR: " dir "\n") "")
+                                  (if (eq share t) ":SHARE_DIR: yes\n" "")
                                   (cond ((eq review :false) ":REVIEW: no\n")
                                         ((equal review "agent") ":REVIEW: agent\n")
                                         (t ""))
@@ -1905,6 +1915,7 @@ is accepted as unknown, which the watcher never mistakes for idle."
                           :repeat (if (plist-get task :repeat) 1 0)))
              ;; What a later switch to another account needs to start the same agent.
              (state (append state
+                            (when (plist-get task :share-dir) (list :share-dir t))
                             (when (plist-get task :model) (list :model (plist-get task :model)))
                             (when (plist-get task :card) (list :card (org-dispatch--json (plist-get task :card))))))
              (prompt (org-dispatch--render
@@ -2569,8 +2580,20 @@ DRY-RUN marks waiting tasks with :waiting instead of recording progress."
                (< (- now (gethash "seen" entry))
                   (or org-dispatch-settle (org-dispatch--default "settle" 120))))
           (when dry-run (push (plist-put task :waiting t) eligible)))
-         ((seq-find (lambda (s) (org-dispatch--same-dir-p (plist-get s :dir) (plist-get task :dir)))
-                    (append running eligible)))
+         ((let ((holder (and (not (plist-get task :share-dir))
+                             (seq-find (lambda (s) (and (not (plist-get s :share-dir))
+                                                        (org-dispatch--same-dir-p (plist-get s :dir) (plist-get task :dir))))
+                                       (append running eligible)))))
+            (if (not holder) (progn (remhash "directory" entry) nil)
+              (let ((reason (format "%s is in use by %s"
+                                    (abbreviate-file-name (org-dispatch--worktree (plist-get task :dir)))
+                                    (plist-get holder :heading))))
+                (when dry-run
+                  (push (plist-put (copy-sequence task) :dependency (concat "waiting: " reason)) reports))
+                (unless (or dry-run (equal (gethash "directory" entry) reason))
+                  (org-dispatch--log "waiting %s: %s" (plist-get task :heading) reason))
+                (puthash "directory" reason entry)
+                t))))
          ((>= (+ (length running) (length eligible)) org-dispatch-max-agents))
          ;; Last, so June is asked only for a task that would launch now.
          (t (let ((chosen (org-dispatch--choose task taken)))
