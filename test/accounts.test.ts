@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
 import { tempDir } from "./helpers.ts";
+import type { Run } from "../src/tools/herdr.ts";
 
 const jwt = (payload: object) => `x.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.y`;
 
@@ -680,4 +681,31 @@ test("each Antigravity account keeps its login in its own folder, never the shar
 	assert.match(rows[1]!.problems.join("\n"), /antigravity-keyring-unavailable is missing or lapsing/);
 	assert.deepEqual(trust(agy2!, ["/r"], p), ["/r"]);
 	assert.deepEqual(JSON.parse(readFileSync(join(base, "settings.json"), "utf8")).trustedWorkspaces, ["/r"], "trust lands in the shared settings");
+});
+
+test("June renews a lapsing Antigravity token by having agy itself call through the account's wrapper", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const p = places(tmp.dir);
+	mkdirSync(join(tmp.dir, ".gemini/antigravity-cli"), { recursive: true });
+	const config = accountsConfig({ agy: 2 });
+	apply(config, p, () => undefined);
+	const [agy1, agy2] = slots(config, p);
+	const now = Date.parse("2026-12-01T12:00:00Z");
+	const file = join(agy1!.dir!, "antigravity-oauth-token");
+	const write = (expiry: string) => writeFileSync(file, JSON.stringify({ id_token_email: "a@x", token: { access_token: "t", refresh_token: "r", expiry } }));
+	write("2026-12-01T11:30:00Z");
+	const calls: string[][] = [];
+	const renews: Run = async (argv) => {
+		calls.push([...argv]);
+		write("2026-12-01T13:00:00Z");
+		return "gemini-4-neon-high\n";
+	};
+	assert.equal(await refresh(agy1!, { now, run: renews, places: p }), "refreshed");
+	assert.deepEqual(calls, [["env", "JUNE_TRUSTED=1", join(p.bin, "agy1"), "models"]], "through the wrapper, so the marker is dated and the folder named");
+	write("2026-12-01T11:30:00Z");
+	assert.equal(await refresh(agy1!, { now, run: async () => "Please sign in\n", places: p }), "failed", "a call that leaves the token lapsed fails");
+	assert.equal(await refresh(agy1!, { now, run: async () => { throw new Error("offline"); }, places: p }), "failed");
+	assert.equal(await refresh(agy2!, { now, run: renews, places: p }), "failed", "an account never signed in is not started");
+	assert.equal(calls.length, 1);
 });

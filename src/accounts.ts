@@ -722,7 +722,7 @@ export async function quotas(
 			let l = await login(s, options.run);
 			// An idle login's token lapses (Claude's after eight hours); renew it as the harness would.
 			if (l?.token && l.expires !== undefined && l.expires <= now + 300_000) {
-				const renewed = await refresh(s, { ...(options.fetcher ? { fetcher: options.fetcher } : {}), now, ...(options.busy ? { busy: options.busy } : {}) });
+				const renewed = await refresh(s, { ...(options.fetcher ? { fetcher: options.fetcher } : {}), now, ...(options.busy ? { busy: options.busy } : {}), ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) });
 				if (renewed === "refreshed") l = await login(s, options.run);
 			}
 			if (l?.token) found.push(l);
@@ -879,8 +879,8 @@ export function inUse(slot: Slot, proc = "/proc"): boolean {
 	return false;
 }
 
-// The harnesses' own public OAuth clients. Antigravity's needs a client secret, so June does not refresh it; its quota
-// reads again once agy runs.
+// The harnesses' own public OAuth clients. Antigravity's needs a client secret, so June has agy renew its own token
+// instead (agyRenew).
 const OAUTH: Partial<Record<Provider, { url: string; clientId: string; scope?: string }>> = {
 	anthropic: { url: "https://platform.claude.com/v1/oauth/token", clientId: "9d1c250a-e61b-44d9-88ed-5944d1962f5e" },
 	openai: { url: "https://auth.openai.com/oauth/token", clientId: "app_EMoamEEZ73f0CkXaXp7hrann", scope: "openid profile email" },
@@ -897,13 +897,31 @@ const writePrivate = (file: string, value: unknown) => {
  */
 export async function refresh(
 	slot: Slot,
-	options: { fetcher?: Fetch; now?: number; busy?: (slot: Slot) => boolean } = {},
+	options: { fetcher?: Fetch; now?: number; busy?: (slot: Slot) => boolean; run?: Run; places?: Places } = {},
 ): Promise<"refreshed" | "busy" | "unsupported" | "failed"> {
+	if (slot.harness === "agy") return slot.dir ? agyRenew(slot, options.run ?? runProcess, options.places ?? places(), options.now ?? Date.now()) : "unsupported";
 	const client = OAUTH[slot.provider];
 	if (!client || !slot.dir) return "unsupported";
 	if ((options.busy ?? inUse)(slot)) return "busy";
 	if (slot.harness === "pi") return withAuthLock(join(slot.dir, "auth.json"), () => refreshInside(slot, client, options));
 	return refreshInside(slot, client, options);
+}
+
+/**
+ * Antigravity renews its own token: one `agyN models` call through the account's wrapper, which also keeps the
+ * folder's keyring marker dated, refreshes the token in the folder when it has lapsed. Its refresh token does not change
+ * on use, so a session using the login meanwhile is no race. Refreshed when the folder's token now outlives five minutes.
+ */
+async function agyRenew(slot: Slot, run: Run, p: Places, now: number): Promise<"refreshed" | "failed"> {
+	if (!existsSync(join(slot.dir!, AGY_TOKEN))) return "failed";
+	try {
+		// JUNE_TRUSTED skips the wrapper's trust step: this call works in no project.
+		await run(["env", "JUNE_TRUSTED=1", join(p.bin, slot.name), "models"], 90_000);
+	} catch {
+		return "failed";
+	}
+	const expires = Date.parse(readJson(join(slot.dir!, AGY_TOKEN))?.token?.expiry ?? "");
+	return Number.isFinite(expires) && expires > now + 300_000 ? "refreshed" : "failed";
 }
 
 async function refreshInside(
