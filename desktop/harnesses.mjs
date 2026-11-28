@@ -90,7 +90,10 @@ export const HARNESSES = {
 			"promptFlag": "--prompt"
 		},
 		"dispatch": {
-			"launchable": false
+			"launchable": true,
+			"flags": ["--auto"],
+			"resume": { "kind": "flag", "flag": "--session" },
+			"sessionLookup": "opencode"
 		}
 	},
 	"agy": {

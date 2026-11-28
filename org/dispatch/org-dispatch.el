@@ -1807,7 +1807,27 @@ Harnesses that pick their own IDs declare a sessionLookup in the shared table."
                         (search-forward (encode-coding-string dir 'utf-8) nil t))
                       (file-name-base file)))
                (sort (file-expand-wildcards (expand-file-name "~/.gemini/antigravity-cli/conversations/*.db"))
-                     #'file-newer-than-file-p)))))
+                     #'file-newer-than-file-p)))
+    ;; OpenCode keeps sessions in its database, shared by every account; ask it.
+    ("opencode"
+     (let ((sessions (org-dispatch--opencode-sessions agent dir)))
+       (alist-get 'id (seq-find (lambda (s) (and (equal (alist-get 'directory s) dir)
+                                                 (numberp (alist-get 'created s))
+                                                 (> (/ (alist-get 'created s) 1000.0) (- since 5))))
+                                (sort sessions (lambda (a b) (> (or (alist-get 'created a) 0) (or (alist-get 'created b) 0))))))))))
+
+(defun org-dispatch--opencode-sessions (agent dir &rest args)
+  "OpenCode's recent sessions in DIR, as `opencode session list' prints them.
+ARGS runs another opencode subcommand instead; then only success matters."
+  (let ((default-directory (file-name-as-directory dir))
+        ;; Inside June's account wrappers the plain name picks an account; none needs to trust DIR for this.
+        (process-environment (cons "JUNE_TRUSTED=1" process-environment)))
+    (with-temp-buffer
+      (let ((status (ignore-errors
+                      (apply #'call-process (or (org-dispatch--command agent) agent) nil (list t nil) nil
+                             (or args '("session" "list" "--format" "json" "-n" "20"))))))
+        (cond (args (eq status 0))
+              ((eq status 0) (ignore-errors (json-parse-string (buffer-string) :object-type 'alist :array-type 'list))))))))
 
 (defun org-dispatch--await-session (state agent dir since)
   "STATE with the session AGENT started in DIR, once it shows within 30 s.
@@ -2303,7 +2323,8 @@ only files whose text contains one of those strings."
     ("pi" (org-dispatch--session-file (cdr session)))
     ("claude" (org-dispatch--shared-claude-session-p (cdr session)))
     ("codex" (file-expand-wildcards (format (expand-file-name "~/.codex/sessions/*/*/*/rollout-*-%s.jsonl") (cdr session))))
-    ("agy" (file-exists-p (expand-file-name (concat (cdr session) ".db") "~/.gemini/antigravity-cli/conversations")))))
+    ("agy" (file-exists-p (expand-file-name (concat (cdr session) ".db") "~/.gemini/antigravity-cli/conversations")))
+    ("opencode" (org-dispatch--opencode-sessions (car session) "~" "export" (cdr session)))))
 
 (defun org-dispatch--retire-file ()
   (expand-file-name "retire.json" org-dispatch-state-dir))
