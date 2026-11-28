@@ -8,7 +8,7 @@ import { tempDir } from "./helpers.ts";
 
 const jwt = (payload: object) => `x.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.y`;
 
-test("accounts config takes harness counts and refuses unknown harnesses and a second keyring login", () => {
+test("accounts config takes harness counts and refuses unknown harnesses; every harness can have numbered accounts", () => {
 	assert.deepEqual(accountsConfig({ claude: 2, codex: 4 }), { harnesses: { claude: 2, codex: 4 }, commands: {} });
 	assert.deepEqual(accountsConfig(undefined).harnesses, {});
 	assert.throws(() => accountsConfig({ gemini: 1 }), /unknown harness/);

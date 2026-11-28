@@ -89,7 +89,7 @@ export function accountsConfig(raw: unknown): AccountsConfig {
 		if (!(name in HARNESSES)) throw new Error(`accounts.${name}: unknown harness; known are ${Object.keys(HARNESSES).join(", ")}`);
 		if (!(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= 9)) throw new Error(`accounts.${name} must be a count from 1 to 9`);
 		if (!hasFolders(HARNESSES[name as HarnessName]) && (count as number) > 1)
-			throw new Error(`accounts.${name}: one account per host, since its login lives in the system keyring`);
+			throw new Error(`accounts.${name}: one account per host, since June has no way to give it an account folder`);
 		harnesses[name as HarnessName] = count as number;
 	}
 	if (typeof commands !== "object" || commands === null || Array.isArray(commands)) throw new Error("accounts.commands must be an object");
