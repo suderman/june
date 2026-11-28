@@ -10,6 +10,8 @@ Jon wants verified increments committed, pushed and deployed, not left waiting f
 - Kit and cog run the desktop client from the same checkout through `programs.june.source`. Pull on each affected host, restart `june-desktop.service`, then verify its process uses the checkout and reconnects. The managed launcher and `june-desktop` IPC/keybinds must target that same instance. Do not add a local desktop-entry shadow or a transient service override. Over SSH, set `WAYLAND_DISPLAY` to the desktop service's value before IPC checks; Quickshell otherwise searches the wrong display.
 - Android has a bundled copy of shared JavaScript. When its code or shared behavior changes, build and install with `nix run .#android-install` if the phone is attached. Check focus first; do not launch or navigate away from the user's app just to verify installation. Leave charging wake enabled. Report when no phone is available.
 
+June's own config is declared in `~/.agents/june/config.json`, with her `AGENTS.md` beside it. Change it there, commit it in `~/.agents`, run `june harness apply` on kit and `june harness sync` on cog, and restart `june.service` when idle. `~/.config/june/config.json` is a read-only deployed copy; never edit it, since the next apply replaces it.
+
 Ordinary daemon and QML/JavaScript changes need only a pull and service restart, not a NixOS rebuild. Changes to Nix wrappers, Qt/runtime dependencies or host configuration need a June input update and activation. Get explicit approval before editing or activating `/etc/nixos`, or committing/pushing that repository. `JUNE_SOURCE=none` selects the packaged fallback.
 
 ## Safety

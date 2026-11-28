@@ -140,6 +140,7 @@ test("apply deploys every harness over its own state, repeats without writing, a
 	assert.deepEqual(json(join(home, ".gemini/config/skills.json")).entries.map((e: { path: string }) => e.path), [join(home, ".agents/skills"), join(home, "profile/skills")]);
 	assert.match(readFileSync(join(home, ".hermes/config.yaml"), "utf8"), /native: true[\s\S]*keep: yes[\s\S]*default: declared/);
 	assert.deepEqual(json(join(home, ".config/june/config.json")), { user: { name: "Jon" } });
+	assert.equal(statSync(join(home, ".config/june/config.json")).mode & 0o777, 0o444, "June's deployed config is read-only");
 
 	const before = snapshot(home);
 	apply(c);

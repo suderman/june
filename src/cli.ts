@@ -499,6 +499,14 @@ async function doctor(): Promise<number> {
 		config = loadConfig(p);
 		return `${p.config}/config.json${config.daemonHost ? `, daemon on ${config.daemonHost}` : ""}`;
 	});
+	check("declared config", () => {
+		// June's config is deployed from ~/.agents; a copy edited in place drifts until the next june harness apply undoes it.
+		const declared = `${homedir()}/.agents/june/config.json`;
+		if (!existsSync(declared)) return `no ${declared}; nothing to compare`;
+		if (!readFileSync(declared).equals(readFileSync(`${p.config}/config.json`)))
+			throw new Error(`${p.config}/config.json differs from ${declared}; change the declared one and run june harness apply`);
+		return `matches ${declared}`;
+	});
 	check("identity", () => {
 		if (config!.soulFile === undefined) throw new Error(`no SOUL.org in ${p.data}; june init creates it from the templates`);
 		accessSync(config!.soulFile, constants.R_OK);

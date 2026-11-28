@@ -235,15 +235,15 @@ const june: Adapter = {
 		if ("daemonHost" in config || "telegram" in config) throw new Error("june/config.json must be an object without daemonHost or telegram");
 	},
 	apply(c, dest) {
-		// June only reads these, so they are copied whole.
+		// June only reads these, so they are copied whole, and read-only: an edit belongs in ~/.agents, where apply
+		// would otherwise undo it unnoticed.
 		mkdirSync(dest, { recursive: true });
-		for (const file of ["config.json", "AGENTS.md"]) {
-			const target = join(dest, file);
-			if (!(isPlainFile(target) && readFileSync(target).equals(readFileSync(src(c, "june", file))))) writeAtomic(target, readFileSync(src(c, "june", file)), 0o644);
-		}
+		for (const file of ["config.json", "AGENTS.md"]) writeIfChanged(join(dest, file), readFileSync(src(c, "june", file)), 0o444);
 	},
 	verify(c, dest) {
 		verifyPlain("june", src(c, "june"), dest, ["config.json", "AGENTS.md"]);
+		for (const file of ["config.json", "AGENTS.md"])
+			if (mode(join(dest, file)) !== 0o444) throw new Error(`june: ${join(dest, file)} should be read-only; edit ${src(c, "june", file)} and run june harness apply`);
 	},
 };
 
