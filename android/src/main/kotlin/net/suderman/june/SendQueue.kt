@@ -492,3 +492,26 @@ sealed interface ChatInput {
         }
     }
 }
+
+/**
+ * The order of the steps around a change to the outbox, kept apart from Android so it is tested: the change; then, if
+ * it changed anything, the steps that tell background delivery and the widget (each may fail, logged, without
+ * stopping the rest); then the caller's callback, whatever happened; then the pass. So the job is set before a screen
+ * can close on the callback, and a failing scheduler or widget never leaves the caller waiting or the message unsent.
+ */
+object OutboxSteps {
+    fun run(change: () -> Boolean, arrange: List<() -> Unit>, done: (Result<Boolean>) -> Unit, after: () -> Unit, log: (String) -> Unit) {
+        val result = runCatching(change)
+        val changed = result.getOrDefault(false)
+        if (changed) for (step in arrange) runCatching(step).onFailure { log("outbox: not arranged: $it") }
+        runCatching { done(result) }.onFailure { log("outbox: callback failed: $it") }
+        if (changed) runCatching(after).onFailure { log("outbox: pass not started: $it") }
+    }
+
+    /**
+     * Which pairing a refusal was for: the address and the token together, so a corrected address or the same token
+     * saved again is a new chance. Not the token itself.
+     */
+    fun pairingHash(url: String, token: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("${url.trim()}\n${token.trim()}".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+}

@@ -15,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 
@@ -58,21 +57,49 @@ object Delivery {
         val written = written(app)
         io.execute {
             val q = queue(app)
-            val error = runCatching { q.add(SendQueue.newId(), kind, text, attachments, written) }.exceptionOrNull()
-            if (error != null) Log.w(TAG, "outbox: not kept: $error")
-            if (error == null) {
-                if (replace != null) runCatching { q.take(replace) }
-                // Before the box closes: once it has, Android may stop this process at any moment, and the job and
-                // the widget's line must already know what waits.
-                if (runCatching { q.refused().isEmpty() }.getOrDefault(true)) DeliveryJob.schedule(app)
-                AgendaWidget.updateAll(app)
-            }
-            main.post { done(error) }
-            if (error == null) {
-                refresh(app)
-                flush(app)
-            }
+            // The job and the widget's line are told before the box closes on DONE: once it has, Android may stop this
+            // process at any moment. Neither failing keeps DONE from running or the pass from starting (OutboxSteps).
+            OutboxSteps.run(
+                change = {
+                    q.add(SendQueue.newId(), kind, text, attachments, written)
+                    if (replace != null) runCatching { q.take(replace) }
+                    true
+                },
+                arrange = arrangements(app),
+                done = { r -> r.exceptionOrNull()?.let { Log.w(TAG, "outbox: not kept: $it") }; main.post { done(r.exceptionOrNull()) } },
+                after = { refresh(app); flush(app) },
+                log = { Log.w(TAG, it) },
+            )
         }
+    }
+
+    /** What lets the outbox go without June open: the job, unless the pairing was refused, and the widget's line. */
+    private fun arrangements(app: Context): List<() -> Unit> = listOf(
+        {
+            val q = queue(app)
+            if (q.entries().any { it.waiting } && q.refused().isEmpty()) check(DeliveryJob.schedule(app)) { "the background job could not be set" }
+        },
+        { AgendaWidget.updateAll(app) },
+    )
+
+    /**
+     * A change to the outbox from a screen that may close at once (Retry, a new pairing): the change, the job and the
+     * widget run on [io], and the caller waits for them up to 2 s, never for the network; the pass follows on its own.
+     */
+    private fun handOff(app: Context, change: () -> Boolean) {
+        val step = io.submit {
+            OutboxSteps.run(change, arrangements(app), done = { r -> r.exceptionOrNull()?.let { Log.w(TAG, "outbox: unchanged: $it") } }, after = { refresh(app); flush(app) }, log = { Log.w(TAG, it) })
+        }
+        runCatching { step.get(2, java.util.concurrent.TimeUnit.SECONDS) }.onFailure { Log.w(TAG, "outbox: still arranging: $it") }
+    }
+
+    /**
+     * Jon saved a pairing, in settings or over ADB: a refused outbox may go again, whether the token, the address or
+     * neither changed, and the job is set before the screen closes. A pairing still refused pauses it again.
+     */
+    fun paired(context: Context) {
+        val app = context.applicationContext
+        handOff(app) { queue(app).resume(); true }
     }
 
     /** Reads the outbox into [entries] and redraws the widget's line. */
@@ -86,7 +113,7 @@ object Delivery {
                 entries = list
                 paused = refused
             }
-            AgendaWidget.updateAll(app)
+            runCatching { AgendaWidget.updateAll(app) }.onFailure { Log.w(TAG, "outbox: widget not redrawn: $it") }
         }
     }
 
@@ -116,15 +143,10 @@ object Delivery {
         }
     }
 
-    /** Retry keeps the id and goes after what already waits. */
+    /** Retry keeps the id and goes after what already waits, with the job set in case June closes now. */
     fun retry(context: Context, id: String) {
         val app = context.applicationContext
-        io.execute {
-            if (runCatching { queue(app).retry(id) }.getOrDefault(false)) {
-                refresh(app)
-                flush(app)
-            }
-        }
+        handOff(app) { queue(app).retry(id) }
     }
 
     /** Takes a waiting or failed entry back, for Edit or Delete; TAKEN gets it on the main thread, or null when it went. */
@@ -202,8 +224,8 @@ object Delivery {
     }
 
     private fun tokenHash(context: Context): String {
-        val token = Pairing.load(context.applicationContext)?.token ?: return ""
-        return MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        val pairing = Pairing.load(context.applicationContext) ?: return ""
+        return OutboxSteps.pairingHash(pairing.url, pairing.token)
     }
 
     /**
@@ -248,17 +270,27 @@ class DeliveryJob : JobService() {
     companion object {
         private const val ID = 4103
 
-        /** Sets the job unless it is already set; replacing it would stop it while it runs. */
-        fun schedule(context: Context) {
-            val jobs = context.getSystemService(JobScheduler::class.java)
-            if (jobs.getPendingJob(ID) != null) return
-            jobs.schedule(
-                JobInfo.Builder(ID, ComponentName(context, DeliveryJob::class.java))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPersisted(true)
-                    .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-                    .build(),
-            )
+        /**
+         * Sets the job unless it is already set (replacing it would stop it while it runs). False, logged, when Android
+         * refused it or failed: the outbox then goes on the next Send, hello, boot or opening of June. Never throws.
+         */
+        fun schedule(context: Context): Boolean {
+            val set = runCatching {
+                val jobs = context.getSystemService(JobScheduler::class.java)
+                when {
+                    jobs == null -> false
+                    jobs.getPendingJob(ID) != null -> true
+                    else -> jobs.schedule(
+                        JobInfo.Builder(ID, ComponentName(context, DeliveryJob::class.java))
+                            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                            .setPersisted(true)
+                            .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                            .build(),
+                    ) == JobScheduler.RESULT_SUCCESS
+                }
+            }.onFailure { Log.w(TAG, "outbox: job not set: $it") }.getOrDefault(false)
+            if (!set) Log.w(TAG, "outbox: no background job; the outbox goes when June next runs")
+            return set
         }
     }
 }

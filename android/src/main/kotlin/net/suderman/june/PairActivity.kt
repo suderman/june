@@ -23,8 +23,9 @@ class PairActivity : Activity() {
         if (!token.isNullOrBlank()) {
             val url = intent.getStringExtra("url") ?: Pairing.DEFAULT_URL
             Pairing.save(this, Pairing(url, token))
-            // A new pairing lets a refused outbox go again (Delivery.kt).
-            Delivery.flush(this)
+            // A new pairing lets a refused outbox go again (Delivery.kt), with its job set before this closes; the
+            // send itself goes on after, so finish() still comes in onCreate as Theme.NoDisplay requires.
+            Delivery.paired(this)
             Log.i(TAG, "paired from the ADB shell with $url")
         }
         finish()

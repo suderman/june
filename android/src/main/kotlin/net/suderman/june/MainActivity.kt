@@ -247,7 +247,7 @@ private fun PairingForm() {
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A new pairing lets a refused outbox go again.
-        Button(onClick = { Pairing.save(context, Pairing(url, token)); token = ""; paired = true; Delivery.flush(context) }, enabled = url.isNotBlank() && token.isNotBlank()) { Text("Save") }
+        Button(onClick = { Pairing.save(context, Pairing(url, token)); token = ""; paired = true; Delivery.paired(context) }, enabled = url.isNotBlank() && token.isNotBlank()) { Text("Save") }
         OutlinedButton(onClick = { Pairing.clear(context); paired = false }, enabled = paired) { Text("Forget") }
     }
     // The outbox (Delivery.kt) in a file an older June cannot read: install an older build only while this says none.

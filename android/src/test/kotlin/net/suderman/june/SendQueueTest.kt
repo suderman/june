@@ -244,6 +244,52 @@ class SendQueueTest {
     }
 
     @Test
+    fun `a kept message sets the job and the widget before the callback, and the pass after it`() {
+        val seen = mutableListOf<String>()
+        OutboxSteps.run({ seen += "keep"; true }, listOf({ seen += "job" }, { seen += "widget" }), { r -> seen += "done:${r.isSuccess}" }, { seen += "pass" }, { seen += "log" })
+        assertEquals(listOf("keep", "job", "widget", "done:true", "pass"), seen)
+    }
+
+    @Test
+    fun `a scheduler or widget that fails never holds up the callback or the pass`() {
+        val seen = mutableListOf<String>()
+        OutboxSteps.run(
+            { seen += "keep"; true },
+            listOf({ seen += "job"; throw IllegalStateException("the background job could not be set") }, { seen += "widget"; throw RuntimeException("no widget host") }),
+            { r -> seen += "done:${r.isSuccess}" }, { seen += "pass" }, { seen += "log:${it.substringAfter(": ").substringBefore(':')}" },
+        )
+        assertEquals(listOf("keep", "job", "log:not arranged", "widget", "log:not arranged", "done:true", "pass"), seen)
+    }
+
+    @Test
+    fun `a message not kept is reported, with nothing arranged and no pass`() {
+        val seen = mutableListOf<String>()
+        OutboxSteps.run({ throw IllegalStateException("disk full") }, listOf({ seen += "job" }), { r -> seen += "done:${r.exceptionOrNull()?.message}" }, { seen += "pass" }, { seen += "log" })
+        assertEquals(listOf("done:disk full"), seen)
+        seen.clear()
+        // Retry on an entry that is no longer failed changes nothing.
+        OutboxSteps.run({ false }, listOf({ seen += "job" }), { r -> seen += "done:${r.getOrNull()}" }, { seen += "pass" }, { seen += "log" })
+        assertEquals(listOf("done:false"), seen)
+    }
+
+    @Test
+    fun `a callback that throws still lets the pass start`() {
+        val seen = mutableListOf<String>()
+        OutboxSteps.run({ true }, emptyList(), { throw IllegalStateException("screen gone") }, { seen += "pass" }, { seen += "log" })
+        assertEquals(listOf("log", "pass"), seen)
+    }
+
+    @Test
+    fun `a refusal is for one address and token together`() {
+        val a = OutboxSteps.pairingHash("wss://june.kit/", "token-1")
+        assertEquals(a, OutboxSteps.pairingHash(" wss://june.kit/ ", "token-1 "))
+        assertFalse("a corrected address is a new pairing", a == OutboxSteps.pairingHash("wss://june.cog/", "token-1"))
+        assertFalse("a new token is a new pairing", a == OutboxSteps.pairingHash("wss://june.kit/", "token-2"))
+        assertFalse(a.contains("token"))
+        assertEquals(24, a.length)
+    }
+
+    @Test
     fun `a list a newer June wrote is neither read nor overwritten`() {
         val dir = tmp.newFolder()
         val newer = """{"v":2,"entries":[{"id":"out-x"}]}"""
