@@ -6,13 +6,20 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.ByteArrayOutputStream
 
-/** A picture or file waiting to go with the next message: pictures as base64 JPEG, files as they are. */
-class Attachment(val name: String, val mimeType: String, val data: String, val thumb: Bitmap?, val mediaId: Long? = null) {
+/**
+ * A picture or file waiting to go with the next message: pictures as base64 JPEG, files as they are. [key] names its
+ * bytes in the draft folder (DraftStore).
+ */
+class Attachment(
+    val name: String, val mimeType: String, val data: String, val thumb: Bitmap?, val mediaId: Long? = null,
+    val key: String = java.util.UUID.randomUUID().toString(),
+) {
     val picture get() = thumb != null
 }
 
@@ -20,6 +27,12 @@ class Attachment(val name: String, val mimeType: String, val data: String, val t
  * The next message as it is being written: the words and what goes with them. Kept in the app's process rather than one
  * screen, so it survives the assistant sheet hiding while a picker or the camera shows, and the full screen shares it.
  * Limits are the daemon's (src/images.ts, src/inbox.ts), checked here so an attachment it would refuse never leaves.
+ *
+ * It is also the draft on disk (DraftStore, in filesDir/draft/), so an unsent message outlasts the process and a
+ * reboot; it is never sent by itself, only by Send. Every screen that reads or adds to it calls [open] first, which
+ * loads the saved draft once per process, so a share into a cold app adds to the saved draft rather than replacing it.
+ * Changes are saved half a second after they stop, at once when Send empties it, and [flush] saves on leaving a screen.
+ * The assistant sheet's screen offer is not part of it until Jon adds it.
  */
 object Outbox {
     const val MAX_PICTURES = 10
@@ -28,8 +41,16 @@ object Outbox {
     const val MAX_BASE64 = 30L * 1024 * 1024
     /** Pictures go at most this long on their long side, as the screen offer does; the daemon fits them to the model. */
     private const val LONG_SIDE = 1568
+    private const val SAVE_DELAY_MS = 500L
 
-    var draft by mutableStateOf("")
+    private var words by mutableStateOf("")
+    var draft: String
+        get() = words
+        set(value) {
+            if (value == words) return
+            words = value
+            changed()
+        }
     var items by mutableStateOf(emptyList<Attachment>())
         private set
     /** Why something was not attached, until the next change. */
@@ -40,17 +61,86 @@ object Outbox {
 
     fun add(item: Attachment) {
         items = items + item
+        // The bytes go once, before any index that names them: the writer runs one task at a time, in order.
+        store?.let { s -> writer.execute { runCatching { s.put(item.key, Base64.decode(item.data, Base64.NO_WRAP)) }.onFailure { Log.w(TAG, "draft attachment not saved: $it") } } }
+        changed()
     }
 
     fun remove(item: Attachment) {
         items = items - item
         notice = ""
+        changed()
     }
 
     fun clear() {
-        draft = ""
+        words = ""
         items = emptyList()
         notice = ""
+        // Sent: gone from disk now, waiting a moment for it, so a restart cannot bring back what already went.
+        flush()
+    }
+
+    private var store: DraftStore? = null
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val later = Runnable { save() }
+
+    /**
+     * Loads the saved draft, once per process; call it on the main thread before reading or adding. Anything already
+     * here (there should be nothing) goes after what was saved.
+     */
+    fun open(context: Context) {
+        if (store != null) return
+        val s = DraftStore(java.io.File(context.applicationContext.filesDir, "draft"))
+        val saved = runCatching { s.load() }.onFailure { Log.w(TAG, "draft unreadable: $it") }.getOrNull() ?: DraftStore.Saved("", emptyList())
+        store = s
+        val restored = saved.files.mapNotNull { f ->
+            runCatching {
+                val bytes = s.bytes(f.key)
+                Attachment(f.name, f.mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP), if (f.picture) thumb(bytes) else null, f.mediaId, f.key)
+            }.onFailure { Log.w(TAG, "draft attachment unreadable: $it") }.getOrNull()
+        }
+        val typed = words
+        words = when {
+            typed.isEmpty() -> saved.text
+            saved.text.isEmpty() -> typed
+            else -> "${saved.text}\n$typed"
+        }
+        val before = items
+        items = restored + before
+        before.forEach { item -> writer.execute { runCatching { s.put(item.key, Base64.decode(item.data, Base64.NO_WRAP)) } } }
+        if (before.isNotEmpty() || typed.isNotEmpty()) changed()
+        if (saved.text.isNotEmpty() || restored.isNotEmpty()) Log.i(TAG, "draft restored: ${saved.text.length} characters, ${restored.size} attachments")
+    }
+
+    /** Saves what is pending now, waiting a moment for it: on leaving a screen, when the process may not come back. */
+    fun flush() {
+        if (store == null) return
+        main.removeCallbacks(later)
+        val done = save() ?: return
+        runCatching { done.get(2, java.util.concurrent.TimeUnit.SECONDS) }.onFailure { Log.w(TAG, "draft flush slow or failed: $it") }
+    }
+
+    private fun changed() {
+        if (store == null) return
+        main.removeCallbacks(later)
+        main.postDelayed(later, SAVE_DELAY_MS)
+    }
+
+    /** Hands the draft as it is now to the writer, in order after any attachment being kept. */
+    private fun save(): java.util.concurrent.Future<*>? {
+        val s = store ?: return null
+        main.removeCallbacks(later)
+        val text = words
+        val attached = items.map { DraftFile(it.key, it.name, it.mimeType, it.picture, it.mediaId) }
+        return writer.submit { runCatching { s.save(text, attached) }.onFailure { Log.w(TAG, "draft not saved: $it") } }
+    }
+
+    /** The strip's small picture for a saved JPEG, as [picture] makes it. */
+    private fun thumb(jpeg: ByteArray): Bitmap? {
+        val full = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+        val t = 120f / maxOf(full.width, full.height)
+        return Bitmap.createScaledBitmap(full, maxOf(1, (full.width * t).toInt()), maxOf(1, (full.height * t).toInt()), true)
     }
 
     /**
@@ -150,6 +240,8 @@ class ChatShareActivity : androidx.activity.ComponentActivity() {
         }
         val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
         if (uris.isEmpty() && text == null) return finish()
+        // A share can start the app cold: the saved draft loads first, so what is shared is added to it.
+        Outbox.open(this)
         val alreadyPictures = Outbox.pictures.size
         val alreadyFiles = Outbox.files.size
         val alreadyBase64 = Outbox.base64()

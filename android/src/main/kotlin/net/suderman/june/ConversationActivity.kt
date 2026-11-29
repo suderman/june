@@ -42,6 +42,8 @@ class ConversationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The unsent draft, from disk if the process is new, before the composer reads it.
+        Outbox.open(this)
         link = Link(this)
         // Opened for a moment in June's history (june://at/ID): its day shows once the link is up.
         intent?.dataString?.let(::momentOf)?.let(link::openMoment)
@@ -167,7 +169,13 @@ class ConversationActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        Outbox.flush()
+        super.onPause()
+    }
+
     override fun onStop() {
+        Outbox.flush()
         link.close()
         super.onStop()
     }

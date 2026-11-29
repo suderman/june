@@ -19,7 +19,8 @@
   fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew"];};
   src = lib.fileset.toSource {
     root = ../desktop;
-    fileset = lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs") ../desktop;
+    # The helper scripts too: attach.sh reads attachments and draft.sh keeps the unsent draft.
+    fileset = lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh") ../desktop;
   };
   config = runCommand "june-desktop-config" {} "cp -r ${src} $out";
   # The base avatar set: labelled placeholder poses, until June's art exists.

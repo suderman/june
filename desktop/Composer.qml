@@ -12,6 +12,17 @@ Rectangle {
   property var send: (text, followUp) => true
   property var stop: () => {}
   property alias text: input.text
+  // The one draft every compose bar shares (shell.qml `draft`, kept on disk by DraftKeeper.qml): this bar shows it,
+  // and what is typed here goes back through `setDraft`, so live June, the strip and the strip window hold the same words.
+  property string draft: ""
+  property var setDraft: null
+  onDraftChanged: showDraft()
+  Component.onCompleted: showDraft()
+  function showDraft() {
+    if (input.text === draft) return;
+    input.text = draft;
+    input.cursorPosition = input.length;
+  }
   // What waits for the next message ({ kind, name, mimeType, data }), how to drop one, attach the clipboard (calling
   // `fallback` to paste words when it holds no picture or file), and pick files.
   property var attachments: []
@@ -127,6 +138,7 @@ Rectangle {
       color: Theme.balloonInk
       placeholderTextColor: Theme.consoleLook || Theme.neon ? Theme.muted : "#9a958a"
       background: null
+      onTextChanged: if (composer.setDraft && text !== composer.draft) composer.setDraft(text)
       onActiveFocusChanged: if (activeFocus && composer.normalMode) composer.enteredInsert()
       Keys.onPressed: event => {
         if (event.key === Qt.Key_Tab && composer.tabAction) { composer.tabAction(); event.accepted = true; return; }

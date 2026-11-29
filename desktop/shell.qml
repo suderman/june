@@ -24,6 +24,7 @@ import "scenery.mjs" as Scenery
 import "console.mjs" as Console
 import "desktop.mjs" as Desktop
 import "attach.mjs" as Attach
+import "draft.mjs" as Draft
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
 
@@ -559,8 +560,6 @@ ShellRoot {
     const fromMini = miniShown;
     targetScreen = fromMini ? miniScreen : focusedScreen();
     cardSteady = fromMini;
-    // A draft started in live June carries on in the strip.
-    if (fromMini && live.draft !== "") { composer.text = live.draft; live.draft = ""; }
     if (fromMini) miniBridge = true;
     else hideMini();
     overlayLeader = false;
@@ -582,7 +581,6 @@ ShellRoot {
     if (!shown) return;
     if (!liveEnabled) { hide(); return; }
     miniScreen = targetScreen;
-    if (composer.text !== "") { live.draft = composer.text; composer.clear(); }
     live.instant = true;
     miniShown = true;
     miniSummoned = true;
@@ -764,6 +762,8 @@ ShellRoot {
       return true;
     }
     stop: () => root.stopJune()
+    draft: root.draft
+    setDraft: text => root.draft = text
     attachments: root.outbox
     unattach: index => root.unattach(index)
     paste: fallback => root.pasteInto(fallback)
@@ -841,12 +841,21 @@ ShellRoot {
     const read = Attach.parse(text);
     if (read.items.length === 0 && read.refused.length === 0) return;
     pasteFallback = null;
-    const admitted = Attach.admit(outbox, read.items);
+    const admitted = Attach.admit(outbox, Draft.keyed(read.items));
     outbox = admitted.outbox;
     const refused = read.refused.concat(admitted.refused);
     if (refused.length > 0) say("not attached: " + refused.join("; "));
   }
   function unattach(index) { outbox = outbox.filter((_, i) => i !== index); }
+
+  // The words every compose bar shares (Composer.qml). With the outbox they are the draft DraftKeeper keeps on disk, so
+  // an unsent message outlasts a restart; it is never sent by itself, only by submit().
+  property string draft: ""
+  DraftKeeper {
+    draft: root.draft
+    outbox: root.outbox
+    onRestored: (text, outbox) => { root.outbox = outbox; root.draft = text; }
+  }
   // file:// URLs from a picker or a drop, as paths.
   function pathsOf(urls) { return Array.from(urls).map(u => decodeURIComponent(String(u).replace(/^file:\/\//, ""))).filter(p => p.startsWith("/")); }
 
@@ -1516,6 +1525,8 @@ ShellRoot {
         opacity: root.cardSteady ? 1 : page.inputPhase
         send: (text, followUp) => root.submit(text, followUp)
         stop: () => root.stopJune()
+        draft: root.draft
+        setDraft: text => root.draft = text
         attachments: root.outbox
         unattach: index => root.unattach(index)
         paste: fallback => root.pasteInto(fallback)

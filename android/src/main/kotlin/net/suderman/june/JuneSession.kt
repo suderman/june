@@ -44,6 +44,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
 
     override fun onCreate() {
         super.onCreate()
+        Outbox.open(context)
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
     }
@@ -160,6 +161,8 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         dismissal = null
         stopWatchingUnlock()
         link.close()
+        // A voice-interaction session, not an activity: no pause or stop of its own saves the draft, so hiding does.
+        Outbox.flush()
         // Stopped, not just paused: Compose pauses its frame clock only on stop, and the hidden sheet's badge animation
         // otherwise kept the main thread busy around the clock. The next show resumes through start.
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)

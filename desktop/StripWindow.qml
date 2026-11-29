@@ -506,6 +506,8 @@ FloatingWindow {
       anchors.bottomMargin: win.layout.columns ? 16 : 8
       send: (text, followUp) => win.shell.submit(text, followUp)
       stop: () => win.shell.stopJune()
+      draft: win.shell.draft
+      setDraft: text => win.shell.draft = text
       attachments: win.shell.outbox
       unattach: index => win.shell.unattach(index)
       paste: fallback => win.shell.pasteInto(fallback)

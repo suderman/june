@@ -24,6 +24,8 @@ class AttachActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android may have ended the process while the picker or camera showed: what comes back joins the saved draft.
+        Outbox.open(this)
         // Recreated after a rotation or a trip to the background, the picker is already open: wait for its answer.
         if (savedInstanceState != null) return
         when (intent.getStringExtra(SOURCE)) {

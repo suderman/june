@@ -34,8 +34,9 @@ PanelWindow {
   readonly property bool hovered: hover.hovered
   // Height from the screen's bottom edge to the top of June's panel, for ShelfWindow to perch right on it.
   readonly property real panelTopFromBottom: (cell.item ? panel.height : 0) + (inputShown ? gap + composer.height : 0) + dock + gap
-  // The draft, so it moves to the strip's compose bar and back.
-  property alias draft: composer.text
+  // The draft every compose bar shares (Composer.qml), so it moves to the strip's compose bar and back.
+  property string draft: ""
+  property var setDraft: null
   // Modal keyboard state: INSERT (typing) ↔ NORMAL (navigating mini June & jumping to shelf clankers 1–9).
   property bool normalMode: false
   property bool leader: false
@@ -302,6 +303,8 @@ PanelWindow {
         anchors.bottomMargin: win.dock
         send: win.send
         stop: win.stop
+        draft: win.draft
+        setDraft: win.setDraft
         attachments: win.attachments
         unattach: win.unattach
         paste: win.paste
