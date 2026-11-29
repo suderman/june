@@ -80,6 +80,32 @@ object Outbox {
         flush()
     }
 
+    /**
+     * The outbox kept what Send took (TEXT and the attachments named by KEYS): those leave the draft, and anything typed
+     * or added while it was being kept stays.
+     */
+    fun clearSent(text: String, keys: Set<String>) {
+        val rest = when {
+            words == text -> ""
+            words.startsWith(text) -> words.removePrefix(text).trimStart()
+            else -> words
+        }
+        if (rest.isEmpty() && items.all { it.key in keys }) return clear()
+        words = rest
+        items = items.filterNot { it.key in keys }
+        notice = ""
+        changed()
+    }
+
+    /** Edit on a queued or failed message: its words and attachments come back into the draft, after what is there. */
+    fun restore(text: String, attachments: List<Pair<QueuedFile, ByteArray>>) {
+        for ((f, bytes) in attachments) add(Attachment(f.name, f.mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP), if (f.picture) thumb(bytes) else null))
+        if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$draft\n$text"
+    }
+
+    /** What Send hands the outbox: each attachment's description and bytes, in the draft's order. */
+    fun queued(): List<Pair<QueuedFile, ByteArray>> = items.map { QueuedFile(it.key, it.name, it.mimeType, it.picture) to Base64.decode(it.data, Base64.NO_WRAP) }
+
     private var store: DraftStore? = null
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())

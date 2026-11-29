@@ -1,0 +1,233 @@
+package net.suderman.june
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.math.BigDecimal
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * The phone's outbox against the contract it shares with June's Node tests (outbox-contract.json, read there by
+ * test/outbox.test.ts), and what only the phone does: concurrent sends and a list a newer app wrote.
+ */
+class SendQueueTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val contract: JSONObject by lazy {
+        JSONObject(javaClass.classLoader!!.getResource("outbox-contract.json")!!.readText())
+    }
+
+    private fun JSONArray?.objects() = (0 until (this?.length() ?: 0)).map { this!!.getJSONObject(it) }
+    private fun JSONArray?.strings() = (0 until (this?.length() ?: 0)).map { this!!.getString(it) }
+
+    /** A JSON value as plain data, numbers by value, so 3000 and 3000L compare equal. */
+    private fun canon(value: Any?): Any? = when (value) {
+        is JSONObject -> value.keys().asSequence().sorted().associateWith { canon(value.get(it)) }
+        is JSONArray -> (0 until value.length()).map { canon(value.get(it)) }
+        is Number -> BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
+        JSONObject.NULL -> null
+        else -> value
+    }
+
+    @Test
+    fun `words read as the desktop reads them, and commands never become messages`() {
+        for (case in contract.getJSONArray("input").objects()) {
+            val text = case.getString("text")
+            val want = case.getJSONObject("read")
+            val got = when (val r = ChatInput.read(text)) {
+                ChatInput.Empty -> JSONObject().put("kind", "empty")
+                is ChatInput.Command -> JSONObject().put("kind", "command").put("name", r.name).put("args", r.args)
+                is ChatInput.Refuse -> JSONObject().put("kind", "refuse").put("message", r.message)
+                is ChatInput.Submit -> JSONObject().put("kind", "submit").put("text", r.text)
+            }
+            assertEquals(JSONObject.quote(text), canon(want), canon(got))
+        }
+    }
+
+    @Test
+    fun `each attempt sends the contract's submit`() {
+        for (case in contract.getJSONArray("frames").objects()) {
+            val entry = SendQueue.entryOf(case.getJSONObject("entry")) ?: return fail("unreadable entry: ${case.getString("about")}")
+            val c = case.getJSONObject("clock")
+            val data = case.optJSONObject("data") ?: JSONObject()
+            val frame = SendQueue.frame(entry, case.getJSONArray("features").strings().toSet(), SendingClock(c.getLong("now"), c.getInt("boot"), c.getLong("elapsed"))) {
+                Base64.getDecoder().decode(data.getString(it.key))
+            }
+            assertEquals(case.getString("about"), canon(case.getJSONObject("frame")), canon(frame))
+        }
+    }
+
+    @Test
+    fun `an attempt ends as its frames say, and only the unauthorized frame is a refusal`() {
+        val id = "out-77777777-7777-4777-8777-777777777777"
+        for (case in contract.getJSONArray("exchanges").objects()) {
+            val about = case.getString("about")
+            var built: Set<String>? = null
+            val exchange = Exchange(id, "bg-hello") { features -> built = features; JSONObject().put("op", "submit") }
+            var sent: JSONObject? = null
+            for (frame in case.getJSONArray("frames").objects()) exchange.receive(frame)?.let { sent = it }
+            if (case.has("ended")) exchange.ended(case.getString("ended"))
+            exchange.ended("no answer")
+            assertEquals(about, case.getBoolean("sent"), sent != null)
+            if (sent != null) {
+                assertEquals(about, id, sent.getString("requestId"))
+                assertEquals(about, case.getJSONArray("features").strings().toSet(), built)
+            }
+            val want = case.getJSONObject("outcome")
+            when (val got = exchange.outcome) {
+                is Outcome.Accepted -> { assertEquals(about, "accepted", want.getString("type")); assertEquals(about, want.getLong("submissionId"), got.submissionId) }
+                is Outcome.Failed -> { assertEquals(about, "failed", want.getString("type")); assertEquals(about, want.getString("reason"), got.reason) }
+                is Outcome.Refused -> assertEquals(about, "refused", want.getString("type"))
+                is Outcome.Unreachable -> assertEquals(about, "unreachable", want.getString("type"))
+                null -> fail("no outcome: $about")
+            }
+        }
+    }
+
+    @Test
+    fun `the outbox moves as the contract's scenarios say`() {
+        for (scenario in contract.getJSONArray("scenarios").objects()) {
+            val about = scenario.getString("about")
+            val dir = tmp.newFolder()
+            var q = SendQueue(dir)
+            for ((n, step) in scenario.getJSONArray("steps").objects().withIndex()) {
+                val at = "$about, step ${n + 1}"
+                when {
+                    step.has("add") -> {
+                        val a = step.getJSONObject("add")
+                        val files = a.optJSONArray("files").objects().map { f ->
+                            QueuedFile(f.getString("key"), f.getString("name"), f.getString("mimeType"), f.getBoolean("picture")) to Base64.getDecoder().decode(f.getString("data"))
+                        }
+                        val added = runCatching { q.add(a.getString("id"), a.getString("kind"), a.getString("text"), files, WrittenClock(a.getLong("at"), "America/Edmonton", 12, 1000)) }
+                        assertEquals(at, step.optBoolean("ok", true), added.isSuccess)
+                    }
+                    step.has("send") -> {
+                        val script = step.getJSONArray("send").strings().toMutableList()
+                        val sent = mutableListOf<String>()
+                        q.deliver({ step.getLong("at") }) { e ->
+                            sent += e.id
+                            if (script.isEmpty()) fail("$at: more sent than scripted")
+                            val o = script.removeAt(0)
+                            when {
+                                o == "accepted" -> Outcome.Accepted(sent.size.toLong())
+                                o == "unreachable" -> Outcome.Unreachable("off the tailnet")
+                                o == "refused" -> Outcome.Refused("This device is not paired with June")
+                                o.startsWith("failed:") -> Outcome.Failed(o.removePrefix("failed:"))
+                                else -> error("unknown outcome $o")
+                            }
+                        }
+                        assertEquals(at, step.getJSONArray("sent").strings(), sent)
+                    }
+                    // The process died with an entry on its way: a new process finds it sending.
+                    step.has("crash") -> { q.next(); q.crashed(); q = SendQueue(dir) }
+                    step.has("retry") -> assertEquals(at, step.getBoolean("ok"), q.retry(step.getString("retry")))
+                    step.has("resume") -> q.resume()
+                    step.has("fold") -> q.folded(step.getJSONArray("fold").strings().toSet(), step.getLong("at"))
+                    step.has("tidy") -> q.tidy(step.getLong("tidy"))
+                    step.has("take") -> {
+                        val got = q.take(step.getString("take"))
+                        assertEquals(at, step.getBoolean("ok"), got != null)
+                        if (got != null) {
+                            assertEquals(at, step.getString("text"), got.first.text)
+                            assertEquals(at, step.getInt("files"), got.second.size)
+                        }
+                    }
+                    step.has("expect") -> {
+                        val want = step.getJSONArray("expect").objects()
+                        val got = q.entries()
+                        assertEquals(at, want.map { it.getString("id") }, got.map { it.id })
+                        for ((w, e) in want.zip(got)) {
+                            assertEquals(at, w.getString("state"), e.state)
+                            if (w.has("attempts")) assertEquals(at, w.getInt("attempts"), e.attempts)
+                            if (w.has("text")) assertEquals(at, w.getString("text"), e.text)
+                            if (w.has("error")) assertEquals(at, w.getString("error"), e.error)
+                            if (w.has("files")) assertEquals(at, w.getInt("files"), e.files.size)
+                        }
+                        if (step.has("refused")) assertEquals(at, step.getBoolean("refused"), q.refused().isNotEmpty())
+                        if (step.has("folders")) assertEquals(at, step.getJSONArray("folders").strings(), dir.listFiles()!!.filter { it.isDirectory }.map { it.name }.sorted())
+                    }
+                    else -> fail("$at: unknown step")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `an entry is kept on disk before anything is sent, and its bytes are read back as written`() {
+        val dir = tmp.newFolder()
+        val bytes = ByteArray(300_000) { (it * 31).toByte() }
+        SendQueue(dir).add("out-a", "chat", "words", listOf(QueuedFile("k1", "big.bin", "application/octet-stream", false) to bytes), WrittenClock(1, "UTC", 3, 4))
+        // Another instance, as a new process would open it.
+        val again = SendQueue(dir)
+        val e = again.entries().single()
+        assertEquals("queued", e.state)
+        assertTrue(bytes.contentEquals(again.bytes(e, e.files.single())))
+        assertTrue(File(dir, "queue.json").readText().contains("\"words\""))
+        assertFalse("no temporary files left", dir.walk().any { it.name.startsWith(".tmp") })
+    }
+
+    @Test
+    fun `concurrent Sends and passes deliver every entry exactly once, in no lost or doubled state`() {
+        val dir = tmp.newFolder()
+        val pool = Executors.newFixedThreadPool(6)
+        val delivered = ConcurrentHashMap<String, Int>()
+        val ids = (0 until 120).map { "out-c$it" }
+        for (chunk in ids.chunked(30)) pool.execute {
+            val q = SendQueue(dir)
+            for (id in chunk) q.add(id, "chat", id, emptyList(), WrittenClock(1, "UTC", 1, 1))
+        }
+        repeat(2) {
+            pool.execute {
+                val q = SendQueue(dir)
+                repeat(200) {
+                    q.deliver({ 5 }) { e -> delivered.merge(e.id, 1, Int::plus); Outcome.Accepted(1) }
+                    Thread.sleep(1)
+                }
+            }
+        }
+        pool.shutdown()
+        assertTrue(pool.awaitTermination(60, TimeUnit.SECONDS))
+        SendQueue(dir).deliver({ 5 }) { e -> delivered.merge(e.id, 1, Int::plus); Outcome.Accepted(1) }
+        assertEquals(ids.toSet(), delivered.keys)
+        assertTrue("each sent once: $delivered", delivered.values.all { it == 1 })
+        assertTrue(SendQueue(dir).entries().all { it.state == "accepted" })
+    }
+
+    @Test
+    fun `a list a newer June wrote is neither read nor overwritten`() {
+        val dir = tmp.newFolder()
+        val newer = """{"v":2,"entries":[{"id":"out-x"}]}"""
+        File(dir, "queue.json").writeText(newer)
+        val q = SendQueue(dir)
+        assertThrows(IllegalStateException::class.java) { q.add("out-a", "chat", "hi", emptyList(), WrittenClock(1, "UTC", 1, 1)) }
+        assertThrows(IllegalStateException::class.java) { q.next() }
+        assertEquals(newer, File(dir, "queue.json").readText())
+        assertFalse(File(dir, "out-a").exists())
+    }
+
+    @Test
+    fun `a damaged list is an empty one, and an attachment gone from the phone fails for good`() {
+        val dir = tmp.newFolder()
+        File(dir, "queue.json").writeText("{not json")
+        val q = SendQueue(dir)
+        assertNull(q.next())
+        q.add("out-a", "chat", "look", listOf(QueuedFile("k1", "a.jpg", "image/jpeg", true) to byteArrayOf(1, 2)), WrittenClock(1, "UTC", 1, 1))
+        File(File(dir, "out-a"), "k1").delete()
+        val e = q.next()!!
+        val exchange = Exchange(e.id, "bg-hello") { f -> SendQueue.frame(e, f, SendingClock(2, 1, 2)) { q.bytes(e, it) } }
+        assertNull(exchange.receive(JSONObject().put("type", "hello").put("features", JSONArray())))
+        assertTrue(exchange.outcome is Outcome.Failed)
+    }
+}

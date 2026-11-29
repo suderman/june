@@ -192,6 +192,14 @@ class AgendaWidget : AppWidgetProvider() {
             views.setPendingIntentTemplate(R.id.agenda_list, PendingIntent.getActivity(context, 3,
                 Intent(context, WidgetTapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             val ticked = ticked(context)
+            // What waits in the outbox, from its file, so it shows without June open; a tap opens the chat's list.
+            val outbox = Delivery.widgetLine(context)
+            views.setViewVisibility(R.id.agenda_outbox, if (outbox == null) View.GONE else View.VISIBLE)
+            if (outbox != null) {
+                views.setTextViewText(R.id.agenda_outbox, outbox.first)
+                views.setColorStateList(R.id.agenda_outbox, "setTextColor", if (outbox.second) R.color.agenda_accent else R.color.agenda_muted)
+                views.setOnClickPendingIntent(R.id.agenda_outbox, openView(15, "chat"))
+            }
 
             val stored = AgendaStore.load(context)
             if (stored == null) {

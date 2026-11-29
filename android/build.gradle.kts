@@ -32,6 +32,9 @@ android {
         compose = true
     }
 
+    // AGP 9 gives JVM tests only to the tested build type: release, the one Nix builds, so the tests reuse its classes.
+    testBuildType = "release"
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -57,4 +60,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // QuickJS, to run the decisions the phone shares with the desktop client (assets/june.js, built by Nix).
     implementation("io.github.dokar3:quickjs-kt:1.0.15")
+    // JVM tests of the plain classes (SendQueue.kt against the outbox contract shared with June's Node tests); the real
+    // org.json, since the one in android.jar is only stubs off the phone.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

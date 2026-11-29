@@ -365,23 +365,11 @@ class Link(private val context: Context) {
     }
 
     /**
-     * Send the user's words, with `images` as base64 JPEG and `files` as they are; `followUp` queues them behind a busy
-     * run rather than steering it.
+     * A command (/stop, /status and the like, ChatInput) on the live link, as the desktop sends it; false when not
+     * linked, since a command never queues. Messages go through the outbox instead (Delivery.kt).
      */
-    fun submit(text: String, followUp: Boolean = false, images: List<String> = emptyList(), files: List<Attachment> = emptyList()): Boolean {
-        if (text.isBlank() && images.isEmpty() && files.isEmpty()) return true
-        val ws = socket ?: return false
-        if (status !is LinkStatus.Linked) return false
-        val request = JSONObject()
-            .put("op", "submit").put("requestId", requestId()).put("text", text).put("source", "apk")
-            .put("whenBusy", if (followUp) "followUp" else "steer")
-        if (images.isNotEmpty()) request.put("images", org.json.JSONArray(images.map { JSONObject().put("type", "image").put("data", it).put("mimeType", "image/jpeg") }))
-        if (files.isNotEmpty()) request.put("files", org.json.JSONArray(files.map { JSONObject().put("name", it.name).put("mimeType", it.mimeType).put("data", it.data) }))
-        if (!ws.send(request.toString())) return false
-        // Sent from a past day, the message joins today's conversation, so the strip follows it there.
-        backToToday()
-        return true
-    }
+    fun command(name: String, args: String): Boolean =
+        send(JSONObject().put("op", "command").put("name", name).apply { if (args.isNotEmpty()) put("args", args) })
 
     fun stop() {
         socket?.send(JSONObject().put("op", "command").put("requestId", requestId()).put("name", "stop").toString())
@@ -427,6 +415,8 @@ class Link(private val context: Context) {
                         "hello" -> {
                             helloSeen = true
                             refusals = 0
+                            // This pairing is let in: what waits in the outbox goes now.
+                            Delivery.linked(context)
                             status = LinkStatus.Linked(reply.optString("device"))
                             avatarPath = reply.optString("avatar").takeIf { it.isNotEmpty() }
                             attachedPath = reply.optString("attached").takeIf { it.isNotEmpty() }
@@ -455,6 +445,8 @@ class Link(private val context: Context) {
                         }
                         "view" -> {
                             items = if (reply.optBoolean("reset")) parseItems(reply.getJSONArray("items")) else applyChanges(items, reply.optJSONArray("changes") ?: org.json.JSONArray())
+                            // Delivered messages the conversation now shows leave the outbox's list.
+                            Delivery.seen(context, items.mapNotNull { i -> i.raw.optString("ref").takeIf { i.kind == "user" && it.isNotEmpty() } }.toSet())
                             reply.optJSONObject("state")?.let { state = ViewState.from(it); boardsMoved(it) }
                             // A fresh view, on attach or at the day's start: the days may have moved on.
                             if (reply.optBoolean("reset")) listDays()

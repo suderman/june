@@ -142,6 +142,8 @@
             android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:noHistory="true"
             android:taskAffinity="" />
         <service android:name=".TaskEditJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The outbox's persisted background pass (Delivery.kt): queued messages and captures go once June is reachable. -->
+        <service android:name=".DeliveryJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name=".ViewPickerActivity" android:exported="false" android:label="Show in widget"
             android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" android:excludeFromRecents="true"
             android:taskAffinity="" />

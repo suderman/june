@@ -409,11 +409,38 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val showing = offered?.takeIf { attach }
         val waiting = Outbox.items
         val anything = Outbox.draft.isNotBlank() || showing != null || waiting.isNotEmpty()
-        val canSend = link.status is LinkStatus.Linked && anything
-        val send = {
-            if (canSend && link.submit(Outbox.draft, images = Outbox.pictures.map { it.data } + listOfNotNull(showing?.jpeg()), files = Outbox.files)) {
-                Outbox.clear()
-                if (showing != null) used = true
+        // Send keeps the message in the outbox first (Delivery.kt), linked or not; the draft clears once it is kept.
+        var keeping by remember { mutableStateOf(false) }
+        // Why Send did nothing (a command offline, /new, a message that could not be kept), until the words change.
+        var sendNotice by remember { mutableStateOf("") }
+        LaunchedEffect(Outbox.draft) { sendNotice = "" }
+        val canSend = anything && !keeping
+        val send = send@{
+            if (!canSend) return@send
+            val input = ChatInput.read(Outbox.draft)
+            val plain = waiting.isEmpty() && showing == null
+            when {
+                plain && input is ChatInput.Command -> {
+                    // A command acts now or not at all: it never queues.
+                    if (link.command(input.name, input.args)) Outbox.clear() else sendNotice = "/${input.name} needs a connection"
+                    return@send
+                }
+                plain && input is ChatInput.Refuse -> { sendNotice = input.message; return@send }
+            }
+            val text = Outbox.draft
+            val attachments = Outbox.queued()
+            val keys = attachments.map { it.first.key }.toSet()
+            val screenShot = showing?.let { listOf(QueuedFile(java.util.UUID.randomUUID().toString(), "screen from ${it.app}", "image/jpeg", true) to android.util.Base64.decode(it.jpeg(), android.util.Base64.NO_WRAP)) }.orEmpty()
+            keeping = true
+            // Pictures first, as the daemon numbers them, the screen after the ones Jon added.
+            Delivery.send(context, "chat", text, attachments.filter { it.first.picture } + screenShot + attachments.filterNot { it.first.picture }) { error ->
+                keeping = false
+                if (error == null) {
+                    Outbox.clearSent(text, keys)
+                    if (screenShot.isNotEmpty()) used = true
+                    // Sent from a past day, the message joins today's conversation, so the strip follows it there.
+                    link.backToToday()
+                } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
             }
         }
         // Track in-flight recent-image IDs so rapid taps step cleanly through 1st, 2nd, 3rd newest screenshots.
@@ -455,6 +482,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         val chatAttachments: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
+                Pending(Delivery.entries, Delivery.paused, palette)
                 if (offered != null) Row(
                     Modifier.padding(top = 8.dp)
                         .then(if (attach) Modifier.background(palette.field, RoundedCornerShape(8.dp)) else Modifier.border(1.dp, palette.muted, RoundedCornerShape(8.dp)))
@@ -484,6 +512,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         Text("✕", fontSize = 15.sp, color = palette.muted)
                     }
                 }
+                if (sendNotice.isNotEmpty()) Text(sendNotice, color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (Outbox.notice.isNotEmpty()) Text("not attached: ${Outbox.notice}", color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }

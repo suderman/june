@@ -1,0 +1,446 @@
+package net.suderman.june
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
+
+/** An attachment of a queued message: its bytes are in the entry's own folder, named by [key]. */
+data class QueuedFile(val key: String, val name: String, val mimeType: String, val picture: Boolean)
+
+/**
+ * One message or widget capture waiting for June, or delivered (see "Offline clients" in docs/interfaces.org). [id] is
+ * the submit's requestId on every attempt, made once. [writtenAt] and [writtenZone] are when and where Jon pressed Send
+ * or Add; [boot] and [elapsed] are the phone's boot count and monotonic clock then, so a later attempt in the same boot
+ * can say how long ago that was without trusting the wall clock. [state] is queued, sending, accepted (delivered, words
+ * kept until the conversation shows them), failed (refused, with [error]) or done (a tombstone without words).
+ */
+data class QueuedEntry(
+    val id: String,
+    val kind: String,
+    val text: String,
+    val files: List<QueuedFile> = emptyList(),
+    val writtenAt: Long,
+    val writtenZone: String = "",
+    val boot: Int = -1,
+    val elapsed: Long = -1,
+    val whenBusy: String = "steer",
+    val state: String = QUEUED,
+    val attempts: Int = 0,
+    val error: String = "",
+    val deliveredAt: Long = 0,
+    val submissionId: Long = 0,
+    val doneAt: Long = 0,
+) {
+    val waiting get() = state == QUEUED || state == SENDING
+
+    companion object {
+        const val QUEUED = "queued"
+        const val SENDING = "sending"
+        const val ACCEPTED = "accepted"
+        const val FAILED = "failed"
+        const val DONE = "done"
+    }
+}
+
+/** When a message was written, by the phone's clocks at Send. */
+data class WrittenClock(val at: Long, val zone: String, val boot: Int, val elapsed: Long)
+
+/** The phone's clocks as an attempt goes. */
+data class SendingClock(val now: Long, val boot: Int, val elapsed: Long)
+
+/** How one attempt ended (see [Exchange]). */
+sealed interface Outcome {
+    /** June admitted it: the daemon's submission. */
+    data class Accepted(val submissionId: Long) : Outcome
+    /** The daemon refused this message, and says why; it waits for Jon. */
+    data class Failed(val reason: String) : Outcome
+    /** The daemon refused this phone's pairing: delivery pauses until the pairing changes. Nothing is lost. */
+    data class Refused(val reason: String) : Outcome
+    /** No answer: out of reach, dropped or out of time. It goes again with the same id. */
+    data class Unreachable(val reason: String) : Outcome
+}
+
+/**
+ * The phone's outbox on disk (filesDir/outbox/): what Jon sent or captured and June has not yet shown, in the order he
+ * sent it. queue.json lists the entries; each entry's attachment bytes are in a folder named by its id, written before
+ * the list names them. Every write goes to a temporary file renamed into place, so a crash leaves the old list or the
+ * new one. Each change to the list is a short step under a lock (this process's, and a file lock beside the list), never
+ * held across a network call; the send itself is single-flight elsewhere (Delivery.kt). Plain JVM, so it is tested off
+ * the phone against the shared fixtures in src/test/resources/outbox-contract.json.
+ */
+class SendQueue(private val dir: File) {
+    private val index get() = File(dir, "queue.json")
+    private val key = dir.absoluteFile.normalize().path
+    private val lock: Any = LOCKS.computeIfAbsent(key) { Any() }
+    /** Ids this process has handed out by [next] and not yet settled: a sending entry not among them was left by a crash. */
+    private val flying: MutableSet<String> = FLYING.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }
+
+    private class Saved(val entries: List<QueuedEntry>, val refused: String)
+
+    /** Every entry, oldest first, tombstones included. */
+    fun entries(): List<QueuedEntry> = locked { read().entries }
+
+    /** The token hash the daemon refused, or "" while delivery may go on. */
+    fun refused(): String = locked { read().refused }
+
+    /**
+     * Keeps a new message before anything else happens to it: its attachments' bytes into its own folder, then the list.
+     * Throws when it could not be kept, leaving nothing behind, so the caller keeps the draft.
+     */
+    fun add(id: String, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, written: WrittenClock, whenBusy: String = if (kind == "capture") "followUp" else "steer"): QueuedEntry {
+        require(valid(id)) { "bad id" }
+        require(kind == "chat" || kind == "capture") { "bad kind" }
+        require(kind == "chat" || attachments.isEmpty()) { "a capture is text only" }
+        val folder = File(dir, id)
+        try {
+            if (attachments.isNotEmpty()) {
+                folder.mkdirs()
+                for ((file, bytes) in attachments) {
+                    require(DraftStore.valid(file.key)) { "bad key" }
+                    write(File(folder, file.key), bytes)
+                }
+            }
+            val entry = QueuedEntry(id, kind, text, attachments.map { it.first }, written.at, written.zone, written.boot, written.elapsed, whenBusy)
+            change { entries -> if (entries.any { it.id == id }) error("id already queued") else entries + entry }
+            return entry
+        } catch (e: Throwable) {
+            if (runCatching { locked { read().entries.none { it.id == id } } }.getOrDefault(true)) folder.deleteRecursively()
+            throw e
+        }
+    }
+
+    /**
+     * The next entry to send, marked sending: the oldest queued one, or one a crash or a killed process left sending.
+     * Failed and delivered entries are passed over, so one refused picture never holds up what was sent after it, and so
+     * is one this process already has on its way. Null when nothing waits or the pairing was refused.
+     */
+    fun next(): QueuedEntry? = locked {
+        val saved = read()
+        if (saved.refused.isNotEmpty()) return@locked null
+        val i = saved.entries.indexOfFirst { it.waiting && it.id !in flying }
+        if (i < 0) return@locked null
+        val entry = saved.entries[i].copy(state = QueuedEntry.SENDING, attempts = saved.entries[i].attempts + 1)
+        save(Saved(saved.entries.toMutableList().apply { set(i, entry) }, saved.refused))
+        flying += entry.id
+        entry
+    }
+
+    /** For tests: this process forgets what it had on its way, as a new process would. */
+    internal fun crashed() = flying.clear()
+
+    /**
+     * Sends what waits, oldest first, through SEND (one attempt, blocking), until nothing waits, June is out of reach
+     * (the next would fail too, so the pass ends and backs off) or the pairing was refused.
+     */
+    fun deliver(now: () -> Long, tokenHash: String = "", send: (QueuedEntry) -> Outcome) {
+        while (true) {
+            val entry = next() ?: return
+            // A send that threw went nowhere certain: it goes again, under the same id.
+            val outcome = try { send(entry) } catch (e: Exception) { Outcome.Unreachable("not sent: $e") }
+            settle(entry.id, outcome, now(), tokenHash)
+            if (outcome is Outcome.Unreachable || outcome is Outcome.Refused) return
+        }
+    }
+
+    /** What an attempt came to, for the entry that went. */
+    fun settle(id: String, outcome: Outcome, now: Long, tokenHash: String = "") = locked {
+        flying -= id
+        val saved = read()
+        val entries = saved.entries.map { e ->
+            if (e.id != id || e.state != QueuedEntry.SENDING) e
+            else when (outcome) {
+                is Outcome.Accepted -> e.copy(state = QueuedEntry.ACCEPTED, deliveredAt = now, submissionId = outcome.submissionId, error = "")
+                is Outcome.Failed -> e.copy(state = QueuedEntry.FAILED, error = outcome.reason)
+                is Outcome.Refused -> e.copy(state = QueuedEntry.QUEUED, error = outcome.reason)
+                is Outcome.Unreachable -> e.copy(state = QueuedEntry.QUEUED, error = outcome.reason)
+            }
+        }
+        save(Saved(entries, if (outcome is Outcome.Refused) tokenHash.ifEmpty { "refused" } else saved.refused))
+    }
+
+    /** The pairing changed or the daemon said hello again: delivery may go on. */
+    fun resume() = locked {
+        val saved = read()
+        if (saved.refused.isNotEmpty()) save(Saved(saved.entries, ""))
+    }
+
+    /**
+     * The conversation shows these request ids (the folded user items' `ref`): their delivered entries lose their words
+     * and attachments and stay as tombstones. True when anything changed.
+     */
+    fun folded(refs: Set<String>, now: Long): Boolean = locked {
+        val saved = read()
+        var moved = false
+        val entries = saved.entries.map { e ->
+            if (e.state == QueuedEntry.ACCEPTED && e.id in refs) { moved = true; tombstone(e, now) } else e
+        }
+        if (moved) save(Saved(entries, saved.refused))
+        moved
+    }
+
+    /** A failed entry goes again with the same id, after what already waits. False when it is not failed. */
+    fun retry(id: String): Boolean = locked {
+        val saved = read()
+        val e = saved.entries.find { it.id == id }?.takeIf { it.state == QueuedEntry.FAILED } ?: return@locked false
+        save(Saved(saved.entries.filter { it.id != id } + e.copy(state = QueuedEntry.QUEUED, error = ""), saved.refused))
+        true
+    }
+
+    /**
+     * Takes a queued or failed entry out of the queue with its attachments' bytes, for Edit (back to the draft, to go
+     * later with a new id) or Delete. Null for one on its way or delivered, which can no longer be called back.
+     */
+    fun take(id: String): Pair<QueuedEntry, List<Pair<QueuedFile, ByteArray>>>? {
+        val (entry, bytes) = locked {
+            val saved = read()
+            val e = saved.entries.find { it.id == id }?.takeIf { it.state == QueuedEntry.QUEUED || it.state == QueuedEntry.FAILED } ?: return@locked null
+            val bytes = e.files.mapNotNull { f -> runCatching { f to bytes(e, f) }.getOrNull() }
+            save(Saved(saved.entries.filter { it.id != id }, saved.refused))
+            e to bytes
+        } ?: return null
+        File(dir, id).deleteRecursively()
+        return entry to bytes
+    }
+
+    fun bytes(entry: QueuedEntry, file: QueuedFile): ByteArray = File(File(dir, entry.id), file.key).readBytes()
+
+    /**
+     * Housekeeping: a delivered entry the conversation never showed here (sent from the widget, read on another day)
+     * loses its words a day after delivery; tombstones go after a week; folders no entry names, and temporary files a
+     * crash left, are removed once old enough that no [add] can still be writing them.
+     */
+    fun tidy(now: Long) {
+        val names = locked {
+            val saved = read()
+            val entries = saved.entries.mapNotNull { e ->
+                when {
+                    e.state == QueuedEntry.DONE && now - e.doneAt > TOMBSTONE_MS -> null
+                    e.state == QueuedEntry.ACCEPTED && now - e.deliveredAt > DELIVERED_MS -> tombstone(e, now)
+                    else -> e
+                }
+            }
+            if (entries != saved.entries) save(Saved(entries, saved.refused))
+            entries.filter { it.state != QueuedEntry.DONE && it.files.isNotEmpty() }.map { it.id }.toSet()
+        }
+        dir.listFiles()?.forEach { f ->
+            val stale = now - f.lastModified() > ORPHAN_MS
+            when {
+                f.name.startsWith(".tmp") && stale -> f.delete()
+                f.isDirectory && f.name !in names && stale -> f.deleteRecursively()
+            }
+        }
+    }
+
+    private fun tombstone(e: QueuedEntry, now: Long): QueuedEntry {
+        File(dir, e.id).deleteRecursively()
+        return e.copy(state = QueuedEntry.DONE, text = "", files = emptyList(), error = "", doneAt = now)
+    }
+
+    private fun change(edit: (List<QueuedEntry>) -> List<QueuedEntry>) = locked {
+        val saved = read()
+        save(Saved(edit(saved.entries), saved.refused))
+    }
+
+    /** Runs a short step under this process's lock and the file lock beside the list. */
+    private fun <T> locked(step: () -> T): T = synchronized(lock) {
+        dir.mkdirs()
+        RandomAccessFile(File(dir, ".lock"), "rw").use { raf -> raf.channel.lock().use { step() } }
+    }
+
+    /**
+     * The list as it is on disk; none yet, or a damaged one, is empty. A list a newer app wrote throws, so nothing here
+     * overwrites it: after a downgrade its entries wait for that app to come back rather than being lost.
+     */
+    private fun read(): Saved {
+        val o = runCatching { JSONObject(index.readText()) }.getOrNull() ?: return Saved(emptyList(), "")
+        if (o.optInt("v") > VERSION) throw IllegalStateException("the outbox was written by a newer June")
+        return parse(o)
+    }
+
+    private fun save(saved: Saved) {
+        if (saved.entries.isEmpty() && saved.refused.isEmpty()) index.delete()
+        else write(index, json(saved.entries, saved.refused).toByteArray())
+    }
+
+    private fun write(target: File, bytes: ByteArray) {
+        target.parentFile?.mkdirs()
+        val tmp = File.createTempFile(".tmp", null, target.parentFile)
+        try {
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.fd.sync()
+            }
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    companion object {
+        const val VERSION = 1
+        /** A message received more than this after it was written is late (src/written.ts LATE_MS). */
+        const val LATE_MS = 2 * 60_000L
+        const val DELIVERED_MS = 24 * 3_600_000L
+        const val TOMBSTONE_MS = 7 * 24 * 3_600_000L
+        private const val ORPHAN_MS = 10 * 60_000L
+        private val ID = Regex("^out-[A-Za-z0-9-]{1,64}$")
+        private val ZONE = Regex("^[A-Za-z0-9_+\\-/]{1,64}$")
+        private val LOCKS = ConcurrentHashMap<String, Any>()
+        private val FLYING = ConcurrentHashMap<String, MutableSet<String>>()
+
+        fun valid(id: String) = ID.matches(id)
+
+        fun newId() = "out-${java.util.UUID.randomUUID()}"
+
+        private fun json(entries: List<QueuedEntry>, refused: String): String = JSONObject()
+            .put("v", VERSION)
+            .apply { if (refused.isNotEmpty()) put("refused", refused) }
+            .put("entries", JSONArray(entries.map(::entryJson)))
+            .toString()
+
+        fun entryJson(e: QueuedEntry): JSONObject = JSONObject()
+            .put("v", VERSION).put("id", e.id).put("kind", e.kind).put("text", e.text)
+            .put("files", JSONArray(e.files.map { f -> JSONObject().put("key", f.key).put("name", f.name).put("mimeType", f.mimeType).put("picture", f.picture) }))
+            .put("writtenAt", e.writtenAt).put("writtenZone", e.writtenZone).put("boot", e.boot).put("elapsed", e.elapsed)
+            .put("whenBusy", e.whenBusy).put("state", e.state).put("attempts", e.attempts).put("error", e.error)
+            .put("deliveredAt", e.deliveredAt).put("submissionId", e.submissionId).put("doneAt", e.doneAt)
+
+        fun entryOf(o: JSONObject): QueuedEntry? {
+            val id = o.optString("id")
+            val kind = o.optString("kind")
+            if (!valid(id) || (kind != "chat" && kind != "capture")) return null
+            val state = o.optString("state", QueuedEntry.QUEUED).takeIf { it in STATES } ?: return null
+            val files = o.optJSONArray("files") ?: JSONArray()
+            return QueuedEntry(
+                id, kind, o.optString("text"),
+                (0 until files.length()).mapNotNull { i ->
+                    val f = files.optJSONObject(i) ?: return@mapNotNull null
+                    val key = f.optString("key")
+                    if (!DraftStore.valid(key)) null else QueuedFile(key, f.optString("name", "file"), f.optString("mimeType", "application/octet-stream"), f.optBoolean("picture"))
+                },
+                o.optLong("writtenAt"), o.optString("writtenZone"), o.optInt("boot", -1), o.optLong("elapsed", -1),
+                o.optString("whenBusy", "steer").takeIf { it == "steer" || it == "followUp" } ?: "followUp",
+                state, o.optInt("attempts"), o.optString("error"), o.optLong("deliveredAt"), o.optLong("submissionId"), o.optLong("doneAt"),
+            )
+        }
+
+        private val STATES = setOf(QueuedEntry.QUEUED, QueuedEntry.SENDING, QueuedEntry.ACCEPTED, QueuedEntry.FAILED, QueuedEntry.DONE)
+
+        private fun parse(o: JSONObject): Saved {
+            val list = o.optJSONArray("entries") ?: JSONArray()
+            return Saved((0 until list.length()).mapNotNull { list.optJSONObject(it)?.let(::entryOf) }, o.optString("refused"))
+        }
+
+        /** How long ago the message was written, by the monotonic clock when the phone has not restarted since; else null. */
+        fun age(entry: QueuedEntry, clock: SendingClock): Long? =
+            if (entry.boot >= 0 && entry.boot == clock.boot && entry.elapsed >= 0 && clock.elapsed >= entry.elapsed) clock.elapsed - entry.elapsed else null
+
+        /**
+         * The submit for an attempt (src/protocol.ts Request): the same requestId every time; a capture in its own form
+         * when the daemon's hello lists `capture`, else in today's words so an older daemon still files a TODO; the
+         * written time, the sending time and, within one boot, the age when it lists `written`. A message that waited
+         * past [LATE_MS] queues behind a busy June rather than steering her. [data] reads an attachment's bytes.
+         */
+        fun frame(entry: QueuedEntry, features: Set<String>, clock: SendingClock, data: (QueuedFile) -> ByteArray): JSONObject {
+            val capture = entry.kind == "capture"
+            val clean = capture && "capture" in features
+            val age = age(entry, clock)
+            val late = (age ?: (clock.now - entry.writtenAt)) > LATE_MS
+            val request = JSONObject()
+                .put("op", "submit").put("requestId", entry.id).put("source", "apk")
+                .put("text", if (capture && !clean) "Add a TODO for me: ${entry.text}" else entry.text)
+                .put("whenBusy", if (capture || late) "followUp" else entry.whenBusy)
+            if (clean) request.put("kind", "capture")
+            if ("written" in features) {
+                request.put("writtenAt", entry.writtenAt).put("sendingAt", clock.now)
+                if (ZONE.matches(entry.writtenZone)) request.put("writtenZone", entry.writtenZone)
+                if (age != null) request.put("age", age)
+            }
+            val b64 = java.util.Base64.getEncoder()
+            val pictures = entry.files.filter { it.picture }
+            val files = entry.files.filterNot { it.picture }
+            if (pictures.isNotEmpty()) request.put("images", JSONArray(pictures.map { JSONObject().put("type", "image").put("data", b64.encodeToString(data(it))).put("mimeType", it.mimeType) }))
+            if (files.isNotEmpty()) request.put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("mimeType", it.mimeType).put("data", b64.encodeToString(data(it))) }))
+            return request
+        }
+    }
+}
+
+/**
+ * One short exchange with the daemon, as frames come in (DaemonCall.kt drives it over a WebSocket): hello, then the
+ * request [build] makes from the hello's features, then its answer. Plain JVM, so the shared fixtures can feed it frames.
+ * Only an error frame with `code: "unauthorized"` is a refused pairing; a close (4401 included, which the daemon also
+ * uses for a slow hello or an unreadable device file), a failure or no answer is out of reach.
+ */
+class Exchange(private val requestId: String, private val helloId: String, private val build: (Set<String>) -> JSONObject?) {
+    /** The hello's features, once it came. */
+    var features: Set<String> = emptySet()
+        private set
+    /** The outcome, once there is one; the answer frame itself in [answer]. */
+    var outcome: Outcome? = null
+        private set
+    var answer: JSONObject? = null
+        private set
+
+    /** A frame from the daemon; returns a frame to send, if any. */
+    fun receive(reply: JSONObject): JSONObject? {
+        if (outcome != null) return null
+        val type = reply.optString("type")
+        val id = reply.optString("requestId")
+        return when {
+            type == "error" && reply.optString("code") == "unauthorized" -> { outcome = Outcome.Refused(reply.optString("message", "not paired")); null }
+            type == "hello" -> {
+                val list = reply.optJSONArray("features") ?: JSONArray()
+                features = (0 until list.length()).map { list.optString(it) }.toSet()
+                // An attachment gone from the phone fails here for good, rather than being tried again and again.
+                val request = try { build(features) } catch (e: Exception) { outcome = Outcome.Failed("not readable on this phone: ${e.message ?: e}"); return null }
+                if (request == null) outcome = Outcome.Unreachable("nothing to send")
+                request?.put("requestId", requestId)
+            }
+            id == requestId && type == "error" -> { answer = reply; outcome = Outcome.Failed(reply.optString("message", "refused")); null }
+            id == requestId && type == "accepted" -> { answer = reply; outcome = Outcome.Accepted(reply.optLong("submissionId")); null }
+            // Any other answer, to a request that is not a submit (the agenda, a task edit).
+            id == requestId && type != "settled" -> { answer = reply; outcome = Outcome.Accepted(0); null }
+            type == "error" && id == helloId -> { outcome = Outcome.Unreachable(reply.optString("message", "hello refused")); null }
+            else -> null
+        }
+    }
+
+    /** The connection closed or failed before an answer. */
+    fun ended(reason: String) {
+        if (outcome == null) outcome = Outcome.Unreachable(reason)
+    }
+}
+
+/**
+ * What Jon's words in the chat ask for, as desktop/strip.mjs readInput reads them: nothing, a command (/stop, /compact,
+ * /status, /reload, /help), a refusal shown in place (/new), or a message. Commands never queue: one delivered hours
+ * late could stop an unrelated run, so offline they need a connection. Checked against the desktop by the shared fixtures.
+ */
+sealed interface ChatInput {
+    data object Empty : ChatInput
+    data class Command(val name: String, val args: String) : ChatInput
+    data class Refuse(val message: String) : ChatInput
+    data class Submit(val text: String) : ChatInput
+
+    companion object {
+        private val COMMANDS = setOf("stop", "compact", "status", "reload", "help")
+        private val SLASH = Regex("(?U)^/([a-z]+)(?:\\s+([\\s\\S]*))?$")
+
+        fun read(text: String): ChatInput {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return Empty
+            val match = SLASH.find(trimmed)
+            if (match != null) {
+                val name = match.groupValues[1]
+                if (name == "new") return Refuse("/new belongs to the terminal; the desktop client keeps the one conversation.")
+                if (name in COMMANDS) return Command(name, match.groupValues[2].trim())
+            }
+            return Submit(text)
+        }
+    }
+}
