@@ -10,13 +10,18 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Devices } from "./devices.ts";
 import { highlight } from "./highlight.ts";
 import { pdfPage, pdfPages } from "./inbox.ts";
-import type { Reply } from "./protocol.ts";
+import { FEATURES, type Reply } from "./protocol.ts";
 import { type TerminalSocket, type TerminalStream, TOO_MANY } from "./terminal.ts";
 import type { Logger } from "./runtime.ts";
 
 export const PROTOCOL = 1;
-/** A wrong, revoked, or missing token, or no hello: the client stops reconnecting and asks to be paired. */
+/**
+ * A wrong, revoked, or missing token, or no hello: the client stops reconnecting and asks to be paired. Only a token the
+ * device file refused, or a revocation, also sends an `unauthorized` error frame first (UNAUTHORIZED_FRAME): the desktop's
+ * QtWebSockets exposes no close code, and a client deletes what it cached only on that frame, never on a 4401 alone.
+ */
 export const UNAUTHORIZED = 4401;
+const UNAUTHORIZED_FRAME = (requestId?: string): Reply => ({ type: "error", ...(requestId !== undefined ? { requestId } : {}), code: "unauthorized", message: "This device is not paired with June" });
 export const UNSUPPORTED = 4400;
 
 /** What a connection does once it has said hello: the same requests as the Unix socket. */
@@ -48,12 +53,12 @@ export type Remote = {
 	readonly port: number;
 	/** Live connections per device. */
 	connections(): Map<string, number>;
-	/** Close a device's connections with 4401; how many there were. */
+	/** Close a device's connections with 4401, after an unauthorized frame; how many there were. */
 	revoke(name: string): number;
 	close(): Promise<void>;
 };
 
-type Entry = { device?: string; terminal?: boolean; alive: boolean; shut(code: number, reason: string): void };
+type Entry = { device?: string; terminal?: boolean; alive: boolean; shut(code: number, reason: string, frame?: Reply): void };
 
 /** Terminal streams one device may hold at once. */
 const MAX_TERMINALS = 4;
@@ -250,12 +255,14 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 		// A terminal stream (src/terminal.ts) says hello the same way, then carries binary frames.
 		const terminal = (request?.url ?? "").split("?")[0] === "/terminal";
 		let shut = false;
-		const end = (code: number, reason: string) => {
+		// A frame given goes before the close, which ws sends after it. Terminal streams get none: they cache nothing.
+		const end = (code: number, reason: string, frame?: Reply) => {
 			if (shut) return;
 			shut = true;
 			clearTimeout(hello);
 			open.delete(ws);
 			session?.close();
+			if (frame !== undefined && !terminal && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
 			ws.close(code, reason);
 		};
 		const entry: Entry = { alive: true, shut: end };
@@ -294,15 +301,19 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 				const request = value as { op?: unknown; requestId?: unknown; token?: unknown; protocol?: unknown } | undefined;
 				if (request?.op !== "hello") return end(UNAUTHORIZED, "hello first");
 				let name: string | undefined;
+				// Only a token the device file read cleanly and refused is told so; a missing token or file is not.
+				let refused = false;
 				try {
-					name = devices.verify(request.token);
+					const checked = devices.check(request.token);
+					if ("device" in checked) name = checked.device;
+					else refused = checked.refused;
 				} catch (error) {
-					// An unreadable device file refuses everyone rather than taking the daemon down.
+					// An unreadable device file refuses everyone rather than taking the daemon down, and tells no one they are unpaired.
 					log.error("remote_devices_unreadable", { file: devices.file, error: (error as Error).message });
 				}
 				if (name === undefined) {
 					log.warn("remote_refused", {});
-					return end(UNAUTHORIZED, "unknown device");
+					return end(UNAUTHORIZED, "unknown device", refused ? UNAUTHORIZED_FRAME(typeof request.requestId === "string" ? request.requestId : undefined) : undefined);
 				}
 				if (request.protocol !== PROTOCOL) return end(UNSUPPORTED, `protocol ${PROTOCOL} only`);
 				clearTimeout(hello);
@@ -326,7 +337,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 				}
 				device = entry.device = name;
 				log.info("remote_hello", { device });
-				send({ type: "hello", requestId: String(request.requestId ?? ""), device, protocol: PROTOCOL, ...(options.avatar !== undefined ? { avatar: `/avatar/${keyFor(name)}/` } : {}), ...(options.attachment !== undefined ? { attached: `/attached/${keyFor(name)}/` } : {}) });
+				send({ type: "hello", requestId: String(request.requestId ?? ""), device, protocol: PROTOCOL, ...(options.avatar !== undefined ? { avatar: `/avatar/${keyFor(name)}/` } : {}), ...(options.attachment !== undefined ? { attached: `/attached/${keyFor(name)}/` } : {}), features: [...FEATURES] });
 				session = options.session(send, device);
 				return;
 			}
@@ -364,7 +375,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 			let closed = 0;
 			for (const entry of [...open.values()]) {
 				if (entry.device !== name) continue;
-				entry.shut(UNAUTHORIZED, "revoked");
+				entry.shut(UNAUTHORIZED, "revoked", UNAUTHORIZED_FRAME());
 				closed++;
 			}
 			return closed;

@@ -17,11 +17,16 @@ export class Devices {
 
 	/** Read on every use, so the file stays the one record; it is tiny. A missing file is no devices. */
 	list(): Device[] {
+		return this.#read() ?? [];
+	}
+
+	/** The devices on file, or undefined when there is no file; throws when it cannot be read or parsed. */
+	#read(): Device[] | undefined {
 		let text: string;
 		try {
 			text = readFileSync(this.file, "utf8");
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
 			throw error;
 		}
 		const parsed = JSON.parse(text) as { devices?: Device[] };
@@ -48,14 +53,26 @@ export class Devices {
 
 	/** The device a token belongs to, or undefined. Every device is compared, in constant time each. */
 	verify(token: unknown): string | undefined {
-		if (typeof token !== "string" || token === "") return undefined;
+		const checked = this.check(token);
+		return "device" in checked ? checked.device : undefined;
+	}
+
+	/**
+	 * Like verify, saying also whether a refusal is certain: `refused` only when the token is a non-empty string and the
+	 * file exists, read cleanly, and holds no device with it. A missing token or a missing file is not certain; an
+	 * unreadable file throws.
+	 */
+	check(token: unknown): { device: string } | { refused: boolean } {
+		if (typeof token !== "string" || token === "") return { refused: false };
+		const devices = this.#read();
+		if (devices === undefined) return { refused: false };
 		const given = Buffer.from(hash(token), "hex");
 		let found: string | undefined;
-		for (const device of this.list()) {
+		for (const device of devices) {
 			const stored = Buffer.from(device.sha256, "hex");
 			if (stored.length === given.length && timingSafeEqual(given, stored)) found ??= device.name;
 		}
-		return found;
+		return found === undefined ? { refused: true } : { device: found };
 	}
 
 	/** 0600, replaced atomically. */

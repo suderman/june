@@ -10,6 +10,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { FileAttachment } from "./inbox.ts";
 import type { TimelineItem } from "./timeline.ts";
 import type { Change, ViewItem, ViewState } from "./transcript.ts";
+import type { Written } from "./written.ts";
 
 /**
  * June's clients, in three letters: the terminal client in any emulator, one-shot commands, the desktop client, and the
@@ -60,8 +61,13 @@ export type Request =
 	| { op: "search"; requestId: string; query: string; limit?: number }
 	/** Entry id ranges left out of the timeline, history, and views: Unix socket only. */
 	| { op: "hide"; requestId: string; action: "add" | "remove" | "list"; from?: number; to?: number }
-	/** `files` land in June's inbox on the daemon's host (see "Inbox" in docs/architecture.org); `data` is base64. */
-	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean }
+	/**
+	 * `files` land in June's inbox on the daemon's host (see "Inbox" in docs/architecture.org); `data` is base64. `requestId`
+	 * is the client's stable id for the message, kept on every retry; a known one is answered with its submission and
+	 * nothing else. `kind: "capture"` is a TODO captured from a widget, without the old "Add a TODO for me:" prefix. The
+	 * clock fields say when the user wrote it (see written.ts); a daemon whose hello lists "written" reads them.
+	 */
+	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
 	| { op: "command"; requestId: string; name: string; args?: string }
 	/** Display-only art changes, conditional on the revision shown by the client. */
 	| { op: "retake" | "restore" | "advance"; requestId: string; reply: string; revision: string }
@@ -90,8 +96,18 @@ export type Request =
 	/** A device's answer to an `act`: what it saw or did, or why it could not, and for `capture` the picture it took. */
 	| { op: "acted"; requestId: string; ok: boolean; text?: string; image?: { data: string; mimeType: string } };
 
-/** A search result: the entry it is in, when, the day that time belongs to, who said it, and a line around the match. */
-export type SearchHit = { id: number; at: number; date: string; kind: "user" | "june"; text: string };
+/**
+ * A search result: the entry it is in, when, the day that time belongs to, who said it, and a line around the match;
+ * for a user's message sent with its written time, that time, and the client's request id as `ref`.
+ */
+export type SearchHit = { id: number; at: number; date: string; kind: "user" | "june"; text: string; written?: Written; ref?: string };
+
+/**
+ * What this daemon does beyond protocol 1, listed in its hello so a client uses each only when present: `written`
+ * (submit's clock fields), `capture` (submit's `kind`), `hidden` (the view state's hidden revision, and resets when it
+ * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation).
+ */
+export const FEATURES = ["written", "capture", "hidden", "unauthorized"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -144,9 +160,10 @@ export type Reply =
 	| { type: "accepted"; requestId: string; submissionId: number }
 	| { type: "settled"; requestId: string; status: "done" | "unanswered"; text?: string; reason?: string }
 	| { type: "reply"; requestId: string; text: string }
-	| { type: "error"; requestId?: string; message: string }
+	/** `code: "unauthorized"` comes only before a 4401 close for a token the device file refused, or a revocation. */
+	| { type: "error"; requestId?: string; message: string; code?: "unauthorized" }
 	/** `avatar` is this device's path to the user's avatar set on the same host, when the daemon serves one; `attached`, to the pictures and files the user's messages brought (`<message id>/<n>`, `<message id>/file/<n>`). */
-	| { type: "hello"; requestId: string; device: string; protocol: number; avatar?: string; attached?: string }
+	| { type: "hello"; requestId: string; device: string; protocol: number; avatar?: string; attached?: string; features?: string[] }
 	/** `token` after add; `closed` after revoke, the connections it closed. */
 	| { type: "devices"; requestId: string; devices: DeviceInfo[]; token?: string; closed?: number }
 	/** One action for a device that offered its hands; answered with `acted` and the same requestId. */

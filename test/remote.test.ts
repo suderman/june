@@ -97,7 +97,7 @@ test("a paired device attaches, sends, and a repeated submit is one message", as
 	t.after(() => c.ws.terminate());
 	c.send({ op: "hello", requestId: "h1", token, protocol: 1 });
 	const hello = (await c.reply("h1")) as Extract<Reply, { type: "hello" }>;
-	assert.deepEqual({ ...hello, avatar: undefined, attached: undefined }, { type: "hello", requestId: "h1", device: "cog", protocol: 1, avatar: undefined, attached: undefined });
+	assert.deepEqual({ ...hello, avatar: undefined, attached: undefined }, { type: "hello", requestId: "h1", device: "cog", protocol: 1, avatar: undefined, attached: undefined, features: ["written", "capture", "hidden", "unauthorized"] });
 	assert.match(hello.attached ?? "", /^\/attached\/[\w-]{24}\/$/, "a path to the pictures messages brought, with the same key");
 	assert.match(hello.avatar ?? "", /^\/avatar\/[\w-]{24}\/$/, "a path to the avatar set, with this device's key");
 

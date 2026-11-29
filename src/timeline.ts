@@ -6,19 +6,23 @@
 // stay out. Entries the user hides are left out of the timeline, `june transcript`, and attached views, but stay in
 // the database, which cannot delete them.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { SOURCES } from "./protocol.ts";
 import { isQuiet, PRIVATE, sourceName, summarize, textOf } from "./transcript.ts";
+import { type Written, writtenLabel, writtenOf } from "./written.ts";
 
 /** The user's own messages, June's words, her side remarks, her tool calls and background work, and everything else. */
 export const KINDS = ["user", "june", "patter", "action", "note"] as const;
 export type Kind = (typeof KINDS)[number];
 
-/** `source` is where a user's message came from, or for June's words, what she was answering. */
-export type TimelineItem = { id: number; at: number; kind: Kind; source?: string; text: string; files?: { name: string; path: string }[] };
+/**
+ * `source` is where a user's message came from, or for June's words, what she was answering. `at` is when June received
+ * it; `written`, on a user's message sent with its clock, when they wrote it, and `ref` the client's request id.
+ */
+export type TimelineItem = { id: number; at: number; kind: Kind; source?: string; text: string; files?: { name: string; path: string }[]; written?: Written; ref?: string };
 
 export type TimelineQuery = {
 	/** Words that must all appear, any case; a "quoted phrase" must appear as it is. */
@@ -66,7 +70,9 @@ export class TimelineFold {
 				// And when and where the library's original was taken, so a photo from yesterday is not filed under today.
 				const taken = Array.isArray(entry.data?.imageTaken) && typeof entry.data.imageTaken[0]?.takenAt === "string" ? entry.data.imageTaken[0] : undefined;
 				const when = taken ? `; taken ${stamp(new Date(taken.takenAt))}${taken.place ? `, ${taken.place}` : ""}` : "";
-				return item("user", count || files.length ? `${said}${count ? ` [${count} image${count === 1 ? "" : "s"}${people ? `: ${people}` : ""}${when}]` : ""}` : said, source, files);
+				const written = writtenOf(entry.data?.written);
+				const ref = typeof entry.data?.ref === "string" ? entry.data.ref : undefined;
+				return item("user", count || files.length ? `${said}${count ? ` [${count} image${count === 1 ? "" : "s"}${people ? `: ${people}` : ""}${when}]` : ""}` : said, source, files).map((one) => ({ ...one, ...(written ? { written } : {}), ...(ref ? { ref } : {}) }));
 			}
 			case "pi.user": {
 				// Before June recorded june.input, a Telegram message was an untagged user message.
@@ -209,11 +215,15 @@ export class Timeline {
 	}
 }
 
-/** Entry id ranges the user hid, inclusive, kept in the state directory and read again whenever the file changes. */
+/**
+ * Entry id ranges the user hid, inclusive, kept in the state directory and read again whenever the file changes. A
+ * change, by add or remove or found on reading the file again, tells `onChange` listeners, so attached views start over.
+ */
 export class Hidden {
 	readonly #file: string;
 	#ranges: [number, number][] = [];
 	#stamp = "";
+	readonly #listeners = new Set<() => void>();
 
 	constructor(file: string) {
 		this.#file = file;
@@ -229,12 +239,26 @@ export class Hidden {
 		}
 		if (stamp !== this.#stamp) {
 			this.#stamp = stamp;
+			const before = JSON.stringify(this.#ranges);
 			// A file mangled by hand keeps the ranges last read, so views keep working and nothing hidden reappears.
 			try {
 				this.#ranges = stamp === "" ? [] : parseRanges(JSON.parse(readFileSync(this.#file, "utf8"))?.ranges);
 			} catch {}
+			// Told after the read that found it, never inside a fold that is reading.
+			if (JSON.stringify(this.#ranges) !== before) queueMicrotask(() => { for (const listener of this.#listeners) listener(); });
 		}
 		return this.#ranges;
+	}
+
+	/** A short revision of the ranges, the same for the same ranges; it moves whenever they change. */
+	revision(): string {
+		return createHash("sha256").update(JSON.stringify(this.ranges())).digest("base64url").slice(0, 12);
+	}
+
+	/** Call `listener` after the ranges change; returns the unsubscribe. */
+	onChange(listener: () => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
 	}
 
 	/** A test for hidden ids, reading the file once: take one per query or fold, not per entry. */
@@ -310,8 +334,9 @@ export function renderTimeline(items: readonly TimelineItem[], options: { user?:
 				: item.kind === "action" ? "June did"
 				: item.source ? `[${item.source}]` : "--";
 			const files = (item.files ?? []).map((f) => ` [file ${f.name}${f.path && !existsSync(f.path) ? ", no longer kept" : ""}]`).join("");
+			const late = writtenLabel(item.written);
 			const text = `${words.length ? excerpt(item.text, words[0]!, 400) : cut(item.text, fullChars)}${files}`;
-			return `${item.id === marked ? ">" : "#"}${item.id} ${stamp} ${who}: ${text.replace(/\n/g, "\n      ")}`;
+			return `${item.id === marked ? ">" : "#"}${item.id} ${stamp} ${who}${late ? ` (${late})` : ""}: ${text.replace(/\n/g, "\n      ")}`;
 		})
 		.join("\n");
 }
