@@ -603,6 +603,77 @@
    "outcome": {
     "type": "unreachable"
    }
+  },
+  {
+   "about": "a submit bigger than the connection takes fails on the phone, so it is passed over instead of holding up the queue",
+   "maxFrame": 200,
+   "build": {
+    "op": "submit",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": false,
+   "outcome": {
+    "type": "failed",
+    "reasonStarts": "too big to send"
+   }
+  },
+  {
+   "about": "a submit just within the limit goes",
+   "maxFrame": 200,
+   "build": {
+    "op": "submit",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    },
+    {
+     "type": "accepted",
+     "requestId": "out-77777777-7777-4777-8777-777777777777",
+     "submissionId": 10
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "accepted",
+    "submissionId": 10
+   }
   }
  ],
  "scenarios": [
@@ -1140,6 +1211,145 @@
        "state": "accepted"
       }
      ]
+    }
+   ]
+  },
+  {
+   "about": "the conversation shows a message before its answer comes back: it is done, and the late answer leaves it so",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000,
+      "files": [
+       {
+        "key": "k1",
+        "name": "a.jpg",
+        "mimeType": "image/jpeg",
+        "picture": true,
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"
+       }
+      ]
+     }
+    },
+    {
+     "add": {
+      "id": "out-b",
+      "kind": "chat",
+      "text": "two",
+      "at": 1795950000000
+     }
+    },
+    {
+     "begin": "out-a"
+    },
+    {
+     "fold": [
+      "out-a"
+     ],
+     "at": 1795950060000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": "",
+       "files": 0
+      },
+      {
+       "id": "out-b",
+       "state": "queued"
+      }
+     ],
+     "folders": []
+    },
+    {
+     "end": "accepted",
+     "at": 1795950120000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": ""
+      },
+      {
+       "id": "out-b",
+       "state": "queued"
+      }
+     ]
+    },
+    {
+     "send": [
+      "accepted"
+     ],
+     "at": 1795950180000,
+     "sent": [
+      "out-b"
+     ]
+    }
+   ]
+  },
+  {
+   "about": "after a lost answer the conversation shows the message: it is done and not sent again; a refused message is left as it is",
+   "steps": [
+    {
+     "add": {
+      "id": "out-f",
+      "kind": "chat",
+      "text": "refused",
+      "at": 1795950000000
+     }
+    },
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "capture",
+      "text": "milk",
+      "at": 1795950000000
+     }
+    },
+    {
+     "send": [
+      "failed:no",
+      "unreachable"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-f",
+      "out-a"
+     ]
+    },
+    {
+     "fold": [
+      "out-a",
+      "out-f"
+     ],
+     "at": 1795950120000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-f",
+       "state": "failed",
+       "text": "refused"
+      },
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": "",
+       "deliveredAt": 1795950120000
+      }
+     ]
+    },
+    {
+     "send": [],
+     "at": 1795950180000,
+     "sent": []
     }
    ]
   },

@@ -414,6 +414,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // Why Send did nothing (a command offline, /new, a message that could not be kept), until the words change.
         var sendNotice by remember { mutableStateOf("") }
         LaunchedEffect(Outbox.draft) { sendNotice = "" }
+        // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
+        LaunchedEffect(Unit) { Delivery.refresh(context) }
         val canSend = anything && !keeping
         val send = send@{
             if (!canSend) return@send
@@ -609,7 +611,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .graphicsLayer { translationX = (1f - headerReveal) * (size.width + 32.dp.toPx()) }
                             .background(palette.page),
                     ) {
-                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty())) {
+                        // The outbox and Send's notices show here too, with or without anything attached to the draft.
+                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty())) {
                             Box(
                                 Modifier.fillMaxWidth()
                                     .clipToBounds()

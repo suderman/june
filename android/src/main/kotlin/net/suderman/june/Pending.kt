@@ -28,10 +28,8 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Look.Palette) {
-    val context = LocalContext.current
-    // Read once the chat shows, so what waits shows offline too, before any pass has run in this process.
-    androidx.compose.runtime.LaunchedEffect(Unit) { Delivery.refresh(context) }
     if (entries.isEmpty()) return
+    val context = LocalContext.current
     val clock = DateTimeFormatter.ofPattern("H:mm")
     fun time(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(clock)
     val waiting = entries.count { it.waiting }
@@ -54,10 +52,15 @@ fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Look.Palette) 
                     if (failed) Action("retry", palette) { Delivery.retry(context, e.id) }
                     if (failed || e.state == QueuedEntry.QUEUED) {
                         Action("edit", palette) {
-                            Delivery.take(context, e.id) { entry, bytes ->
+                            // A capture stays in the outbox while its words are in the + box: Add replaces it, Cancel keeps it.
+                            if (e.kind == "capture") context.startActivity(
+                                Intent(context, QuickAddActivity::class.java).putExtra("text", e.text).putExtra("replace", e.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                            else Delivery.take(context, e.id) { entry, bytes ->
                                 if (entry == null) return@take
-                                if (entry.kind == "capture") context.startActivity(Intent(context, QuickAddActivity::class.java).putExtra("text", entry.text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                else Outbox.restore(entry.text, bytes)
+                                Outbox.restore(entry.text, bytes)
+                                // Into the draft on disk at once, so the words outlast the process as they did in the outbox.
+                                Outbox.flush()
                             }
                         }
                         Action("delete", palette) { Delivery.take(context, e.id) { _, _ -> } }

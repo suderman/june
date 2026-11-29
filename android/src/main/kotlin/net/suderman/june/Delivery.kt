@@ -49,14 +49,24 @@ object Delivery {
 
     /**
      * Keeps a message in the outbox, then calls DONE on the main thread with null, or with why it could not be kept (the
-     * caller then keeps the draft), and sends it. Attachments are their descriptions and bytes.
+     * caller then keeps the draft), and sends it. Attachments are their descriptions and bytes. REPLACE, an edited
+     * capture's entry, leaves the outbox once the new one is kept, before any pass could send it; if it was already on
+     * its way or delivered, both go.
      */
-    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, done: (Throwable?) -> Unit) {
+    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, done: (Throwable?) -> Unit) {
         val app = context.applicationContext
         val written = written(app)
         io.execute {
-            val error = runCatching { queue(app).add(SendQueue.newId(), kind, text, attachments, written) }.exceptionOrNull()
+            val q = queue(app)
+            val error = runCatching { q.add(SendQueue.newId(), kind, text, attachments, written) }.exceptionOrNull()
             if (error != null) Log.w(TAG, "outbox: not kept: $error")
+            if (error == null) {
+                if (replace != null) runCatching { q.take(replace) }
+                // Before the box closes: once it has, Android may stop this process at any moment, and the job and
+                // the widget's line must already know what waits.
+                if (runCatching { q.refused().isEmpty() }.getOrDefault(true)) DeliveryJob.schedule(app)
+                AgendaWidget.updateAll(app)
+            }
             main.post { done(error) }
             if (error == null) {
                 refresh(app)
@@ -83,13 +93,23 @@ object Delivery {
     /** The chat's link said hello: this pairing is let in, so delivery goes on, and goes now. */
     fun linked(context: Context) {
         val app = context.applicationContext
-        io.execute { runCatching { queue(app).resume() } }
-        flush(app)
+        // Resumed first, then the pass, so the pass never finds the old refusal still standing.
+        io.execute {
+            runCatching { queue(app).resume() }
+            flush(app)
+        }
     }
 
-    /** The conversation shows these request ids: their delivered entries drop their words. */
+    /** The request ids the live conversation showed last, so the same view does not read the outbox again. */
+    @Volatile private var shown = emptySet<String>()
+
+    /**
+     * The conversation shows these request ids: their entries drop their words, whether the daemon's answer came
+     * first or the conversation did (SendQueue.folded), and whatever this process has read of the outbox so far.
+     */
     fun seen(context: Context, refs: Set<String>) {
-        if (refs.isEmpty() || entries.none { it.state == QueuedEntry.ACCEPTED && it.id in refs }) return
+        if (refs.isEmpty() || refs == shown) return
+        shown = refs
         val app = context.applicationContext
         io.execute {
             if (runCatching { queue(app).folded(refs, System.currentTimeMillis()) }.getOrDefault(false)) refresh(app)
@@ -120,7 +140,8 @@ object Delivery {
     /** After a boot or an update: the outbox's job again if anything waits, and a pass now. */
     fun afterBoot(context: Context) {
         val app = context.applicationContext
-        if (runCatching { queue(app).entries().any { it.waiting } }.getOrDefault(false)) DeliveryJob.schedule(app)
+        val q = queue(app)
+        if (runCatching { q.entries().any { it.waiting } && q.refused().isEmpty() }.getOrDefault(false)) DeliveryJob.schedule(app)
         flush(app)
     }
 

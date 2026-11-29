@@ -96,6 +96,8 @@ class SendQueue(private val dir: File) {
         require(kind == "chat" || kind == "capture") { "bad kind" }
         require(kind == "chat" || attachments.isEmpty()) { "a capture is text only" }
         val folder = File(dir, id)
+        // Checked before any byte is written, so a repeated id can never overwrite what the first entry keeps.
+        check(!folder.exists() && locked { read().entries.none { it.id == id } }) { "id already queued" }
         try {
             if (attachments.isNotEmpty()) {
                 folder.mkdirs()
@@ -169,14 +171,19 @@ class SendQueue(private val dir: File) {
     }
 
     /**
-     * The conversation shows these request ids (the folded user items' `ref`): their delivered entries lose their words
-     * and attachments and stay as tombstones. True when anything changed.
+     * The conversation shows these request ids (the folded user items' `ref`): June has them, so their entries lose
+     * their words and attachments and stay as tombstones. That holds for one delivered, one whose answer has not come
+     * back yet (its settle then finds it done and leaves it), and one waiting to go again after a lost answer. A
+     * refused one never reached the conversation. True when anything changed.
      */
     fun folded(refs: Set<String>, now: Long): Boolean = locked {
         val saved = read()
         var moved = false
         val entries = saved.entries.map { e ->
-            if (e.state == QueuedEntry.ACCEPTED && e.id in refs) { moved = true; tombstone(e, now) } else e
+            if (e.id in refs && (e.state == QueuedEntry.ACCEPTED || e.waiting)) {
+                moved = true
+                tombstone(e, now).let { if (it.deliveredAt == 0L) it.copy(deliveredAt = now) else it }
+            } else e
         }
         if (moved) save(Saved(entries, saved.refused))
         moved
@@ -376,7 +383,13 @@ class SendQueue(private val dir: File) {
  * Only an error frame with `code: "unauthorized"` is a refused pairing; a close (4401 included, which the daemon also
  * uses for a slow hello or an unreadable device file), a failure or no answer is out of reach.
  */
-class Exchange(private val requestId: String, private val helloId: String, private val build: (Set<String>) -> JSONObject?) {
+class Exchange(
+    private val requestId: String,
+    private val helloId: String,
+    /** The largest frame the connection takes, in UTF-8 bytes: OkHttp refuses more than 16 MiB queued at once. */
+    private val maxFrame: Long = MAX_FRAME,
+    private val build: (Set<String>) -> JSONObject?,
+) {
     /** The hello's features, once it came. */
     var features: Set<String> = emptySet()
         private set
@@ -386,8 +399,11 @@ class Exchange(private val requestId: String, private val helloId: String, priva
     var answer: JSONObject? = null
         private set
 
-    /** A frame from the daemon; returns a frame to send, if any. */
-    fun receive(reply: JSONObject): JSONObject? {
+    /**
+     * A frame from the daemon; returns the text of a frame to send, if any. A submit too big for the connection fails
+     * here for good, so it is passed over and offered for Edit or Delete instead of holding up everything after it.
+     */
+    fun receive(reply: JSONObject): String? {
         if (outcome != null) return null
         val type = reply.optString("type")
         val id = reply.optString("requestId")
@@ -398,8 +414,17 @@ class Exchange(private val requestId: String, private val helloId: String, priva
                 features = (0 until list.length()).map { list.optString(it) }.toSet()
                 // An attachment gone from the phone fails here for good, rather than being tried again and again.
                 val request = try { build(features) } catch (e: Exception) { outcome = Outcome.Failed("not readable on this phone: ${e.message ?: e}"); return null }
-                if (request == null) outcome = Outcome.Unreachable("nothing to send")
-                request?.put("requestId", requestId)
+                if (request == null) {
+                    outcome = Outcome.Unreachable("nothing to send")
+                    return null
+                }
+                val text = request.put("requestId", requestId).toString()
+                val size = utf8(text)
+                if (size > maxFrame) {
+                    outcome = Outcome.Failed("too big to send: %.1f MiB with its attachments, over the %.0f MiB a message can be".format(size / MIB, maxFrame / MIB))
+                    return null
+                }
+                text
             }
             id == requestId && type == "error" -> { answer = reply; outcome = Outcome.Failed(reply.optString("message", "refused")); null }
             id == requestId && type == "accepted" -> { answer = reply; outcome = Outcome.Accepted(reply.optLong("submissionId")); null }
@@ -413,6 +438,29 @@ class Exchange(private val requestId: String, private val helloId: String, priva
     /** The connection closed or failed before an answer. */
     fun ended(reason: String) {
         if (outcome == null) outcome = Outcome.Unreachable(reason)
+    }
+
+    companion object {
+        private const val MIB = 1024.0 * 1024.0
+        /** OkHttp's RealWebSocket.MAX_QUEUE_SIZE (16 MiB), less room for the hello still queued and the frame's header. */
+        const val MAX_FRAME = 16L * 1024 * 1024 - 64 * 1024
+
+        /** The length of TEXT in UTF-8, as it goes on the wire, without encoding a copy of it. */
+        fun utf8(text: String): Long {
+            var n = 0L
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                n += when {
+                    c.code < 0x80 -> 1
+                    c.code < 0x800 -> 2
+                    Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1]) -> { i++; 4 }
+                    else -> 3
+                }
+                i++
+            }
+            return n
+        }
     }
 }
 

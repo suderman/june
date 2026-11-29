@@ -33,7 +33,7 @@ object DaemonCall {
      */
     fun call(context: Context, requestId: String, timeoutMs: Long = 20_000, build: (Set<String>) -> JSONObject?): Result {
         val pairing = Pairing.load(context.applicationContext) ?: return Result(Outcome.Unreachable("not paired"), null, emptySet())
-        val exchange = Exchange(requestId, "bg-hello", build)
+        val exchange = Exchange(requestId, "bg-hello", build = build)
         val done = CountDownLatch(1)
         val socket = client.newWebSocket(Request.Builder().url(pairing.url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -43,7 +43,7 @@ object DaemonCall {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val reply = runCatching { JSONObject(text) }.getOrNull() ?: return
                 val out = synchronized(exchange) { runCatching { exchange.receive(reply) }.getOrElse { exchange.ended("not sent: $it"); null } }
-                if (out != null && !webSocket.send(out.toString())) synchronized(exchange) { exchange.ended("not sent") }
+                if (out != null && !webSocket.send(out)) synchronized(exchange) { exchange.ended("not sent") }
                 if (synchronized(exchange) { exchange.outcome } != null) done.countDown()
             }
 

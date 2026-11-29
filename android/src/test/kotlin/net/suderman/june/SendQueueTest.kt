@@ -75,9 +75,10 @@ class SendQueueTest {
         for (case in contract.getJSONArray("exchanges").objects()) {
             val about = case.getString("about")
             var built: Set<String>? = null
-            val exchange = Exchange(id, "bg-hello") { features -> built = features; JSONObject().put("op", "submit") }
+            val request = case.optJSONObject("build") ?: JSONObject().put("op", "submit")
+            val exchange = Exchange(id, "bg-hello", case.optLong("maxFrame", Exchange.MAX_FRAME)) { features -> built = features; JSONObject(request.toString()) }
             var sent: JSONObject? = null
-            for (frame in case.getJSONArray("frames").objects()) exchange.receive(frame)?.let { sent = it }
+            for (frame in case.getJSONArray("frames").objects()) exchange.receive(frame)?.let { sent = JSONObject(it) }
             if (case.has("ended")) exchange.ended(case.getString("ended"))
             exchange.ended("no answer")
             assertEquals(about, case.getBoolean("sent"), sent != null)
@@ -88,7 +89,11 @@ class SendQueueTest {
             val want = case.getJSONObject("outcome")
             when (val got = exchange.outcome) {
                 is Outcome.Accepted -> { assertEquals(about, "accepted", want.getString("type")); assertEquals(about, want.getLong("submissionId"), got.submissionId) }
-                is Outcome.Failed -> { assertEquals(about, "failed", want.getString("type")); assertEquals(about, want.getString("reason"), got.reason) }
+                is Outcome.Failed -> {
+                    assertEquals(about, "failed", want.getString("type"))
+                    if (want.has("reason")) assertEquals(about, want.getString("reason"), got.reason)
+                    else assertTrue("$about: ${got.reason}", got.reason.startsWith(want.getString("reasonStarts")))
+                }
                 is Outcome.Refused -> assertEquals(about, "refused", want.getString("type"))
                 is Outcome.Unreachable -> assertEquals(about, "unreachable", want.getString("type"))
                 null -> fail("no outcome: $about")
@@ -102,6 +107,7 @@ class SendQueueTest {
             val about = scenario.getString("about")
             val dir = tmp.newFolder()
             var q = SendQueue(dir)
+            var began: QueuedEntry? = null
             for ((n, step) in scenario.getJSONArray("steps").objects().withIndex()) {
                 val at = "$about, step ${n + 1}"
                 when {
@@ -132,6 +138,12 @@ class SendQueueTest {
                     }
                     // The process died with an entry on its way: a new process finds it sending.
                     step.has("crash") -> { q.next(); q.crashed(); q = SendQueue(dir) }
+                    // An attempt on its way, its answer not yet back.
+                    step.has("begin") -> { began = q.next(); assertEquals(at, step.getString("begin"), began?.id) }
+                    step.has("end") -> {
+                        val o = step.getString("end")
+                        q.settle(began!!.id, if (o == "accepted") Outcome.Accepted(1) else Outcome.Failed(o), step.getLong("at"))
+                    }
                     step.has("retry") -> assertEquals(at, step.getBoolean("ok"), q.retry(step.getString("retry")))
                     step.has("resume") -> q.resume()
                     step.has("fold") -> q.folded(step.getJSONArray("fold").strings().toSet(), step.getLong("at"))
@@ -154,6 +166,7 @@ class SendQueueTest {
                             if (w.has("text")) assertEquals(at, w.getString("text"), e.text)
                             if (w.has("error")) assertEquals(at, w.getString("error"), e.error)
                             if (w.has("files")) assertEquals(at, w.getInt("files"), e.files.size)
+                            if (w.has("deliveredAt")) assertEquals(at, w.getLong("deliveredAt"), e.deliveredAt)
                         }
                         if (step.has("refused")) assertEquals(at, step.getBoolean("refused"), q.refused().isNotEmpty())
                         if (step.has("folders")) assertEquals(at, step.getJSONArray("folders").strings(), dir.listFiles()!!.filter { it.isDirectory }.map { it.name }.sorted())
@@ -203,6 +216,31 @@ class SendQueueTest {
         assertEquals(ids.toSet(), delivered.keys)
         assertTrue("each sent once: $delivered", delivered.values.all { it == 1 })
         assertTrue(SendQueue(dir).entries().all { it.state == "accepted" })
+    }
+
+    @Test
+    fun `an id added again never touches the first entry's bytes`() {
+        val dir = tmp.newFolder()
+        val q = SendQueue(dir)
+        val first = byteArrayOf(1, 2, 3)
+        q.add("out-a", "chat", "one", listOf(QueuedFile("k1", "a.bin", "application/octet-stream", false) to first), WrittenClock(1, "UTC", 1, 1))
+        assertThrows(IllegalStateException::class.java) {
+            q.add("out-a", "chat", "again", listOf(QueuedFile("k1", "a.bin", "application/octet-stream", false) to byteArrayOf(9, 9)), WrittenClock(1, "UTC", 1, 1))
+        }
+        val e = q.entries().single()
+        assertEquals("one", e.text)
+        assertTrue(first.contentEquals(q.bytes(e, e.files.single())))
+    }
+
+    @Test
+    fun `a frame's size is its UTF-8 length`() {
+        assertEquals(0L, Exchange.utf8(""))
+        assertEquals(5L, Exchange.utf8("hello"))
+        assertEquals(2L, Exchange.utf8("é"))
+        assertEquals(2L, Exchange.utf8("·"))
+        assertEquals(3L, Exchange.utf8("€"))
+        assertEquals(4L, Exchange.utf8("😀"))
+        assertEquals("a é · € 😀".toByteArray(Charsets.UTF_8).size.toLong(), Exchange.utf8("a é · € 😀"))
     }
 
     @Test

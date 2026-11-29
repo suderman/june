@@ -23,6 +23,8 @@ class PairActivity : Activity() {
         if (!token.isNullOrBlank()) {
             val url = intent.getStringExtra("url") ?: Pairing.DEFAULT_URL
             Pairing.save(this, Pairing(url, token))
+            // A new pairing lets a refused outbox go again (Delivery.kt).
+            Delivery.flush(this)
             Log.i(TAG, "paired from the ADB shell with $url")
         }
         finish()

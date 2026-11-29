@@ -155,8 +155,9 @@ class StatePickerActivity : ComponentActivity() {
 class QuickAddActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Edit on a capture that was not sent brings its words back here.
+        // Edit on a capture that was not sent brings its words back here; Add replaces that entry, Cancel leaves it.
         val start = intent.getStringExtra("text").orEmpty()
+        val replace = intent.getStringExtra("replace")
         setContent {
             var text by remember { mutableStateOf(start) }
             var keeping by remember { mutableStateOf(false) }
@@ -175,7 +176,7 @@ class QuickAddActivity : ComponentActivity() {
                             Button({
                                 if (text.isNotBlank() && !keeping) {
                                     keeping = true
-                                    add(text.trim()) { why -> keeping = false; problem = why }
+                                    add(text.trim(), replace) { why -> keeping = false; problem = why }
                                 }
                             }, enabled = !keeping) { Text("Add") }
                         }
@@ -186,9 +187,9 @@ class QuickAddActivity : ComponentActivity() {
     }
 
     /** Keeps the capture, then closes; if it could not be kept, the words stay here with why. */
-    private fun add(text: String, failed: (String) -> Unit) {
+    private fun add(text: String, replace: String?, failed: (String) -> Unit) {
         val app = applicationContext
-        Delivery.send(app, "capture", text, emptyList()) { error ->
+        Delivery.send(app, "capture", text, emptyList(), replace) { error ->
             if (error != null) return@send failed("Not saved: ${error.message ?: error}")
             val online = app.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
             Toast.makeText(app, if (online) "Saved; sending to June" else "Saved; June will get it when reachable", Toast.LENGTH_LONG).show()
