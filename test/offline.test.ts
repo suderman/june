@@ -76,14 +76,27 @@ test("the device's clock is checked for type only, and a wrong clock is correcte
 	assert.equal(estimate({ writtenAt: received + 2000 }, received)?.uncertain, true, "after receipt with no sending time to correct it");
 	assert.equal(estimate({ age: received + H }, received)?.uncertain, true, "before the epoch");
 
+	// Local wall times, so these read the same in any zone; 2026-11-29 is a Sunday.
 	const late = { at: received - 2 * H - 35 * M, received };
-	assert.match(writtenNote(late)!, /^written \w{3} 09:12, received 11:47 \(2 h 35 min late\)$/);
+	assert.equal(writtenNote(late), "written Sun 09:12, received 11:47 (2 h 35 min late)", "the same day: no date");
 	assert.equal(writtenNote({ at: received - LATE_MS, received }), undefined, "two minutes is not late");
-	assert.match(writtenNote({ at: received - M, received }, true)!, /^written 2026-11-29 \w{3} 11:46$/, "a capture always gives its written date, as an Org timestamp has it");
-	assert.match(writtenNote({ at: received - 26 * H, received })!, /^written 2026-11-28 \w{3} 09:47, received 11:47 \(1 d 2 h late\)$/, "another day names its date");
+	assert.equal(writtenNote({ at: received - M, received }, true), "written 2026-11-29 Sun 11:46", "a capture always gives its written date, as an Org timestamp has it");
+	assert.equal(writtenNote({ at: received - 26 * H, received }), "written 2026-11-28 Sat 09:47, received 11:47 (1 d 2 h late)", "another day names its date");
 	assert.equal(writtenNote({ at: received + M, received, uncertain: true }), "written time unknown (device clock was wrong), received 11:47");
-	assert.match(writtenLabel(late)!, /^written \w{3} 09:12 · arrived 11:47$/);
+	assert.equal(writtenLabel(late), "written Sun 09:12 · arrived 11:47");
 	assert.equal(writtenLabel({ at: received - M, received }), undefined);
+	// Across midnight: 2 h 35 min late at 00:50 was written the evening before, so the date is named.
+	const midnight = Date.parse("2026-11-30T00:50:00");
+	const overnight = { at: midnight - 2 * H - 35 * M, received: midnight };
+	assert.equal(writtenNote(overnight), "written 2026-11-29 Sun 22:15, received 00:50 (2 h 35 min late)");
+	assert.equal(writtenLabel(overnight), "written 2026-11-29 Sun 22:15 · arrived 00:50");
+	const past = Date.parse("2026-11-30T00:01:00");
+	assert.equal(writtenNote({ at: past - 2 * M, received: past }, true), "written 2026-11-29 Sun 23:59", "a capture sent just after midnight keeps the date it was written");
+	// The transcript's two renderers, on fixed times, the same day and across midnight.
+	const items = [{ id: 8, at: received, kind: "user" as const, source: "apk", text: "Book lunch", written: late }, { id: 9, at: midnight, kind: "user" as const, source: "apk", text: "Late night", written: overnight }, { id: 10, at: midnight, kind: "user" as const, source: "apk", text: "On time", written: { at: midnight, received: midnight } }];
+	assert.deepEqual(renderTimeline(items, { user: "alex" }).split("\n"), ["#8 2026-11-29 11:47 alex (apk) (written Sun 09:12 · arrived 11:47): Book lunch", "#9 2026-11-30 00:50 alex (apk) (written 2026-11-29 Sun 22:15 · arrived 00:50): Late night", "#10 2026-11-30 00:50 alex (apk): On time"]);
+	const entries = items.map((item) => ({ id: item.id, kind: "june.input", data: { source: "apk", text: item.text, written: item.written }, model: [{ timestamp: item.at }] }));
+	assert.deepEqual(renderHistory(entries, { user: "Alex" }).split("\n"), ["== 2026-11-29", "11:47 Alex (apk, written Sun 09:12 · arrived 11:47): Book lunch", "== 2026-11-30", "00:50 Alex (apk, written 2026-11-29 Sun 22:15 · arrived 00:50): Late night", "00:50 Alex (apk): On time"]);
 	assert.deepEqual([lateBy(40 * M), lateBy(2 * H), lateBy(50 * H)], ["40 min", "2 h", "2 d 2 h"]);
 });
 
@@ -133,8 +146,14 @@ test("a retry is answered before validation, saving and Immich, across a restart
 	t.after(() => daemon.close());
 	await until(async () => (await import("node:fs")).readFileSync(join(tmp.paths.state, "immich.json"), "utf8").includes('"up":true'));
 	assert.deepEqual(await request(tmp.paths.socket, { ...submit, sendingAt: Date.now() }), { type: "accepted", requestId: "out-7f3a", submissionId: id }, "the same submission, not a refusal for the image");
-	const waited = await request(tmp.paths.socket, { ...submit, wait: true });
-	assert.equal(waited.type, "accepted", "a retry that waits is answered too");
+	// A retry that waits gets both answers on one connection: accepted with the same submission, then settled with the original reply.
+	const waiting = await Client.open(tmp.paths.socket);
+	const answers: Reply[] = [];
+	waiting.on((r) => "requestId" in r && r.requestId === "out-7f3a" && answers.push(r));
+	waiting.request({ ...submit, wait: true } as never).catch(() => {});
+	await until(() => answers.some((r) => r.type === "settled"));
+	waiting.close();
+	assert.deepEqual(answers, [{ type: "accepted", requestId: "out-7f3a", submissionId: id }, { type: "settled", requestId: "out-7f3a", status: "done", text: "Sam with the groceries" }]);
 	assert.equal(scans, 1, "no second Immich scan");
 	assert.equal(await saved(), 1, "no second save");
 	assert.equal(second.state.callCount, 0, "nothing new reached the model");
@@ -192,7 +211,6 @@ test("late messages and widget captures reach June framed with their written tim
 	// Written offline 2 h 35 min ago on a phone whose clock is 3 hours fast, sent now: corrected, late, not refused.
 	const fast = Date.now() + 3 * H;
 	assert.equal((await send({ requestId: "out-late", text: "Book lunch with Dad at noon", writtenAt: fast - 2 * H - 35 * M, sendingAt: fast, writtenZone: "America/Edmonton" })).type, "accepted");
-	assert.match(seen[0]!, /^\[apk, written \w{3} \d\d:\d\d, received \d\d:\d\d \(2 h 3[45] min late\)\] Book lunch with Dad at noon$/);
 	// A capture from the widget, written a minute ago by its monotonic age.
 	assert.equal((await send({ requestId: "out-cap", kind: "capture", text: "Buy milk", age: M, writtenAt: Date.now() - M, sendingAt: Date.now() })).type, "accepted");
 	assert.match(seen[1]!, /^\[apk, TODO capture apk:out-cap, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
@@ -213,6 +231,10 @@ test("late messages and widget captures reach June framed with their written tim
 	assert.equal(late.written.zone, "America/Edmonton");
 	assert.deepEqual(Object.keys(late.clock).sort(), ["sendingAt", "writtenAt", "writtenZone"], "the device's raw times are kept beside the estimate");
 	assert.equal((inputs[1]!.data as { capture?: boolean }).capture, true);
+	// This runs on the live clock, so the late message's written time names its date exactly when it falls on the day
+	// before it was received (2 h 35 min before a time between midnight and 02:35); the fixed-time cases are above.
+	const date = new Date(late.written.at).toDateString() === new Date(late.written.received).toDateString() ? "" : "\\d{4}-\\d\\d-\\d\\d ";
+	assert.match(seen[0]!, new RegExp(`^\\[apk, written ${date}\\w{3} \\d\\d:\\d\\d, received \\d\\d:\\d\\d \\(2 h 3[45] min late\\)\\] Book lunch with Dad at noon$`));
 
 	// The fold: in the order received, each with its written time and ref.
 	await until(() => view.items().filter((i) => i.kind === "user").length === 4);
@@ -222,14 +244,14 @@ test("late messages and widget captures reach June framed with their written tim
 	const timeline = (await request(tmp.paths.socket, { op: "timeline", kinds: ["user"], oldest: true })) as Extract<Reply, { type: "timeline" }>;
 	assert.deepEqual(timeline.items.map((i) => i.ref), ["out-late", "out-cap", "out-odd", "out-now"]);
 	assert.ok(timeline.items[0]!.written && timeline.items[0]!.written.at < timeline.items[0]!.at - 2 * H);
-	assert.match(renderTimeline(timeline.items, { user: "alex" }), /alex \(apk\) \(written \w{3} \d\d:\d\d · arrived \d\d:\d\d\): Book lunch/);
+	assert.match(renderTimeline(timeline.items, { user: "alex" }), new RegExp(`alex \\(apk\\) \\(written ${date}\\w{3} \\d\\d:\\d\\d · arrived \\d\\d:\\d\\d\\): Book lunch`));
 	assert.match(renderTimeline(timeline.items), /\(written time unknown, device clock was wrong · arrived \d\d:\d\d\): odd clock/);
 	const hits = (await request(tmp.paths.socket, { op: "search", query: "lunch" })) as Extract<Reply, { type: "search" }>;
 	assert.equal(hits.hits[0]?.ref, "out-late");
 	assert.equal(hits.hits[0]?.written?.at, late.written.at);
 	const history = (await request(tmp.paths.socket, { op: "history" })) as Extract<Reply, { type: "history" }>;
 	const text = renderHistory(history.entries, { user: "Alex" });
-	assert.match(text, /Alex \(apk, written \w{3} \d\d:\d\d · arrived \d\d:\d\d\): Book lunch with Dad at noon/);
+	assert.match(text, new RegExp(`Alex \\(apk, written ${date}\\w{3} \\d\\d:\\d\\d · arrived \\d\\d:\\d\\d\\): Book lunch with Dad at noon`));
 	assert.match(text, /Alex \(apk\): right now/, "an on-time message reads as before");
 });
 

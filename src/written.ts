@@ -1,4 +1,4 @@
-// When a message was written, beside when June received it (see "Late messages" in docs/architecture.org). A client
+// When a message was written, beside when June received it (see "Offline clients: the daemon contract" in docs/architecture.org). A client
 // that queued a message offline sends its device's times with the submit; the daemon checks only their types, estimates
 // the written time from them, and never refuses a message for a wrong clock: an impossible estimate is marked uncertain.
 
