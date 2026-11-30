@@ -100,8 +100,23 @@ object Terminals {
         prefs(context).edit().remove("host").remove("terminal").remove("link").apply()
 }
 
-/** The agents the board lists, as the switcher offers them. */
-private data class Agent(val target: TerminalTarget, val name: String, val detail: String, val status: String, val worker: JSONObject)
+/** The agents the board lists, as the switcher offers them; `folder` is the last part of the directory it works in. */
+internal data class Agent(val target: TerminalTarget, val name: String, val detail: String, val status: String, val folder: String, val worker: JSONObject)
+
+/** Working first, then waiting, idle, and finished last, as Jon looks for what is running. */
+private val statusRank = mapOf("working" to 0, "blocked" to 1, "waiting" to 1, "idle" to 2, "done" to 4)
+
+/** Herdr numbers terminals in base 36 after a "t" (t8t, then t12z), so their text sorts out of order. */
+internal fun terminalOrder(terminal: String): Long = terminal.removePrefix("t").toLongOrNull(36) ?: -1
+
+/** Every word of QUERY in the agent's name, harness and place, status, folder, or task title, ignoring case. */
+internal fun Agent.answers(query: String): Boolean {
+    val text = listOf(name, detail, status, folder, worker.optString("title"), worker.optString("cwd")).joinToString(" ").lowercase()
+    return query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.all { it in text }
+}
+
+internal fun sortAgents(agents: List<Agent>): List<Agent> =
+    agents.sortedWith(compareBy<Agent>({ statusRank[it.status] ?: 3 }, { -terminalOrder(it.target.terminal) }, { it.target.host }))
 
 private fun agentsOf(link: Link): List<Agent> {
     val workers = link.agents?.optJSONArray("workers") ?: return emptyList()
@@ -118,9 +133,10 @@ private fun agentsOf(link: Link): List<Agent> {
             roster.ifEmpty { harness }.replaceFirstChar { it.uppercase() },
             listOfNotNull(harness.takeIf { roster.isNotEmpty() }, "$host/$terminal").joinToString(" · "),
             w.optString("status"),
+            w.optString("cwd").trimEnd('/').substringAfterLast('/'),
             w,
         )
-    }.sortedWith(compareBy({ it.target.host }, { it.target.terminal }))
+    }.let(::sortAgents)
 }
 
 /** The first agent the board lists, for the Terminal tab before any terminal was shown. */
@@ -296,21 +312,37 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                 BarIcon(SwitchIcon, "Switch pane", ink, fill = pillBg) { picking = true }
                 DropdownMenu(picking, onDismissRequest = { picking = false }) {
                     if (agents.isEmpty()) DropdownMenuItem(text = { Text("No agents listed yet") }, onClick = { picking = false })
-                    for (a in agents) DropdownMenuItem(
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(8.dp).background(statusColour(a.status, null, palette), CircleShape))
-                                Column(Modifier.padding(start = 10.dp)) {
-                                    Text(a.name + if (a.matches(target)) "  ·  shown" else "", fontSize = 14.sp)
-                                    Text("${a.detail} · ${a.status}" + a.worker.optString("title").let { if (it.isNotEmpty()) " · $it" else "" }, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        },
-                        onClick = {
-                            picking = false
-                            link.openTerminal(a.target)
-                        },
+                    // With dozens of sessions, words narrow the list: a name, harness, folder, status, or task.
+                    var query by remember(picking) { mutableStateOf("") }
+                    if (agents.size > 6) androidx.compose.material3.OutlinedTextField(
+                        query, { query = it }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(),
+                        placeholder = { Text("find by name, folder or task", fontSize = 13.sp) }, singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
                     )
+                    val found = agents.filter { it.answers(query) }
+                    if (agents.isNotEmpty() && found.isEmpty()) DropdownMenuItem(text = { Text("Nothing matches", color = muted) }, onClick = {}, enabled = false)
+                    for ((i, a) in found.withIndex()) {
+                        if (a.status == "done" && (i == 0 || found[i - 1].status != "done"))
+                            Text("finished", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = muted, fontSize = 11.sp)
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(8.dp).background(statusColour(a.status, null, palette), CircleShape))
+                                    Column(Modifier.padding(start = 10.dp)) {
+                                        Text(a.name + if (a.matches(target)) "  ·  shown" else "", fontSize = 14.sp)
+                                        Text(
+                                            listOf(a.detail, a.status, a.folder, a.worker.optString("title")).filter { it.isNotEmpty() }.joinToString(" · "),
+                                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                picking = false
+                                link.openTerminal(a.target)
+                            },
+                        )
+                    }
                 }
             }
         }
