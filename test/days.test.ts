@@ -46,6 +46,33 @@ test("the live view shows only today, says earlier days exist, and starts over o
 	await all.stop();
 });
 
+test("on a busy day the live view loads earlier pages until it reaches the day's first entry, and no further", async () => {
+	const wake = `${String(new Date().getHours()).padStart(2, "0")}:00`;
+	const start = new Date();
+	start.setMinutes(0, 0, 0);
+	// Entries 1-99 are yesterday's, 100-600 today's; the watch's window holds only the newest hundred.
+	const entry = (id: number) => ({ id, kind: "june.input", data: { source: "gui", text: `m${id}` }, model: [{ role: "user", content: `m${id}`, timestamp: start.getTime() + (id < 100 ? -3_600_000 : id) }] });
+	const all = Array.from({ length: 600 }, (_, i) => entry(i + 1));
+	const loads: number[] = [];
+	const root = {
+		watch: async () => ({ value: { conversation: {}, docs: {}, entries: all.slice(500), before: 500 }, start: () => {}, stop: async () => ({ kind: "stopped" }) }),
+		entries: async (query: { maxEntryId: number }, limit: number) => {
+			loads.push(query.maxEntryId);
+			const below = all.filter((e) => e.id <= query.maxEntryId).reverse();
+			return { items: below.slice(0, limit), ...(below.length > limit ? { next: {} } : {}) };
+		},
+	};
+	const sent: Reply[] = [];
+	const view = await serveView(root as never, BG, (r) => sent.push(r), "a", { wake });
+	const first = sent[0] as Extract<Reply, { type: "view"; reset: true }>;
+	const ids = first.items.map((i) => Number(i.id));
+	assert.equal(ids[0], 100, "the day's first entry");
+	assert.equal(ids.length, 501, "every entry of today");
+	assert.equal(first.earlier, true, "yesterday is still there to browse");
+	assert.equal(loads.length, 3, "two pages of 200 reach the day, a third finds yesterday; nothing more is loaded");
+	await view.stop();
+});
+
 test("the daemon lists days, folds one by date or entry, and searches what was said", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

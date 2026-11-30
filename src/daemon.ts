@@ -782,6 +782,35 @@ export function assistantText(message: unknown): string {
 		.join("");
 }
 
+const EARLIER_PAGE = 200;
+/** At most this many earlier pages fill in today, so a runaway day cannot load the whole history. */
+const EARLIER_PAGES = 40;
+
+/**
+ * Load earlier pages into TRANSCRIPT until it holds the start of today. The watch's window keeps only the newest few
+ * hundred entries, and a busy day's tool calls, patter and expressions run past it, so Today stopped short of its first
+ * panel. Without `wake` there is no day to reach.
+ */
+export async function reachToday(
+	transcript: Pick<ConversationTranscript, "loadEarlier">,
+	value: ReturnType<ConversationTranscript["merge"]>,
+	wake: string | undefined,
+	context: Context,
+	now = Date.now(),
+): Promise<ReturnType<ConversationTranscript["merge"]>> {
+	if (wake === undefined) return value;
+	const start = dayStart(new Date(now), wake).getTime();
+	const time = (item: { kind: string; entry?: unknown }) => (item.entry as { model?: { timestamp?: unknown }[] } | undefined)?.model?.[0]?.timestamp;
+	for (let page = 0; page < EARLIER_PAGES && value.items[0]?.kind === "earlier"; page++) {
+		const oldest = value.items.map(time).find((t): t is number => typeof t === "number");
+		if (oldest !== undefined && oldest < start) break;
+		const next = await transcript.loadEarlier(context);
+		if (next.items === value.items) break;
+		value = next;
+	}
+	return value;
+}
+
 /** A connection's view: `detail` switches between the simple and complete view with a reset, `stop` ends it. */
 export type View = { contains(reply: string): boolean; detail(on: boolean, requestId: string): void; stop(): Promise<unknown> };
 
@@ -828,9 +857,9 @@ export async function attachView(
 		return { ...value, items: [...(earlier ? [{ kind: "earlier" }] : []), ...value.items.slice(first)] };
 	};
 	const load = (query: Parameters<Conversation["entries"]>[0], limit: number, ctx: Context) => root.entries(query, limit, undefined, ctx);
-	let transcript = new ConversationTranscript(load);
+	let transcript = new ConversationTranscript(load, { pageSize: EARLIER_PAGE });
 	const watch = await root.watch(context, WINDOW);
-	let latest = transcript.merge(watch.value);
+	let latest = await reachToday(transcript, transcript.merge(watch.value), options.wake, context);
 	let shown: Folded | undefined;
 	let state = "";
 	const sent = new Map<string, string>();
@@ -878,10 +907,10 @@ export async function attachView(
 	watch.start(async (call) => {
 		if (call.kind !== "value") return;
 		if (call.ops[0]?.[0] === "r") {
-			transcript = new ConversationTranscript(load);
+			transcript = new ConversationTranscript(load, { pageSize: EARLIER_PAGE });
 			replaced = true;
-		}
-		latest = transcript.merge(call.value);
+			latest = await reachToday(transcript, transcript.merge(call.value), options.wake, context);
+		} else latest = transcript.merge(call.value);
 		timer ??= setTimeout(flush, Math.max(0, flushed + FLUSH_MS - Date.now()));
 	});
 	const stopSky = options.sky?.onSky(() => {
