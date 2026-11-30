@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { failOver, retryAt } from "../src/models.ts";
 import { tempDir } from "./helpers.ts";
+
+// The system tools the wrappers use (readlink, mkdir, touch): wherever they are here, which in the Nix build's sandbox
+// is none of the usual places, then those places. June's real wrappers on PATH stay out, so no test runs a real harness.
+const SYSTEM_PATH = [dirname(execFileSync("sh", ["-c", "command -v readlink"]).toString().trim()), "/run/current-system/sw/bin", "/usr/bin", "/bin"].join(":");
 import type { Run } from "../src/tools/herdr.ts";
 
 const jwt = (payload: object) => `x.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.y`;
@@ -90,7 +94,7 @@ test("a wrapper runs the real command with its account folder, skipping June's o
 	// A June wrapper named like the real command earlier on PATH must not be run again.
 	mkdirSync(join(home, "first"));
 	execFileSync("ln", ["-s", join(p.bin, "codex2"), join(home, "first", "codex")]);
-	const out = execFileSync(join(p.links, "codex2"), ["exec", "hi"], { env: { HOME: home, PATH: `${join(home, "first")}:${realBin}:/run/current-system/sw/bin:/usr/bin:/bin` } }).toString();
+	const out = execFileSync(join(p.links, "codex2"), ["exec", "hi"], { env: { HOME: home, PATH: `${join(home, "first")}:${realBin}:${SYSTEM_PATH}` } }).toString();
 	assert.equal(out.trim(), `${join(p.root, "codex2")} codex2 exec hi`);
 });
 
@@ -211,7 +215,7 @@ test("the plain name runs the picked account, or the only one, and refuses sign-
 	writeFileSync(join(home, "real", "june"), "#!/bin/sh\necho codex2\n");
 	for (const f of ["codex", "june"]) chmodSync(join(home, "real", f), 0o755);
 	apply(accountsConfig({ codex: 2 }), p);
-	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:/run/current-system/sw/bin:/usr/bin:/bin` };
+	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:${SYSTEM_PATH}` };
 	assert.equal(execFileSync("codex", ["exec", "hi"], { env }).toString().trim(), "codex2 exec hi");
 	assert.throws(() => execFileSync("codex", ["login"], { env, stdio: "pipe" }), /use codex1, codex2/);
 	const one = slots(accountsConfig({ agy: 1 }), p);
@@ -424,7 +428,7 @@ test("a numbered wrapper runs the launcher the host hands over in libexec, and p
 	assert.deepEqual(result.problems, [`${join(p.links, "agy")} exists and is not June's wrapper; left alone`]);
 	assert.equal(existsSync(join(home, "bin", "pi")), false);
 	assert.equal(existsSync(join(home, "bin", "mine")), true);
-	const env = { HOME: home, PATH: "/run/current-system/sw/bin:/usr/bin:/bin" };
+	const env = { HOME: home, PATH: SYSTEM_PATH };
 	assert.equal(execFileSync(join(p.links, "pi"), ["-p", "hi"], { env }).toString().trim(), `handed ${join(p.root, "pi1")} -p hi`);
 	// A configured command skips the handover.
 	const configured = apply(accountsConfig({ pi: 1, commands: { pi: "pi-other" } }), p);
@@ -489,7 +493,7 @@ test("wrappers trust the folder they start in: the plain name through pick, a nu
 	writeFileSync(join(home, "real", "june"), `#!/bin/sh\necho "$*" >> ${calls}\necho codex2\n`);
 	for (const f of ["codex", "june"]) chmodSync(join(home, "real", f), 0o755);
 	apply(accountsConfig({ codex: 2 }), p);
-	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:/run/current-system/sw/bin:/usr/bin:/bin` };
+	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:${SYSTEM_PATH}` };
 	execFileSync("codex", [], { env });
 	execFileSync("codex1", [], { env });
 	assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["accounts pick codex --trust", "accounts trust codex1"]);
@@ -552,7 +556,7 @@ test("OpenCode account folders isolate auth.json under XDG_DATA_HOME while shari
 	writeFileSync(join(home, "real", "opencode"), '#!/bin/sh\necho "$XDG_DATA_HOME|$OPENCODE_DB|$JUNE_ACCOUNT|$*"\n');
 	writeFileSync(join(home, "real", "june"), "#!/bin/sh\necho opencode1\n");
 	for (const f of ["opencode", "june"]) chmodSync(join(home, "real", f), 0o755);
-	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:/run/current-system/sw/bin:/usr/bin:/bin` };
+	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:${SYSTEM_PATH}` };
 	assert.equal(
 		execFileSync("opencode", ["run", "hi"], { env }).toString().trim(),
 		`${oc1}|${join(home, ".local/share/opencode/opencode.db")}|opencode1|run hi`,
@@ -677,7 +681,7 @@ test("each Antigravity account keeps its login in its own folder, never the shar
 	writeFileSync(join(home, "fake/agy"), '#!/bin/sh\necho "agy $*"\n');
 	chmodSync(join(home, "fake/agy"), 0o755);
 	utimesSync(marker, new Date(0), new Date(0));
-	const env = { HOME: home, PATH: `${join(home, "fake")}:/run/current-system/sw/bin:/usr/bin:/bin` };
+	const env = { HOME: home, PATH: `${join(home, "fake")}:${SYSTEM_PATH}` };
 	assert.equal(execFileSync(join(p.bin, "agy2"), ["models"], { env, encoding: "utf8" }).trim(), "agy --app_data_dir=../.local/state/june/accounts/agy2 models");
 	assert.ok(statSync(marker).mtimeMs > Date.now(), "each launch dates the marker ahead again");
 
