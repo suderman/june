@@ -16,6 +16,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+/** The notice for a day the phone did not keep, shown while offline. */
+private const val DAY_NEEDS_CONNECTION = "That day needs a connection"
+
 /** A past day on show, fixed: its date, its folded items, and the id of the item for a moment opened, or "". */
 data class PastDay(val date: String, val items: List<Item>, val at: String)
 
@@ -355,11 +358,11 @@ class Link(private val context: Context) {
         }
         val cached = if (checking) null else cacheSnapshot().optJSONObject("opened")?.optJSONObject(date)
         if (cached == null) {
-            notice = "That day needs a connection"
+            // The calendar offers only kept days offline; this covers the connection dropping as a day is tapped.
+            notice = DAY_NEEDS_CONNECTION
             return
         }
         showDay(date, cached.getJSONArray("value"), "", cached.optLong("fetchedAt"))
-        notice = ""
     }
 
     fun openMoment(id: Long) {
@@ -373,14 +376,21 @@ class Link(private val context: Context) {
     }
 
     private fun showDay(date: String, items: JSONArray, at: String, fetchedAt: Long, land: Boolean = true) {
+        clearDayNotice()
         past = PastDay(date, parseItems(items), at)
         pastFetchedAt = fetchedAt
         if (status !is LinkStatus.Linked) cacheDeadline = minOf(cacheDeadline, fetchedAt + ReadCacheFile.MAX_AGE)
         if (land) landing++
     }
 
+    /** Any day that opens, today included, answers an earlier "needs a connection" for another. */
+    private fun clearDayNotice() {
+        if (notice == DAY_NEEDS_CONNECTION) notice = ""
+    }
+
     fun backToToday() {
         dayRequest = ""
+        clearDayNotice()
         if (past == null) return
         past = null
         pastFetchedAt = 0L

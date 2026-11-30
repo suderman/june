@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +57,13 @@ fun stepDay(days: List<String>, date: String, direction: Int, today: String): St
     val dates = (days.filter { it != today } + listOf(today).filter { it.isNotEmpty() }).sorted()
     return if (direction < 0) dates.lastOrNull { it < date } else dates.firstOrNull { it > date }
 }
+
+/**
+ * Whether a calendar day opens: today always, which the phone keeps; online, any day with conversation; offline, only
+ * the days kept on the phone, the same ones ‹ and › step between.
+ */
+fun dayOpens(key: String, today: String, linked: Boolean, said: Set<String>, cached: Collection<String>): Boolean =
+    key == today || if (linked) key in said else key in cached
 
 /** The day on show and the ways to move: ‹ and › between days with conversation, the date to browse, and back to today. */
 @Composable
@@ -109,19 +118,23 @@ fun Browse(link: Link, palette: Look.Palette, close: () -> Unit, modifier: Modif
                     val day = start.plusDays((week * 7 + d).toLong())
                     val key = day.toString()
                     val said = counts.containsKey(key) || key == link.today
+                    val opens = dayOpens(key, link.today, linked, counts.keys, link.cachedDayDates)
+                    // Offline, a day with conversation the phone did not keep stays in view, greyed and closed.
+                    val waiting = said && !opens
                     Box(
                         Modifier.weight(1f).height(40.dp)
                             .background(if (key == shownDate) palette.field else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(6.dp))
-                            .clickable(enabled = said) { close(); link.openDay(key) },
+                            .clickable(enabled = opens) { close(); link.openDay(key) }
+                            .then(if (waiting) Modifier.semantics { stateDescription = "needs a connection" } else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             day.dayOfMonth.toString(), fontSize = 14.sp,
-                            fontWeight = if (said) FontWeight.Bold else null,
-                            color = (if (said) palette.pageInk else palette.muted).copy(alpha = if (day.month == first.month) 1f else 0.35f),
+                            fontWeight = if (opens) FontWeight.Bold else null,
+                            color = (if (opens) palette.pageInk else palette.muted).copy(alpha = (if (day.month == first.month) 1f else 0.35f) * (if (waiting) 0.45f else 1f)),
                         )
-                        // A dot under a day with conversation.
-                        if (counts.containsKey(key)) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).background(palette.busy, CircleShape))
+                        // A dot under a day with conversation, faint when it needs a connection.
+                        if (counts.containsKey(key)) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).background(if (waiting) palette.muted.copy(alpha = 0.45f) else palette.busy, CircleShape))
                     }
                 }
             }
