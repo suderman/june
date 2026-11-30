@@ -615,40 +615,38 @@ class CommandGate {
 }
 
 /**
- * The phone's default network as one registration of Android's callback reports it (Link.kt), on the main looper.
- * Each registration is a TOKEN: anything a closed or replaced registration still delivers is ignored. A loss counts only
- * for the network it names while that is the current default, so an old network lost after the new one arrived changes
- * nothing. Without a working registration (none, failed, or no ConnectivityManager), the live check alone decides.
- * Plain JVM, so the orders Android may deliver are tested off the phone.
+ * The phone's own networks (Wi-Fi, mobile; never a VPN) as one registration of Android's callback reports them
+ * (Link.kt), on the main looper. A VPN such as Tailscale is every app's default network and stays up when Wi-Fi and
+ * mobile data go, so the default network says nothing about reaching June; what the VPN runs over does. The phone is
+ * offline when the last of its own networks is lost, so a handoff in either order, with another network up, is no
+ * loss. Each registration is a TOKEN: anything a closed or replaced registration still delivers is ignored. Without a
+ * working registration (none, failed, or no ConnectivityManager), the live check alone decides. Plain JVM, so the
+ * orders Android may deliver are tested off the phone.
  */
 class NetworkWatch<N : Any> {
     private var token: Any? = null
-    private var current: N? = null
+    private val networks = mutableSetOf<N>()
 
-    /** Whether the phone has a default network: the callback's word while registered, else LIVE. */
-    fun up(live: Boolean): Boolean = if (token == null) live else current != null
+    /** Whether the phone has a network of its own: the callback's word while registered, else LIVE. */
+    fun up(live: Boolean): Boolean = if (token == null) live else networks.isNotEmpty()
 
-    /** A registration starts, seeded with the default network a live check sees now (null for none). */
-    fun start(token: Any, seed: N?) {
+    /** A registration starts, seeded with the networks a live look finds now. */
+    fun start(token: Any, seed: Collection<N>) {
         this.token = token
-        current = seed
+        networks.clear()
+        networks.addAll(seed)
     }
 
     /** No registration: failed, absent, or closed. The live check decides again. */
     fun stop() {
         token = null
-        current = null
+        networks.clear()
     }
 
     fun available(token: Any, network: N) {
-        if (token === this.token) current = network
+        if (token === this.token) networks.add(network)
     }
 
-    /** True when this is the loss of the current default network, which the caller acts on; false for anything stale. */
-    fun lost(token: Any, network: N): Boolean {
-        if (token !== this.token || (current != null && current != network)) return false
-        val was = current != null
-        current = null
-        return was
-    }
+    /** True when this loss leaves the phone with no network of its own, which the caller acts on; false otherwise. */
+    fun lost(token: Any, network: N): Boolean = token === this.token && networks.remove(network) && networks.isEmpty()
 }

@@ -392,12 +392,12 @@ class SendQueueTest {
     fun `a closed or replaced registration's late callbacks change nothing`() {
         val watch = NetworkWatch<String>()
         val first = Any()
-        watch.start(first, "wifi")
+        watch.start(first, listOf("wifi"))
         assertTrue(watch.up(live = false))
         // close(), then open() again while offline: the old registration still delivers what it had queued.
         watch.stop()
         val second = Any()
-        watch.start(second, null)
+        watch.start(second, emptyList())
         watch.available(first, "wifi")
         assertFalse("a stale onAvailable does not bring the network back", watch.up(live = true))
         watch.available(second, "wifi")
@@ -407,24 +407,39 @@ class SendQueueTest {
     }
 
     @Test
-    fun `an old network lost after the new one arrived is no loss, and lost before the new one is one loss`() {
+    fun `a handoff in either order is no loss while another network is up, and the last network going is one loss`() {
         val watch = NetworkWatch<String>()
         val t = Any()
-        // Make before break.
-        watch.start(t, "cell")
-        watch.available(t, "wifi")
-        assertFalse(watch.lost(t, "cell"))
-        assertTrue(watch.up(live = false))
-        // Break before make.
-        assertTrue(watch.lost(t, "wifi"))
-        assertFalse(watch.up(live = true))
-        assertFalse("lost again, still one loss", watch.lost(t, "wifi"))
+        // Mobile up beside Wi-Fi, then Wi-Fi goes (make before break): still a network.
+        watch.start(t, listOf("wifi"))
         watch.available(t, "cell")
+        assertFalse(watch.lost(t, "wifi"))
+        assertTrue(watch.up(live = false))
+        // The last one goes: one loss, then down even if a live check says otherwise.
+        assertTrue(watch.lost(t, "cell"))
+        assertFalse(watch.up(live = true))
+        assertFalse("lost again, still one loss", watch.lost(t, "cell"))
+        assertFalse("a network never seen is no loss", watch.lost(t, "other"))
+        // Break before make: up again on the next network.
+        watch.available(t, "wifi")
         assertTrue(watch.up(live = false))
         // An ordinary reconnect on the same network.
-        assertTrue(watch.lost(t, "cell"))
-        watch.available(t, "cell")
+        assertTrue(watch.lost(t, "wifi"))
+        watch.available(t, "wifi")
         assertTrue(watch.up(live = false))
+    }
+
+    @Test
+    fun `a VPN that stays up is not the phone's network, so losing Wi-Fi and mobile under it is a loss`() {
+        // gem runs Tailscale: the app's default network is the VPN, which outlives Wi-Fi and mobile data, so the
+        // default-network callback of 880387e never heard of the loss. The watch counts the phone's own networks;
+        // Link's request leaves VPNs out (NET_CAPABILITY_NOT_VPN), so the VPN never enters it.
+        val watch = NetworkWatch<String>()
+        val t = Any()
+        watch.start(t, listOf("wifi", "cell"))
+        assertFalse("mobile data off, Wi-Fi still up", watch.lost(t, "cell"))
+        assertTrue("Wi-Fi off too: offline, whatever the VPN says", watch.lost(t, "wifi"))
+        assertFalse(watch.up(live = true))
     }
 
     @Test
@@ -433,20 +448,20 @@ class SendQueueTest {
         assertTrue("no ConnectivityManager: live", watch.up(live = true))
         assertFalse(watch.up(live = false))
         // Opened offline, then the registration failed: Link stops the watch, and coming online is seen live.
-        watch.start(Any(), null)
+        watch.start(Any(), emptyList())
         watch.stop()
         assertTrue(watch.up(live = true))
         assertFalse(watch.lost(Any(), "wifi"))
     }
 
     @Test
-    fun `only a real loss settles a waiting command, and the draft's command is never sent again`() {
+    fun `only the last network going settles a waiting command, and the draft's command is never sent again`() {
         val watch = NetworkWatch<String>()
         val gate = CommandGate()
         val t = Any()
         val heard = mutableListOf<CommandResult>()
         var sent = 0
-        watch.start(t, "wifi")
+        watch.start(t, listOf("wifi"))
         fun onLost(net: String) { if (watch.lost(t, net)) gate.networkLost() }
         assertEquals(CommandGate.Start.SENT, gate.send("c1", linked = true, network = watch.up(live = true), send = { sent++; true }) { heard += it })
         watch.available(t, "cell")

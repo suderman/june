@@ -359,7 +359,7 @@ class Link(private val context: Context) {
     }
 
     /**
-     * The phone's default network as Android's callback says it (NetworkWatch); a socket learns of a lost network only
+     * The phone's own networks as Android's callback says them (NetworkWatch); a socket learns of a lost network only
      * when a write or ping fails, which can take 30 s. Its callbacks run on the main looper, as everything here does.
      */
     private val watch = NetworkWatch<android.net.Network>()
@@ -374,14 +374,21 @@ class Link(private val context: Context) {
 
             override fun onLost(network: android.net.Network) {
                 if (!active || !watch.lost(this, network)) return
-                // A command waiting now will not be answered on this socket: say so at once, and drop the socket so
-                // the link shows offline and reconnects when a network is back.
+                // A command waiting now will not be answered: say so at once, and drop the socket so the link shows
+                // offline and reconnects when a network is back.
                 commands.networkLost()
                 socket?.cancel()
             }
         }
-        watch.start(callback, runCatching { cm.activeNetwork?.takeIf { usableNetwork() } }.getOrNull())
-        if (runCatching { cm.registerDefaultNetworkCallback(callback, main) }.onFailure { Log.w(TAG, "no network callback: $it") }.isSuccess) watching = callback
+        // The phone's own internet networks; a request leaves out VPNs unless it asks for them.
+        val own = android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        @Suppress("DEPRECATION")
+        val seed = runCatching {
+            cm.allNetworks.filter { n -> cm.getNetworkCapabilities(n)?.let { own.canBeSatisfiedBy(it) } == true }
+        }.getOrDefault(emptyList())
+        watch.start(callback, seed)
+        if (runCatching { cm.registerNetworkCallback(own, callback, main) }.onFailure { Log.w(TAG, "no network callback: $it") }.isSuccess) watching = callback
         else watch.stop()
     }
 
