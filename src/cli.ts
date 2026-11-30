@@ -568,13 +568,13 @@ async function doctor(): Promise<number> {
 	return failed === 0 ? 0 : 1;
 }
 
-main(process.argv.slice(2)).then(
-	(code) => process.exit(code),
-	(error) => {
-		console.error(error instanceof Error ? error.message : error);
-		process.exit(1);
-	},
-);
+// A pipe takes stdout asynchronously, so exiting at once cut piped output at 8 KiB, such as the
+// dispatcher's `june agents pick --json`. An empty write calls back once the writes before it flush.
+const exit = (code: number) => process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+main(process.argv.slice(2)).then(exit, (error) => {
+	console.error(error instanceof Error ? error.message : error);
+	exit(1);
+});
 
 /**
  * `june org-work`: this host's runtime folders by verdict; `--clean` removes those the rules let go (src/org-work.ts).

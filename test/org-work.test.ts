@@ -80,3 +80,19 @@ test("june org-work takes its rules from flags, so each host's timer can pass th
 	assert.match(readFileSync(record, "utf8"), /=w\/p\/2026-10-01-done=/);
 	assert.throws(() => june(["org-work", "--after-days", "0"], { stdio: "pipe" }), /after-days/);
 });
+
+test("june prints all of a long answer into a pipe before it exits", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const root = join(tmp.dir, "org-work");
+	const org = join(tmp.dir, "org");
+	mkdirSync(join(org, "work"), { recursive: true });
+	for (let i = 0; i < 1200; i++) mkdirSync(join(root, "w/p", `2026-10-01-${String(i).padStart(4, "0")}-${"x".repeat(60)}`), { recursive: true });
+	// The dispatcher reads `june agents pick --json` through a pipe, which held 8 KiB on kit, and exiting before
+	// the rest drained cut the JSON there. A real pipe (execFileSync alone gives a socketpair) and a late reader show it.
+	const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+	const script = '"$0" --disable-warning=ExperimentalWarning "$1" org-work --root "$2" --org "$3" --json | { sleep 0.5; cat; }';
+	const out = execFileSync("/bin/sh", ["-c", script, process.execPath, cli, root, org]).toString();
+	assert.ok(out.length > 128 * 1024, `only ${out.length} bytes`);
+	assert.equal(JSON.parse(out).length, 1200);
+});
