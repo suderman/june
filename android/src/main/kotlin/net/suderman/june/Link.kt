@@ -344,7 +344,10 @@ class Link(private val context: Context) {
         private set
 
     private val main = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().build()
+    // Its own ping, so a socket that outlived its network ends within about 30 s instead of staying "linked" with
+    // frames piling up in a local buffer (a command is not sent until the daemon answers it: CommandGate).
+    private val client = OkHttpClient.Builder().pingInterval(15, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val commands = CommandGate()
     private var socket: WebSocket? = null
     private var active = false
     private var refusals = 0
@@ -362,14 +365,26 @@ class Link(private val context: Context) {
         ticking = false
         socket?.close(1000, "session hidden")
         socket = null
+        commands.ended()
     }
 
     /**
-     * A command (/stop, /status and the like, ChatInput) on the live link, as the desktop sends it; false when not
-     * linked, since a command never queues. Messages go through the outbox instead (Delivery.kt).
+     * A command (/stop, /status and the like, ChatInput) on the live link, as the desktop sends it. It goes only while
+     * linked with a usable network, never queues, and DONE hears on the main thread how it ended (CommandGate).
+     * Messages go through the outbox instead (Delivery.kt).
      */
-    fun command(name: String, args: String): Boolean =
-        send(JSONObject().put("op", "command").put("name", name).apply { if (args.isNotEmpty()) put("args", args) })
+    fun command(name: String, args: String, done: (CommandResult) -> Unit): CommandGate.Start {
+        val id = requestId()
+        val frame = JSONObject().put("op", "command").put("requestId", id).put("name", name).apply { if (args.isNotEmpty()) put("args", args) }
+        return commands.send(id, status is LinkStatus.Linked && socket != null, usableNetwork(), { socket?.send(frame.toString()) == true }, done)
+    }
+
+    /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */
+    private fun usableNetwork(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val net = cm?.activeNetwork
+        net != null && cm.getNetworkCapabilities(net)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
 
     fun stop() {
         socket?.send(JSONObject().put("op", "command").put("requestId", requestId()).put("name", "stop").toString())
@@ -411,6 +426,8 @@ class Link(private val context: Context) {
                 main.post {
                     if (webSocket !== socket) return@post
                     if (reply.optString("type") in listOf("reply", "error")) taking = taking.filterValues { it != reply.optString("requestId") }
+                    // A command's refusal shows beside the compose bar (Conversation.kt), not again as the link's notice.
+                    if (commands.receive(reply) && reply.optString("type") == "error") return@post
                     when (reply.optString("type")) {
                         "hello" -> {
                             helloSeen = true
@@ -549,6 +566,7 @@ class Link(private val context: Context) {
                     Log.i(TAG, "link ended: ${code ?: "failure"} $reason")
                     socket = null
                     taking = emptyMap()
+                    commands.ended()
                     // 4401 is a refused token; a close before any hello twice running means the same.
                     if (code == 4401 || (!helloSeen && ++refusals >= 2 && code != null)) {
                         status = LinkStatus.Refused

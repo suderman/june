@@ -300,6 +300,57 @@ class SendQueueTest {
     }
 
     @Test
+    fun `a command on a link still called linked, with no usable network, is refused at once and never sent`() {
+        // The phone test of 4a3c04c: radios off, the chat still open on a socket that had not noticed.
+        val gate = CommandGate()
+        var sent = 0
+        var heard: CommandResult? = null
+        assertEquals(CommandGate.Start.NO_CONNECTION, gate.send("c1", linked = true, network = false, send = { sent++; true }) { heard = it })
+        assertEquals(0, sent)
+        assertFalse(gate.busy)
+        assertEquals(CommandGate.Start.NO_CONNECTION, gate.send("c2", linked = false, network = true, send = { sent++; true }) { heard = it })
+        assertEquals(0, sent)
+        assertNull(heard)
+    }
+
+    @Test
+    fun `online, a command is done only when the daemon answers its request id`() {
+        val gate = CommandGate()
+        var sent = 0
+        val heard = mutableListOf<CommandResult>()
+        assertEquals(CommandGate.Start.SENT, gate.send("c1", linked = true, network = true, send = { sent++; true }) { heard += it })
+        assertEquals(1, sent)
+        assertTrue("words kept while waiting", gate.busy && heard.isEmpty())
+        assertEquals(CommandGate.Start.BUSY, gate.send("c2", linked = true, network = true, send = { sent++; true }) { heard += it })
+        assertFalse(gate.receive(JSONObject().put("type", "reply").put("requestId", "other").put("text", "not this one")))
+        assertFalse(gate.receive(JSONObject().put("type", "view").put("requestId", "c1")))
+        assertTrue(gate.receive(JSONObject().put("type", "reply").put("requestId", "c1").put("text", "June is idle")))
+        assertEquals(listOf<CommandResult>(CommandResult.Done("June is idle")), heard)
+        assertFalse(gate.busy)
+        // The next command goes; the daemon refuses it.
+        assertEquals(CommandGate.Start.SENT, gate.send("c3", linked = true, network = true, send = { sent++; true }) { heard += it })
+        assertTrue(gate.receive(JSONObject().put("type", "error").put("requestId", "c3").put("message", "Unknown command /x")))
+        assertEquals(CommandResult.Refused("Unknown command /x"), heard.last())
+        assertEquals(2, sent)
+    }
+
+    @Test
+    fun `a stale link that drops before the answer says the command may not have arrived, and a late answer changes nothing`() {
+        val gate = CommandGate()
+        val heard = mutableListOf<CommandResult>()
+        assertEquals(CommandGate.Start.SENT, gate.send("c1", linked = true, network = true, send = { true }) { heard += it })
+        gate.ended()
+        assertEquals(listOf<CommandResult>(CommandResult.Dropped), heard)
+        assertFalse(gate.receive(JSONObject().put("type", "reply").put("requestId", "c1").put("text", "late")))
+        gate.ended()
+        assertEquals(1, heard.size)
+        // A send the socket refuses outright is no connection, and leaves nothing waiting.
+        assertEquals(CommandGate.Start.NO_CONNECTION, gate.send("c2", linked = true, network = true, send = { false }) { heard += it })
+        assertFalse(gate.busy)
+        assertEquals(1, heard.size)
+    }
+
+    @Test
     fun `a list a newer June wrote is neither read nor overwritten`() {
         val dir = tmp.newFolder()
         val newer = """{"v":2,"entries":[{"id":"out-x"}]}"""

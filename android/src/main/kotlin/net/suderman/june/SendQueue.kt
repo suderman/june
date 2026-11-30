@@ -528,3 +528,59 @@ object OutboxSteps {
     fun pairingHash(url: String, token: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest("${url.trim()}\n${token.trim()}".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 }
+
+/** How a command on the live link ended: the daemon's reply, its refusal, or the link gone before either. */
+sealed interface CommandResult {
+    data class Done(val text: String) : CommandResult
+    data class Refused(val message: String) : CommandResult
+    /** The link ended first: the command may or may not have reached June. */
+    data object Dropped : CommandResult
+}
+
+/**
+ * A command (/status, /stop and the like) on the live link, from Send to the daemon's answer. A command never queues,
+ * and a link the phone still calls linked is not proof the command left: a socket can outlive its network, and
+ * WebSocket.send only puts the frame in a local buffer. So a command goes only while the link is up and the phone has
+ * a usable network, one at a time, and Send keeps the words until the daemon's reply or error for that request id;
+ * the link ending first (Link's own ping notices a dead socket) says it may not have arrived. Plain JVM, so it is
+ * tested off the phone.
+ */
+class CommandGate {
+    enum class Start { SENT, NO_CONNECTION, BUSY }
+
+    private var pending: Pair<String, (CommandResult) -> Unit>? = null
+    val busy get() = pending != null
+
+    /** Sends through SEND (the frame with ID) when it may go; DONE gets how it ended. Nothing is sent otherwise. */
+    fun send(id: String, linked: Boolean, network: Boolean, send: () -> Boolean, done: (CommandResult) -> Unit): Start {
+        if (pending != null) return Start.BUSY
+        if (!linked || !network) return Start.NO_CONNECTION
+        pending = id to done
+        if (!send()) {
+            pending = null
+            return Start.NO_CONNECTION
+        }
+        return Start.SENT
+    }
+
+    /** A frame on the link: true when it answered the waiting command. */
+    fun receive(reply: JSONObject): Boolean {
+        val (id, done) = pending ?: return false
+        if (reply.optString("requestId") != id) return false
+        val result = when (reply.optString("type")) {
+            "reply" -> CommandResult.Done(reply.optString("text"))
+            "error" -> CommandResult.Refused(reply.optString("message", "refused"))
+            else -> return false
+        }
+        pending = null
+        done(result)
+        return true
+    }
+
+    /** The link ended or closed with a command waiting. */
+    fun ended() {
+        val (_, done) = pending ?: return
+        pending = null
+        done(CommandResult.Dropped)
+    }
+}

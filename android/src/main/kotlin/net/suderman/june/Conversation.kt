@@ -423,8 +423,25 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val plain = waiting.isEmpty() && showing == null
             when {
                 plain && input is ChatInput.Command -> {
-                    // A command acts now or not at all: it never queues.
-                    if (link.command(input.name, input.args)) Outbox.clear() else sendNotice = "/${input.name} needs a connection"
+                    // A command acts now or not at all: it never queues. Its words stay until the daemon answers it,
+                    // since a socket that outlived its network takes the frame without sending it.
+                    val words = Outbox.draft
+                    val name = input.name
+                    keeping = true
+                    val start = link.command(name, input.args) { result ->
+                        keeping = false
+                        when (result) {
+                            // The reply itself shows as the link's notice.
+                            is CommandResult.Done -> { sendNotice = ""; if (Outbox.draft == words) Outbox.clear() }
+                            is CommandResult.Refused -> sendNotice = result.message
+                            CommandResult.Dropped -> sendNotice = "/$name may not have reached June: the connection dropped. Send it again once connected."
+                        }
+                    }
+                    if (start == CommandGate.Start.SENT) sendNotice = "/$name sent; waiting for June's answer"
+                    else {
+                        keeping = false
+                        sendNotice = if (start == CommandGate.Start.BUSY) "wait for the last command's answer" else "/$name needs a connection"
+                    }
                     return@send
                 }
                 plain && input is ChatInput.Refuse -> { sendNotice = input.message; return@send }
