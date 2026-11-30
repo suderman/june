@@ -614,13 +614,17 @@ private fun PanelActions(panel: JSONObject, link: Link, modifier: Modifier = Mod
 }
 
 /** An element as measured: its size for the layout engine, and what drawing it needs. */
-private class Measured(val kind: String, val w: Float, val h: Float, val element: JSONObject, val textW: Float = 0f, val markerW: Float = 0f)
+private class Measured(
+    val kind: String, val w: Float, val h: Float, val element: JSONObject,
+    val textW: Float = 0f, val markerW: Float = 0f, val labelTop: Float = 0f,
+)
 
 private val SOURCES = mapOf("tui" to "terminal", "kitty" to "terminal", "apk" to "phone", "telegram" to "telegram", "cli" to "command line")
 
 private fun balloonStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
 private val noteMarker = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Look.noteLine)
 private val noteBody = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Look.noteInk)
+private val noteLabel = noteBody.copy(fontSize = 13.sp)
 private val chipStyle = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Look.chipInk)
 private val cardMark = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp)
 private val cardLine = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Look.cardInk)
@@ -682,8 +686,13 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             // And for its files' cards below, a row each, as the desktop client's note keeps them.
             val files = e.optJSONArray("files")?.length() ?: 0
             val cardW = min(260f, textWidth - 28)
-            val w = max(marker + 8 + (if (said || (pictures == 0 && files == 0)) bodyW else 0f) + photos, if (files > 0) cardW else 0f)
-            Measured(kind, ceil(min(w + 28, textWidth)), ceil(h + 20 + files * 32), e, bodyW, marker)
+            val contentW = max(marker + 8 + (if (said || (pictures == 0 && files == 0)) bodyW else 0f) + photos, if (files > 0) cardW else 0f)
+            val label = AnnotatedString(item.optString("writtenLabel"))
+            val labelW = if (label.isEmpty()) 0f else natural(label, noteLabel) + 2
+            val w = ceil(min(max(contentW, labelW) + 28, textWidth))
+            val labelTop = h + 16
+            val labelSpace = if (label.isEmpty()) 0f else height(label, noteLabel, w - 28) + 6
+            Measured(kind, w, ceil(h + 20 + labelSpace + files * 32), e, bodyW, marker, labelTop)
         }
         "shown" -> {
             // As the desktop client's shown card: polaroids fanned across the top, document cards below, a row each.
@@ -973,6 +982,10 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             Text(noteMarkerText(item), style = noteMarker.copy(color = palette.noteLine), modifier = Modifier.offset(14.dp, 10.dp))
             Text(el.optString("text", item.optString("text")), style = noteBody.copy(color = palette.noteInk), modifier = Modifier.offset((14 + e.markerW + 8).dp, 10.dp).width(e.textW.dp))
             Polaroids(item, el, min(el.optInt("pictures"), 3), e.w)
+            val label = item.optString("writtenLabel")
+            if (label.isNotEmpty()) {
+                Text(label, style = noteLabel.copy(color = palette.noteInk), modifier = Modifier.offset(14.dp, e.labelTop.dp).width((e.w - 28).dp))
+            }
             el.optJSONArray("files")?.takeIf { it.length() > 0 }?.let { files -> FileCards(item, el, files, e.w, e.h - 4 - files.length() * 32, palette) }
         }
         // Loose on her side, with no container: it says nothing itself.
@@ -1077,6 +1090,11 @@ private fun ConsoleLine(line: JSONObject, palette: Look.Palette) {
         }
         if (kind == "june") append(orgText(line.optString("text"), code = palette.june))
         else withStyle(SpanStyle(color = if (quiet) palette.muted else palette.ink)) { append(line.optString("text")) }
+        val label = line.optString("writtenLabel")
+        if (label.isNotEmpty()) {
+            append('\n')
+            withStyle(SpanStyle(color = palette.muted, fontSize = 13.sp)) { append(label) }
+        }
         if (line.optBoolean("streaming")) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
     }
     Text(text, color = palette.ink, fontFamily = FontFamily.Monospace, fontSize = if (quiet) 13.sp else 15.sp)

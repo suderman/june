@@ -16,8 +16,31 @@ import { LIVE_STATES as LIVE, RECENT_MS, REACTION_MS, cycleAction, excerpt, idle
 import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, stepColumn } from "../desktop/keys.mjs";
 
 import { replyParts } from "../src/artifact.ts";
+import { fold } from "../src/transcript.ts";
+import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
+
+test("Android keeps late timestamps beside the original words in receipt order", () => {
+	const arrived = new Date(2026, 10, 30, 0, 50).getTime();
+	const cases = [
+		[undefined, undefined],
+		[{ at: arrived - LATE_MS, received: arrived }, undefined],
+		[{ at: arrived - LATE_MS - 1, received: arrived }, "written Mon 00:47 · arrived 00:50"],
+		[{ at: new Date(2026, 10, 29, 22, 15).getTime(), received: arrived }, "written 2026-11-29 Sun 22:15 · arrived 00:50"],
+		[{ at: arrived + 1, received: arrived, uncertain: true }, "written time unknown, device clock was wrong · arrived 00:50"],
+	];
+	const entries = cases.map(([written], id) => ({
+		id, kind: "june.input", data: { source: "apk", text: `message ${id}\nsecond line`, written, ref: `out-${id}` },
+	}));
+	const { items, state } = fold(entries, {});
+	const expected = entries.map(({ data }, i) => [data.text, cases[i][1]]);
+	const wordsAndLabel = ({ text, writtenLabel }) => [text, writtenLabel];
+	assert.deepEqual(items.map(wordsAndLabel), expected);
+	assert.deepEqual(items.map(({ ref }) => ref), entries.map(({ data }) => data.ref));
+	assert.deepEqual(phonePanels(items, state, false).map(({ elements: [note] }) => [note.text, note.item.writtenLabel]), expected);
+	assert.deepEqual(phoneConsole(items, state, false).map(({ lines: [line] }) => wordsAndLabel(line)), expected);
+});
 
 test("artifacts remain whole beats on desktop and phone, including console, replay and streaming", () => {
 	const body = '  “Email”—<literal>\n\n=source=\n' + "line\n".repeat(20);
@@ -1355,7 +1378,6 @@ test("existing and new replies keep approved standing crops", async () => {
 	assert.equal(front.layout.framing, "bust");
 	assert.equal(front.layout.height, 447);
 	assert.ok(front.layout.face.h > 150, "keep the expressive face rather than shrink for the prop");
-	const { fold } = await import("../src/transcript.ts");
 	const at = Date.UTC(2026, 10, 7, 19);
 	const entries = [
 		{ id: 1, kind: "pi.assistant", model: [{ role: "assistant", content: [{ type: "text", text: "A serious report." }], timestamp: at }] },

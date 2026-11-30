@@ -6,7 +6,7 @@ import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
 import { plain } from "./plain.ts";
 import { replyParts, type ReplyPart } from "./artifact.ts";
 import { shownFiles } from "./shown.ts";
-import { type Written, writtenOf } from "./written.ts";
+import { type Written, writtenLabel, writtenOf } from "./written.ts";
 
 /** A heartbeat's whole answer when nothing is worth raising; the view shows nothing for it. */
 export const QUIET = "QUIET";
@@ -33,7 +33,8 @@ export type ViewItem =
 	/** `files` are those the message brought to June's inbox, with where they were saved. */
 	/** `at`, on a user or assistant item, is when its message was written, in epoch milliseconds, when the log has it. */
 	/** `written`, on a user item a client sent with its clock, is when the user wrote it and when June received it; `ref` is the client's request id. */
-	| { kind: "user"; id: string; source: string; text: string; imageCount?: number; files?: { name: string; size: number; path: string; mimeType?: string }[]; private?: true; at?: number; written?: Written; ref?: string }
+	/** `writtenLabel` is the display stamp for a late or uncertain written time. */
+	| { kind: "user"; id: string; source: string; text: string; imageCount?: number; files?: { name: string; size: number; path: string; mimeType?: string }[]; private?: true; at?: number; written?: Written; writtenLabel?: string; ref?: string }
 	/**
 	 * `text` is what June wrote, in Org; the terminal and Telegram convert it to Markdown themselves. `thinking` holds one flattened line per thinking block, or in detail the full text. `answers` is
 	 * the source of the input the reply follows, empty when that input is before the transcript. `alert` names the client
@@ -176,8 +177,14 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 				surface = SURFACES.has(entry.data?.surface) ? entry.data.surface : undefined;
 				const said = hidden ? textOf(message?.content) || (entry.data?.text ?? "") : (entry.data?.text ?? "");
 				const written = writtenOf(entry.data?.written);
+				const label = writtenLabel(written);
 				const ref = typeof entry.data?.ref === "string" ? { ref: entry.data.ref as string } : {};
-				if (!hidden || detail) items.push({ kind: "user", id, source, text: said, ...(entry.data?.imageCount ? { imageCount: entry.data.imageCount } : {}), ...(Array.isArray(entry.data?.files) && entry.data.files.length ? { files: entry.data.files } : {}), ...mark(!hidden), ...at, ...(written ? { written } : {}), ...ref });
+				if (!hidden || detail) items.push({
+					kind: "user", id, source, text: said,
+					...(entry.data?.imageCount ? { imageCount: entry.data.imageCount } : {}),
+					...(Array.isArray(entry.data?.files) && entry.data.files.length ? { files: entry.data.files } : {}),
+					...mark(!hidden), ...at, ...(written ? { written } : {}), ...(label ? { writtenLabel: label } : {}), ...ref,
+				});
 				break;
 			}
 			case "june.patter":
