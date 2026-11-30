@@ -303,10 +303,9 @@ ListView {
     Behavior on opacity { NumberAnimation { duration: 140 } }
     Text {
       anchors.centerIn: parent
-      text: "↓"
+      text: "▼"
       font.family: Theme.caption
-      font.weight: Font.Bold
-      font.pixelSize: 18
+      font.pixelSize: 13
       color: Theme.pageInk
     }
     HoverHandler { id: newestHover; cursorShape: Qt.PointingHandCursor }

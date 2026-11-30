@@ -1255,7 +1255,7 @@ private fun ToNewest(list: androidx.compose.foundation.lazy.LazyListState, palet
                 .semantics { contentDescription = "Back to the newest panel" },
             contentAlignment = Alignment.Center,
         ) {
-            Text("↓", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = palette.surfaceInk)
+            Text("▼", fontSize = 14.sp, color = palette.surfaceInk)
         }
     }
 }
