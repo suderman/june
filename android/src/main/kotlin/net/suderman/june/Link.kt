@@ -344,44 +344,90 @@ class Link(private val context: Context) {
         private set
 
     private val main = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().build()
+    // Its own ping, so a socket that outlived its network ends within about 30 s instead of staying "linked" with
+    // frames piling up in a local buffer (a command is not sent until the daemon answers it: CommandGate).
+    private val client = OkHttpClient.Builder().pingInterval(15, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val commands = CommandGate()
     private var socket: WebSocket? = null
     private var active = false
     private var refusals = 0
 
     fun open() {
         active = true
+        watchNetwork()
         connect()
+    }
+
+    /**
+     * The phone's own networks as Android's callback says them (NetworkWatch); a socket learns of a lost network only
+     * when a write or ping fails, which can take 30 s. Its callbacks run on the main looper, as everything here does.
+     */
+    private val watch = NetworkWatch<android.net.Network>()
+    private var watching: android.net.ConnectivityManager.NetworkCallback? = null
+
+    private fun watchNetwork() {
+        if (watching != null) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm == null) return watch.stop()
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = watch.available(this, network)
+
+            override fun onLost(network: android.net.Network) {
+                if (!active || !watch.lost(this, network)) return
+                // A command waiting now will not be answered: say so at once, and drop the socket so the link shows
+                // offline and reconnects when a network is back.
+                commands.networkLost()
+                socket?.cancel()
+            }
+        }
+        // The phone's own internet networks; a request leaves out VPNs unless it asks for them.
+        val own = android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        @Suppress("DEPRECATION")
+        val seed = runCatching {
+            cm.allNetworks.filter { n -> cm.getNetworkCapabilities(n)?.let { own.canBeSatisfiedBy(it) } == true }
+        }.getOrDefault(emptyList())
+        watch.start(callback, seed)
+        if (runCatching { cm.registerNetworkCallback(own, callback, main) }.onFailure { Log.w(TAG, "no network callback: $it") }.isSuccess) watching = callback
+        else watch.stop()
+    }
+
+    /** Ends the registration before anything it already queued on the main looper is cleared; its leftovers are ignored. */
+    private fun unwatchNetwork() {
+        watching?.let { cb -> runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        watching = null
+        watch.stop()
     }
 
     fun close() {
         active = false
+        unwatchNetwork()
         taking = emptyMap()
         main.removeCallbacksAndMessages(null)
         // That cancelled the outbox's tick too; the next change starts it again.
         ticking = false
         socket?.close(1000, "session hidden")
         socket = null
+        commands.ended()
     }
 
     /**
-     * Send the user's words, with `images` as base64 JPEG and `files` as they are; `followUp` queues them behind a busy
-     * run rather than steering it.
+     * A command (/stop, /status and the like, ChatInput) on the live link, as the desktop sends it. It goes only while
+     * linked with a usable network, never queues, and DONE hears on the main thread how it ended (CommandGate).
+     * Messages go through the outbox instead (Delivery.kt).
      */
-    fun submit(text: String, followUp: Boolean = false, images: List<String> = emptyList(), files: List<Attachment> = emptyList()): Boolean {
-        if (text.isBlank() && images.isEmpty() && files.isEmpty()) return true
-        val ws = socket ?: return false
-        if (status !is LinkStatus.Linked) return false
-        val request = JSONObject()
-            .put("op", "submit").put("requestId", requestId()).put("text", text).put("source", "apk")
-            .put("whenBusy", if (followUp) "followUp" else "steer")
-        if (images.isNotEmpty()) request.put("images", org.json.JSONArray(images.map { JSONObject().put("type", "image").put("data", it).put("mimeType", "image/jpeg") }))
-        if (files.isNotEmpty()) request.put("files", org.json.JSONArray(files.map { JSONObject().put("name", it.name).put("mimeType", it.mimeType).put("data", it.data) }))
-        if (!ws.send(request.toString())) return false
-        // Sent from a past day, the message joins today's conversation, so the strip follows it there.
-        backToToday()
-        return true
+    fun command(name: String, args: String, done: (CommandResult) -> Unit): CommandGate.Start {
+        val id = requestId()
+        val frame = JSONObject().put("op", "command").put("requestId", id).put("name", name).apply { if (args.isNotEmpty()) put("args", args) }
+        return commands.send(id, status is LinkStatus.Linked && socket != null, watch.up(usableNetwork()), { socket?.send(frame.toString()) == true }, done)
     }
+
+    /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */
+    private fun usableNetwork(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val net = cm?.activeNetwork
+        net != null && cm.getNetworkCapabilities(net)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
 
     fun stop() {
         socket?.send(JSONObject().put("op", "command").put("requestId", requestId()).put("name", "stop").toString())
@@ -423,10 +469,14 @@ class Link(private val context: Context) {
                 main.post {
                     if (webSocket !== socket) return@post
                     if (reply.optString("type") in listOf("reply", "error")) taking = taking.filterValues { it != reply.optString("requestId") }
+                    // A command's refusal shows beside the compose bar (Conversation.kt), not again as the link's notice.
+                    if (commands.receive(reply) && reply.optString("type") == "error") return@post
                     when (reply.optString("type")) {
                         "hello" -> {
                             helloSeen = true
                             refusals = 0
+                            // This pairing is let in: what waits in the outbox goes now.
+                            Delivery.linked(context)
                             status = LinkStatus.Linked(reply.optString("device"))
                             avatarPath = reply.optString("avatar").takeIf { it.isNotEmpty() }
                             attachedPath = reply.optString("attached").takeIf { it.isNotEmpty() }
@@ -455,6 +505,8 @@ class Link(private val context: Context) {
                         }
                         "view" -> {
                             items = if (reply.optBoolean("reset")) parseItems(reply.getJSONArray("items")) else applyChanges(items, reply.optJSONArray("changes") ?: org.json.JSONArray())
+                            // Delivered messages the conversation now shows leave the outbox's list.
+                            Delivery.seen(context, items.mapNotNull { i -> i.raw.optString("ref").takeIf { i.kind == "user" && it.isNotEmpty() } }.toSet())
                             reply.optJSONObject("state")?.let { state = ViewState.from(it); boardsMoved(it) }
                             // A fresh view, on attach or at the day's start: the days may have moved on.
                             if (reply.optBoolean("reset")) listDays()
@@ -557,6 +609,7 @@ class Link(private val context: Context) {
                     Log.i(TAG, "link ended: ${code ?: "failure"} $reason")
                     socket = null
                     taking = emptyMap()
+                    commands.ended()
                     // 4401 is a refused token; a close before any hello twice running means the same.
                     if (code == 4401 || (!helloSeen && ++refusals >= 2 && code != null)) {
                         status = LinkStatus.Refused

@@ -409,11 +409,51 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val showing = offered?.takeIf { attach }
         val waiting = Outbox.items
         val anything = Outbox.draft.isNotBlank() || showing != null || waiting.isNotEmpty()
-        val canSend = link.status is LinkStatus.Linked && anything
-        val send = {
-            if (canSend && link.submit(Outbox.draft, images = Outbox.pictures.map { it.data } + listOfNotNull(showing?.jpeg()), files = Outbox.files)) {
-                Outbox.clear()
-                if (showing != null) used = true
+        // Send keeps the message in the outbox first (Delivery.kt), linked or not; the draft clears once it is kept.
+        var keeping by remember { mutableStateOf(false) }
+        // Why Send did nothing (a command offline, /new, a message that could not be kept), until the words change.
+        var sendNotice by remember { mutableStateOf("") }
+        LaunchedEffect(Outbox.draft) { sendNotice = "" }
+        // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
+        LaunchedEffect(Unit) { Delivery.refresh(context) }
+        val canSend = anything && !keeping
+        val send = send@{
+            if (!canSend) return@send
+            val input = ChatInput.read(Outbox.draft)
+            val plain = waiting.isEmpty() && showing == null
+            when {
+                plain && input is ChatInput.Command -> {
+                    // A command acts now or not at all: it never queues. Its words stay until the daemon answers it,
+                    // since a socket that outlived its network takes the frame without sending it.
+                    val words = Outbox.draft
+                    val name = input.name
+                    keeping = true
+                    val start = link.command(name, input.args) { result ->
+                        keeping = false
+                        // The reply itself shows as the link's notice; anything else keeps the words with why.
+                        sendNotice = CommandGate.notice(name, result).orEmpty()
+                        if (result is CommandResult.Done && Outbox.draft == words) Outbox.clear()
+                    }
+                    if (start != CommandGate.Start.SENT) keeping = false
+                    sendNotice = CommandGate.notice(name, start).orEmpty()
+                    return@send
+                }
+                plain && input is ChatInput.Refuse -> { sendNotice = input.message; return@send }
+            }
+            val text = Outbox.draft
+            val attachments = Outbox.queued()
+            val keys = attachments.map { it.first.key }.toSet()
+            val screenShot = showing?.let { listOf(QueuedFile(java.util.UUID.randomUUID().toString(), "screen from ${it.app}", "image/jpeg", true) to android.util.Base64.decode(it.jpeg(), android.util.Base64.NO_WRAP)) }.orEmpty()
+            keeping = true
+            // Pictures first, as the daemon numbers them, the screen after the ones Jon added.
+            Delivery.send(context, "chat", text, attachments.filter { it.first.picture } + screenShot + attachments.filterNot { it.first.picture }) { error ->
+                keeping = false
+                if (error == null) {
+                    Outbox.clearSent(text, keys)
+                    if (screenShot.isNotEmpty()) used = true
+                    // Sent from a past day, the message joins today's conversation, so the strip follows it there.
+                    link.backToToday()
+                } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
             }
         }
         // Track in-flight recent-image IDs so rapid taps step cleanly through 1st, 2nd, 3rd newest screenshots.
@@ -455,6 +495,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         val chatAttachments: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
+                Pending(Delivery.entries, Delivery.paused, palette)
                 if (offered != null) Row(
                     Modifier.padding(top = 8.dp)
                         .then(if (attach) Modifier.background(palette.field, RoundedCornerShape(8.dp)) else Modifier.border(1.dp, palette.muted, RoundedCornerShape(8.dp)))
@@ -484,6 +525,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         Text("✕", fontSize = 15.sp, color = palette.muted)
                     }
                 }
+                if (sendNotice.isNotEmpty()) Text(sendNotice, color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (Outbox.notice.isNotEmpty()) Text("not attached: ${Outbox.notice}", color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
@@ -580,7 +622,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .graphicsLayer { translationX = (1f - headerReveal) * (size.width + 32.dp.toPx()) }
                             .background(palette.page),
                     ) {
-                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty())) {
+                        // The outbox and Send's notices show here too, with or without anything attached to the draft.
+                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty())) {
                             Box(
                                 Modifier.fillMaxWidth()
                                     .clipToBounds()
@@ -710,10 +753,13 @@ private fun statusLine(link: Link): String = when (val s = link.status) {
 private fun ItemRow(item: Item) {
     when (item.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Text(
-                item.text,
+            Column(
                 Modifier.widthIn(max = 300.dp).background(Color(0xFF263A66), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+            ) {
+                Text(item.text)
+                val label = item.raw.optString("writtenLabel")
+                if (label.isNotEmpty()) Text(label, color = Color(0xFFD7DBE3), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
         }
         "assistant" -> if (item.error.isNotEmpty()) Text("(${item.error})", color = Color(0xFFFF8F80)) else Text(
             orgText(item.text + if (item.streaming) " ▍" else "", code = Color(0xFFE9C46A)),

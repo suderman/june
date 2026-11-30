@@ -1,0 +1,1496 @@
+{
+ "about": "The outbox contract shared by the phone's outbox (SendQueue.kt, src/test/kotlin) and June's Node tests (test/outbox.test.ts): how Jon's words read (input), the submit an attempt sends and the written time the daemon finds in it (frames), how an attempt's frames end (exchanges), and how the outbox moves (scenarios). Times are epoch ms.",
+ "v": 1,
+ "input": [
+  {
+   "text": "",
+   "read": {
+    "kind": "empty"
+   }
+  },
+  {
+   "text": "   \n ",
+   "read": {
+    "kind": "empty"
+   }
+  },
+  {
+   "text": "/stop",
+   "read": {
+    "kind": "command",
+    "name": "stop",
+    "args": ""
+   }
+  },
+  {
+   "text": "  /status  ",
+   "read": {
+    "kind": "command",
+    "name": "status",
+    "args": ""
+   }
+  },
+  {
+   "text": "/compact keep the lunch plans",
+   "read": {
+    "kind": "command",
+    "name": "compact",
+    "args": "keep the lunch plans"
+   }
+  },
+  {
+   "text": "/help\nplease",
+   "read": {
+    "kind": "command",
+    "name": "help",
+    "args": "please"
+   }
+  },
+  {
+   "text": "/reload",
+   "read": {
+    "kind": "command",
+    "name": "reload",
+    "args": ""
+   }
+  },
+  {
+   "text": "/new",
+   "read": {
+    "kind": "refuse",
+    "message": "/new belongs to the terminal; the desktop client keeps the one conversation."
+   }
+  },
+  {
+   "text": "/stopper",
+   "read": {
+    "kind": "submit",
+    "text": "/stopper"
+   }
+  },
+  {
+   "text": "/Stop",
+   "read": {
+    "kind": "submit",
+    "text": "/Stop"
+   }
+  },
+  {
+   "text": "please /stop it",
+   "read": {
+    "kind": "submit",
+    "text": "please /stop it"
+   }
+  },
+  {
+   "text": "/usr/bin is full",
+   "read": {
+    "kind": "submit",
+    "text": "/usr/bin is full"
+   }
+  },
+  {
+   "text": " Book lunch ",
+   "read": {
+    "kind": "submit",
+    "text": " Book lunch "
+   }
+  },
+  {
+   "text": "hello",
+   "read": {
+    "kind": "submit",
+    "text": "hello"
+   }
+  },
+  {
+   "text": "Book lunch at noon, then /status",
+   "read": {
+    "kind": "submit",
+    "text": "Book lunch at noon, then /status"
+   }
+  },
+  {
+   "text": "/",
+   "read": {
+    "kind": "submit",
+    "text": "/"
+   }
+  },
+  {
+   "text": "/\u00e9t\u00e9",
+   "read": {
+    "kind": "submit",
+    "text": "/\u00e9t\u00e9"
+   }
+  },
+  {
+   "text": "/status\u00a0now",
+   "read": {
+    "kind": "command",
+    "name": "status",
+    "args": "now"
+   }
+  },
+  {
+   "text": "\u3000/stop\u3000",
+   "read": {
+    "kind": "command",
+    "name": "stop",
+    "args": ""
+   }
+  },
+  {
+   "text": "\ufeff/help",
+   "read": {
+    "kind": "command",
+    "name": "help",
+    "args": ""
+   }
+  },
+  {
+   "text": "/compact\u2003keep it\u2003",
+   "read": {
+    "kind": "command",
+    "name": "compact",
+    "args": "keep it"
+   }
+  },
+  {
+   "text": "/compact\tkeep\nlunch",
+   "read": {
+    "kind": "command",
+    "name": "compact",
+    "args": "keep\nlunch"
+   }
+  },
+  {
+   "text": "/stop\u200bnow",
+   "read": {
+    "kind": "submit",
+    "text": "/stop\u200bnow"
+   }
+  },
+  {
+   "text": "/status\u0085",
+   "read": {
+    "kind": "submit",
+    "text": "/status\u0085"
+   }
+  },
+  {
+   "text": "\u0085/stop",
+   "read": {
+    "kind": "submit",
+    "text": "\u0085/stop"
+   }
+  }
+ ],
+ "frames": [
+  {
+   "about": "a chat message sent at once to a daemon with the offline contract: the written time, the sending time and, in the same boot, its age",
+   "entry": {
+    "id": "out-11111111-1111-4111-8111-111111111111",
+    "kind": "chat",
+    "text": "Book lunch with Dad at noon",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795950003000,
+    "boot": 12,
+    "elapsed": 5003000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-11111111-1111-4111-8111-111111111111",
+    "source": "apk",
+    "text": "Book lunch with Dad at noon",
+    "whenBusy": "steer",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795950003000,
+    "writtenZone": "America/Edmonton",
+    "age": 3000
+   },
+   "received": 1795950003500,
+   "written": {
+    "at": 1795950000500,
+    "received": 1795950003500,
+    "zone": "America/Edmonton"
+   }
+  },
+  {
+   "about": "sent 2 h 35 min late in the same boot after the wall clock jumped back: the monotonic age wins, and a late message queues behind a busy June",
+   "entry": {
+    "id": "out-22222222-2222-4222-8222-222222222222",
+    "kind": "chat",
+    "text": "Is the lunch still on?",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795949999000,
+    "boot": 12,
+    "elapsed": 14300000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-22222222-2222-4222-8222-222222222222",
+    "source": "apk",
+    "text": "Is the lunch still on?",
+    "whenBusy": "followUp",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795949999000,
+    "writtenZone": "America/Edmonton",
+    "age": 9300000
+   },
+   "received": 1795959300400,
+   "written": {
+    "at": 1795950000400,
+    "received": 1795959300400,
+    "zone": "America/Edmonton"
+   }
+  },
+  {
+   "about": "after a reboot with the clock 3 hours ahead at writing and at sending: no age, and the daemon's skew correction finds the written time",
+   "entry": {
+    "id": "out-33333333-3333-4333-8333-333333333333",
+    "kind": "chat",
+    "text": "Call the dentist",
+    "writtenAt": 1795960800000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795970100000,
+    "boot": 13,
+    "elapsed": 40000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-33333333-3333-4333-8333-333333333333",
+    "source": "apk",
+    "text": "Call the dentist",
+    "whenBusy": "followUp",
+    "writtenAt": 1795960800000,
+    "sendingAt": 1795970100000,
+    "writtenZone": "America/Edmonton"
+   },
+   "received": 1795959300000,
+   "written": {
+    "at": 1795950000000,
+    "received": 1795959300000,
+    "zone": "America/Edmonton"
+   }
+  },
+  {
+   "about": "a widget capture to a daemon that lists capture: its own kind, without the old prefix, behind a busy June",
+   "entry": {
+    "id": "out-44444444-4444-4444-8444-444444444444",
+    "kind": "capture",
+    "text": "Buy milk by Friday",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "followUp",
+    "state": "sending",
+    "attempts": 1
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795950001000,
+    "boot": 12,
+    "elapsed": 5001000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-44444444-4444-4444-8444-444444444444",
+    "source": "apk",
+    "text": "Buy milk by Friday",
+    "whenBusy": "followUp",
+    "kind": "capture",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795950001000,
+    "writtenZone": "America/Edmonton",
+    "age": 1000
+   },
+   "received": 1795950001200,
+   "written": {
+    "at": 1795950000200,
+    "received": 1795950001200,
+    "zone": "America/Edmonton"
+   }
+  },
+  {
+   "about": "the same capture to an older daemon, whose hello lists no features: today's words, so it still files a TODO, and no clock fields",
+   "entry": {
+    "id": "out-55555555-5555-4555-8555-555555555555",
+    "kind": "capture",
+    "text": "Buy milk by Friday",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "followUp",
+    "state": "sending",
+    "attempts": 1
+   },
+   "features": [],
+   "clock": {
+    "now": 1795950001000,
+    "boot": 12,
+    "elapsed": 5001000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-55555555-5555-4555-8555-555555555555",
+    "source": "apk",
+    "text": "Add a TODO for me: Buy milk by Friday",
+    "whenBusy": "followUp"
+   },
+   "received": 1795950001200,
+   "written": null
+  },
+  {
+   "about": "a message with a picture and a file, with no zone known: pictures as images, files as files, each from its own bytes",
+   "entry": {
+    "id": "out-66666666-6666-4666-8666-666666666666",
+    "kind": "chat",
+    "text": "This one",
+    "writtenAt": 1795950000000,
+    "writtenZone": "",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1,
+    "files": [
+     {
+      "key": "pic1",
+      "name": "screen from Maps",
+      "mimeType": "image/png",
+      "picture": true
+     },
+     {
+      "key": "note1",
+      "name": "note.txt",
+      "mimeType": "text/plain",
+      "picture": false
+     }
+    ]
+   },
+   "data": {
+    "pic1": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+    "note1": "bWlsaywgZWdncw=="
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795950002000,
+    "boot": 12,
+    "elapsed": 5002000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-66666666-6666-4666-8666-666666666666",
+    "source": "apk",
+    "text": "This one",
+    "whenBusy": "steer",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795950002000,
+    "age": 2000,
+    "images": [
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/png"
+     }
+    ],
+    "files": [
+     {
+      "name": "note.txt",
+      "mimeType": "text/plain",
+      "data": "bWlsaywgZWdncw=="
+     }
+    ]
+   },
+   "received": 1795950002100,
+   "written": {
+    "at": 1795950000100,
+    "received": 1795950002100
+   }
+  }
+ ],
+ "exchanges": [
+  {
+   "about": "hello, the submit, accepted",
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    },
+    {
+     "type": "accepted",
+     "requestId": "out-77777777-7777-4777-8777-777777777777",
+     "submissionId": 7
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "accepted",
+    "submissionId": 7
+   }
+  },
+  {
+   "about": "an older daemon's hello without features still gets the submit, built for no features",
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1
+    },
+    {
+     "type": "accepted",
+     "requestId": "out-77777777-7777-4777-8777-777777777777",
+     "submissionId": 8
+    }
+   ],
+   "features": [],
+   "sent": true,
+   "outcome": {
+    "type": "accepted",
+    "submissionId": 8
+   }
+  },
+  {
+   "about": "the daemon refuses this message: it fails with the daemon's reason",
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    },
+    {
+     "type": "error",
+     "requestId": "out-77777777-7777-4777-8777-777777777777",
+     "message": "The current model does not support images"
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "failed",
+    "reason": "The current model does not support images"
+   }
+  },
+  {
+   "about": "another request's answer is not this one's",
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    },
+    {
+     "type": "error",
+     "requestId": "apk-other",
+     "message": "nope"
+    },
+    {
+     "type": "accepted",
+     "requestId": "out-77777777-7777-4777-8777-777777777777",
+     "submissionId": 9
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "accepted",
+    "submissionId": 9
+   }
+  },
+  {
+   "about": "a token the device file refused: the unauthorized frame before 4401 is a refusal",
+   "frames": [
+    {
+     "type": "error",
+     "requestId": "bg-hello",
+     "code": "unauthorized",
+     "message": "This device is not paired with June"
+    }
+   ],
+   "ended": "closed 4401",
+   "features": [],
+   "sent": false,
+   "outcome": {
+    "type": "refused"
+   }
+  },
+  {
+   "about": "revoked while sending: the frame without a request id is a refusal",
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    },
+    {
+     "type": "error",
+     "code": "unauthorized",
+     "message": "This device is not paired with June"
+    }
+   ],
+   "ended": "closed 4401",
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "refused"
+   }
+  },
+  {
+   "about": "a 4401 close without the frame (a slow hello, an unreadable device file, an older daemon) is only out of reach",
+   "frames": [],
+   "ended": "closed 4401",
+   "features": [],
+   "sent": false,
+   "outcome": {
+    "type": "unreachable"
+   }
+  },
+  {
+   "about": "sent, then the connection dropped before the answer: out of reach, so it goes again under the same id",
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    }
+   ],
+   "ended": "closed 1006",
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "unreachable"
+   }
+  },
+  {
+   "about": "the hello itself refused for another reason: out of reach",
+   "frames": [
+    {
+     "type": "error",
+     "requestId": "bg-hello",
+     "message": "Unsupported protocol"
+    }
+   ],
+   "features": [],
+   "sent": false,
+   "outcome": {
+    "type": "unreachable"
+   }
+  },
+  {
+   "about": "a submit bigger than the connection takes fails on the phone, so it is passed over instead of holding up the queue",
+   "maxFrame": 200,
+   "build": {
+    "op": "submit",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": false,
+   "outcome": {
+    "type": "failed",
+    "reasonStarts": "too big to send"
+   }
+  },
+  {
+   "about": "a submit just within the limit goes",
+   "maxFrame": 200,
+   "build": {
+    "op": "submit",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "frames": [
+    {
+     "type": "hello",
+     "requestId": "bg-hello",
+     "device": "pixel",
+     "protocol": 1,
+     "features": [
+      "written",
+      "capture",
+      "hidden",
+      "unauthorized"
+     ]
+    },
+    {
+     "type": "accepted",
+     "requestId": "out-77777777-7777-4777-8777-777777777777",
+     "submissionId": 10
+    }
+   ],
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "sent": true,
+   "outcome": {
+    "type": "accepted",
+    "submissionId": 10
+   }
+  }
+ ],
+ "scenarios": [
+  {
+   "about": "two messages and a capture written offline go in the order sent once June is reachable",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000
+     }
+    },
+    {
+     "add": {
+      "id": "out-b",
+      "kind": "chat",
+      "text": "two",
+      "at": 1795950060000
+     }
+    },
+    {
+     "add": {
+      "id": "out-c",
+      "kind": "capture",
+      "text": "three",
+      "at": 1795950120000
+     }
+    },
+    {
+     "send": [
+      "unreachable"
+     ],
+     "at": 1795950180000,
+     "sent": [
+      "out-a"
+     ]
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "queued",
+       "attempts": 1
+      },
+      {
+       "id": "out-b",
+       "state": "queued",
+       "attempts": 0
+      },
+      {
+       "id": "out-c",
+       "state": "queued",
+       "attempts": 0
+      }
+     ]
+    },
+    {
+     "send": [
+      "accepted",
+      "accepted",
+      "accepted"
+     ],
+     "at": 1795953600000,
+     "sent": [
+      "out-a",
+      "out-b",
+      "out-c"
+     ]
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "accepted",
+       "attempts": 2,
+       "text": "one"
+      },
+      {
+       "id": "out-b",
+       "state": "accepted",
+       "attempts": 1
+      },
+      {
+       "id": "out-c",
+       "state": "accepted",
+       "attempts": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "about": "a refused picture does not hold up the text after it; Retry keeps its id and goes after what already waits",
+   "steps": [
+    {
+     "add": {
+      "id": "out-p",
+      "kind": "chat",
+      "text": "look",
+      "at": 1795950000000,
+      "files": [
+       {
+        "key": "k1",
+        "name": "a.jpg",
+        "mimeType": "image/jpeg",
+        "picture": true,
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"
+       }
+      ]
+     }
+    },
+    {
+     "add": {
+      "id": "out-t",
+      "kind": "chat",
+      "text": "and this",
+      "at": 1795950060000
+     }
+    },
+    {
+     "send": [
+      "failed:The current model does not support images",
+      "accepted"
+     ],
+     "at": 1795950120000,
+     "sent": [
+      "out-p",
+      "out-t"
+     ]
+    },
+    {
+     "expect": [
+      {
+       "id": "out-p",
+       "state": "failed",
+       "error": "The current model does not support images"
+      },
+      {
+       "id": "out-t",
+       "state": "accepted"
+      }
+     ]
+    },
+    {
+     "send": [],
+     "at": 1795950180000,
+     "sent": []
+    },
+    {
+     "add": {
+      "id": "out-u",
+      "kind": "chat",
+      "text": "later",
+      "at": 1795950240000
+     }
+    },
+    {
+     "retry": "out-p",
+     "ok": true
+    },
+    {
+     "retry": "out-t",
+     "ok": false
+    },
+    {
+     "expect": [
+      {
+       "id": "out-t",
+       "state": "accepted"
+      },
+      {
+       "id": "out-u",
+       "state": "queued"
+      },
+      {
+       "id": "out-p",
+       "state": "queued",
+       "error": "",
+       "files": 1
+      }
+     ]
+    },
+    {
+     "send": [
+      "accepted",
+      "accepted"
+     ],
+     "at": 1795950300000,
+     "sent": [
+      "out-u",
+      "out-p"
+     ]
+    }
+   ]
+  },
+  {
+   "about": "the app killed while sending: the entry goes again under the same id, and a lost answer costs one resend",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000
+     }
+    },
+    {
+     "add": {
+      "id": "out-b",
+      "kind": "chat",
+      "text": "two",
+      "at": 1795950000000
+     }
+    },
+    {
+     "crash": true
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "sending",
+       "attempts": 1
+      },
+      {
+       "id": "out-b",
+       "state": "queued"
+      }
+     ]
+    },
+    {
+     "send": [
+      "unreachable"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-a"
+     ]
+    },
+    {
+     "send": [
+      "accepted",
+      "accepted"
+     ],
+     "at": 1795950120000,
+     "sent": [
+      "out-a",
+      "out-b"
+     ]
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "accepted",
+       "attempts": 3
+      },
+      {
+       "id": "out-b",
+       "state": "accepted",
+       "attempts": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "about": "a refused pairing pauses delivery and loses nothing; it goes on once resumed",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000
+     }
+    },
+    {
+     "add": {
+      "id": "out-b",
+      "kind": "capture",
+      "text": "two",
+      "at": 1795950000000
+     }
+    },
+    {
+     "send": [
+      "refused"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-a"
+     ]
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "queued",
+       "text": "one"
+      },
+      {
+       "id": "out-b",
+       "state": "queued",
+       "text": "two"
+      }
+     ],
+     "refused": true
+    },
+    {
+     "send": [
+      "accepted"
+     ],
+     "at": 1795950120000,
+     "sent": []
+    },
+    {
+     "resume": true
+    },
+    {
+     "send": [
+      "accepted",
+      "accepted"
+     ],
+     "at": 1795950180000,
+     "sent": [
+      "out-a",
+      "out-b"
+     ]
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "accepted"
+      },
+      {
+       "id": "out-b",
+       "state": "accepted"
+      }
+     ],
+     "refused": false
+    }
+   ]
+  },
+  {
+   "about": "a delivered message keeps its words until the conversation shows it, then leaves a tombstone that goes after a week",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "while busy",
+      "at": 1795950000000,
+      "files": [
+       {
+        "key": "k1",
+        "name": "a.jpg",
+        "mimeType": "image/jpeg",
+        "picture": true,
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"
+       }
+      ]
+     }
+    },
+    {
+     "send": [
+      "accepted"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-a"
+     ]
+    },
+    {
+     "fold": [
+      "out-other"
+     ],
+     "at": 1795950120000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "accepted",
+       "text": "while busy",
+       "files": 1
+      }
+     ]
+    },
+    {
+     "fold": [
+      "out-a"
+     ],
+     "at": 1795950180000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": "",
+       "files": 0
+      }
+     ],
+     "folders": []
+    },
+    {
+     "tidy": 1796554980000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "done"
+      }
+     ]
+    },
+    {
+     "tidy": 1796554980001
+    },
+    {
+     "expect": []
+    }
+   ]
+  },
+  {
+   "about": "a delivered capture the conversation never showed on this phone loses its words a day after delivery",
+   "steps": [
+    {
+     "add": {
+      "id": "out-c",
+      "kind": "capture",
+      "text": "milk",
+      "at": 1795950000000
+     }
+    },
+    {
+     "send": [
+      "accepted"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-c"
+     ]
+    },
+    {
+     "tidy": 1796036460000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-c",
+       "state": "accepted",
+       "text": "milk"
+      }
+     ]
+    },
+    {
+     "tidy": 1796036460001
+    },
+    {
+     "expect": [
+      {
+       "id": "out-c",
+       "state": "done",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "about": "Edit and Delete take back a waiting or failed message, never one delivered",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000,
+      "files": [
+       {
+        "key": "k1",
+        "name": "n.txt",
+        "mimeType": "text/plain",
+        "picture": false,
+        "data": "bWlsaywgZWdncw=="
+       }
+      ]
+     }
+    },
+    {
+     "add": {
+      "id": "out-b",
+      "kind": "chat",
+      "text": "two",
+      "at": 1795950000000
+     }
+    },
+    {
+     "take": "out-a",
+     "ok": true,
+     "text": "one",
+     "files": 1
+    },
+    {
+     "expect": [
+      {
+       "id": "out-b",
+       "state": "queued"
+      }
+     ],
+     "folders": []
+    },
+    {
+     "send": [
+      "accepted"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-b"
+     ]
+    },
+    {
+     "take": "out-b",
+     "ok": false
+    },
+    {
+     "expect": [
+      {
+       "id": "out-b",
+       "state": "accepted"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "about": "the conversation shows a message before its answer comes back: it is done, and the late answer leaves it so",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000,
+      "files": [
+       {
+        "key": "k1",
+        "name": "a.jpg",
+        "mimeType": "image/jpeg",
+        "picture": true,
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"
+       }
+      ]
+     }
+    },
+    {
+     "add": {
+      "id": "out-b",
+      "kind": "chat",
+      "text": "two",
+      "at": 1795950000000
+     }
+    },
+    {
+     "begin": "out-a"
+    },
+    {
+     "fold": [
+      "out-a"
+     ],
+     "at": 1795950060000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": "",
+       "files": 0
+      },
+      {
+       "id": "out-b",
+       "state": "queued"
+      }
+     ],
+     "folders": []
+    },
+    {
+     "end": "accepted",
+     "at": 1795950120000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": ""
+      },
+      {
+       "id": "out-b",
+       "state": "queued"
+      }
+     ]
+    },
+    {
+     "send": [
+      "accepted"
+     ],
+     "at": 1795950180000,
+     "sent": [
+      "out-b"
+     ]
+    }
+   ]
+  },
+  {
+   "about": "after a lost answer the conversation shows the message: it is done and not sent again; a refused message is left as it is",
+   "steps": [
+    {
+     "add": {
+      "id": "out-f",
+      "kind": "chat",
+      "text": "refused",
+      "at": 1795950000000
+     }
+    },
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "capture",
+      "text": "milk",
+      "at": 1795950000000
+     }
+    },
+    {
+     "send": [
+      "failed:no",
+      "unreachable"
+     ],
+     "at": 1795950060000,
+     "sent": [
+      "out-f",
+      "out-a"
+     ]
+    },
+    {
+     "fold": [
+      "out-a",
+      "out-f"
+     ],
+     "at": 1795950120000
+    },
+    {
+     "expect": [
+      {
+       "id": "out-f",
+       "state": "failed",
+       "text": "refused"
+      },
+      {
+       "id": "out-a",
+       "state": "done",
+       "text": "",
+       "deliveredAt": 1795950120000
+      }
+     ]
+    },
+    {
+     "send": [],
+     "at": 1795950180000,
+     "sent": []
+    }
+   ]
+  },
+  {
+   "about": "an id is kept once: adding it again is refused and the first stays as it was",
+   "steps": [
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "one",
+      "at": 1795950000000
+     }
+    },
+    {
+     "add": {
+      "id": "out-a",
+      "kind": "chat",
+      "text": "again",
+      "at": 1795950000000
+     },
+     "ok": false
+    },
+    {
+     "add": {
+      "id": "out-k",
+      "kind": "capture",
+      "text": "with a file",
+      "at": 1795950000000,
+      "files": [
+       {
+        "key": "k1",
+        "name": "n.txt",
+        "mimeType": "text/plain",
+        "picture": false,
+        "data": "bWlsaywgZWdncw=="
+       }
+      ]
+     },
+     "ok": false
+    },
+    {
+     "expect": [
+      {
+       "id": "out-a",
+       "state": "queued",
+       "text": "one"
+      }
+     ],
+     "folders": []
+    }
+   ]
+  }
+ ]
+}

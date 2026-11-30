@@ -83,8 +83,11 @@
       "-Dorg.gradle.java.home=${jdk}"
     ];
     gradleBuildTask = "assembleRelease";
-    # Record dependencies by building: the default task resolves every configuration, which AGP's do not allow.
-    gradleUpdateTask = finalAttrs.gradleBuildTask;
+    # The JVM tests (src/test): the outbox against its shared contract.
+    doCheck = true;
+    gradleCheckTask = "testReleaseUnitTest";
+    # Record dependencies by building and testing: the default task resolves every configuration, which AGP's do not allow.
+    gradleUpdateTask = "${finalAttrs.gradleBuildTask} ${finalAttrs.gradleCheckTask}";
     # AGP keeps its own state in ~/.android, which the sandbox lacks.
     preBuild = ''
       export ANDROID_USER_HOME="$TMPDIR/android-user"

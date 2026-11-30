@@ -12,19 +12,29 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * One request to the daemon on a short connection of its own, for the widget, the reminders and the background
- * refresh, which run while June's screen is closed: hello with the phone's pairing, the request, its answer. It
- * blocks, so it runs off the main thread. It does not attach a view, so the daemon still pushes replies to ntfy.
+ * One request to the daemon on a short connection of its own, for the widget, the reminders, the background refresh
+ * and the outbox (Delivery.kt), which run while June's screen is closed: hello with the phone's pairing, the request,
+ * its answer. It blocks, so it runs off the main thread. It does not attach a view, so the daemon still pushes replies to
+ * ntfy.
  */
 object DaemonCall {
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).build()
 
-    /** The answer to REQUEST (an op without a requestId), or null when unpaired, unreachable or out of time. */
-    fun request(context: Context, request: JSONObject, timeoutMs: Long = 20_000): JSONObject? {
-        val pairing = Pairing.load(context.applicationContext) ?: return null
-        val id = "bg-${UUID.randomUUID()}"
+    /** How a call ended: the answer, a refused pairing, or no answer, and the features the daemon's hello listed. */
+    class Result(val outcome: Outcome, val answer: JSONObject?, val features: Set<String>)
+
+    /** The answer to REQUEST (an op without a requestId), or null when unpaired, refused, unreachable or out of time. */
+    fun request(context: Context, request: JSONObject, timeoutMs: Long = 20_000): JSONObject? =
+        call(context, "bg-${UUID.randomUUID()}", timeoutMs) { JSONObject(request.toString()) }.answer
+
+    /**
+     * Says hello, then sends what BUILD makes from the hello's features, as REQUEST_ID, and waits up to TIMEOUT_MS for
+     * its answer. Unpaired is out of reach; only the daemon's unauthorized frame is a refusal (Exchange).
+     */
+    fun call(context: Context, requestId: String, timeoutMs: Long = 20_000, build: (Set<String>) -> JSONObject?): Result {
+        val pairing = Pairing.load(context.applicationContext) ?: return Result(Outcome.Unreachable("not paired"), null, emptySet())
+        val exchange = Exchange(requestId, "bg-hello", build = build)
         val done = CountDownLatch(1)
-        var answer: JSONObject? = null
         val socket = client.newWebSocket(Request.Builder().url(pairing.url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send(JSONObject().put("op", "hello").put("requestId", "bg-hello").put("token", pairing.token).put("protocol", 1).toString())
@@ -32,18 +42,26 @@ object DaemonCall {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val reply = runCatching { JSONObject(text) }.getOrNull() ?: return
-                when {
-                    reply.optString("type") == "hello" -> webSocket.send(JSONObject(request.toString()).put("requestId", id).toString())
-                    reply.optString("requestId") == id -> { answer = reply; done.countDown() }
-                    reply.optString("type") == "error" && reply.optString("requestId") == "bg-hello" -> done.countDown()
-                }
+                val out = synchronized(exchange) { runCatching { exchange.receive(reply) }.getOrElse { exchange.ended("not sent: $it"); null } }
+                if (out != null && !webSocket.send(out)) synchronized(exchange) { exchange.ended("not sent") }
+                if (synchronized(exchange) { exchange.outcome } != null) done.countDown()
             }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = done.countDown()
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = done.countDown()
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                synchronized(exchange) { exchange.ended(t.message ?: t.toString()) }
+                done.countDown()
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                synchronized(exchange) { exchange.ended("closed $code") }
+                done.countDown()
+            }
         })
-        done.await(timeoutMs, TimeUnit.MILLISECONDS)
+        val answered = done.await(timeoutMs, TimeUnit.MILLISECONDS)
         socket.close(1000, "done")
-        return answer
+        return synchronized(exchange) {
+            if (!answered) exchange.ended("no answer in ${timeoutMs / 1000} s")
+            Result(exchange.outcome!!, exchange.answer, exchange.features)
+        }
     }
 }

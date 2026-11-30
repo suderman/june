@@ -149,13 +149,19 @@ class StatePickerActivity : ComponentActivity() {
 
 /**
  * The widget's +: a line for June, who adds it as a TODO where it belongs, as she does when asked in the
- * conversation, and answers through ntfy.
+ * conversation, and answers through ntfy. Add keeps it in the outbox (Delivery.kt) before the box closes, so it goes when
+ * June is reachable, from airplane mode too, without opening June; the widget says what waits and when it was delivered.
  */
 class QuickAddActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Edit on a capture that was not sent brings its words back here; Add replaces that entry, Cancel leaves it.
+        val start = intent.getStringExtra("text").orEmpty()
+        val replace = intent.getStringExtra("replace")
         setContent {
-            var text by remember { mutableStateOf("") }
+            var text by remember { mutableStateOf(start) }
+            var keeping by remember { mutableStateOf(false) }
+            var problem by remember { mutableStateOf("") }
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { focus.requestFocus() }
             MaterialTheme {
@@ -164,9 +170,15 @@ class QuickAddActivity : ComponentActivity() {
                         Text("Add a TODO", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), minLines = 2,
                             placeholder = { Text("What, and by when if it has a time") })
+                        if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton({ finish() }) { Text("Cancel") }
-                            Button({ if (text.isNotBlank()) send(text.trim()) }) { Text("Add") }
+                            Button({
+                                if (text.isNotBlank() && !keeping) {
+                                    keeping = true
+                                    add(text.trim(), replace) { why -> keeping = false; problem = why }
+                                }
+                            }, enabled = !keeping) { Text("Add") }
                         }
                     }
                 }
@@ -174,16 +186,15 @@ class QuickAddActivity : ComponentActivity() {
         }
     }
 
-    private fun send(text: String) {
+    /** Keeps the capture, then closes; if it could not be kept, the words stay here with why. */
+    private fun add(text: String, replace: String?, failed: (String) -> Unit) {
         val app = applicationContext
-        Thread {
-            val reply = DaemonCall.request(app, JSONObject().put("op", "submit").put("text", "Add a TODO for me: $text").put("source", "apk").put("whenBusy", "followUp"))
-            val sent = reply?.optString("type") == "accepted"
-            android.os.Handler(app.mainLooper).post {
-                Toast.makeText(app, if (sent) "Sent to June" else reply?.optString("message")?.takeIf { it.isNotEmpty() } ?: "June couldn't be reached", Toast.LENGTH_LONG).show()
-            }
-        }.start()
-        finish()
+        Delivery.send(app, "capture", text, emptyList(), replace) { error ->
+            if (error != null) return@send failed("Not saved: ${error.message ?: error}")
+            val online = app.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
+            Toast.makeText(app, if (online) "Saved; sending to June" else "Saved; June will get it when reachable", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 }
 
