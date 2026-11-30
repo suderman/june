@@ -233,15 +233,17 @@ written in NAME's Dialog entry, and REVIEW and DEPLOY are left as they are.
 June uses --request KEY --host HOST --note TEXT to resume a task once, --agent
 AGENT to change who runs it, and --depends \"id:A id:B\" to add prerequisites in
 the same save, so the dispatcher never sees the task AUTO without them.
-Scoped content approval uses --live-content JSON|none and --revision SHA256;
-it leaves DEPLOY=no and retains only approval bound to unchanged task scope.
+Scoped approvals use --revision SHA256. --live-content JSON|none retains
+approval for unchanged scope. --deployment JSON authorizes one dispatch only.
+Both leave the general DEPLOY flag off.
 Coding workers must not set AUTO; that permission lives in instructions."
   (let* ((args command-line-args-left)
          (file (pop args)) (heading (pop args)) (state (upcase (or (pop args) "")))
-         expected request host agent note depends headline revision live-content grant result protected who)
+         expected request host agent note depends headline revision live-content grant deployment deployment-grant
+         result protected who)
     (setq command-line-args-left nil)
     (unless (and file heading (not (string-empty-p state)))
-      (error "usage: org-edit todo FILE HEADING STATE [--expect STATE] [--headline LINE] [--request KEY --host HOST [--agent AGENT] [--depends REFS] [--revision SHA256] [--live-content JSON|none] --note TEXT]"))
+      (error "usage: org-edit todo FILE HEADING STATE [--expect STATE] [--headline LINE] [--request KEY --host HOST [--agent AGENT] [--depends REFS] [--revision SHA256] [--live-content JSON|none] [--deployment JSON] --note TEXT]"))
     (while args
       (let ((flag (pop args)) value)
         (if (equal flag "--protected") (setq protected t)
@@ -258,10 +260,11 @@ Coding workers must not set AUTO; that permission lives in instructions."
           ("--headline" (setq headline (org-dispatch--validate-headline value)))
           ("--revision" (setq revision value))
           ("--live-content" (setq live-content value))
+          ("--deployment" (setq deployment value))
           (_ (error "unknown option %s" flag))))))
     (when protected
       (unless (member state '("TODO" "DONE")) (error "--protected sets only TODO or DONE"))
-      (when (or request host agent note depends headline revision live-content who)
+      (when (or request host agent note depends headline revision live-content deployment who)
         (error "--protected allows only --expect"))
       (when (org-edit--worker-p) (error "--protected is the user's, not a coding worker's"))
       (unless (org-edit--protected-p (expand-file-name file))
@@ -276,8 +279,14 @@ Coding workers must not set AUTO; that permission lives in instructions."
       (error "revision must be SHA256 from org_read_task"))
     (when (and live-content (not revision)) (error "live-content needs --revision from org_read_task"))
     (when (and live-content (not (equal live-content "none")))
-      (setq grant (org-dispatch--parse-live-content live-content)))
-    (when (or request host agent note depends live-content revision)
+      (setq grant (org-dispatch--parse-scoped-approval live-content "live-content")))
+    (when deployment
+      (unless revision (error "deployment needs --revision from org_read_task"))
+      (when who (error "deployment approval through --deployment requires June's resume"))
+      (unless (and note (not (string-empty-p (string-trim note))))
+        (error "deployment needs --note recording the user's approval"))
+      (setq deployment-grant (org-dispatch--parse-scoped-approval deployment "scoped deployment")))
+    (when (or request host agent note depends live-content deployment revision)
       (unless (and (equal state "AUTO") request host note (member expected '("TODO" "EVAL" "HOLD")))
         (error "resuming needs AUTO, --expect TODO|EVAL|HOLD, --request, --host, and --note"))
       (unless (member host org-dispatch-hosts) (error "unknown dispatcher host %s" host))
@@ -306,9 +315,12 @@ Coding workers must not set AUTO; that permission lives in instructions."
                                              (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))))
              (error "task revision changed; read the task and Dialog again"))
            (when request
-             (if live-content
-                 (when grant (org-dispatch--live-content-scope))
-               (org-dispatch--live-content)))
+             (let ((content (if live-content
+                                (when grant (org-dispatch--approval-scope "live-content"))
+                              (org-dispatch--live-content))))
+               (when deployment-grant
+                 (when content (error "cannot combine deployment approval with live-content approval"))
+                 (org-dispatch--approval-scope "scoped deployment"))))
            ;; Keywords are buffer-local, and a file may set its own.
            (unless (member state org-todo-keywords-1)
              (error "STATE is one of %s" (string-join org-todo-keywords-1 " ")))
@@ -319,6 +331,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
            ;; Protect general state writes too, without treating human Herdr
            ;; shells or June's daemon as workers. This is a cooperative guard.
            (cond ((org-edit--worker-p)
+                  (when deployment-grant (error "a coding worker cannot grant deployment approval"))
                   (org-dispatch--check-stopped-task t))
                  ((equal state "AUTO") (org-dispatch--check-stopped-task)))
            (when request
@@ -330,7 +343,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
                  (org-entry-put nil "AGENT" (org-dispatch--default "agent" "pi"))))
              (org-entry-put nil "HOST" host)
              (org-entry-put nil "JUNE_REQUEST" request)
-             ;; June's resume keeps the user's review and forbids deploying; the user's own keeps what they set.
+             ;; June's resume requires review and leaves the general deployment flag off.
              (unless who
                (org-entry-put nil "REVIEW" "yes")
                (org-entry-put nil "DEPLOY" "no"))
@@ -338,11 +351,20 @@ Coding workers must not set AUTO; that permission lives in instructions."
                (if grant
                    (progn
                      (org-entry-put nil "LIVE_CONTENT" (org-dispatch--json grant))
-                     (org-entry-put nil "LIVE_CONTENT_SCOPE" (org-dispatch--live-content-scope)))
+                     (org-entry-put nil "LIVE_CONTENT_SCOPE" (org-dispatch--approval-scope "live-content")))
                  (org-entry-delete nil "LIVE_CONTENT")
                  (org-entry-delete nil "LIVE_CONTENT_SCOPE")))
+             (org-dispatch--clear-scoped-deploy)
+             (when deployment-grant
+               (org-entry-put nil "SCOPED_DEPLOY" (org-dispatch--json deployment-grant))
+               (org-entry-put nil "SCOPED_DEPLOY_SCOPE" (org-dispatch--deployment-scope deployment-grant)))
              (when depends (org-entry-put nil "DEPENDS" (string-join depends " ")))
              (org-dispatch--append "Dialog" (org-dispatch--entry (or who "June") note))
+             (when deployment-grant
+               (org-dispatch--append "Dialog" (org-dispatch--entry "June"
+                 (format "Scoped deployment approval recorded for the next dispatch. Use it only when its worker prompt includes scoped deployment authorization. Target: %s. Allowed operations: %s. Limits: %s."
+                         (alist-get 'target deployment-grant) (alist-get 'actions deployment-grant)
+                         (alist-get 'limits deployment-grant)))))
              (when live-content
                (org-dispatch--append "Dialog" (org-dispatch--entry "June"
                  (if grant

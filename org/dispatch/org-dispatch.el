@@ -174,6 +174,17 @@ Nil takes dispatch.settle from June's config.json, else 120.")
   (unless (equal org-state "EVAL") (org-entry-delete nil "ASKED")))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-asked)
 
+(defun org-dispatch--clear-scoped-deploy ()
+  "Remove the queued deployment approval at point."
+  (org-entry-delete nil "SCOPED_DEPLOY")
+  (org-entry-delete nil "SCOPED_DEPLOY_SCOPE"))
+
+(defun org-dispatch--consume-scoped-deploy ()
+  ;; Only the next dispatch prompt carries the grant. A pause, retry, repeat,
+  ;; or review handoff cannot inherit it.
+  (unless (equal org-state "AUTO") (org-dispatch--clear-scoped-deploy)))
+(add-hook 'org-after-todo-state-change-hook #'org-dispatch--consume-scoped-deploy)
+
 (defun org-dispatch--ask (who text)
   "Put this EVAL entry to Jon: WHO's TEXT in Dialog and an ASKED stamp."
   (org-dispatch--append "Dialog" (org-dispatch--entry who text))
@@ -947,10 +958,10 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
               (t (list :problem (format "no %s, and the default %s is not one of %s"
                                         property default (string-join known ", ")))))))))
 
-(defun org-dispatch--parse-live-content (text)
-  "Read the bounded content approval in TEXT, never a deployment flag."
+(defun org-dispatch--parse-scoped-approval (text kind)
+  "Read a bounded KIND of approval from JSON TEXT."
   (let ((grant (condition-case nil (json-parse-string text :object-type 'alist)
-                 (error (error "invalid live-content JSON")))))
+                 (error (error "invalid %s JSON" kind)))))
     (unless (and (listp grant) (= (length grant) 3) (seq-every-p #'consp grant)
                  (seq-every-p (lambda (key)
                                (let ((value (alist-get key grant)))
@@ -958,11 +969,11 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
                                       (not (string-empty-p (string-trim value)))
                                       (not (string-match-p "[[:cntrl:]]" value)))))
                              '(target actions limits)))
-      (error "live-content needs only target, actions and limits, each one non-empty line of at most 4000 characters"))
+      (error "%s needs only target, actions and limits, each one non-empty line of at most 4000 characters" kind))
     grant))
 
-(defun org-dispatch--live-content-scope ()
-  "Bind content approval to this task's ID, title, directory and unique Scope."
+(defun org-dispatch--approval-scope (kind &rest bindings)
+  "Bind KIND of approval to this task, its unique Scope and any extra BINDINGS."
   (let ((level (1+ (org-outline-level)))
         (end (save-excursion (org-end-of-subtree t t)))
         (count 0) scope)
@@ -973,10 +984,34 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
         (setq scope (string-trim (buffer-substring-no-properties
                                  (line-beginning-position 2) (save-excursion (org-end-of-subtree t t)))))))
     (unless (and (= count 1) (not (string-empty-p scope)))
-      (error "live-content approval needs one non-empty Scope section"))
-    (secure-hash 'sha256 (json-serialize (vector (org-entry-get nil "ID")
-                                                (org-get-heading t t t t)
-                                                (org-entry-get nil "DIR") scope)))))
+      (error "%s approval needs one non-empty Scope section" kind))
+    (secure-hash 'sha256 (json-serialize (vconcat (vector (org-entry-get nil "ID")
+                                                        (org-get-heading t t t t)
+                                                        (org-entry-get nil "DIR") scope)
+                                                bindings)))))
+
+(defun org-dispatch--deployment-scope (grant)
+  "Bind GRANT to the queued request, assignment and approved scope."
+  (org-dispatch--approval-scope
+   "scoped deployment" buffer-file-name
+   (or (org-entry-get nil "DIR") (org-dispatch--project-dir buffer-file-name))
+   (org-entry-get nil "HOST") (org-entry-get nil "BRANCH")
+   (org-entry-get nil "JUNE_REQUEST")
+   (vector (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))))
+
+(defun org-dispatch--scoped-deploy (live-content)
+  "Return the queued deployment approval, or signal an invalid grant."
+  (let ((text (org-entry-get nil "SCOPED_DEPLOY"))
+        (scope (org-entry-get nil "SCOPED_DEPLOY_SCOPE")))
+    (when (or text scope)
+      (unless (and text scope)
+        (error "incomplete scoped deployment approval; resume with explicit approval again"))
+      (when (or live-content (org-dispatch--in-loop-p))
+        (error "scoped deployment approval cannot be combined with live-content approval or a review handoff"))
+      (let ((grant (org-dispatch--parse-scoped-approval text "scoped deployment")))
+        (unless (equal scope (org-dispatch--deployment-scope grant))
+          (error "scoped deployment approval changed; resume with explicit approval again"))
+        grant))))
 
 (defun org-dispatch--live-content ()
   "Return valid saved approval, or refuse malformed or changed scope."
@@ -984,8 +1019,8 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
         (scope (org-entry-get nil "LIVE_CONTENT_SCOPE")))
     (when (or text scope)
       (unless (and text scope) (error "incomplete live-content approval; reconfirm or revoke it"))
-      (let ((grant (org-dispatch--parse-live-content text)))
-        (unless (equal scope (org-dispatch--live-content-scope))
+      (let ((grant (org-dispatch--parse-scoped-approval text "live-content")))
+        (unless (equal scope (org-dispatch--approval-scope "live-content"))
           (error "live-content approval scope changed; reconfirm or revoke it"))
         grant))))
 
@@ -1002,6 +1037,8 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
          (dir (org-entry-get nil "DIR"))
          (live-content (condition-case err (org-dispatch--live-content)
                          (error (list (cons 'error (error-message-string err))))))
+         (scoped-deploy (condition-case err (org-dispatch--scoped-deploy live-content)
+                          (error (list (cons 'error (error-message-string err))))))
          sessions)
     ;; Only the Sessions section names this run's sessions; LOGBOOK holds past runs.
     (when section
@@ -1019,7 +1056,8 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
           :todo (org-get-todo-state)
           :host (plist-get host :value)
           :agent (plist-get agent :value)
-          :problem (or (plist-get host :problem) (plist-get agent :problem) (alist-get 'error live-content))
+          :problem (or (plist-get host :problem) (plist-get agent :problem)
+                       (alist-get 'error live-content) (alist-get 'error scoped-deploy))
           :fill (append (when (plist-get agent :fill) (list (cons "AGENT" (plist-get agent :value))))
                         (when (plist-get host :fill) (list (cons "HOST" (plist-get host :value)))))
           :scheduled (org-get-scheduled-time (point))
@@ -1038,6 +1076,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
                           (not (eq (org-dispatch--review-mode) 'agent))
                           (not (org-dispatch--in-loop-p)))
           :live-content live-content
+          :scoped-deploy scoped-deploy
           :branch (org-entry-get nil "BRANCH")
           :model (or (org-entry-get nil "MODEL")
                      (when (alist-get 'defaultModelEnv (alist-get 'dispatch (org-dispatch--harness (plist-get agent :value))))
@@ -1593,7 +1632,9 @@ terminal from another run. Returns \"gone\", \"settled\" (it was not working),
   (eq 0 (call-process "git" nil nil nil "-C" dir "rev-parse" "--git-dir")))
 
 (defun org-dispatch--policy (task)
-  (when-let* ((err (alist-get 'error (plist-get task :live-content)))) (error "%s" err))
+  (when-let* ((err (or (alist-get 'error (plist-get task :live-content))
+                       (alist-get 'error (plist-get task :scoped-deploy)))))
+    (error "%s" err))
   (string-join
    (delq nil
          (list
@@ -1614,15 +1655,22 @@ terminal from another run. Returns \"gone\", \"settled\" (it was not working),
                             where branch)
                   (format "- Commit %s and push it to the current branch, unless the task itself says not to." where))
               "- No repository belongs to this task; there is nothing to commit."))
-          (if-let* ((grant (plist-get task :live-content)))
+          (cond
+           ((plist-get task :scoped-deploy)
+            (let ((grant (plist-get task :scoped-deploy)))
+              (format (concat "- Scoped deployment authorization for this run, already approved by Jon.\n"
+                              "  - Target: %s\n  - Allowed deployment operations: %s\n  - Limits: %s\n"
+                              "  - Use this approval for the named operations while the general =DEPLOY= flag is off. It replaces older manual-only or deploy-flag gates for those operations. Follow later restrictions and stop if the approved scope or conditions change. System-wide activation and installation are forbidden.")
+                      (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))))
+           ((plist-get task :live-content)
+            (let ((grant (plist-get task :live-content)))
               (format (concat "- Scoped live-content authorization, already approved by Jon: do not ask again for these unchanged actions.\n"
                               "  - Target: %s\n  - Allowed content operations: %s\n  - Limits: %s\n"
                               "  - This approval supersedes older manual-only, ask-before-production and no-deploy wording only for these named content operations. Preserve all backup, current-content reconciliation, rollback and verification requirements. Hold if scope or approval is unclear or materially changed.\n"
                               "  - Do not deploy code, push a database, activate, or install anything system-wide. Theme/plugin deployments and unrelated live changes remain forbidden. This grant does not waive review or permit client communications.")
-                      (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))
-            (if (plist-get task :deploy)
-                "- Deploying is allowed when the task calls for it."
-              "- Do not deploy, activate, or install anything system-wide."))
+                      (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))))
+           ((plist-get task :deploy) "- Deploying is allowed when the task calls for it.")
+           (t "- Do not deploy, activate, or install anything system-wide."))
           (when (plist-get task :repeat)
             (concat "- This task repeats. The heading body is standing instructions: do not edit it"
                     " or add Scope, Checklist, or other sections. The finish note becomes the run's"
@@ -1876,6 +1924,10 @@ is accepted as unknown, which the watcher never mistakes for idle."
                    (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                        #'org-dispatch--task (plist-get task :heading)))))
     (when (and (equal (plist-get current :todo) "AUTO")
+               (not (plist-get current :problem))
+               ;; An interactive or synced edit can arrive after eligibility.
+               (or (not (or (plist-get task :scoped-deploy) (plist-get current :scoped-deploy)))
+                   (equal (plist-get task :hash) (plist-get current :hash)))
                (eq (plist-get (org-dispatch--dependencies current) :kind) 'ready)
                ;; Never a second worker beside a busy one, even when the run's record is gone.
                (let ((busy (and (plist-get task :id)

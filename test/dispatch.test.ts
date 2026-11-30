@@ -716,7 +716,7 @@ test("scoped live-content approval crosses real resume and prompt rendering with
 	for (const text of Object.values(liveContent)) assert.ok(prompt.includes(text));
 	assert.match(prompt, /Do not deploy code, push a database, activate, or install anything system-wide/);
 	assert.match(prompt, /already approved.*do not ask again/);
-	assert.match(prompt, /unless the scoped live-content authorization explicitly allows that action/);
+	assert.match(prompt, /unless a scoped authorization above explicitly covers that action/);
 	assert.doesNotMatch(prompt, /Deploying is allowed/);
 	assert.doesNotMatch(prompt, /\{\{[A-Z]+\}\}/);
 	for (const altered of [
@@ -793,6 +793,112 @@ test("live-content resume fails closed for stale reads, bad grants and older ins
 	await writeFile(f.project, original);
 	const old = new Dispatch(new Org(f.root), f.config, async () => { throw new Error("unknown option --live-content"); });
 	await assert.rejects(old.resume({ ...resume, revision }, idleHerdr), /installed org-edit.*live-content.*wrote nothing/i);
+	assert.equal(await readFile(f.project, "utf8"), original);
+});
+
+const deployment = {
+	target: "The test host's June user daemon and the test handset's APK",
+	actions: "Update the pinned revision, restart the named idle user service, install the signed APK in place, and verify the pair",
+	limits: "Keep both prior revisions for rollback and wait for both targets to be idle. Preserve app data and system configuration.",
+};
+
+test("explicit deployment approval crosses the real resume and dispatcher prompt for one run", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	const original = `* HOLD Paired rollout\n:PROPERTIES:\n:ID: resume123\n:HOST: kit\n:AGENT: pi\n:DIR: ${f.dir}\n:DEPLOY: yes\n:END:\n\n** Scope\nUpdate the matched release.\n\n** Dialog\n- Alex: Start when the second target is available.\n`;
+	await writeFile(f.project, original);
+	const resume = { file: request.file, heading: "id:resume123", expected: "HOLD" as const, host: "kit", note: "Alex approved the named paired rollout.", key: "inst:deploy", deployment };
+	await f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr);
+	const queued = await readFile(f.project, "utf8");
+	assert.match(queued, /^\* AUTO Paired rollout$/m);
+	assert.match(queued, /^:REVIEW: +yes$/m);
+	assert.match(queued, /^:DEPLOY: +no$/m);
+	assert.match(queued, /Scoped deployment approval/);
+	assert.match(queued, /Alex: Start when the second target is available/);
+	const emacs = (form: string) => execFileSync("emacs", ["-Q", "--batch", "-l", f.options.env.ORG_DISPATCH_EL, "--eval",
+		`(progn (find-file ${JSON.stringify(f.project)}) (org-mode) (goto-char (point-min)) ${form})`,
+	], { ...f.options, env: { ...f.options.env, ORG_DISPATCH_PROMPTS: fileURLToPath(new URL("../org/prompts", import.meta.url)) } }).toString();
+	const render = () => emacs('(princ (org-dispatch--render "task" (org-dispatch--task) (list (cons "DIALOG" ""))))');
+	const prompt = render();
+	assert.match(prompt, /Scoped deployment authorization/);
+	for (const text of Object.values(deployment)) assert.ok(prompt.includes(text));
+	assert.match(prompt, /unless a scoped authorization above explicitly covers that action/);
+	assert.match(prompt, /general =DEPLOY= flag is off/);
+	assert.match(prompt, /system-wide activation and installation are forbidden/i);
+	assert.doesNotMatch(prompt, /Deploying is allowed/);
+	assert.match(prompt, /Finish with EVAL/);
+	assert.doesNotMatch(prompt, /\{\{[A-Z]+\}\}/);
+	for (const altered of [
+		queued.replace("Update the matched release.", "Update a different release."),
+		queued.replace(/^:HOST: +kit$/m, ":HOST: cog"),
+		queued.replace(/^:DIR: .*$/m, ":DIR: /tmp"),
+		queued.replace(/^:JUNE_REQUEST: .*$/m, ":JUNE_REQUEST: other-run"),
+		queued.replace(":END:", ":REVIEW_PARENT: review-fixture\n:END:"),
+		queued.replace(/^:SCOPED_DEPLOY_SCOPE:.*\n/m, ""),
+		queued.replace("signed APK in place", "different APK in place"),
+	]) {
+		await writeFile(f.project, altered);
+		assert.throws(render, /scoped deployment/i);
+	}
+	await writeFile(f.project, queued);
+	// Change Dialog after eligibility but before launch. The candidate must be
+	// discarded before any worker checks or starts, even if the grant still parses.
+	const edit = JSON.stringify(queued.replace("Start when the second target is available.", "Wait for a new build."));
+	assert.equal(emacs(`(let ((task (org-dispatch--task)))
+	  (with-temp-file ${JSON.stringify(f.project)} (insert ${edit}))
+	  (kill-buffer (current-buffer))
+	  (cl-letf (((symbol-function 'org-dispatch--dependencies)
+	             (lambda (&rest _) (error "stale candidate was not discarded"))))
+	    (princ (org-dispatch--launch task))))`), "nil");
+	await writeFile(f.project, queued);
+	emacs('(org-dispatch--claim (org-dispatch--task) nil nil)');
+	const claimed = await readFile(f.project, "utf8");
+	assert.doesNotMatch(claimed, /^:SCOPED_DEPLOY/m);
+	f.run(["org-edit", "todo", f.project, resume.heading, "EVAL"]);
+	const evaluated = await readFile(f.project, "utf8");
+	await f.dispatch.resume({ ...resume, revision: "0".repeat(64) }, idleHerdr);
+	assert.equal(await readFile(f.project, "utf8"), evaluated, "replay cannot regrant permission");
+	await f.dispatch.resume({ ...resume, expected: "EVAL", deployment: undefined, key: "inst:plain-resume" }, idleHerdr);
+	assert.match(render(), /Do not deploy, activate, or install anything system-wide/);
+	assert.doesNotMatch(render(), /Scoped deployment authorization/);
+});
+
+test("deployment approval refuses stale reads and invalid grants before saving", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	const original = `* HOLD Paired rollout\n:PROPERTIES:\n:ID: resume123\n:END:\n\n** Scope\nUpdate the matched release.\n`;
+	await writeFile(f.project, original);
+	const resume = { file: request.file, heading: "id:resume123", expected: "HOLD" as const, host: "kit", note: "Alex approved this paired rollout.", key: "inst:deploy", deployment };
+	for (const revision of [undefined, "0".repeat(64)]) {
+		await assert.rejects(f.dispatch.resume({ ...resume, revision }, idleHerdr), /revision/);
+		assert.equal(await readFile(f.project, "utf8"), original);
+	}
+	const revision = await f.revision();
+	await assert.rejects(f.dispatch.resume({ ...resume, revision, deployment: { ...deployment, actions: "  " } }, idleHerdr), /deployment.actions/);
+	await assert.rejects(f.dispatch.resume({ ...resume, revision, liveContent }, idleHerdr), /both|combine/);
+	const args = ["org-edit", "todo", f.project, resume.heading, "AUTO", "--expect", "HOLD", "--request", "cli:deploy", "--host", "kit", "--note", resume.note];
+	assert.throws(() => f.run([...args, "--deployment", JSON.stringify(deployment)]), /revision/);
+	assert.throws(() => f.run([...args, "--deployment", "{}", "--revision", revision]), /deployment/);
+	assert.throws(() => f.run([...args.slice(0, -1), "  ", "--deployment", JSON.stringify(deployment), "--revision", revision]), /note recording/);
+	assert.throws(() => f.run([...args, "--deployment", JSON.stringify(deployment), "--revision", "0".repeat(64)]), /revision changed/);
+	const concurrent = `${original}\n** Dialog\n- Alex: Wait for a replacement build.\n`;
+	const racing = new Dispatch(new Org(f.root), f.config, async (argv) => {
+		await writeFile(f.project, concurrent);
+		return f.run(argv);
+	});
+	await assert.rejects(racing.resume({ ...resume, revision }, idleHerdr), /revision changed/);
+	assert.equal(await readFile(f.project, "utf8"), concurrent);
+	for (const [changed, error] of [
+		[original.replace("** Scope", "** Context"), /one non-empty Scope/],
+		[original.replace(":END:", ":REVIEW_PHASE: fixes\n:END:"), /review contract/],
+	] as const) {
+		await writeFile(f.project, changed);
+		await assert.rejects(f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr), error);
+		assert.equal(await readFile(f.project, "utf8"), changed);
+	}
+	await writeFile(f.project, original);
+	const old = new Dispatch(new Org(f.root), f.config, async () => { throw new Error("unknown option --deployment"); });
+	await assert.rejects(old.resume({ ...resume, revision }, idleHerdr), /installed org-edit.*scoped deployment.*wrote nothing/i);
 	assert.equal(await readFile(f.project, "utf8"), original);
 });
 

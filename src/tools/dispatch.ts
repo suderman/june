@@ -246,7 +246,7 @@ export type PlanRequest = {
 
 export type PlannedTask = { key: string; id: string; file: string; title: string; host: string; depends: string[] };
 
-export type LiveContent = { target: string; actions: string; limits: string };
+export type ScopedApproval = { target: string; actions: string; limits: string };
 
 export type ResumeRequest = {
 	file: string;
@@ -257,10 +257,12 @@ export type ResumeRequest = {
 	agent?: string;
 	/** `id:UUID` prerequisites to add in the same save, so the task never sits AUTO without them. */
 	depends?: readonly string[];
-	/** Required when granting, retaining or revoking live-content approval. */
+	/** Required for scoped approval, including retention or revocation of live-content approval. */
 	revision?: string;
 	/** Omit to retain approval for unchanged scope; "none" revokes it. Never grants code deployment. */
-	liveContent?: LiveContent | "none";
+	liveContent?: ScopedApproval | "none";
+	/** Explicit approval for the next dispatch only. */
+	deployment?: ScopedApproval;
 	note: string;
 	key: string;
 };
@@ -506,12 +508,19 @@ export class Dispatch {
 		const task = await this.#org.read(request.file, request.heading);
 		const properties = task.text.split(/\n\*+ /, 1)[0]!;
 		const replay = properties.split("\n").some((line) => line.trim() === `:JUNE_REQUEST: ${request.key}`);
-		if (request.liveContent !== undefined && request.liveContent !== "none") {
-			for (const field of ["target", "actions", "limits"] as const) {
-				const value = request.liveContent[field];
+		for (const field of ["liveContent", "deployment"] as const) {
+			const approval = request[field];
+			if (approval === undefined || (field === "liveContent" && approval === "none")) continue;
+			for (const key of ["target", "actions", "limits"] as const) {
+				const value = typeof approval === "object" && approval !== null ? approval[key] : undefined;
 				if (typeof value !== "string" || !value.trim() || value.length > 4000 || /\p{Cc}/u.test(value))
-					throw new Error(`liveContent.${field} must be one non-empty line, at most 4000 characters`);
+					throw new Error(`${field}.${key} must be one non-empty line, at most 4000 characters`);
 			}
+		}
+		if (request.deployment !== undefined) {
+			if (!request.revision) throw new Error("Scoped deployment approval needs the fresh revision from org_read_task");
+			if (request.liveContent !== undefined && request.liveContent !== "none")
+				throw new Error("Cannot combine deployment approval with live-content approval");
 		}
 		if (request.revision !== undefined && !/^[0-9a-f]{64}$/.test(request.revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!replay) {
@@ -531,12 +540,15 @@ export class Dispatch {
 			// Only when asked, so a plain resume still works with an org-edit that predates --depends.
 			...(request.depends?.length ? ["--depends", request.depends.join(" ")] : []),
 			...(request.liveContent === undefined ? [] : ["--live-content", request.liveContent === "none" ? "none" : JSON.stringify(request.liveContent)]),
+			...(request.deployment === undefined ? [] : ["--deployment", JSON.stringify(request.deployment)]),
 			...(request.revision ? ["--revision", request.revision] : []),
 			"--note", request.note.trim(),
 		], 120_000).catch((error: Error) => {
 			// Parsing options precedes any edit, so an older org-edit refuses without writing.
-			if (/unknown option --(?:live-content|revision)/.test(error.message))
-				throw new Error(`The installed org-edit cannot carry scoped live-content approval yet and wrote nothing; ${user()} needs to update June's Nix input and activate the matching Org commands and prompts on all launching hosts. Do not retry without the permission fields or hand-edit protected properties.`);
+			if (/unknown option --(?:deployment|live-content|revision)/.test(error.message)) {
+				const approval = request.deployment === undefined ? "live-content" : "deployment";
+				throw new Error(`The installed org-edit cannot carry scoped ${approval} approval yet and wrote nothing. ${user()} needs to update June's Nix input and activate the matching Org commands and prompts on all launching hosts. Keep the permission fields intact and use the supported resume command after activation.`);
+			}
 			if (/unknown option --depends/.test(error.message))
 				throw new Error(`The installed org-edit cannot add dependencies yet and wrote nothing; ${user()} needs to update June's Nix input and rebuild. Do not resume the task without them, since it would launch early.`);
 			throw error;
@@ -925,7 +937,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_resume_task",
-				description: `When the user explicitly asks to start or resume an existing task, change TODO, EVAL, or HOLD to AUTO through org-edit. Read the task and Dialog first. Preserve its ID, scope, history, directory, and schedule; record the user's instruction in Dialog, set review on and code deployment off, and select one host. For explicitly approved live content work, pass liveContent with the exact target, allowed actions and limits, plus the fresh revision from org_read_task. This permits only those content operations, never a theme/plugin deploy, database push, system activation or install. The note must record the user's approval and identify any older production/manual-only gate it supersedes. Existing approval is retained only for unchanged ID, title, directory and Scope, and needs a fresh revision on each new resume; omit liveContent to retain it or pass none to revoke it. Re-read all scope, checklist and Dialog changes before retaining approval; material changes elsewhere need renewed confirmation. Changed scope or malformed approval is refused, never broadened silently. Do not ask again for approval already given for unchanged work. No approval is inferred from AUTO, a HOLD question, or a review verdict. Refuse an active agent or an unconfirmed stop. To switch a running task, use org_stop_task first, never raw terminal keys or manual state edits; re-read after its confirmed stop, then pass the requested agent here. Start this host's dispatcher and follow the task, including another run after EVAL. Never create a duplicate task to resume work. To resume it later rather than now, first set its SCHEDULED with org_set_date while it is still TODO, EVAL, or HOLD, then resume: the dispatcher holds it until then. To correct a task that is already AUTO, use org_reschedule_task for its start or org_reassign_task for its worker instead of resuming it. When ${user()} wants it to wait for other tasks, pass their IDs in depends: org-edit adds them to :DEPENDS: in the same save that sets AUTO, after refusing missing or duplicate IDs, the task itself, and cycles, so it never launches early. The dispatcher then launches it only once every prerequisite is DONE, never at EVAL, and waiting costs nothing. Edges the task already has are kept. To remove selected edges, first use org_remove_dependencies, which pauses AUTO at HOLD; re-read scope and Dialog and resolve any prose gates before resuming.${agentNote}`,
+				description: `When the user explicitly asks to start or resume an existing task, change TODO, EVAL, or HOLD to AUTO through org-edit. Read the task and Dialog first. Preserve its ID, scope, history, directory, and schedule; record the user's instruction in Dialog, require review, leave deployment off by default, and select one host. When the user explicitly approves deployment and asks you to resume, pass deployment with the exact targets, approved actions and limits and the fresh revision from org_read_task. You may use explicit approval already recorded for the same unchanged work, after checking the task and Dialog for later restrictions. The note records the user's approval and any older deploy gate it supersedes. This grant is for the next dispatch only, covers only the named operations and permits no system-wide activation or installation. Omit deployment on ordinary resumes. It cannot be combined with live-content approval. For explicitly approved live content work, pass liveContent with the exact target, allowed actions and limits, plus the fresh revision from org_read_task. This permits only those content operations, never a theme/plugin deploy, database push, system activation or install. The note must record the user's approval and identify any older production/manual-only gate it supersedes. Existing approval is retained only for unchanged ID, title, directory and Scope, and needs a fresh revision on each new resume; omit liveContent to retain it or pass none to revoke it. Re-read all scope, checklist and Dialog changes before retaining approval; material changes elsewhere need renewed confirmation. Changed scope or malformed approval is refused, never broadened silently. Do not ask again for approval already given for unchanged work. No approval is inferred from AUTO, a HOLD question, or a review verdict. Refuse an active agent or an unconfirmed stop. To switch a running task, use org_stop_task first, never raw terminal keys or manual state edits; re-read after its confirmed stop, then pass the requested agent here. Start this host's dispatcher and follow the task, including another run after EVAL. Never create a duplicate task to resume work. To resume it later rather than now, first set its SCHEDULED with org_set_date while it is still TODO, EVAL, or HOLD, then resume: the dispatcher holds it until then. To correct a task that is already AUTO, use org_reschedule_task for its start or org_reassign_task for its worker instead of resuming it. When ${user()} wants it to wait for other tasks, pass their IDs in depends: org-edit adds them to :DEPENDS: in the same save that sets AUTO, after refusing missing or duplicate IDs, the task itself, and cycles, so it never launches early. The dispatcher then launches it only once every prerequisite is DONE, never at EVAL, and waiting costs nothing. Edges the task already has are kept. To remove selected edges, first use org_remove_dependencies, which pauses AUTO at HOLD; re-read scope and Dialog and resolve any prose gates before resuming.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "Exact title or id:UUID, as org_read_task accepts" }),
@@ -934,7 +946,12 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 					agent: opt(str({ description: `Only when ${user()} asks for a different agent or hands off to another clanker: a clanker slug (see your team section / clankers_status) or harness (${agents.join(", ")}). Omit to keep the task's agent` })),
 					note: str({ description: `One line recording ${user()}'s request and any answer or revised scope, naming ${user()} rather than writing you` }),
 					depends: opt(arr(str(), { description: "id:UUID of existing Org tasks that must be DONE before this one launches, read with org_read_task first; added to any it already has" })),
-					revision: opt(str({ description: "Exact org_read_task revision; required for granting, retaining or revoking scoped live-content approval" })),
+					revision: opt(str({ description: "Exact org_read_task revision; required for scoped deployment and for granting, retaining or revoking scoped live-content approval" })),
+					deployment: opt(obj({
+						target: str({ description: "Exact approved host, user service, app/device or other deployment targets and the change to roll out" }),
+						actions: str({ description: "Only the deployment steps and verification the user approved, including targeted rollback if approved" }),
+						limits: str({ description: "Approved conditions, preserved state and rollback requirements. No system-wide activation or installation" }),
+					}, { description: "Only explicit user approval for this dispatch. Each field is one line, at most 4000 characters. Keep credentials out." })),
 					liveContent: opt(union([lit("none"), obj({
 						target: str({ description: "Exact live site and named page/content/templates; no credentials" }),
 						actions: str({ description: "Only the content reads/writes, backups, targeted rollback, CSS/cache and verification the user approved" }),
