@@ -372,12 +372,12 @@ internal fun EnlistForm(card: JSONObject?, hosts: List<String>, colours: Colours
 
 /** The clankers list (each clankers/<slug>/CARD.org): the count, create, the history order, and each card. */
 @Composable
-internal fun SquadList(cards: List<JSONObject>, ranked: Boolean, canRank: Boolean, colours: Colours, onRank: () -> Unit, onEnlist: () -> Unit, onOpen: (JSONObject) -> Unit) {
+internal fun SquadList(cards: List<JSONObject>, ranked: Boolean, canRank: Boolean, colours: Colours, onRank: () -> Unit, onEnlist: (() -> Unit)?, onOpen: (JSONObject) -> Unit) {
     val p = LocalPalette.current
     SectionRule((if (ranked) "HISTORY" else "CLANKERS") + " · ${cards.size}") {
         // The console's brackets make the words wider, so its labels are shorter.
         if (canRank) PressTab(if (ranked) (if (p.console) "name" else "by name") else (if (p.console) "history" else "by history"), onRank, kind = Press.Quiet, small = true)
-        PressTab("+ create", onEnlist, small = true)
+        if (onEnlist != null) PressTab("+ create", onEnlist, small = true)
     }
     if (cards.isEmpty()) Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted))
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (c in cards) EnlistCard(c, colours) { onOpen(c) } }

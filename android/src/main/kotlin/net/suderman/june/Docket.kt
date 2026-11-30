@@ -91,7 +91,7 @@ private fun BandLink(glyph: Glyph, name: String, onClick: () -> Unit) {
 internal fun TaskDocket(
     d: JSONObject?, gone: Boolean, colours: Colours,
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
-    actions: DocketActions, modifier: Modifier = Modifier,
+    actions: DocketActions, readOnly: Boolean, modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -102,7 +102,7 @@ internal fun TaskDocket(
     var renaming by remember(key) { mutableStateOf(false) }
     var title by remember(key) { mutableStateOf("") }
     var reply by remember(key) { mutableStateOf("") }
-    if (picking.isNotEmpty() && d != null) {
+    if (!readOnly && picking.isNotEmpty() && d != null) {
         val field = if (picking == "deadline") "deadline" else "scheduled"
         WhenDialogs(
             title = when (picking) { "deadline" -> "Deadline"; "handoff" -> "Start at"; else -> if (d.optBoolean("repeats")) "Scheduled, keeping its repeat" else "Scheduled" },
@@ -122,10 +122,10 @@ internal fun TaskDocket(
         val state = d.optString("state")
         val locked = d.optBoolean("protected")
         val next = d.optJSONArray("next").strings()
-        val assignable = !locked && "AUTO" in next
-        val editable = !locked && state.isNotEmpty()
+        val assignable = !readOnly && !locked && "AUTO" in next
+        val editable = !readOnly && !locked && state.isNotEmpty()
         // A queued task can be renamed too: the daemon renames it under the dispatcher's lock.
-        val renamable = !locked && state in listOf("", "TODO", "EVAL", "HOLD", "AUTO")
+        val renamable = !readOnly && !locked && state in listOf("", "TODO", "EVAL", "HOLD", "AUTO")
         val agent = d.optString("agent")
         val host = d.optString("host")
         val agentName = clankers.firstOrNull { it.slug == agent }?.name ?: agent
@@ -151,7 +151,7 @@ internal fun TaskDocket(
                     }
                     if (state.isNotEmpty()) Stamp(state, p.tone(state), Modifier.padding(start = 8.dp, top = 2.dp), tilt = -2.5f, big = true)
                 }
-                if (renaming) Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (renamable && renaming) Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val save = { if (title.isNotBlank() && title.trim() != d.optString("title")) actions.edit(key, JSONObject().put("action", "title").put("title", title.trim()), null); renaming = false }
                     RuledField(title, { title = it }, "New title", onDone = save)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,7 +177,7 @@ internal fun TaskDocket(
         // What else holds the task, as the facts line has it, less what the stub shows.
         val extra = d.optString("facts").split(" · ").filter { f -> f.startsWith("waits on") || f.endsWith("review") }
         if (extra.isNotEmpty()) item { Text(extra.joinToString(" · "), style = t.meta.copy(color = p.muted)) }
-        if (busy || notice.isNotEmpty()) item {
+        if (!readOnly && (busy || notice.isNotEmpty())) item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val text = if (busy) "saving…" else notice
                 Text(text, Modifier.weight(1f, fill = false), style = t.meta.copy(color = if (busy || text == "saved") p.muted else p.accent, fontWeight = FontWeight.Bold))
@@ -219,7 +219,8 @@ internal fun TaskDocket(
         }
 
         // The slip's fields, to change: where its state can go, who to hand it to, and its dates.
-        if (state.isNotEmpty()) {
+        if (readOnly) item { Text("Changes need a connection", style = t.meta.copy(color = p.muted)) }
+        if (!readOnly && state.isNotEmpty()) {
             item { SectionRule("CHANGE") }
             item {
                 val held = handoff

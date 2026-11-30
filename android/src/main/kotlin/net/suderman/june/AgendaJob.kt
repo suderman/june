@@ -52,9 +52,10 @@ class AgendaJob : JobService() {
 
         /** Ask the daemon for the agenda and keep it; false when it could not be reached. Blocks. */
         fun refresh(context: Context): Boolean {
+            val ticket = ReadCache.stamp(context) ?: return false
             val reply = DaemonCall.request(context, JSONObject().put("op", "agenda")) ?: return false
             val agenda = reply.optJSONObject("agenda") ?: return false
-            AgendaStore.save(context, agenda, reply.optString("revision"))
+            AgendaStore.save(context, ticket, agenda, reply.optString("revision"))
             return true
         }
     }

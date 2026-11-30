@@ -136,12 +136,11 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/agenda_widget" />
         </receiver>
         <service android:name=".AgendaJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
-        <!-- The widget's taps (WidgetActions.kt): an invisible screen that opens a task or sends its DONE, the job that
-             sends it, and the small box behind its + that hands June a TODO to add. -->
+        <!-- The widget's taps (WidgetActions.kt): open a task or its state picker, or capture a new TODO. -->
         <activity android:name=".WidgetTapActivity" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:noHistory="true"
             android:taskAffinity="" />
-        <service android:name=".TaskEditJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".CacheRefusalReceiver" android:exported="false" />
         <!-- The outbox's persisted background pass (Delivery.kt): queued messages and captures go once June is reachable. -->
         <service android:name=".DeliveryJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name=".ViewPickerActivity" android:exported="false" android:label="Show in widget"

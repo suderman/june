@@ -84,14 +84,15 @@ fun Browse(link: Link, palette: Look.Palette, close: () -> Unit, modifier: Modif
     var month by remember { mutableStateOf(runCatching { YearMonth.from(LocalDate.parse(shownDate)) }.getOrDefault(YearMonth.now())) }
     LaunchedEffect(Unit) { link.listDays() }
     // Search a moment after the last key, so each letter does not send a request of its own.
-    LaunchedEffect(words) {
+    val linked = link.status is LinkStatus.Linked
+    LaunchedEffect(words, linked) {
         if (words.isNotBlank()) kotlinx.coroutines.delay(250)
         link.search(words)
     }
     val counts = link.days.toMap()
     Column(modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text("search what you and June said") }, singleLine = true)
-        if (words.isBlank()) {
+        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text(if (linked) "search what you and June said" else "Search needs a connection") }, enabled = linked, singleLine = true)
+        if (!linked || words.isBlank()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", fontSize = 22.sp, color = palette.pageInk, modifier = Modifier.clickable { month = month.minusMonths(1) }.padding(horizontal = 12.dp))
                 Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.CANADA)), fontWeight = FontWeight.Bold, color = palette.pageInk, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))

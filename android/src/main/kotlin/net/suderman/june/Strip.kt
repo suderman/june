@@ -98,25 +98,27 @@ import kotlin.math.min
  * one (Jon's real art, served on the listener's port under the path the hello gives this device). Pictures decode on
  * demand; the daemon's are kept on disk and revalidated with their ETag, so the strip draws offline from what it saw.
  */
-class Avatar(private val context: Context) {
+class Avatar internal constructor(private val context: Context, private val ticket: ReadCache.Stamp?) {
     val manifest: JSONObject = JSONObject(context.assets.open("avatar/manifest.json").bufferedReader().use { it.readText() })
     private val cache = LruCache<String, ImageBitmap>(12)
     private val client = okhttp3.OkHttpClient()
-    private val disk = java.io.File(context.cacheDir, "avatar")
+    private val disk = ticket?.let { java.io.File(context.cacheDir, "read-cache/${it.session.key}/avatar") }
     @Volatile private var remote: String? = null
 
     /** The daemon's manifest, at the hello's `path` on the paired host; null without a set (404) or out of reach with none kept. */
-    suspend fun daemonManifest(path: String): JSONObject? = withContext(Dispatchers.IO) {
-        val origin = Pairing.load(context)?.url?.let { Regex("^(wss?)://([^/]+)").find(it) } ?: return@withContext null
-        remote = (if (origin.groupValues[1] == "wss") "https://" else "http://") + origin.groupValues[2] + path
+    suspend fun daemonManifest(path: String?): JSONObject? = withContext(Dispatchers.IO) {
+        remote = path?.let { attachmentUrl(ticket?.session?.pairing, it, "") }
         fetch("manifest.json")?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
     }
 
     /** A file of the daemon's set: fresh, unchanged from the copy kept (304), or the kept copy when the daemon is out of reach. */
     private fun fetch(file: String): ByteArray? {
         if (!Regex("^[\\w./-]+$").matches(file) || file.split('/').any { it == ".." || it == "." || it.isEmpty() }) return null
-        val kept = java.io.File(disk, file)
-        val tag = java.io.File(disk, "$file.etag")
+        val folder = disk ?: return null
+        val stamp = ticket ?: return null
+        val kept = java.io.File(folder, file)
+        val tag = java.io.File(folder, "$file.etag")
+        if (!ReadCache.valid(stamp)) return null
         val base = remote ?: return kept.takeIf { it.exists() }?.readBytes()
         val request = okhttp3.Request.Builder().url(base + file).apply { if (kept.exists() && tag.exists()) header("If-None-Match", tag.readText()) }.build()
         return runCatching {
@@ -124,56 +126,18 @@ class Avatar(private val context: Context) {
                 when {
                     response.code == 304 -> kept.readBytes()
                     response.isSuccessful -> response.body.bytes().also { bytes ->
-                        kept.parentFile?.mkdirs()
-                        kept.writeBytes(bytes)
-                        response.header("ETag")?.let { tag.writeText(it) } ?: tag.delete()
+                        ReadCache.withPictureStamp(stamp) {
+                            kept.parentFile?.mkdirs()
+                            kept.writeBytes(bytes)
+                            response.header("ETag")?.let { tag.writeText(it) } ?: tag.delete()
+                        }
                     }
-                    response.code == 404 -> null.also { kept.delete(); tag.delete() }
+                    response.code == 404 -> null.also { ReadCache.withPictureStamp(stamp) { kept.delete(); tag.delete() } }
                     else -> kept.takeIf { it.exists() }?.readBytes()
                 }
             }
-        }.getOrElse { kept.takeIf { it.exists() }?.readBytes() }
+        }.getOrElse { runCatching { kept.readBytes() }.getOrNull() }?.takeIf { ReadCache.valid(stamp) }
     }
-
-    /**
-     * A picture the user's message brought, at `path` (`<message id>/<n>`), or one June showed (`<result id>/file/<n>`),
-     * under the hello's `attached` on the paired host. Neither changes, so a picture fetched once is kept and never asked
-     * for again.
-     */
-    suspend fun attachment(path: String): ImageBitmap? = cache.get("attached:$path") ?: withContext(Dispatchers.IO) {
-        if (!Regex("^\\d+/(file/)?\\d$").matches(path)) return@withContext null
-        val kept = java.io.File(context.cacheDir, "attached/$path")
-        val bytes = kept.takeIf { it.exists() }?.readBytes() ?: run {
-            val origin = Pairing.load(context)?.url?.let { Regex("^(wss?)://([^/]+)").find(it) } ?: return@withContext null
-            val base = attachedPath ?: return@withContext null
-            runCatching {
-                client.newCall(okhttp3.Request.Builder().url((if (origin.groupValues[1] == "wss") "https://" else "http://") + origin.groupValues[2] + base + path).build()).execute().use { r ->
-                    if (r.isSuccessful) r.body.bytes().also { kept.parentFile?.mkdirs(); kept.writeBytes(it) } else null
-                }
-            }.getOrNull()
-        } ?: return@withContext null
-        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
-    }?.also { cache.put("attached:$path", it) }
-
-    /** The https address of `path` under the hello's `attached` on the paired host, as a browser opens it; null before the hello. */
-    fun url(path: String): String? {
-        val origin = Pairing.load(context)?.url?.let { Regex("^(wss?)://([^/]+)").find(it) } ?: return null
-        val base = attachedPath ?: return null
-        return (if (origin.groupValues[1] == "wss") "https://" else "http://") + origin.groupValues[2] + base + path
-    }
-
-    /**
-     * What `path` under the hello's `attached` holds, for a preview: a file the user's message brought, or a PDF's page
-     * count or page. Asked again each time, since a file can expire; null when it cannot be had.
-     */
-    suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!Regex("^\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)$").matches(path)) return@withContext null
-        val address = url(path) ?: return@withContext null
-        runCatching { client.newCall(okhttp3.Request.Builder().url(address).build()).execute().use { r -> if (r.isSuccessful) r.body.bytes() else null } }.getOrNull()
-    }
-
-    /** Where the daemon serves the pictures messages brought (the hello's `attached`), set by the strip. */
-    @Volatile var attachedPath: String? = null
 
     /** A picture by its url as the decisions name it: `daemon:` and a path in the daemon's set, else a path in the assets. */
     suspend fun image(url: String): ImageBitmap? = cache.get(url) ?: withContext(Dispatchers.IO) {
@@ -185,9 +149,42 @@ class Avatar(private val context: Context) {
         }.getOrNull()?.asImageBitmap()
     }?.also { cache.put(url, it) }
 
+    internal fun attachments(stamp: ReadCache.Stamp, base: String?, kept: Boolean) =
+        Attachments(context, client, stamp, base, kept)
+
     companion object {
         /** The prefix the decisions give the daemon's pictures (june.mjs setArt). */
         const val DAEMON = "daemon:"
+    }
+}
+
+private fun attachmentUrl(pairing: Pairing?, base: String, path: String): String? {
+    val origin = pairing?.url?.let { Regex("^(wss?)://([^/]+)").find(it) } ?: return null
+    return (if (origin.groupValues[1] == "wss") "https://" else "http://") + origin.groupValues[2] + base + path
+}
+
+internal class Attachments(
+    private val context: Context, private val client: okhttp3.OkHttpClient,
+    private val ticket: ReadCache.Stamp, private val base: String?, private val kept: Boolean,
+) {
+    val linked: Boolean get() = base != null
+
+    fun url(path: String): String? = base?.takeIf { ReadCache.valid(ticket) }?.let { attachmentUrl(ticket.session.pairing, it, path) }
+
+    suspend fun image(path: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        if (!Regex("^\\d+/(file/)?\\d$").matches(path)) return@withContext null
+        val bytes = (if (kept) ReadCache.picture(context, ticket, path) else null) ?: bytes(path) ?: return@withContext null
+        val image = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+        if (image != null && kept && !ReadCache.keepPicture(context, ticket, path, bytes)) return@withContext null
+        image.takeIf { ReadCache.valid(ticket) }
+    }
+
+    suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (!Regex("^\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)$").matches(path)) return@withContext null
+        val address = url(path) ?: return@withContext null
+        runCatching {
+            client.newCall(okhttp3.Request.Builder().url(address).build()).execute().use { if (it.isSuccessful) it.body.bytes() else null }
+        }.getOrNull()?.takeIf { ReadCache.valid(ticket) }
     }
 }
 
@@ -198,6 +195,11 @@ class Avatar(private val context: Context) {
  */
 @Composable
 fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palette = Look.palette(console = false, dark = false), modifier: Modifier = Modifier) {
+    val stamp = link.pictureStamp
+    val base = link.attachedPath
+    val attachments = remember(avatar, stamp, base, link.keepPictures) {
+        stamp?.let { avatar.attachments(it, base, link.keepPictures) }
+    }
     val art = rememberArt(link, decisions, avatar)
     val ready = art > 0
     val panels by produceState(JSONArray(), art, link.shownItems, link.shownState) {
@@ -218,9 +220,8 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
         // its height, with no scrolling after it.
         // A picture or file the user sent, previewed over the strip while open.
         var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
-        avatar.attachedPath = link.attachedPath
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalPictures provides Pictures(avatar, link.attachedPath) { set, at -> viewing = set to at },
+            LocalPictures provides Pictures(attachments) { set, at -> viewing = set to at },
             LocalArtifactPreview provides { viewing = listOf(it) to 0 },
         ) {
             val list = followNewest(if (count > 0) shown.getJSONObject(count - 1).getString("id") else null)
@@ -234,7 +235,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
                 }
             }
         }
-        viewing?.let { (set, at) -> Preview(set, at, avatar) { viewing = null } }
+        viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
     }
 }
 
@@ -242,7 +243,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
  * The pictures the user's messages brought: where they are served (the hello's `attached`), and how to open one of a
  * message's set of things to step through.
  */
-class Pictures(val avatar: Avatar, val path: String?, val open: (List<Previewing>, Int) -> Unit)
+internal class Pictures(val attachments: Attachments?, val open: (List<Previewing>, Int) -> Unit)
 
 /** What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "text", "file"), at `path` under the hello's `attached`. */
 data class Previewing(val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null)
@@ -256,7 +257,7 @@ private fun brought(item: JSONObject, el: JSONObject): List<Previewing> {
         (0 until files.length()).map { files.getJSONObject(it).let { f -> Previewing(f.optString("preview", "file"), "$id/file/${f.optInt("n")}", f.optString("name")) } }
 }
 
-val LocalPictures = androidx.compose.runtime.staticCompositionLocalOf<Pictures?> { null }
+internal val LocalPictures = androidx.compose.runtime.staticCompositionLocalOf<Pictures?> { null }
 private val LocalArtifactPreview = androidx.compose.runtime.staticCompositionLocalOf<(Previewing) -> Unit> { {} }
 
 /** What to do once another app is opening over June: the assistant sheet hides, so the app is not behind it. */
@@ -269,7 +270,7 @@ val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
  * does the same on the desktop.
  */
 @Composable
-private fun Preview(set: List<Previewing>, start: Int, avatar: Avatar?, close: () -> Unit) {
+private fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, close: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
     var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
@@ -278,15 +279,15 @@ private fun Preview(set: List<Previewing>, start: Int, avatar: Avatar?, close: (
     var page by remember(shown) { mutableStateOf(1) }
     // A PDF's page count: -1 while asking, 0 when it cannot be read.
     val pages by produceState(-1, shown) {
-        value = if (shown.kind != "pdf") 0 else avatar?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
+        value = if (shown.kind != "pdf") 0 else attachments?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
     }
     // The picture shown, a picture file or a PDF's current page: a list while loading, then one bitmap, or none when it
     // cannot be had.
     val got by produceState<List<ImageBitmap>?>(null, shown, page, pages) {
         value = null
         val bytes = when {
-            shown.kind == "picture" -> avatar?.bytes(shown.path)
-            shown.kind == "pdf" && pages > 0 -> avatar?.bytes("${shown.path}/page/$page")
+            shown.kind == "picture" -> { value = listOfNotNull(attachments?.image(shown.path)); return@produceState }
+            shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/$page")
             else -> return@produceState
         }
         value = listOfNotNull(bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() })
@@ -294,10 +295,10 @@ private fun Preview(set: List<Previewing>, start: Int, avatar: Avatar?, close: (
     val picture = got?.firstOrNull()
     // Code's highlighted lines from the daemon (src/highlight.ts), drawn on the tool card's dark ground; null for words.
     val lit by produceState<JSONArray?>(null, shown) {
-        value = if (shown.kind == "artifact") shown.lines else if (shown.kind != "text") null else avatar?.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() }
+        value = if (shown.kind == "artifact") shown.lines else if (shown.kind != "text") null else attachments?.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() }
     }
     val words by produceState<String?>(null, shown) {
-        value = if (shown.kind == "artifact") shown.text else if (shown.kind != "text") null else avatar?.bytes(shown.path)?.let { val t = String(it, Charsets.UTF_8); if (t.length > 200_000) t.take(200_000) + "\n…" else t } ?: ""
+        value = if (shown.kind == "artifact") shown.text else if (shown.kind != "text") null else attachments?.bytes(shown.path)?.let { val t = String(it, Charsets.UTF_8); if (t.length > 200_000) t.take(200_000) + "\n…" else t } ?: ""
     }
     // A swipe, or ‹ › at the sides: a PDF's pages first, then on to the next thing the message brought, wrapping round.
     val step = { by: Int ->
@@ -348,7 +349,7 @@ private fun Preview(set: List<Previewing>, start: Int, avatar: Avatar?, close: (
             }
             if (shown.kind == "artifact") CopyArtifact(shown.text.orEmpty())
             else PreviewButton("open in browser") {
-                val address = avatar?.url(shown.path)
+                val address = attachments?.url(shown.path)
                 val opened = address != null && runCatching {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess
@@ -499,11 +500,11 @@ private fun FileCards(item: JSONObject, el: JSONObject, files: org.json.JSONArra
         val file = files.getJSONObject(i)
         val expired = file.optBoolean("expired")
         val name = file.optString("name")
-        val path = pictures?.path?.let { "${item.optString("id")}/file/${file.optInt("n")}" }
+        val path = pictures?.attachments?.let { "${item.optString("id")}/file/${file.optInt("n")}" }
         Box(
             Modifier.offset(14.dp, (top + i * 32).dp).size((noteW - 28).dp, 26.dp).rotate(if (file.optInt("n") % 2 == 0) -1f else 1f)
                 .alpha(if (expired) 0.5f else 1f)
-                .clickable(enabled = !expired && path != null) { pictures?.open(brought(item, el), el.optInt("pictures") + i) },
+                .clickable(enabled = !expired && path != null && pictures?.attachments?.linked == true) { pictures?.open(brought(item, el), el.optInt("pictures") + i) },
         ) {
             Box(Modifier.fillMaxSize().background(palette.fileCardFill, RoundedCornerShape(3.dp)).border(1.5.dp, palette.fileCardLine, RoundedCornerShape(3.dp)))
             Canvas(Modifier.offset(8.dp, 4.dp).size(14.dp, 18.dp)) {
@@ -536,8 +537,8 @@ private fun Shown(el: JSONObject, w: Float, palette: Look.Palette) {
     val shots = all.indices.filter { all[it].optString("preview") == "picture" }.take(3)
     val documents = all.indices.filter { all[it].optString("preview") != "picture" }
     for ((i, at) in shots.withIndex()) {
-        val path = pictures?.path?.let { set[at].path }
-        val image by produceState<ImageBitmap?>(null, path) { value = path?.let { pictures.avatar.attachment(it) } }
+        val path = pictures?.attachments?.let { set[at].path }
+        val image by produceState<ImageBitmap?>(null, path, pictures?.attachments) { value = path?.let { pictures?.attachments?.image(it) } }
         Box(
             Modifier.offset((14 + i * 16).dp, (12 + i * 3).dp).zIndex((shots.size - i).toFloat()).size(62.dp, 74.dp).rotate(listOf(-4f, 5f, -2f)[i])
                 .clickable(enabled = path != null) { pictures?.open(set, at) },
@@ -558,7 +559,7 @@ private fun Shown(el: JSONObject, w: Float, palette: Look.Palette) {
         val file = all[at]
         Box(
             Modifier.offset(14.dp, (top + row * 32).dp).size((w - 28).dp, 26.dp).rotate(if (file.optInt("n") % 2 == 0) -1f else 1f)
-                .clickable(enabled = pictures?.path != null) { pictures?.open(set, at) },
+                .clickable(enabled = pictures?.attachments?.linked == true) { pictures?.open(set, at) },
         ) {
             Box(Modifier.fillMaxSize().background(palette.fileCardFill, RoundedCornerShape(3.dp)).border(1.5.dp, palette.fileCardLine, RoundedCornerShape(3.dp)))
             Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -575,8 +576,8 @@ private fun Shown(el: JSONObject, w: Float, palette: Look.Palette) {
 private fun Polaroids(item: JSONObject, el: JSONObject, count: Int, noteW: Float) {
     val pictures = LocalPictures.current
     for (index in 0 until count) {
-        val path = pictures?.path?.let { "${item.optString("id")}/$index" }
-        val image by produceState<ImageBitmap?>(null, path) { value = path?.let { pictures.avatar.attachment(it) } }
+        val path = pictures?.attachments?.let { "${item.optString("id")}/$index" }
+        val image by produceState<ImageBitmap?>(null, path, pictures?.attachments) { value = path?.let { pictures?.attachments?.image(it) } }
         Box(
             Modifier.offset((noteW - 14 - 62 - (count - 1 - index) * 16).dp, (12 + index * 3).dp).zIndex((count - index).toFloat())
                 .size(62.dp, 74.dp).rotate(listOf(-6f, 5f, -2f)[index])
@@ -1251,7 +1252,7 @@ private fun followNewest(newest: String?): androidx.compose.foundation.lazy.Lazy
 private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     var art by remember { mutableStateOf(0) }
     LaunchedEffect(decisions, link.avatarPath) {
-        val daemon = link.avatarPath?.let { avatar.daemonManifest(it) }
+        val daemon = avatar.daemonManifest(link.avatarPath)
         decisions.call("setArt", avatar.manifest, daemon)
         art++
     }

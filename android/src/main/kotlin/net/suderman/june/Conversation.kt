@@ -221,7 +221,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         value = runCatching { Decisions.load(context) }.onFailure { Log.w(TAG, "decisions did not load: $it") }.getOrNull()
         awaitDispose { value?.close() }
     }
-    val avatar = remember { runCatching { Avatar(context) }.onFailure { Log.w(TAG, "avatar set did not load: $it") }.getOrNull() }
+    val pictureStamp = link.pictureStamp
+    val avatar = remember(pictureStamp) { runCatching { Avatar(context, pictureStamp) }.onFailure { Log.w(TAG, "avatar set did not load: $it") }.getOrNull() }
 
     val palette = pagePalette()
     val leave = LocalLeave.current
@@ -234,7 +235,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val d = decisions
         value = if (d != null && link.status is LinkStatus.Linked) runCatching { org.json.JSONObject(d.call("strip.status", link.state.raw, link.host, org.json.JSONArray(seen.toList()))) }.getOrNull() else null
     }
-    val detail = said?.optJSONArray("detail")
+    val detail = said?.optJSONArray("detail").takeIf { link.status is LinkStatus.Linked }
     // A tap on a link in June's words opens it as Links.kt allows, the sheet stepping aside for what opens.
     val links = remember(leave, link) { Links.Handler(context, leave, link::openMoment) }
     // The calendar and search, in place of the strip while open (Browse.kt).
@@ -339,7 +340,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                         val needsYou = detail != null && (0 until detail.length()).any { detail.getJSONObject(it).optBoolean("needsYou") }
                         Text(
-                            (said?.optString("text") ?: statusLine(link)).let { if (detail != null && detail.length() > 0) it + if (showFollows) "  ▴" else "  ▾" else it },
+                            (said?.optString("text").takeIf { link.status is LinkStatus.Linked } ?: statusLine(link)).let { if (detail != null && detail.length() > 0) it + if (showFollows) "  ▴" else "  ▾" else it },
                             style = palette.type.meta.copy(color = if (needsYou) palette.accent else palette.muted),
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).clickable(enabled = detail != null && detail.length() > 0) { showFollows = !showFollows },
@@ -380,16 +381,28 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // The strip, with its day picker above it, which is the strip's alone.
         val stripPage: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier) {
-                if (link.status is LinkStatus.Linked) DayBar(link, palette, browsing) { browsing = !browsing }
-                if (browsing) {
-                    Browse(link, palette, close = { browsing = false }, modifier = Modifier.weight(1f).fillMaxWidth())
-                } else if (ready != null && LookChoice.console) {
-                    ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
-                } else if (ready != null && avatar != null) {
-                    Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
-                } else {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(shown, key = { it.id }) { ItemRow(it) }
+                if (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked) {
+                    DayBar(link, palette, browsing) { browsing = !browsing }
+                }
+                androidx.compose.runtime.key(link.presentation) {
+                    if (link.checking) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("Checking for updates…", color = palette.muted)
+                        }
+                    } else if (browsing && (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked)) {
+                        Browse(link, palette, close = { browsing = false }, modifier = Modifier.weight(1f).fillMaxWidth())
+                    } else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("Not connected to June yet; nothing saved on this device.", color = palette.muted)
+                        }
+                    } else if (ready != null && LookChoice.console) {
+                        ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
+                    } else if (ready != null && avatar != null) {
+                        Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
+                    } else {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(shown, key = { it.id }) { ItemRow(it) }
+                        }
                     }
                 }
             }
@@ -593,14 +606,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             // The terminal asked for, else the last one shown, else the first agent the board lists.
                             val target = link.terminal ?: Terminals.last(context) ?: firstTerminal(link)
                             // One page per terminal: its view and stream belong to that target.
-                            if (target != null) androidx.compose.runtime.key(target) {
+                            if (link.status !is LinkStatus.Linked) {
+                                Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
+                                    Text("Terminals need a connection", color = palette.muted, fontSize = 14.sp)
+                                }
+                            } else if (target != null) androidx.compose.runtime.key(target) {
                                 TerminalPage(link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize())
                             } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
                             }
                         }
-                        in AgentsSections.indices -> AgentsBoard(link, ready!!, palette, AgentsSections[page - first], boardArea, reset = agentsReset)
-                        in projectPages -> ProjectsBoard(link, ready!!, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset)
+                        in AgentsSections.indices -> androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset) }
+                        in projectPages -> androidx.compose.runtime.key(link.presentation) { ProjectsBoard(link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset) }
                         else -> stripPage(inset)
                     }
                 }
@@ -740,13 +757,24 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
 }
 
-private fun statusLine(link: Link): String = when (val s = link.status) {
-    LinkStatus.Unpaired -> "not paired: open June's settings to pair this phone"
-    LinkStatus.Connecting -> "connecting…"
-    LinkStatus.Refused -> "pairing needed: this phone's token was refused"
-    is LinkStatus.Offline -> "offline, retrying: ${s.reason}"
-    is LinkStatus.Linked -> "june · " + (link.state.activity.ifEmpty { "on ${link.host}" }) +
-        if (link.state.following > 0) " · following ${link.state.following}" else ""
+internal fun asOf(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+    .format(java.time.format.DateTimeFormatter.ofPattern("EEE H:mm"))
+
+private fun statusLine(link: Link): String {
+    if (link.checking) return "connecting…"
+    if (link.status !is LinkStatus.Linked && link.shownFetchedAt > 0) {
+        val at = asOf(link.shownFetchedAt)
+        val activity = link.lastActivity.takeIf { link.past == null && it in listOf("thinking", "working", "watching") }
+        return "offline · as of $at" + if (activity != null) " · last seen $activity at $at" else ""
+    }
+    return when (link.status) {
+        LinkStatus.Unpaired -> "not paired: open June's settings to pair this phone"
+        LinkStatus.Connecting -> "connecting…"
+        LinkStatus.Refused -> "pairing needed: this phone's token was refused"
+        is LinkStatus.Offline -> "offline · retrying"
+        is LinkStatus.Linked -> "june · " + (link.state.activity.ifEmpty { "on ${link.host}" }) +
+            if (link.state.following > 0) " · following ${link.state.following}" else ""
+    }
 }
 
 @Composable

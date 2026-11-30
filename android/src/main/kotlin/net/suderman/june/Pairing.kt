@@ -16,12 +16,16 @@ data class Pairing(val url: String, val token: String) {
         }
 
         fun save(context: Context, pairing: Pairing) {
+            ReadCache.stamp(context)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("url", pairing.url.trim()).putString("token", pairing.token.trim()).apply()
+            ReadCache.stamp(context)
         }
 
         fun clear(context: Context) {
+            ReadCache.stamp(context)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            ReadCache.stamp(context)
         }
     }
 }

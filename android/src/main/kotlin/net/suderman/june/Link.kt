@@ -30,7 +30,7 @@ sealed interface LinkStatus {
     data object Unpaired : LinkStatus
     data object Connecting : LinkStatus
     data class Linked(val device: String) : LinkStatus
-    /** The daemon refused the token (4401): pairing is needed, so the link stops retrying. */
+    /** The daemon explicitly refused the token, so the link stops retrying. */
     data object Refused : LinkStatus
     data class Offline(val reason: String) : LinkStatus
 }
@@ -58,6 +58,26 @@ class Link(private val context: Context) {
     var attachedPath: String? by mutableStateOf(null)
         private set
     /** A command's reply or an error, shown briefly. */
+    internal var pictureStamp: ReadCache.Stamp? by mutableStateOf(null)
+        private set
+    internal var keepPictures: Boolean by mutableStateOf(false)
+        private set
+    /** Discard projected panels and open previews when their authorization changes. */
+    var presentation: Int by mutableStateOf(0)
+        private set
+    var checking: Boolean by mutableStateOf(false)
+        private set
+    var chatFetchedAt: Long by mutableStateOf(0L)
+        private set
+    var lastActivity: String by mutableStateOf("")
+        private set
+    var agendaFetchedAt: Long by mutableStateOf(0L)
+        private set
+    var agentsFetchedAt: Long by mutableStateOf(0L)
+        private set
+    private var pastFetchedAt by mutableStateOf(0L)
+    val shownFetchedAt: Long get() = if (past == null) chatFetchedAt else pastFetchedAt
+
     var notice: String by mutableStateOf("")
         private set
 
@@ -122,6 +142,7 @@ class Link(private val context: Context) {
     var terminalWanted by mutableStateOf(false)
 
     fun openTerminal(target: TerminalTarget) {
+        if (active && status !is LinkStatus.Linked) { notice = "Terminals need a connection"; return }
         terminal = target
         terminalWanted = true
         wantBoards()
@@ -180,6 +201,7 @@ class Link(private val context: Context) {
 
     /** The user's edit of a task (src/board-edit.ts TaskEdit), by its key; UNDO is the edit that would put it back. */
     fun editTask(key: String, edit: JSONObject, undo: JSONObject? = null) {
+        if (status !is LinkStatus.Linked) return notice(key, "needs a connection")
         val held = pending.optJSONObject(key)
         if (held != null && !held.optBoolean("done")) {
             changePending { it.put(key, JSONObject(held.toString()).put("queue", enqueue(held.optJSONArray("queue"), edit))) }
@@ -276,8 +298,9 @@ class Link(private val context: Context) {
 
     /** A review or question the user opened is seen on every device at once; the daemon answers with the agents board. */
     fun markSeen(key: String) {
-        changePending { it.put("seen", (it.optJSONArray("seen") ?: org.json.JSONArray()).put(key)) }
-        send(JSONObject().put("op", "seen").put("keys", org.json.JSONArray().put(key)))
+        if (send(JSONObject().put("op", "seen").put("keys", JSONArray().put(key)))) {
+            changePending { it.put("seen", (it.optJSONArray("seen") ?: JSONArray()).put(key)) }
+        }
     }
 
     fun wantBoards() {
@@ -309,33 +332,69 @@ class Link(private val context: Context) {
     /** A past day is fixed: nothing runs in it. */
     val shownState: ViewState get() = if (past != null) ViewState() else state
 
-    fun listDays() = send(JSONObject().put("op", "days"))
+    private var daysRequest = ""
+    private var dayRequest = ""
+
+    fun listDays() {
+        val id = requestId()
+        if (send(JSONObject().put("op", "days"), id)) daysRequest = id
+    }
 
     fun openDay(date: String) {
-        if (date == today) backToToday() else send(JSONObject().put("op", "day").put("date", date))
+        if (date == today) return backToToday()
+        val id = requestId()
+        if (send(JSONObject().put("op", "day").put("date", date), id)) {
+            dayRequest = id
+            return
+        }
+        val cached = if (checking) null else cacheSnapshot().optJSONObject("opened")?.optJSONObject(date)
+        if (cached == null) {
+            notice = "That day needs a connection"
+            return
+        }
+        showDay(date, cached.getJSONArray("value"), "", cached.optLong("fetchedAt"))
+        notice = ""
     }
 
     fun openMoment(id: Long) {
-        if (!send(JSONObject().put("op", "day").put("at", id))) pendingMoment = id
+        val request = requestId()
+        if (send(JSONObject().put("op", "day").put("at", id), request)) dayRequest = request
+        else if (!active) pendingMoment = id
+        else notice = "Opening that moment needs a connection"
+    }
+
+    private fun showDay(date: String, items: JSONArray, at: String, fetchedAt: Long) {
+        past = PastDay(date, parseItems(items), at)
+        pastFetchedAt = fetchedAt
+        if (status !is LinkStatus.Linked) cacheDeadline = minOf(cacheDeadline, fetchedAt + ReadCacheFile.MAX_AGE)
+        landing++
     }
 
     fun backToToday() {
+        dayRequest = ""
         if (past == null) return
         past = null
+        pastFetchedAt = 0L
         landing++
     }
 
     fun search(words: String) {
+        clearSearch()
+        if (words.isBlank()) return
         searchId = requestId()
+        searchDone = !send(JSONObject().put("op", "search").put("query", words).put("limit", 50), searchId)
+    }
+
+    private fun clearSearch() {
+        searchId = ""
         hits = emptyList()
         hitsMore = false
-        searchDone = words.isBlank()
-        if (!searchDone) send(JSONObject().put("op", "search").put("query", words).put("limit", 50), searchId)
+        searchDone = true
     }
 
     private fun send(request: JSONObject, id: String = requestId()): Boolean {
         val ws = socket ?: return false
-        if (status !is LinkStatus.Linked) return false
+        if (status !is LinkStatus.Linked || ticket?.let(ReadCache::valid) != true || !watch.up(usableNetwork())) return false
         return ws.send(request.put("requestId", id).toString())
     }
 
@@ -350,10 +409,85 @@ class Link(private val context: Context) {
     private val commands = CommandGate()
     private var socket: WebSocket? = null
     private var active = false
-    private var refusals = 0
+    private var ticket: ReadCache.Stamp? = null
+    private var requestedPast: String? = null
+    private var cacheDeadline = Long.MAX_VALUE
+
+    private fun cacheSnapshot(): JSONObject =
+        ticket?.let { ReadCache.snapshot(context, it) } ?: JSONObject()
+
+    private fun readDays(list: JSONArray, date: String) {
+        days = (0 until list.length()).mapNotNull { list.optJSONObject(it)?.let { d -> d.optString("date") to d.optInt("count") } }
+        today = date
+    }
+
+    private fun restore() {
+        val snapshot = cacheSnapshot()
+        val chat = snapshot.optJSONObject("chat")
+        val value = chat?.optJSONObject("value")
+        items = parseItems(value?.optJSONArray("items") ?: JSONArray())
+        state = value?.optJSONObject("state")?.let(ViewState::from) ?: ViewState()
+        lastActivity = value?.optString("activity").orEmpty()
+        chatFetchedAt = chat?.optLong("fetchedAt") ?: 0L
+        val index = snapshot.optJSONObject("days")?.optJSONObject("value")
+        val opened = snapshot.optJSONObject("opened")
+        readDays(index?.optJSONArray("days") ?: JSONArray(), index?.optString("today").orEmpty())
+        val indexed = days.toMap()
+        val extraDays = opened?.keys()?.asSequence()?.filterNot(indexed::containsKey)?.map { it to 0 }?.toList().orEmpty()
+        if (extraDays.isNotEmpty()) days = (days + extraDays).sortedBy { it.first }
+        val date = past?.date ?: requestedPast
+        val savedDay = date?.let { opened?.optJSONObject(it) }
+        if (date != null && savedDay != null) showDay(date, savedDay.getJSONArray("value"), "", savedDay.optLong("fetchedAt"))
+        else backToToday()
+        requestedPast = null
+        val a = snapshot.optJSONObject("agenda")
+        val g = snapshot.optJSONObject("agents")
+        agenda = a?.optJSONObject("value")
+        agents = g?.optJSONObject("value")
+        agendaFetchedAt = a?.optLong("fetchedAt") ?: 0L
+        agentsFetchedAt = g?.optLong("fetchedAt") ?: 0L
+        cacheDeadline = (listOf(chatFetchedAt, pastFetchedAt, agendaFetchedAt, agentsFetchedAt, snapshot.optJSONObject("days")?.optLong("fetchedAt") ?: 0L)
+            .filter { it > 0L }.minOrNull()?.plus(ReadCacheFile.MAX_AGE)) ?: Long.MAX_VALUE
+        pictureStamp = ticket?.takeIf { ReadCache.valid(it) && snapshot.optString("hidden").isNotEmpty() }
+        keepPictures = pictureStamp != null
+    }
+
+    private fun clearHistory() {
+        presentation++
+        items = emptyList()
+        state = ViewState()
+        lastActivity = ""
+        chatFetchedAt = 0
+        readDays(JSONArray(), "")
+        daysRequest = ""
+        backToToday()
+        clearSearch()
+        pictureStamp = null
+        keepPictures = false
+        attachedPath = null
+    }
+
+    private val boundaryChanged: () -> Unit = {
+        if (active) {
+            val current = ReadCache.stamp(context)
+            if (ticket != current || (status != LinkStatus.Refused && ReadCache.refused(current))) {
+                disconnect()
+                clearHistory()
+                resetPending()
+                requestedPast = null
+                ticket = current
+                restore()
+                if (ReadCache.refused(current)) status = LinkStatus.Refused else connect()
+            }
+        }
+    }
 
     fun open() {
+        if (active) return
         active = true
+        ReadCache.listen(boundaryChanged)
+        ticket = ReadCache.stamp(context)
+        restore()
         watchNetwork()
         connect()
     }
@@ -401,13 +535,24 @@ class Link(private val context: Context) {
 
     fun close() {
         active = false
+        ReadCache.unlisten(boundaryChanged)
         unwatchNetwork()
+        requestedPast = past?.date ?: requestedPast
+        disconnect()
+        clearHistory()
+        avatarPath = null
+        agenda = null
+        agents = null
+        status = LinkStatus.Unpaired
+    }
+
+    private fun disconnect() {
         taking = emptyMap()
         main.removeCallbacksAndMessages(null)
-        // That cancelled the outbox's tick too; the next change starts it again.
         ticking = false
-        socket?.close(1000, "session hidden")
+        socket?.close(1000, "view ended")
         socket = null
+        checking = false
         commands.ended()
     }
 
@@ -423,23 +568,18 @@ class Link(private val context: Context) {
     }
 
     /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */
-    private fun usableNetwork(): Boolean = runCatching {
-        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        val net = cm?.activeNetwork
-        net != null && cm.getNetworkCapabilities(net)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-    }.getOrDefault(true)
+    private fun usableNetwork() = context.hasInternetRoute()
 
     fun stop() {
-        socket?.send(JSONObject().put("op", "command").put("requestId", requestId()).put("name", "stop").toString())
+        send(JSONObject().put("op", "command").put("name", "stop"))
     }
 
     fun take(action: JSONObject) {
         val reply = action.optString("reply")
         val op = action.optString("op")
-        val ws = socket ?: return
         if (status !is LinkStatus.Linked || reply in taking || op !in listOf("retake", "restore", "advance")) return
         val id = requestId()
-        if (ws.send(JSONObject().put("op", op).put("requestId", id).put("reply", reply).put("revision", action.optString("revision")).toString())) {
+        if (send(JSONObject().put("op", op).put("reply", reply).put("revision", action.optString("revision")), id)) {
             taking = taking + (reply to id)
             notice = when (op) {
                 "retake" -> "choosing another take…"
@@ -452,73 +592,136 @@ class Link(private val context: Context) {
     private fun requestId() = "apk-${UUID.randomUUID()}"
 
     private fun connect() {
-        val pairing = Pairing.load(context)
-        if (pairing == null) {
+        val start = ReadCache.stamp(context)
+        if (start == null) {
             status = LinkStatus.Unpaired
             return
         }
-        status = LinkStatus.Connecting
-        var helloSeen = false
+        if (ticket != start || System.currentTimeMillis() >= cacheDeadline) {
+            ticket = start
+            restore()
+        }
+        if (status !is LinkStatus.Offline) status = LinkStatus.Connecting
+        val pairing = start.session.pairing
+        var hello: JSONObject? = null
+        var hiddenSupported = false
+        var hidden = ""
+        var attachId = ""
+        val helloId = requestId()
         socket = client.newWebSocket(Request.Builder().url(pairing.url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("op", "hello").put("requestId", requestId()).put("token", pairing.token).put("protocol", 1).toString())
+                webSocket.send(JSONObject().put("op", "hello").put("requestId", helloId).put("token", pairing.token).put("protocol", 1).toString())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val reply = try { JSONObject(text) } catch (e: Exception) { return }
                 main.post {
                     if (webSocket !== socket) return@post
-                    if (reply.optString("type") in listOf("reply", "error")) taking = taking.filterValues { it != reply.optString("requestId") }
-                    // A command's refusal shows beside the compose bar (Conversation.kt), not again as the link's notice.
-                    if (commands.receive(reply) && reply.optString("type") == "error") return@post
-                    when (reply.optString("type")) {
+                    val type = reply.optString("type")
+                    val id = reply.optString("requestId")
+                    if (type == "error" && reply.optString("code") == "unauthorized") {
+                        ReadCache.refuse(context, start.session)
+                        boundaryChanged()
+                        return@post
+                    }
+                    if (ticket != ReadCache.stamp(context)) {
+                        boundaryChanged()
+                        return@post
+                    }
+                    if (type in listOf("reply", "error")) taking = taking.filterValues { it != id }
+                    // A command's refusal shows beside the compose bar, not again as the link's notice.
+                    if (commands.receive(reply) && type == "error") return@post
+                    if (status !is LinkStatus.Linked && type != "hello" && type != "view") return@post
+                    when (type) {
                         "hello" -> {
-                            helloSeen = true
-                            refusals = 0
-                            // This pairing is let in: what waits in the outbox goes now.
+                            if (id != helloId || hello != null || start != ticket) return@post
+                            hello = reply
+                            val features = reply.optJSONArray("features") ?: JSONArray()
+                            hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
+                            ReadCache.accept(start)
+                            requestedPast = past?.date ?: requestedPast
+                            checking = true
+                            clearHistory()
+                            // Delivery still starts at hello. The read view waits for the hidden revision on attach.
                             Delivery.linked(context)
-                            status = LinkStatus.Linked(reply.optString("device"))
-                            avatarPath = reply.optString("avatar").takeIf { it.isNotEmpty() }
-                            attachedPath = reply.optString("attached").takeIf { it.isNotEmpty() }
-                            // As the app's own view, so a reply shown here is not also pushed to this phone (src/ntfy.ts).
-                            webSocket.send(JSONObject().put("op", "attach").put("requestId", requestId()).put("client", "apk").toString())
-                            pendingMoment?.let { pendingMoment = null; openMoment(it) }
-                            // A new connection must ask again to keep the boards fresh; an edit sent on the old one may never be answered.
-                            val unanswered = editKeys().filter { pending.optJSONObject(it)?.optBoolean("done") == false }
-                            if (unanswered.isNotEmpty()) {
-                                notice(unanswered.first(), "The connection dropped; this is what the board says")
-                                changePending { p -> unanswered.forEach { p.remove(it) } }
-                            }
-                            if (rosterPendingId.isNotEmpty()) {
-                                rosterPendingId = ""
-                                rosterDeleting = false
-                                rosterBusy = false
-                                rosterNotice = "The connection dropped"
-                            }
-                            if (deployPendingId.isNotEmpty()) {
-                                deployPendingId = ""
-                                deployBusy = false
-                                deployNotice = "The connection dropped; look on the hosts tab before deploying again"
-                            }
-                            agentsFetching = false
-                            if (boardsWanted) fetchBoards(agenda = true, agents = true)
+                            agenda = null
+                            agents = null
+                            attachId = requestId()
+                            webSocket.send(JSONObject().put("op", "attach").put("requestId", attachId).put("client", "apk").toString())
                         }
                         "view" -> {
-                            items = if (reply.optBoolean("reset")) parseItems(reply.getJSONArray("items")) else applyChanges(items, reply.optJSONArray("changes") ?: org.json.JSONArray())
-                            // Delivered messages the conversation now shows leave the outbox's list.
+                            val greeting = hello ?: return@post
+                            val first = status !is LinkStatus.Linked
+                            val reset = reply.optBoolean("reset")
+                            val rawState = reply.optJSONObject("state")
+                            if (first && (!reset || id != attachId)) return@post
+                            if (reset) {
+                                val revision = if (hiddenSupported) rawState?.optString("hidden").orEmpty() else ""
+                                val previous = ticket ?: return@post
+                                val fresh = ReadCache.reconcile(context, previous, revision) ?: return@post
+                                if (fresh != previous) {
+                                    clearHistory()
+                                    requestedPast = null
+                                }
+                                ticket = fresh
+                                hidden = revision
+                                pictureStamp = fresh
+                                keepPictures = hidden.isNotEmpty()
+                                attachedPath = greeting.optString("attached").takeIf { it.isNotEmpty() }
+                            } else if (hiddenSupported && rawState != null && rawState.optString("hidden") != hidden) {
+                                // A changed hidden revision is valid only on a reset.
+                                webSocket.cancel()
+                                return@post
+                            }
+                            val rows = if (reset) reply.optJSONArray("items") ?: return@post else null
+                            items = if (rows != null) parseItems(rows) else applyChanges(items, reply.optJSONArray("changes") ?: JSONArray())
+                            rawState?.let { state = ViewState.from(it) }
+                            if (first) {
+                                checking = false
+                                status = LinkStatus.Linked(greeting.optString("device"))
+                                avatarPath = greeting.optString("avatar").takeIf { it.isNotEmpty() }
+                                resetPending()
+                                pendingMoment?.let { pendingMoment = null; openMoment(it) }
+                                    ?: requestedPast?.let { date ->
+                                        cacheSnapshot().optJSONObject("opened")?.optJSONObject(date)?.let {
+                                            showDay(date, it.getJSONArray("value"), "", it.optLong("fetchedAt"))
+                                        }
+                                        openDay(date)
+                                    }
+                                requestedPast = null
+                                if (boardsWanted) fetchBoards(agenda = true, agents = true)
+                            }
+                            // Only a fresh live fold can acknowledge delivered entries.
                             Delivery.seen(context, items.mapNotNull { i -> i.raw.optString("ref").takeIf { i.kind == "user" && it.isNotEmpty() } }.toSet())
-                            reply.optJSONObject("state")?.let { state = ViewState.from(it); boardsMoved(it) }
-                            // A fresh view, on attach or at the day's start: the days may have moved on.
-                            if (reply.optBoolean("reset")) listDays()
+                            chatFetchedAt = System.currentTimeMillis()
+                            if (hidden.isNotEmpty()) ticket?.let {
+                                val value = JSONObject().put("items", cachedItems(items)).put("state", cachedState(state))
+                                    .put("activity", state.activity.takeIf { !state.raw.optBoolean("looking") } ?: "")
+                                ReadCache.keep(context, it, "chat", value, hidden)
+                            }
+                            if (!first) boardsMoved(rawState)
+                            if (reset) listDays()
                         }
-                        "days" -> {
-                            val list = reply.optJSONArray("days") ?: org.json.JSONArray()
-                            days = (0 until list.length()).map { list.getJSONObject(it).let { d -> d.optString("date") to d.optInt("count") } }
-                            today = reply.optString("today")
+                        "days" -> if (id.isNotEmpty() && id == daysRequest) {
+                            daysRequest = ""
+                            val list = reply.optJSONArray("days") ?: JSONArray()
+                            readDays(list, reply.optString("today"))
+                            if (hidden.isNotEmpty()) ticket?.let {
+                                ReadCache.keep(context, it, "days", JSONObject().put("days", list).put("today", today), hidden)
+                            }
                         }
-                        "day" -> if (reply.optBoolean("today") && !reply.has("at")) backToToday() else {
-                            past = PastDay(reply.optString("date"), parseItems(reply.optJSONArray("items") ?: org.json.JSONArray()), reply.optString("at"))
-                            landing++
+                        "day" -> if (id.isNotEmpty() && id == dayRequest) {
+                            dayRequest = ""
+                            notice = ""
+                            if (reply.optBoolean("today") && !reply.has("at")) backToToday()
+                            else {
+                                val date = reply.optString("date")
+                                val rows = reply.optJSONArray("items") ?: JSONArray()
+                                showDay(date, rows, reply.optString("at"), System.currentTimeMillis())
+                                if (!reply.optBoolean("today") && hidden.isNotEmpty()) ticket?.let {
+                                    ReadCache.keep(context, it, "opened", cachedItems(past!!.items), hidden, day = date)
+                                }
+                            }
                         }
                         "search" -> if (reply.optString("requestId") == searchId) {
                             val list = reply.optJSONArray("hits") ?: org.json.JSONArray()
@@ -545,7 +748,9 @@ class Link(private val context: Context) {
                             agenda = reply.optJSONObject("agenda")
                             agendaRevision = reply.optString("revision")
                             // The widget and reminders draw from the phone's copy while June is closed.
-                            agenda?.let { AgendaStore.save(context, it, agendaRevision) }
+                            agendaFetchedAt = System.currentTimeMillis()
+                            val current = ticket
+                            if (current != null) agenda?.let { AgendaStore.save(context, current, it, agendaRevision) }
                             settlePending()
                         }
                         "deploy" -> if (reply.optString("requestId") == deployPendingId && deployPendingId.isNotEmpty()) {
@@ -571,6 +776,9 @@ class Link(private val context: Context) {
                         "agents" -> {
                             agents = reply.optJSONObject("agents")
                             agentsRevision = reply.optString("revision")
+                            agentsFetchedAt = System.currentTimeMillis()
+                            val current = ticket
+                            if (current != null) agents?.let { ReadCache.keep(context, current, "agents", cachedAgents(it), agentsRevision) }
                             agentsFetching = false
                             if (pending.has("seen")) changePending { it.remove("seen") }
                             settlePending()
@@ -599,6 +807,11 @@ class Link(private val context: Context) {
                 }
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+                ended(webSocket, code, reason)
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = ended(webSocket, code, reason)
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = ended(webSocket, null, t.message ?: t.toString())
@@ -610,15 +823,50 @@ class Link(private val context: Context) {
                     socket = null
                     taking = emptyMap()
                     commands.ended()
-                    // 4401 is a refused token; a close before any hello twice running means the same.
-                    if (code == 4401 || (!helloSeen && ++refusals >= 2 && code != null)) {
-                        status = LinkStatus.Refused
+                    // A close code, failed upgrade, timeout or restart does not establish revocation.
+                    if (ticket != ReadCache.stamp(context)) {
+                        boundaryChanged()
                         return@post
+                    }
+                    if (checking || status is LinkStatus.Linked) {
+                        val selected = past?.date ?: requestedPast
+                        clearHistory()
+                        requestedPast = selected
+                        checking = false
+                        avatarPath = null
+                        resetPending()
+                        restore()
                     }
                     status = LinkStatus.Offline(reason)
                     if (active) main.postDelayed({ if (active) connect() }, 2000)
                 }
             }
         })
+        val attempt = socket
+        main.postDelayed({ if (socket === attempt && status !is LinkStatus.Linked) attempt?.cancel() }, 15_000)
+    }
+
+    private fun resetPending() {
+        val unanswered = editKeys().filter { pending.optJSONObject(it)?.optBoolean("done") == false }
+        if (unanswered.isNotEmpty()) notice(unanswered.first(), "The connection dropped; this is what the board says")
+        pending = JSONObject()
+        if (rosterPendingId.isNotEmpty()) {
+            rosterPendingId = ""
+            rosterDeleting = false
+            rosterBusy = false
+            rosterNotice = "The connection dropped"
+        }
+        if (deployPendingId.isNotEmpty()) {
+            deployPendingId = ""
+            deployBusy = false
+            deployNotice = "The connection dropped; look on the hosts tab before deploying again"
+        }
+        agentsFetching = false
     }
 }
+
+internal fun Context.hasInternetRoute(): Boolean = runCatching {
+    val cm = getSystemService(android.net.ConnectivityManager::class.java)
+    val net = cm?.activeNetwork
+    net != null && cm.getNetworkCapabilities(net)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+}.getOrDefault(false)
