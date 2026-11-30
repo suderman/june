@@ -323,7 +323,7 @@ Built on 2026-11-29 as Offline Stage 3 of the offline design (Jon's June project
 
 ** Android: offline reading
 - Android keeps the simple chat, the day index, previously opened days, the agenda, and the agents board in one app-private file scoped to the pairing. Snapshots expire seven days after their fetch. The file holds up to seven opened days and 2 MB of JSON, with older days dropped first. Pictures use Android's disposable cache. A past day's art can stay as it appeared at the last fetch.
-- Cached chat stays behind the device unlock gate. The app shows when it fetched the displayed snapshot and settles live indicators. Search, terminals, and edits need a connection. The composer and widget Quick Add still save to the outbox.
+- Cached chat stays behind the device unlock gate. The app shows when it fetched the displayed snapshot and settles live indicators. Offline day arrows skip days that have not been saved. Search, terminals, and edits need a connection. The composer and widget Quick Add still save to the outbox.
 - After the daemon authenticates, chat waits for the first attached reset. A changed hidden revision clears the conversation cache and pictures before the new view appears. Peers without hidden revisions still serve live chat. Their chat and history are unavailable offline.
 - An explicit pairing refusal clears cached reads and pictures. Timeouts and proxy errors preserve them. A pairing switch discards the former pairing's copy. The first upgrade discards legacy widget and picture files that had no pairing identity. The drafts and outbox have their own storage.
 

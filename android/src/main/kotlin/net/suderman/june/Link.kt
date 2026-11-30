@@ -334,17 +334,23 @@ class Link(private val context: Context) {
 
     private var daysRequest = ""
     private var dayRequest = ""
+    private var refreshingDay = false
+    var cachedDayDates: List<String> by mutableStateOf(emptyList())
+        private set
 
     fun listDays() {
         val id = requestId()
         if (send(JSONObject().put("op", "days"), id)) daysRequest = id
     }
 
-    fun openDay(date: String) {
+    fun openDay(date: String) = openDay(date, refresh = false)
+
+    private fun openDay(date: String, refresh: Boolean) {
         if (date == today) return backToToday()
         val id = requestId()
         if (send(JSONObject().put("op", "day").put("date", date), id)) {
             dayRequest = id
+            refreshingDay = refresh
             return
         }
         val cached = if (checking) null else cacheSnapshot().optJSONObject("opened")?.optJSONObject(date)
@@ -358,16 +364,19 @@ class Link(private val context: Context) {
 
     fun openMoment(id: Long) {
         val request = requestId()
-        if (send(JSONObject().put("op", "day").put("at", id), request)) dayRequest = request
+        if (send(JSONObject().put("op", "day").put("at", id), request)) {
+            dayRequest = request
+            refreshingDay = false
+        }
         else if (!active) pendingMoment = id
         else notice = "Opening that moment needs a connection"
     }
 
-    private fun showDay(date: String, items: JSONArray, at: String, fetchedAt: Long) {
+    private fun showDay(date: String, items: JSONArray, at: String, fetchedAt: Long, land: Boolean = true) {
         past = PastDay(date, parseItems(items), at)
         pastFetchedAt = fetchedAt
         if (status !is LinkStatus.Linked) cacheDeadline = minOf(cacheDeadline, fetchedAt + ReadCacheFile.MAX_AGE)
-        landing++
+        if (land) landing++
     }
 
     fun backToToday() {
@@ -431,13 +440,16 @@ class Link(private val context: Context) {
         chatFetchedAt = chat?.optLong("fetchedAt") ?: 0L
         val index = snapshot.optJSONObject("days")?.optJSONObject("value")
         val opened = snapshot.optJSONObject("opened")
+        cachedDayDates = opened?.keys()?.asSequence()?.sorted()?.toList().orEmpty()
         readDays(index?.optJSONArray("days") ?: JSONArray(), index?.optString("today").orEmpty())
         val indexed = days.toMap()
-        val extraDays = opened?.keys()?.asSequence()?.filterNot(indexed::containsKey)?.map { it to 0 }?.toList().orEmpty()
+        val extraDays = cachedDayDates.filterNot(indexed::containsKey).map { it to 0 }
         if (extraDays.isNotEmpty()) days = (days + extraDays).sortedBy { it.first }
         val date = past?.date ?: requestedPast
         val savedDay = date?.let { opened?.optJSONObject(it) }
-        if (date != null && savedDay != null) showDay(date, savedDay.getJSONArray("value"), "", savedDay.optLong("fetchedAt"))
+        if (date != null && savedDay != null) {
+            showDay(date, savedDay.getJSONArray("value"), past?.at.orEmpty(), savedDay.optLong("fetchedAt"), land = past?.date != date)
+        }
         else backToToday()
         requestedPast = null
         val a = snapshot.optJSONObject("agenda")
@@ -446,8 +458,9 @@ class Link(private val context: Context) {
         agents = g?.optJSONObject("value")
         agendaFetchedAt = a?.optLong("fetchedAt") ?: 0L
         agentsFetchedAt = g?.optLong("fetchedAt") ?: 0L
-        cacheDeadline = (listOf(chatFetchedAt, pastFetchedAt, agendaFetchedAt, agentsFetchedAt, snapshot.optJSONObject("days")?.optLong("fetchedAt") ?: 0L)
-            .filter { it > 0L }.minOrNull()?.plus(ReadCacheFile.MAX_AGE)) ?: Long.MAX_VALUE
+        val fetchedTimes = listOf(chatFetchedAt, agendaFetchedAt, agentsFetchedAt, snapshot.optJSONObject("days")?.optLong("fetchedAt") ?: 0L) +
+            cachedDayDates.map { opened?.optJSONObject(it)?.optLong("fetchedAt") ?: 0L }
+        cacheDeadline = fetchedTimes.filter { it > 0L }.minOrNull()?.plus(ReadCacheFile.MAX_AGE) ?: Long.MAX_VALUE
         pictureStamp = ticket?.takeIf { ReadCache.valid(it) && snapshot.optString("hidden").isNotEmpty() }
         keepPictures = pictureStamp != null
     }
@@ -459,6 +472,7 @@ class Link(private val context: Context) {
         lastActivity = ""
         chatFetchedAt = 0
         readDays(JSONArray(), "")
+        cachedDayDates = emptyList()
         daysRequest = ""
         backToToday()
         clearSearch()
@@ -473,6 +487,7 @@ class Link(private val context: Context) {
             if (ticket != current || (status != LinkStatus.Refused && ReadCache.refused(current))) {
                 disconnect()
                 clearHistory()
+                avatarPath = null
                 resetPending()
                 requestedPast = null
                 ticket = current
@@ -539,6 +554,7 @@ class Link(private val context: Context) {
         unwatchNetwork()
         requestedPast = past?.date ?: requestedPast
         disconnect()
+        ReadCache.flush(context)
         clearHistory()
         avatarPath = null
         agenda = null
@@ -639,13 +655,9 @@ class Link(private val context: Context) {
                             val features = reply.optJSONArray("features") ?: JSONArray()
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             ReadCache.accept(start)
-                            requestedPast = past?.date ?: requestedPast
                             checking = true
-                            clearHistory()
                             // Delivery still starts at hello. The read view waits for the hidden revision on attach.
                             Delivery.linked(context)
-                            agenda = null
-                            agents = null
                             attachId = requestId()
                             webSocket.send(JSONObject().put("op", "attach").put("requestId", attachId).put("client", "apk").toString())
                         }
@@ -682,12 +694,7 @@ class Link(private val context: Context) {
                                 avatarPath = greeting.optString("avatar").takeIf { it.isNotEmpty() }
                                 resetPending()
                                 pendingMoment?.let { pendingMoment = null; openMoment(it) }
-                                    ?: requestedPast?.let { date ->
-                                        cacheSnapshot().optJSONObject("opened")?.optJSONObject(date)?.let {
-                                            showDay(date, it.getJSONArray("value"), "", it.optLong("fetchedAt"))
-                                        }
-                                        openDay(date)
-                                    }
+                                    ?: (past?.date ?: requestedPast)?.let { openDay(it, refresh = past?.date == it) }
                                 requestedPast = null
                                 if (boardsWanted) fetchBoards(agenda = true, agents = true)
                             }
@@ -717,7 +724,9 @@ class Link(private val context: Context) {
                             else {
                                 val date = reply.optString("date")
                                 val rows = reply.optJSONArray("items") ?: JSONArray()
-                                showDay(date, rows, reply.optString("at"), System.currentTimeMillis())
+                                val refresh = refreshingDay && past?.date == date
+                                val at = if (refresh) past?.at.orEmpty() else reply.optString("at")
+                                showDay(date, rows, at, System.currentTimeMillis(), land = !refresh)
                                 if (!reply.optBoolean("today") && hidden.isNotEmpty()) ticket?.let {
                                     ReadCache.keep(context, it, "opened", cachedItems(past!!.items), hidden, day = date)
                                 }
@@ -828,16 +837,19 @@ class Link(private val context: Context) {
                         boundaryChanged()
                         return@post
                     }
-                    if (checking || status is LinkStatus.Linked) {
-                        val selected = past?.date ?: requestedPast
-                        clearHistory()
-                        requestedPast = selected
-                        checking = false
+                    val wasLinked = status is LinkStatus.Linked
+                    checking = false
+                    status = LinkStatus.Offline(reason)
+                    if (wasLinked) {
+                        daysRequest = ""
+                        dayRequest = ""
+                        clearSearch()
+                        attachedPath = null
                         avatarPath = null
                         resetPending()
+                        ReadCache.flush(context)
                         restore()
                     }
-                    status = LinkStatus.Offline(reason)
                     if (active) main.postDelayed({ if (active) connect() }, 2000)
                 }
             }

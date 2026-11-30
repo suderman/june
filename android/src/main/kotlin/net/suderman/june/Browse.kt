@@ -61,9 +61,9 @@ fun stepDay(days: List<String>, date: String, direction: Int, today: String): St
 fun DayBar(link: Link, palette: Look.Palette, browsing: Boolean, toggle: () -> Unit) {
     val past = link.past
     val current = past?.date ?: link.today
-    val days = link.days.map { it.first }
-    val before = if (current.isEmpty()) null else stepDay(days, current, -1, link.today)
-    val after = if (past == null) null else stepDay(days, current, 1, link.today) ?: link.today
+    val days = if (link.status is LinkStatus.Linked) link.days.map { it.first } else link.cachedDayDates
+    val before = if (current.isEmpty()) days.maxOrNull() else stepDay(days, current, -1, link.today)
+    val after = if (past == null) null else stepDay(days, current, 1, link.today)
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("‹", fontSize = 20.sp, color = if (before != null) palette.pageInk else palette.muted.copy(alpha = 0.3f), modifier = Modifier.clickable(enabled = before != null) { before?.let(link::openDay) }.padding(horizontal = 6.dp))
         Text(

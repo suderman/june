@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /**
  * The last agenda the daemon sent (src/board.ts Agenda), kept on the phone for the home-screen widget and the
@@ -14,18 +15,25 @@ internal object AgendaStore {
     data class Stored(val agenda: JSONObject, val fetchedAt: Long, val revision: String)
 
     private val writer = Executors.newSingleThreadExecutor()
-    fun save(context: Context, ticket: ReadCache.Stamp, agenda: JSONObject, revision: String) {
+    fun save(context: Context, ticket: ReadCache.Stamp, agenda: JSONObject, revision: String): Future<Boolean> {
         val app = context.applicationContext
         val old = ReadCache.snapshot(app, ticket).optJSONObject("agenda")?.optString("revision")
-        if (ReadCache.keep(app, ticket, "agenda", agenda, revision)) changed(app, toTop = old != revision)
+        val kept = ReadCache.keep(app, ticket, "agenda", agenda, revision)
+        return writer.submit<Boolean> {
+            if (!kept || !ReadCache.valid(ticket) || !ReadCache.flush(app)) return@submit false
+            update(app, toTop = old != revision)
+            ReadCache.snapshot(app, ticket).has("agenda")
+        }
     }
 
     fun changed(context: Context, toTop: Boolean) {
         val app = context.applicationContext
-        writer.execute {
-            AgendaWidget.updateAll(app, toTop = toTop)
-            if (toTop) Reminders.schedule(app)
-        }
+        writer.execute { update(app, toTop) }
+    }
+
+    private fun update(context: Context, toTop: Boolean) {
+        AgendaWidget.updateAll(context, toTop = toTop)
+        if (toTop) Reminders.schedule(context)
     }
 
     fun load(context: Context): Stored? {

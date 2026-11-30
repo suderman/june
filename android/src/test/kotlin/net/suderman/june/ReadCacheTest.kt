@@ -34,6 +34,31 @@ class ReadCacheTest {
         assertTrue(record.toString().toByteArray().size <= ReadCacheFile.MAX_BYTES)
     }
 
+    @Test fun `an oversized newer day cannot displace a smaller opened day`() {
+        val older = "2026-11-01"
+        val oversized = "2026-11-17"
+        val days = JSONObject()
+            .put(older, ReadCacheFile.part("small", "h1", now))
+            .put(oversized, ReadCacheFile.part("é".repeat(ReadCacheFile.MAX_BYTES / 2), "h1", now))
+        val file = ReadCacheFile(folder.root.resolve("pair.json"))
+        file.save(JSONObject().put("opened", days))
+        val saved = file.load().getJSONObject("opened")
+        assertTrue(saved.has(older))
+        assertFalse(saved.has(oversized))
+    }
+
+    @Test fun `every save bounds combined boards before atomic replacement`() {
+        val file = ReadCacheFile(folder.root.resolve("pair.json"))
+        val record = JSONObject().put("hidden", "next")
+            .put("agenda", ReadCacheFile.part("a".repeat(1_250_000), "a1", now))
+            .put("agents", ReadCacheFile.part("g".repeat(1_250_000), "g1", now + 1))
+        file.save(record)
+        val saved = file.load()
+        assertEquals("next", saved.getString("hidden"))
+        assertFalse(saved.has("agenda"))
+        assertEquals("g1", saved.getJSONObject("agents").getString("revision"))
+    }
+
     @Test fun `atomic snapshots replace whole records and ignore interrupted temp files`() {
         val path = folder.root.resolve("pair.json")
         val file = ReadCacheFile(path)

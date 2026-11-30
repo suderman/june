@@ -17,6 +17,7 @@ internal class ReadCacheFile(private val file: File) {
     }.getOrDefault(JSONObject())
 
     fun save(record: JSONObject) {
+        bound(record)
         val bytes = record.put("version", 1).toString().toByteArray()
         check(bytes.size <= MAX_BYTES)
         writeAtomic(file, bytes)
@@ -65,20 +66,37 @@ internal class ReadCacheFile(private val file: File) {
         }
 
         fun bound(record: JSONObject) {
-            val days = record.optJSONObject("opened")
-            val dates = days?.keys()?.asSequence()?.sorted()?.toList().orEmpty()
-            dates.dropLast(7).forEach { days?.remove(it) }
-            for (name in parts) {
-            val part = record.optJSONObject(name) ?: continue
-            // A payload that cannot fit on its own must not displace unrelated snapshots.
-            val alone = JSONObject().put(name, part).put("version", 1)
-            if (alone.toString().toByteArray().size > MAX_BYTES) record.remove(name)
-        }
-        val discard = dates.takeLast(7).map { days!! to it } +
-                parts.sortedBy { record.optJSONObject(it)?.optLong("fetchedAt") ?: 0L }.map { record to it }
             record.put("version", 1)
+            val days = record.optJSONObject("opened")
+            val names = days?.keys()?.asSequence()?.sorted()?.toList().orEmpty()
+            fun sizeOf(value: JSONObject) = value.toString().toByteArray().size
+            if (names.size <= 7 && sizeOf(record) <= MAX_BYTES) return
+            val header = JSONObject()
+            for (key in record.keys()) {
+                if (key != "opened" && key !in parts) header.put(key, record.get(key))
+            }
+            if (days != null) {
+                val alone = JSONObject(header.toString())
+                val oneDay = JSONObject()
+                alone.put("opened", oneDay)
+                for (date in names) {
+                    oneDay.put(date, days.get(date))
+                    if (sizeOf(alone) > MAX_BYTES) days.remove(date)
+                    oneDay.remove(date)
+                }
+            }
+            for (name in parts) {
+                val part = record.optJSONObject(name) ?: continue
+                header.put(name, part)
+                if (sizeOf(header) > MAX_BYTES) record.remove(name)
+                header.remove(name)
+            }
+            val dates = names.filter { days?.has(it) == true }
+            if (days != null) dates.dropLast(7).forEach { days.remove(it) }
+            val discard = dates.takeLast(7).map { days!! to it } +
+                parts.sortedBy { record.optJSONObject(it)?.optLong("fetchedAt") ?: 0L }.map { record to it }
             for ((owner, name) in discard) {
-                if (record.toString().toByteArray().size <= MAX_BYTES) break
+                if (sizeOf(record) <= MAX_BYTES) break
                 owner.remove(name)
             }
         }

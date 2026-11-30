@@ -290,8 +290,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (was != now && was in projectPages && now in projectPages) projectsReset++
     }
     val ready = decisions
-    // The boards stay while the link comes back after June was in the background, so their place is kept.
-    val boards = !fromSheet && ready != null && (link.status is LinkStatus.Linked || link.agenda != null || link.agents != null)
+    // Keep the pager mounted through an ordinary disconnect, even while a board is still loading.
+    val boardsAvailable = link.status is LinkStatus.Linked || link.agenda != null || link.agents != null
+    var hadBoards by remember(link.presentation) { mutableStateOf(false) }
+    androidx.compose.runtime.SideEffect { if (boardsAvailable && !hadBoards) hadBoards = true }
+    val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
@@ -335,7 +338,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     Row(Modifier.fillMaxWidth().padding(top = if (header != null) 8.dp else 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         val ready = decisions
                         if (ready != null && avatar != null) {
-                            LiveBadge(link, ready, avatar)
+                            if (link.checking) Spacer(Modifier.size(40.dp))
+                            else androidx.compose.runtime.key(link.presentation) { LiveBadge(link, ready, avatar) }
                             Spacer(Modifier.width(8.dp))
                         }
                         val needsYou = detail != null && (0 until detail.length()).any { detail.getJSONObject(it).optBoolean("needsYou") }
@@ -380,31 +384,37 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (!boards) statusHeader(Modifier)
         // The strip, with its day picker above it, which is the strip's alone.
         val stripPage: @Composable (Modifier) -> Unit = { modifier ->
-            Column(modifier) {
-                if (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked) {
-                    DayBar(link, palette, browsing) { browsing = !browsing }
-                }
-                androidx.compose.runtime.key(link.presentation) {
-                    if (link.checking) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("Checking for updates…", color = palette.muted)
-                        }
-                    } else if (browsing && (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked)) {
-                        Browse(link, palette, close = { browsing = false }, modifier = Modifier.weight(1f).fillMaxWidth())
-                    } else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("Not connected to June yet; nothing saved on this device.", color = palette.muted)
-                        }
-                    } else if (ready != null && LookChoice.console) {
-                        ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
-                    } else if (ready != null && avatar != null) {
-                        Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
-                    } else {
-                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(shown, key = { it.id }) { ItemRow(it) }
+            Box(modifier) {
+                // Keep scroll and preview state mounted during the attach check. An unplaced chat has no
+                // drawing, touch targets or accessibility nodes until the hidden revision is known.
+                Column(Modifier.fillMaxSize().layout { measurable, constraints ->
+                    val content = measurable.measure(constraints)
+                    layout(content.width, content.height) {
+                        if (!link.checking) content.place(0, 0)
+                    }
+                }) {
+                    if (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked) {
+                        DayBar(link, palette, browsing) { browsing = !browsing }
+                    }
+                    androidx.compose.runtime.key(link.presentation) {
+                        if (browsing && (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked)) {
+                            Browse(link, palette, close = { browsing = false }, modifier = Modifier.weight(1f).fillMaxWidth())
+                        } else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text("Not connected to June yet; nothing saved on this device.", color = palette.muted)
+                            }
+                        } else if (ready != null && LookChoice.console) {
+                            ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
+                        } else if (ready != null && avatar != null) {
+                            Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
+                        } else {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(shown, key = { it.id }) { ItemRow(it) }
+                            }
                         }
                     }
                 }
+                if (link.checking) Text("Checking for updates…", Modifier.align(Alignment.Center), color = palette.muted)
             }
         }
         // The words to send belong to the chat alone. Leaving it, or putting the keyboard away, lets go of the field.

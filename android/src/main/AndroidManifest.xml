@@ -140,6 +140,7 @@
         <activity android:name=".WidgetTapActivity" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:noHistory="true"
             android:taskAffinity="" />
+        <service android:name=".TaskEditJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".CacheRefusalReceiver" android:exported="false" />
         <!-- The outbox's persisted background pass (Delivery.kt): queued messages and captures go once June is reachable. -->
         <service android:name=".DeliveryJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />

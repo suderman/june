@@ -24,6 +24,7 @@ internal object ReadCache {
     private var refused = false
     private var loaded = false
     private var writePending = false
+    private var dirty = false
     private var record = JSONObject()
     private val listeners = mutableSetOf<() -> Unit>()
 
@@ -73,6 +74,7 @@ internal object ReadCache {
             session = pairing?.let(::Session)
             record = session?.let { file(context, it).load() } ?: JSONObject()
             refused = false
+            dirty = false
             loaded = true
             epoch++
             notifyBoundary()
@@ -106,15 +108,8 @@ internal object ReadCache {
         // A new directory keeps a failed or interrupted deletion from making an old picture readable.
         record.put("pictureSet", UUID.randomUUID().toString())
         // Commit the sanitized record before publishing the new fold. If replace fails, discard the old file.
-        checked {
-            val target = file(context, ticket.session)
-            try {
-                target.save(record)
-            } catch (error: Exception) {
-                target.delete()
-                throw error
-            }
-        }
+        dirty = true
+        if (!flush(context)) checked { file(context, ticket.session).delete() }
         checked { pictures(context, ticket.session).deleteRecursively() }
         epoch++
         notifyBoundary()
@@ -127,6 +122,7 @@ internal object ReadCache {
         stamp(context)
         if (owner !== session || refused) return
         refused = true
+        dirty = false
         epoch++
         record = JSONObject()
         checked { file(context, owner).delete() }
@@ -168,20 +164,29 @@ internal object ReadCache {
 
     /** Serialize and trim on the worker. One write per burst of stream changes. */
     private fun persist(context: Context) {
+        dirty = true
         if (writePending) return
         writePending = true
         val app = context.applicationContext
         writer.schedule({
             synchronized(this) {
                 writePending = false
-                val owner = session ?: return@synchronized
-                if (refused) return@synchronized
-                val oldAgenda = record.optJSONObject("agenda")
-                ReadCacheFile.bound(record)
-                checked { file(app, owner).save(record) }
-                if (oldAgenda != null && !record.has("agenda")) AgendaStore.changed(app, toTop = true)
+                flush(app)
             }
         }, 400, TimeUnit.MILLISECONDS)
+    }
+
+    /** Finish the pending write before a view closes or a background refresh releases its job. */
+    @Synchronized
+    fun flush(context: Context): Boolean {
+        val owner = session ?: return true
+        if (!dirty || refused) return true
+        val hadAgenda = record.has("agenda")
+        val saved = runCatching { file(context, owner).save(record) }
+            .onFailure { Log.w(TAG, "read cache: storage operation failed", it) }.isSuccess
+        dirty = !saved
+        if (hadAgenda && !record.has("agenda")) AgendaStore.changed(context, toTop = true)
+        return saved
     }
 
     @Synchronized

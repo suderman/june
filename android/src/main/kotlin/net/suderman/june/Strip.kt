@@ -1251,7 +1251,7 @@ private fun followNewest(newest: String?): androidx.compose.foundation.lazy.Lazy
 @Composable
 private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     var art by remember { mutableStateOf(0) }
-    LaunchedEffect(decisions, link.avatarPath) {
+    LaunchedEffect(decisions, avatar, link.avatarPath) {
         val daemon = avatar.daemonManifest(link.avatarPath)
         decisions.call("setArt", avatar.manifest, daemon)
         art++

@@ -55,8 +55,8 @@ class AgendaJob : JobService() {
             val ticket = ReadCache.stamp(context) ?: return false
             val reply = DaemonCall.request(context, JSONObject().put("op", "agenda")) ?: return false
             val agenda = reply.optJSONObject("agenda") ?: return false
-            AgendaStore.save(context, ticket, agenda, reply.optString("revision"))
-            return true
+            return runCatching { AgendaStore.save(context, ticket, agenda, reply.optString("revision")).get() }
+                .onFailure { android.util.Log.w(TAG, "agenda refresh: could not save", it) }.getOrDefault(false)
         }
     }
 }

@@ -105,6 +105,26 @@ class AgendaWidget : AppWidgetProvider() {
             "DONE" to (R.drawable.agenda_pill_done to R.color.agenda_pill_done_ink),
         )
 
+        private fun marks(context: Context) = context.getSharedPreferences("widget_states", Context.MODE_PRIVATE)
+
+        /** States picked on the widget in the last two minutes, while they are on their way: key to state. */
+        private fun ticked(context: Context): Map<String, String> {
+            val cutoff = System.currentTimeMillis() - 120_000
+            return marks(context).all.mapNotNull { (key, value) ->
+                (value as? String)?.split("|", limit = 2)?.takeIf { it.size == 2 && (it[1].toLongOrNull() ?: 0L) > cutoff }?.let { key to it[0] }
+            }.toMap()
+        }
+
+        fun markState(context: Context, key: String, state: String) {
+            marks(context).edit().putString(key, "$state|${System.currentTimeMillis()}").apply()
+            updateAll(context)
+        }
+
+        fun unmarkState(context: Context, key: String) {
+            marks(context).edit().remove(key).apply()
+            updateAll(context)
+        }
+
         /** The page a widget row or a reminder opens: june://task?key=KEY, handled by ConversationActivity. */
         fun taskUri(key: String): Uri = Uri.Builder().scheme("june").authority("task").appendQueryParameter("key", key).build()
 
@@ -171,6 +191,7 @@ class AgendaWidget : AppWidgetProvider() {
             // Each row fills in its own task's link, and its pill the state picker; WidgetTapActivity takes both.
             views.setPendingIntentTemplate(R.id.agenda_list, PendingIntent.getActivity(context, 3,
                 Intent(context, WidgetTapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            val ticked = ticked(context)
             // What waits in the outbox, from its file, so it shows without June open; a tap opens the chat's list.
             val outbox = Delivery.widgetLine(context)
             views.setViewVisibility(R.id.agenda_outbox, if (outbox == null) View.GONE else View.VISIBLE)
@@ -245,7 +266,7 @@ class AgendaWidget : AppWidgetProvider() {
                 if (key.isNotEmpty()) v.setOnClickFillInIntent(R.id.agenda_row, Intent().setData(taskUri(key)).putExtra("action", "open"))
                 // A task's state as a pill in its colours, which opens the state picker; a state just picked shows at
                 // once, until the daemon's agenda has it or refuses. An event has none.
-                val state = task?.optString("state") ?: ""
+                val state = ticked[key] ?: task?.optString("state") ?: ""
                 val pill = PILLS[state]
                 if (pill != null) {
                     v.setViewVisibility(R.id.agenda_state, View.VISIBLE)

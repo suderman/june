@@ -1,9 +1,15 @@
 package net.suderman.june
 
 import android.app.Activity
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -55,6 +61,39 @@ class WidgetTapActivity : Activity() {
     }
 }
 
+/** A state picked on the widget, sent to the daemon as the boards send it, as soon as there is a network. */
+class TaskEditJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val key = params.extras.getString("key") ?: return false
+        val state = params.extras.getString("state") ?: return false
+        Thread {
+            val reply = DaemonCall.request(this, JSONObject().put("op", "task").put("key", key).put("edit", JSONObject().put("action", "state").put("state", state)))
+            if (reply?.optString("type") == "task") AgendaJob.refresh(this)
+            else {
+                // Refused or out of reach: the widget shows the task as the daemon has it again.
+                AgendaWidget.unmarkState(this, key)
+                android.os.Handler(mainLooper).post { Toast.makeText(this, reply?.optString("message")?.takeIf { it.isNotEmpty() } ?: "June couldn't be reached; not changed", Toast.LENGTH_LONG).show() }
+            }
+            jobFinished(params, false)
+        }.start()
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters) = true
+
+    companion object {
+        fun state(context: Context, key: String, state: String) {
+            context.getSystemService(JobScheduler::class.java).schedule(
+                JobInfo.Builder(key.hashCode() and 0x0fffffff or 0x10000000, ComponentName(context, TaskEditJob::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setExpedited(true)
+                    .setExtras(PersistableBundle().apply { putString("key", key); putString("state", state) })
+                    .build(),
+            )
+        }
+    }
+}
+
 /** desktop/board.mjs FLOW: where each state may go. */
 val FLOW = mapOf(
     "TODO" to listOf("AUTO", "PROG", "HOLD", "DONE"),
@@ -67,12 +106,10 @@ val FLOW = mapOf(
 
 /**
  * The widget's state picker: where the task's state can go (FLOW; only TODO and DONE in a protected file). A state
- * requires a live answer from the daemon; AUTO opens the task's page, where the handoff
+ * shows on the widget at once and goes to the daemon in the background; AUTO opens the task's page, where the handoff
  * names its agent, host and start.
  */
 class StatePickerActivity : ComponentActivity() {
-    private var saving by mutableStateOf(false)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val key = intent.getStringExtra("key") ?: return finish()
@@ -85,7 +122,7 @@ class StatePickerActivity : ComponentActivity() {
                     Column(Modifier.padding(20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(intent.getStringExtra("title") ?: "", style = MaterialTheme.typography.titleMedium)
                         Text("$state, then:", style = MaterialTheme.typography.bodySmall)
-                        for (to in next) Button({ pick(key, to) }, Modifier.fillMaxWidth(), enabled = !saving) { Text(if (to == "AUTO") "AUTO: hand to an agent…" else to) }
+                        for (to in next) Button({ pick(key, to) }, Modifier.fillMaxWidth()) { Text(if (to == "AUTO") "AUTO: hand to an agent…" else to) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton({ open(key) }) { Text("Open in June") }
                             TextButton({ finish() }) { Text("Cancel") }
@@ -102,20 +139,9 @@ class StatePickerActivity : ComponentActivity() {
             return
         }
         if (to == "AUTO") return open(key)
-        saving = true
-        Thread {
-            val edit = JSONObject().put("action", "state").put("state", to)
-            val reply = DaemonCall.request(this, JSONObject().put("op", "task").put("key", key).put("edit", edit))
-            if (reply?.optString("type") == "task") AgendaJob.refresh(this)
-            runOnUiThread {
-                if (reply?.optString("type") == "task") finish()
-                else {
-                    saving = false
-                    Toast.makeText(this, reply?.optString("message")?.takeIf { it.isNotEmpty() }
-                        ?: "June couldn't be reached; not changed", Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
+        AgendaWidget.markState(this, key, to)
+        TaskEditJob.state(this, key, to)
+        finish()
     }
 
     private fun open(key: String) {
