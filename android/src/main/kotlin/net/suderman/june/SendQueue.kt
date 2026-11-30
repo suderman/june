@@ -613,3 +613,42 @@ class CommandGate {
         }
     }
 }
+
+/**
+ * The phone's default network as one registration of Android's callback reports it (Link.kt), on the main looper.
+ * Each registration is a TOKEN: anything a closed or replaced registration still delivers is ignored. A loss counts only
+ * for the network it names while that is the current default, so an old network lost after the new one arrived changes
+ * nothing. Without a working registration (none, failed, or no ConnectivityManager), the live check alone decides.
+ * Plain JVM, so the orders Android may deliver are tested off the phone.
+ */
+class NetworkWatch<N : Any> {
+    private var token: Any? = null
+    private var current: N? = null
+
+    /** Whether the phone has a default network: the callback's word while registered, else LIVE. */
+    fun up(live: Boolean): Boolean = if (token == null) live else current != null
+
+    /** A registration starts, seeded with the default network a live check sees now (null for none). */
+    fun start(token: Any, seed: N?) {
+        this.token = token
+        current = seed
+    }
+
+    /** No registration: failed, absent, or closed. The live check decides again. */
+    fun stop() {
+        token = null
+        current = null
+    }
+
+    fun available(token: Any, network: N) {
+        if (token === this.token) current = network
+    }
+
+    /** True when this is the loss of the current default network, which the caller acts on; false for anything stale. */
+    fun lost(token: Any, network: N): Boolean {
+        if (token !== this.token || (current != null && current != network)) return false
+        val was = current != null
+        current = null
+        return was
+    }
+}

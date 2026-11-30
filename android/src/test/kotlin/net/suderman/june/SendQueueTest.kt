@@ -389,6 +389,76 @@ class SendQueueTest {
     }
 
     @Test
+    fun `a closed or replaced registration's late callbacks change nothing`() {
+        val watch = NetworkWatch<String>()
+        val first = Any()
+        watch.start(first, "wifi")
+        assertTrue(watch.up(live = false))
+        // close(), then open() again while offline: the old registration still delivers what it had queued.
+        watch.stop()
+        val second = Any()
+        watch.start(second, null)
+        watch.available(first, "wifi")
+        assertFalse("a stale onAvailable does not bring the network back", watch.up(live = true))
+        watch.available(second, "wifi")
+        assertTrue(watch.up(live = false))
+        assertFalse("a stale onLost is not a loss", watch.lost(first, "wifi"))
+        assertTrue(watch.up(live = false))
+    }
+
+    @Test
+    fun `an old network lost after the new one arrived is no loss, and lost before the new one is one loss`() {
+        val watch = NetworkWatch<String>()
+        val t = Any()
+        // Make before break.
+        watch.start(t, "cell")
+        watch.available(t, "wifi")
+        assertFalse(watch.lost(t, "cell"))
+        assertTrue(watch.up(live = false))
+        // Break before make.
+        assertTrue(watch.lost(t, "wifi"))
+        assertFalse(watch.up(live = true))
+        assertFalse("lost again, still one loss", watch.lost(t, "wifi"))
+        watch.available(t, "cell")
+        assertTrue(watch.up(live = false))
+        // An ordinary reconnect on the same network.
+        assertTrue(watch.lost(t, "cell"))
+        watch.available(t, "cell")
+        assertTrue(watch.up(live = false))
+    }
+
+    @Test
+    fun `with no registration the live check decides, so a failed one never strands commands`() {
+        val watch = NetworkWatch<String>()
+        assertTrue("no ConnectivityManager: live", watch.up(live = true))
+        assertFalse(watch.up(live = false))
+        // Opened offline, then the registration failed: Link stops the watch, and coming online is seen live.
+        watch.start(Any(), null)
+        watch.stop()
+        assertTrue(watch.up(live = true))
+        assertFalse(watch.lost(Any(), "wifi"))
+    }
+
+    @Test
+    fun `only a real loss settles a waiting command, and the draft's command is never sent again`() {
+        val watch = NetworkWatch<String>()
+        val gate = CommandGate()
+        val t = Any()
+        val heard = mutableListOf<CommandResult>()
+        var sent = 0
+        watch.start(t, "wifi")
+        fun onLost(net: String) { if (watch.lost(t, net)) gate.networkLost() }
+        assertEquals(CommandGate.Start.SENT, gate.send("c1", linked = true, network = watch.up(live = true), send = { sent++; true }) { heard += it })
+        watch.available(t, "cell")
+        onLost("wifi")
+        assertTrue("a handoff leaves the command waiting for its answer", heard.isEmpty() && gate.busy)
+        onLost("cell")
+        assertEquals(listOf<CommandResult>(CommandResult.NoNetwork), heard)
+        assertEquals(CommandGate.Start.NO_CONNECTION, gate.send("c2", linked = true, network = watch.up(live = true), send = { sent++; true }) { heard += it })
+        assertEquals(1, sent)
+    }
+
+    @Test
     fun `a list a newer June wrote is neither read nor overwritten`() {
         val dir = tmp.newFolder()
         val newer = """{"v":2,"entries":[{"id":"out-x"}]}"""

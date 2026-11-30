@@ -359,36 +359,42 @@ class Link(private val context: Context) {
     }
 
     /**
-     * Whether the phone's default network is up, as Android's callback last said; a socket learns of a lost network
-     * only when a write or ping fails, which can take 30 s.
+     * The phone's default network as Android's callback says it (NetworkWatch); a socket learns of a lost network only
+     * when a write or ping fails, which can take 30 s. Its callbacks run on the main looper, as everything here does.
      */
-    @Volatile private var defaultUp = true
+    private val watch = NetworkWatch<android.net.Network>()
     private var watching: android.net.ConnectivityManager.NetworkCallback? = null
 
     private fun watchNetwork() {
         if (watching != null) return
-        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
-        defaultUp = usableNetwork()
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm == null) return watch.stop()
         val callback = object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) {
-                defaultUp = true
-            }
+            override fun onAvailable(network: android.net.Network) = watch.available(this, network)
 
             override fun onLost(network: android.net.Network) {
-                defaultUp = false
-                main.post {
-                    // A command waiting now will not be answered on this socket: say so at once, and drop the socket
-                    // so the link shows offline and reconnects when a network is back.
-                    commands.networkLost()
-                    socket?.cancel()
-                }
+                if (!active || !watch.lost(this, network)) return
+                // A command waiting now will not be answered on this socket: say so at once, and drop the socket so
+                // the link shows offline and reconnects when a network is back.
+                commands.networkLost()
+                socket?.cancel()
             }
         }
-        if (runCatching { cm.registerDefaultNetworkCallback(callback) }.onFailure { Log.w(TAG, "no network callback: $it") }.isSuccess) watching = callback
+        watch.start(callback, runCatching { cm.activeNetwork?.takeIf { usableNetwork() } }.getOrNull())
+        if (runCatching { cm.registerDefaultNetworkCallback(callback, main) }.onFailure { Log.w(TAG, "no network callback: $it") }.isSuccess) watching = callback
+        else watch.stop()
+    }
+
+    /** Ends the registration before anything it already queued on the main looper is cleared; its leftovers are ignored. */
+    private fun unwatchNetwork() {
+        watching?.let { cb -> runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        watching = null
+        watch.stop()
     }
 
     fun close() {
         active = false
+        unwatchNetwork()
         taking = emptyMap()
         main.removeCallbacksAndMessages(null)
         // That cancelled the outbox's tick too; the next change starts it again.
@@ -396,8 +402,6 @@ class Link(private val context: Context) {
         socket?.close(1000, "session hidden")
         socket = null
         commands.ended()
-        watching?.let { cb -> runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
-        watching = null
     }
 
     /**
@@ -408,7 +412,7 @@ class Link(private val context: Context) {
     fun command(name: String, args: String, done: (CommandResult) -> Unit): CommandGate.Start {
         val id = requestId()
         val frame = JSONObject().put("op", "command").put("requestId", id).put("name", name).apply { if (args.isNotEmpty()) put("args", args) }
-        return commands.send(id, status is LinkStatus.Linked && socket != null, defaultUp && usableNetwork(), { socket?.send(frame.toString()) == true }, done)
+        return commands.send(id, status is LinkStatus.Linked && socket != null, watch.up(usableNetwork()), { socket?.send(frame.toString()) == true }, done)
     }
 
     /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */
