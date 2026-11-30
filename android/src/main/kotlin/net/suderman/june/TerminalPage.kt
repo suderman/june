@@ -148,13 +148,27 @@ private fun Agent.matches(t: TerminalTarget): Boolean =
         (t.terminal.isNotEmpty() && target.host == t.host && target.terminal == t.terminal)
 
 /**
+ * The terminal page's compose bar, handed to the pager's shared bottom capsule so it morphs in place like the chat's
+ * and the boards' bars as the pages swipe, rather than sliding past as a capsule of its own.
+ */
+class TerminalBar {
+    var content: (@Composable (Modifier) -> Unit)? by mutableStateOf(null)
+
+    companion object {
+        /** The shared bar's height with one line: what the terminal keeps clear, so a wrapping draft covers the grid
+         * rather than resizing it and making the agent redraw. */
+        val ONE_LINE = 60.dp
+    }
+}
+
+/**
  * An agent's live terminal over the boards (see "Embedded terminal" in docs/interfaces.org): a line naming it, with
  * a switcher to every agent the board lists, and the terminal itself, drawn by libghostty-vt. Leaving the page, or
  * the app going to the background, only detaches; the agent keeps running.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier) {
+fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null) {
     val context = LocalContext.current
     val termColors = remember(palette.kind, palette.dark) { TerminalColors.of(palette) }
     var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting) }
@@ -376,8 +390,51 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
         val agentName = (here?.name?.takeIf { it.isNotBlank() }
             ?: (state as? TerminalStream.State.Attached)?.agent?.takeIf { it.isNotBlank() }
             ?: "agent").lowercase()
+        // Handed to the shared capsule when there is one; drawn here, under the terminal, when not.
+        val compose: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
+            ComposeBar(
+                value = draft,
+                onValueChange = { draft = it; Terminals.drafts[target.key] = it.text },
+                placeholder = "to $agentName...",
+                palette = palette,
+                canSend = draft.text.isNotBlank() && attached,
+                onSend = {
+                    view.send(draft.text.trimEnd())
+                    draft = androidx.compose.ui.text.input.TextFieldValue("")
+                    Terminals.drafts.remove(target.key)
+                    recentAttached.clear()
+                },
+                onRecentImage = {
+                    val next = RecentGallery.nextImage(context, recentAttached)
+                    if (next == null) note = "no more recent images"
+                    else {
+                        recentAttached.add(next.id)
+                        take { Drops.read(context, listOf(next.uri)) }
+                    }
+                },
+                modifier = mod,
+                framed = framed,
+                onFocusChange = { composing = it },
+            ) { dismiss ->
+                DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
+                    dismiss()
+                    photos.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
+                DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); files.launch(arrayOf("*/*")) })
+            }
+        }
+        if (bar != null) {
+            // One lambda per target for the capsule, reading the latest bar through state, so handing it over never
+            // recomposes this page.
+            val latest by androidx.compose.runtime.rememberUpdatedState(compose)
+            val handed: @Composable (Modifier) -> Unit = remember(target) { { mod -> latest(mod, false) } }
+            androidx.compose.runtime.DisposableEffect(bar, handed) {
+                bar.content = handed
+                onDispose { if (bar.content === handed) bar.content = null }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Box(Modifier.fillMaxSize().padding(bottom = oneLineBarDp)) {
+            Box(Modifier.fillMaxSize().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else oneLineBarDp)) {
                 AndroidView({ view }, Modifier.fillMaxSize().clipToBounds())
                 zoomingSp?.let { sp ->
                     Text(
@@ -413,46 +470,18 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                     if (s is TerminalStream.State.Closed) Text("try again", Modifier.clickable { stream.start() }.padding(6.dp), color = action, fontSize = 14.sp)
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            // Above the shared capsule's line when it draws the compose bar.
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else 0.dp)) {
                 if (Terminals.keyRow(context) && WindowInsets.isImeVisible && !composing) KeyRow(view, barBg, ink, palette.busy, rule)
                 // Subtle top hairline so the compose bar separates cleanly from the dark terminal behind it.
                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
-                // Shared Muse-style rounded compose bar: plus + quick recent-screenshot on the left, newline-capable
-                // field in the middle ("to <name>..."), and circular up-arrow send on the right.
-                Box(
+                // Without a shared capsule, the Muse-style rounded compose bar sits here: plus and quick recent
+                // screenshot on the left, a newline-capable field ("to <name>..."), and a circular send on the right.
+                if (bar == null) Box(
                     Modifier.fillMaxWidth().background(barBg).onSizeChanged { size ->
                         if (draft.text.isEmpty() || oneLineBarPx == 0 || size.height < oneLineBarPx) oneLineBarPx = size.height
                     }.padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    ComposeBar(
-                        value = draft,
-                        onValueChange = { draft = it; Terminals.drafts[target.key] = it.text },
-                        placeholder = "to $agentName...",
-                        palette = palette,
-                        canSend = draft.text.isNotBlank() && attached,
-                        onSend = {
-                            view.send(draft.text.trimEnd())
-                            draft = androidx.compose.ui.text.input.TextFieldValue("")
-                            Terminals.drafts.remove(target.key)
-                            recentAttached.clear()
-                        },
-                        onRecentImage = {
-                            val next = RecentGallery.nextImage(context, recentAttached)
-                            if (next == null) note = "no more recent images"
-                            else {
-                                recentAttached.add(next.id)
-                                take { Drops.read(context, listOf(next.uri)) }
-                            }
-                        },
-                        onFocusChange = { composing = it },
-                    ) { dismiss ->
-                        DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
-                            dismiss()
-                            photos.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        })
-                        DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); files.launch(arrayOf("*/*")) })
-                    }
-                }
+                ) { compose(Modifier, true) }
             }
         }
     }

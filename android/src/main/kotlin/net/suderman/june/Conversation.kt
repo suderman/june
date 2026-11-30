@@ -250,6 +250,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val chatPage = sections
     // The projects board's pages follow the strip: agenda, tasks, by project.
     val projectPages = (chatPage + 1) until (chatPage + 1 + ProjectsSections.size)
+    // The terminal page's compose bar, drawn in the shared bottom capsule.
+    val terminalBar = remember { TerminalBar() }
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + sections + 1 + ProjectsSections.size }
     var prevFirst by remember { androidx.compose.runtime.mutableIntStateOf(first) }
     LaunchedEffect(first) {
@@ -600,10 +602,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val chatPos = chatPage.toFloat()
             val projectsStart = projectPages.first.toFloat()
             val headerReveal = if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f
-            val agentsWeight = if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f
+            // The terminal's compose bar joins the shared capsule while its page is there to hand it over; otherwise the
+            // capsule slides off with the boards, as it did.
+            val terminalBarContent = terminalBar.content
+            val terminalWeight = if (first == 1 && terminalBarContent != null) (-pos).coerceIn(0f, 1f) else 0f
+            val agentsWeight = minOf(if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - terminalWeight)
             val chatWeight = (1f - kotlin.math.abs(pos - chatPos)).coerceIn(0f, 1f)
             val projectsWeight = if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f
-            val showBottomBar = headerReveal > 0.001f && (!typing || chatWeight > 0.001f)
+            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f)
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             androidx.activity.compose.BackHandler(enabled = board < 0) { pages.launch { pager.animateScrollToPage(lastBoard) } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -621,7 +627,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                     Text("Terminals need a connection", color = palette.muted, fontSize = 14.sp)
                                 }
                             } else if (target != null) androidx.compose.runtime.key(target) {
-                                TerminalPage(link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize())
+                                TerminalPage(link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar)
                             } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
                             }
@@ -646,7 +652,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .onSizeChanged { bottomBarPx = it.height }
-                            .graphicsLayer { translationX = (1f - headerReveal) * (size.width + 32.dp.toPx()) }
+                            .graphicsLayer { translationX = if (terminalBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx()) }
                             .background(palette.page),
                     ) {
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
@@ -686,7 +692,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         palette,
                                         badges = mapOf(AgentsSections.indexOf("activity") to needs),
                                         modifier = Modifier.graphicsLayer {
-                                            translationX = (agentsEnd - pos).coerceAtMost(0f) * (size.width + 16.dp.toPx())
+                                            translationX = ((agentsEnd - pos).coerceAtMost(0f) + (-pos).coerceAtLeast(0f)) * (size.width + 16.dp.toPx())
                                             alpha = kotlin.math.sqrt(agentsWeight)
                                         },
                                         framed = false,
@@ -696,6 +702,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         }
                                     }
                                 }
+                                if (terminalWeight > 0.001f) terminalBarContent?.invoke(
+                                    Modifier
+                                        .layout { measurable, constraints ->
+                                            val placeable = measurable.measure(constraints)
+                                            val h = (minBarPx + (placeable.height - minBarPx) * terminalWeight).roundToInt().coerceAtLeast(minBarPx)
+                                            layout(placeable.width, h) { placeable.place(0, h - placeable.height) }
+                                        }
+                                        .graphicsLayer {
+                                            translationX = (-1f - pos) * (size.width + 16.dp.toPx())
+                                            alpha = kotlin.math.sqrt(terminalWeight)
+                                        },
+                                )
                                 if (chatWeight > 0.001f) {
                                     chatComposeBar(
                                         Modifier
