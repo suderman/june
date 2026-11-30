@@ -95,6 +95,95 @@
     "kind": "submit",
     "text": " Book lunch "
    }
+  },
+  {
+   "text": "hello",
+   "read": {
+    "kind": "submit",
+    "text": "hello"
+   }
+  },
+  {
+   "text": "Book lunch at noon, then /status",
+   "read": {
+    "kind": "submit",
+    "text": "Book lunch at noon, then /status"
+   }
+  },
+  {
+   "text": "/",
+   "read": {
+    "kind": "submit",
+    "text": "/"
+   }
+  },
+  {
+   "text": "/\u00e9t\u00e9",
+   "read": {
+    "kind": "submit",
+    "text": "/\u00e9t\u00e9"
+   }
+  },
+  {
+   "text": "/status\u00a0now",
+   "read": {
+    "kind": "command",
+    "name": "status",
+    "args": "now"
+   }
+  },
+  {
+   "text": "\u3000/stop\u3000",
+   "read": {
+    "kind": "command",
+    "name": "stop",
+    "args": ""
+   }
+  },
+  {
+   "text": "\ufeff/help",
+   "read": {
+    "kind": "command",
+    "name": "help",
+    "args": ""
+   }
+  },
+  {
+   "text": "/compact\u2003keep it\u2003",
+   "read": {
+    "kind": "command",
+    "name": "compact",
+    "args": "keep it"
+   }
+  },
+  {
+   "text": "/compact\tkeep\nlunch",
+   "read": {
+    "kind": "command",
+    "name": "compact",
+    "args": "keep\nlunch"
+   }
+  },
+  {
+   "text": "/stop\u200bnow",
+   "read": {
+    "kind": "submit",
+    "text": "/stop\u200bnow"
+   }
+  },
+  {
+   "text": "/status\u0085",
+   "read": {
+    "kind": "submit",
+    "text": "/status\u0085"
+   }
+  },
+  {
+   "text": "\u0085/stop",
+   "read": {
+    "kind": "submit",
+    "text": "\u0085/stop"
+   }
   }
  ],
  "frames": [

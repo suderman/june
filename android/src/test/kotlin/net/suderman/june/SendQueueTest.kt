@@ -57,6 +57,16 @@ class SendQueueTest {
     }
 
     @Test
+    fun `the app's Kotlin uses no regular expression flag Android refuses`() {
+        // Android's ICU throws on Java's UNICODE_CHARACTER_CLASS, inline as (?U), at run time; the host JVM accepts it,
+        // so only this check catches it before the phone does (it crashed Send on Jon's phone in the 96045fc build).
+        val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
+        assertTrue("sources found from ${File(".").absolutePath}", sources.size > 10)
+        val bad = sources.filter { f -> f.readText().let { "(?U" in it || "(?u" in it || "UNICODE_CHARACTER_CLASS" in it } }
+        assertEquals(emptyList<File>(), bad)
+    }
+
+    @Test
     fun `each attempt sends the contract's submit`() {
         for (case in contract.getJSONArray("frames").objects()) {
             val entry = SendQueue.entryOf(case.getJSONObject("entry")) ?: return fail("unreadable entry: ${case.getString("about")}")

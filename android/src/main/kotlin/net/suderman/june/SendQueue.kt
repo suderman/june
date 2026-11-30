@@ -477,16 +477,29 @@ sealed interface ChatInput {
 
     companion object {
         private val COMMANDS = setOf("stop", "compact", "status", "reload", "help")
-        private val SLASH = Regex("(?U)^/([a-z]+)(?:\\s+([\\s\\S]*))?$")
+
+        /**
+         * JavaScript's white space and line terminators, which its `\s` and `trim()` mean, so the phone splits words as
+         * the desktop does. Written out, not as a regular expression: Android's ICU refuses Java's Unicode character class flag at
+         * run time, which crashed Send, and its plain `\s` is not JavaScript's.
+         */
+        private fun space(c: Char) = when (c) {
+            '\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u00A0', '\u1680', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF' -> true
+            else -> c in '\u2000'..'\u200A'
+        }
 
         fun read(text: String): ChatInput {
-            val trimmed = text.trim()
+            val trimmed = text.trim(::space)
             if (trimmed.isEmpty()) return Empty
-            val match = SLASH.find(trimmed)
-            if (match != null) {
-                val name = match.groupValues[1]
-                if (name == "new") return Refuse("/new belongs to the terminal; the desktop client keeps the one conversation.")
-                if (name in COMMANDS) return Command(name, match.groupValues[2].trim())
+            // /name, then the end or white space and the arguments (desktop/strip.mjs: /^\/([a-z]+)(?:\s+([\s\S]*))?$/).
+            if (trimmed[0] == '/') {
+                var end = 1
+                while (end < trimmed.length && trimmed[end] in 'a'..'z') end++
+                val name = trimmed.substring(1, end)
+                if (name.isNotEmpty() && (end == trimmed.length || space(trimmed[end]))) {
+                    if (name == "new") return Refuse("/new belongs to the terminal; the desktop client keeps the one conversation.")
+                    if (name in COMMANDS) return Command(name, trimmed.substring(end).trim(::space))
+                }
             }
             return Submit(text)
         }
