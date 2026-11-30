@@ -72,6 +72,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -234,6 +236,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
                     }
                 }
             }
+            ToNewest(list, palette, Modifier.align(Alignment.BottomEnd))
         }
         viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
     }
@@ -1066,6 +1069,7 @@ fun ConsoleStrip(link: Link, decisions: Decisions, palette: Look.Palette, modifi
                     }
                 }
             }
+            ToNewest(list, palette, Modifier.align(Alignment.BottomEnd))
         }
         viewing?.let { Preview(listOf(it), 0, null) { viewing = null } }
     }
@@ -1230,6 +1234,30 @@ private fun landOn(link: Link, shown: JSONArray, decisions: Decisions, list: and
         list.scrollToItem(index)
     }
     return marked
+}
+
+/**
+ * Back to the newest panel in one tap, whenever the strip is scrolled up at all, as on the desktop. The list is built
+ * from the bottom, so the newest panel is item 0. A short way scrolls there; a long way jumps, as a day can hold hundreds.
+ */
+@Composable
+private fun ToNewest(list: androidx.compose.foundation.lazy.LazyListState, palette: Look.Palette, modifier: Modifier = Modifier) {
+    val wanted by androidx.compose.runtime.remember(list) {
+        androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.animation.AnimatedVisibility(wanted, modifier.padding(end = 14.dp, bottom = 12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Box(
+            Modifier.size(44.dp)
+                .background(palette.surface, if (palette.console) RoundedCornerShape(4.dp) else androidx.compose.foundation.shape.CircleShape)
+                .border(1.dp, palette.rule, if (palette.console) RoundedCornerShape(4.dp) else androidx.compose.foundation.shape.CircleShape)
+                .clickable { scope.launch { if (list.firstVisibleItemIndex > 12) list.scrollToItem(0) else list.animateScrollToItem(0) } }
+                .semantics { contentDescription = "Back to the newest panel" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("↓", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = palette.surfaceInk)
+        }
+    }
 }
 
 /**
