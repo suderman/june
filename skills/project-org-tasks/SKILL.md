@@ -104,6 +104,12 @@ Repositories:
   on the children. A thread with a state keeps its sections, such as
   `Scope` and `Checklist`, as plain child headings.
 - Add new first-level headings directly after the preamble, newest first.
+- Give every new heading with a TODO keyword an ID as you write it, so
+  `id:` links, `:DEPENDS:`, and dispatch can name it: a property drawer
+  directly under the heading with `:ID:       ` and a fresh `uuidgen` value,
+  as Emacs `org-id` writes it. To add one to an existing heading, run
+  `org-edit id FILE HEADING`, which keeps an ID already there and prints it;
+  an older install answers with usage, so write the drawer instead.
 
 ## Task directories and runtime files
 
@@ -248,6 +254,9 @@ blank line after each finished section.
 
 ```org
 * PROG Fix duplicate webhook delivery
+:PROPERTIES:
+:ID:       5f0c2a9e-7d41-4b8e-9c3a-2e61d8f4b7a0
+:END:
 ** Scope
 Prevent retries from applying the same delivery twice without changing the provider-facing response contract.
 

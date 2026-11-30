@@ -7,6 +7,7 @@
 ;;   org-edit-schedule  FILE HEADING WHEN
 ;;   org-edit-deadline  FILE HEADING WHEN
 ;;   org-edit-date      WHEN
+;;   org-edit-id        FILE HEADING: add an ID unless it has one, and print it
 ;;   org-edit-update-task FILE HEADING JSON
 ;;   org-edit-reschedule-task FILE id:UUID WHEN JSON
 ;;   org-edit-reassign-task FILE id:UUID JSON (revision, request, note, agents)
@@ -916,6 +917,13 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
 
 (defun org-edit-deadline ()
   (org-edit--planning "DEADLINE" "deadline FILE HEADING WHEN|none"))
+
+(defun org-edit-id ()
+  "Give HEADING in FILE an ID, as org-id writes it, unless it has one; print the ID."
+  (pcase-let ((`(,file ,heading) (org-edit--args 2 "id FILE HEADING")))
+    (let (id)
+      (org-edit--at file heading (lambda () (setq id (org-id-get-create))) t)
+      (princ (concat id "\n")))))
 
 (defun org-edit-date ()
   "Print the active timestamp for WHEN."

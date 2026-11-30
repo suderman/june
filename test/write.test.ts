@@ -62,9 +62,12 @@ test("a TODO goes last under the heading it concerns, written once, with dates s
 	const task = { file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", deadline: "today 15:25" };
 	const first = await f.writes.addTask(task);
 	assert.deepEqual([first.heading, first.written], ["Pickup / Leave to pick up the kids", true]);
+	const written = await readFile(f.school, "utf8");
+	const id = /^:ID: {7}([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/m.exec(written)?.[1];
+	assert.ok(id, "a new task gets an ID as org-id writes it");
 	assert.equal(
-		await readFile(f.school, "utf8"),
-		SCHOOL.replace("- Office: 555-0100\n\n", "- Office: 555-0100\n\n** TODO Leave to pick up the kids\n:PROPERTIES:\n:JUNE_CREATED: yes\n:END:\n"),
+		written,
+		SCHOOL.replace("- Office: 555-0100\n\n", `- Office: 555-0100\n\n** TODO Leave to pick up the kids\n:PROPERTIES:\n:ID:       ${id}\n:JUNE_CREATED: yes\n:END:\n`),
 		"a level below, after a blank line that ends the list, and none after the property drawer",
 	);
 	assert.deepEqual(f.runs, [
@@ -74,6 +77,7 @@ test("a TODO goes last under the heading it concerns, written once, with dates s
 	const again = await f.writes.addTask(task);
 	assert.equal(again.written, false, "a replay or a second ask finds the open TODO");
 	assert.equal((await readFile(f.school, "utf8")).match(/Leave to pick up/g)?.length, 1);
+	assert.equal(await readFile(f.school, "utf8"), written, "a replay keeps the one ID");
 
 	await assert.rejects(f.writes.addTask({ ...task, title: "Pack lunches", scheduled: "next tuesday" }), /unclear date/);
 	assert.doesNotMatch(await readFile(f.school, "utf8"), /Pack lunches/, "a bad date is refused before anything is written");
@@ -84,7 +88,7 @@ test("without a parent, a TODO is a first heading after the preamble, newest fir
 	t.after(f.cleanup);
 	await f.writes.addTask({ file: "work/home/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
 	assert.equal(
-		await readFile(f.garden, "utf8"),
+		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, ""),
 		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:JUNE_CREATED: yes\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
 	);
 	assert.deepEqual(f.runs, [], "no dates, no Org call");
@@ -227,4 +231,13 @@ test("through this checkout's org-edit, a TODO gets its deadline and later close
 	const text = await readFile(f.school, "utf8");
 	assert.match(text, /\n\*\* DONE Leave to pick up the kids\nCLOSED: \[[^\]]+\] DEADLINE: <2026-10-28 Wed 15:25>\n/);
 	assert.match(text, /\n\* Field trip\n/, "the rest of the file is untouched");
+	// Org reads the ID June wrote as the task's own, and org-edit id gives a hand-written heading one, once.
+	const written = /^:ID: {7}(\S+)$/m.exec(text)![1]!;
+	const id = (heading: string) => runProcess(["env", "-u", "HC_TERMINAL_ID", "-u", "CLAUDECODE", "-u", "PI_SESSION_ID", `XDG_RUNTIME_DIR=${runtime}`, "bash", script, "id", f.school, heading], 60_000);
+	assert.equal((await id(`id:${written}`)).trim(), written);
+	assert.equal((await id("Field trip")).trim(), "trip-1", "an existing ID is kept");
+	const own = (await id("Pickup / Contacts")).trim();
+	assert.match(own, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+	assert.equal((await id("Contacts")).trim(), own, "a second call keeps it");
+	assert.match(await readFile(f.school, "utf8"), new RegExp(`\\n\\*\\* Contacts\\n:PROPERTIES:\\n:ID: {7}${own}\\n:END:\\n- Office`));
 });

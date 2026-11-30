@@ -1,6 +1,7 @@
 // Safe Org writes: a new TODO, a note, task content, a state, a date. June writes new heading and body text herself, as
 // agents do, replacing the file only if nobody changed it meanwhile; Org sets states and dates through org-edit, so
 // CLOSED, repeaters, logbook entries, and weekdays come out as Emacs makes them. Each write is safe to replay.
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
@@ -100,8 +101,9 @@ export class OrgWrites {
 		if (same < 0) {
 			const block = [
 				`${"*".repeat(level)} ${task.todo === false ? "" : "TODO "}${task.title}`,
-				// Stamp only new tasks, never a matching task belonging to the user.
-				...(task.todo === false ? [] : [":PROPERTIES:", ":JUNE_CREATED: yes", ":END:"]),
+				// Stamp only new tasks, never a matching task belonging to the user. The ID, as org-id writes it, lets
+				// id: links, :DEPENDS:, and dispatch name the task from the start.
+				...(task.todo === false ? [] : [":PROPERTIES:", `:ID:       ${randomUUID()}`, ":JUNE_CREATED: yes", ":END:"]),
 				...(body ? body.split("\n") : []),
 			];
 			let next: string;
