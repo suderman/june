@@ -1082,8 +1082,14 @@ export function resolveGroup(quota: Quota, target: BudgetTarget): string | undef
 	return pickBest(byName);
 }
 
-const budgetUsable = (b: Budget) =>
-	b.weekly !== undefined && !(b.five !== undefined && b.five < 10 && (b.fiveHours ?? 1) > 0.25) && !(b.weekly < 1 && (b.hours ?? 1) > 0.25);
+/** Why a budget cannot be spent now: an empty window waits for its reset, a low one unless the reset is a quarter hour off. */
+function budgetBlock(b: Budget): string | undefined {
+	if (b.five !== undefined && (b.five < 1 || (b.five < 10 && (b.fiveHours ?? 1) > 0.25))) return `5 hour at ${b.five}%`;
+	if (b.weekly !== undefined && b.weekly < 1) return `weekly at ${b.weekly}%`;
+	return undefined;
+}
+
+const budgetUsable = (b: Budget) => b.weekly !== undefined && budgetBlock(b) === undefined;
 
 /**
  * An account's budget from its quota windows. When TARGET names a model (or RegExp), selects that model's quota group
@@ -1135,7 +1141,8 @@ export type Ranked = { slot: string; usable: boolean; score: number; reason: str
  * Rank a harness's logged-in accounts so no allowance goes to waste. The score is the budget's rate: weekly quota left
  * over hours until it resets, the pace needed to spend it all. A little left with the reset hours away outranks a lot
  * left with days to go, which is rationed. The five-hour window gates rather than scores: under 10% the account waits
- * for it, unless it resets within a quarter hour. An account with nothing left waits for its reset.
+ * for it, unless it resets within a quarter hour; at 0% it always waits, since every request would fail until then. An
+ * account with no weekly quota left waits for its reset.
  */
 export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = Date.now(), target?: BudgetTarget): Ranked[] {
 	const out = accounts.map(({ slot, quota }): Ranked & { number: number } => {
@@ -1144,8 +1151,8 @@ export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = D
 		const b = budget(quota, now, target);
 		if (b.missingGroup) return { ...base, reason: typeof target === "string" ? `no quota group for ${target}` : "no matching quota group", budget: b };
 		if (b.weekly === undefined) return { ...base, reason: "no quota windows", budget: b };
-		if (b.five !== undefined && b.five < 10 && (b.fiveHours ?? 1) > 0.25) return { ...base, reason: `5 hour at ${b.five}%`, budget: b };
-		if (b.weekly < 1 && (b.hours ?? 1) > 0.25) return { ...base, reason: `weekly at ${b.weekly}%`, budget: b };
+		const blocked = budgetBlock(b);
+		if (blocked) return { ...base, reason: blocked, budget: b };
 		const reason = `${b.weekly}% weekly left, resets in ${b.hours! < 48 ? `${Math.round(b.hours!)}h` : `${Math.round(b.hours! / 24)}d`}`;
 		return { ...base, usable: true, score: b.rate, reason, budget: b };
 	});

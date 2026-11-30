@@ -240,8 +240,10 @@ test("ranking spends first what would otherwise be lost: weekly quota left over 
 	assert.deepEqual(ranked.map((r) => [r.slot, r.usable, Math.round(r.score * 100) / 100]), [["codex2", true, 5], ["codex1", true, 0.67], ["codex3", true, 0.14], ["codex4", false, 0]]);
 	assert.equal(ranked[0]!.reason, "10% weekly left, resets in 2h");
 	assert.equal(ranked.at(-1)!.reason, "5 hour at 5%");
-	// A spent five-hour window about to reset, and an empty weekly about to reset, are usable again.
+	// A low five-hour window about to reset is usable again; an empty one waits, since every request would fail until then.
 	assert.equal(rank([{ slot: c4!, quota: q([five(5, 0.1), week(90, 30)]) }], now)[0]!.usable, true);
+	assert.equal(rank([{ slot: c4!, quota: q([five(0, 0.1), week(67, 49)]) }], now)[0]!.reason, "5 hour at 0%");
+	assert.equal(rank([{ slot: c4!, quota: q([five(50), week(0, 0.1)]) }], now)[0]!.reason, "weekly at 0%");
 	assert.equal(rank([{ slot: c4!, quota: q([five(50), week(0.5, 40)]) }], now)[0]!.reason, "weekly at 0.5%");
 	assert.equal(rank([{ slot: c1! }], now)[0]!.usable, false);
 });
