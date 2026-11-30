@@ -8,7 +8,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type Tr
 import { createRegistry, Harness, UserEntry } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { runCommand } from "../src/commands.ts";
-import { createMemoryExtension, MemoryReview } from "../src/memory.ts";
+import { createMemoryExtension, MemoryReview, REVIEW_COOLDOWN_MS } from "../src/memory.ts";
 import { createPromptExtension } from "../src/prompt.ts";
 import { entryUnder, insertEntry, latestEntry, putDigest } from "../src/journal.ts";
 import { dayFor, dayTranscript, gather, lastClosed, periodLabel } from "../src/reflect.ts";
@@ -306,6 +306,20 @@ test("threshold compaction saves memory before the blocked request; failed prese
 	assert.equal((await failed.wait(BG)).status, "done");
 	assert.equal(faux.state.callCount, 4, "decline permits one request, not another compaction in the same generation");
 	assert.equal((await f.harness.snapshot(MemoryReview, f.root.id, BG))?.failure !== undefined, true);
+
+	// Right after a failure, the next step does not review again: its request goes straight out.
+	faux.appendResponses([fauxAssistantMessage("Straight on.")]);
+	assert.equal((await (await f.root.submit({ type: "input", content: "Next step." }, BG)).wait(BG)).status, "done");
+	assert.equal(faux.state.callCount, 5, "a recent failure skips the review");
+
+	// Once the cooldown has passed, the review runs again and its success clears the failure.
+	await f.harness.commit(async (tx) => {
+		(await tx.doc(MemoryReview, f.root.id)).failure!.at = Date.now() - REVIEW_COOLDOWN_MS - 1;
+	}, BG);
+	faux.appendResponses([response(null), fauxAssistantMessage("Compacted and answered.")]);
+	assert.equal((await (await f.root.submit({ type: "input", content: "Later step." }, BG)).wait(BG)).status, "done");
+	assert.equal(faux.state.callCount, 7);
+	assert.equal((await f.harness.snapshot(MemoryReview, f.root.id, BG))?.failure, undefined);
 });
 
 test("background compaction reviews memory while a normal request can finish", async (t) => {

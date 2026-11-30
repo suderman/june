@@ -13,7 +13,7 @@ import { renderTimeline, type Timeline } from "./timeline.ts";
 import { user } from "./user.ts";
 
 export const MemoryReview = defineDoc<{
-	failure?: { task: number; message: string };
+	failure?: { task: number; message: string; at?: number };
 	last?: { task: number; file: string; changed: boolean };
 }>({
 	kind: "june.memory-review", version: 1, checkpointWhen: () => false, scope: "conversation", history: "latest", fork: "initial", initial: () => ({}),
@@ -22,6 +22,11 @@ export const MemoryReview = defineDoc<{
 const MemorySpend = defineDoc<{ recorded: boolean }>({
 	kind: "june.memory-spend", version: 1, checkpointWhen: () => false, scope: "task", initial: () => ({ recorded: false }),
 });
+
+/** How long one review may take. Sol at medium needs about two minutes for a context near June's 200k cap. */
+const REVIEW_TIMEOUT_MS = 300_000;
+/** After a failed review, automatic compaction declines at once for this long, so one failure does not stall every step. */
+export const REVIEW_COOLDOWN_MS = 10 * 60_000;
 
 type Review = { file: string; base: string | null; next: string | null; summary: string; journal?: JournalEntry[] };
 
@@ -156,6 +161,11 @@ export function createMemoryExtension(files: () => PromptFiles, getHarness: () =
 			const selected = files();
 			if (selected.memoryFile === undefined) return;
 			try {
+				// A manual /compact or overflow recovery always reviews; a threshold compaction waits out a recent failure.
+				if (compaction.reason === "threshold") {
+					const failed = (await api.snapshot(MemoryReview, api.conversationId, context))?.failure;
+					if (await api.memo("june.memory.cooling", failed?.at !== undefined && Date.now() - failed.at < REVIEW_COOLDOWN_MS, context)) return { kind: "decline" };
+				}
 				const source = `conversation ${api.conversationId}, entries ${compaction.entries[0]?.id} to ${compaction.entries.at(-1)?.id}, keeping ${compaction.firstKept}`;
 				if (await api.memo("june.memory.source", source, context) !== source)
 					throw new Error("Context changed during memory review; retry compaction");
@@ -168,7 +178,7 @@ export function createMemoryExtension(files: () => PromptFiles, getHarness: () =
 					const model = agent?.model === undefined ? undefined : api.models.getModel(agent.model.provider, agent.model.modelId);
 					if (model === undefined) throw new Error("No model is available for memory review");
 					const personal = [selected.soulFile, selected.instructionsFile].flatMap((file) => file === undefined ? [] : [readFileSync(file, "utf8")]).join("\n\n");
-					const signal = AbortSignal.any([...(context.abortSignal ? [context.abortSignal] : []), AbortSignal.timeout(120_000)]);
+					const signal = AbortSignal.any([...(context.abortSignal ? [context.abortSignal] : []), AbortSignal.timeout(REVIEW_TIMEOUT_MS)]);
 					let response = await api.memo<string>("june.memory.response", context);
 					if (response === undefined) response = await api.memo("june.memory.response", JSON.stringify(await api.models.completeSimple(model, {
 						messages: [
@@ -231,7 +241,7 @@ export function createMemoryExtension(files: () => PromptFiles, getHarness: () =
 				// Durable contains hook throws and would otherwise proceed with its default summary.
 				try {
 					await getHarness().commit(async (tx) => {
-						(await tx.doc(MemoryReview, api.conversationId)).failure = { task: Number(api.taskId), message: failure };
+						(await tx.doc(MemoryReview, api.conversationId)).failure = { task: Number(api.taskId), message: failure, at: Date.now() };
 					}, context);
 				} finally { return { kind: "decline" }; }
 			}
