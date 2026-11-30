@@ -351,6 +351,44 @@ class SendQueueTest {
     }
 
     @Test
+    fun `the network going away while a command waits settles it at once as needing a connection, once`() {
+        // June's API 37 run of 445504f: tapped 0.13 s after the default network went, the app still saw it, the command
+        // went into the dead socket's buffer, and the chat said it was waiting until the transport failed.
+        val gate = CommandGate()
+        val heard = mutableListOf<CommandResult>()
+        var sent = 0
+        assertEquals(CommandGate.Start.SENT, gate.send("c1", linked = true, network = true, send = { sent++; true }) { heard += it })
+        gate.networkLost()
+        assertEquals(listOf<CommandResult>(CommandResult.NoNetwork), heard)
+        assertFalse("nothing waits, nothing is resent", gate.busy)
+        // The socket Link then cancels, and a reply that somehow still arrives, change nothing.
+        gate.ended()
+        assertFalse(gate.receive(JSONObject().put("type", "reply").put("requestId", "c1").put("text", "late")))
+        assertEquals(1, heard.size)
+        assertEquals(1, sent)
+        // With no command waiting, a lost network is nothing to report.
+        gate.networkLost()
+        assertEquals(1, heard.size)
+        // Online again, the next command goes and is done by its reply, as before.
+        assertEquals(CommandGate.Start.SENT, gate.send("c2", linked = true, network = true, send = { sent++; true }) { heard += it })
+        assertTrue(gate.receive(JSONObject().put("type", "reply").put("requestId", "c2").put("text", "June is idle")))
+        assertEquals(CommandResult.Done("June is idle"), heard.last())
+    }
+
+    @Test
+    fun `the chat never says a command was sent before June answers, and says plainly why one was not`() {
+        val waiting = CommandGate.notice("status", CommandGate.Start.SENT)!!
+        assertEquals("/status: waiting for June to answer", waiting)
+        assertFalse(waiting.contains("sent", ignoreCase = true))
+        assertEquals("/status needs a connection", CommandGate.notice("status", CommandGate.Start.NO_CONNECTION))
+        assertTrue(CommandGate.notice("status", CommandResult.NoNetwork)!!.startsWith("/status needs a connection"))
+        assertTrue(CommandGate.notice("status", CommandResult.Dropped)!!.startsWith("/status may not have reached June"))
+        assertEquals("Unknown command /x", CommandGate.notice("x", CommandResult.Refused("Unknown command /x")))
+        assertNull("the reply itself is the news", CommandGate.notice("status", CommandResult.Done("June is idle")))
+        for (r in listOf(CommandResult.NoNetwork, CommandResult.Dropped)) assertFalse(CommandGate.notice("status", r)!!.contains(" sent"))
+    }
+
+    @Test
     fun `a list a newer June wrote is neither read nor overwritten`() {
         val dir = tmp.newFolder()
         val newer = """{"v":2,"entries":[{"id":"out-x"}]}"""

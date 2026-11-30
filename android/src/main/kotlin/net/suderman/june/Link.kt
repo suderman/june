@@ -354,7 +354,37 @@ class Link(private val context: Context) {
 
     fun open() {
         active = true
+        watchNetwork()
         connect()
+    }
+
+    /**
+     * Whether the phone's default network is up, as Android's callback last said; a socket learns of a lost network
+     * only when a write or ping fails, which can take 30 s.
+     */
+    @Volatile private var defaultUp = true
+    private var watching: android.net.ConnectivityManager.NetworkCallback? = null
+
+    private fun watchNetwork() {
+        if (watching != null) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        defaultUp = usableNetwork()
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                defaultUp = true
+            }
+
+            override fun onLost(network: android.net.Network) {
+                defaultUp = false
+                main.post {
+                    // A command waiting now will not be answered on this socket: say so at once, and drop the socket
+                    // so the link shows offline and reconnects when a network is back.
+                    commands.networkLost()
+                    socket?.cancel()
+                }
+            }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(callback) }.onFailure { Log.w(TAG, "no network callback: $it") }.isSuccess) watching = callback
     }
 
     fun close() {
@@ -366,6 +396,8 @@ class Link(private val context: Context) {
         socket?.close(1000, "session hidden")
         socket = null
         commands.ended()
+        watching?.let { cb -> runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        watching = null
     }
 
     /**
@@ -376,7 +408,7 @@ class Link(private val context: Context) {
     fun command(name: String, args: String, done: (CommandResult) -> Unit): CommandGate.Start {
         val id = requestId()
         val frame = JSONObject().put("op", "command").put("requestId", id).put("name", name).apply { if (args.isNotEmpty()) put("args", args) }
-        return commands.send(id, status is LinkStatus.Linked && socket != null, usableNetwork(), { socket?.send(frame.toString()) == true }, done)
+        return commands.send(id, status is LinkStatus.Linked && socket != null, defaultUp && usableNetwork(), { socket?.send(frame.toString()) == true }, done)
     }
 
     /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */

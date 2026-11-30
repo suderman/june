@@ -535,6 +535,8 @@ sealed interface CommandResult {
     data class Refused(val message: String) : CommandResult
     /** The link ended first: the command may or may not have reached June. */
     data object Dropped : CommandResult
+    /** The phone lost its network while the command waited: it needs a connection, and is not sent again. */
+    data object NoNetwork : CommandResult
 }
 
 /**
@@ -578,9 +580,36 @@ class CommandGate {
     }
 
     /** The link ended or closed with a command waiting. */
-    fun ended() {
+    fun ended() = settle(CommandResult.Dropped)
+
+    /**
+     * The phone's default network went away (Link's network callback), which a socket learns only much later: a
+     * command still waiting is settled now as needing a connection, never left saying it waits for June.
+     */
+    fun networkLost() = settle(CommandResult.NoNetwork)
+
+    private fun settle(result: CommandResult) {
         val (_, done) = pending ?: return
         pending = null
-        done(CommandResult.Dropped)
+        done(result)
+    }
+
+    companion object {
+        /** What the chat says while /NAME waits: nothing claims it was sent, since only the daemon's answer shows that. */
+        fun waiting(name: String) = "/$name: waiting for June to answer"
+
+        /** What the chat says when /NAME could not start, or how it ended; null when the answer itself is the news. */
+        fun notice(name: String, start: Start): String? = when (start) {
+            Start.SENT -> waiting(name)
+            Start.BUSY -> "wait for the last command's answer"
+            Start.NO_CONNECTION -> "/$name needs a connection"
+        }
+
+        fun notice(name: String, result: CommandResult): String? = when (result) {
+            is CommandResult.Done -> null
+            is CommandResult.Refused -> result.message
+            CommandResult.NoNetwork -> "/$name needs a connection: the network went away before June answered. Send it again once connected."
+            CommandResult.Dropped -> "/$name may not have reached June: the connection dropped. Send it again once connected."
+        }
     }
 }

@@ -430,18 +430,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     keeping = true
                     val start = link.command(name, input.args) { result ->
                         keeping = false
-                        when (result) {
-                            // The reply itself shows as the link's notice.
-                            is CommandResult.Done -> { sendNotice = ""; if (Outbox.draft == words) Outbox.clear() }
-                            is CommandResult.Refused -> sendNotice = result.message
-                            CommandResult.Dropped -> sendNotice = "/$name may not have reached June: the connection dropped. Send it again once connected."
-                        }
+                        // The reply itself shows as the link's notice; anything else keeps the words with why.
+                        sendNotice = CommandGate.notice(name, result).orEmpty()
+                        if (result is CommandResult.Done && Outbox.draft == words) Outbox.clear()
                     }
-                    if (start == CommandGate.Start.SENT) sendNotice = "/$name sent; waiting for June's answer"
-                    else {
-                        keeping = false
-                        sendNotice = if (start == CommandGate.Start.BUSY) "wait for the last command's answer" else "/$name needs a connection"
-                    }
+                    if (start != CommandGate.Start.SENT) keeping = false
+                    sendNotice = CommandGate.notice(name, start).orEmpty()
                     return@send
                 }
                 plain && input is ChatInput.Refuse -> { sendNotice = input.message; return@send }
