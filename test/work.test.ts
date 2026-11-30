@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
+import { configure } from "@earendil-works/pi-durable";
 import { Client } from "../src/protocol.ts";
 import { createCodingExtension } from "../src/tools/coding.ts";
-import { WorkDoc } from "../src/tools/work.ts";
+import { FocusDoc, WorkDoc } from "../src/tools/work.ts";
 import { ask, openTestDaemon, routed, tempDir, until } from "./helpers.ts";
 
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
@@ -17,6 +18,9 @@ const last = (ctx: TranscriptContext) => JSON.stringify(ctx.messages.findLast((m
 const sections = (ctx: TranscriptContext) => JSON.stringify(Object.assign({}, ...ctx.messages.filter((m) => m.role === "system").map((m) => m.sections)));
 const inWorker = (ctx: TranscriptContext) => system(ctx).includes("You are June's working context");
 const focusConfig = { model: { chat: { provider: "faux", modelId: "faux-1", thinkingLevel: "off" }, focus: { provider: "faux", modelId: "faux-2", thinkingLevel: "off" } } };
+const sameModelChat = { ...focusConfig.model.chat, thinkingLevel: "medium" };
+const sameModelConfig = { model: { chat: sameModelChat, focus: { ...sameModelChat, thinkingLevel: "high" } } };
+const reasoningModel = () => fauxProvider({ models: [{ id: "faux-1", reasoning: true }] });
 const twoModels = (options = {}) => fauxProvider({ models: [{ id: "faux-1" }, { id: "faux-2" }], ...options });
 const said = async (daemon: { root: { context(c: typeof BG): Promise<{ messages: readonly unknown[] }> } }) => JSON.stringify((await daemon.root.context(BG)).messages);
 const marks = async (daemon: { root: { context(c: typeof BG): Promise<{ entries: readonly { kind: string; data?: unknown }[] }> } }) =>
@@ -148,10 +152,10 @@ test("her hair comes down when the turn ends", async (t) => {
 test("a held focus lasts across turns until the user goes quiet", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
-	const faux = twoModels();
-	const used: string[] = [];
-	const step = (fn: (ctx: TranscriptContext) => ReturnType<typeof fauxAssistantMessage>) => (ctx: TranscriptContext, _o: unknown, _s: unknown, model: { id: string }) => {
-		used.push(model.id);
+	const faux = reasoningModel();
+	const used: (string | undefined)[] = [];
+	const step = (fn: (ctx: TranscriptContext) => ReturnType<typeof fauxAssistantMessage>) => (ctx: TranscriptContext, options?: { reasoning?: string }) => {
+		used.push(options?.reasoning);
 		return fn(ctx);
 	};
 	faux.setResponses([
@@ -165,33 +169,48 @@ test("a held focus lasts across turns until the user goes quiet", async (t) => {
 			return fauxAssistantMessage("Second point.");
 		}),
 	]);
-	const daemon = await openTestDaemon({ ...tmp, faux, config: focusConfig, focusHoldMs: 3000 });
+	const daemon = await openTestDaemon({ ...tmp, faux, config: sameModelConfig, focusHoldMs: 3000 });
 	t.after(() => daemon.close());
 	await ask(tmp.paths.socket, "let's work this through");
 	await new Promise((r) => setTimeout(r, 1500));
 	await ask(tmp.paths.socket, "next point");
-	assert.deepEqual(used, ["faux-1", "faux-2", "faux-2"], "the held focus outlasts the turn");
-	await until(async () => (await daemon.root.agent(BG)).model?.modelId === "faux-1", 8000);
+	assert.deepEqual(used, ["medium", "high", "high"], "the held focus outlasts the turn");
+	await until(async () => (await daemon.root.agent(BG)).thinkingLevel === "medium", 8000);
+});
+
+test("auto-relax checks effort on a shared model and clears a stale hold", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const faux = reasoningModel();
+	const daemon = await openTestDaemon({ ...tmp, faux, config: sameModelConfig });
+	t.after(() => daemon.close());
+	await daemon.harness.commit(async (tx) => {
+		await configure(tx, daemon.root.id, { thinkingLevel: "low" });
+		(await tx.doc(FocusDoc, daemon.root.id)).held = 0;
+	}, BG);
+	await until(async () => (await daemon.harness.snapshot(FocusDoc, daemon.root.id, BG))?.held === undefined);
+	assert.equal((await daemon.root.agent(BG)).thinkingLevel, "low", "other effort on the shared model is left alone");
 });
 
 test("a restart and /new each let her hair down", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
-	const faux = twoModels();
-	faux.setResponses([call("focus", { on: true, reason: "heads down" }), fauxAssistantMessage("Focused.")]);
-	let daemon = await openTestDaemon({ ...tmp, faux, config: focusConfig });
+	const faux = reasoningModel();
+	faux.setResponses([call("focus", { on: true, hold: true, reason: "heads down" }), fauxAssistantMessage("Focused.")]);
+	let daemon = await openTestDaemon({ ...tmp, faux, config: sameModelConfig });
 	await ask(tmp.paths.socket, "focus");
+	assert.equal((await daemon.root.agent(BG)).thinkingLevel, "high");
 	await daemon.close();
-	daemon = await openTestDaemon({ ...tmp, faux, config: focusConfig });
+	daemon = await openTestDaemon({ ...tmp, faux, config: sameModelConfig });
 	t.after(() => daemon.close());
-	assert.equal((await daemon.root.agent(BG)).model?.modelId, "faux-1", "a restart starts relaxed");
+	assert.equal((await daemon.root.agent(BG)).thinkingLevel, "medium", "a restart starts relaxed");
 
-	faux.setResponses([call("focus", { on: true, reason: "heads down" }), fauxAssistantMessage("Focused.")]);
+	faux.setResponses([call("focus", { on: true, hold: true, reason: "heads down" }), fauxAssistantMessage("Focused.")]);
 	await ask(tmp.paths.socket, "focus again");
 	const client = await Client.open(tmp.paths.socket);
 	t.after(() => client.close());
 	await client.request({ op: "command", requestId: "n", name: "new" });
-	assert.equal((await daemon.root.agent(BG)).model?.modelId, "faux-1", "a fresh context starts relaxed");
+	assert.equal((await daemon.root.agent(BG)).thinkingLevel, "medium", "a fresh context starts relaxed");
 });
 
 test("a restart resumes the same working context without rerunning the brief, and /stop stops it", async (t) => {

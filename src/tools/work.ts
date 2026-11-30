@@ -3,7 +3,7 @@
 // while it runs; the report comes back as a [work] follow-up. `focus` switches the calling conversation between the
 // default and focus models from its next request.
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
-import { type ConversationId, configure, defineDoc, LiveDoc, defineExtension, defineTask, defineTool, type Extension, section, type Tx } from "@earendil-works/pi-durable";
+import { type AgentState, type ConversationId, configure, defineDoc, LiveDoc, defineExtension, defineTask, defineTool, type Extension, section, type Tx } from "@earendil-works/pi-durable";
 import type { Config, ModelChoice } from "../config.ts";
 import { admitNotice, type Notice } from "../notify.ts";
 import { User, user } from "../user.ts";
@@ -27,6 +27,10 @@ export const FocusDoc = defineDoc<{ held?: number }>({
 	fork: "initial",
 	initial: () => ({}),
 });
+
+export function isFocused(agent: Pick<AgentState, "model" | "thinkingLevel">, focus: ModelChoice): boolean {
+	return agent.model?.provider === focus.provider && agent.model?.modelId === focus.modelId && (agent.thinkingLevel ?? "off") === focus.thinkingLevel;
+}
 
 type WorkInput ={ brief: string; model: ModelChoice; call: string };
 
@@ -170,8 +174,7 @@ export function createWorkExtension(config: Config, childless: () => readonly Ex
 
 	const mode = section("mode", async ({ agent, read, conversationId }, context) => {
 		if (focus === undefined) return undefined;
-		const focused =
-			agent.model?.provider === focus.provider && agent.model?.modelId === focus.modelId && agent.thinkingLevel === focus.thinkingLevel;
+		const focused = isFocused(agent, focus);
 		const held = focused && (await read.snapshot(FocusDoc, conversationId, context))?.held !== undefined;
 		if (held)
 			return `Your hair is tied up and held: you stay focused across turns for a back-and-forth with ${user()} that needs care. ${User()} often mixes topics, so a quick aside, a joke, or news from their day does not end the discussion: answer it and stay held, ready for them to come back. Call focus with on false before anything else only when ${user()} asks you to relax, says the matter is settled, or several exchanges have gone by without returning to it. If ${user()} goes quiet for a while, it comes down by itself. Do not mention modes or models unless asked.`;

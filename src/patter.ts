@@ -9,7 +9,7 @@ import { type Conversation, defineExtension, type Extension, type Harness, LiveD
 import type { ModelChoice, PromptFiles } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { plain } from "./plain.ts";
-import { WorkDoc } from "./tools/work.ts";
+import { isFocused, WorkDoc } from "./tools/work.ts";
 import { User, user } from "./user.ts";
 
 export const PATTER = "june.patter";
@@ -184,8 +184,7 @@ export function createPatter(options: {
 
 		const focused = async () => {
 			if (options.focus === undefined) return false;
-			const agent = await root.agent(BG);
-			return agent.model?.modelId === options.focus.modelId && agent.model?.provider === options.focus.provider;
+			return isFocused(await root.agent(BG), options.focus);
 		};
 
 		const speak = async (current: Wait, live: Live) => {

@@ -7,6 +7,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG, withAbortSignal } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import {
+	AgentDoc,
 	type Conversation,
 	ConversationTranscript,
 	configure,
@@ -61,7 +62,7 @@ import { OrgWorker } from "./org-worker.ts";
 import { Pushes } from "./push.ts";
 import { createDispatchExtension, instanceId } from "./tools/dispatch.ts";
 import { createTeamExtension } from "./tools/team.ts";
-import { createWorkExtension, FocusDoc, WorkDoc } from "./tools/work.ts";
+import { createWorkExtension, FocusDoc, isFocused, WorkDoc } from "./tools/work.ts";
 import { createOrgExtension, Org } from "./tools/org.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
@@ -232,15 +233,19 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			setInterval(
 				() =>
 					void (async () => {
-						const current = (await root.agent(BG)).model;
-						const focused = current?.modelId === focus.modelId && current?.provider === focus.provider;
+						const focused = isFocused(await root.agent(BG), focus);
 						const held = (await harness.snapshot(FocusDoc, root.id, BG))?.held;
 						if (!focused && held === undefined) return;
 						if (focused && (await harness.snapshot(LiveDoc, root.id, BG))?.run !== undefined) return;
 						if (focused && held !== undefined && Date.now() - Math.max(held, await lastSpoke()) < holdMs) return;
 						await harness.commit(async (tx) => {
-							if (focused) await configure(tx, root.id, { model, thinkingLevel: agent.thinkingLevel });
-							delete (await tx.doc(FocusDoc, root.id)).held;
+							const doc = await tx.doc(FocusDoc, root.id);
+							if (doc.held !== held || isFocused(await tx.doc(AgentDoc, root.id), focus) !== focused) return;
+							if (focused) {
+								if ((await tx.doc(LiveDoc, root.id)).run !== undefined) return;
+								await configure(tx, root.id, { model, thinkingLevel: agent.thinkingLevel });
+							}
+							delete doc.held;
 						}, BG);
 					})().catch((error) => log.warn("unfocus_failed", { error: (error as Error).message })),
 				1000,

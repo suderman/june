@@ -79,6 +79,48 @@ test("a slow command gets patter in the transcript, never in a model context, an
 	assert.ok(kinds.indexOf("patter") > kinds.indexOf("tool") && kinds.lastIndexOf("patter") < kinds.lastIndexOf("assistant"), kinds.join(", "));
 });
 
+test("patter waits for chat and starts early for focus on the same model", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const patter = patterModel();
+	const faux = fauxProvider({ models: [{ id: "faux-1", reasoning: true }] });
+	const chat = { ...config.model.chat, thinkingLevel: "medium" };
+	const focus = { ...chat, thinkingLevel: "high" };
+	const efforts: (string | undefined)[] = [];
+	faux.setResponses([
+		(_ctx, options) => {
+			efforts.push(options?.reasoning);
+			return call("bash", { command: "sleep 0.6" });
+		},
+		fauxAssistantMessage("Done."),
+		call("focus", { on: true, reason: "careful work" }),
+		async (_ctx, options) => {
+			efforts.push(options?.reasoning);
+			await until(() => patter.heard.some((line) => line.update.includes("do it carefully")));
+			return fauxAssistantMessage("Checked.");
+		},
+		(_ctx, options) => {
+			efforts.push(options?.reasoning);
+			return fauxAssistantMessage("Sure.");
+		},
+	]);
+	const daemon = await openTestDaemon({
+		...tmp,
+		faux,
+		config: { model: { ...config.model, chat, focus } },
+		providers: [patter.faux],
+		extensions: [createCodingExtension()],
+		patterTiming: { ...fast, openAfterMs: 60_000 },
+	});
+	t.after(() => daemon.close());
+	assert.equal((await ask(tmp.paths.socket, "do a short job")).text, "Done.");
+	assert.equal(patter.heard.length, 0, "chat waits for the normal opener");
+	assert.equal((await ask(tmp.paths.socket, "do it carefully")).text, "Checked.");
+	await until(async () => (await daemon.root.agent(BG)).thinkingLevel === "medium");
+	assert.equal((await ask(tmp.paths.socket, "all set?")).text, "Sure.");
+	assert.deepEqual(efforts, ["medium", "high", "medium"]);
+});
+
 test("a work brief starts patter at once with the brief, and patter failures change nothing", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
