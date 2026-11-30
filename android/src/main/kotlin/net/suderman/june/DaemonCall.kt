@@ -32,7 +32,8 @@ object DaemonCall {
      * its answer. Unpaired is out of reach; only the daemon's unauthorized frame is a refusal (Exchange).
      */
     fun call(context: Context, requestId: String, timeoutMs: Long = 20_000, build: (Set<String>) -> JSONObject?): Result {
-        val pairing = Pairing.load(context.applicationContext) ?: return Result(Outcome.Unreachable("not paired"), null, emptySet())
+        val ticket = ReadCache.stamp(context) ?: return Result(Outcome.Unreachable("not paired"), null, emptySet())
+        val pairing = ticket.session.pairing
         val exchange = Exchange(requestId, "bg-hello", build = build)
         val done = CountDownLatch(1)
         val socket = client.newWebSocket(Request.Builder().url(pairing.url).build(), object : WebSocketListener() {
@@ -42,6 +43,9 @@ object DaemonCall {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val reply = runCatching { JSONObject(text) }.getOrNull() ?: return
+                if (reply.optString("type") == "error" && reply.optString("code") == "unauthorized") {
+                    ReadCache.refuse(context, ticket.session)
+                }
                 val out = synchronized(exchange) { runCatching { exchange.receive(reply) }.getOrElse { exchange.ended("not sent: $it"); null } }
                 if (out != null && !webSocket.send(out)) synchronized(exchange) { exchange.ended("not sent") }
                 if (synchronized(exchange) { exchange.outcome } != null) done.countDown()

@@ -98,7 +98,13 @@ class Hands : AccessibilityService() {
                         }
                         "act" -> act(message) { ok, said, image -> webSocket.send(JSONObject().put("op", "acted").put("requestId", message.optString("requestId")).put("ok", ok).put("text", said).also { if (image != null) it.put("image", image) }.toString()) }
                         "view" -> view(message)
-                        "error" -> Log.w(TAG, "hands: ${message.optString("message")}")
+                        "error" -> {
+                            if (message.optString("code") == "unauthorized") {
+                                sendBroadcast(Intent(this@Hands, CacheRefusalReceiver::class.java)
+                                    .putExtra("pairing", OutboxSteps.pairingHash(pairing.url, pairing.token)))
+                            }
+                            Log.w(TAG, "hands: ${message.optString("message")}")
+                        }
                     }
                 }
             }

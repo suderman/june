@@ -3,41 +3,44 @@ package net.suderman.june
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /**
  * The last agenda the daemon sent (src/board.ts Agenda), kept on the phone for the home-screen widget and the
- * reminders, which run while June is closed or offline. Only what they draw is kept: overdue, the days and their
- * entries, the tasks those name with their title, state and project, and every open task for the widget's lists, the
- * projects touched most recently first, each in its file's order. Saving redraws the widget and sets the reminders
- * again.
+ * reminders, which run while June is closed or offline. They draw a projection of the paired read cache: overdue,
+ * days and their entries, and open tasks for the widget's lists. Saving redraws the widget and sets reminders.
  */
-object AgendaStore {
+internal object AgendaStore {
     data class Stored(val agenda: JSONObject, val fetchedAt: Long, val revision: String)
 
     private val writer = Executors.newSingleThreadExecutor()
-    private fun file(context: Context) = File(context.filesDir, "agenda.json")
-
-    /** Keep AGENDA, off the main thread; the widget and reminders follow. */
-    fun save(context: Context, agenda: JSONObject, revision: String) {
+    fun save(context: Context, ticket: ReadCache.Stamp, agenda: JSONObject, revision: String): Future<Boolean> {
         val app = context.applicationContext
-        writer.execute {
-            val old = load(app)
-            val record = JSONObject().put("fetchedAt", System.currentTimeMillis()).put("revision", revision).put("agenda", trim(agenda))
-            val tmp = File(app.filesDir, "agenda.json.tmp")
-            tmp.writeText(record.toString())
-            tmp.renameTo(file(app))
-            val changed = old?.revision != revision
-            AgendaWidget.updateAll(app, toTop = changed)
-            if (changed) Reminders.schedule(app)
+        val old = ReadCache.snapshot(app, ticket).optJSONObject("agenda")?.optString("revision")
+        val kept = ReadCache.keep(app, ticket, "agenda", agenda, revision)
+        return writer.submit<Boolean> {
+            if (!kept || !ReadCache.valid(ticket) || !ReadCache.flush(app)) return@submit false
+            update(app, toTop = old != revision)
+            ReadCache.snapshot(app, ticket).has("agenda")
         }
     }
 
-    fun load(context: Context): Stored? = runCatching {
-        val record = JSONObject(file(context.applicationContext).readText())
-        Stored(record.getJSONObject("agenda"), record.optLong("fetchedAt"), record.optString("revision"))
-    }.getOrNull()
+    fun changed(context: Context, toTop: Boolean) {
+        val app = context.applicationContext
+        writer.execute { update(app, toTop) }
+    }
+
+    private fun update(context: Context, toTop: Boolean) {
+        AgendaWidget.updateAll(context, toTop = toTop)
+        if (toTop) Reminders.schedule(context)
+    }
+
+    fun load(context: Context): Stored? {
+        val ticket = ReadCache.stamp(context) ?: return null
+        val part = ReadCache.snapshot(context, ticket).optJSONObject("agenda") ?: return null
+        return Stored(trim(part.getJSONObject("value")), part.optLong("fetchedAt"), part.optString("revision"))
+    }
 
     /** The widget's and reminders' part of the agenda. */
     private fun trim(agenda: JSONObject): JSONObject {

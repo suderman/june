@@ -61,9 +61,9 @@ fun stepDay(days: List<String>, date: String, direction: Int, today: String): St
 fun DayBar(link: Link, palette: Look.Palette, browsing: Boolean, toggle: () -> Unit) {
     val past = link.past
     val current = past?.date ?: link.today
-    val days = link.days.map { it.first }
-    val before = if (current.isEmpty()) null else stepDay(days, current, -1, link.today)
-    val after = if (past == null) null else stepDay(days, current, 1, link.today) ?: link.today
+    val days = if (link.status is LinkStatus.Linked) link.days.map { it.first } else link.cachedDayDates
+    val before = if (current.isEmpty()) days.maxOrNull() else stepDay(days, current, -1, link.today)
+    val after = if (past == null) null else stepDay(days, current, 1, link.today)
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("‹", fontSize = 20.sp, color = if (before != null) palette.pageInk else palette.muted.copy(alpha = 0.3f), modifier = Modifier.clickable(enabled = before != null) { before?.let(link::openDay) }.padding(horizontal = 6.dp))
         Text(
@@ -84,14 +84,15 @@ fun Browse(link: Link, palette: Look.Palette, close: () -> Unit, modifier: Modif
     var month by remember { mutableStateOf(runCatching { YearMonth.from(LocalDate.parse(shownDate)) }.getOrDefault(YearMonth.now())) }
     LaunchedEffect(Unit) { link.listDays() }
     // Search a moment after the last key, so each letter does not send a request of its own.
-    LaunchedEffect(words) {
+    val linked = link.status is LinkStatus.Linked
+    LaunchedEffect(words, linked) {
         if (words.isNotBlank()) kotlinx.coroutines.delay(250)
         link.search(words)
     }
     val counts = link.days.toMap()
     Column(modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text("search what you and June said") }, singleLine = true)
-        if (words.isBlank()) {
+        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text(if (linked) "search what you and June said" else "Search needs a connection") }, enabled = linked, singleLine = true)
+        if (!linked || words.isBlank()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", fontSize = 22.sp, color = palette.pageInk, modifier = Modifier.clickable { month = month.minusMonths(1) }.padding(horizontal = 12.dp))
                 Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.CANADA)), fontWeight = FontWeight.Bold, color = palette.pageInk, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))

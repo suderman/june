@@ -134,6 +134,10 @@ class StatePickerActivity : ComponentActivity() {
     }
 
     private fun pick(key: String, to: String) {
+        if (!hasInternetRoute()) {
+            Toast.makeText(this, "Changes need a connection", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (to == "AUTO") return open(key)
         AgendaWidget.markState(this, key, to)
         TaskEditJob.state(this, key, to)

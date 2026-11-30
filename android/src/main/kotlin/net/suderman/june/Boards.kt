@@ -230,6 +230,7 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
         clankers = recruits(link.agents, dispatch?.optJSONArray("hosts").strings() ?: emptyList()),
         hosts = dispatch?.optJSONArray("hosts").strings(), defaultHost = dispatch?.optString("host") ?: "",
         notice = if (noticeKey == key || noticeKey == k) noticeText else "", canUndo = link.taskUndo != null,
+        readOnly = link.status !is LinkStatus.Linked,
         actions = DocketActions(
             edit = { _, change, undo -> link.editTask(k, change, undo) },
             undo = { link.taskUndo?.let { link.editTask(k, it) } },
@@ -265,10 +266,10 @@ fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section
 private fun rememberAgentsView(link: Link, decisions: Decisions): JSONObject? {
     LaunchedEffect(Unit) { link.wantBoards() }
     val now = minute()
-    val view by produceState<JSONObject?>(null, link.agents, link.agenda, now, link.pending) {
+    val view by produceState<JSONObject?>(null, link.agents, link.agenda, now, link.pending, link.status is LinkStatus.Linked) {
         val agents = link.agents
         value = if (agents == null) null else runCatching {
-            JSONObject(decisions.call("board.agentsView", agents, now, link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending))
+            JSONObject(decisions.call("board.agentsView", agents, if (link.status is LinkStatus.Linked) now else link.agentsFetchedAt, link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending))
         }.getOrNull()
     }
     return view
@@ -276,9 +277,14 @@ private fun rememberAgentsView(link: Link, decisions: Decisions): JSONObject? {
 
 /** The top of an agents page: nothing once the board has come, the sections being named in the bar below. */
 @Composable
-private fun AgentsWaiting(v: JSONObject?) {
+private fun AgentsWaiting(link: Link, v: JSONObject?) {
     val p = LocalPalette.current
-    if (v == null) Text("asking hc…", Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
+    val label = when {
+        link.status is LinkStatus.Linked -> if (v == null) "asking hc…" else ""
+        link.agentsFetchedAt > 0 -> "Last activity as of ${asOf(link.agentsFetchedAt)} · actions need a connection"
+        else -> "No agents board saved"
+    }
+    if (label.isNotEmpty()) Text(label, Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
 }
 
 /** RESET changing (the Agents tab tapped again) runs ACTION, which puts away what the page has open. */
@@ -320,7 +326,7 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
     val shown = keptWhileClosing(page)
     Box(modifier.clipToBounds()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AgentsWaiting(v) }
+            item { AgentsWaiting(link, v) }
             if (v != null && colours != null) {
             val needs = v.optJSONArray("needs").objects()
             if (needs.isNotEmpty()) item { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
@@ -409,13 +415,13 @@ private fun ClankersPage(link: Link, decisions: Decisions, modifier: Modifier, r
     val shown = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
     Box(modifier.clipToBounds()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AgentsWaiting(v) }
+            item { AgentsWaiting(link, v) }
             if (v != null && colours != null) {
                 val canRank = v.optBoolean("rosterHasStats")
                 val cards = if (ranked && canRank) v.optJSONArray("rosterLeaderboard").objects() else roster
                 item {
                     SquadList(cards, ranked && canRank, canRank, colours, onRank = { ranked = !ranked },
-                        onEnlist = { rosterSlug = ""; rosterCreating = true; rosterEditing = true },
+                        onEnlist = if (link.status is LinkStatus.Linked) { { rosterSlug = ""; rosterCreating = true; rosterEditing = true } } else null,
                         onOpen = { c -> rosterCreating = false; rosterEditing = false; rosterSlug = c.optString("slug") })
                 }
             }
@@ -437,7 +443,7 @@ private fun ClankersPage(link: Link, decisions: Decisions, modifier: Modifier, r
                 if (amend || (!rosterEditing && card != null)) item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (amend) BackLink("card", { rosterEditing = false }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                        if (!rosterEditing && card != null) {
+                        if (!rosterEditing && card != null && link.status is LinkStatus.Linked) {
                             // A clanker at work is visited, in its terminal; an idle one is deployed somewhere first.
                             val at = card.optString("terminal")
                             if (at.contains('/')) PressTab("visit", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
@@ -481,7 +487,7 @@ private fun HostsPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     LaunchedEffect(hostKey) { if (hostKey.isEmpty()) deploying = "" }
     Box(modifier.clipToBounds()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AgentsWaiting(v) }
+            item { AgentsWaiting(link, v) }
             if (v != null && colours != null) {
                 item { SectionRule("HOSTS · ${hosts.size}") }
                 if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }
@@ -499,7 +505,7 @@ private fun HostsPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             val h = hosts.firstOrNull { it.optString("host") == shown }
             if (h == null) Text("That host is no longer on the board.", style = p.type.lettering.copy(color = p.muted))
             else if (deploying.isNotEmpty()) DeployPicker(link, "$deploying on $shown", v?.optJSONArray("places").strings(), { deploying = "" }) { dir -> link.deploy(shown, deploying, "", dir) }
-            else HostDetail(h, colours, { url -> open.openUri(url) }) { harness -> link.deployNotice = ""; deploying = harness }
+            else HostDetail(h, colours, { url -> open.openUri(url) }, link.status is LinkStatus.Linked) { harness -> link.deployNotice = ""; deploying = harness }
         }
     }
 }
@@ -547,7 +553,7 @@ private fun DeployPicker(link: Link, what: String, places: List<String>, onBack:
 /** One host's page in its sheet: whether it answers and its load, its harnesses with the quota each would spend, its
  * sessions (each opens where it runs), and its clankers. */
 @Composable
-private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, onDeploy: (String) -> Unit) {
+private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, linked: Boolean, onDeploy: (String) -> Unit) {
     val p = LocalPalette.current
     val ok = h.optBoolean("ok")
     val sessions = h.optJSONArray("sessions").objects()
@@ -579,7 +585,7 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
                                 Text(x.optString("energyText").ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             // A raw session of it here: not a clanker, the harness as typed in a new terminal.
-                            PressTab("deploy", { onDeploy(x.optString("harness")) }, small = true)
+                            PressTab("deploy", { onDeploy(x.optString("harness")) }, small = true, enabled = linked)
                         }
                     }
                 }
@@ -653,7 +659,12 @@ private fun ProjectsBoardPage(link: Link, decisions: Decisions, section: String,
     Box(modifier.clipToBounds()) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // The sections are named in the bar below; only the wait for the board shows up here.
-        if (v == null) item { Text("asking Emacs…", Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted)) }
+        val label = when {
+            link.status is LinkStatus.Linked -> if (v == null) "asking Emacs…" else ""
+            link.agendaFetchedAt > 0 -> "Agenda as of ${asOf(link.agendaFetchedAt)} · changes need a connection"
+            else -> "No agenda saved"
+        }
+        if (label.isNotEmpty()) item { Text(label, Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted)) }
         if (v != null && colours != null) when (section) {
             "agenda" -> {
                 for (sec in v.optJSONArray("sections").objects()) {
