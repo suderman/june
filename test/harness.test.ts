@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { apply, context, destinations, doctor, sync } from "../src/harness/deploy.ts";
 import { parseStrict, pyDumpsSorted } from "../src/harness/files.ts";
-import { skillCommand, untar } from "../src/harness/skills.ts";
+import { personalSkills, skillCommand, untar } from "../src/harness/skills.ts";
 import { tempDir } from "./helpers.ts";
 
 const write = (file: string, content: string | object) => {
@@ -283,4 +283,30 @@ test("JSON helpers match Python's digests and refuse duplicate keys; untar reads
 	const members = untar(execFileSync("git", ["-C", repo, "archive", "--format=tar", "HEAD"]));
 	assert.ok(members.some((m) => m.name.endsWith("deep.txt") && m.name.length > 100 && m.data.toString() === "deep\n"), "a long path survives");
 	assert.equal(members.find((m) => m.name === "a/link")?.type, "other");
+});
+
+test("personal skills this user cannot read, or broken links, are skipped with a warning; a malformed one still stops", async (t) => {
+	const tmp = await tempDir();
+	t.after(async () => {
+		chmodSync(join(tmp.dir, "locked"), 0o700);
+		await tmp.cleanup();
+	});
+	const home = join(tmp.dir, "home");
+	const skills = join(home, "profile/skills");
+	mkdirSync(join(skills, "good"), { recursive: true });
+	writeFileSync(join(skills, "good/SKILL.md"), "---\nname: good\ndescription: d\n---\n");
+	// A link into a home this user cannot enter, as on bot, and a link whose target is gone.
+	mkdirSync(join(tmp.dir, "locked/hidden"), { recursive: true });
+	writeFileSync(join(tmp.dir, "locked/hidden/SKILL.md"), "---\nname: hidden\ndescription: d\n---\n");
+	chmodSync(join(tmp.dir, "locked"), 0o000);
+	symlinkSync(join(tmp.dir, "locked/hidden"), join(skills, "hidden"));
+	symlinkSync(join(tmp.dir, "gone"), join(skills, "gone"));
+	const warnings: string[] = [];
+	assert.deepEqual(Object.keys(personalSkills(home, (line) => warnings.push(line))), ["good"]);
+	assert.equal(warnings.length, 2);
+	assert.match(warnings.join("\n"), /skipping unreadable personal skill .*gone/);
+	assert.match(warnings.join("\n"), /skipping unreadable personal skill .*hidden: EACCES/);
+	// A readable folder without SKILL.md is a mistake to fix, not something to skip.
+	mkdirSync(join(skills, "empty"));
+	assert.throws(() => personalSkills(home, () => {}), /missing requested skill path or SKILL.md/);
 });

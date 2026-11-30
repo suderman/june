@@ -105,14 +105,34 @@ export function validateSkill(dir: string, name: string): void {
 	for (const path of walk(dir)) if (path.endsWith("/SKILL.md") && path !== join(dir, "SKILL.md")) throw new Error(`${name}: nested skill directories are not supported; select each skill separately`);
 }
 
-/** ~/profile/skills by name, each validated. */
-export function personalSkills(home: string): Record<string, string> {
+/** Whether ERROR is the filesystem refusing a path, such as a link into a home this user cannot read, not a bad skill. */
+export const unreadable = (error: unknown) => ["EACCES", "EPERM", "ELOOP", "ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException)?.code ?? "");
+
+const readableDir = (path: string) => {
+	try {
+		return statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
+};
+
+/** ~/profile/skills by name, each validated. An entry this user cannot read, or a broken link, is skipped with a warning. */
+export function personalSkills(home: string, warn: (line: string) => void = console.error): Record<string, string> {
 	const dir = join(home, "profile/skills");
 	if (!exists(dir)) return {};
 	if (!isDir(dir)) throw new Error(`personal skills root is not a directory: ${dir}`);
 	const skills: Record<string, string> = {};
 	for (const name of readdirSync(dir).sort()) {
 		const path = join(dir, name);
+		try {
+			statSync(join(path, "SKILL.md"));
+		} catch (error) {
+			// A readable folder without SKILL.md is a malformed skill, reported below; anything else unreadable is skipped.
+			if (unreadable(error) && !((error as NodeJS.ErrnoException).code === "ENOENT" && readableDir(path))) {
+				warn(`skipping unreadable personal skill ${path}: ${(error as Error).message}`);
+				continue;
+			}
+		}
 		if (!NAME.test(name) || name.length > 64 || !isDir(path)) throw new Error(`invalid personal skill directory: ${path}`);
 		validateSkill(path, name);
 		skills[name] = path;
@@ -120,8 +140,8 @@ export function personalSkills(home: string): Record<string, string> {
 	return skills;
 }
 
-export function collisions(entries: Entry[], home: string): void {
-	const overlap = Object.keys(personalSkills(home)).filter((n) => entries.some((e) => e.name === n));
+export function collisions(entries: Entry[], home: string, warn?: (line: string) => void): void {
+	const overlap = Object.keys(personalSkills(home, warn)).filter((n) => entries.some((e) => e.name === n));
 	if (overlap.length) throw new Error(`community/personal skill name collision: ${overlap.sort().join(", ")}`);
 }
 
@@ -325,7 +345,7 @@ export function skillCommand(args: string[], data: string, home = homedir(), war
 		if (!entries.some((e) => e.name === rest[0])) throw new Error(`skill not selected: ${rest[0]}`);
 		entries = entries.filter((e) => e.name !== rest[0]);
 	} else if (command !== "update" || rest.length) throw new Error("use june harness skill list|add|remove|update");
-	collisions(entries, home);
+	collisions(entries, home, warn);
 	const select = command === "add" || command === "remove";
 	realize(entries, data, home, { update: true, select, warn });
 	return [`Materialized ${entries.length} community skill(s); updated skills.lock${select ? " and skills.json" : ""}`];

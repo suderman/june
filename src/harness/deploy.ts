@@ -33,7 +33,7 @@ import {
 	writeIfChanged,
 	yq,
 } from "./files.ts";
-import { checkTree, collisions, declarations, type Entry, lockedEntries, personalSkills, present, realize } from "./skills.ts";
+import { checkTree, collisions, declarations, type Entry, lockedEntries, personalSkills, present, realize, unreadable } from "./skills.ts";
 
 export const HARNESSES = ["pi", "opencode", "hermes", "claude", "june", "agy", "codex"] as const;
 export type Harness = (typeof HARNESSES)[number];
@@ -325,7 +325,14 @@ function claudePlan(c: Context, dest: string, entries: Entry[]): ClaudePlan {
 	const personal = join(c.home, "profile/skills");
 	if (isDir(personal))
 		for (const name of readdirSync(personal).sort()) {
-			if (!statSync(join(personal, name, "SKILL.md"), { throwIfNoEntry: false })?.isFile()) continue;
+			let skill: boolean | undefined;
+			try {
+				skill = statSync(join(personal, name, "SKILL.md"), { throwIfNoEntry: false })?.isFile();
+			} catch (error) {
+				// A link this user cannot follow is skipped, as personalSkills warns.
+				if (!unreadable(error)) throw error;
+			}
+			if (!skill) continue;
 			if (name in selected) throw new Error(`Claude shared skill collision: ${name}`);
 			selected[name] = join(personal, name);
 		}
