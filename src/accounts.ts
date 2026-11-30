@@ -1258,27 +1258,34 @@ type Credential = Record<string, unknown> & { type: string };
 /**
  * A pi-ai credential store for June's own ChatGPT requests, served from the auth.json of one Pi account login. It
  * starts on the login with the most quota to spare (`rank`), stays on it so the provider's prompt cache keeps working,
- * and moves to the next when `choose` finds it unusable, which June checks at most every ten minutes. Writes, such as
- * pi-ai's token refresh, go through Pi's own lock.
+ * and moves to the next when `choose` finds it unusable, which June checks at most every ten minutes, or at once when a
+ * request finds it `exhausted`. Writes, such as pi-ai's token refresh, go through Pi's own lock.
  */
 export class AccountCredentials {
 	#slot?: Slot;
 	#checked = 0;
-	readonly #choose: () => Promise<Slot | undefined>;
+	readonly #aside = new Map<string, number>();
+	readonly #choose: (aside: ReadonlySet<string>) => Promise<Slot | undefined>;
 	readonly #now: () => number;
-	constructor(choose: () => Promise<Slot | undefined>, now: () => number = Date.now) {
+	constructor(choose: (aside: ReadonlySet<string>) => Promise<Slot | undefined>, now: () => number = Date.now) {
 		this.#choose = choose;
 		this.#now = now;
 	}
-	/** The login June's requests use now, chosen afresh when ten minutes have passed. */
+	/** The login June's requests use now, chosen afresh when ten minutes have passed or the last one ran out. */
 	async slot(): Promise<Slot> {
 		if (!this.#slot || this.#now() - this.#checked > 600_000) {
 			this.#checked = this.#now();
-			const chosen = await this.#choose();
+			for (const [name, until] of this.#aside) if (until <= this.#now()) this.#aside.delete(name);
+			const chosen = await this.#choose(new Set(this.#aside.keys()));
 			if (chosen) this.#slot = chosen;
 		}
 		if (!this.#slot?.dir) throw new Error("No Pi account login with a ChatGPT sign-in is ready; run june accounts login");
 		return this.#slot;
+	}
+	/** Set NAME aside until UNTIL, since a request on it hit its usage limit; the next request chooses again. */
+	exhausted(name: string, until: number): void {
+		this.#aside.set(name, until);
+		if (this.#slot?.name === name) this.#checked = 0;
 	}
 	async #file(): Promise<string> {
 		return join((await this.slot()).dir!, "auth.json");

@@ -1,6 +1,7 @@
 // Model access through pi-ai. The provider comes from Pi's own models.json, so codex-lb is configured once.
 import { readFileSync } from "node:fs";
-import { createModels, createProvider, envApiKeyAuth, type MutableModels, type Provider } from "@earendil-works/pi-ai";
+import { createModels, createProvider, envApiKeyAuth, type Api, type AssistantMessageEvent, type Model, type MutableModels, type Provider } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
@@ -66,4 +67,63 @@ export function createJuneModels(secrets: Readonly<Record<string, string>>, cred
 			fileExists: async () => false,
 		},
 	});
+}
+
+/** The ChatGPT logins June's direct requests sign in with: the one in use, and a way to set one aside. */
+export type Logins = { slot(): Promise<{ name: string }>; exhausted(name: string, until: number): void };
+
+const USAGE_LIMIT = /usage limit|usage_limit_reached/i;
+const ATTEMPTS = 3;
+
+/** When a login that ran out may be tried again: when ChatGPT says, else in a quarter hour, when its quota is read afresh. */
+export function retryAt(message: string, now: number): number {
+	const minutes = /try again in ~?(\d+)\s*min/i.exec(message)?.[1];
+	return now + (minutes !== undefined ? Number(minutes) + 1 : 15) * 60_000;
+}
+
+/**
+ * Make LOGINS' quota a reason to switch, not to fail: a direct ChatGPT request answered with a usage limit before any
+ * output sets that login aside and goes again on the next, up to three logins. Anything already streamed, or any other
+ * error, passes through as it came.
+ */
+export function failOver(models: MutableModels, logins: Logins, log: (message: string) => void = console.error, now = Date.now): void {
+	const login = () => logins.slot().then((s) => s.name, () => undefined);
+	for (const method of ["stream", "streamSimple"] as const) {
+		const send = (models[method] as (model: Model<Api>, context: unknown, options?: unknown) => AssistantMessageEventStream).bind(models);
+		(models as unknown as Record<string, unknown>)[method] = (model: Model<Api>, context: unknown, options?: unknown) => {
+			if (model.provider !== DIRECT_PROVIDER) return send(model, context, options);
+			const out = new AssistantMessageEventStream();
+			void (async () => {
+				for (let attempt = 1; ; attempt++) {
+					const used = await login();
+					const held: AssistantMessageEvent[] = [];
+					let passing = false;
+					let next: string | undefined;
+					for await (const event of send(model, context, options)) {
+						if (!passing && event.type === "start") {
+							held.push(event);
+							continue;
+						}
+						if (!passing && used && attempt < ATTEMPTS && event.type === "error" && event.reason === "error" && USAGE_LIMIT.test(event.error.errorMessage ?? "")) {
+							logins.exhausted(used, retryAt(event.error.errorMessage!, now()));
+							const other = await login();
+							if (other && other !== used) {
+								log(`${used} hit its usage limit; going again on ${other}`);
+								next = other;
+								break;
+							}
+						}
+						if (!passing) for (const e of held.splice(0)) out.push(e);
+						passing = true;
+						out.push(event);
+					}
+					if (next) continue;
+					for (const e of held) out.push(e);
+					out.end();
+					return;
+				}
+			})();
+			return out;
+		};
+	}
 }

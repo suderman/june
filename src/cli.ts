@@ -9,7 +9,7 @@ import { startDaemon } from "./daemon.ts";
 import { parseSince, renderHistory } from "./history.ts";
 import { formatSize } from "./inbox.ts";
 import { KINDS, parseRange, renderTimeline } from "./timeline.ts";
-import { createJuneModels, DIRECT_PROVIDER, juneProvider } from "./models.ts";
+import { createJuneModels, DIRECT_PROVIDER, failOver, juneProvider } from "./models.ts";
 import { findSkills } from "./prompt.ts";
 import { Client, DaemonUnavailable, parseCommand, type Reply, type Status } from "./protocol.ts";
 import type { Agenda, AgendaEntry, Agents } from "./board.ts";
@@ -208,9 +208,9 @@ async function juneModels(p: ReturnType<typeof paths>, config: ReturnType<typeof
 	let credentials: InstanceType<typeof import("./accounts.ts").AccountCredentials> | undefined;
 	if (direct) {
 		const a = await import("./accounts.ts");
-		credentials = new a.AccountCredentials(async () => {
+		credentials = new a.AccountCredentials(async (aside) => {
 			const accounts = a.accountsConfig(readConfigFile(p).accounts);
-			const logins = (await a.status(accounts, people(p, a.parseAccountsOrg))).filter((r) => r.harness === "pi" && r.loggedIn && !r.problems.length);
+			const logins = (await a.status(accounts, people(p, a.parseAccountsOrg))).filter((r) => r.harness === "pi" && r.loggedIn && !r.problems.length && !aside.has(r.name));
 			if (!logins.length) return undefined;
 			const quotas = await a.sharedQuotas(accounts, people(p, a.parseAccountsOrg), `${p.state}/quota.json`, { maxAge: 600 });
 			const ranked = a.rank(logins.map((slot) => ({ slot, quota: quotas!.find((q) => q.provider === slot.provider && q.number === slot.number) })));
@@ -219,6 +219,7 @@ async function juneModels(p: ReturnType<typeof paths>, config: ReturnType<typeof
 		});
 	}
 	const models = createJuneModels(secrets, credentials as never);
+	if (credentials) failOver(models, credentials);
 	for (const id of new Set([config.model.chat.provider])) models.setProvider(juneProvider(config.providersFile, id));
 	return models;
 }

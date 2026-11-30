@@ -4,6 +4,8 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync
 import { join } from "node:path";
 import { test } from "node:test";
 import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { failOver, retryAt } from "../src/models.ts";
 import { tempDir } from "./helpers.ts";
 import type { Run } from "../src/tools/herdr.ts";
 
@@ -718,4 +720,66 @@ test("June renews a lapsing Antigravity token by having agy itself call through 
 	assert.equal(await refresh(agy1!, { now, run: async () => { throw new Error("offline"); }, places: p }), "failed");
 	assert.equal(await refresh(agy2!, { now, run: renews, places: p }), "failed", "an account never signed in is not started");
 	assert.equal(calls.length, 1);
+});
+
+test("a usage limit before any output sets the login aside and sends the request again on the next", async () => {
+	let now = 1_000_000;
+	const logins = slots(accountsConfig({ pi: 3 }), places("/h"));
+	const store = new AccountCredentials(async (aside) => logins.find((s) => !aside.has(s.name)), () => now);
+	const message = (extra: object) => ({ role: "assistant", content: [], stopReason: "stop", timestamp: now, ...extra }) as any;
+	const sent: string[] = [];
+	let failure = (login: string): string | undefined => (login === "pi3" ? undefined : "Codex error: The usage limit has been reached");
+	// Like pi-ai, the fake signs each request in with the store's login of the moment.
+	const models: any = {
+		streamSimple(model: { provider: string }) {
+			const stream = new AssistantMessageEventStream();
+			void (async () => {
+				const login = model.provider === "openai-codex" ? (await store.slot()).name : "other";
+				if (login !== "other") sent.push(login);
+				const error = login === "other" ? undefined : failure(login);
+				stream.push({ type: "start", partial: message({}) });
+				if (error) stream.push({ type: "error", reason: "error", error: message({ stopReason: "error", errorMessage: error }) });
+				else stream.push({ type: "done", reason: "stop", message: message({ content: [{ type: "text", text: login }] }) });
+				stream.end();
+			})();
+			return stream;
+		},
+		stream: () => assert.fail("unused"),
+	};
+	const logged: string[] = [];
+	failOver(models, store, (m) => logged.push(m), () => now);
+	const codex = { provider: "openai-codex" };
+
+	const events: any[] = [];
+	for await (const e of models.streamSimple(codex)) events.push(e);
+	assert.deepEqual(sent, ["pi1", "pi2", "pi3"]);
+	assert.deepEqual(logged, ["pi1 hit its usage limit; going again on pi2", "pi2 hit its usage limit; going again on pi3"]);
+	// Only the answering attempt reaches the caller: one start, one done.
+	assert.deepEqual(events.map((e) => e.type), ["start", "done"]);
+	assert.equal(events[1].message.content[0].text, "pi3");
+
+	// Any other error passes through without switching.
+	sent.length = 0;
+	failure = () => "Codex error: server overloaded";
+	assert.equal((await models.streamSimple(codex).result()).errorMessage, "Codex error: server overloaded");
+	assert.deepEqual(sent, ["pi3"]);
+
+	// With every login set aside, the usage limit reaches the caller.
+	sent.length = 0;
+	failure = () => "Codex error: The usage limit has been reached";
+	assert.match((await models.streamSimple(codex).result()).errorMessage, /usage limit/);
+	assert.deepEqual(sent, ["pi3"]);
+
+	// Other providers are left alone.
+	assert.equal((await models.streamSimple({ provider: "local" }).result()).content[0].text, "other");
+
+	// Set-aside logins come back once their time is up: ChatGPT's own estimate, else a quarter hour.
+	now += 16 * 60_000;
+	sent.length = 0;
+	failure = () => undefined;
+	store.exhausted("pi3", now + 60_000);
+	await models.streamSimple(codex).result();
+	assert.deepEqual(sent, ["pi1"]);
+	assert.equal(retryAt("You have hit your ChatGPT usage limit (plus plan). Try again in ~7 min.", 0), 8 * 60_000);
+	assert.equal(retryAt("Codex error: The usage limit has been reached", 0), 15 * 60_000);
 });
