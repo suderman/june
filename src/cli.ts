@@ -83,9 +83,28 @@ const USAGE = `usage:
   june serve              run the daemon
   june telegram           run the Telegram bridge, a client of the daemon`;
 
+/** USAGE's entries for COMMAND, each with its continuation lines; the whole text when none names it. */
+export function usageFor(command: string): string {
+	const lines = USAGE.split("\n").slice(1);
+	const out: string[] = [];
+	let keep = false;
+	for (const line of lines) {
+		if (/^  june\b/.test(line)) keep = line.split(/\s+/)[2] === command;
+		if (keep) out.push(line);
+	}
+	return out.length ? `usage:\n${out.join("\n")}` : USAGE;
+}
+
 // Exit codes: 0 ok, 1 failed or unanswered, 2 usage, 3 daemon unavailable.
 async function main(argv: string[]): Promise<number> {
 	const [command = "tui", ...rest] = argv;
+	// `june ask --help` once sent "--help" to June as a message, and `june quota --help` took it for an account. A help
+	// flag is never passed on: anywhere for most commands, first only for ask and start, whose words are free text.
+	const help = (a: string) => a === "--help" || a === "-h";
+	if (["ask", "start"].includes(command) ? help(rest[0] ?? "") : rest.some(help)) {
+		console.log(usageFor(command));
+		return 0;
+	}
 	const json = rest.includes("--json");
 	const args = rest.filter((a) => a !== "--json");
 	const p = paths();
