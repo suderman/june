@@ -1017,6 +1017,29 @@ cat >"$fixture/launch-tests.el" <<'EOF'
     (set-file-modes june #o755)
     june))
 
+(ert-deftest a-codex-session-started-before-the-launch-is-not-the-new-workers ()
+  ;; Another worker's session in the same directory is still being written, so
+  ;; it is newer than the launch by its last write; only its start tells them apart.
+  (let* ((home (make-temp-file "june-home" t))
+         (process-environment (cons (concat "HOME=" home) process-environment))
+         (dir "/work/june")
+         (since (float-time))
+         (write (lambda (name id started)
+                  (let ((file (expand-file-name (concat "~/.codex/sessions/2026/12/01/" name))))
+                    (make-directory (file-name-directory file) t)
+                    (write-region (concat (json-serialize `((type . "session_meta")
+                                                             (payload . ((id . ,id) (cwd . ,dir)
+                                                                         (timestamp . ,(format-time-string "%FT%T.000Z" started t))))))
+                                          "\n")
+                                  nil file)))))
+    (unwind-protect
+        (progn
+          (funcall write "rollout-old.jsonl" "old" (- since 840))
+          (should-not (org-dispatch--find-session "codex" dir since))
+          (funcall write "rollout-new.jsonl" "new" (+ since 2))
+          (should (equal (org-dispatch--find-session "codex" dir since) "new")))
+      (delete-directory home t))))
+
 (ert-deftest codex-and-antigravity-agents-launch-and-link-the-session-they-start ()
   ;; Neither takes a session ID, so the dispatcher finds the one each starts in
   ;; the task's directory, relabels the terminal with it and links it in the task.
@@ -1029,7 +1052,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                             ,(lambda (dir)
                                (let ((file (expand-file-name "~/.codex/sessions/2026/11/23/rollout-2026-11-23T10-00-00-0000aaaa-0000-0000-0000-000000000001.jsonl")))
                                  (make-directory (file-name-directory file) t)
-                                 (write-region (concat (json-serialize `((type . "session_meta") (payload . ((id . "0000aaaa-0000-0000-0000-000000000001") (cwd . ,dir))))) "\n") nil file)
+                                 (write-region (concat (json-serialize `((type . "session_meta") (payload . ((id . "0000aaaa-0000-0000-0000-000000000001") (cwd . ,dir) (timestamp . ,(format-time-string "%FT%T.000Z" nil t)))))) "\n") nil file)
                                  "0000aaaa-0000-0000-0000-000000000001")))
                          (6 "{\"name\":\"Gyro\",\"slug\":\"gyro\",\"host\":\"kit\",\"harness\":\"agy\",\"model\":\"gemini-4-neon\",\"effort\":\"high\",\"instructions\":\"Cite sources.\",\"problems\":[]}"
                             ("agy" "--model" "gemini-4-neon" "--effort" "high" "--prompt-interactive")

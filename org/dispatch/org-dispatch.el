@@ -30,6 +30,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'cl-lib)
+(require 'parse-time)
 
 (defun org-dispatch--env (name default)
   (let ((value (getenv name)))
@@ -1971,11 +1972,17 @@ Harnesses that pick their own IDs declare a sessionLookup in the shared table."
                       (with-temp-buffer
                         (insert-file-contents file nil 0 65536)
                         (goto-char (point-min))
-                        (let ((meta (ignore-errors
-                                      (json-parse-string (buffer-substring (point) (line-end-position))
-                                                         :object-type 'alist))))
-                          (and (equal (alist-get 'cwd (alist-get 'payload meta)) dir)
-                               (alist-get 'id (alist-get 'payload meta)))))))
+                        (let* ((meta (ignore-errors
+                                       (json-parse-string (buffer-substring (point) (line-end-position))
+                                                          :object-type 'alist)))
+                               (payload (alist-get 'payload meta))
+                               (started (ignore-errors (float-time (parse-iso8601-time-string
+                                                                    (alist-get 'timestamp payload))))))
+                          ;; A session started earlier in DIR, still being written, is another worker's:
+                          ;; its start, not its last write, must follow the launch.
+                          (and (equal (alist-get 'cwd payload) dir)
+                               started (< (- since 5) started)
+                               (alist-get 'id payload))))))
                (sort (file-expand-wildcards (expand-file-name "~/.codex/sessions/*/*/*/rollout-*.jsonl"))
                      #'file-newer-than-file-p)))
     ("agy"
