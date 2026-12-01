@@ -4,11 +4,11 @@ import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { Dispatch, insertAfterPreamble, renderTask, taskBody } from "../src/tools/dispatch.ts";
+import { Dispatch, taskBody } from "../src/tools/dispatch.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { OrgWrites } from "../src/tools/write.ts";
-import { tempDir, testConfig } from "./helpers.ts";
+import { orgFixture, tempDir, testConfig } from "./helpers.ts";
 
 const PROJECT = `#+TITLE: Portal
 #+CATEGORY: portal
@@ -31,17 +31,17 @@ async function fixture() {
 	const agenda = join(tmp.dir, "agenda");
 	await writeFile(agenda, `${project}\n${join(root, "asana.org")}\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: agenda, people: join(root, "people.org") }, dispatch: { hosts: ["kit", "cog"], agents: ["pi", "claude"] } };
+	const init = join(tmp.dir, "init.el");
+	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(root, "work"))} "\\\\.org\\\\'"))\n`);
+	const edit = await orgFixture(config, tmp.dir, [`ORG_DISPATCH_EMACS_INIT=${init}`]);
 	const runs: string[][] = [];
-	const dispatch = new Dispatch(new Org(root), config, async (argv) => {
+	const dispatch = new Dispatch(new Org(root), config, async (argv, ms) => {
 		runs.push([...argv]);
-		// Stands in for org-edit date, as the installed one prints these.
-		if (argv[0] === "org-edit" && argv[1] === "date") {
-			const stamps: Record<string, string> = {
-				"2999-01-01 06:00": "<2999-01-01 Tue 06:00>", "2999-01-01": "<2999-01-01 Tue>", "2000-01-01 06:00": "<2000-01-01 Sat 06:00>",
-				"2999-01-01 9:00-10:30": "<2999-01-01 Tue 09:00-10:30>", "2999-01-01 06:00 +1w": "<2999-01-01 Tue 06:00 +1w>",
-			};
-			if (!(argv[2]! in stamps)) throw new Error(`not a date: ${argv[2]}`);
-			return `${stamps[argv[2]!]}\n`;
+		if (argv[0] === "org-edit" && ["queue-task", "create-project"].includes(argv[1]!)) {
+			const out = await edit(argv, ms);
+			if (argv[1] === "create-project")
+				await writeFile(agenda, await readFile(join(tmp.dir, "org-state/org-dispatch/agenda-files")));
+			return out;
 		}
 		if (argv[0] === "org-edit" && argv[1] === "stop-task") return JSON.stringify({ id: "resume123", title: "Existing thread", state: "HOLD", stopped: true, replay: false });
 		if (argv[0] === "org-edit" && argv[1] === "remove-dependencies") return JSON.stringify({ id: "resume123", title: "Existing thread", state: "HOLD", depends: ["id:keep"], written: true });
@@ -52,7 +52,7 @@ async function fixture() {
 		}
 		return "Queued task\t~/src/studio/portal\tsettling\n";
 	});
-	return { ...tmp, root, project, dispatch, runs, config };
+	return { ...tmp, root, project, dispatch, runs, config, edit };
 }
 
 const request = { file: "work/studio/portal/portal.org", title: "Investigate the flaky login test", host: "kit", review: true, key: "inst:7" };
@@ -70,7 +70,7 @@ test("a queued task is a new first heading with its agent and host in the drawer
 	assert.equal(text.match(/^\* AUTO /gm)?.length, 1);
 	assert.match(
 		text,
-		/Repositories:\n- portal: \[\[file:~\/src\/studio\/portal\/\]\[local\]\]\n\n\* AUTO Investigate the flaky login test\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\nJune queued this because Alex asked for it.\n\n\*\* Scope\nFind why login fails one run in ten.\n\n\* PROG Existing thread\n/,
+		/Repositories:\n- portal: \[\[file:~\/src\/studio\/portal\/\]\[local\]\]\n\n\* AUTO Investigate the flaky login test\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:END:\nJune queued this because Alex asked for it.\n\n\*\* Scope\nFind why login fails one run in ten.\n\n\* PROG Existing thread\n/,
 	);
 });
 
@@ -96,7 +96,7 @@ test("June can give a task to roster agents in order, with a harness as the unna
 		await mkdir(join(f.root, "june-data", "clankers", slug!), { recursive: true });
 		await writeFile(join(f.root, "june-data", "clankers", slug!, "CARD.org"), card!);
 	}
-	const dispatch = new Dispatch(new Org(f.root), { ...f.config, soulFile }, async () => "");
+	const dispatch = new Dispatch(new Org(f.root), { ...f.config, soulFile }, f.edit);
 	await dispatch.queue({ ...request, body, agents: ["bolt", "pi"] });
 	const text = await readFile(f.project, "utf8");
 	assert.match(text, /^:ID: .+\n:AGENTS: bolt pi\n:HOST: kit$/m);
@@ -115,9 +115,14 @@ test("a queued task naming no agent goes to the clankers that own its file", asy
 		await mkdir(join(f.root, "june-data", "clankers", slug!), { recursive: true });
 		await writeFile(join(f.root, "june-data", "clankers", slug!, "CARD.org"), `* ${slug}\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:OWNS: ${owns}\n:END:\n`);
 	}
-	const dispatch = new Dispatch(new Org(f.root), { ...f.config, soulFile }, async () => "");
-	await dispatch.queue({ ...request, body });
+	const dispatch = new Dispatch(new Org(f.root), { ...f.config, soulFile }, f.edit);
+	const first = await dispatch.queue({ ...request, body });
 	assert.match(await readFile(f.project, "utf8"), /^:ID: .+\n:AGENTS: ledger\n:HOST: kit$/m);
+	await writeFile(join(f.root, "june-data", "clankers", "ledger", "CARD.org"), "* Ledger\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:END:\n");
+	const replay = await dispatch.queue({ ...request, body });
+	assert.equal(replay.id, first.id);
+	assert.equal(replay.written, false, "a later ownership change does not change the original request");
+	assert.match(await readFile(f.project, "utf8"), /^:AGENTS: ledger$/m);
 	await dispatch.queue({ ...request, body, key: "inst:40", title: "Named", agent: "pi" });
 	assert.match(await readFile(f.project, "utf8"), /^\* AUTO Named\n:PROPERTIES:\n:ID: .+\n:AGENT: pi\n/m, "a named agent wins over the owner");
 });
@@ -125,19 +130,21 @@ test("a queued task naming no agent goes to the clankers that own its file", asy
 test("a scheduled task is written with its SCHEDULED line in the one save, and a replay finds it after the time passes", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const first = await f.dispatch.queue({ ...request, body, scheduled: "2999-01-01 06:00" });
-	assert.deepEqual([first.written, first.scheduled], [true, "<2999-01-01 Tue 06:00>"]);
+	const first = await f.dispatch.queue({ ...request, body, scheduled: "2036-01-01 06:00" });
+	assert.deepEqual([first.written, first.scheduled], [true, "<2036-01-01 Tue 06:00>"]);
 	assert.deepEqual(f.runs.filter((argv) => argv[0] !== "org-edit"), [], "queueing alone starts nothing");
 	const text = await readFile(f.project, "utf8");
-	assert.match(text, /^\* AUTO Investigate the flaky login test\nSCHEDULED: <2999-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\n/m);
-	// Replayed long after: the heading is found, not refused as past, and nothing is written twice.
-	const later = new Dispatch(new Org(f.root), f.config, async (argv) => argv[1] === "date" ? "<2999-01-01 Tue 06:00>\n" : "", () => Date.UTC(3000, 0, 1));
-	const again = await later.queue({ ...request, body, scheduled: "2999-01-01 06:00" });
-	assert.deepEqual([again.written, again.id, again.scheduled], [false, first.id, "<2999-01-01 Tue 06:00>"]);
-	assert.equal(await readFile(f.project, "utf8"), text);
+	assert.match(text, /^\* AUTO Investigate the flaky login test\nSCHEDULED: <2036-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:END:\n/m);
+	// A later resume can replace JUNE_REQUEST. The deterministic ID still finds the original creation.
+	const resumed = text.replace(":JUNE_REQUEST: inst:7", ":JUNE_REQUEST: new-resume");
+	await writeFile(f.project, resumed);
+	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2000-01-01 06:00" }), /request key reused with different content/);
+	const again = await f.dispatch.queue({ ...request, body, scheduled: "2036-01-01 06:00" });
+	assert.deepEqual([again.written, again.id, again.scheduled], [false, first.id, "<2036-01-01 Tue 06:00>"]);
+	assert.equal(await readFile(f.project, "utf8"), resumed);
 	// A date alone is midnight in the Org zone; an empty string from the model means unscheduled.
-	await f.dispatch.queue({ ...request, title: "Date only", body, key: "inst:20", scheduled: "2999-01-01" });
-	assert.match(await readFile(f.project, "utf8"), /^\* AUTO Date only\nSCHEDULED: <2999-01-01 Tue>\n:PROPERTIES:$/m);
+	await f.dispatch.queue({ ...request, title: "Date only", body, key: "inst:20", scheduled: "2036-01-01" });
+	assert.match(await readFile(f.project, "utf8"), /^\* AUTO Date only\nSCHEDULED: <2036-01-01 Tue>\n:PROPERTIES:$/m);
 	const now = await f.dispatch.queue({ ...request, title: "Right away", body, key: "inst:21", scheduled: "" });
 	assert.equal(now.scheduled, undefined);
 	assert.match(await readFile(f.project, "utf8"), /^\* AUTO Right away\n:PROPERTIES:$/m);
@@ -148,31 +155,23 @@ test("scheduling refuses a past time, ranges, repeaters, and bad dates without w
 	t.after(f.cleanup);
 	const before = await readFile(f.project, "utf8");
 	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2000-01-01 06:00" }), /<2000-01-01 Sat 06:00> has already passed in the Org zone; omit scheduled to start now/);
-	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2999-01-01 9:00-10:30" }), /without a range or repeater/);
-	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2999-01-01 06:00 +1w" }), /without a range or repeater/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2036-01-01 9:00-10:30" }), /without a range or repeater/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2036-01-01 06:00 +1w" }), /without a range or repeater/);
 	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "someday" }), /not a date/);
-	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "<2999-01-01 Tue 06:00>" }), /without brackets/);
-	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2999-01-01\nSCHEDULED: <2000-01-01>" }), /one line/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "<2036-01-01 Tue 06:00>" }), /without brackets/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2036-01-01\nSCHEDULED: <2000-01-01>" }), /one line/);
 	assert.equal(await readFile(f.project, "utf8"), before);
 });
 
-test("renderTask puts SCHEDULED on the planning line, before the drawer", () => {
-	assert.equal(
-		renderTask({ ...request, body: "Body.", agent: "claude" }, "id-1", "<2999-01-01 Tue 06:00>"),
-		"* AUTO Investigate the flaky login test\nSCHEDULED: <2999-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: id-1\n:AGENT: claude\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\nBody.\n",
-	);
+test("queue renders its scheduling and approval metadata in dispatcher layout", async (t) => {
+	const f = await fixture();
+	t.after(f.cleanup);
+	const queued = await f.dispatch.queue({ ...request, body: "Body.", review: "agent", shareDir: true, agent: "claude", scheduled: "2036-01-01 06:00" });
+	assert.equal((await readFile(f.project, "utf8")).replace(/^:JUNE_QUEUE_HASH: [0-9a-f]{64}\n/m, ""), PROJECT.replace("* PROG", (
+		`* AUTO ${request.title}\nSCHEDULED: <2036-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: ${queued.id}\n:AGENT: claude\n` +
+		":HOST: kit\n:JUNE_REQUEST: inst:7\n:SHARE_DIR: yes\n:REVIEW: agent\n:END:\nBody.\n\n* PROG"
+	)));
 });
-
-test("renderTask writes who reviews: nothing for the user, no when waived, agent for a standing agent review", () => {
-	const drawer = (review: boolean | "agent") => /:REVIEW: \w+/.exec(renderTask({ ...request, body: "Body.", review }, "id-1"))?.[0];
-	assert.deepEqual([drawer(true), drawer(false), drawer("agent")], [undefined, ":REVIEW: no", ":REVIEW: agent"]);
-});
-
-test("renderTask marks a task that shares its directory, and nothing otherwise", () => {
-	assert.match(renderTask({ ...request, body: "Body.", shareDir: true }, "id-1"), /^:SHARE_DIR: yes$/m);
-	assert.doesNotMatch(renderTask({ ...request, body: "Body." }, "id-1"), /SHARE_DIR/);
-});
-
 test("queueing refuses files and requests the dispatcher should not get", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
@@ -215,9 +214,9 @@ test("project creation refuses bad paths, metadata, conflicts, and symlink escap
 	const project = { domain: "june", project: "check-disk", title: "Disk check" };
 	for (const bad of ["../outside", "archive", ".hidden", "disk.sync-conflict-ABC", "a/b"])
 		await assert.rejects(f.dispatch.createProject({ ...project, project: bad }), /plain directory names/);
-	await assert.rejects(f.dispatch.createProject({ ...project, title: "title\n* AUTO Surprise" }), /one non-empty line/);
+	await assert.rejects(f.dispatch.createProject({ ...project, title: "title\n* AUTO Surprise" }), /one nonempty line/);
 	await assert.rejects(f.dispatch.createProject({ ...project, github: "https://example.com/a/b" }), /github must/);
-	await assert.rejects(f.dispatch.createProject({ ...project, dir: join(f.dir, "absent") }), /not a directory/);
+	await assert.rejects(f.dispatch.createProject({ ...project, dir: join(f.dir, "absent") }), /not (an existing absolute or ~\/|a) directory/);
 	await mkdir(join(f.root, "work/june/check-disk"), { recursive: true });
 	await writeFile(join(f.root, "work/june/check-disk/check-disk.sync-conflict-ABC.org"), "conflict");
 	await assert.rejects(f.dispatch.createProject(project), /conflict copy/);
@@ -230,9 +229,12 @@ test("project creation refuses bad paths, metadata, conflicts, and symlink escap
 test("an undiscovered new record stays empty and can be retried after agenda refresh", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const stale = new Dispatch(new Org(f.root), f.config, async () => "");
+	const stale = new Dispatch(new Org(f.root), f.config, await orgFixture(f.config, f.dir, [
+		`ORG_DISPATCH_EMACS_INIT=${join(f.dir, "stale.el")}`,
+	]));
+	await writeFile(join(f.dir, "stale.el"), `(require 'org)\n(setq org-agenda-files (list ${JSON.stringify(f.project)}))\n`);
 	const project = { domain: "june", project: "check-disk", title: "Disk check" };
-	await assert.rejects(stale.createProject(project), /not an agenda file/);
+	await assert.rejects(stale.createProject(project), /not a writable agenda file/i);
 	const file = "work/june/check-disk/check-disk.org";
 	assert.doesNotMatch(await readFile(join(f.root, file), "utf8"), /^\* /m);
 	await assert.rejects(stale.queue({ ...request, body, file }), /not an agenda file/);
@@ -401,13 +403,8 @@ test("the body always has the same shape, whatever the model sends", () => {
 test("queueing refuses a working directory that does not exist", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await assert.rejects(f.dispatch.queue({ ...request, body, dir: join(f.dir, "nope") }), /not a directory/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, dir: join(f.dir, "nope") }), /not (an existing absolute or ~\/|a) directory/);
 	assert.equal((await f.dispatch.queue({ ...request, body, dir: f.dir })).written, true);
-});
-
-test("insertion keeps a file without headings and one that starts with a heading valid", () => {
-	assert.equal(insertAfterPreamble("#+TITLE: X\n", "* AUTO A :kit:\n"), "#+TITLE: X\n\n* AUTO A :kit:\n");
-	assert.equal(insertAfterPreamble("* TODO B\n", "* AUTO A :kit:\n"), "* AUTO A :kit:\n\n* TODO B\n");
 });
 
 const hasDispatcher = (() => {
@@ -469,7 +466,7 @@ test("org-dispatch itself sees the task June wrote", { skip: !hasDispatcher && "
 	const out = execFileSync("org-dispatch", ["scan"], options);
 	assert.match(out, /^Investigate the flaky login test\t.*\tnew$/m, "June's complete request skips settling");
 	const actual = new Dispatch(new Org(f.root), { ...f.config, org: { ...f.config.org, root: f.root, agendaFiles: join(f.dir, "state/org-dispatch/agenda-files") } },
-		async (argv) => execFileSync(argv[0]!, argv.slice(1), options));
+		async (argv) => execFileSync("bash", [join(import.meta.dirname, "../org/edit/org-edit"), ...argv.slice(1)], { ...options, env: { ...options.env, ORG_EDIT_EL: undefined, ORG_DISPATCH_EL: undefined } }));
 	const project = await actual.createProject({ domain: "june", project: "new-oneoff", title: "New one-off" });
 	await actual.queue({ ...request, file: project.file, title: "Check free disk space", body, key: "inst:9" });
 	const scan = execFileSync("org-dispatch", ["scan"], options);
@@ -484,8 +481,7 @@ test("org-dispatch itself sees the task June wrote", { skip: !hasDispatcher && "
 	assert.match(written, new RegExp(`^\\* AUTO Wait for the future\\nSCHEDULED: <${next} [A-Z][a-z]{2} 06:00>\\n:PROPERTIES:\\n:ID: [0-9a-f-]{36}\\n:AGENT: claude\\n`, "m"));
 	await assert.rejects(actual.queue({ ...request, title: "Nonexistent day", body, key: "inst:32", scheduled: "2027-02-30 06:00" }), /2027-02-30/);
 	assert.doesNotMatch(await readFile(f.project, "utf8"), /Nonexistent day/);
-	const due = renderTask({ ...request, title: "Due already", body, key: "inst:31", agent: "claude" }, "11111111-2222-4333-8444-555555555555", "<2000-01-01 Sat 06:00>");
-	await writeFile(f.project, insertAfterPreamble(written, due));
+	await writeFile(f.project, written.replace("* PROG Existing", "* AUTO Due already\nSCHEDULED: <2000-01-01 Sat 06:00>\n:PROPERTIES:\n:JUNE_REQUEST: inst:31\n:SHARE_DIR: yes\n:END:\n\n* PROG Existing"));
 	const held = execFileSync("org-dispatch", ["scan"], options);
 	assert.doesNotMatch(held, /^Wait for the future\t/m, "a future SCHEDULED holds June's task");
 	assert.match(held, /^Due already\t.*\tnew$/m, "once its time has passed, June's task launches without settling");
@@ -506,7 +502,7 @@ test("a plan is checked before org-dispatch plan sees it, and its tasks are June
 	const ids = ["11111111-0000-5000-a000-000000000001", "11111111-0000-5000-a000-000000000002"];
 	let spec: { tasks: { key: string; depends?: string[]; host: string; agent: string; shareDir?: boolean }[] } | undefined;
 	const dispatch = new Dispatch(new Org(f.root), f.config, async (argv) => {
-		if (argv[0] === "org-edit") return "";
+		if (argv[1] !== "plan") return "";
 		spec = JSON.parse(await readFile(argv[2]!, "utf8"));
 		const text = await readFile(f.project, "utf8");
 		// What org-dispatch plan writes, here with the first task already reviewed down to EVAL.
@@ -546,7 +542,7 @@ test("org-dispatch writes June's plan and holds the later task until the first i
 		},
 	};
 	const actual = new Dispatch(new Org(f.root), { ...f.config, org: { ...f.config.org, agendaFiles: join(f.dir, "agenda") } },
-		async (argv) => execFileSync(argv[0]!, argv.slice(1), options));
+		async (argv) => execFileSync("bash", [join(import.meta.dirname, "../org/edit/org-edit"), ...argv.slice(1)], { ...options, env: { ...options.env, ORG_EDIT_EL: undefined, ORG_DISPATCH_EL: undefined } }));
 	const plan = { key: "june-inst-4", title: "Portal launch", file: request.file, tasks: [planTask("a"), planTask("b", { depends: ["a"] })] };
 	const planned = await actual.plan(plan);
 	const written = await readFile(f.project, "utf8");
@@ -692,7 +688,7 @@ test("queue cutoff and lookup use the Emacs schedule instant in a spring gap", {
 	t.after(f.cleanup);
 	const zone = "America/New_York";
 	await mkdir(f.options.env.JUNE_CONFIG_DIR, { recursive: true });
-	await writeFile(join(f.options.env.JUNE_CONFIG_DIR, "config.json"), JSON.stringify({ topology: { zone } }));
+	await writeFile(join(f.options.env.JUNE_CONFIG_DIR, "config.json"), JSON.stringify({ topology: { zone }, org: f.config.org }));
 	const org = new Org(f.root, undefined, zone);
 	const config = { ...f.config, topology: { zone } };
 	const gap = { ...request, body, scheduled: "2027-03-14 02:30" };
@@ -700,7 +696,13 @@ test("queue cutoff and lookup use the Emacs schedule instant in a spring gap", {
 	let now = at - 30 * 60 * 1000;
 
 	assert.equal(f.run(["org-edit", "date", gap.scheduled]).trim(), "<2027-03-14 Sun 02:30>");
-	const dispatch = new Dispatch(org, config, async (argv) => f.run(argv), () => now);
+	const dispatch = new Dispatch(org, config, async (argv) => execFileSync("flock", ["--close", "-n",
+		join(f.runtime, "org-dispatch.lock"), "emacs", "-Q", "--batch", "-L", join(import.meta.dirname, "../org/edit"),
+		"-L", join(import.meta.dirname, "../org/dispatch"), "-l", "org-edit", "--eval",
+		`(let ((command-line-args-left (list ${argv.slice(2).map((value) => JSON.stringify(value)).join(" ")})))
+		   (cl-letf (((symbol-function 'float-time) (lambda (&optional _) ${now / 1000})))
+		     (org-edit-queue-task)))`,
+	], f.options));
 	const result = await dispatch.queue(gap);
 	assert.equal(result.written, true);
 	assert.equal((await org.byHeading(request.file, `id:${result.id}`))?.scheduledAt, at);
@@ -938,11 +940,11 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	const f = await removalFixture();
 	t.after(f.cleanup);
 	const org = new Org(f.root);
-	const writes = new OrgWrites(org, f.config, async (argv) => f.run(argv));
+	const writes = new OrgWrites(org, f.config, f.edit);
 	const task = { file: request.file, title: "Build review loop", body: "Alex asked for an independently reviewed change." };
-	assert.equal((await writes.addTask(task)).written, true);
+	assert.equal((await writes.addTask(task, "inst:create")).written, true);
 	assert.match((await org.read(task.file, task.title)).text, /^:JUNE_CREATED: yes$/m);
-	assert.equal((await writes.addTask(task)).written, false, "creation replay preserves the existing marker");
+	assert.equal((await writes.addTask(task, "inst:create")).written, false, "creation replay preserves the existing marker");
 	const resume = { file: task.file, heading: task.title, expected: "TODO" as const, host: "kit", note: "Alex asked to queue this task.", key: "inst:create1" };
 	const queued = await f.dispatch.resume(resume, idleHerdr);
 	const auto = await readFile(f.project, "utf8");
@@ -967,7 +969,7 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	}
 	const before = await readFile(f.project, "utf8");
 	assert.equal((await writes.addTask({ file: task.file, title: "Existing thread" })).written, false);
-	assert.equal(await readFile(f.project, "utf8"), before, "reusing Alex's task never stamps June as creator");
+	assert.equal((await readFile(f.project, "utf8")).replace(/:PROPERTIES:\n:JUNE_AUTHOR_[^\n]+\n:END:\n/g, ""), before, "only the receipt is added to a reused task");
 	f.run(["org-edit", "todo", f.project, "Existing thread", "HOLD", "--expect", "PROG"]);
 	await f.dispatch.resume({ ...resume, heading: "Existing thread", expected: "HOLD", key: "inst:alex" }, idleHerdr);
 	f.run(["org-edit", "todo", f.project, "Existing thread", "EVAL", "--expect", "AUTO"]);

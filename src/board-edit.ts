@@ -5,16 +5,13 @@
 // overwritten. These are the user's acts, sent by their client and written in their name; June is not asked. In a
 // protected file (org.protected), which another program rebuilds, the boards only set TODO or DONE.
 import { SETTABLE, states } from "./task-states.ts";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
-import { OrgEditError, type OrgWorker, OrgWorkerDown } from "./org-worker.ts";
+import { OrgEditError, type OrgWorker } from "./org-worker.ts";
+import { TaskCommands } from "./task-commands.ts";
 import { findCard, readClankers } from "./roster.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
-
-const REPO = dirname(import.meta.dirname);
-/** This checkout's org-edit, so the boards use the commands they were written with; it shares the dispatcher's lock. */
-const ORG_EDIT = join(REPO, "org/edit/org-edit");
 
 export type TaskEdit =
 	| { action: "state"; state: (typeof SETTABLE)[number]; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
@@ -46,15 +43,13 @@ function said(error: unknown): string {
 
 export class TaskEdits {
 	readonly #config: Config;
-	readonly #run: Run;
-	readonly #org: OrgWorker | undefined;
+	readonly #commands: TaskCommands;
 	readonly #dataDir: string | undefined;
 
 	/** ORG, June's long-running Emacs, makes the edits when it is up; RUN runs the org-edit wrapper otherwise. */
-	constructor(config: Config, run: Run = runProcess, org?: OrgWorker, dataDir?: string) {
+	constructor(config: Config, run: Run = runProcess, org?: OrgWorker, dataDir?: string, commands = new TaskCommands(run, org)) {
 		this.#config = config;
-		this.#run = run;
-		this.#org = org;
+		this.#commands = commands;
 		this.#dataDir = dataDir;
 	}
 
@@ -155,20 +150,10 @@ export class TaskEdits {
 
 	/** One org-edit call, waiting its turn behind a dispatcher pass rather than failing. */
 	async #edit(...args: string[]): Promise<string> {
-		if (this.#org) {
-			try {
-				return await this.#org.edit(args, LOCK_WAIT_S);
-			} catch (error) {
-				if (error instanceof OrgEditError) throw new Error(said({ stderr: error.message, exitCode: error.exitCode }));
-				if (!(error instanceof OrgWorkerDown)) throw error;
-				// The worker is down: the one-off command still works, only slower.
-			}
-		}
-		const argv = ["env", `ORG_EDIT_PROTECTED=${protectedOf(this.#config.org).join(":")}`, `ORG_EDIT_WAIT=${LOCK_WAIT_S}`, "bash", ORG_EDIT, ...args];
 		try {
-			return await this.#run(argv, (LOCK_WAIT_S + 60) * 1000);
+			return await this.#commands.edit(args, (LOCK_WAIT_S + 60) * 1000, { wait: LOCK_WAIT_S, protected: protectedOf(this.#config.org).join(":") });
 		} catch (error) {
-			throw new Error(said(error));
+			throw new Error(said(error instanceof OrgEditError ? { stderr: error.message, exitCode: error.exitCode } : error));
 		}
 	}
 }

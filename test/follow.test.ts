@@ -10,7 +10,7 @@ import { createDispatchExtension, improveBody } from "../src/tools/dispatch.ts";
 import { createFollowTask, decide, follow, FOLLOW_DEFAULTS, progressDue } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { createOrgExtension, Org } from "../src/tools/org.ts";
-import { ask, openTestDaemon, tempDir, testConfig, until, hcStatus } from "./helpers.ts";
+import { ask, openTestDaemon, orgFixture, tempDir, testConfig, until, hcStatus } from "./helpers.ts";
 
 const input = { id: "abc12345", title: "Check docs", host: "kit", queuedAt: 0 };
 const min = 60_000;
@@ -124,10 +124,11 @@ test("queueing and correcting a future start keeps one follow without starting t
 	await writeFile(file, "#+TITLE: Todo\n");
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
+	const edit = await orgFixture(config, tmp.dir);
 	const runs: string[][] = [];
 	const extension = createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async (args) => {
 		runs.push([...args]);
-		if (args[0] === "org-edit" && args[1] === "date") return "<2036-12-31 Wed 09:30>\n";
+		if (args[0] === "org-edit" && args[1] === "queue-task") return edit(args, 60_000);
 		assert.deepEqual(args.slice(0, 3), ["org-edit", "reschedule-task", file]);
 		const id = args[3]!.slice(3);
 		const task = await new Org(root).read("todo.org", `id:${id}`);
@@ -149,7 +150,7 @@ test("queueing and correcting a future start keeps one follow without starting t
 	t.after(() => daemon.close());
 	await ask(tmp.paths.socket, "queue it for the 31st");
 	assert.match(await readFile(file, "utf8"), /^\* AUTO Check docs\nSCHEDULED: <2036-12-31 Wed 09:30>\n:PROPERTIES:\n/m);
-	assert.deepEqual(runs, [["org-edit", "date", "2036-12-31 9:30"]], "nothing starts the dispatcher for a task it would only skip");
+	assert.deepEqual(runs.map((argv) => argv.slice(0, 3)), [["org-edit", "queue-task", file]], "nothing starts the dispatcher for a task it would only skip");
 	assert.match(JSON.stringify((await daemon.root.context(BG)).entries), /SCHEDULED for <2036-12-31 Wed 09:30>, Org time/, "the tool result tells June when it starts");
 	const followers = async () => (await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").map((task) => task.record.id);
 	const before = await followers();
@@ -162,7 +163,7 @@ test("queueing and correcting a future start keeps one follow without starting t
 		fauxAssistantMessage("Moved to the evening."),
 	]);
 	await ask(tmp.paths.socket, "I meant 9:30 p.m.");
-	assert.deepEqual(runs.map((argv) => argv.slice(0, 2)), [["org-edit", "date"], ["org-edit", "reschedule-task"]]);
+	assert.deepEqual(runs.map((argv) => argv.slice(0, 2)), [["org-edit", "queue-task"], ["org-edit", "reschedule-task"]]);
 	assert.match(JSON.stringify((await daemon.root.context(BG)).entries), /The task stays queued; the timer launches it when eligible/);
 	await new Promise((r) => setTimeout(r, 600));
 	assert.equal((await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow").length, 0, "no stall report while it waits");
@@ -267,10 +268,10 @@ test("June queues a plan, follows every task, and closing the first after review
 	const runs: string[][] = [];
 	let spec: { key: string; title: string; file: string; tasks: { key: string; title: string; body: string; host: string; agent: string; depends?: string[] }[] } | undefined;
 	const ids: Record<string, string> = { api: "aaaaaaaa-0000-5000-a000-000000000001", site: "aaaaaaaa-0000-5000-a000-000000000002" };
-	// Stands in for org-dispatch plan and org-edit, writing what they write.
+	// Stands in for org-edit plan and org-edit, writing what they write.
 	const extension = createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async (args) => {
 		runs.push([...args]);
-		if (args[0] === "org-dispatch" && args[1] === "plan") {
+		if (args[0] === "org-edit" && args[1] === "plan") {
 			spec = JSON.parse(await readFile(args[2]!, "utf8"));
 			const text = spec!.tasks.map((task) => [
 				`* AUTO ${task.title}`, ":PROPERTIES:", `:ID: ${ids[task.key]}`, `:HOST: ${task.host}`, `:AGENT: ${task.agent}`, `:PLAN_REQUEST: ${spec!.key}`,
@@ -310,7 +311,7 @@ test("June queues a plan, follows every task, and closing the first after review
 	const setState = async (title: string, from: string, to: string) => replaceFile(file, (await readFile(file, "utf8")).replace(`* ${from} ${title}`, `* ${to} ${title}`));
 
 	await ask(tmp.paths.socket, "queue the portal launch plan");
-	assert.ok(spec, "the plan went through org-dispatch plan");
+	assert.ok(spec, "the plan went through org-edit plan");
 	assert.match(spec!.key, /^june-inst-\d+$/);
 	assert.deepEqual(spec!.tasks.map((task) => [task.key, task.depends]), [["api", undefined], ["site", ["api"]]]);
 	assert.match(spec!.tasks[1]!.body, /^Queued by June: Alex asked for the portal launch plan\.\n\n\*\* Scope\nUse the API\.\n\n\*\* Checklist\n- \[ \] Call the endpoint$/);
@@ -483,8 +484,10 @@ test("june_improve writes the user's words, June's reading, and the transcript c
 	const clanker = join(tmp.dir, "clankers", "bolt");
 	await mkdir(clanker, { recursive: true });
 	await writeFile(join(clanker, "CARD.org"), "* Bolt\n:PROPERTIES:\n:HOST: cog\n:HARNESS: claude\n:END:\n");
+	const edit = await orgFixture(config, tmp.dir);
 	const kicks: string[][] = [];
 	const extension = createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async (args) => {
+		if (args[0] === "org-edit" && args[1] === "queue-task") return edit(args, 60_000);
 		kicks.push([...args]);
 		return "";
 	}, { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
@@ -514,7 +517,7 @@ test("june_improve writes the user's words, June's reading, and the transcript c
 	const before = Date.now();
 	assert.equal((await ask(tmp.paths.socket, "can you get that fixed?")).text, "Queued a fix.");
 	const text = await readFile(file, "utf8");
-	assert.match(text, /^\* AUTO Let June give timed updates\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: claude\n:HOST: lab\n:JUNE_REQUEST: inst:\d+\n:DIR: \/.+\n:END:\nQueued by June: /m);
+	assert.match(text, /^\* AUTO Let June give timed updates\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: claude\n:HOST: lab\n:JUNE_REQUEST: inst:\d+\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:DIR: \/.+\n:END:\nQueued by June: /m);
 	assert.match(text, /In their words: «why can't you update me every 5 minutes\?»/);
 	const since = Date.parse(/--since (\S+) --detail/.exec(text)![1]!);
 	assert.ok(Math.abs(since - (before - 20 * min)) < 5000, "the transcript starts where the exchange began");
@@ -522,7 +525,7 @@ test("june_improve writes the user's words, June's reading, and the transcript c
 
 	assert.equal((await ask(tmp.paths.socket, "give Bolt the follow-up on cog")).text, "Queued a follow-up.");
 	const queued = await readFile(file, "utf8");
-	assert.match(queued, /^\* AUTO Send a remote follow-up to Bolt\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENTS: bolt pi\n:HOST: cog\n:JUNE_REQUEST: inst:\d+\n:END:\nQueued by June: /m);
+	assert.match(queued, /^\* AUTO Send a remote follow-up to Bolt\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENTS: bolt pi\n:HOST: cog\n:JUNE_REQUEST: inst:\d+\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:END:\nQueued by June: /m);
 	assert.equal(queued.match(/The conversation is on lab: read it there with =june transcript/g)?.length, 2, "the transcript stays on the daemon host");
 	assert.doesNotMatch(queued, /:REVIEW: no/, "review stays on");
 	assert.equal((await ask(tmp.paths.socket, "try an unknown worker")).text, "No such worker.");
@@ -543,9 +546,11 @@ test("June reads and closes her own reviewed EVAL task before reporting through 
 	await writeFile(file, "#+TITLE: Todo\n");
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
+	const edit = await orgFixture(config, tmp.dir);
 	const herdr = new Herdr(config.herdr, hcStatus("working"));
 	const edits: string[][] = [];
 	const dispatch = createDispatchExtension(config, new Org(root), herdr, "inst", async (args) => {
+		if (args[0] === "org-edit" && args[1] === "queue-task") return edit(args, 60_000);
 		if (args[0] === "org-edit") {
 			edits.push([...args]);
 			await replaceFile(file, (await readFile(file, "utf8")).replace("* EVAL Check docs", "* DONE Check docs"));
@@ -602,9 +607,11 @@ test("resuming after EVAL and HOLD follows each new run without duplicate report
 	await writeFile(file, "#+TITLE: Todo\n");
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
+	const edit = await orgFixture(config, tmp.dir);
 	let kicks = 0;
 	const extension = createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async (args) => {
 		if (args[0] === "systemctl") { kicks++; return ""; }
+		if (args[0] === "org-edit" && args[1] === "queue-task") return edit(args, 60_000);
 		assert.equal(args[0], "org-edit");
 		const text = await readFile(file, "utf8");
 		const expected = args[args.indexOf("--expect") + 1]!;
@@ -897,8 +904,9 @@ test("following survives a daemon restart", async (t) => {
 	await writeFile(file, "#+TITLE: Todo\n");
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
+	const edit = await orgFixture(config, tmp.dir);
 	const extension = () =>
-		createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async () => "", {
+		createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async (args) => args[0] === "org-edit" && args[1] === "queue-task" ? edit(args, 60_000) : "", {
 			intervalMs: 40,
 			launchMs: 60_000,
 			maxMs: 3_600_000,

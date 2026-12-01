@@ -1,9 +1,8 @@
-// Queue new AUTO tasks for org-dispatch, and nudge this host's dispatcher. June writes the heading as text, as agents
-// do; resuming existing headings goes through org-edit. The dispatcher, not June, launches the work.
+// Queue and edit tasks through Org. The dispatcher launches the work.
 import { startsWithTaskState, states } from "../task-states.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
@@ -15,7 +14,8 @@ import { leaderboard, listRuns } from "../runs.ts";
 import { type Run, runProcess } from "./herdr.ts";
 import { createFollowTask, FOLLOW_DEFAULTS, type FollowInput, type FollowOptions, follow, listFollowing } from "./follow.ts";
 import type { Herdr } from "./herdr.ts";
-import { type Org, orgTime, parseHeading } from "./org.ts";
+import { type Org, parseHeading } from "./org.ts";
+import { TaskCommands } from "../task-commands.ts";
 import { User, user } from "../user.ts";
 
 export type ReviewRequest = {
@@ -58,21 +58,6 @@ export type QueueRequest = {
 	/** When the dispatcher may start it, as org-edit date takes it, such as `2026-11-07 09:30` or `fri 9:30`; unset starts now. */
 	scheduled?: string;
 };
-
-/**
- * The heading text June writes: keyword, title, the SCHEDULED planning line when it waits, a property drawer that names
- * the agent and host, then the body. `stamp` is the Org timestamp org-edit made from `request.scheduled`.
- */
-export function renderTask(request: QueueRequest, id: string, stamp?: string): string {
-	const agent = request.agents?.length ? `:AGENTS: ${request.agents.join(" ")}` : `:AGENT: ${request.agent ?? "pi"}`;
-	const properties = [`:ID: ${id}`, agent, `:HOST: ${request.host}`, `:JUNE_REQUEST: ${request.key}`];
-	if (request.dir) properties.push(`:DIR: ${request.dir}`);
-	if (request.shareDir) properties.push(":SHARE_DIR: yes");
-	if (request.review === false) properties.push(":REVIEW: no");
-	if (request.review === "agent") properties.push(":REVIEW: agent");
-	const body = request.body.trim();
-	return [`* AUTO ${request.title}`, ...(stamp ? [`SCHEDULED: ${stamp}`] : []), ":PROPERTIES:", ...properties, ":END:", ...(body ? [body] : []), ""].join("\n");
-}
 
 /** The agents June may choose for a task: `dispatch.agents`, or her default agent alone. */
 export function dispatchAgents(dispatch: Config["dispatch"]): readonly string[] {
@@ -184,14 +169,6 @@ export function improveBody(complaint: string, gap: string, since: Date, host: s
 	});
 }
 
-/** Insert `text` before the first heading, newest first, as project files keep their threads. */
-export function insertAfterPreamble(content: string, text: string): string {
-	const first = /^\* /m.exec(content);
-	if (first === null) return `${content.replace(/\n*$/, "\n\n")}${text}`;
-	const before = content.slice(0, first.index).replace(/\n*$/, "");
-	return `${before ? `${before}\n\n` : ""}${text}\n${content.slice(first.index)}`;
-}
-
 /**
  * An agenda Org file June may write: never asana.org (rebuilt from Asana), the inbox, archives, or a file with a
  * Syncthing conflict copy beside it, and only files on the agenda, where the dispatcher and the user's phone see them.
@@ -298,25 +275,13 @@ export class Dispatch {
 	readonly #config: Config;
 	readonly #run: Run;
 
-	readonly #now: () => number;
+	readonly #commands: TaskCommands;
 
-	constructor(org: Org, config: Config, run: Run = runProcess, now: () => number = Date.now) {
+	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run)) {
 		this.#org = org;
 		this.#config = config;
 		this.#run = run;
-		this.#now = now;
-	}
-
-	/** The Org timestamp for `when`, made by org-edit as for any other date, refused unless it is one plain start. */
-	async #stamp(when: string): Promise<string> {
-		// Org may print a bell before the stamp when it adjusts a date.
-		const stamp = (await this.#run(["org-edit", "date", when.trim()], 60_000)).replace(/[\x00-\x1f]/g, "").trim();
-		// An older org-edit moves an impossible or far-off date silently; never queue for a day other than the one asked for.
-		const asked = /^\d{4}-\d{2}-\d{2}/.exec(when.trim())?.[0];
-		if (asked !== undefined && !stamp.startsWith(`<${asked} `) && stamp !== `<${asked}>`)
-			throw new Error(`There is no ${asked} Org can schedule; it reads it as ${stamp}`);
-		if (!START.test(stamp)) throw new Error(`scheduled is a date and optional start time, such as 2026-11-07 09:30, without a range or repeater; ${when} gives ${stamp}`);
-		return stamp;
+		this.#commands = commands;
 	}
 
 	#target(file: string): Promise<string> {
@@ -325,89 +290,29 @@ export class Dispatch {
 
 	/** Create metadata only, then refresh the dispatcher's agenda before any task can be queued here. */
 	async createProject(request: ProjectRequest) {
-		// Some model calls send empty strings for omitted optional fields.
-		request = { ...request, github: request.github || undefined, dir: request.dir || undefined };
-		for (const segment of [request.domain, request.project]) {
-			if (!/^[a-z0-9][a-z0-9._-]*$/i.test(segment) || segment === "archive" || segment.includes(".sync-conflict-"))
-				throw new Error("domain and project must be plain directory names, not archive or conflict paths");
-		}
-		if (!request.title.trim() || /[\n\r]/.test(request.title)) throw new Error("Project title is one non-empty line");
-		if (request.github !== undefined && !/^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/.test(request.github))
-			throw new Error("github must be https://github.com/owner/repo without .git");
-		if (request.github?.endsWith(".git")) throw new Error("Omit .git from github");
-		if (request.dir !== undefined) {
-			if ((!request.dir.startsWith("/") && !request.dir.startsWith("~/")) || /[\n\r\[\]]/.test(request.dir))
-				throw new Error("dir must be an absolute or ~/ path usable in an Org link");
-			if (!(await stat(expandHome(request.dir)).catch(() => undefined))?.isDirectory())
-				throw new Error(`dir ${request.dir} is not a directory`);
-		}
-		const root = await realpath(this.#config.org.root);
-		let directory = root;
-		for (const segment of ["work", request.domain, request.project]) {
-			directory = join(directory, segment);
-			await mkdir(directory).catch((error: NodeJS.ErrnoException) => {
-				if (error.code !== "EEXIST") throw error;
-			});
-			directory = await realpath(directory);
-			if (relative(root, directory).startsWith("..")) throw new Error("Project directory leaves the Org root");
-		}
-		const file = join("work", request.domain, request.project, `${request.project}.org`);
-		const path = join(directory, `${request.project}.org`);
-		const siblings = await readdir(directory);
-		if (siblings.some((name) => name.startsWith(`${request.project}.sync-conflict-`)))
-			throw new Error(`${file} has a Syncthing conflict copy beside it; resolve it with the org-conflicts skill, then retry`);
-		const links = [
-			...(request.dir ? [`[[file:${request.dir.replace(/\/$/, "")}/][local]]`] : []),
-			...(request.github ? [`[[${request.github}][GitHub]]`] : []),
-		];
-		const preamble = `#+TITLE: ${request.title.trim()}\n#+CATEGORY: ${request.project.slice(0, 10)}\n`
-			+ (links.length ? `\nRepositories:\n- ${request.project}: ${links.join(" | ")}\n` : "");
-		const created = await writeFile(path, preamble, { flag: "wx" }).then(() => true, (error: NodeJS.ErrnoException) => {
-			if (error.code === "EEXIST") return false;
-			throw error;
-		});
-		// scan refreshes the cache without launching work. If discovery fails, keep the empty record for a retry.
-		await this.#run(["org-dispatch", "scan"], 60_000);
-		await this.#target(file);
-		return { file, created, directory: dirname(await this.#org.file(file)) };
+		const result = await this.#commands.author<{ file: string; created: boolean; directory: string }>("create-project", JSON.stringify({
+			...request, github: request.github || undefined, dir: request.dir || undefined,
+		}));
+		await this.#target(result.file);
+		return result;
 	}
 
-	/**
-	 * Write the task once. A replay with the same key returns the heading it already wrote. A scheduled task is written
-	 * with its SCHEDULED line in the same save, so no dispatcher run, here or on another host, can see it without one.
-	 */
+	/** Queue once. An initial start and the AUTO heading are published together. */
 	async queue(request: QueueRequest) {
-		// Some model calls send empty strings for omitted optional fields.
 		if (request.scheduled === "") request = { ...request, scheduled: undefined };
-		checkRequest(request, this.#config.dispatch, rosterCards(this.#config));
-		if (request.dir !== undefined) {
-			const dir = await stat(expandHome(request.dir)).catch(() => undefined);
-			if (!dir?.isDirectory()) throw new Error(`dir ${request.dir} is not a directory; use one of the project's repository links`);
-		}
+		const roster = rosterCards(this.#config);
+		checkRequest(request, this.#config.dispatch, roster);
 		const path = await this.#target(request.file);
 		// Naming no agent gives the task to the clankers that own its file, as the dispatcher would.
-		const owners = request.agent || request.agents?.length ? [] : ownersOf(rosterCards(this.#config), path).map((c) => c.slug);
-		let stamp: string | undefined;
-		for (let attempt = 0; attempt < 3; attempt++) {
-			const before = await stat(path);
-			const content = await readFile(path, "utf8");
-			const existing = new RegExp(`^:JUNE_REQUEST: ${request.key}$`, "m").exec(content);
-			if (existing !== null) return { file: this.#org.rel(path), written: false, ...this.#located(content, existing.index) };
-			// Only before the first write: a replay finds the heading above, whatever the date now means.
-			if (request.scheduled !== undefined) stamp ??= await this.#stamp(request.scheduled);
-			const startsAt = stamp === undefined ? undefined : orgTime(stamp, this.#config.topology?.zone)!;
-			if (startsAt !== undefined && startsAt <= this.#now())
-				throw new Error(`scheduled ${stamp} has already passed in the Org zone; omit scheduled to start now, or choose a later time`);
-			const id = randomUUID();
-			const next = insertAfterPreamble(content, renderTask({ agent: this.#config.dispatch.agent ?? "pi", ...request, ...(owners.length ? { agents: owners } : {}) }, id, stamp));
-			// Replace only if nobody (Emacs, Syncthing) changed the file since it was read.
-			if ((await stat(path)).mtimeMs !== before.mtimeMs) continue;
-			const temp = join(dirname(path), `.${basename(path)}.june-${process.pid}`);
-			await writeFile(temp, next, { mode: before.mode & 0o777 });
-			await rename(temp, path);
-			return { file: this.#org.rel(path), written: true, id, heading: `AUTO ${request.title}`, ...(stamp ? { scheduled: stamp } : {}) };
-		}
-		throw new Error(`${this.#org.rel(path)} kept changing; try again shortly`);
+		const owners = request.agent || request.agents?.length ? [] : ownersOf(roster, path).map((c) => c.slug);
+		const { file: _, key, ...spec } = request;
+		const result = await this.#commands.author<{ written: boolean; id: string; heading: string; scheduled?: string }>(
+			"queue-task", path, JSON.stringify({
+				...spec, request: key, defaultAgent: this.#config.dispatch.agent ?? "pi",
+				...(owners.length ? { ownerAgents: owners } : {}),
+			}),
+		);
+		return { file: this.#org.rel(path), ...result };
 	}
 
 	/**
@@ -457,20 +362,13 @@ export class Dispatch {
 		const spec = { key: request.key, title: request.title.trim(), file: this.#org.rel(await this.#target(request.file)), tasks };
 		// The spec is runtime input, kept out of synced Org and removed once the dispatcher has read it.
 		const dir = await mkdtemp(join(tmpdir(), "june-plan-"));
-		let out: string;
-		try {
-			const path = join(dir, `${request.key}.json`);
-			await writeFile(path, JSON.stringify(spec), { mode: 0o600 });
-			out = await this.#run(["org-dispatch", "plan", path], 120_000);
-		} finally {
-			await rm(dir, { recursive: true, force: true });
-		}
 		let written: { id: string; file: string }[];
 		try {
-			// The dispatcher logs to stdout too, such as a fallback to its cached agenda; the result is the last line.
-			written = JSON.parse(out.trim().split("\n").at(-1)!);
-		} catch (cause) {
-			throw new Error("org-dispatch plan did not return its tasks; check that the installed dispatcher supports plans", { cause });
+			const path = join(dir, "plan.json");
+			await writeFile(path, JSON.stringify(spec), { mode: 0o600 });
+			written = await this.#commands.author("plan", path);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
 		}
 		if (!Array.isArray(written) || written.length !== tasks.length) throw new Error("org-dispatch plan returned a different number of tasks");
 		const ids = new Map(tasks.map((task, i) => [task.key, written[i]!.id]));
@@ -535,8 +433,8 @@ export class Dispatch {
 					throw new Error(`The task still has an active agent on ${host}; wait for it to finish`);
 			}
 		}
-		const out = await this.#run([
-			"org-edit", "todo", path, request.heading, "AUTO", "--expect", request.expected,
+		const out = await this.#commands.edit([
+			"todo", path, request.heading, "AUTO", "--expect", request.expected,
 			"--request", request.key, "--host", request.host, ...(request.agent ? ["--agent", request.agent] : []),
 			// Only when asked, so a plain resume still works with an org-edit that predates --depends.
 			...(request.depends?.length ? ["--depends", request.depends.join(" ")] : []),
@@ -592,8 +490,8 @@ export class Dispatch {
 	async reschedule(request: RescheduleRequest) {
 		const { file, heading, scheduled, revision, key, note } = request;
 		const path = await this.#target(file);
-		const out = await this.#run([
-			"org-edit", "reschedule-task", path, heading, scheduled, JSON.stringify({ revision, request: key, note }),
+		const out = await this.#commands.edit([
+			"reschedule-task", path, heading, scheduled, JSON.stringify({ revision, request: key, note }),
 		], 120_000).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline/.test(error.message))
 				throw new Error(`The installed org-edit cannot reschedule AUTO tasks and wrote nothing; ${user()} needs to update June's Nix input and activate it. Do not work around the refusal by editing the task directly.`);
@@ -627,8 +525,8 @@ export class Dispatch {
 			const card = findCard(roster, name);
 			if (card?.host && card.host !== host) throw new Error(`${card.name} works on ${card.host}, not ${host}; this keeps the task on ${host}`);
 		}
-		const out = await this.#run([
-			"org-edit", "reassign-task", path, heading, JSON.stringify({ revision, request: key, note: note.trim(), agents }),
+		const out = await this.#commands.edit([
+			"reassign-task", path, heading, JSON.stringify({ revision, request: key, note: note.trim(), agents }),
 		], 120_000).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline/.test(error.message))
 				throw new Error(`The installed org-edit cannot reassign AUTO tasks and wrote nothing; ${user()} needs to update June's Nix input and activate it. Do not park, resume, duplicate or edit the task as a workaround.`);
@@ -665,8 +563,8 @@ export class Dispatch {
 					throw new Error(`The task still has an active agent on ${host}; wait for it to finish`);
 			}
 		}
-		const out = await this.#run([
-			"org-edit", "remove-dependencies", path, request.heading, "--expect", request.expected,
+		const out = await this.#commands.edit([
+			"remove-dependencies", path, request.heading, "--expect", request.expected,
 			"--revision", request.revision, "--remove", request.remove.join(" "), "--request", request.key, "--note", request.note.trim(),
 		], 120_000).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline/.test(error.message))
@@ -723,16 +621,8 @@ export class Dispatch {
 		const state = parseHeading(task.text.split("\n")[0]!, task.line)?.state;
 		if (state !== "EVAL" && state !== "DONE") throw new Error(`Expected EVAL, found ${state ?? "no state"}; read the task again`);
 		if (state === "DONE") return { file: task.file, id, state, written: false };
-		await this.#run(["org-edit", "todo", path, `id:${id}`, "DONE", "--expect", "EVAL"], 60_000);
+		await this.#commands.edit(["todo", path, `id:${id}`, "DONE", "--expect", "EVAL"], 60_000);
 		return { file: task.file, id, state: "DONE", written: true };
-	}
-
-	#located(content: string, index: number) {
-		const head = content.slice(0, index).lastIndexOf("\n* ");
-		const [line, planning] = content.slice(head + 1).split("\n");
-		const id = /^:ID: (.+)$/m.exec(content.slice(head + 1))?.[1];
-		const scheduled = /^SCHEDULED: (<[^>]+>)$/.exec(planning ?? "")?.[1];
-		return { heading: line?.replace(/^\* /, ""), ...(id ? { id } : {}), ...(scheduled ? { scheduled } : {}) };
 	}
 
 	/** Run this host's dispatcher now, the same unit its timer starts, then report what it would launch. */
@@ -763,8 +653,9 @@ export function createDispatchExtension(
 	run: Run = runProcess,
 	followOptions: FollowOptions = FOLLOW_DEFAULTS,
 	database?: string,
+	commands = new TaskCommands(run),
 ): Extension {
-	const dispatch = new Dispatch(org, config, run);
+	const dispatch = new Dispatch(org, config, run, commands);
 	const followTask = createFollowTask(org, herdr, followOptions);
 	const minute = followOptions.minuteMs ?? 60_000;
 	const hosts = config.dispatch.hosts;
@@ -907,16 +798,17 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 					const minutes = args.minutes ?? 30;
 					if (!(minutes >= 1 && minutes <= 1440)) throw new Error("minutes must be from 1 to 1440");
 					const host = args.host ?? improveHost;
-					const request = {
+					// Freeze the derived transcript start and routing before a replay can see a different clock.
+					const request: QueueRequest = JSON.parse(await api.memo("improve-request", JSON.stringify({
 						file: improve.file,
 						title: args.title,
-						body: improveBody(args.complaint, args.gap, new Date(Date.now() - minutes * 60_000), config.herdr.host),
+						body: improveBody(args.complaint, args.gap, new Date(api.now() - minutes * 60_000), config.herdr.host),
 						host,
 						...(args.agents ? { agents: args.agents } : { agent: improveAgent }),
 						...(host === config.herdr.host && !SOURCE.startsWith("/nix/store/") ? { dir: SOURCE } : {}),
 						review: true,
 						key: `${instance}:${api.taskId}`,
-					};
+					} satisfies QueueRequest), context));
 					const text = await queueAndFollow(request, (input) => api.commit((tx) => follow(tx, followTask, input, Number(api.conversationId)), context));
 					return { output: [{ type: "text", text }] };
 				},

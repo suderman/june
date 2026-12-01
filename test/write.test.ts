@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { runProcess } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { OrgWrites } from "../src/tools/write.ts";
-import { tempDir, testConfig } from "./helpers.ts";
+import { orgFixture, tempDir, testConfig } from "./helpers.ts";
 
 const SCHOOL = `#+TITLE: School
 
@@ -46,41 +46,41 @@ async function fixture(run?: (argv: readonly string[]) => Promise<string>) {
 	const agenda = join(tmp.dir, "agenda");
 	await writeFile(agenda, [school, garden, join(root, "asana.org"), join(root, "inbox.org")].join("\n"));
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: agenda, people: join(root, "people.org") } };
+	const edit = await orgFixture(config, tmp.dir);
 	const runs: string[][] = [];
 	const writes = new OrgWrites(new Org(root), config, async (argv) => {
 		runs.push([...argv]);
 		if (run) return run(argv);
-		if (argv[1] === "date" && argv[2] === "next tuesday") throw new Error("org-edit: unclear date");
-		return argv[1] === "date" ? "<2026-10-30 Fri>" : `** TODO ${argv[3]}\nDEADLINE: <2026-10-30 Fri 15:25>\n`;
+		if (["add-task", "add-heading", "add-note"].includes(argv[1]!)) return edit(argv, 60_000);
+		return `** TODO ${argv[3]}\n`;
 	});
-	return { ...tmp, root, school, garden, writes, runs, config };
+	return { ...tmp, root, school, garden, writes, runs, config, edit };
 }
 
 test("a TODO goes last under the heading it concerns, written once, with dates set by Org", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const task = { file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", deadline: "today 15:25" };
-	const first = await f.writes.addTask(task);
+	const task = { file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", scheduled: "2026-10-30 15:00", deadline: "2026-10-30 15:25" };
+	const first = await f.writes.addTask(task, "same-request");
 	assert.deepEqual([first.heading, first.written], ["Pickup / Leave to pick up the kids", true]);
 	const written = await readFile(f.school, "utf8");
-	const id = /^:ID: {7}([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/m.exec(written)?.[1];
+	const id = /^:ID: {7}([0-9a-f-]{36})$/m.exec(written)?.[1];
 	assert.ok(id, "a new task gets an ID as org-id writes it");
 	assert.equal(
-		written,
-		SCHOOL.replace("- Office: 555-0100\n\n", `- Office: 555-0100\n\n** TODO Leave to pick up the kids\n:PROPERTIES:\n:ID:       ${id}\n:JUNE_CREATED: yes\n:END:\n`),
-		"a level below, after a blank line that ends the list, and none after the property drawer",
+		written.replace(/^:JUNE_AUTHOR_.*\n/gm, ""),
+		SCHOOL.replace("- Office: 555-0100\n\n", `- Office: 555-0100\n\n** TODO Leave to pick up the kids\nDEADLINE: <2026-10-30 Fri 15:25> SCHEDULED: <2026-10-30 Fri 15:00>\n:PROPERTIES:\n:ID:       ${id}\n:JUNE_CREATED: yes\n:END:\n`),
+		"both dates are written with the heading",
 	);
-	assert.deepEqual(f.runs, [
-		["org-edit", "date", "today 15:25"],
-		["org-edit", "deadline", f.school, "Pickup / Leave to pick up the kids", "today 15:25"],
-	]);
-	const again = await f.writes.addTask(task);
-	assert.equal(again.written, false, "a replay or a second ask finds the open TODO");
-	assert.equal((await readFile(f.school, "utf8")).match(/Leave to pick up/g)?.length, 1);
-	assert.equal(await readFile(f.school, "utf8"), written, "a replay keeps the one ID");
+	assert.deepEqual(f.runs.map((argv) => argv.slice(0, 3)), [["org-edit", "add-task", f.school]]);
+	const again = await f.writes.addTask(task, "same-request");
+	assert.equal(again.written, false, "a replay finds the open TODO");
+	assert.equal(await readFile(f.school, "utf8"), written, "a replay doesn't save");
+	assert.equal((await f.writes.addTask(task, "another-request")).written, false, "a second ask finds the open TODO");
 
-	await assert.rejects(f.writes.addTask({ ...task, title: "Pack lunches", scheduled: "next tuesday" }), /unclear date/);
-	assert.doesNotMatch(await readFile(f.school, "utf8"), /Pack lunches/, "a bad date is refused before anything is written");
+	const beforeBadDate = await readFile(f.school, "utf8");
+	await assert.rejects(f.writes.addTask({ ...task, title: "Pack lunches", deadline: "next tuesday" }), /not a date/);
+	await assert.rejects(f.writes.addTask({ ...task, title: "Pack lunches", deadline: "2026-10-30 25:00" }), /no such time 25:00/);
+	assert.equal(await readFile(f.school, "utf8"), beforeBadDate, "an invalid deadline leaves the entire file alone");
 });
 
 test("without a parent, a TODO is a first heading after the preamble, newest first", async (t) => {
@@ -88,10 +88,10 @@ test("without a parent, a TODO is a first heading after the preamble, newest fir
 	t.after(f.cleanup);
 	await f.writes.addTask({ file: "work/home/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
 	assert.equal(
-		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, ""),
+		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, "").replace(/^:JUNE_AUTHOR_.*\n/gm, ""),
 		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:JUNE_CREATED: yes\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
 	);
-	assert.deepEqual(f.runs, [], "no dates, no Org call");
+	assert.deepEqual(f.runs.map((argv) => argv.slice(0, 3)), [["org-edit", "add-task", f.garden]]);
 });
 
 test("a plain heading has no keyword, sits where a TODO would, and is written once", async (t) => {
@@ -101,7 +101,7 @@ test("a plain heading has no keyword, sits where a TODO would, and is written on
 	assert.equal((await f.writes.addTask(meeting)).written, true);
 	assert.equal((await f.writes.addTask(meeting)).written, false);
 	assert.equal(
-		await readFile(f.garden, "utf8"),
+		(await readFile(f.garden, "utf8")).replace(/^:PROPERTIES:\n(?::JUNE_AUTHOR_[^\n]+\n)+:END:\n/gm, ""),
 		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* Garden planning meeting\n- [[file:2026-10-30-planning/notes.txt][Transcript]]\n\n* PROG Build the raised beds\nCedar, not pine.\n",
 	);
 });
@@ -118,8 +118,8 @@ test("June writes only agenda files that are hers to write, and only text that k
 	const g = await fixture();
 	t.after(g.cleanup);
 	const add2 = (over: object) => g.writes.addTask({ file: "life/school.org", title: "Pack lunches", ...over });
-	await assert.rejects(add2({ title: "TODO Pack lunches" }), /keyword or tags/);
-	await assert.rejects(add2({ title: "Pack lunches :kit:" }), /keyword or tags/);
+	await assert.rejects(add2({ title: "TODO Pack lunches" }), /state or tags/);
+	await assert.rejects(add2({ title: "Pack lunches :kit:" }), /state or tags/);
 	await assert.rejects(add2({ under: "Pickup", body: "** Sneaky sibling" }), /heading of level 2/);
 	await assert.rejects(add2({ body: "DEADLINE: <2026-10-30 Fri>" }), /Dates go in/);
 	await assert.rejects(add2({ under: "Nowhere" }), /No heading "Nowhere"/);
@@ -133,7 +133,7 @@ test("a note joins the end of a heading's own text, once, and keeps the Org layo
 	await f.writes.addNote("life/school.org", "Pickup", "From Monday, doors open at 15:20.");
 	await f.writes.addNote("life/school.org", "id:trip-1", "Permission slip due Friday.");
 	assert.equal(
-		await readFile(f.school, "utf8"),
+		(await readFile(f.school, "utf8")).replace(/^:PROPERTIES:\n(?::JUNE_AUTHOR_[^\n]+\n)+:END:\n/gm, "").replace(/^:JUNE_AUTHOR_.*\n/gm, ""),
 		SCHOOL.replace("Doors open at 15:30.\n", "Doors open at 15:30.\n\nFrom Monday, doors open at 15:20.\n").replace(":END:\n", ":END:\nPermission slip due Friday.\n"),
 		"before the subheading, with no blank line after a drawer",
 	);
@@ -172,6 +172,8 @@ test("task content updates use the guarded backend, never direct writes or a dis
 	const old = await fixture(async () => { throw new Error("usage: org-edit todo|schedule|deadline FILE HEADING ARG, org-edit date WHEN"); });
 	t.after(old.cleanup);
 	await assert.rejects(old.writes.updateTask(request), /installed org-edit cannot update task content yet and wrote nothing/);
+	await assert.rejects(old.writes.addTask({ file: request.file, title: "Do not partially file" }), /installed org-edit cannot run add-task and wrote nothing/);
+	assert.equal(await readFile(old.school, "utf8"), SCHOOL);
 });
 
 test("task content edits round-trip org_read_task revisions through the real private Emacs backend", async (t) => {
@@ -223,11 +225,12 @@ test("through this checkout's org-edit, a TODO gets its deadline and later close
 	// Its own lock, never the live dispatcher's, which the timer holds every minute.
 	const runtime = await mkdtemp(join(tmpdir(), "june-lock-"));
 	t.after(() => rm(runtime, { recursive: true, force: true }));
-	const f = await fixture((argv) => runProcess(["env", "-u", "HC_TERMINAL_ID", "-u", "CLAUDECODE", "-u", "PI_SESSION_ID", `XDG_RUNTIME_DIR=${runtime}`, "bash", script, ...argv.slice(1)], 60_000));
+	const f = await fixture();
 	t.after(f.cleanup);
-	const added = await f.writes.addTask({ file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", deadline: "2026-10-28 15:25" });
+	const writes = new OrgWrites(new Org(f.root), f.config, f.edit);
+	const added = await writes.addTask({ file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", deadline: "2026-10-28 15:25" });
 	assert.match(added.planning ?? "", /DEADLINE: <2026-10-28 Wed 15:25>/);
-	await f.writes.setState("life/school.org", "Pickup / Leave to pick up the kids", "DONE", "TODO");
+	await writes.setState("life/school.org", "Pickup / Leave to pick up the kids", "DONE", "TODO");
 	const text = await readFile(f.school, "utf8");
 	assert.match(text, /\n\*\* DONE Leave to pick up the kids\nCLOSED: \[[^\]]+\] DEADLINE: <2026-10-28 Wed 15:25>\n/);
 	assert.match(text, /\n\* Field trip\n/, "the rest of the file is untouched");

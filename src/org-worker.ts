@@ -24,7 +24,7 @@ export class OrgEditError extends Error {
 	}
 }
 
-type Pending = { resolve: (out: string) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
+type Pending = { resolve: (out: string) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; timeout?: OrgWorkerDown };
 
 export type OrgWorkerOptions = {
 	log: Logger;
@@ -66,15 +66,7 @@ export class OrgWorker {
 
 	/** One org-edit command (ARGS as the wrapper takes them), under the dispatcher's lock; resolves with what it printed. */
 	edit(args: readonly string[], lockWaitS: number): Promise<string> {
-		const locked = args[0] !== "date";
-		return this.#serial(async () => {
-			const release = locked ? await this.#lock(lockWaitS) : () => {};
-			try {
-				return await this.#request("edit", args);
-			} finally {
-				release();
-			}
-		});
+		return this.#serial(() => this.#request("edit", args, lockWaitS));
 	}
 
 	/** The agenda export's JSON for the agenda files listed in LIST, for DAYS days from today. */
@@ -91,7 +83,6 @@ export class OrgWorker {
 		this.#stopped = true;
 		this.#child?.stdin?.end();
 		this.#child?.kill();
-		this.#child = undefined;
 	}
 
 	#serial<T>(work: () => Promise<T>): Promise<T> {
@@ -106,20 +97,21 @@ export class OrgWorker {
 		const child = spawn(command!, args, { stdio: ["pipe", "pipe", "pipe"], env: this.#o.env });
 		child.on("error", (error) => this.#fail(child, new OrgWorkerDown(`June's Org worker did not start: ${error.message}`)));
 		child.on("exit", (code) => this.#fail(child, new OrgWorkerDown(`June's Org worker exited (${code})`)));
+		child.stdin!.on("error", () => {}); // A dead worker closes stdin before its exit event.
 		child.stderr!.on("data", () => {});
 		createInterface({ input: child.stdout! }).on("line", (line) => {
-			let answer: { id?: number; ok?: boolean; out?: string; error?: string };
+			let answer: { id?: number; ok?: boolean; out?: string; error?: string; code?: number };
 			try {
 				answer = JSON.parse(Buffer.from(line, "base64").toString("utf8"));
 			} catch {
 				return;
 			}
 			const pending = this.#pending.get(answer.id ?? -1);
-			if (!pending) return;
+			if (!pending || pending.timeout) return;
 			this.#pending.delete(answer.id!);
 			clearTimeout(pending.timer);
 			if (answer.ok) pending.resolve(answer.out ?? "");
-			else pending.reject(new OrgEditError(answer.error ?? "org-edit failed without saying why"));
+			else pending.reject(new OrgEditError(answer.error ?? "org-edit failed without saying why", answer.code));
 		});
 		this.#child = child;
 		this.#served = 0;
@@ -128,15 +120,17 @@ export class OrgWorker {
 	}
 
 	#fail(child: ChildProcess, error: Error): void {
-		if (this.#child === child) this.#child = undefined;
+		if (this.#child !== child) return;
+		this.#child = undefined;
 		for (const [id, pending] of this.#pending) {
 			clearTimeout(pending.timer);
-			pending.reject(error);
+			pending.reject(pending.timeout ?? error);
 			this.#pending.delete(id);
 		}
 	}
 
-	#request(op: string, args: readonly string[]): Promise<string> {
+	#request(op: string, args: readonly string[], lockWait = 0): Promise<string> {
+		if (this.#stopped) throw new OrgWorkerDown("June's Org worker is stopped");
 		if (this.#child && this.#served >= this.#o.recycleAfter) {
 			this.#child.stdin?.end();
 			this.#child = undefined;
@@ -146,30 +140,13 @@ export class OrgWorker {
 		const id = ++this.#next;
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
-				this.#pending.delete(id);
 				this.#o.log.warn("org_worker_timeout", { op });
-				child.kill();
-				reject(new OrgWorkerDown(`June's Org worker took over ${this.#o.timeoutMs / 1000} s`));
-			}, this.#o.timeoutMs);
+				this.#pending.get(id)!.timeout = new OrgWorkerDown(`June's Org worker took over ${(this.#o.timeoutMs + lockWait * 1000) / 1000} s`);
+				// Wait for exit before retrying. Emacs owns the lock until the edit finishes or its pipe closes.
+				child.kill("SIGKILL");
+			}, this.#o.timeoutMs + lockWait * 1000);
 			this.#pending.set(id, { resolve, reject, timer });
-			child.stdin!.write(`${Buffer.from(JSON.stringify({ id, op, args }), "utf8").toString("base64")}\n`);
-		});
-	}
-
-	/** Hold the dispatcher's lock as the org-edit wrapper does, waiting up to WAIT seconds; resolves with its release. */
-	#lock(wait: number): Promise<() => void> {
-		const file = join(this.#o.env.XDG_RUNTIME_DIR || "/tmp", "org-dispatch.lock");
-		return new Promise((resolve, reject) => {
-			const holder = spawn("flock", ["-w", String(wait), "-E", "75", file, "sh", "-c", "echo held; exec cat >/dev/null"], { stdio: ["pipe", "pipe", "ignore"] });
-			let held = false;
-			holder.stdout.once("data", () => {
-				held = true;
-				resolve(() => holder.stdin.end());
-			});
-			holder.on("error", (error) => reject(new OrgWorkerDown(`flock: ${error.message}`)));
-			holder.on("exit", (code) => {
-				if (!held) reject(code === 75 ? new OrgEditError("dispatcher or task edit busy; read the task again before retrying", 75) : new OrgWorkerDown(`flock exited ${code}`));
-			});
+			child.stdin!.write(`${Buffer.from(JSON.stringify({ id, op, args, lockWait }), "utf8").toString("base64")}\n`);
 		});
 	}
 }

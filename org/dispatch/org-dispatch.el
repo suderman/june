@@ -216,19 +216,28 @@ Nil takes dispatch.settle from June's config.json, else 120.")
 
 ;; Org stamps are wall time, midnight without a time. libc silently uses UTC
 ;; if a named zone cannot be loaded, so refuse to use missing zone data.
-(defvar org-dispatch-zone
-  (when-let* ((topology (org-dispatch--config-topology org-dispatch--startup-config)))
-    (gethash "zone" topology))
+(defvar org-dispatch-zone nil
   "The configured Org zone, or nil to inherit the host's time zone.")
-(when org-dispatch-zone
-  (let ((zones (or (getenv "TZDIR") "/usr/share/zoneinfo")))
-    (unless (and (stringp org-dispatch-zone)
-                 (string-match-p "\\`[A-Za-z0-9_+-]+\\(?:/[A-Za-z0-9_+-]+\\)*\\'" org-dispatch-zone))
-      (error "topology.zone must be an IANA time zone"))
-    (unless (and (file-regular-p (expand-file-name org-dispatch-zone zones))
-                 (file-readable-p (expand-file-name org-dispatch-zone zones)))
-      (error "No zone data for %s in %s; set TZDIR" org-dispatch-zone zones)))
-  (set-time-zone-rule org-dispatch-zone))
+
+(defun org-dispatch--configure-zone (config)
+  "Set the effective Org zone from CONFIG, as a fresh batch Emacs would."
+  (let* ((topology (org-dispatch--config-topology config))
+         (zone (and topology (gethash "zone" topology))))
+    (when zone
+      (let ((zones (or (getenv "TZDIR") "/usr/share/zoneinfo")))
+        (unless (and (stringp zone)
+                     (string-match-p "\\`[A-Za-z0-9_+-]+\\(?:/[A-Za-z0-9_+-]+\\)*\\'" zone))
+          (error "topology.zone must be an IANA time zone"))
+        (unless (and (file-regular-p (expand-file-name zone zones))
+                     (file-readable-p (expand-file-name zone zones)))
+          (error "No zone data for %s in %s; set TZDIR" zone zones))))
+    (unless (equal org-dispatch-zone zone)
+      ;; set-time-zone-rule doesn't change process-environment. When the
+      ;; configured zone is removed, restore the inherited TZ that batch sees.
+      (set-time-zone-rule (or zone (getenv "TZ")))
+      (setq org-dispatch-zone zone))))
+
+(org-dispatch--configure-zone org-dispatch--startup-config)
 
 (defun org-dispatch--wall-time (year month day hour minute)
   "Resolve a wall clock in the Org zone to epoch seconds.
@@ -1441,11 +1450,12 @@ an ordinary wait. A completed node need not have completed ancestors again."
       (error "Title must not carry a state or tags")))
   value)
 
-(defun org-dispatch--plan-target (file agenda)
-  "A live, conflict-free agenda FILE inside the Org root."
-  (let* ((path (file-truename (expand-file-name file (org-dispatch--org-root))))
+(defun org-dispatch--plan-target (file agenda &optional root)
+  "A live, conflict-free agenda FILE inside ROOT, the Org root by default."
+  (let* ((root (or root (org-dispatch--org-root)))
+         (path (file-truename (expand-file-name file root)))
          (name (file-name-nondirectory path)))
-    (unless (and (file-in-directory-p path (org-dispatch--org-root))
+    (unless (and (file-in-directory-p path root)
                  (member path (mapcar #'file-truename agenda))
                  (file-writable-p path)
                  (string-suffix-p ".org" path)
@@ -1473,6 +1483,39 @@ an ordinary wait. A completed node need not have completed ancestors again."
                  (walk (substring ref 3) (cons id path)))
                (puthash id t visited)))))
       (mapc (lambda (id) (walk id nil)) ids))))
+
+(defun org-dispatch--file-text (file)
+  (with-temp-buffer (insert-file-contents file) (buffer-string)))
+
+(defun org-dispatch--publish-text (file text original)
+  "Publish TEXT atomically under the authoring lock.
+Nil ORIGINAL means create only."
+  (let ((temp (make-temp-file (expand-file-name ".org-author-" (file-name-directory file)))))
+    (unwind-protect
+        (progn
+          (with-temp-file temp (insert text))
+          (if original
+              (progn
+                (set-file-modes temp (file-modes file))
+                (unless (equal original (org-dispatch--file-text file))
+                  (error "%s changed before publishing; read it again before retrying" file))
+                (rename-file temp file t))
+            ;; A writer outside the lock may have created FILE in the meantime.
+            ;; Linking the complete temp file is atomic and cannot replace it.
+            (set-file-modes temp (logand #o666 (default-file-modes)))
+            (add-name-to-file temp file)))
+      (when (file-exists-p temp) (delete-file temp)))))
+
+(defun org-dispatch--prepend-entry (text)
+  "Insert top-level Org TEXT (ending with a newline) after the preamble."
+  (goto-char (point-min))
+  (if (re-search-forward "^\\* " nil t) (goto-char (match-beginning 0))
+    (goto-char (point-max)))
+  (skip-chars-backward "\n")
+  (delete-region (point) (progn (skip-chars-forward "\n") (point)))
+  (unless (bobp) (insert "\n\n"))
+  (insert text)
+  (unless (eobp) (insert "\n")))
 
 (defun org-dispatch--queue-plan (spec)
   "Validate SPEC, then publish its tasks and plan table. Return task IDs.
@@ -1568,14 +1611,7 @@ replaying the same key and spec; missing prerequisites block partial plans."
                                 (puthash file original before) original))))
              (with-temp-buffer
                (insert content)
-               (goto-char (point-min))
-               (if (re-search-forward "^\\* " nil t) (goto-char (match-beginning 0))
-                 (goto-char (point-max)))
-               (skip-chars-backward "\n")
-               (delete-region (point) (progn (skip-chars-forward "\n") (point)))
-               (unless (bobp) (insert "\n\n"))
-               (insert text)
-               (unless (eobp) (insert "\n"))
+               (org-dispatch--prepend-entry text)
                (puthash file (buffer-string) texts)))))
       ;; Reverse insertion keeps the spec order, with its table above the tasks.
       (dolist (task (reverse records))
@@ -1594,20 +1630,9 @@ replaying the same key and spec; missing prerequisites block partial plans."
                             records "\n")))))
     ;; Check every snapshot before the first write, and again before each rename.
     (maphash (lambda (file original)
-               (unless (equal original (with-temp-buffer (insert-file-contents file) (buffer-string)))
+               (unless (equal original (org-dispatch--file-text file))
                  (error "%s changed while preparing the plan; replay to retry" file))) before)
-    (maphash
-     (lambda (file text)
-       (let ((temp (make-temp-file (expand-file-name ".org-dispatch-plan-" (file-name-directory file)))))
-         (unwind-protect
-             (progn
-               (with-temp-file temp (insert text))
-               (set-file-modes temp (file-modes file))
-               (unless (equal (gethash file before)
-                              (with-temp-buffer (insert-file-contents file) (buffer-string)))
-                 (error "%s changed before publishing the plan; replay to retry" file))
-               (rename-file temp file t))
-           (when (file-exists-p temp) (delete-file temp))))) texts)
+    (maphash (lambda (file text) (org-dispatch--publish-text file text (gethash file before))) texts)
     (mapcar (lambda (task) (list :id (plist-get task :id) :file (plist-get task :file))) records)))
 
 (defun org-dispatch-plan ()

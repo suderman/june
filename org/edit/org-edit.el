@@ -84,6 +84,9 @@ range, and optional repeater and warning cookies."
         (when date (error "two dates in %S" when))
         (setq date word))
        (t (error "not a date, time, or cookie: %S (use YYYY-MM-DD, +3d, fri, 14:00, 9am, +2h, +1w)" word))))
+    (dolist (clock (delq nil (list time end)))
+      (unless (< (string-to-number clock) 24)
+        (error "no such time %s" clock)))
     ;; A time alone is today's.
     (when (and time (not date)) (setq date "today"))
     (unless date (error "no date in %S" when))
@@ -107,12 +110,12 @@ range, and optional repeater and warning cookies."
         (push (org-get-heading t t t t) path))
       path)))
 
-(defun org-edit--ends-with-p (list suffix)
+(defun org-edit--ends-with-p (list suffix &optional same)
   "Non-nil when LIST ends with the elements of SUFFIX."
   (let ((n (- (length list) (length suffix))))
-    (and (>= n 0) (equal (nthcdr n list) suffix))))
+    (and (>= n 0) (cl-every (or same #'equal) (nthcdr n list) suffix))))
 
-(defun org-edit--headings (heading)
+(defun org-edit--headings (heading &optional same)
   "Positions of the headings HEADING names in the current buffer.
 HEADING is a title, an outline path such as \"Hockey / Practice\" matched
 from its end, or id:UUID. A title containing \" / \" still matches whole."
@@ -124,9 +127,9 @@ from its end, or id:UUID. A title containing \" / \" still matches whole."
       (org-map-entries
        (lambda ()
          (let ((path (org-edit--path)))
-           (when (equal (car (last path)) heading)
+           (when (funcall (or same #'equal) (car (last path)) heading)
              (push (point) titles))
-           (when (and (cdr parts) (org-edit--ends-with-p path parts))
+           (when (and (cdr parts) (org-edit--ends-with-p path parts same))
              (push (point) paths)))))
       (nreverse (or titles paths)))))
 
@@ -928,6 +931,10 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
 (defun org-edit-date ()
   "Print the active timestamp for WHEN."
   (princ (concat (org-edit--stamp (car (org-edit--args 1 "date WHEN"))) "\n")))
+
+(defalias 'org-edit-plan #'org-dispatch-plan)
+
+(require 'org-author)
 
 (provide 'org-edit)
 ;;; org-edit.el ends here

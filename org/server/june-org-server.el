@@ -10,7 +10,7 @@
 ;;
 ;; and answers {"id": 1, "ok": true, "out": TEXT} or {"id": 1, "ok": false, "error": MESSAGE}.
 ;;
-;; An edit is org-edit's own command, as the org-edit wrapper runs it; the daemon holds the dispatcher's lock around
+;; An edit is org-edit's own command, as the org-edit wrapper runs it; this Emacs holds the dispatcher's lock around
 ;; it, as the wrapper does. Agenda buffers stay open between reads, which is what makes a read fast; before each request
 ;; any buffer whose file changed on disk, was deleted, or holds unsaved changes is closed, so nothing stale is read or
 ;; written and Emacs never stops to ask whether to reread a file.
@@ -19,6 +19,8 @@
 
 (require 'org-edit)
 (require 'june-agenda)
+
+(define-error 'june-org-busy "dispatcher or task edit busy; read the task again before retrying")
 
 (defun june-org-server--fresh ()
   "Close every file buffer that no longer matches its file, and forget cached settings."
@@ -30,20 +32,24 @@
                      (not (verify-visited-file-modtime buffer))))
         (with-current-buffer buffer (set-buffer-modified-p nil))
         (kill-buffer buffer))))
-  ;; Read the same routing settings as a fresh dispatcher, once per request.
-  (org-dispatch--configure-host-routing (org-dispatch--config))
+  ;; Use the same settings snapshot for routing and dates for this request.
+  (let ((config (org-dispatch--config)))
+    (org-dispatch--configure-zone config)
+    (org-dispatch--configure-host-routing config))
   (setq org-dispatch--agenda-memo nil))
 
 (defun june-org-server--run (op args)
   "Run OP with ARGS, as the org-edit wrapper or the agenda export would, and return what it printed."
   (with-output-to-string
+    (june-org-server--fresh)
     (let ((command-line-args-left args))
       (pcase op
         ("ping" (princ "pong"))
         ("edit"
          (let ((command (pop command-line-args-left)))
-           (unless (member command '("todo" "schedule" "deadline" "date" "update-task" "reschedule-task" "reply"))
-             (error "not a board edit: %s" command))
+           (unless (member command '("todo" "schedule" "deadline" "date" "update-task" "reschedule-task" "reassign-task" "remove-dependencies" "reply"
+                                     "queue-task" "create-project" "add-task" "add-heading" "add-note" "plan"))
+             (error "not a resident Org command: %s" command))
            (funcall (intern (concat "org-edit-" command)))))
         ("agenda"
          (june-agenda-export)
@@ -67,11 +73,17 @@
         (if (null request)
             (june-org-server--answer '((id . :null) (ok . :false) (error . "unreadable request")))
           (condition-case err
-              (progn
-                (june-org-server--fresh)
-                (june-org-server--answer
-                 `((id . ,id) (ok . t)
-                   (out . ,(june-org-server--run (alist-get 'op request) (alist-get 'args request))))))
+              (let* ((op (alist-get 'op request))
+                     (args (alist-get 'args request))
+                     (org-dispatch-lock-wait (or (alist-get 'lockWait request) 0))
+                     (out (if (and (equal op "edit") (not (equal (car args) "date")))
+                              (or (org-dispatch--with-lock (lambda () (june-org-server--run op args)))
+                                  (signal 'june-org-busy nil))
+                            (june-org-server--run op args))))
+                (june-org-server--answer `((id . ,id) (ok . t) (out . ,out))))
+            (june-org-busy
+             (june-org-server--answer `((id . ,id) (ok . :false) (code . 75)
+                                        (error . ,(error-message-string err)))))
             (error
              (june-org-server--answer `((id . ,id) (ok . :false) (error . ,(error-message-string err))))))))))
   (kill-emacs 0))

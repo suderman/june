@@ -417,10 +417,10 @@ check "a reply refuses unknown fields" has "$(run reply "$reply_file" "Hand off"
 check "refused replies write nothing" cmp -s "$reply_file" "$fixture/reply-once"
 check "a reply releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
 
-cp "$org/edit/org-edit.el" "$fixture/org-edit.el"
+cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 # Existing command docstrings exceed Emacs's width limit; check code warnings.
-compile=$(emacs -Q --batch -L "$org/dispatch" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" 2>&1 | grep -v '^Loading' || true)
-check "org-edit.el byte-compiles without code warnings" test -z "$compile"
+compile=$(emacs -Q --batch -L "$org/dispatch" -L "$fixture" -l "$fixture/org-edit.el" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" "$fixture/org-author.el" 2>&1 | grep -v '^Loading' || true)
+check "org-edit and org-author byte-compile without code warnings" test -z "$compile"
 
 if ((failures)); then
   echo "$failures failed"

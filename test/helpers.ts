@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxProvider } from "@earendil-works/pi-ai";
@@ -12,6 +12,24 @@ import { type Daemon, startDaemon } from "../src/daemon.ts";
 import { Client, type Reply, type Source } from "../src/protocol.ts";
 import { createLogger } from "../src/runtime.ts";
 import { applyChanges, type ViewItem, type ViewState } from "../src/transcript.ts";
+
+import { type Run, runProcess } from "../src/tools/herdr.ts";
+
+/** Run this checkout's Org commands with a private lock, settings and inert dispatcher integrations. */
+export async function orgFixture(config: Config, dir: string, extra: string[] = []): Promise<Run> {
+	const runtime = join(dir, "org-run");
+	const settings = join(dir, "org-settings");
+	await mkdir(runtime, { recursive: true });
+	await mkdir(settings, { recursive: true });
+	await writeFile(join(settings, "config.json"), JSON.stringify({ topology: config.topology, org: config.org }));
+	return (argv, ms) => runProcess([
+		"env", "-u", "HC_TERMINAL_ID", "-u", "CLAUDECODE", "-u", "PI_SESSION_ID", "-u", "ORG_EDIT_EL", "-u", "ORG_DISPATCH_EL",
+		`HOME=${dir}`, `XDG_RUNTIME_DIR=${runtime}`, `XDG_STATE_HOME=${join(dir, "org-state")}`, `JUNE_CONFIG_DIR=${settings}`,
+		`ORG_DISPATCH_ROOT=${config.org.root}`, `ORG_DISPATCH_HOST=${config.herdr.host}`, `ORG_DISPATCH_HOSTS=${config.dispatch.hosts.join(" ")}`,
+		`ORG_DISPATCH_EMACS_INIT=${join(dir, "no-init.el")}`, "ORG_DISPATCH_JUNE=/nonexistent", ...extra,
+		"bash", join(import.meta.dirname, "../org/edit/org-edit"), ...argv.slice(1),
+	], ms);
+}
 
 export type Faux = ReturnType<typeof fauxProvider>;
 

@@ -16,6 +16,10 @@ set -euo pipefail
 #   org-edit id FILE HEADING                    give a heading an ID unless it has one, and print it
 #   org-edit update-task FILE HEADING JSON      title and/or Scope with a read revision and history
 #   org-edit reply FILE HEADING JSON            the user's Dialog reply: {"who": NAME, "text": TEXT}
+#   org-edit queue-task FILE JSON               queue with a request key and optional SCHEDULED
+#   org-edit add-task|add-heading|add-note FILE JSON   capture with a request key
+#   org-edit create-project JSON                 create a project keyed by its destination
+#   org-edit plan SPEC.json                      same locked plan writer as org-dispatch plan
 #
 # HEADING is the title without keyword, priority, or tags, an outline path
 # matched from its end (Hockey / Practice), or id:UUID.
@@ -37,7 +41,7 @@ if [[ ${ORG_EDIT_WAIT:-} =~ ^[0-9]+$ ]]; then lockwait=(-w "$ORG_EDIT_WAIT"); el
 batch=(emacs -Q --batch -L "$(dirname "$ORG_DISPATCH_EL")" -L "$(dirname "$ORG_EDIT_EL")" -l "$ORG_EDIT_EL")
 
 case ${1:-} in
-  update-task | reschedule-task | reassign-task)
+  update-task | reschedule-task | reassign-task | queue-task | create-project | add-task | add-heading | add-note | plan)
     command=$1
     shift
     # Same lock as org-dispatch run. Close the FD in Emacs so config children cannot retain it.
@@ -70,5 +74,5 @@ case ${1:-} in
       exit "$status"
     }
     ;;
-  *) echo "usage: org-edit todo|schedule|deadline FILE HEADING ARG, org-edit date WHEN, org-edit id FILE HEADING, org-edit update-task FILE HEADING JSON, org-edit reschedule-task FILE id:UUID WHEN JSON, org-edit reassign-task FILE id:UUID JSON, org-edit reply FILE HEADING JSON, org-edit review start|verdict|advance|human FILE id:UUID JSON, org-edit stop-task FILE id:UUID --revision HASH --request KEY --note TEXT, or org-edit remove-dependencies FILE id:UUID --expect STATE --revision HASH --remove REFS --request KEY --note TEXT" >&2; exit 2 ;;
+  *) echo "usage: org-edit todo|schedule|deadline FILE HEADING ARG, org-edit date WHEN, org-edit id FILE HEADING, org-edit update-task FILE HEADING JSON, org-edit reschedule-task FILE id:UUID WHEN JSON, org-edit reassign-task FILE id:UUID JSON, org-edit reply FILE HEADING JSON, org-edit review start|verdict|advance|human FILE id:UUID JSON, org-edit stop-task FILE id:UUID --revision HASH --request KEY --note TEXT, org-edit remove-dependencies FILE id:UUID --expect STATE --revision HASH --remove REFS --request KEY --note TEXT, org-edit queue-task|add-task|add-heading|add-note FILE JSON, org-edit create-project JSON, or org-edit plan SPEC.json" >&2; exit 2 ;;
 esac

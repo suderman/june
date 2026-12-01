@@ -35,7 +35,8 @@ case ${1:-run} in
   plan)
     [[ $# -eq 2 ]] || { echo "usage: org-dispatch plan SPEC.json" >&2; exit 2; }
     shift
-    exec "${batch[@]}" -f org-dispatch-plan "$@"
+    if [[ ${ORG_EDIT_WAIT:-} =~ ^[0-9]+$ ]]; then lockwait=(-w "$ORG_EDIT_WAIT"); else lockwait=(-n); fi
+    exec flock --close "${lockwait[@]}" -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f org-dispatch-plan "$@"
     ;;
   retry)
     [[ $# -ge 4 ]] || { echo "usage: org-dispatch retry ID WHEN NOTE" >&2; exit 2; }

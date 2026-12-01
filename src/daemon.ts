@@ -59,6 +59,7 @@ import { Boards } from "./board.ts";
 import { TaskEdits } from "./board-edit.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
+import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
 import { Pushes } from "./push.ts";
 import { createDispatchExtension, instanceId } from "./tools/dispatch.ts";
@@ -146,14 +147,16 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const herdr = new Herdr(config.herdr);
 		const phones = new Phones();
 		let boards: Boards | undefined;
+		const orgWorker = new OrgWorker({ log, env: { JUNE_CONFIG_DIR: paths.config, ORG_EDIT_PROTECTED: protectedOf(config.org).join(":") } });
+		const taskCommands = new TaskCommands(undefined, orgWorker, [`JUNE_CONFIG_DIR=${paths.config}`, `ORG_EDIT_PROTECTED=${protectedOf(config.org).join(":")}`]);
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),
 			createCodingExtension(),
 			createOrgExtension(config, org),
-			createOrgWriteExtension(config, org, instanceId(paths.state)),
+			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands),
 			createHerdrExtension(config, herdr),
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onDeployed: () => void boards?.agents(0).catch(() => {}) }),
-			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database)] : []),
+			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands)] : []),
 		];
 		const situation = createSituation({ config: config.situation, env: { ...(options.env ?? process.env), ...options.secrets }, log });
 		const prompt = createPromptExtension(config, paths, situation);
@@ -337,10 +340,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		let remoteError: string | undefined;
 		const relax = () => root.configure({ model, thinkingLevel: agent.thinkingLevel }, BG);
 		const follows = pollFollowing(() => harness.commit((tx) => listFollowing(tx), BG), options.followingMs ?? 15_000, log);
-		// One long-running Emacs for the boards' agenda reads and edits; it starts on first use.
-		const orgWorker = new OrgWorker({ log, env: { JUNE_CONFIG_DIR: paths.config, ORG_EDIT_PROTECTED: protectedOf(config.org).join(":") } });
+
 		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
-		const edits = options.edits ?? new TaskEdits(config, undefined, orgWorker, paths.data);
+		const edits = options.edits ?? new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
 		// A phone's push address: the agenda changed, so its widget and reminders refresh at once (src/push.ts).
 		const pushes = new Pushes({ file: `${paths.state}/push.json`, origin: config.ntfy ? new URL(config.ntfy.url).origin : undefined, boards, log, ...(options.pushPost ? { post: options.pushPost } : {}) });
 		// How many connections have the phone app's conversation open (ntfy.ts pushes only while none does).
