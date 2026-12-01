@@ -19,9 +19,10 @@ Last checked against the source at =e7199a3= (2026-11-30). Pi Durable is experim
                                               |
                   Pi Durable harness  ---  $XDG_STATE_HOME/june/june.sqlite
                                               |
-        prompt: SOUL.org, SELF.org, AGENTS.md, MEMORY.org, skills, MOOD.org, now
-        tools: bash, read, edit, write, org_*, herdr_*, clanker_*, work, focus,
-               journal, timeline, show, phone, skill_read, clock
+        prompt: SOUL.org, SELF.org, AGENTS.md, MEMORY.org, skills, team, MOOD.org, now
+        tools: bash, read, edit, write, org_*, herdr_*, clanker_*, clankers_status,
+               june_improve, work, focus, journal, timeline, show, phone,
+               skill_read, clock
                                               |
          +-------------------+----------------+-----------------+
     ripgrep over ~/org   org-edit,       resident Emacs      hc (JSON), its
@@ -48,7 +49,7 @@ New types and prose say worker, harness or clanker rather than "agent". These id
 
 - Org properties =:AGENT:= and =:AGENTS:=, and =org-edit todo --agent=.
 - =dispatch.agent= and =dispatch.agents= in =config.json=, and =AGENTS.md=.
-- =june agents= and its subcommands (=pick=, =record=, =leaderboard=, =stats=, =history=); the =agents= board, request and reply.
+- =june agents= and its subcommands (=pick=, =owners=, =record=, =leaderboard=, =stats=, =history=); the =agents= board, request and reply.
 - hc labels =org.agent= and =june.agent=, and =herdr:HOST/AGENT:SESSION= links.
 - Tools =herdr_list_agents=, =herdr_get_agent=, =herdr_read_agent=, =herdr_prompt_agent= and =org_agents_leaderboard=.
 - The =agent_runs= table in =june.sqlite=.
@@ -56,13 +57,13 @@ New types and prose say worker, harness or clanker rather than "agent". These id
 * Rules
 Rules the code keeps today, with the known exceptions. "Direction" lists the reviewed rules that are not true yet.
 
-- *One owner per piece of state.* The daemon owns the conversation and =june.sqlite=; clients never open it. Exceptions: =june agents record=, which the dispatcher calls at every launch and finish, opens =june.sqlite= in its own process (forwarded to the daemon's host over SSH from other hosts, =src/cli.ts=), and =clanker_rate_run= opens a second handle inside the daemon (=rateRunAsync= in =src/runs.ts=).
+- *One owner per piece of state.* The daemon owns the conversation and =june.sqlite=; protocol clients never open it. Exceptions, all with =node:sqlite= handles of their own: =june agents record=, which the dispatcher calls at every launch and finish, writes run history from its own process (forwarded to the daemon's host over SSH from other hosts, =src/cli.ts=); =clanker_rate_run= writes through a second handle inside the daemon (=rateRunAsync= in =src/runs.ts=); the daemon's boards and roster tools read run history through read-only handles (=src/board.ts=, =src/tools/team.ts=, =src/tools/dispatch.ts=); and =june usage= (=readRows= in =src/usage.ts=) and =june agents=, =june agents pick=, =leaderboard=, =stats= and =history= open it read-only in the CLI's own process (=openReadable= in =src/runs.ts=).
 - *Org is the authority for tasks.* State, date and assignment changes on existing headings go through Org itself (=org-edit=, =org-dispatch=), with an expected state or revision. Jon's Emacs on any host, his phone's Org app and Syncthing are outside writers the checks tolerate. Exception: =org_queue_task=, =org_create_project=, =org_add_task=, =org_add_heading=, =org_add_note= and =org-dispatch plan= write text without the dispatcher's lock.
 - *Side-effecting requests and tool tasks carry an idempotency key, and a replay is a no-op*: =submit= request ids namespaced by source, tool-task request keys (=:JUNE_REQUEST:=, plan keys), notice request ids, inbox and image records.
 - *Protocols evolve additively.* Readers ignore reply types, item kinds and fields they do not know. A client uses new daemon behaviour only when the hello's =features= lists it. Checkout skew between kit and cog falls under the same rule.
 - *Safety comes from exact identity checks and refusal on ambiguity.* Guards that only cooperating code respects, such as the stop and dispatcher locks, are named as cooperative.
 - *Clients never write Org.* Online, a board edit is a =task= request that the daemon makes through =org-edit=. Offline they keep a draft, read what they cached and queue only chat messages and widget captures; they make and queue no edits to existing tasks.
-- *The repository names no one.* Configuration, identity and memory live outside it (see "Configuration and identity outside the repository"). Exception: the Org commands and tools pin =America/Edmonton= (=org-dispatch.el=, =src/tools/org.ts=) and tool text says "Calgary time".
+- *The repository names no one.* Configuration, identity and memory live outside it (see "Configuration and identity outside the repository"). Exceptions: the Org commands and tools pin =America/Edmonton= (=org-dispatch.el=, =src/tools/org.ts=) and tool text says "Calgary time"; host names are defaults in code, ="kit cog lux"= for =ORG_DISPATCH_HOSTS= (=org/dispatch/org-dispatch.el:74=) and =["kit", "cog"]= when the roster lists no hosts (=desktop/AgentsBoard.qml:296=).
 
 * Decisions
 
@@ -88,7 +89,7 @@ The logger, harness settings, and state-directory lock came from pi-durable-tele
 Telegram was a library inside the harness (pi-durable-telegram), which pinned the whole family at 1.2.0; the upgrade to 1.5 removed it with its =tg.deliver= task and =tg.chats= and =tg.chat= documents. It came back on 2026-11-02 as =june telegram= (=src/telegram.ts=), a separate process and user service on the socket that only speaks June's protocol, so no Pi Durable version reaches it (see "Telegram bridge" under the client protocol). Untagged =pi.user= entries from before stay in the history and fold as Telegram messages.
 
 ** Source tags instead of separate conversations
-Client input is a =june.input= entry with ={source, text}=, which the model sees prefixed =[tui]=, =[cli]=, =[gui]=, or =[apk]= (=[kitty]= before the rename to =tui=; stored =kitty= reads as =tui=). Telegram input is a =june.input= entry with source =telegram= that the model sees untagged (before the bridge, a plain =pi.user= entry), and the prompt says untagged messages come from Telegram. June's own inputs use the same entry with sources =work=, =follow=, =watch=, and =heartbeat=; anything that asks "where is the user, and when did they last speak" skips those. The checks also name =reminder=, which nothing produces, and they are written out separately in =src/transcript.ts= (=PRIVATE=, =NOTICES=), =src/notify.ts=, =src/heartbeat.ts=, =src/loose.ts= and =src/greeting.ts= (=OWN=).
+Client input is a =june.input= entry with ={source, text}=, which the model sees prefixed =[tui]=, =[cli]=, =[gui]=, or =[apk]= (=[kitty]= before the rename to =tui=; stored =kitty= reads as =tui=). Telegram input is a =june.input= entry with source =telegram= that the model sees untagged (before the bridge, a plain =pi.user= entry), and the prompt says untagged messages come from Telegram. June's own inputs use the same entry with sources =work=, =follow=, =watch=, and =heartbeat=; anything that asks "where is the user, and when did they last speak" skips those. The checks are written out separately: =PRIVATE= and =NOTICES= in =src/transcript.ts= (=PRIVATE= is the hidden looks, =heartbeat=, =watch=, =work= and =follow=), an =OWN= pattern in =src/notify.ts=, =src/heartbeat.ts=, =src/loose.ts=, =src/greeting.ts= and =src/reflect.ts=, and inline patterns in =src/transcript.ts= (telling June's notices from Telegram messages before the bridge), =src/daemon.ts= (when the user last spoke) and =src/patter.ts=. All but =PRIVATE= also name =reminder=, which nothing produces.
 
 ** Transport: newline-delimited JSON over a Unix socket
 The socket is mode 0600 in a 0700 directory; the network listener is the separate WebSocket below. =Request= and =Reply= in =src/protocol.ts= are the full list: the conversation (=status=, =attach=, =detail=, =submit=, =command=), its history (=history=, =timeline=, =days=, =day=, =search=), art (=retake=, =restore=, =advance=), the boards (=agenda=, =agents=, =seen=, =task=, =roster=, =deploy=), the phone (=push=, =hands=, =acted=), and the Unix-socket-only =hide= and =device=. After =attach= the daemon sends the folded view: a reset with every item, then changes (see "Attaching to the folded view"). =history= pages back through =Conversation.entries()= for =june transcript=. Request ids map to Durable =requestId=s namespaced by source, so a retried =submit= returns the same submission. Remote use is =ssh -t host june=, which needs no new authentication.
@@ -287,7 +288,7 @@ Built in two steps in the Org plan, both done: "Upgrade June to Pi Durable 1.5" 
 - =submit= carries text, inline =images=, and =files= for June's inbox (see "An inbox in the state directory"); a message may be any of them alone.
 - A submit is retried with the same =requestId= until it is =accepted=. Clients keep the id with the draft, generated once when the user presses send, so a retry after a dropped connection returns the same submission instead of a second message. The daemon already namespaces ids by source.
 - Graphical clients send =submit= with =whenBusy= as the terminal does (follow-up by default, steer on request), never =wait=. Stop is =command= =stop=. They never offer =/new=.
-- On a dropped connection the client sends =hello=, attaches again, and takes the reset as the truth. The desktop client retries after two seconds, or sixty after two closes before hello. Its =Connection.qml= sends a read-only =status= request every fifteen seconds and reconnects if no application message arrives for forty-five seconds, including a stalled connection or hello. This detects sockets left half-open after laptop suspend, which Qt can still report as connected after the daemon has dropped them. Ctrl+R or =june-desktop refresh= reconnects on request without changing the conversation or the draft. There is no resume: a 200-entry reset is small enough. 1.5's watch window can start =from= an entry id, so a resume is possible later; revisit only if attach proves slow on the phone.
+- On a dropped connection the client sends =hello=, attaches again, and takes the reset as the truth. The desktop client retries after two seconds, or sixty after two closes before hello. Its =Connection.qml= sends a read-only =status= request every fifteen seconds and reconnects if no application message arrives for forty-five seconds, including a stalled connection or hello. This detects sockets left half-open after laptop suspend, which Qt can still report as connected after the daemon has dropped them. Ctrl+R or =june-desktop refresh= reconnects on request without changing the conversation or the draft. There is no resume: the reset carries today's view (see "Attaching to the folded view"), which has been small enough so far. 1.5's watch window can start =from= an entry id, so a resume is possible later; revisit only if attach proves slow on the phone.
 
 ** Offline clients: the daemon contract
 Built on 2026-11-29 as Offline Stage 2 of the offline design (Jon's June project record, 2026-11-28 architecture audit). Clients queue messages and widget captures while they have no route to the daemon and send them later; the daemon's part is below. Every field is additive, and the hello's =features= says which a daemon reads.
@@ -390,7 +391,7 @@ Reviewed and not started. Before it is queued, Jon confirms choice 1 below, and 
 - M-2: =june harness apply= reads the switch and links the repository skills in =~/.agents/skills.json= to the packaged copy when it says =none=; =june harness doctor= (=checkTree= in =src/harness/skills.ts=) resolves links the same way, so it passes while rolled back. The deployed =~/.config/june/skills= is a static link into the package (=nix/home/org.nix=).
 - Rollback: write the switch, restart =june.service=, =june-desktop.service= and =herdr-notify.service= when idle, and run =june harness apply=. Batch commands follow from their next call, including calls from workers already running.
 - Parity: the packaged and checkout =org-dispatch scan= and =org-dispatch reconcile --dry-run= on the same live files on kit and cog, both Org test suites from the checkout, and a week of dispatcher logs.
-- After a release on every launching host: remove the "installed org-edit cannot … yet" branches (=src/tools/write.ts=, =src/tools/dispatch.ts=) and the repeated "update the June input and activate" paragraphs in =org/README.org=.
+- After a release on every launching host: remove the branches that detect an older installed =org-edit= from its usage text or missing result (at =e7199a3=: =src/tools/write.ts:165=; =src/tools/dispatch.ts:550=, =553=, =562=, =578=, =598=, =633=, =672= and =695=, the last for review handoffs) and the repeated "update the June input and activate" paragraphs in =org/README.org=.
 - One June input bump and activation on kit and cog. Checkout skew between kit and cog stays covered by additive compatibility.
 
 ** Remaining choices
@@ -403,7 +404,7 @@ Each has a recommended default that blocks nothing until its step:
 * Known risks
 
 - Pi Durable is young and its minor releases break things (1.5 removed =watchEvents()=); upgrade deliberately and read its CHANGELOG.
-- The attach snapshot carries up to 200 entries; a long tool-heavy transcript makes attach slower.
+- The attach reset carries the whole of today, paging up to 40 earlier pages to reach its start; a long, tool-heavy day makes attach slower.
 - An hc prompt is at most once, not exactly once: a crash after hc accepted it reports the call as interrupted, and June must check before resending.
 - A shell command interrupted by a restart may have partly run; June must check before repeating it.
 - Org reads are not a parser. Unusual headings may be missed by =org_tasks=.
