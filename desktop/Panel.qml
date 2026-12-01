@@ -630,8 +630,10 @@ Item {
       weight: panel.newest ? 3 : Theme.line
       tail: box ? (box.tail ?? null) : null
       onLink: url => panel.link(url)
+      // A reply open before her first words shows typing dots instead of a lone cursor.
+      waiting: element ? Boolean(element.streaming) && (element.text ?? "").trim() === "" : false
       // Paths and commands read as a terminal, as the tool card does: smaller, light on dark.
-      text: element ? Strip.markup(element.text, { stress: "font-weight:800; background-color:" + Theme.highlight, code: "font-family:monospace; font-size:" + Math.round(pixelSize * 0.8) + "px; color:" + Theme.cardInk + "; background-color:" + Theme.codeFill, codePad: true, link: "color:" + Theme.noteLine }) + (element.streaming ? "<span style='color:" + Theme.accent + "'> ▍</span>" : "") : ""
+      text: element && !waiting ? Strip.markup(element.text, { stress: "font-weight:800; background-color:" + Theme.highlight, code: "font-family:monospace; font-size:" + Math.round(pixelSize * 0.8) + "px; color:" + Theme.cardInk + "; background-color:" + Theme.codeFill, codePad: true, link: "color:" + Theme.noteLine }) + (element.streaming ? "<span style='color:" + Theme.accent + "'> ▍</span>" : "") : ""
       transformOrigin: panel.p.side === "left" ? Item.Left : Item.Right
       NumberAnimation on scale { id: pop; running: false; from: 0.9; to: 1; duration: 220; easing.type: Easing.OutBack }
       Component.onCompleted: if (panel.newest) pop.start()

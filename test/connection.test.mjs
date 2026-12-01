@@ -119,6 +119,86 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
+test("Qt shows still or pulsing typing dots in an empty streaming comic balloon until her first words", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-dots-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui"));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "harnesses.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_dots.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+import "ui/strip.mjs" as Strip
+Item {
+  id: root
+  width: 600; height: 500
+  function reply(text, streaming) { return JSON.stringify({ id: "a", side: "left", elements: [{ kind: "june", id: "a#0", text, streaming }] }); }
+  Panel { id: comicView; width: 600; json: root.reply("", true) }
+  TestCase {
+    name: "Dots"
+    when: windowShown
+    function balloon() { const dots = findChild(comicView, "dots"); return dots ? dots.parent : null; }
+    function test_dots() {
+      tryVerify(() => findChild(comicView, "dots") !== null && comicView.sizes.length === 1 && comicView.sizes[0].h > 0);
+      const dots = findChild(comicView, "dots");
+      const b = dots.parent;
+      const tones = () => dots.children.filter(d => d.objectName === "dot").map(d => d.opacity);
+      compare(tones().length, 3);
+      verify(dots.visible); verify(b.waiting);
+      compare(b.text, "", "no cursor in an empty balloon");
+      compare(dots.Accessible.name, "Working on a reply");
+      verify(dots.moving, "offscreen asks for no reduced motion");
+      const size = [b.w, b.h];
+      // The pulse moves only opacity: the balloon keeps its size frame to frame.
+      const seen = new Set();
+      for (let i = 0; i < 8; i++) { wait(150); seen.add(tones().map(o => o.toFixed(2)).join()); compare([b.w, b.h], size); }
+      verify(seen.size > 3, "the dots pulse: " + [...seen].join(" | "));
+      verify(dots.x >= b.padX && dots.x + dots.width <= b.w - b.padX);
+      // Still dots when motion is reduced: one middle tone, no running loop.
+      dots.moving = false;
+      const still = tones();
+      wait(300);
+      compare(tones(), still);
+      for (const o of still) fuzzyCompare(o, 0.6, 0.001);
+      dots.moving = true;
+      // First words: the dots go and the usual cursor streams with them.
+      comicView.json = root.reply("Synthetic reply, arriving", true);
+      tryVerify(() => !dots.visible);
+      verify(b.text.indexOf("Synthetic") >= 0 && b.text.indexOf("\u258d") >= 0);
+      verify(!b.waiting);
+      // Whitespace is still no words.
+      comicView.json = root.reply("  ", true);
+      tryVerify(() => dots.visible);
+      // Completed: words only, no dots or cursor.
+      comicView.json = root.reply("Synthetic reply, arriving.", false);
+      tryVerify(() => !dots.visible);
+      verify(b.text.indexOf("\u258d") < 0);
+      // A completed blank reply waits for nothing, and history never letters one.
+      comicView.json = root.reply("", false);
+      tryVerify(() => !b.waiting && !dots.visible);
+      compare(Strip.panels([{ kind: "assistant", id: "h", text: "", streaming: false }]).reduce((n, p) => n + p.elements.length, 0), 0);
+      // Stopped or removed: the balloon goes with its loop.
+      comicView.json = root.reply("", true);
+      tryVerify(() => findChild(comicView, "dots") && findChild(comicView, "dots").visible);
+      comicView.json = JSON.stringify({ id: "a", side: "left", elements: [] });
+      tryVerify(() => findChild(comicView, "dots") === null);
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Quickshell clipboard writes preserve NBSP, CRLF and Unicode separators without a text document", { skip: !process.env.JUNE_TEST_QS, timeout: 15000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-clipboard-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
