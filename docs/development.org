@@ -66,7 +66,7 @@ The module sets up =programs.june=: the =june= client, =org-edit=, =herdr-link= 
 config.json and AGENTS.md are not part of the module; =june init= writes starters in =~/.config/june=, or place your own there.
 
 * Checkout development cycle
-Set =programs.june.source= to an absolute checkout path. Every June wrapper selects its source the same way (=nix/source.nix=): =JUNE_SOURCE= in the environment, then the switch file =~/.config/june/source= (one line, a checkout path, =~/= allowed, or =none=), then =programs.june.source=, then the packaged copy. An empty or unreadable switch file is ignored. A checkout is used only when it has =src/cli.ts=, =node_modules=, =desktop/shell.qml=, =org/edit/org-edit= and =org/dispatch/org-dispatch=; otherwise every wrapper runs its packaged copy, so a host never mixes the two. The wrappers are =june= (and the daemon, Telegram bridge and weekly =org-work-tidy= it runs), =june-desktop= with its service, managed launcher and IPC commands, =org-edit=, =org-dispatch= with its Emacs Lisp and prompts, =herdr-link= and =herdr-notify=. From a checkout, the Org commands run that checkout's scripts with its =org/= Lisp and prompts. =june status --json= reports the daemon's source. Qt, Quickshell, Emacs, hc, fonts and fallback art still come from Nix. The switch file is not part of any deployment; a person writes it by hand.
+Set =programs.june.source= to an absolute checkout path. Every June wrapper selects its source the same way (=nix/source.nix=): =JUNE_SOURCE= in the environment, then the switch file =~/.config/june/source= (one line, a checkout path, =~/= allowed, or =none=), then =programs.june.source=, then the packaged copy. An empty or unreadable switch file, or a directory in its place, is ignored. A checkout is used only when it has =src/cli.ts=, =node_modules=, =desktop/shell.qml=, =org/edit/org-edit=, =org/dispatch/org-dispatch=, =org/bin/herdr-link= and =org/bin/herdr-notify=; otherwise every wrapper runs its packaged copy, so a host never mixes the two. The wrappers are =june= (and the daemon, Telegram bridge and weekly =org-work-tidy= it runs), =june-desktop= with its service, managed launcher and IPC commands, =org-edit=, =org-dispatch= with its Emacs Lisp and prompts, =herdr-link= and =herdr-notify=. From a checkout, the Org commands run that checkout's scripts with its =org/= Lisp and prompts. =june status --json= reports the daemon's source. Qt, Quickshell, Emacs, hc, fonts and fallback art still come from Nix. The switch file is not part of any deployment; a person writes it by hand.
 
 What a change of source, by a pull or by the switch file, reaches:
 
@@ -86,7 +86,7 @@ systemctl --user restart herdr-notify.service  # the one host that runs the watc
 june harness apply
 #+end_src
 
-Remove the file, or write a checkout path, and repeat the restarts and apply to go back.
+Remove the file, or write a checkout path, and repeat the restarts and apply to go back. When a link changes, =june harness apply= rebuilds the whole skills tree and fetches each locked Git skill again, so it needs GitHub; until it runs, the old links stay and =june harness doctor= reports them.
 
 After the initial Home Manager activation, ordinary daemon and desktop QML/JavaScript updates need no NixOS rebuild. On each affected host:
 
