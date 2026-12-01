@@ -35,8 +35,13 @@ Passwordless sudo lets `sudo -n nixos-rebuild` run unattended.
 Deploy from the machine you are on. Any host can deploy itself or another
 host, and Jon still runs `nixos d` on cog or lux himself. Unattended workers
 run from kit, which is always on and builds fastest, so it deploys the other
-hosts. Always build dot elsewhere, since it is a 1 GB Linode VPS. wit is a
-family laptop that is often asleep; if it does not answer, say so and move on.
+hosts. wit is a family laptop that is often asleep; if it does not answer, say
+so and move on.
+
+- **kit is built only on kit.** Its NVIDIA stack is large and no other host needs it. From cog or anywhere else, never build, cache or deploy kit; run kit's deploy on kit over `ssh kit`. You may evaluate kit elsewhere.
+- **dot is built elsewhere,** normally on kit, since it is a 1 GB Linode VPS.
+
+`nixos d` and `nixos cache` enforce both.
 
 Every host gets the configuration in the deploying machine's `/etc/nixos`.
 Before deploying another host, run `git fetch` and make sure that checkout is
