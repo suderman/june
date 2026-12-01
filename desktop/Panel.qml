@@ -107,7 +107,18 @@ Item {
       out.push({ kind: slot ? slot.kind : "june", w: item ? item.w : 0, h: item ? item.h : 0 });
     }
     sizes = out;
+    measured = true;
+    for (let i = 0; i < elements.count; i++) {
+      const slot = elements.itemAt(i);
+      if (slot && slot.item) slot.placed = true;
+    }
   }
+  // Whether its words have been measured once: the strip snaps to a panel's first real size (StripList.qml).
+  property bool measured: false
+  // Whether layout changes ease: only in the strip's newest panel, whose glide they match, and not while resized.
+  property bool glides: false
+  readonly property bool easing: glides && measured && !widthQuiet.running
+  Timer { id: widthQuiet; interval: 250 }
 
   // The hour its words were written, its light, and what stands behind her: her room, its window and props, or a
   // backdrop (panelScene in scenery.mjs, shared with the phone).
@@ -177,7 +188,7 @@ Item {
   // Marks wait a beat after the face lands, so the reaction reads face first, emphasis second.
   property bool marksShown: true
   onArtChanged: present()
-  Component.onCompleted: present()
+  Component.onCompleted: { fitSlots(); present(); }
 
   function layerAt(i) { return i === 0 ? layerA : layerB; }
   // A layer keeps its art's rectangle (`box`, in panel coordinates) and positions itself against the layout's clip by
@@ -415,10 +426,20 @@ Item {
   }
 
   // The words, in reading order, each placed by the layout engine once measured.
+  // One row per element, grown and shrunk at the end: delegates survive a streaming update and only their element
+  // changes. A changed count as the model itself would rebuild every delegate, so each new balloon or tool call would
+  // remeasure the rest from scratch and the panel would jump for a frame.
+  ListModel { id: slots }
+  function fitSlots() {
+    const n = p.elements.length;
+    if (slots.count > n) slots.remove(n, slots.count - n);
+    while (slots.count < n) slots.append({});
+  }
+  readonly property int elementCount: p.elements.length
+  onElementCountChanged: fitSlots()
   Repeater {
     id: elements
-    // Count, not the array: delegates survive a streaming update and only their element changes.
-    model: panel.p.elements.length
+    model: slots
     delegate: Loader {
       id: slot
       required property int index
@@ -429,6 +450,11 @@ Item {
       readonly property var box: panel.layout.elements[index] ?? null
       x: box ? box.x : 0
       y: box ? box.y : 0
+      // In the strip's newest panel a balloon or card the layout moves glides there, with the strip's glide
+      // (StripList.qml), so what stays put on the page stays put. A slot snaps to its first measured place.
+      property bool placed: false
+      Behavior on x { enabled: panel.easing && slot.placed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+      Behavior on y { enabled: panel.easing && slot.placed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       visible: box !== null
       sourceComponent: kind === "user" ? note : kind === "shown" ? shownCard : kind === "june" ? (element.artifact ? artifactSpeech : speech) : kind === "thought" ? thought : kind === "chip" ? chip : kind === "card" ? card : kind === "burst" ? burst : null
       // The kind the loaded component draws. A slot's element can change kind before the Loader swaps components, so
@@ -446,7 +472,7 @@ Item {
       }
     }
   }
-  onWidthChanged: Qt.callLater(panel.measure)
+  onWidthChanged: { widthQuiet.restart(); Qt.callLater(panel.measure); }
 
   // The panel's frame, over everything it holds.
   Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.ink; border.width: 3 }

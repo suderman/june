@@ -114,6 +114,15 @@ test("a reply splits into beats: short paragraphs join the next, a list stays wi
 	assert.deepEqual(beats(`${long(1)}\n\n${long(2)}\n\n- a\n- b`), [long(1), `${long(2)}\n\n- a\n- b`]);
 	assert.equal(beats([1, 2, 3, 4, 5, 6].map(long).join("\n\n")).length, 4);
 	assert.deepEqual(beats("\n\n  \n\n"), []);
+	// While a list streams in, its marker arrives before its words; the beats must not split and rejoin around it.
+	const reply = `${long(1)}\n\n1. The north entrance.\n2. The piano.\n\n${long(2)}`;
+	let count = 0;
+	for (let n = 1; n <= reply.length; n++) {
+		const next = beats(reply.slice(0, n)).length;
+		assert.ok(next >= count, `beats never shrink while the reply grows (${JSON.stringify(reply.slice(0, n).slice(-8))})`);
+		count = next;
+	}
+	assert.deepEqual(beats(reply), [`${long(1)}\n\n1. The north entrance.\n2. The piano.`, long(2)]);
 });
 
 test("panels hold elements: the user's note, June's beats, tools gathered, one thought, and bursts", () => {

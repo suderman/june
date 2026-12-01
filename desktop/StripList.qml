@@ -34,8 +34,23 @@ ListView {
   property int cursorIndex: -1
   onCountChanged: {
     if (cursorIndex >= count) cursorIndex = count - 1;
-    if (follow) Qt.callLater(list.positionViewAtBeginning);
+    // A panel added in front of the newest one, not a list rebuilt one row at a time: it may glide in (hold).
+    const newest = count > 0 ? model.get(0).pid : "";
+    arriving = count === rows + 1 && rows > 0 && model.get(1).pid === newestPid ? newest : "";
+    rows = count;
+    newestPid = newest;
+    // The list places the new panel in its next layout; the panel above it reports the move from there (held below).
+    const above = arriving !== "" && !landingTop && !widthQuiet.running ? itemAtIndex(1) : null;
+    pushed = above;
+    pushedFrom = above ? above.y : 0;
+    if (above) arrivalWindow.restart();
+    if (follow) Qt.callLater(list.followNewest);
   }
+  property int rows: 0
+  property string newestPid: ""
+  property string arriving: ""
+  property var pushed: null
+  property real pushedFrom: 0
 
   // Whether to stay on the newest panel, and the wheel's momentum.
   property bool follow: true
@@ -54,8 +69,65 @@ ListView {
     contentY = originY;
   }
   onContentHeightChanged: {
-    if (follow) Qt.callLater(list.positionViewAtBeginning);
+    if (follow) Qt.callLater(list.followNewest);
     else if (landingTop) Qt.callLater(list.snapTop);
+  }
+  function followNewest() {
+    if (follow && !glide.running) positionViewAtBeginning();
+  }
+
+  // The newest panel changes size as she writes, calls tools and settles, and a new one arrives in front. Panels above
+  // the change would jump by it; keep them where they were, then, while following, glide briefly to the newest panel's
+  // new bottom. Reading earlier panels stays still. Reduced motion, a panel's first measuring, a rebuilt list and a width
+  // change snap as before.
+  property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
+  NumberAnimation {
+    id: glide
+    target: list
+    property: "contentY"
+    duration: 160
+    easing.type: Easing.OutCubic
+    onFinished: list.followNewest()
+  }
+  Timer { id: widthQuiet; interval: 250 }
+  onWidthChanged: { glide.stop(); pushed = null; widthQuiet.restart(); }
+  function newestResized(eased) {
+    pushed = null;
+    if (landingTop || widthQuiet.running || count < 2) return;
+    // How far the panel above moves when the list lays itself out for the change: nothing when the list hangs from it.
+    const above = itemAtIndex(1);
+    if (!above) return;
+    const was = above.y;
+    forceLayout();
+    hold(itemAtIndex(1) === above ? above.y - was : 0, eased);
+  }
+  // The panel that was newest moved as the list made room for one arriving in front of it, perhaps in more than one
+  // layout when its own words changed in the same update; each move is held while the list settles.
+  function arrivalMoved(cell) {
+    if (cell !== pushed) return;
+    const dh = cell.y - pushedFrom;
+    pushedFrom = cell.y;
+    hold(dh, true);
+  }
+  Timer { id: arrivalWindow; interval: 100; onTriggered: list.pushed = null }
+  // Keep the panels above the newest where they were after they moved by `dh`, then glide to the newest when following.
+  function hold(dh, eased) {
+    if (Math.abs(dh) < 0.5 || contentHeight < height) return;
+    const top = originY;
+    const bottom = originY + contentHeight - height;
+    // Following, a shrinking panel may start the glide just past the bottom.
+    const held = Math.max(top, follow ? contentY + dh : Math.min(bottom, contentY + dh));
+    if (!follow) {
+      if (!paging.running) contentY = held;
+      return;
+    }
+    if (!eased || !motion || Math.abs(dh) > height) { glide.stop(); return; }
+    glide.stop();
+    positionViewAtBeginning();
+    glide.from = held;
+    glide.to = contentY;
+    contentY = held;
+    glide.start();
   }
   onOriginYChanged: if (landingTop) Qt.callLater(list.snapTop)
   onMovementEnded: follow = atYEnd
@@ -71,6 +143,7 @@ ListView {
   WheelHandler {
     target: null
     onWheel: event => {
+      glide.stop();
       list.follow = false;
       list.landingTop = false;
       settleTop.stop();
@@ -107,6 +180,7 @@ ListView {
     settleTop.stop();
     scrollState = Scroll.rest();
     glider.running = false;
+    glide.stop();
     paging.stop();
     paging.from = contentY;
     paging.to = Scroll.pageTarget(contentY, height, originY, originY + Math.max(0, contentHeight - height), direction);
@@ -116,6 +190,7 @@ ListView {
   Timer { id: settle; interval: 120; onTriggered: if (list.follow) list.positionViewAtBeginning() }
   Timer { id: settleTop; interval: 260; onTriggered: { if (list.landingTop) { list.snapTop(); list.landingTop = false; } } }
   function landOnNewest() {
+    glide.stop();
     landingTop = false;
     settleTop.stop();
     follow = true;
@@ -127,6 +202,7 @@ ListView {
   }
   function landOnOldest() {
     if (count === 0) return;
+    glide.stop();
     follow = false;
     landingTop = true;
     scrollState = Scroll.rest();
@@ -140,6 +216,7 @@ ListView {
   /** Step panel cursor: delta -1 = older (up), +1 = newer (down). */
   function stepPanel(delta) {
     if (count === 0) return;
+    glide.stop();
     follow = false;
     landingTop = false;
     settleTop.stop();
@@ -168,6 +245,7 @@ ListView {
     if (target < 0) target = delta < 0 ? count - 1 : 0;
     if (target === 0) { landOnNewest(); return; }
     if (target === count - 1 && delta < 0) { landOnOldest(); return; }
+    glide.stop();
     follow = false;
     landingTop = false;
     settleTop.stop();
@@ -241,6 +319,7 @@ ListView {
   }
   function land(panel) {
     if (panel === "") { landing = ""; landOnNewest(); return; }
+    glide.stop();
     follow = false;
     landingTop = false;
     settleTop.stop();
@@ -262,6 +341,7 @@ ListView {
     padding: 2
     onPressedChanged: {
       if (pressed) {
+        glide.stop();
         list.follow = false;
         list.landingTop = false;
         settleTop.stop();
@@ -320,6 +400,10 @@ ListView {
     required property string pid
     width: list.width
     sourceComponent: list.consoleLook ? consoleCell : comicCell
+    // The newest panel's height changes. Its first measuring snaps, unless it just arrived in front of the strip; a comic
+    // panel says when it has measured (Panel.measured).
+    onHeightChanged: if (index === 0) list.newestResized(list.arriving === pid || (item !== null && item.measured !== false))
+    onYChanged: if (list.pushed === cell) list.arrivalMoved(cell)
     // The moment opened from June's history, or the active NORMAL-mode panel cursor.
     Rectangle {
       // Inside the panel's edge: the list clips anything wider.
@@ -344,6 +428,7 @@ ListView {
         json: cell.json
         width: list.width
         newest: cell.index === 0
+        glides: cell.index === 0 && list.motion
         activity: list.activity
         poses: list.poses
         now: list.now

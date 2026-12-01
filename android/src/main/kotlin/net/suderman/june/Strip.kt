@@ -1428,12 +1428,20 @@ private fun ToNewest(list: androidx.compose.foundation.lazy.LazyListState, palet
 /**
  * A strip's scroll state that follows a new panel. A list keyed by panel holds the panel in view where it is when a
  * newer one arrives beneath it, so the new one would land out of sight; it scrolls to the new one when the reader was
- * at the newest, and leaves a reader looking further back where they are.
+ * at the newest, and leaves a reader looking further back where they are. A panel arriving after the first glides in,
+ * as on the desktop (the system's animator scale makes it instant when animations are off); the first lands at once.
  */
 @Composable
 private fun followNewest(newest: String?): androidx.compose.foundation.lazy.LazyListState {
     val list = rememberLazyListState()
-    LaunchedEffect(newest) { if (newest != null && list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
+    var seen by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newest) {
+        val arrived = seen != null
+        seen = newest
+        if (newest != null && list.firstVisibleItemIndex <= 1) {
+            if (arrived) list.animateScrollToItem(0) else list.scrollToItem(0)
+        }
+    }
     return list
 }
 

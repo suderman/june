@@ -37,9 +37,11 @@ export function beats(text) {
 		.map((p) => p.trim())
 		.filter((p) => p !== "");
 	const out = [];
-	for (const p of paragraphs) {
+	for (const [i, p] of paragraphs.entries()) {
 		const last = out[out.length - 1];
-		const list = /^([-*+]|\d+[.)])\s/.test(p);
+		// A list marker still arriving on its own at the end ("1", "1." or "-" while she writes) already counts as a list,
+		// so the balloon or panel it would start does not appear for one update and vanish when its words come.
+		const list = /^([-*+]|\d+[.)])\s/.test(p) || (i === paragraphs.length - 1 && /^([-*+]|\d+[.)]?)$/.test(p));
 		if (last !== undefined && (last.length < 120 || list || /:$/.test(last))) out[out.length - 1] = `${last}\n\n${p}`;
 		else out.push(p);
 	}
