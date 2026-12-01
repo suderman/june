@@ -61,7 +61,7 @@ Read results before claiming anything changed. A replay can return an earlier ph
 
 Report agent acceptance and the specific remaining checks. Only after Jon explicitly confirms named checks for the exact agent-approved commit, call action `human` with the development revision, commit, those exact names in `human`, and his actual acceptance in `note`. Partial acceptance stays EVAL. All required checks must be accepted for the same commit before DONE. A changed commit needs a new review and clears old human acceptance.
 
-Do not infer Jon's acceptance from silence, an agent's verdict or a tool returning success. Approval grants no new permission to deploy or activate. Those remain separate actions under the original task or a new explicit request.
+Do not infer Jon's acceptance from silence, an agent's verdict or a tool returning success. Approval grants no new permission to deploy or activate. Those remain separate actions under the original task or a new explicit request. Once Jon asks for a deploy, follow the nixos-deploy skill: an ordinary switch on each host, with no further review, pinning or release preparation.
 
 ## Restart and cleanup
 

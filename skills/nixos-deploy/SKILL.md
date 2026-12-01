@@ -1,9 +1,10 @@
 ---
 name: nixos-deploy
 description: >
-  Deploy to Jon's NixOS hosts (kit, cog, bot) and June's phone app the way
-  Jon does it: update the one flake input, run an ordinary nixos-rebuild
-  switch on each host, read any errors, fix them and switch again. Use when
+  Deploy to Jon's NixOS hosts (bot, cog, dot, eve, hub, kit, lux, pow, wit)
+  and June's phone app the way Jon does it: update the one flake input, run an
+  ordinary nixos-rebuild switch, read any errors, fix them and switch again.
+  Use when
   Jon asks to deploy, switch, roll out or activate something on his hosts,
   including a new June release, or when a task grants deployment. This is
   not a release process.
@@ -11,8 +12,9 @@ description: >
 
 # NixOS deploy
 
-Jon deploys by running `nixos d` in `/etc/nixos`. That command is an
-interactive `sudo nixos-rebuild --flake .#HOST switch`. If the switch fails,
+Jon deploys by running `nixos d` in `/etc/nixos`. On the host it runs on,
+that is `sudo nixos-rebuild --flake .#HOST switch`. For another host, it
+builds there, copies the system over and activates it. If the switch fails,
 he reads the error, fixes it and runs it again. Deploy the same way. A switch
 is cheap and easy to undo, because every generation stays in the boot menu
 and `sudo nixos-rebuild switch --rollback` returns to the previous one.
@@ -28,23 +30,45 @@ His request is all the permission you need. After that:
 
 Passwordless sudo lets `sudo -n nixos-rebuild` run unattended.
 
-## On each host
+## Where to run it
 
-Run these on the host itself, over `ssh HOST` when you are elsewhere:
+Deploy from the machine you are on. Any host can deploy itself or another
+host, and Jon still runs `nixos d` on cog or lux himself. Unattended workers
+run from kit, which is always on and builds fastest, so it deploys the other
+hosts. Always build dot elsewhere, since it is a 1 GB Linode VPS. wit is a
+family laptop that is often asleep; if it does not answer, say so and move on.
+
+Every host gets the configuration in the deploying machine's `/etc/nixos`.
+Before deploying another host, run `git fetch` and make sure that checkout is
+not behind `origin/main`. Otherwise the target rolls back to older inputs.
+`flake.lock` is often modified locally. If a pull would overwrite it, run
+`git checkout flake.lock`, pull, then update the input again.
 
 ```sh
 cd /etc/nixos
 nix flake update june    # only the input being deployed; skip this for a change to /etc/nixos itself
+
+# The machine you are on:
 sudo -n nixos-rebuild switch --flake ".#$(hostname -s)"
+
+# Another host (what `nixos d` does for one):
+out=$(nix build --no-link --print-out-paths ".#nixosConfigurations.$host.config.system.build.toplevel")
+nix copy --no-check-sigs --to "ssh-ng://$host" "$out"
+ssh "$host" sudo -n nixos-rebuild switch --no-reexec --store-path "$out"
 ```
 
-- **June:** run `git -C ~/src/suderman/june pull --ff-only` first, because the daemon and the desktop run from that checkout. Kit's switch restarts June, so first check that `june status --json` reports nothing busy.
-- **Order:** kit, then cog. bot only when asked. cog is often asleep; if `ssh cog` fails, say so and carry on.
+Only `nixos-rebuild` is passwordless under sudo, so do not use
+`--target-host`, which runs other commands with sudo on the target. Run
+`nix store diff-closures` on the target, between its current system and
+`$out`, to see what will change.
+
+- **June:** run `git -C ~/src/suderman/june pull --ff-only` on kit and cog first, because the daemon and the desktop run from that checkout. Kit's switch restarts June, so first check that `june status --json` reports nothing busy.
+- **Order:** kit first, then the hosts the change affects. A June change affects kit and cog, plus any other host that has the June package; diff its closure to check.
 - **Phone (gem):** if the change touches Android or shared JavaScript and `adb devices` lists the phone, check focus with `adb shell dumpsys window | grep mCurrentFocus`. If June's app is not in the foreground, run `nix run .#android-install` from the June checkout.
 
 ## Check
 
-- `systemctl is-failed home-manager-jon.service` reports `active`, and `systemctl --user --failed` lists nothing new.
+- On the target, `systemctl is-failed home-manager-jon.service` reports `active`, and `systemctl --user --failed` lists nothing new.
 - June:
   - `june status --json` answers.
   - `systemctl --user is-active june june-desktop` reports `active` for both.
