@@ -111,7 +111,7 @@ Item {
 
   // The hour its words were written, its light, and what stands behind her: her room, its window and props, or a
   // backdrop (panelScene in scenery.mjs, shared with the phone).
-  readonly property var scene: Scenery.panelScene({ panel: p, layout: layout, pose: pose, sizes: sizes, width: width, now: now, hourOverride: hourOverride, sky: sky, scenery: scenery, dark: Theme.neon })
+  readonly property var scene: Scenery.panelScene({ panel: p, layout: layout, pose: pose, width: width, now: now, hourOverride: hourOverride, sky: sky, scenery: scenery, dark: Theme.neon })
   readonly property var light: scene.light
   readonly property var backdrop: scene.backdrop
   readonly property var faceCentre: scene.faceCentre

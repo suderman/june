@@ -230,18 +230,14 @@ export function placeProps(props, room, place, w, h, obstacles = []) {
 /**
  * Everything behind June in a laid-out panel, as every client decides it: the hour its words were written (or the
  * clock, or `hourOverride` when previewing the light), the light then at home under the daemon's `sky`, what stands
- * behind her (light.mjs `backdrop`, the words' share of the panel keeping a long one plain), and when that is her
- * room, which room for her pose, where it sits, the season's view, the window's sky with the weather now (for a panel
- * from the last few hours only), the props the day brings out placed clear of her face and the words, and how far out
- * of focus it is. `sizes` are the elements' measured sizes; `scenery` is mergeScenery's.
+ * behind her (light.mjs `backdrop`), and when that is her room, which room for her pose, where it sits, the season's
+ * view, the window's sky with the weather now (for a panel from the last few hours only), the props the day brings out
+ * placed clear of her face and the words, and how far out of focus it is. `scenery` is mergeScenery's.
  */
-export function panelScene({ panel, layout, pose, sizes, width, now, hourOverride = -1, sky = null, scenery, dark = false }) {
+export function panelScene({ panel, layout, pose, width, now, hourOverride = -1, sky = null, scenery, dark = false }) {
 	const when = moment(panel) ?? now;
 	const light = look(hourOverride >= 0 ? hourOverride : hourOf(when), sunFor(hourOverride >= 0 ? now : when, sky));
-	let covered = 0;
-	for (const s of sizes) covered += s.w * s.h;
-	const share = width > 0 && layout.height > 0 ? covered / (width * layout.height) : 0;
-	const back = chooseBackdrop(panel, { live: Boolean(panel.live), share });
+	const back = chooseBackdrop(panel, { live: Boolean(panel.live) });
 	const faceCentre = layout.face ? { x: layout.face.x + layout.face.w / 2, y: layout.face.y + layout.face.h / 2 } : null;
 	const seed = hash(panel.id) % 997;
 	const rooms = scenery ? scenery.rooms : [];

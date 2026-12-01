@@ -180,8 +180,6 @@ export { moment } from "./compose.mjs";
 // room; serious and gentle replies get the calm ground, never an effect.
 const ABSTRACT = { surprised: "focus", delighted: "sparkle", cheering: "sparkle", bashful: "bubbles", pout: "gloom", exasperated: "gloom", indignant: "burst" };
 const CALM = ["serious", "gentle"];
-/** A panel whose words cover more than this share of it keeps a flat tint: an effect would only fight the reading. */
-export const LONG_SHARE = 0.5;
 
 export const PATTERNS = {
 	focus: { ground: "#ffffff", fill: "transparent", stroke: "#1b1a1f", width: 1.4, opacity: 0.45 },
@@ -202,20 +200,17 @@ function working(panel) {
 }
 
 /**
- * What stands behind June in a panel. `live` says the panel is the one she is working in now, `share` how much of it
- * the words cover. One of:
+ * What stands behind June in a panel. `live` says the panel is the one she is working in now. One of:
  * - `{ kind: "cutaway", scene: "delegating" | "digging", tools }` while tool calls run, from those calls alone;
- * - `{ kind: "flat" }` for a long panel;
  * - `{ kind: "calm" }` or `{ kind: "abstract", pattern }` for a reply whose picked face asks for one;
  * - `{ kind: "room" }` otherwise.
  */
-export function backdrop(panel, { live = false, share = 0 } = {}) {
+export function backdrop(panel, { live = false } = {}) {
 	if (live) {
 		const tools = working(panel);
 		if (tools.length > 0) return { kind: "cutaway", scene: tools.some((t) => DELEGATING.includes(t.name)) ? "delegating" : "digging", tools };
 		return { kind: "room" };
 	}
-	if (share > LONG_SHARE) return { kind: "flat" };
 	const face = picked(panel);
 	if (face && CALM.includes(face.expression)) return { kind: "calm" };
 	if (face && ABSTRACT[face.expression]) return { kind: "abstract", pattern: ABSTRACT[face.expression] };
