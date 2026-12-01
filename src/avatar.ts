@@ -167,7 +167,7 @@ export type Prop = {
 	rooms?: string[];
 	description?: string;
 };
-const BACKDROPS = ["focus", "gloom", "calm"] as const;
+const BACKDROPS = ["focus", "gloom", "calm", "bubbles", "sparkle", "burst"] as const;
 export type Backgrounds = {
 	rooms?: Record<string, Room>;
 	plates?: Record<string, Plate>;
@@ -294,7 +294,7 @@ function backgroundErrors(data: unknown): string[] {
 		errors.push("backgrounds.foregroundDesk must be a .webp path inside the set");
 	for (const [name, file] of Object.entries(record(b.backdrops) ? (b.backdrops as Record<string, unknown>) : {})) {
 		const at = `backgrounds.backdrops.${name}`;
-		if (!(BACKDROPS as readonly string[]).includes(name)) errors.push(`${at}: must be focus, gloom, or calm`);
+		if (!(BACKDROPS as readonly string[]).includes(name)) errors.push(`${at}: must be one of ${BACKDROPS.join(", ")}`);
 		if (typeof file !== "string" || !/^[\w./-]+\.webp$/i.test(file) || file.split("/").some((part) => !part || part === "." || part === ".."))
 			errors.push(`${at}: file must be a .webp path inside the set`);
 	}

@@ -16,7 +16,7 @@ export const MAX_PROPS = 2;
 const fraction = (n) => typeof n === "number" && n >= 0 && n <= 1;
 const size = (s) => Array.isArray(s) && s.length === 2 && s[0] > 0 && s[1] > 0;
 const point = (p) => Array.isArray(p) && p.length === 2 && fraction(p[0]) && fraction(p[1]);
-const BACKDROPS = ["focus", "gloom", "calm"];
+const BACKDROPS = ["focus", "gloom", "calm", "bubbles", "sparkle", "burst"];
 const monthDay = (s) => typeof s === "string" && /^\d\d-\d\d$/.test(s);
 
 function readRoomArt(art, base) {
@@ -238,12 +238,22 @@ export function placeProps(props, room, place, w, h, obstacles = []) {
 	return out;
 }
 
-/** The approved plates cover the panel. Focus stays centred on the face, regardless of its side. */
-function placeBackdrop(name, width, height, centre) {
-	if (name === "focus") {
+/** The approved plates cover the panel. Focus and burst stay centred on the face. */
+function placeBackdrop(name, width, height, centre, seed) {
+	if (name === "bubbles" || name === "sparkle") {
+		const spanX = 0.033 * width;
+		const spanY = 0.044 * height;
+		const x = spanX * ((seed % 11) - 5) / 5;
+		const y = spanY * (((seed * 7) % 13) - 6) / 6;
+		const scale = Math.max((width + 2 * spanX + 2) / 1536, (height + 2 * spanY + 2) / 864);
+		const w = 1536 * scale;
+		const h = 864 * scale;
+		return { x: (width - w) / 2 + x, y: (height - h) / 2 + y, w, h };
+	}
+	if (name === "focus" || name === "burst") {
 		const cx = centre ? centre.x : width / 2;
 		const cy = centre ? centre.y : height / 2;
-		const half = Math.max(296, cx, width - cx, cy, height - cy) + 2;
+		const half = Math.max(name === "focus" ? 296 : 242, cx, width - cx, cy, height - cy) + 2;
 		return { x: cx - half, y: cy - half, w: half * 2, h: half * 2 };
 	}
 	const aspect = name === "gloom" ? 1536 / 800 : 1536 / 864;
@@ -287,7 +297,7 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 		light,
 		backdrop: back,
 		backdropArt: backdropUrl && width > 0 && layout.height > 0
-			? { url: backdropUrl, box: placeBackdrop(backdropName, width, layout.height, faceCentre) } : null,
+			? { url: backdropUrl, box: placeBackdrop(backdropName, width, layout.height, faceCentre, seed) } : null,
 		faceCentre,
 		seed,
 		room,
