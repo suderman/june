@@ -5,7 +5,7 @@
 // the Herdr app's space on its host named after its folder (june for ~/src/suderman/june), else the host's main space,
 // made then if the host has none, so the app shows it; a terminal hc starts with no space stays hidden there.
 import { homedir } from "node:os";
-import { HARNESSES as HARNESS_TABLE } from "../desktop/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
 import { findCard, readClankers } from "./roster.ts";
 import type { Herdr } from "./tools/herdr.ts";
 

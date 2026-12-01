@@ -33,7 +33,7 @@ Item {
   readonly property bool editable: orgState !== "" && !locked
   readonly property bool assignable: !locked && (detail?.next ?? []).includes("AUTO")
   // A queued task can be renamed too: the daemon renames it under the dispatcher's lock.
-  readonly property bool renamable: !locked && ["", "TODO", "EVAL", "HOLD", "AUTO"].includes(orgState)
+  readonly property bool renamable: detail?.renamable ?? false
   // An edit on its way: the page shows it as made; taps meanwhile queue behind it (shell.qml editTask).
   readonly property bool busy: detail?.busy ?? false
   readonly property string agent: detail?.agent ?? ""

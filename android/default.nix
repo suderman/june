@@ -35,7 +35,7 @@
   decisions = let
     src = lib.fileset.toSource {
       root = ../.;
-      fileset = lib.fileset.unions [./js (lib.fileset.fileFilter (file: file.hasExt "mjs") ../desktop)];
+      fileset = lib.fileset.unions [./js ../desktop/shared ../shared/harnesses.mjs ../shared/task-states.mjs (lib.fileset.fileFilter (file: file.hasExt "mjs") ../desktop)];
     };
   in
     runCommand "june-decisions.js" {nativeBuildInputs = [esbuild];} ''

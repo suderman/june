@@ -5,13 +5,13 @@
 // produced), patter, one line per tool call, and notes such as a stop. Thinking, tool output, and her private looks
 // stay out. Entries the user hides are left out of the timeline, `june transcript`, and attached views, but stay in
 // the database, which cannot delete them.
+import { isClientSource, isPrivateSource, sourceName } from "../shared/sources.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Conversation } from "@earendil-works/pi-durable";
-import { SOURCES } from "./protocol.ts";
-import { isQuiet, PRIVATE, sourceName, summarize, textOf } from "./transcript.ts";
+import { isQuiet, summarize, textOf } from "./transcript.ts";
 import { type Written, writtenLabel, writtenOf } from "./written.ts";
 
 /** The user's own messages, June's words, her side remarks, her tool calls and background work, and everything else. */
@@ -38,7 +38,6 @@ export type TimelineQuery = {
 /** The most items one query returns. */
 export const MAX_ITEMS = 200;
 const PAGE = 500;
-const CLIENTS = new Set<string>(SOURCES);
 
 /** Folds entries, oldest first, into timeline items, keeping what a look and the time carry from one entry to the next. */
 export class TimelineFold {
@@ -58,10 +57,10 @@ export class TimelineFold {
 		switch (entry?.kind) {
 			case "june.input": {
 				const source = sourceName(String(entry.data?.source ?? "?"));
-				this.#looking = PRIVATE.has(source);
+				this.#looking = isPrivateSource(source);
 				this.#source = source;
 				if (this.#looking) return [];
-				if (!CLIENTS.has(source)) return item("note", String(entry.data?.text ?? ""), source);
+				if (!isClientSource(source)) return item("note", String(entry.data?.text ?? ""), source);
 				const count = Number(entry.data?.imageCount ?? 0);
 				const files = Array.isArray(entry.data?.files) ? entry.data.files.map((f: any) => ({ name: String(f?.name ?? ""), path: String(f?.path ?? "") })) : [];
 				const said = String(entry.data?.text ?? "");
@@ -78,7 +77,7 @@ export class TimelineFold {
 				// Before June recorded june.input, a Telegram message was an untagged user message.
 				const text = textOf(message?.content);
 				const tag = /^\[(\/?\w+)\]/.exec(text)?.[1] ?? "";
-				this.#looking = PRIVATE.has(tag);
+				this.#looking = isPrivateSource(tag);
 				this.#source = tag || "telegram";
 				if (tag === "/stop") return item("note", "stopped");
 				if (this.#looking) return [];
@@ -329,7 +328,7 @@ export function renderTimeline(items: readonly TimelineItem[], options: { user?:
 			const stamp = `${when.toLocaleDateString("en-CA")} ${when.toTimeString().slice(0, 5)}`;
 			const who =
 				item.kind === "user" ? `${user} (${item.source ?? "?"})`
-				: item.kind === "june" ? (item.source && PRIVATE.has(item.source) ? `June (after ${item.source})` : "June")
+				: item.kind === "june" ? (item.source && isPrivateSource(item.source) ? `June (after ${item.source})` : "June")
 				: item.kind === "patter" ? "June (patter)"
 				: item.kind === "action" ? "June did"
 				: item.source ? `[${item.source}]` : "--";

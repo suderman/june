@@ -1,6 +1,6 @@
 ;;; june-agenda.el --- Export Jon's agenda and open tasks as JSON for June  -*- lexical-binding: t; -*-
 
-;; Batch entry point, loaded after org-dispatch.el for its keywords, Calgary
+;; Batch entry point, loaded after org-dispatch.el for its keywords, Org wall
 ;; time and task helpers:
 ;;
 ;;   emacs -Q --batch -l org-dispatch.el -l june-agenda.el -f june-agenda-export LIST [DAYS]
@@ -26,7 +26,7 @@
 (require 'seq)
 (require 'subr-x)
 
-(defconst june-agenda-open '("TODO" "AUTO" "PROG" "EVAL" "HOLD"))
+(defconst june-agenda-open (org-dispatch-task-states "open"))
 (defconst june-agenda-closed-days 7
   "DONE headings closed within this many days are exported.")
 (defconst june-agenda-dialog-max 20000
@@ -96,7 +96,7 @@
          (auto (equal state "AUTO"))
          (host (and auto (org-dispatch--resolve
                           "HOST" org-dispatch-hosts
-                          (org-dispatch--default "host" (car org-dispatch-hosts)))))
+                          (org-dispatch--default-host))))
          ;; Roster agents, in order, until the dispatcher picks one; else pi or claude.
          (named (and auto (org-dispatch--roster-names)))
          (agent (and auto (not named)
@@ -121,6 +121,8 @@
       (fileTitle . ,(june-agenda--file-title))
       (category . ,(org-get-category))
       (scheduled . ,(org-entry-get nil "SCHEDULED"))
+      (scheduledAt . ,(when-let* ((scheduled (org-dispatch--stamp-time (org-entry-get nil "SCHEDULED"))))
+                        (* 1000 scheduled)))
       (deadline . ,(org-entry-get nil "DEADLINE"))
       (closed . ,(org-entry-get nil "CLOSED"))
       (created . ,(org-entry-get nil "CREATED"))
@@ -148,9 +150,10 @@
   (pcase-let ((`(,month ,day ,year) (calendar-gregorian-from-absolute absolute)))
     (format "%04d-%02d-%02d" year month day)))
 
-(defun june-agenda--entry (item tasks)
-  "Agenda ITEM, a string with Org's text properties, recorded in TASKS."
+(defun june-agenda--entry (item tasks day)
+  "Agenda ITEM on Gregorian DAY, recorded in TASKS."
   (let ((marker (or (get-text-property 0 'org-hd-marker item) (get-text-property 0 'org-marker item)))
+        (type (get-text-property 0 'type item))
         (time (get-text-property 0 'time-of-day item))
         (extra (get-text-property 0 'extra item))
         (ts (get-text-property 0 'ts-date item))
@@ -163,11 +166,18 @@
           (setq key (june-agenda--key))
           (unless (gethash key tasks) (puthash key (june-agenda--task) tasks))))
       `((task . ,key)
-        (type . ,(get-text-property 0 'type item))
+        (type . ,type)
         (time . ,(and time (format "%02d:%02d" (/ time 100) (% time 100))))
+        (at . ,(when (and time (member type '("scheduled" "deadline" "timestamp")))
+                 (june-agenda--entry-time time day)))
         (extra . ,(and extra (let ((text (string-trim (substring-no-properties extra))))
                                (unless (string-empty-p text) text))))
         (date . ,(and ts (june-agenda--date ts)))))))
+
+(defun june-agenda--entry-time (time day)
+  "Resolve one timed agenda occurrence to epoch milliseconds in Org's zone."
+  (pcase-let ((`(,month ,date ,year) day))
+    (* 1000 (org-dispatch--wall-time year month date (/ time 100) (% time 100)))))
 
 (defun june-agenda--index (files)
   "Dependency index over FILES and their archives, when an AUTO task needs it."
@@ -198,10 +208,9 @@ Records the tasks they name in TASKS."
           (nth 1 cached))
       (let ((days (make-vector span nil)) named)
         (dotimes (n span)
-          (let (entries)
-            (dolist (item (org-agenda-get-day-entries file (calendar-gregorian-from-absolute (+ today n))
-                                                      :deadline :scheduled :timestamp :sexp))
-              (when-let* ((entry (june-agenda--entry item tasks)))
+          (let ((day (calendar-gregorian-from-absolute (+ today n))) entries)
+            (dolist (item (org-agenda-get-day-entries file day :deadline :scheduled :timestamp :sexp))
+              (when-let* ((entry (june-agenda--entry item tasks day)))
                 (push entry entries)
                 (let ((key (alist-get 'task entry)))
                   (unless (assoc key named) (push (cons key (gethash key tasks)) named)))))

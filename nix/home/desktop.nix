@@ -24,9 +24,10 @@ in {
   options.programs.june.desktop = {
     enable = lib.mkEnableOption "June's desktop client";
     url = lib.mkOption {
-      type = lib.types.str;
-      example = "wss://june.kit/";
-      description = "The daemon's WebSocket listener, as served by the reverse proxy in front of it.";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "wss://june.desktop/";
+      description = "Explicit WebSocket listener address. Null reads topology.daemonUrl or the daemon host from June config.";
     };
     tokenFile = lib.mkOption {
       type = lib.types.str;
@@ -63,10 +64,9 @@ in {
       Service = {
         Type = "simple";
         ExecStart = lib.getExe desktop;
-        Environment = [
-          "JUNE_DESKTOP_URL=${cfg.desktop.url}"
-          "JUNE_DESKTOP_TOKEN_FILE=${cfg.desktop.tokenFile}"
-        ];
+        Environment = ["JUNE_DESKTOP_TOKEN_FILE=${cfg.desktop.tokenFile}"]
+          ++ lib.optional (cfg.desktop.url != null) "JUNE_DESKTOP_URL=${cfg.desktop.url}"
+          ++ lib.optional (cfg.daemonHost != null) "JUNE_DAEMON_HOST=${cfg.daemonHost}";
         Restart = "on-failure";
         RestartSec = 5;
       };

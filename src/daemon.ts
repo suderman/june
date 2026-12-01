@@ -1,5 +1,6 @@
 // The June daemon: the one process that owns the Durable database. It runs the harness and a Unix socket that clients
 // attach to, folding the conversation into display items for each of them.
+import { isClientSource, isJuneInputText, isPrivateSource, sourceName } from "../shared/sources.ts";
 import { chmodSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, sep } from "node:path";
@@ -24,7 +25,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { type CommandScope, runCommand } from "./commands.ts";
 import { type Config, expandHome, type Paths, protectedOf } from "./config.ts";
 import { acquireDataDirLock, createLogger, createSettings, type Logger } from "./runtime.ts";
-import { diff, fold as foldEntries, type Folded, foldView, PRIVATE, sourceName, textOf, type ViewState } from "./transcript.ts";
+import { diff, fold as foldEntries, type Folded, foldView, textOf, type ViewState } from "./transcript.ts";
 import { createPromptExtension } from "./prompt.ts";
 import { createHeartbeat } from "./heartbeat.ts";
 import { entryTimes } from "./history.ts";
@@ -44,7 +45,7 @@ import { createConflicts } from "./conflicts.ts";
 import { createLooseEnds } from "./loose.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
-import { type DeviceInfo, readLines, type Reply, type Request, SOURCES, type Status, writeLine } from "./protocol.ts";
+import { type DeviceInfo, readLines, type Reply, type Request, type Status, writeLine } from "./protocol.ts";
 import { Devices } from "./devices.ts";
 import { type Remote, type Session, startRemote } from "./remote.ts";
 import { hostQuotas } from "./accounts.ts";
@@ -141,7 +142,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		if (resolved === undefined) throw new Error(`Unknown model ${model.provider}/${model.modelId}`);
 
 		const registry = createRegistry();
-		const org = new Org(config.org.root);
+		const org = new Org(config.org.root, undefined, config.topology?.zone);
 		const herdr = new Herdr(config.herdr);
 		const phones = new Phones();
 		let boards: Boards | undefined;
@@ -252,7 +253,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			);
 		/** When the user last sent a message of their own, rather than a report, reminder, or heartbeat. */
 		const lastSpoke = async () =>
-			(await root.context(BG)).messages.findLast((m) => m.role === "user" && !/^\[(\/stop|work|follow|reminder|heartbeat|watch)\b/.test(typeof m.content === "string" ? m.content : m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ")))?.timestamp ?? 0;
+			(await root.context(BG)).messages.findLast((m) => m.role === "user" && !isJuneInputText(typeof m.content === "string" ? m.content : m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ")))?.timestamp ?? 0;
 		const stopSituation = situation.start();
 		const stopReflection = config.reflection.enabled
 			? createReflection({ models: options.models, model: config.model.chat, config: config.reflection, window: { start: config.rhythm.sleep, end: config.rhythm.wake }, files: prompt.files, people: config.org.people, timeline: () => timeline, state: paths.state, log, ...options.reflectionClock }).start(harness, root)
@@ -337,8 +338,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const relax = () => root.configure({ model, thinkingLevel: agent.thinkingLevel }, BG);
 		const follows = pollFollowing(() => harness.commit((tx) => listFollowing(tx), BG), options.followingMs ?? 15_000, log);
 		// One long-running Emacs for the boards' agenda reads and edits; it starts on first use.
-		const orgWorker = new OrgWorker({ log, env: { ORG_EDIT_PROTECTED: protectedOf(config.org).join(":") } });
-		boards = options.boards ?? new Boards({ config, herdr, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
+		const orgWorker = new OrgWorker({ log, env: { JUNE_CONFIG_DIR: paths.config, ORG_EDIT_PROTECTED: protectedOf(config.org).join(":") } });
+		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const edits = options.edits ?? new TaskEdits(config, undefined, orgWorker, paths.data);
 		// A phone's push address: the agenda changed, so its widget and reminders refresh at once (src/push.ts).
 		const pushes = new Pushes({ file: `${paths.state}/push.json`, origin: config.ntfy ? new URL(config.ntfy.url).origin : undefined, boards, log, ...(options.pushPost ? { post: options.pushPost } : {}) });
@@ -629,7 +630,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const received = Date.now();
 				if (typeof request.requestId !== "string" || request.requestId === "" || request.requestId.length > 200) throw new Error("submit needs a requestId");
 				const source = sourceName(String(request.source));
-				if (!(SOURCES as readonly string[]).includes(source)) throw new Error(`Unknown source ${String(request.source)}`);
+				if (!isClientSource(source)) throw new Error(`Unknown source ${String(request.source)}`);
 				const requestId = `${source}:${request.requestId}`;
 				// A known request id is a message already admitted, answered with its submission before anything is checked,
 				// saved or scanned: a retry after a lost acknowledgement must not fail on a model changed since, nor save its
@@ -970,7 +971,7 @@ export async function inboxFile(root: Conversation, inbox: string, id: string, n
 	// Or one June showed: her show tool's result names what it saved in the inbox.
 	const result = entry?.kind === "pi.tool-result" ? (entry.model?.[0] as { toolName?: unknown; isError?: unknown; content?: unknown } | undefined) : undefined;
 	const shown = result?.toolName === "show" && !result.isError ? shownFiles(textOf(result.content)) : undefined;
-	if (shown === undefined && (entry?.kind !== "june.input" || PRIVATE.has(sourceName(String((entry.data as { source?: unknown } | undefined)?.source ?? ""))))) return undefined;
+	if (shown === undefined && (entry?.kind !== "june.input" || isPrivateSource(sourceName(String((entry.data as { source?: unknown } | undefined)?.source ?? ""))))) return undefined;
 	const files = shown ?? (entry?.data as { files?: unknown } | undefined)?.files;
 	const file = Array.isArray(files) ? (files[n] as { name?: unknown; path?: unknown; mimeType?: unknown; language?: unknown } | undefined) : undefined;
 	if (typeof file?.path !== "string" || typeof file.name !== "string") return undefined;
@@ -987,7 +988,7 @@ export async function inboxFile(root: Conversation, inbox: string, id: string, n
 export async function attachment(root: Conversation, id: string, n: number, hidden?: Pick<Hidden, "has">): Promise<{ data: string; mimeType: string } | undefined> {
 	if (hidden?.has(Number(id))) return undefined;
 	const entry = await root.commit((tx) => tx.entry(Number(id) as never), BG);
-	if (entry?.kind !== "june.input" || PRIVATE.has(sourceName(String((entry.data as { source?: unknown } | undefined)?.source ?? "")))) return undefined;
+	if (entry?.kind !== "june.input" || isPrivateSource(sourceName(String((entry.data as { source?: unknown } | undefined)?.source ?? "")))) return undefined;
 	const content = (entry.model?.[0] as { content?: unknown } | undefined)?.content;
 	const image = Array.isArray(content) ? content.filter((b) => b?.type === "image")[n] : undefined;
 	return image && typeof image.data === "string" && typeof image.mimeType === "string" ? { data: image.data, mimeType: image.mimeType } : undefined;

@@ -6,7 +6,6 @@ import android.content.Context
 data class Pairing(val url: String, val token: String) {
     companion object {
         private const val PREFS = "pairing"
-        const val DEFAULT_URL = "wss://june.kit/"
 
         fun load(context: Context): Pairing? {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

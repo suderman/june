@@ -21,7 +21,12 @@ class PairActivity : Activity() {
         }
         val token = intent.getStringExtra("token")
         if (!token.isNullOrBlank()) {
-            val url = intent.getStringExtra("url") ?: Pairing.DEFAULT_URL
+            val url = intent.getStringExtra("url") ?: Pairing.load(this)?.url
+            if (url.isNullOrBlank()) {
+                Log.w(TAG, "Pairing needs a server address; pass --es url")
+                finish()
+                return
+            }
             Pairing.save(this, Pairing(url, token))
             // A new pairing lets a refused outbox go again (Delivery.kt), with its job set before this closes; the
             // send itself goes on after, so finish() still comes in onCreate as Theme.NoDisplay requires.

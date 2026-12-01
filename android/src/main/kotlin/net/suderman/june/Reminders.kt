@@ -33,9 +33,14 @@ object Reminders {
     /** The reminders the stored agenda asks for from now on, soonest first. */
     fun due(context: Context, now: Long = System.currentTimeMillis()): List<Due> {
         val agenda = AgendaStore.load(context)?.agenda ?: return emptyList()
+        return due(agenda, now)
+    }
+
+    internal fun due(agenda: JSONObject, now: Long): List<Due> {
         val tasks = agenda.optJSONObject("tasks") ?: JSONObject()
-        val zone = ZoneId.systemDefault()
-        val dateOnly = agenda.optJSONObject("reminders")?.let { if (it.isNull("dateOnly")) null else it.optString("dateOnly") }
+        val settings = agenda.optJSONObject("reminders")
+        val zone = settings?.optString("zone")?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+        val dateOnly = settings?.let { if (it.isNull("dateOnly")) null else it.optString("dateOnly") }
             ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
         val out = mutableListOf<Due>()
         val days = agenda.optJSONArray("days") ?: return emptyList()
@@ -53,7 +58,8 @@ object Reminders {
                 val task = tasks.optJSONObject(e.optString("task")) ?: continue
                 val state = task.optString("state")
                 if (state == "AUTO" || state == "DONE" || (type == "timestamp" && state.isEmpty())) continue
-                val at = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+                val instant = e.optLong("at", Long.MIN_VALUE).takeIf { timed != null && it != Long.MIN_VALUE }
+                val at = instant ?: date.atTime(time).atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
                 if (at <= now) continue
                 out += Due(e.optString("task"), task.optString("title"), when { timed == null -> "due today"; type == "deadline" -> "due ${e.optString("time")}"; type == "scheduled" -> "scheduled ${e.optString("time")}"; else -> "at ${e.optString("time")}" }, state, at)
             }

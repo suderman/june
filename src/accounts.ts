@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, type HarnessName, type Provider } from "../desktop/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, type HarnessName, type Provider } from "../shared/harnesses.mjs";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type { HarnessName, Provider };

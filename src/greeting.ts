@@ -1,6 +1,7 @@
 // The day's greeting: people greet each other the first time they speak in a day, and not again after. Until the user and
 // June have spoken today, her main conversation's prompt asks her to open with a greeting for the time of day, whoever
 // speaks first. The day starts at the rhythm's wake, so a chat that runs past midnight is still the same day.
+import { isJuneInputText } from "../shared/sources.ts";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { type Conversation, defineExtension, type Extension, section } from "@earendil-works/pi-durable";
@@ -8,7 +9,6 @@ import { isQuiet } from "./transcript.ts";
 import { user, User } from "./user.ts";
 
 /** Inputs June's own tasks write, rather than the user. */
-const OWN = /^\[(\/stop|work|follow|reminder|heartbeat|watch)\b/;
 
 const text = (m: Message) =>
 	typeof m.content === "string" ? m.content : m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
@@ -45,7 +45,7 @@ export function greeting(messages: readonly Message[], now: Date, wake: string):
 	const before = ask < 0 ? messages : messages.slice(0, ask);
 	const spoken = before.some((m) => {
 		if (m.timestamp < since) return false;
-		if (m.role === "user") return !OWN.test(text(m));
+		if (m.role === "user") return !isJuneInputText(text(m));
 		if (m.role !== "assistant" || m.stopReason === "toolUse" || m.stopReason === "error" || m.stopReason === "aborted") return false;
 		const words = text(m).trim();
 		return words !== "" && !isQuiet(words);

@@ -7,7 +7,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import "harnesses.mjs" as Harnesses
+import "shared/harnesses.mjs" as Harnesses
 
 Singleton {
   property bool consoleLook: false

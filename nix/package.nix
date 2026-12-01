@@ -23,12 +23,12 @@
   timezoneData = callPackage ./icu-timezone-data.nix {};
   src = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../skills ../desktop/strip.mjs ../desktop/strip.d.mts ../desktop/harnesses.mjs ../desktop/harnesses.d.mts ../org/agenda ../org/dispatch/org-dispatch.el ../org/edit ../org/server];
+    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../skills ../desktop/strip.mjs ../desktop/strip.d.mts ../shared ../org/agenda ../org/dispatch/org-dispatch.el ../org/edit ../org/server];
   };
   # The tests also cover org-dispatch and org-edit, whose Emacs Lisp lives beside the daemon.
   testSrc = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../org ../desktop ../android/js ../android/src/main/kotlin/net/suderman/june/Strip.kt ../android/src/test/resources/outbox-contract.json ../art ../skills];
+    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../org ../desktop ../shared ../android/js ../android/src/main/kotlin/net/suderman/june/Strip.kt ../android/src/test/resources/outbox-contract.json ../art ../skills];
   };
 in
   buildNpmPackage (finalAttrs: {
@@ -41,6 +41,7 @@ in
     # Node runs the TypeScript sources directly; typecheck instead of building.
     buildPhase = ''
       runHook preBuild
+      node shared/sync-adapters.mjs --check
       node_modules/.bin/tsc --noEmit -p .
       runHook postBuild
     '';
@@ -49,10 +50,10 @@ in
       runHook preInstall
       npm prune --omit=dev --no-save
       mkdir -p $out/lib/june $out/bin
-      cp -r package.json src templates skills desktop org node_modules $out/lib/june/
+      cp -r package.json src templates skills desktop shared org node_modules $out/lib/june/
       # The daemon's Org worker and board edits run these from its own root (src/org-worker.ts, src/board-edit.ts), and
       # this copy is what every June command falls back to, so a missing one must fail the build.
-      for file in org/server/june-org-server.el org/edit/org-edit org/edit/org-edit.el org/edit/org-review.el org/agenda/june-agenda.el org/dispatch/org-dispatch.el desktop/harnesses.mjs; do
+      for file in org/server/june-org-server.el org/edit/org-edit org/edit/org-edit.el org/edit/org-review.el org/agenda/june-agenda.el org/dispatch/org-dispatch.el shared/harnesses.json shared/harnesses.mjs shared/task-states.json shared/task-states.mjs shared/sources.ts; do
         [[ -f $out/lib/june/$file ]] || { echo "missing $file in the package" >&2; exit 1; }
       done
       makeWrapper ${nodejs}/bin/node $out/bin/june \

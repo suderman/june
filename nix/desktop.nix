@@ -13,14 +13,22 @@
   quickshell,
   qt6,
   systemd,
+  nodejs_22,
   google-fonts,
   source ? null,
 }: let
   fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew"];};
   src = lib.fileset.toSource {
-    root = ../desktop;
+    root = ../.;
     # The helper scripts too: attach.sh reads attachments and draft.sh keeps the unsent draft.
-    fileset = lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh") ../desktop;
+    fileset = lib.fileset.unions [
+      (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh") ../desktop)
+      # Quickshell loads imports inside desktop/ through this relative symlink.
+      ../desktop/shared
+      ../shared/daemon-address.ts
+      ../shared/harnesses.mjs
+      ../shared/task-states.mjs
+    ];
   };
   config = runCommand "june-desktop-config" {} "cp -r ${src} $out";
   # The base avatar set: labelled placeholder poses, until June's art exists.
@@ -49,8 +57,23 @@ in
       export JUNE_DESKTOP_ART="''${JUNE_DESKTOP_ART:+$JUNE_DESKTOP_ART:}${art}"
       # Service, launcher and IPC must select the same config, and the same source as every other June command.
       ${import ./source.nix lib source}
-      config=${config}
+      config=${config}/desktop
       if [[ -n $source ]]; then config="$source/desktop"; fi
+      # An explicit desktop address wins. The runtime config can also name a daemon without a Nix URL.
+      if [[ -z ''${JUNE_DESKTOP_URL:-} && -z ''${1:-} ]]; then
+        settings="''${JUNE_CONFIG_DIR:-''${XDG_CONFIG_HOME:-$HOME/.config}/june}/config.json"
+        address=""
+        if [[ -f $settings ]]; then
+          addressScript=${config}/shared/daemon-address.ts
+          if [[ -n $source && -f $source/shared/daemon-address.ts ]]; then
+            addressScript="$source/shared/daemon-address.ts"
+          fi
+          address=$(${nodejs_22}/bin/node --disable-warning=ExperimentalWarning "$addressScript" "$settings")
+        elif [[ -n ''${JUNE_DAEMON_HOST:-} ]]; then
+          address="wss://june.$JUNE_DAEMON_HOST/"
+        fi
+        export JUNE_DESKTOP_URL=$address
+      fi
       case "''${1:-}" in
         "") exec qs -p "$config" ;;
         cycle | toggle | open | close | mini | window | refresh) exec qs -p "$config" ipc call june "$1" ;;

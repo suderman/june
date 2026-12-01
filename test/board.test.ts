@@ -11,6 +11,7 @@ import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
 import { Herdr } from "../src/tools/herdr.ts";
+import { Org, orgTime } from "../src/tools/org.ts";
 import { attachView, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
 
 const SESSION = "0a1b2c3d-0000-4000-8000-000000000001";
@@ -154,13 +155,13 @@ test("a client asks for the boards, and its view state then carries their revisi
 let hasEmacs = false;
 try { execFileSync("emacs", ["--version"], { stdio: "ignore" }); hasEmacs = true; } catch { /* The export test needs Emacs. */ }
 
-/** Today in Calgary as the export's Emacs sees it, from the system's zone data rather than Node's bundled copy. */
+/** Today as the export's Emacs sees it, from the system's zone data rather than Node's bundled copy. */
 function orgToday(): string {
 	const el = fileURLToPath(new URL("../org/dispatch/org-dispatch.el", import.meta.url));
 	return execFileSync("emacs", ["-Q", "--batch", "-l", el, "--eval", '(princ (format-time-string "%F"))'], { encoding: "utf8", env: { ...process.env, TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" }, stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
-/** A Calgary date `days` from today, as Org writes it, with an optional time. */
+/** An Org date `days` from today, as Org writes it, with an optional time. */
 function stamp(days: number, time = "", open = "<", close = ">"): string {
 	const at = new Date(`${orgToday()}T12:00:00Z`);
 	at.setUTCDate(at.getUTCDate() + days);
@@ -343,4 +344,58 @@ test("deploy places are where sessions work now, the busiest first, then each ch
 	const workers = [{ cwd: `${home}/org` }, { cwd: `${home}/src/suderman/june` }, { cwd: `${home}/src/suderman/june` }, { cwd: home }, {}];
 	assert.deepEqual(deployPlaces(workers, home), ["~/src/suderman/june", "~/org", "~/src/nonfiction/site", "~/src/suderman/nixos"]);
 	assert.deepEqual(deployPlaces([], join(home, "none")), [], "no ~/src, no checkouts");
+});
+
+test("the agenda, Org lookup and dispatcher resolve an overlap independently of entry order and type", { skip: !hasEmacs }, async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const zone = "Europe/Berlin";
+	await writeFile(join(tmp.dir, "config.json"), JSON.stringify({ topology: { zone } }));
+	const file = join(tmp.dir, "overlap.org");
+	const list = join(tmp.dir, "agenda");
+	await writeFile(list, file + "\n");
+	const scheduled = "<2027-10-31 Sun 02:30>";
+	const entries = [
+		`* AUTO Repeated hour\nSCHEDULED: ${scheduled}\n:PROPERTIES:\n:ID: overlap\n:END:\n`,
+		`* TODO Deadline\nDEADLINE: ${scheduled}\n`,
+		`* TODO Timestamp\n${scheduled}\n`,
+	];
+	const unrelated = "* TODO Preceding summer task\nSCHEDULED: <2027-10-30 Sat 12:00>\n";
+	const env = { JUNE_CONFIG_DIR: tmp.dir, TZ: "UTC", ORG_DISPATCH_JUNE: join(tmp.dir, "no-june") };
+	const at = Date.parse("2027-10-31T01:30:00Z");
+	for (const heads of [entries, [unrelated, ...entries], [unrelated, ...entries.toReversed()]]) {
+		await writeFile(file, heads.join("\n"));
+		const a = await loadAgenda(list, tmp.dir, async (argv) => {
+			const exportAt = argv.indexOf("-f");
+			const clock = ["--eval", "(advice-add 'calendar-current-date :override (lambda (&rest _) '(10 31 2027)))"];
+			return execFileSync(argv[0]!, [...argv.slice(1, exportAt), ...clock, ...argv.slice(exportAt)], { encoding: "utf8" });
+		}, env);
+		assert.equal(a.tasks["id:overlap"]!.scheduledAt, at);
+		assert.equal((await new Org(tmp.dir, undefined, zone).byHeading("overlap.org", "Repeated hour"))?.scheduledAt, at);
+		const replacements = a.days[0]!.entries.filter((item) => item.time === "02:30");
+		assert.deepEqual(replacements.map((item) => item.type).sort(), ["deadline", "scheduled", "timestamp"]);
+		assert.ok(replacements.every((item) => item.at === at), JSON.stringify(replacements));
+
+		const el = fileURLToPath(new URL("../org/dispatch/org-dispatch.el", import.meta.url));
+		const read = `(with-current-buffer (find-file-noselect ${JSON.stringify(file)})
+			(goto-char (point-min))
+			(search-forward "* AUTO Repeated hour")
+			(beginning-of-line)
+			(princ (time-convert (plist-get (org-dispatch--task) :scheduled) 'integer)))`;
+		const got = execFileSync("emacs", ["-Q", "--batch", "-l", el, "--eval", read], {
+			env: { ...process.env, ...env, TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" }, encoding: "utf8",
+		});
+		assert.equal(Number(got) * 1000, at);
+	}
+});
+
+test("Org wall time keeps normal times and handles one-hour and half-hour DST transitions", () => {
+	for (const [zone, stamp, instant] of [
+		["Europe/Berlin", "<2027-10-30 Sat 02:30>", "2027-10-30T00:30:00Z"],
+		["Europe/Berlin", "<2027-10-31 Sun 02:30>", "2027-10-31T01:30:00Z"],
+		["Europe/Berlin", "<2027-11-01 Mon 02:30>", "2027-11-01T01:30:00Z"],
+		["America/New_York", "<2027-03-14 Sun 02:30>", "2027-03-14T07:30:00Z"],
+		["Australia/Lord_Howe", "<2027-04-04 Sun 01:45>", "2027-04-03T15:15:00Z"],
+		["Australia/Lord_Howe", "<2027-10-03 Sun 02:15>", "2027-10-02T15:45:00Z"],
+	]) assert.equal(orgTime(stamp!, zone), Date.parse(instant!), `${zone} ${stamp}`);
 });

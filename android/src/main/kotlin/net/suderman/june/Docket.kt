@@ -125,7 +125,7 @@ internal fun TaskDocket(
         val assignable = !readOnly && !locked && "AUTO" in next
         val editable = !readOnly && !locked && state.isNotEmpty()
         // A queued task can be renamed too: the daemon renames it under the dispatcher's lock.
-        val renamable = !readOnly && !locked && state in listOf("", "TODO", "EVAL", "HOLD", "AUTO")
+        val renamable = !readOnly && d.optBoolean("renamable")
         val agent = d.optString("agent")
         val host = d.optString("host")
         val agentName = clankers.firstOrNull { it.slug == agent }?.name ?: agent
@@ -245,8 +245,8 @@ internal fun TaskDocket(
                     // The roster's clankers first, each on its own host; then a bare harness, which needs one.
                     if (assignable && held == null) FieldRow("Hand to") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (c in clankers) Stamp(c.name, p.harness(c.harness), on = false, tilt = 0f) { handoff = Handoff(c.slug, c.host, "", c.name, fixed = true) }
-                            for (a in agents) Stamp(a, p.harness(if (a == "antigravity") "agy" else a), on = false, tilt = 0f) { handoff = Handoff(a, host.ifEmpty { defaultHost }, "") }
+                            for (c in clankers) Stamp(c.name, colours.frame(c.harness, p), on = false, tilt = 0f) { handoff = Handoff(c.slug, c.host, "", c.name, fixed = true) }
+                            for (a in agents) Stamp(a, colours.frame(a, p), on = false, tilt = 0f) { handoff = Handoff(a, host.ifEmpty { defaultHost }, "") }
                         }
                     }
                     // Nothing is queued until the user confirms who, where and when.

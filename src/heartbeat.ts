@@ -3,6 +3,7 @@
 // either says something to the user or stays quiet. The user never sees the heartbeat itself: the folded view hides it
 // and its quiet answers, showing only a real message. Like patter and the reflection, it is an in-memory loop
 // with a receipt in the state directory, so a restart neither skips a beat for long nor repeats one.
+import { isJuneInputText } from "../shared/sources.ts";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -15,7 +16,6 @@ import { isQuiet, QUIET } from "./transcript.ts";
 import { User, user } from "./user.ts";
 
 /** Own inputs June's tasks write; they say nothing about where the user is or whether they are chatting. */
-const OWN = /^\[(\/stop|work|follow|reminder|heartbeat|watch)\b/;
 
 type Receipt = { at: number; lines: string[] };
 
@@ -56,7 +56,7 @@ export function createHeartbeat(options: {
 			busy = true;
 			try {
 				const { messages } = await root.context(BG);
-				const said = messages.findLast((m) => m.role === "user" && !OWN.test(text(m)));
+				const said = messages.findLast((m) => m.role === "user" && !isJuneInputText(text(m)));
 				const chatting = said !== undefined && at.getTime() - said.timestamp < config.chattingMinutes * 60_000;
 				const lines = (await options.situation.render(at)).split("\n").slice(2);
 				// The receipt first: a crash after it costs one beat; one before it would repeat the beat.

@@ -1,6 +1,7 @@
 // The agenda and the agents, for June's clients (see "Agents and projects" in docs/interfaces.org). Emacs computes the
 // agenda by Org's own rules (org/agenda/june-agenda.el); hc reports the agents. Both are read-only here: edits go through
 // org-edit. A board is computed on request, and kept fresh while a client subscribes.
+import { states, type TaskState } from "./task-states.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
@@ -15,7 +16,6 @@ import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts
 import { orgTime } from "./tools/org.ts";
 
 const REPO = dirname(import.meta.dirname);
-const STATES = ["TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE"] as const;
 
 /** A Dialog entry: who wrote it (Jon, Agent, June, Dispatcher), the Org timestamp it carries, and what it says. */
 export type DialogEntry = { who: string; at?: string; text: string };
@@ -36,6 +36,7 @@ export type Task = {
 	/** The file's #+TITLE, else its category. */
 	project: string;
 	scheduled?: string;
+	scheduledAt?: number;
 	deadline?: string;
 	closed?: string;
 	/** For AUTO, who runs it and where, as the dispatcher will resolve them; else the drawer's HOST and AGENT. */
@@ -67,7 +68,7 @@ export type Task = {
 };
 
 /** One line of Org's agenda on a day: `type` is Org's (scheduled, past-scheduled, deadline, upcoming-deadline, timestamp, block, sexp). */
-export type AgendaEntry = { task: string; type: string; time?: string; extra?: string; date?: string };
+export type AgendaEntry = { task: string; type: string; time?: string; at?: number; extra?: string; date?: string };
 
 export type Agenda = {
 	generatedAt: number;
@@ -77,11 +78,11 @@ export type Agenda = {
 	/** Today first, then the following days. */
 	days: { date: string; entries: AgendaEntry[] }[];
 	tasks: Record<string, Task>;
-	counts: Partial<Record<(typeof STATES)[number], number>>;
+	counts: Partial<Record<TaskState, number>>;
 	/** How the phone reminds from this agenda: the local "HH:MM" a deadline without a time reminds at, or null. */
-	reminders?: { dateOnly: string | null };
+	reminders?: { dateOnly: string | null; zone?: string };
 	/** Each file holding open tasks, with its counts and when it last changed (epoch ms), most open first. */
-	projects: { file: string; title: string; counts: Partial<Record<(typeof STATES)[number], number>>; changed?: number }[];
+	projects: { file: string; title: string; counts: Partial<Record<TaskState, number>>; changed?: number }[];
 };
 
 export type Worker = AgentSummary & { /** The Org task it works on, by key. */ taskKey?: string };
@@ -163,7 +164,7 @@ type Raw = { today: string; days: { date: string; entries: AgendaEntry[] }[]; ta
 /** Days the agenda covers from today: the boards show the week, the phone's widget and reminders all of them. */
 export const AGENDA_DAYS = 14;
 
-/** The argv that runs the export: this checkout's Emacs Lisp, Calgary zone data, and `env` for tests. */
+/** The argv that runs the export: this checkout's Emacs Lisp, system zone data, and `env` for tests. */
 export function exportArgv(listFile: string, env: Record<string, string> = {}): string[] {
 	const zones = process.env.TZDIR ?? (existsSync("/usr/share/zoneinfo") ? undefined : "/etc/zoneinfo");
 	const vars = { ...(zones ? { TZDIR: zones } : {}), ...env };
@@ -229,7 +230,7 @@ export function shapeAgenda(raw: Raw, root: string, now = Date.now(), changed: (
 		project.counts[state] = (project.counts[state] ?? 0) + 1;
 		files.set(task.file, project);
 	}
-	const open = (p: Agenda["projects"][number]) => STATES.filter((s) => s !== "DONE").reduce((n, s) => n + (p.counts[s] ?? 0), 0);
+	const open = (p: Agenda["projects"][number]) => (states.open as TaskState[]).reduce((n, s) => n + (p.counts[s] ?? 0), 0);
 	const projects = [...files.values()].filter((p) => open(p) > 0).sort((a, b) => open(b) - open(a) || a.title.localeCompare(b.title));
 	return { generatedAt: now, today: raw.today, overdue, days, tasks, counts, projects };
 }
@@ -255,6 +256,7 @@ function shapeTask(key: string, t: any, root: string): Task {
 		path: t.path ?? [],
 		project: t.fileTitle ?? t.category ?? file,
 		scheduled: t.scheduled ?? undefined,
+		scheduledAt: Number.isFinite(t.scheduledAt) ? t.scheduledAt : undefined,
 		deadline: t.deadline ?? undefined,
 		closed: t.closed ?? undefined,
 		host: t.host ?? undefined,
@@ -326,10 +328,10 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	}
 	needs.sort((a, b) => a.level - b.level || (b.since ?? 0) - (a.since ?? 0));
 	const needed = new Set(needs.map((n) => n.task).filter(Boolean));
-	const start = (task: Task) => (task.scheduled ? orgTime(task.scheduled) : undefined) ?? 0;
+	const start = (task: Task) => task.scheduledAt ?? (task.scheduled ? orgTime(task.scheduled) : undefined) ?? 0;
 	const queued = tasks.filter((t) => t.state === "AUTO").sort((a, b) => start(a) - start(b)).map((t) => t.key);
 	const recent = tasks
-		.filter((t) => t.headline?.at !== undefined && now - t.headline.at < DAY && !needed.has(t.key) && ["EVAL", "HOLD", "DONE"].includes(t.state ?? ""))
+		.filter((t) => t.headline?.at !== undefined && now - t.headline.at < DAY && !needed.has(t.key) && states.reportable.includes(t.state ?? ""))
 		.sort((a, b) => b.headline!.at! - a.headline!.at!)
 		.map((t) => t.key);
 	const named = new Set([...workers.map((w) => w.taskKey), ...needed, ...queued, ...reviewing, ...recent].filter((k): k is string => k !== undefined));
@@ -622,8 +624,15 @@ export class Boards {
 			try {
 				const value = await loadAgenda(this.#o.config.org.agendaFiles, this.#o.config.org.root, this.#o.run, this.#o.env, Date.now(), this.#o.org);
 				const protectedFiles = new Set(protectedOf(this.#o.config.org));
-				for (const task of Object.values(value.tasks)) if (protectedFiles.has(task.file)) task.protected = true;
-				value.reminders = { dateOnly: this.#o.config.reminders ? this.#o.config.reminders.dateOnly : "09:00" };
+				const zone = this.#o.config.topology?.zone;
+				for (const task of Object.values(value.tasks)) {
+					if (protectedFiles.has(task.file)) task.protected = true;
+					if (task.scheduled && task.scheduledAt === undefined) task.scheduledAt = orgTime(task.scheduled, zone);
+				}
+				value.reminders = {
+					dateOnly: this.#o.config.reminders ? this.#o.config.reminders.dateOnly : "09:00",
+					...(zone ? { zone } : {}),
+				};
 				const before = this.revisions();
 				const held = hold(value, this.#agenda);
 				this.#agenda = held;

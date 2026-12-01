@@ -6,7 +6,7 @@
 // Accounts are not on the card; the harness's plain name picks one from quota on the clanker's host (src/accounts.ts).
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { HARNESSES as HARNESS_TABLE } from "../desktop/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
 import { HARNESSES, type HarnessName, type Quota, rank, type SlotStatus } from "./accounts.ts";
 import { expandHome } from "./config.ts";
 import type { AgentSummary } from "./tools/herdr.ts";

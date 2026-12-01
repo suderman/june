@@ -57,12 +57,19 @@ internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() 
 /** The chip and clanker colours, read once from board.mjs. */
 internal class Colours(json: JSONObject) {
     private val chips = json.optJSONObject("chips") ?: JSONObject()
-    private val harness = json.optJSONObject("harness") ?: JSONObject()
-    val harnesses: List<String> = json.optJSONArray("harnesses").strings().ifEmpty { listOf("claude", "codex", "pi", "opencode", "agy") }
+    private val harness = json.getJSONObject("harness")
+    private val tones = json.getJSONObject("harnessTones")
+    private val aliases = json.getJSONObject("aliases")
+    val harnesses: List<String> = json.getJSONArray("harnesses").strings()
     val efforts: List<String> = json.optJSONArray("efforts").strings().ifEmpty { listOf("", "low", "medium", "high", "xhigh", "max") }
     fun chip(state: String): Pair<Color, Color>? = chips.optJSONObject(state)?.let { Look.color(it.optString("fill")) to Look.color(it.optString("ink")) }
-    fun clanker(name: String): Pair<Color, Color> = (harness.optJSONObject(name) ?: harness.optJSONObject("other"))
-        ?.let { Look.color(it.optString("eye")) to Look.color(it.optString("band")) } ?: (Color(0xFFE0B419) to Color(0xFFB8911A))
+    fun clanker(name: String): Pair<Color, Color> = (harness.optJSONObject(name) ?: harness.getJSONObject("other"))
+        .let { Look.color(it.getString("eye")) to Look.color(it.getString("band")) }
+    fun frame(name: String, palette: Look.Palette): Color {
+        if (palette.console) return palette.line
+        val set = tones.getJSONObject(if (palette.neon) "neon" else "paper")
+        return Look.color(set.optString(aliases.optString(name, name), set.getString("other")))
+    }
 }
 
 /**
@@ -77,7 +84,7 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
         return
     }
     val (eye, band) = colours.clanker(harness)
-    val ink = if (p.neon) p.harness(harness) else Look.ink
+    val ink = if (p.neon) colours.frame(harness, p) else Look.ink
     val body = if (p.neon) Color(0xFF2A2347) else Color(0xFFF3E3D3)
     Box(Modifier.size(size.dp)) {
         Canvas(Modifier.size(size.dp)) {
@@ -113,7 +120,7 @@ private fun Look.Palette.statusTone(stamp: String) = when (stamp) { "WORKING" ->
 @Composable
 internal fun Portrait(harness: String, colours: Colours, stamp: String, modifier: Modifier, art: Int) {
     val p = LocalPalette.current
-    val frame = p.harness(harness)
+    val frame = colours.frame(harness, p)
     val shape = p.corner(4.dp)
     Box(
         modifier.inked(shape, frame, frame.copy(alpha = if (p.neon) 0.10f else 0.10f).compositeOver(p.surface), lift = 0.dp, width = 2.5.dp)
@@ -159,13 +166,13 @@ internal fun EnergyGauge(level: Int, tone: String, gauge: String, cell: Dp = 7.d
 
 /** The class (harness) in its colour, then the loadout, on one line. */
 @Composable
-private fun ClassLine(card: JSONObject, modifier: Modifier = Modifier) {
+private fun ClassLine(card: JSONObject, colours: Colours, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val harness = card.optString("harness")
     val loadout = card.optString("loadout")
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(color = if (p.console) p.surfaceInk else p.harness(card.optString("clanker")), fontWeight = FontWeight.Bold, letterSpacing = p.type.label.letterSpacing)) {
+            withStyle(SpanStyle(color = if (p.console) p.surfaceInk else colours.frame(card.optString("clanker"), p), fontWeight = FontWeight.Bold, letterSpacing = p.type.label.letterSpacing)) {
                 append(harness.ifEmpty { "no class" }.uppercase())
             }
             if (loadout.isNotEmpty()) append("  ·  $loadout")
@@ -191,7 +198,7 @@ internal fun EnlistCard(card: JSONObject, colours: Colours, onClick: () -> Unit)
                 if (stamp.isNotEmpty()) Stamp(stamp, p.statusTone(stamp), Modifier.padding(end = 6.dp))
                 Text(card.optString("serviceNo"), style = p.type.number.copy(color = p.surfaceMuted))
             }
-            ClassLine(card)
+            ClassLine(card, colours)
             val energy = card.optString("energyText")
             if (energy.isNotEmpty()) Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val known = card.optInt("batteryLevel", -1) >= 0
@@ -259,7 +266,7 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours) {
             else Portrait(card.optString("clanker"), colours, card.optString("stamp"), Modifier.fillMaxWidth().height(172.dp), 116)
             Spacer(Modifier.height(10.dp))
             Text(card.optString("name"), style = p.type.masthead.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ClassLine(card)
+            ClassLine(card, colours)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
         FieldRow("Host") {
@@ -327,7 +334,7 @@ internal fun EnlistForm(card: JSONObject?, hosts: List<String>, colours: Colours
     val p = LocalPalette.current
     val key = card?.optString("slug") ?: "__new__"
     var name by remember(key) { mutableStateOf(card?.optString("name") ?: "") }
-    var host by remember(key) { mutableStateOf(card?.optString("host")?.ifEmpty { null } ?: hosts.firstOrNull() ?: "kit") }
+    var host by remember(key) { mutableStateOf(card?.optString("host")?.ifEmpty { null } ?: hosts.firstOrNull().orEmpty()) }
     var harness by remember(key) { mutableStateOf(card?.optString("harness")?.takeIf { it in colours.harnesses } ?: "claude") }
     var model by remember(key) { mutableStateOf(card?.optString("model") ?: "") }
     var effort by remember(key) { mutableStateOf(card?.optString("effort") ?: if (card == null) "high" else "") }
@@ -346,7 +353,7 @@ internal fun EnlistForm(card: JSONObject?, hosts: List<String>, colours: Colours
         }
         if (host !in hosts) Box(Modifier.padding(horizontal = 12.dp)) { RuledField(host, { host = it }, "Other host", placeholder = "host name", mono = true) }
         FieldRow("Harness") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (h in colours.harnesses) Stamp(h, p.harness(h), on = harness == h, tilt = 0f) { harness = h } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (h in colours.harnesses) Stamp(h, colours.frame(h, p), on = harness == h, tilt = 0f) { harness = h } }
         }
         Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { RuledField(model, { model = it }, "Model", placeholder = "harness default", mono = true) }
         FieldRow("Effort") {

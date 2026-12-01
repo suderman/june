@@ -79,7 +79,7 @@ in {
     daemonHost = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "The host that runs June's daemon; june on any other host reaches it over SSH.";
+      description = "Override for the daemon host and its CLI SSH destination. Null reads topology.daemonHost from June config.";
     };
     dataDir = lib.mkOption {
       type = lib.types.nullOr lib.types.str;

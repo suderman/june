@@ -2,7 +2,7 @@
 // every window, fullscreen ones included, without taking the active window. It talks to the daemon over the WebSocket
 // listener with a device token (see "Client protocol for graphical clients" in docs/architecture.org).
 //
-// Environment, set by the june-desktop wrapper: JUNE_DESKTOP_URL (wss://june.kit/), JUNE_DESKTOP_TOKEN_FILE (a 0600
+// Environment, set by the june-desktop wrapper: JUNE_DESKTOP_URL (the listener address), JUNE_DESKTOP_TOKEN_FILE (a 0600
 // file holding this device's token), JUNE_DESKTOP_FONTS (a directory of the strip's fonts), and JUNE_DESKTOP_ART (avatar
 // set directories, colon-separated, a personal set before the base one; see "Poses" in docs/interfaces.org).
 // One key cycles the desktop client (`june-desktop cycle`, for an Alt tap): hidden, live June in the corner with her note
@@ -250,7 +250,7 @@ ShellRoot {
   property string toast: ""
   property int seq: 0
 
-  readonly property string url: Quickshell.env("JUNE_DESKTOP_URL") || "wss://june.kit/"
+  readonly property string url: Quickshell.env("JUNE_DESKTOP_URL") || ""
   readonly property string host: (/^wss?:\/\/(?:june\.)?([^/:.]+)/.exec(url) ?? [null, "the server"])[1]
   readonly property string fonts: Quickshell.env("JUNE_DESKTOP_FONTS") || ""
   // A past day shows no live activity: what she is doing now belongs to today.

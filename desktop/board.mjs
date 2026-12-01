@@ -1,7 +1,8 @@
 // The agents and projects boards as both clients draw them (see "Agents and projects" in docs/interfaces.org): the
 // window's layout, and the daemon's agenda and agents boards (src/board.ts) shaped into sections and rows. Plain
 // JavaScript that QML's engine, QuickJS on the phone, and Node all run: no flatMap, no .at().
-import { HARNESSES as HARNESS_TABLE, HARNESS_ALIASES, HARNESS_NAMES, HARNESS_TONES, OTHER_HARNESS_COLOURS } from "./harnesses.mjs";
+import { TASK_STATES } from "./shared/task-states.mjs";
+import { HARNESSES as HARNESS_TABLE, HARNESS_ALIASES, HARNESS_NAMES, HARNESS_TONES, OTHER_HARNESS_COLOURS } from "./shared/harnesses.mjs";
 export { HARNESS_TONES };
 
 /** The side columns' narrowest and widest widths, the gaps around them, and the strip's narrowest and widest. */
@@ -72,7 +73,8 @@ export const ROSTER_EFFORTS = ["", "low", "medium", "high", "xhigh", "max"];
 
 /** The chip and clanker colours together, for clients that cannot read the constants directly (the phone). */
 export function colours() {
-	return { chips: CHIPS, harness: HARNESS, harnesses: ROSTER_HARNESSES, efforts: ROSTER_EFFORTS };
+	return { chips: CHIPS, harness: HARNESS, harnesses: ROSTER_HARNESSES, efforts: ROSTER_EFFORTS,
+		harnessTones: HARNESS_TONES, aliases: HARNESS_ALIASES };
 }
 
 export function harnessOf(agent) {
@@ -193,14 +195,9 @@ function uniqueKeys(rows) {
  * phone's pages and in its widget. AUTO is a handoff (agent, host, start) wherever it appears. A protected file's
  * headings only go between TODO and DONE. The daemon allows these and their reverses, so an undo works (board-edit.ts).
  */
-export const FLOW = {
-	TODO: ["AUTO", "PROG", "HOLD", "DONE"],
-	PROG: ["TODO", "EVAL", "HOLD", "DONE"],
-	EVAL: ["TODO", "PROG", "AUTO", "HOLD", "DONE"],
-	AUTO: ["TODO", "HOLD", "DONE"],
-	HOLD: ["TODO", "PROG", "AUTO", "DONE"],
-	DONE: ["TODO"],
-};
+export const FLOW = TASK_STATES.boardFlow;
+
+const RENAMABLE = ["", ...TASK_STATES.resumable, TASK_STATES.queued];
 
 export function nextStates(state, locked) {
 	if (locked) return state === "TODO" ? ["DONE"] : state === "DONE" ? ["TODO"] : [];
@@ -374,6 +371,7 @@ export function pendingTask(task, change, user, busy) {
 			if (change.resume) t.state = "AUTO";
 			break;
 	}
+	if (t.scheduled !== task.scheduled) delete t.scheduledAt;
 	return t;
 }
 
@@ -558,7 +556,7 @@ export function loadText(load) {
 
 export function rosterView(agents, now) {
 	const list = agents && Array.isArray(agents.roster) ? agents.roster : [];
-	const hostSet = {};
+	const hostSet = Object.create(null);
 	const hosts = [];
 	const addHost = (h) => {
 		const name = String(h ?? "").trim();
@@ -647,7 +645,6 @@ export function rosterView(agents, now) {
 		const br = b.rank > 0 ? b.rank : 999999;
 		return ar - br || a.order - b.order;
 	});
-	if (hosts.length === 0) hosts.push("kit", "cog");
 	return { cards: cards, leaderboard: leaderboard, hasStats: hasStats, hosts: hosts };
 }
 
@@ -657,7 +654,7 @@ export function rosterView(agents, now) {
  * `user` signs the user's Dialog entries.
  */
 export function agentsView(agents, now, today, user, pending) {
-	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: ["kit", "cog"] };
+	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [] };
 	agents = withPending(agents, pending, user);
 	const rv = rosterView(agents, now);
 	const tasks = agents.tasks;
@@ -779,10 +776,13 @@ function localStamp(ms) {
 
 /** When a task handed to a clanker now would start: "now", or its SCHEDULED when that is still ahead. */
 export function startsAt(task, today, now) {
+	now = now ?? Date.now();
+	if (typeof task?.scheduledAt === "number")
+		return task.scheduledAt > now ? startOf(task.scheduled, today) : "now";
 	const m = /(\d{4}-\d{2}-\d{2})(?: \S+)?(?: (\d{1,2}:\d{2}))?/.exec(String(task?.scheduled ?? ""));
 	if (!m) return "now";
 	const at = `${m[1]} ${(m[2] ?? "00:00").padStart(5, "0")}`;
-	return at > localStamp(now ?? Date.now()) ? startOf(task.scheduled, today) : "now";
+	return at > localStamp(now) ? startOf(task.scheduled, today) : "now";
 }
 
 /**
@@ -824,6 +824,7 @@ export function taskDetail(task, user, today, now, pending) {
 		key: task.key, title: task.title, state: task.state ?? "", project: task.project, file: task.file,
 		protected: task.protected === true, host: task.host ?? "", agent, starts: startsAt(task, today, now),
 		next: nextStates(task.state ?? "", task.protected === true),
+		renamable: task.protected !== true && RENAMABLE.includes(task.state ?? ""),
 		// While an edit is on its way, the page shows it as made and takes no other.
 		busy: task.pending === true,
 		scheduled: pickerStart(task.scheduled, today), deadline: pickerStart(task.deadline, today),

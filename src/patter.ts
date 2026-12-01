@@ -2,6 +2,7 @@
 // model carries on one running bit across the wait: it sees the recent conversation and the real activity, and each
 // of its lines comes back as its own turn. Each line is a display-only entry, so no model context ever contains it;
 // afterwards chat and focus get a hidden note of what was said, marked as not information.
+import { isNoticeText } from "../shared/sources.ts";
 import { readFileSync } from "node:fs";
 import type { Api, Context as ModelContext, Message, Model, Models } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -144,7 +145,7 @@ export function createPatter(options: {
 			if (wait === undefined && work === undefined) {
 				if (relay === key) return;
 				const latest = (await root.context(BG)).messages.findLast((m) => m.role === "user");
-				if (latest !== undefined && /^\[(work|follow|reminder|heartbeat|watch)\b/.test(userText(latest))) {
+				if (latest !== undefined && isNoticeText(userText(latest))) {
 					relay = key;
 					return;
 				}

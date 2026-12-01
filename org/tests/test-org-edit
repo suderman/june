@@ -11,10 +11,13 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_STATE_HOME="$fixture/state"
 export XDG_RUNTIME_DIR="$fixture/runtime"
 mkdir -p "$XDG_RUNTIME_DIR"
-# The date checks compare against Calgary time, which needs zone data; NixOS keeps it in /etc/zoneinfo.
+# Use a configured Org zone independently of the machine running the suite.
 if [[ -z ${TZDIR:-} && ! -d /usr/share/zoneinfo && -d /etc/zoneinfo ]]; then export TZDIR=/etc/zoneinfo; fi
 unset JUNE_CONFIG_DIR HC_TERMINAL_ID CLAUDECODE PI_SESSION_ID
-mkdir -p "$HOME/org"
+export ORG_DISPATCH_HOSTS="kit cog lux"
+date_zone=Asia/Tokyo
+mkdir -p "$HOME/org" "$XDG_CONFIG_HOME/june"
+printf '{"topology":{"zone":"%s"}}\n' "$date_zone" >"$XDG_CONFIG_HOME/june/config.json"
 
 edit="$org/edit/org-edit"
 failures=0
@@ -301,7 +304,7 @@ check "a heading with no body gets its own deadline" has "$(sed -n 3p "$bare")" 
 check "and the next heading none" has "$(tail -n 1 "$bare")" '^\* Next$'
 
 check "date prints a timestamp" has "$(run date '2026-11-03 9:00-10:30 +1w')" '^<2026-11-03 Tue 09:00-10:30 +1w>$'
-check "date takes a relative day" has "$(run date '+0d')" "^<$(TZ=America/Edmonton date +'%Y-%m-%d %a')>$"
+check "date takes a relative day" has "$(run date '+0d')" "^<$(TZ="$date_zone" date +'%Y-%m-%d %a')>$"
 check "date refuses words Org would read as today" has "$(run date 'next tuesday')" 'not a date'
 check "date refuses a day that does not exist" has "$(run date '2026-02-30 06:00')" 'no such date 2026-02-30; Org would read it as 2026-03-02'
 check "date refuses a year Org would clamp" has "$(run date '2999-01-01')" 'no such date 2999-01-01'
@@ -311,11 +314,17 @@ check "schedule refuses a day that does not exist" has "$(run schedule "$shifted
 check "a refused date leaves the heading unscheduled" test "$(<"$shifted")" = '* TODO Shifted'
 check "a twelve-hour time is read" has "$(run date 'mon 9:30pm')" ' Mon 21:30>'
 check "noon and midnight are read" has "$(run date '12pm') $(run date '12am')" ' 12:00> .* 00:00>'
-check "a time alone is today's" has "$(run date '9am')" "<$(TZ=America/Edmonton date +%F) [A-Z][a-z][a-z] 09:00>"
-check "+2h starts two hours from now" has "$(run date '+2h')" "<$(TZ=America/Edmonton date -d '+2 hours' +'%F %a %H'):"
+check "a time alone is today's" has "$(run date '9am')" "<$(TZ="$date_zone" date +%F) [A-Z][a-z][a-z] 09:00>"
+check "+2h starts two hours from now" has "$(run date '+2h')" "<$(TZ="$date_zone" date -d '+2 hours' +'%F %a %H'):"
 check "13pm is refused" has "$(run date '13pm')" 'no such time'
 check "+2h is a repeater after a date" has "$(run date 'fri 9:00 +2h')" ' 09:00 +2h>'
-check "missing zone data stops instead of using UTC" has "$(TZDIR=/nonexistent run date '+0d')" 'No zone data for America/Edmonton'
+check "missing zone data stops instead of using UTC" has "$(TZDIR=/nonexistent run date '+0d')" "No zone data for $date_zone"
+# Bind a separate config so the rest of this suite keeps its Tokyo zone.
+mkdir -p "$fixture/invalid-topology"
+for topology_case in '{"topology":[]}' '{"topology":null}' '{"topology":{"hosts":[]}}' '{"topology":{"hosts":null}}' '{"topology":{"hosts":{"Host":{}}}}' '{"topology":{"hosts":{"host":{"ssh":false}}}}' '{"topology":{"zone":false}}' '{"topology":{"zone":null}}'; do
+  printf '%s\n' "$topology_case" >"$fixture/invalid-topology/config.json"
+  check "refuse malformed topology $topology_case" has "$(JUNE_CONFIG_DIR="$fixture/invalid-topology" run date +0d)" 'topology.*must'
+done
 
 cp "$tasks" "$HOME/org/asana.org"
 waiting="$HOME/org/waiting.org"

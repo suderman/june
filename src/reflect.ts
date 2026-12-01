@@ -4,6 +4,7 @@
 // longer passes follow, each writing a digest from the shorter ones below it; the week's also revises SELF.org, her own
 // account of who she has become. It is an in-memory loop with dated receipts in the state directory: a restart mid-pass
 // just tries again, and a night missed catches up on the next.
+import { isJuneInputText } from "../shared/sources.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -88,7 +89,6 @@ const selfBrief = () => `self is SELF.org, your own account of who you have beco
 - Write Org that fits on a page: a few "* " headings of your own choosing, each with short paragraphs or "- " list items, one physical line each, a blank line after each section, and nothing deeper than a "* " heading.`;
 
 /** Own inputs June's tasks write; they say nothing about whether the user is still up. */
-const OWN = /^\[(\/stop|work|follow|reminder|heartbeat|watch)\b/;
 
 export function createReflection(options: {
 	models: Models;
@@ -138,7 +138,7 @@ export function createReflection(options: {
 			if (!nightly && due === undefined) return;
 			if ((await harness.snapshot(LiveDoc, root.id, BG))?.run !== undefined) return;
 			const { messages } = await root.context(BG);
-			const last = messages.findLast((m) => m.role === "user" && !OWN.test(text(m)));
+			const last = messages.findLast((m) => m.role === "user" && !isJuneInputText(text(m)));
 			if (last !== undefined && at.getTime() - last.timestamp < config.quietMinutes * 60_000) return;
 			busy = true;
 			try {

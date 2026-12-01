@@ -1,8 +1,8 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy } from "../desktop/board.mjs";
-import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../desktop/harnesses.mjs";
+import { HARNESS, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy } from "../desktop/board.mjs";
+import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("three columns start balanced at 1296 px, grow together toward comfortable caps, and fall back to tabs below", () => {
 	assert.deepEqual(boardLayout(1296), { columns: true, side: 368, gap: 20, strip: 480 });
@@ -358,8 +358,10 @@ test("a quota level kept from the last good read is greyed and says how old it i
 	assert.deepEqual([rv.cards[0].batteryLevel, rv.cards[0].batteryTone, rv.cards[0].energyText, rv.cards[0].batteryStale], [4, "stale", "4% · read 12 min ago", true]);
 });
 
-test("board harness colours and roster list come from desktop/harnesses.mjs", () => {
+test("board harness colours and roster list come from shared/harnesses.mjs", () => {
 	assert.deepEqual(ROSTER_HARNESSES, HARNESS_NAMES);
+	assert.deepEqual(colours().harnessTones, HARNESS_TONES);
+	assert.equal(colours().aliases.antigravity, "agy");
 	for (const name of HARNESS_NAMES) {
 		assert.deepEqual(HARNESS[name], { eye: HARNESS_TABLE[name].colours.eye, band: HARNESS_TABLE[name].colours.band });
 		assert.equal(HARNESS_TONES.paper[name], HARNESS_TABLE[name].colours.paper);
@@ -388,4 +390,19 @@ test("agentsView names a worker by its clanker from terminal match or rosterAgen
 	assert.equal(av.working[0].where, "Bolt · claude · kit/t2");
 	assert.equal(av.idle[0].name, "Rivet");
 	assert.equal(av.idle[0].where, "Rivet · codex · kit/t9");
+});
+
+test("roster host choices use board data and an empty board leaves the host unnamed", () => {
+	assert.deepEqual(rosterView({ dispatch: { hosts: ["ridge"] }, hosts: [{ host: "relay" }], roster: [{ card: { host: "archive" } }] }, 0).hosts, ["ridge", "relay", "archive"]);
+	assert.deepEqual(rosterView({}, 0).hosts, []);
+	assert.deepEqual(agentsView(null, 0).rosterHosts, []);
+});
+
+test("a daemon's scheduled epoch wins over the desktop or phone's local clock", () => {
+	const task = { scheduled: "<2026-11-07 Sat 09:30>", scheduledAt: Date.parse("2026-11-07T00:30:00Z") };
+	assert.notEqual(startsAt(task, "2026-11-07", task.scheduledAt - 1), "now");
+	assert.equal(startsAt(task, "2026-11-07", task.scheduledAt), "now");
+	const edited = pendingTask(task, { action: "schedule", when: "2026-12-01" }, "Alex");
+	assert.equal(edited.scheduledAt, undefined);
+	assert.notEqual(startsAt(edited, "2026-11-07", task.scheduledAt), "now");
 });

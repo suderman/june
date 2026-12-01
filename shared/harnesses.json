@@ -1,7 +1,4 @@
-// One table for every coding harness June knows: imported directly by Node, QML, and Android's esbuild bundle,
-// and parsed as JSON (the object literal after `export const HARNESSES = `) by Emacs in org/dispatch/org-dispatch.el.
-// Keep the HARNESSES literal strict JSON so Emacs parses it with json-parse-buffer without a JavaScript parser.
-export const HARNESSES = {
+{
 	"claude": {
 		"provider": "anthropic",
 		"aliases": ["claude-code"],
@@ -120,40 +117,4 @@ export const HARNESSES = {
 			"sessionLookup": "agy"
 		}
 	}
-};
-
-/** Fallback colours for an unrecognised harness name. */
-export const OTHER_HARNESS_COLOURS = { "eye": "#e0b419", "band": "#b8911a", "paper": "#8a6d10", "neon": "#ffd84d" };
-
-/** Every known harness name, in roster editor order. */
-export const HARNESS_NAMES = Object.keys(HARNESSES);
-
-/** Harnesses the Org dispatcher can launch. */
-export const LAUNCHABLE_HARNESSES = HARNESS_NAMES.filter((name) => HARNESSES[name].dispatch.launchable);
-
-/** Lowercase alias -> canonical harness name, built from HARNESSES. */
-export const HARNESS_ALIASES = (() => {
-	const map = {};
-	for (let i = 0; i < HARNESS_NAMES.length; i++) {
-		const name = HARNESS_NAMES[i];
-		map[name] = name;
-		const aliases = HARNESSES[name].aliases || [];
-		for (let j = 0; j < aliases.length; j++) map[aliases[j]] = name;
-	}
-	return map;
-})();
-
-/** Per-look frame colours by harness for Theme.qml (paper and neon). */
-export const HARNESS_TONES = (() => {
-	const paper = {};
-	const neon = {};
-	for (let i = 0; i < HARNESS_NAMES.length; i++) {
-		const name = HARNESS_NAMES[i];
-		const c = HARNESSES[name].colours;
-		paper[name] = c.paper;
-		neon[name] = c.neon;
-	}
-	paper.other = OTHER_HARNESS_COLOURS.paper;
-	neon.other = OTHER_HARNESS_COLOURS.neon;
-	return { paper: paper, neon: neon };
-})();
+}

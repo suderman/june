@@ -109,6 +109,10 @@ test("the surface is where the user last spoke, reading stored and pre-bridge me
 	assert.equal(await surface(), "telegram", "June's own inputs say nothing about where the user is");
 	await append("june.input", "[kitty] at the desk", { source: "kitty", text: "at the desk" });
 	assert.equal(await surface(), "gui", "the stored terminal source");
+	await append("pi.user", "[reminder] legacy deadline");
+	await append("june.input", "[reminder] stored deadline", { source: "reminder", text: "stored deadline", surface: "telegram" });
+	await append("pi.user", "[/stop] stopped");
+	assert.equal(await surface(), "gui", "visible reminders and stop boundaries are not user speech");
 	await ask(tmp.paths.socket, "from the phone", "p", "telegram");
 	assert.equal(await surface(), "telegram");
 	await ask(tmp.paths.socket, "from june ask", "q", "cli");

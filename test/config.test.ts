@@ -236,3 +236,34 @@ test("a deadline without a time reminds at 09:00 unless the config names another
 		assert.throws(() => loadConfig(dirs, {}), /reminders.dateOnly must be HH:MM/);
 	}
 });
+
+test("topology preserves legacy reachability and explicit dispatch permissions", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	await mkdir(tmp.paths.config, { recursive: true });
+	const file = join(tmp.paths.config, "config.json");
+	const base = { model: { chat: { provider: "p", modelId: "m" } } };
+	const write = (extra: object) => writeFile(file, JSON.stringify({ ...base, ...extra }));
+	await write({});
+	const local = loadConfig(tmp.paths, {});
+	assert.equal(local.daemonHost, undefined);
+	assert.deepEqual(local.herdr.hosts, {});
+	assert.deepEqual(local.dispatch.hosts, []);
+	const herdr = { host: "relay", hosts: { old: { ssh: "old-alias" } } };
+	await write({ herdr, dispatch: { hosts: ["old"] } });
+	assert.deepEqual(loadConfig(tmp.paths, {}).herdr.hosts, herdr.hosts);
+	const topology = {
+		hosts: { relay: {}, ridge: { ssh: "june@ridge-alias" } },
+		daemonHost: "ridge", daemonUrl: "wss://assistant.example/", zone: "Asia/Tokyo",
+	};
+	await write({ topology, herdr, dispatch: { hosts: [] } });
+	assert.deepEqual(loadConfig(tmp.paths, {}).topology, topology);
+	assert.deepEqual(loadConfig(tmp.paths, {}).herdr.hosts, { ridge: { ssh: "june@ridge-alias" } });
+	assert.deepEqual(loadConfig(tmp.paths, {}).dispatch.hosts, []);
+	assert.equal(loadConfig(tmp.paths, {}).daemonHost, "ridge");
+	assert.equal(loadConfig(tmp.paths, { JUNE_DAEMON_HOST: "legacy-target" }).daemonHost, "legacy-target");
+	for (const invalid of [{ zone: "Invalid/Zone" }, { zone: "../UTC" }, { hosts: { ridge: { ssh: "-oProxyCommand=false" } } }, { daemonUrl: "https://example.org/" }]) {
+		await write({ topology: invalid });
+		assert.throws(() => loadConfig(tmp.paths, {}), /topology/);
+	}
+});

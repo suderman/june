@@ -135,7 +135,7 @@ test("a scheduled task is written with its SCHEDULED line in the one save, and a
 	const again = await later.queue({ ...request, body, scheduled: "2999-01-01 06:00" });
 	assert.deepEqual([again.written, again.id, again.scheduled], [false, first.id, "<2999-01-01 Tue 06:00>"]);
 	assert.equal(await readFile(f.project, "utf8"), text);
-	// A date alone is midnight Calgary time; an empty string from the model means unscheduled.
+	// A date alone is midnight in the Org zone; an empty string from the model means unscheduled.
 	await f.dispatch.queue({ ...request, title: "Date only", body, key: "inst:20", scheduled: "2999-01-01" });
 	assert.match(await readFile(f.project, "utf8"), /^\* AUTO Date only\nSCHEDULED: <2999-01-01 Tue>\n:PROPERTIES:$/m);
 	const now = await f.dispatch.queue({ ...request, title: "Right away", body, key: "inst:21", scheduled: "" });
@@ -147,7 +147,7 @@ test("scheduling refuses a past time, ranges, repeaters, and bad dates without w
 	const f = await fixture();
 	t.after(f.cleanup);
 	const before = await readFile(f.project, "utf8");
-	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2000-01-01 06:00" }), /<2000-01-01 Sat 06:00> has already passed in Calgary time; omit scheduled to start now/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2000-01-01 06:00" }), /<2000-01-01 Sat 06:00> has already passed in the Org zone; omit scheduled to start now/);
 	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2999-01-01 9:00-10:30" }), /without a range or repeater/);
 	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "2999-01-01 06:00 +1w" }), /without a range or repeater/);
 	await assert.rejects(f.dispatch.queue({ ...request, body, scheduled: "someday" }), /not a date/);
@@ -687,6 +687,38 @@ async function removalFixture() {
 	return { ...f, dispatch, options, run, remove, revision, init, runtime, bin };
 }
 
+test("queue cutoff and lookup use the Emacs schedule instant in a spring gap", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	const zone = "America/New_York";
+	await mkdir(f.options.env.JUNE_CONFIG_DIR, { recursive: true });
+	await writeFile(join(f.options.env.JUNE_CONFIG_DIR, "config.json"), JSON.stringify({ topology: { zone } }));
+	const org = new Org(f.root, undefined, zone);
+	const config = { ...f.config, topology: { zone } };
+	const gap = { ...request, body, scheduled: "2027-03-14 02:30" };
+	const at = Date.parse("2027-03-14T07:30:00Z");
+	let now = at - 30 * 60 * 1000;
+
+	assert.equal(f.run(["org-edit", "date", gap.scheduled]).trim(), "<2027-03-14 Sun 02:30>");
+	const dispatch = new Dispatch(org, config, async (argv) => f.run(argv), () => now);
+	const result = await dispatch.queue(gap);
+	assert.equal(result.written, true);
+	assert.equal((await org.byHeading(request.file, `id:${result.id}`))?.scheduledAt, at);
+
+	const el = fileURLToPath(new URL("../org/dispatch/org-dispatch.el", import.meta.url));
+	const read = `(with-current-buffer (find-file-noselect ${JSON.stringify(f.project)})
+		(goto-char (point-min))
+		(search-forward "* AUTO ")
+		(beginning-of-line)
+		(princ (time-convert (plist-get (org-dispatch--task) :scheduled) 'integer)))`;
+	const instant = execFileSync("emacs", ["-Q", "--batch", "-l", el, "--eval", read], f.options);
+	assert.equal(Number(instant) * 1000, at);
+
+	now = at;
+	assert.equal((await dispatch.queue(gap)).written, false, "a replay still finds its original heading");
+	await assert.rejects(dispatch.queue({ ...gap, key: "inst:gap-cutoff" }), /has already passed in the Org zone/);
+});
+
 const liveContent = {
 	target: "https://example.invalid/records/ and six new Elementor section templates",
 	actions: "Back up, reconcile current content, split the three tables into English/Français tabs, publish and verify; regenerate affected CSS/cache",
@@ -1046,6 +1078,9 @@ test("reschedule changes only the queued start and records the correction; repla
 test("reschedule refuses unsafe states and dates without writing, even when a claim wins the race", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
 	t.after(f.cleanup);
+	// The historical spring gap only exists in a zone with that transition.
+	await mkdir(f.options.env.JUNE_CONFIG_DIR, { recursive: true });
+	await writeFile(join(f.options.env.JUNE_CONFIG_DIR, "config.json"), JSON.stringify({ topology: { zone: "America/Edmonton" } }));
 	const original = scheduledTask();
 	const move = async (scheduled = reschedule.scheduled) => f.dispatch.reschedule({ ...reschedule, scheduled, revision: await f.revision() });
 	for (const [text, error] of [

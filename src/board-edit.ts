@@ -4,6 +4,7 @@
 // tools make them, with the state or revision the board showed, so a task changed since is refused rather than
 // overwritten. These are the user's acts, sent by their client and written in their name; June is not asked. In a
 // protected file (org.protected), which another program rebuilds, the boards only set TODO or DONE.
+import { SETTABLE, states } from "./task-states.ts";
 import { dirname, join } from "node:path";
 import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
@@ -16,25 +17,16 @@ const REPO = dirname(import.meta.dirname);
 const ORG_EDIT = join(REPO, "org/edit/org-edit");
 
 export type TaskEdit =
-	| { action: "state"; state: "TODO" | "PROG" | "EVAL" | "HOLD" | "DONE"; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
+	| { action: "state"; state: (typeof SETTABLE)[number]; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
 	| { action: "assign"; agent: string; host?: string; when?: string }
 	| { action: "reply"; text: string; resume?: boolean }
 	| { action: "schedule" | "deadline"; when: string }
 	| { action: "title"; title: string };
 
-const SETTABLE = ["TODO", "PROG", "EVAL", "HOLD", "DONE"];
-
-/** desktop/board.mjs FLOW: where each state may go; an undo may make a move's reverse. */
-const FLOW: Record<string, string[]> = {
-	TODO: ["AUTO", "PROG", "HOLD", "DONE"],
-	PROG: ["TODO", "EVAL", "HOLD", "DONE"],
-	EVAL: ["TODO", "PROG", "AUTO", "HOLD", "DONE"],
-	AUTO: ["TODO", "HOLD", "DONE"],
-	HOLD: ["TODO", "PROG", "AUTO", "DONE"],
-	DONE: ["TODO"],
-};
+// The UI offers forward moves. Undo can also use each move in reverse.
+const FLOW: Record<string, string[]> = states.boardFlow;
 const flows = (from: string, to: string, undo: boolean) => (FLOW[from] ?? []).includes(to) || (undo && (FLOW[to] ?? []).includes(from));
-const ASSIGNABLE = ["TODO", "EVAL", "HOLD"];
+const renamable = [...states.resumable, states.queued];
 
 /** How org-edit names a task: its ID, else its outline path. */
 export function headingOf(task: Task): string {
@@ -83,7 +75,7 @@ export class TaskEdits {
 		const heading = headingOf(task);
 		const user = this.#config.user.name ?? "User";
 		let key = task.key;
-		if (task.protected && !(edit.action === "state" && (edit.state === "TODO" || edit.state === "DONE"))) {
+		if (task.protected && !(edit.action === "state" && states.protected.includes(edit.state))) {
 			throw new Error(`${task.file} is rebuilt by another program; only TODO or DONE can be set there`);
 		}
 		const text = await (async () => {
@@ -117,7 +109,7 @@ export class TaskEdits {
 					if (title === "" || /[\n\r]/.test(title)) throw new Error("A title is one line of words");
 					if (!task.revision) throw new Error("The board has no revision for that task yet; wait for it to refresh");
 					// A queued task is renamed under the dispatcher's lock (org-edit update-task), never running work.
-					if (!["TODO", "EVAL", "HOLD", "AUTO", undefined].includes(task.state)) throw new Error("Only a plain, TODO, EVAL, HOLD or queued AUTO task can be renamed, never running work");
+					if (task.state !== undefined && !renamable.includes(task.state)) throw new Error("Only a plain, TODO, EVAL, HOLD or queued AUTO task can be renamed, never running work");
 					const out = await this.#edit("update-task", file, heading, JSON.stringify({ revision: task.revision, request, note: `${user} renamed it from June's board.`, title }));
 					if (!task.id) key = outlineKey(task.file, task.path, title);
 					return out;
@@ -147,7 +139,7 @@ export class TaskEdits {
 	}
 
 	#assignable(task: Task, agent: string, host: string): void {
-		if (!ASSIGNABLE.includes(task.state ?? "")) throw new Error("Only a TODO, EVAL or HOLD task can be handed to a clanker; stop a running one first");
+		if (!states.resumable.includes(task.state ?? "")) throw new Error("Only a TODO, EVAL or HOLD task can be handed to a clanker; stop a running one first");
 		const agents = this.#config.dispatch.agents ?? [this.#config.dispatch.agent ?? "pi"];
 		if (!agents.includes(agent)) {
 			const card = this.#dataDir ? findCard(readClankers(this.#dataDir), agent) : undefined;

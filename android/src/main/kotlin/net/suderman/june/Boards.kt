@@ -406,7 +406,7 @@ private fun ClankersPage(link: Link, decisions: Decisions, modifier: Modifier, r
         }
     }
     val roster = v?.optJSONArray("roster").objects()
-    val rosterHosts = v?.optJSONArray("rosterHosts").strings().ifEmpty { listOf("kit", "cog") }
+    val rosterHosts = v?.optJSONArray("rosterHosts").strings()
     val opened = rosterCreating || rosterSlug.isNotEmpty()
     // Choosing where the card's clanker deploys, in its sheet.
     var clankerDeploying by rememberSaveable { mutableStateOf(false) }

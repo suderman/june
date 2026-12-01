@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { topologyOf } from "../src/config.ts";
 import { tempDir } from "./helpers.ts";
 
 const cli = join(import.meta.dirname, "..", "src", "cli.ts");
@@ -28,4 +30,61 @@ test("a help flag prints that command's usage and is never sent as a message or 
 	const words = run("ask", "what", "does", "ls", "-h", "do");
 	assert.equal(words.status, 3, "it went looking for the daemon");
 	assert.doesNotMatch(words.stdout, /usage:/);
+});
+
+test("status uses the explicit SSH destination with malformed or missing local topology", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const bin = join(tmp.dir, "bin");
+	await mkdir(bin);
+	await writeFile(join(bin, "ssh"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
+	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, JUNE_LOCAL: "0", JUNE_CONFIG_DIR: tmp.dir,
+		JUNE_SOCKET: join(tmp.dir, "none.sock"), JUNE_DAEMON_HOST: "fixture-remote" };
+	const run = (overrides = env) => spawnSync(process.execPath, [cli, "status", "--json"], { env: overrides, encoding: "utf8" });
+	assert.match(run().stdout, /^fixture-remote$/m, "an SSH-only command needs no config");
+	for (const config of ['{"topology":{"zone":false}}', '{malformed']) {
+		await writeFile(join(tmp.dir, "config.json"), config);
+		const result = run();
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^fixture-remote$/m);
+	}
+	await writeFile(join(tmp.dir, "config.json"), '{"topology":{"daemonHost":"ridge","hosts":{"ridge":{"ssh":"fixture-ssh"}}}}');
+	assert.match(run({ ...env, JUNE_DAEMON_HOST: "" }).stdout, /^fixture-ssh$/m, "configured SSH route still works");
+	await writeFile(join(tmp.dir, "config.json"), '{"topology":{"daemonHost":"ridge","hosts":[]}}');
+	const invalid = run({ ...env, JUNE_DAEMON_HOST: "" });
+	assert.equal(invalid.status, 1);
+	assert.match(invalid.stderr, /topology\.hosts must map/);
+});
+
+test("desktop and Node validate the same daemon origins", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const helper = join(import.meta.dirname, "..", "shared", "daemon-address.ts");
+	const settings = join(tmp.dir, "config.json");
+	const read = () => spawnSync(process.execPath, [helper, settings], {
+		env: { ...process.env, JUNE_DAEMON_HOST: "" }, encoding: "utf8",
+	});
+	for (const daemonUrl of ["ws://127.0.0.1:65536/", "wss://[::::]/", "wss://300.0.0.1/", "wss://bad!host/", "wss://host..example/", "wss://-host.example/", "wss://user@host/", "wss://host/path", "https://host/", false, null]) {
+		await writeFile(settings, JSON.stringify({ topology: { daemonUrl } }));
+		const result = read();
+		assert.throws(() => topologyOf({ daemonUrl }), /topology\.daemonUrl/, String(daemonUrl));
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stderr, /topology\.daemonUrl/);
+	}
+	for (const [daemonUrl, expected] of [
+		["ws://127.0.0.1:65535/", "ws://127.0.0.1:65535/"],
+		["wss://[::1]/", "wss://[::1]/"],
+		["wss://host.example", "wss://host.example/"],
+		["ws:127.0.0.1:8765/", "ws://127.0.0.1:8765/"],
+		["WSS://HOST.EXAMPLE:443", "wss://host.example/"],
+		["wss://bücher.example/", "wss://xn--bcher-kva.example/"],
+	] as const) {
+		await writeFile(settings, JSON.stringify({ topology: { daemonUrl } }));
+		const result = read();
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout.trim(), expected);
+		assert.deepEqual(topologyOf({ daemonUrl, hosts: { ridge: {} } }), { daemonUrl: expected, hosts: { ridge: {} } });
+	}
+	await writeFile(settings, '{"topology":{"daemonHost":"ridge"}}');
+	assert.equal(read().stdout.trim(), "wss://june.ridge/");
 });

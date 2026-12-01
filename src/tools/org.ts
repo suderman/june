@@ -1,5 +1,6 @@
 // Read-only Org tools. Search runs ripgrep; context comes from heading lines alone. These tools never parse or write
 // Org structure themselves: changes go through org-edit and org-dispatch, which run Org in Emacs.
+import { STATE_PATTERN, STATES } from "../task-states.ts";
 import { createHash } from "node:crypto";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -8,34 +9,38 @@ import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-
 import type { Config } from "../config.ts";
 import { type Run, runProcess } from "./herdr.ts";
 
-const STATES = ["TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE"] as const;
-const HEADING = /^(\*+)\s+(?:(TODO|AUTO|PROG|EVAL|HOLD|DONE)\s+)?(?:\[#[A-Z]\]\s+)?(.*?)(?:\s+(:[\w@#%:]+:))?\s*$/;
+const HEADING = new RegExp(String.raw`^(\*+)\s+(?:(${STATE_PATTERN})\s+)?(?:\[#[A-Z]\]\s+)?(.*?)(?:\s+(:[\w@#%:]+:))?\s*$`);
 const HERDR_LINK = /herdr:([a-z0-9-]+)\/([a-z]+):([0-9a-f-]{36})(?:@([A-Za-z0-9:]+))?/g;
 
 export type Heading = { line: number; level: number; state?: string; title: string; tags: string[] };
 
-/** org-dispatch and org-edit pin Calgary time whatever the host's zone, so Org timestamps are read in it too. */
-export const ORG_ZONE = "America/Edmonton";
-
 /** How far `zone`'s wall clock is ahead of UTC at `ms`. */
-function zoneOffset(ms: number, zone: string): number {
-	const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-		timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-	}).formatToParts(ms).map((part) => [part.type, part.value]));
-	return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!) - Math.floor(ms / 1000) * 1000;
+function zoneOffset(ms: number, format: Intl.DateTimeFormat): number {
+	const parts = Object.fromEntries(format.formatToParts(ms).map((part) => [part.type, part.value]));
+	return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!) - ms;
 }
 
 /**
- * When an Org timestamp such as `<2026-11-06 Fri 09:30>` starts, in epoch ms, read as the dispatcher reads it: Calgary
- * wall time, midnight without a time. Undefined for anything else.
+ * Resolve an Org stamp's start in the configured or host zone, using midnight for date-only stamps.
+ * Choose the later instant at an overlap and roll forward by the size of a gap.
+ * Match org-dispatch--wall-time in org/dispatch/org-dispatch.el.
  */
-export function orgTime(stamp: string, zone = ORG_ZONE): number | undefined {
+export function orgTime(stamp: string, zone?: string): number | undefined {
 	const match = /^[<[](\d{4})-(\d{2})-(\d{2})(?: [^\s\d>\]]+)?(?: (\d{1,2}):(\d{2}))?[\s>\]-]/.exec(stamp);
 	if (match === null) return undefined;
 	const [year, month, day, hour, minute] = match.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number, number];
 	const wall = Date.UTC(year, month - 1, day, hour, minute);
-	// The offset at the wall time read as UTC can be an hour off near a DST change; one correction settles it.
-	return wall - zoneOffset(wall - zoneOffset(wall, zone), zone);
+	const format = new Intl.DateTimeFormat("en-US", {
+		timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+	});
+	const before = zoneOffset(wall - 86_400_000, format);
+	const after = zoneOffset(wall + 86_400_000, format);
+	const low = Math.min(before, after);
+	const high = Math.max(before, after);
+	const later = wall - low;
+	const earlier = wall - high;
+	// Take the earlier candidate only when it is the sole exact match.
+	return low !== high && zoneOffset(later, format) !== low && zoneOffset(earlier, format) === high ? earlier : later;
 }
 
 /** An EVAL task whose standing agent review (REVIEW agent) is not finished: the dispatcher starts it, or it is running. */
@@ -135,10 +140,12 @@ const EXCLUDE = ["!archive.org", "!**/archive/**", "!*.sync-conflict-*", "!**/.s
 export class Org {
 	readonly #root: string;
 	readonly #run: Run;
+	readonly #zone?: string;
 
-	constructor(root: string, run: Run = runProcess) {
+	constructor(root: string, run: Run = runProcess, zone?: string) {
 		this.#root = root;
 		this.#run = run;
+		this.#zone = zone;
 	}
 
 	/** An Org file inside the root, given relative to it or absolute. */
@@ -309,7 +316,7 @@ export class Org {
 		let at = start;
 		const planning = /^[ \t]*(SCHEDULED|DEADLINE|CLOSED):/.test(lines[at] ?? "") ? lines[at++]! : "";
 		const scheduled = /SCHEDULED:[ \t]*(<[^>\n]+>)/.exec(planning)?.[1];
-		const scheduledAt = scheduled === undefined ? undefined : orgTime(scheduled);
+		const scheduledAt = scheduled === undefined ? undefined : orgTime(scheduled, this.#zone);
 		const report: Record<string, string> = {};
 		if (lines[at]?.trim() === ":PROPERTIES:") {
 			for (at++; at < end && lines[at]?.trim() !== ":END:"; at++) {
@@ -361,7 +368,7 @@ function json(value: unknown) {
 	return { output: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] };
 }
 
-export function createOrgExtension(config: Config, org = new Org(config.org.root), run: Run = runProcess): Extension {
+export function createOrgExtension(config: Config, org = new Org(config.org.root, undefined, config.topology?.zone), run: Run = runProcess): Extension {
 	const scope = opt(
 		str({ description: 'Directory or file under ~/org, such as "work", "life", or "work/acme/site"; default "all"' }),
 	);

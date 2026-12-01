@@ -1,6 +1,7 @@
 // Folds a Pi Durable conversation view into the display items every client renders. The daemon runs it, one fold per
 // connection, over `Conversation.watch()` and a `ConversationTranscript`; clients only render. It is a pure function of
 // the view, so a reconnect, a reset, and a live update all show the same thing.
+import { isNoticeSource, isPrivateSource, isSurface, matchLegacyNotice, sourceName, type Surface } from "../shared/sources.ts";
 import type { Sky } from "./situation.ts";
 import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
 import { plain } from "./plain.ts";
@@ -12,17 +13,7 @@ import { type Written, writtenLabel, writtenOf } from "./written.ts";
 export const QUIET = "QUIET";
 export const isQuiet = (text: string) => /^\s*QUIET\.?\s*$/i.test(text);
 
-/** June's own looks, by their june.input source or [tag]: only her messages and explicitly shown files are public. */
-export const PRIVATE = new Set(["heartbeat", "watch", "work", "follow"]);
-
-/** June's own inputs whose answer goes where the notice was routed, recorded as `surface` in its june.input data. */
-const NOTICES = new Set(["work", "follow", "watch", "reminder", "heartbeat"]);
-/** Surfaces a reply can alert: graphical clients, and Telegram for notices routed there. */
-const SURFACES = new Set(["gui", "apk", "telegram"]);
-export type Surface = "gui" | "apk" | "telegram";
-
-/** A client source as stored: the terminal client was `kitty` before it was `tui`. */
-export const sourceName = (source: string) => (source === "kitty" ? "tui" : source);
+export type { Surface } from "../shared/sources.ts";
 
 /** An absent expression restores a legacy panel's original, deterministic stand-in. */
 export type ArtTake = { take: number; previous?: number; expression?: string; pose?: string; side?: "left" | "right"; selectedAt?: number };
@@ -135,7 +126,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 	let surface: Surface | undefined;
 	const mark = (shown: boolean) => (shown ? {} : { private: true as const });
 	const text = (raw: string) => plain(raw);
-	const alert = (): Surface | undefined => (answering === "gui" || answering === "apk" ? answering : NOTICES.has(answering) ? surface : undefined);
+	const alert = (): Surface | undefined => (answering === "gui" || answering === "apk" ? answering : isNoticeSource(answering) ? surface : undefined);
 	/**
 	 * An assistant item. A finished one that ends its turn alerts; one in the middle of a tool round does not, nor does a
 	 * private one. In a look, only real words are a message to the user; the rest is private.
@@ -172,9 +163,9 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 		switch (entry.kind) {
 			case "june.input": {
 				const source = sourceName(String(entry.data?.source ?? "?"));
-				hidden = PRIVATE.has(source);
+				hidden = isPrivateSource(source);
 				answering = source;
-				surface = SURFACES.has(entry.data?.surface) ? entry.data.surface : undefined;
+				surface = isSurface(entry.data?.surface) ? entry.data.surface : undefined;
 				const said = hidden ? textOf(message?.content) || (entry.data?.text ?? "") : (entry.data?.text ?? "");
 				const written = writtenOf(entry.data?.written);
 				const label = writtenLabel(written);
@@ -209,7 +200,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 					items.push({ kind: "note", id, text: "stopped" });
 					break;
 				}
-				hidden = PRIVATE.has(tag);
+				hidden = isPrivateSource(tag);
 				surface = undefined;
 				if (hidden) {
 					answering = tag;
@@ -217,7 +208,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 					break;
 				}
 				// Untagged user entries came from Telegram before the bridge, and so did notices relayed there.
-				const own = /^\[(work|follow|reminder)[\] ]\s*/.exec(words);
+				const own = matchLegacyNotice(words);
 				answering = own ? own[1]! : "telegram";
 				items.push({ kind: "user", id, source: answering, text: own ? clip(words.slice(own[0].length), 80) : words, ...at });
 				break;

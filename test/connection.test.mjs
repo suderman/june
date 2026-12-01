@@ -15,8 +15,10 @@ test("Qt renders artifact beats in both looks, bounds previews and copies full l
 	const dir = await mkdtemp(join(tmpdir(), "june-artifacts-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "ConsolePanel.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
-	await copyFile(new URL("../desktop/harnesses.mjs", import.meta.url), join(dir, "ui", "harnesses.mjs"));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "ConsolePanel.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
+	await copyFile(new URL("../shared/task-states.mjs", import.meta.url), join(dir, "ui", "shared", "task-states.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
@@ -25,6 +27,7 @@ import QtQuick
 import QtTest
 import "ui"
 import "ui/strip.mjs" as Strip
+import "ui/board.mjs" as Board
 Item {
   id: root
   width: 900; height: 700
@@ -38,6 +41,11 @@ Item {
     name: "Artifacts"
     when: windowShown
     function cleanup() { modal.close(); root.copied = ""; card.maxWidth = 400; card.content = {text:root.raw, language:"text", lines:null}; }
+    function test_shared_contracts() {
+      compare(Board.nextStates("PROG"), ["TODO", "EVAL", "HOLD", "DONE"]);
+      compare(Board.colours().aliases.antigravity, "agy");
+      compare(Board.startsAt({ scheduled: "<2026-11-07 Sat 09:30>", scheduledAt: 1000 }, "2026-11-07", 1000), "now");
+    }
     function test_qml_engine_and_console() {
       const item = {kind: "assistant", id:"a", text:root.raw, parts:[{text:"Intro"}, {text:root.raw, artifact:true, language:"text"}], streaming:false};
       const panels = Strip.panels([item]);
@@ -123,7 +131,9 @@ test("Qt shows still or pulsing typing dots in an empty streaming comic balloon 
 	const dir = await mkdtemp(join(tmpdir(), "june-dots-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "harnesses.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
@@ -342,7 +352,8 @@ test("Qt's right-click take menu preserves left selection, targets the reply, an
 	await mkdir(join(dir, "ui"));
 	for (const file of ["TakeMenu.qml", "compose.mjs", "strip.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	// Only Quickshell's singleton wrapper is replaced; use the actual palette and menu with Qt Quick Test.
-	await copyFile(new URL("../desktop/harnesses.mjs", import.meta.url), join(dir, "ui", "harnesses.mjs"));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
@@ -439,7 +450,8 @@ test("Qt's file card shows the file's name and size, asks to open it by its url,
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
 	await copyFile(new URL("../desktop/FileCard.qml", import.meta.url), join(dir, "ui", "FileCard.qml"));
-	await copyFile(new URL("../desktop/harnesses.mjs", import.meta.url), join(dir, "ui", "harnesses.mjs"));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\nFileCard 1.0 FileCard.qml\n");
@@ -505,7 +517,8 @@ test("Qt's preview shows a picture over the strip, hands it to the desktop on re
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
 	for (const file of ["Preview.qml", "Code.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
-	await copyFile(new URL("../desktop/harnesses.mjs", import.meta.url), join(dir, "ui", "harnesses.mjs"));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\nPreview 1.0 Preview.qml\n");
@@ -638,7 +651,8 @@ test("Qt's masthead steps between days and its calendar and search open a day or
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
 	for (const file of ["Masthead.qml", "Browse.qml", "Words.qml", "strip.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
-	await copyFile(new URL("../desktop/harnesses.mjs", import.meta.url), join(dir, "ui", "harnesses.mjs"));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\nMasthead 1.0 Masthead.qml\nBrowse 1.0 Browse.qml\nWords 1.0 Words.qml\n");

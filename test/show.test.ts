@@ -15,7 +15,7 @@ import { inboxFile } from "../src/daemon.ts";
 import { shownFiles } from "../src/shown.ts";
 import { createShowExtension } from "../src/tools/show.ts";
 import { Client, type Reply } from "../src/protocol.ts";
-import { applyChanges, diff, fold, PRIVATE, type ViewItem } from "../src/transcript.ts";
+import { applyChanges, diff, fold, type ViewItem } from "../src/transcript.ts";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { ask, attachView, openTestDaemon, routed, tempDir, until } from "./helpers.ts";
 
@@ -69,7 +69,7 @@ test("explicit show results are public during private looks, without exposing th
 	const result = (id: number, toolName = "show", isError = false, text = `[shown ${JSON.stringify(file)}]`) => ({
 		id, kind: "pi.tool-result", model: [{ toolCallId: `c${id}`, toolName, isError, content: [{ type: "text", text }] }],
 	});
-	for (const source of PRIVATE) for (const legacy of [false, true]) {
+	for (const source of ["work", "follow", "watch", "heartbeat"]) for (const legacy of [false, true]) {
 		const input = legacy ? { id: 1, kind: "pi.user", model: [{ content: `[${source}] private report` }] } : { id: 1, kind: "june.input", data: { source, text: "private report" } };
 		const entries = [input, result(2), result(3, "show", true), result(4, "bash"), result(5, "show", false, "no marker")];
 		const before = fold([input], {});

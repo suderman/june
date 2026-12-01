@@ -1,6 +1,7 @@
 // Safe Org writes: a new TODO, a note, task content, a state, a date. June writes new heading and body text herself, as
 // agents do, replacing the file only if nobody changed it meanwhile; Org sets states and dates through org-edit, so
 // CLOSED, repeaters, logbook entries, and weekdays come out as Emacs makes them. Each write is safe to replay.
+import { SETTABLE, startsWithTaskState } from "../task-states.ts";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { lit, obj, opt, str, union } from "@earendil-works/pi-schema";
@@ -13,7 +14,6 @@ import { locate, type Org, outline, parseHeading, subtree } from "./org.ts";
 import { user } from "../user.ts";
 
 /** The states June may set by hand. AUTO grants an agent work, so it has its own tools. */
-export const SETTABLE = ["TODO", "PROG", "EVAL", "HOLD", "DONE"] as const;
 type Settable = (typeof SETTABLE)[number];
 
 export type NewTask = {
@@ -81,7 +81,7 @@ export class OrgWrites {
 	/** Write a TODO once: a replay, or a second ask, finds the open one with the same title in the same place. */
 	async addTask(task: NewTask) {
 		oneLine(task.title, "The title");
-		if (/^(TODO|AUTO|PROG|EVAL|HOLD|DONE)\b/.test(task.title) || /\s:[\w@#%:]+:$/.test(task.title)) throw new Error("The title must not carry a keyword or tags");
+		if (startsWithTaskState.test(task.title) || /\s:[\w@#%:]+:$/.test(task.title)) throw new Error("The title must not carry a keyword or tags");
 		const under = task.under || undefined;
 		// A bad date is refused before anything is written.
 		for (const when of [task.scheduled, task.deadline]) if (when) await this.#run(["org-edit", "date", when], 60_000);

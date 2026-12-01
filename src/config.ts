@@ -2,10 +2,11 @@
 // `june harness apply` copies there from ~/.agents; the data directory holds what June keeps herself: SOUL.org, MEMORY.org,
 // and JOURNAL.org. Machine plumbing comes from the environment June's Home Manager module sets: JUNE_DAEMON_HOST,
 // JUNE_REMOTE_PORT, and TELEGRAM_ALLOWED_USERS beside the bot token.
+import { daemonAddressOf } from "../shared/daemon-address.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
-import { LAUNCHABLE_HARNESSES } from "../desktop/harnesses.mjs";
+import { LAUNCHABLE_HARNESSES, type HarnessName } from "../shared/harnesses.mjs";
 import { DIGEST, type Period } from "./journal.ts";
 
 export type HerdrHost = { readonly ssh?: string };
@@ -46,6 +47,7 @@ export type Config = {
 	readonly instructionsFile: string | undefined;
 	/** The host that runs the daemon; elsewhere the client commands run there over SSH. */
 	readonly daemonHost: string | undefined;
+	readonly topology?: Topology;
 	readonly skillDirs: readonly string[];
 	readonly org: {
 		readonly root: string;
@@ -71,7 +73,7 @@ export type Config = {
 		readonly agent?: string;
 		readonly agents?: readonly string[];
 		/** Executable overrides for AUTO workers, resolved on the launching host. */
-		readonly commands?: Readonly<Partial<Record<"pi" | "claude" | "codex" | "agy", string>>>;
+		readonly commands?: Readonly<Partial<Record<HarnessName, string>>>;
 		readonly settle?: number;
 		readonly improve?: { readonly file: string; readonly agent?: string; readonly host?: string };
 		/** Clankers (clankers/ beside SOUL.org) a task with no AGENT, AGENTS or agent tag goes to, in order; read by the dispatcher. */
@@ -214,8 +216,34 @@ export function readConfigFile(p: Paths): Record<string, any> {
 	}
 }
 
-/** The daemon's host, from the environment June's Home Manager module sets; undefined runs June here. */
-export const daemonHost = (env: NodeJS.ProcessEnv = process.env) => env.JUNE_DAEMON_HOST?.trim() || undefined;
+/** Runtime addresses and Org wall time. Nix still enables the services. */
+export type Topology = {
+	hosts?: Readonly<Record<string, HerdrHost>>;
+	daemonHost?: string;
+	daemonUrl?: string;
+	zone?: string;
+};
+
+export function topologyOf(raw: unknown): Topology {
+	const topology = daemonAddressOf(raw);
+	const { hosts, zone } = topology as Record<string, unknown>;
+	const name = /^[a-z0-9][a-z0-9-]*$/;
+	if (hosts !== undefined && (!hosts || typeof hosts !== "object" || Array.isArray(hosts) ||
+		Object.entries(hosts).some(([key, value]) => !name.test(key) ||
+			!value || typeof value !== "object" || Array.isArray(value) ||
+			(value.ssh !== undefined && (typeof value.ssh !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_.@:%+\-]*$/.test(value.ssh))))))
+		throw new Error("topology.hosts must map plain host names to objects with optional SSH destinations");
+	if (zone !== undefined) {
+		if (typeof zone !== "string" || !/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/.test(zone))
+			throw new Error("topology.zone must be an IANA time zone");
+		try { new Intl.DateTimeFormat("en", { timeZone: zone }); }
+		catch { throw new Error(`Unknown topology.zone ${zone}`); }
+	}
+	return topology as Topology;
+}
+
+/** The Home Manager value or shell override keeps its existing precedence. */
+export const daemonHost = (env: NodeJS.ProcessEnv = process.env, topology?: Topology) => env.JUNE_DAEMON_HOST?.trim() || topology?.daemonHost;
 
 /** A config's protected files, asana.org when it names none. */
 export const PROTECTED_DEFAULT: readonly string[] = ["asana.org"];
@@ -241,6 +269,8 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 	const port = env.JUNE_REMOTE_PORT?.trim();
 	if (port && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) throw new Error("JUNE_REMOTE_PORT must be a port number, 1 to 65535");
 	const herdr = { ...DEFAULTS.herdr, ...raw.herdr };
+	const topology = topologyOf(raw.topology);
+	const here = herdr.host ?? shortHostname();
 	const org = { ...DEFAULTS.org, ...raw.org };
 	return {
 		user: raw.user?.name ? { name: String(raw.user.name) } : {},
@@ -249,14 +279,15 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 		envFiles: (raw.envFiles ?? DEFAULTS.envFiles).map(expandHome),
 		contextCap: raw.contextCap ?? DEFAULTS.contextCap,
 		...promptFiles(p),
-		daemonHost: daemonHost(env),
+		daemonHost: daemonHost(env, topology),
+		topology,
 		skillDirs: (raw.skillDirs ?? DEFAULTS.skillDirs).map(expandHome),
 		org: { root: expandHome(org.root), agendaFiles: expandHome(org.agendaFiles), people: expandHome(org.people), protected: protectedFiles(org.protected) },
 		dispatch: dispatch(raw.dispatch),
 		herdr: {
 			// hc takes its session from HC_SESSION; an old herdr.session setting is ignored.
-			host: herdr.host ?? shortHostname(),
-			hosts: herdr.hosts,
+			host: here,
+			hosts: topology.hosts === undefined ? herdr.hosts : Object.fromEntries(Object.entries(topology.hosts).filter(([host]) => host !== here)),
 			allowPrompt: herdr.allowPrompt === true,
 		},
 		rhythm: rhythm({ ...DEFAULTS.rhythm, ...raw.rhythm }),

@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
-import { HARNESS_ALIASES } from "../../desktop/harnesses.mjs";
+import { HARNESS_ALIASES } from "../../shared/harnesses.mjs";
 import type { Config } from "../config.ts";
 
 /** A terminal address (t7), a name, or a session label value; never a path or an option. */

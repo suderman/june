@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../desktop/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES } from "../src/accounts.ts";
 import { assignRosterAgents, batteryOf, choose, computeStanding, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, parseRoster, readClankers } from "../src/roster.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
@@ -298,11 +298,13 @@ test("run history records starts and endings in june.sqlite and ranks agents on 
 	assert.equal(recent.get("rivet")!.length, 2);
 });
 
-test("desktop/harnesses.mjs is valid strict JSON for Emacs and drives accounts and dispatch", async () => {
-	const text = await readFile(new URL("../desktop/harnesses.mjs", import.meta.url), "utf8");
+test("shared harness data drives the QML, accounts and dispatch tables", async () => {
+	const text = await readFile(new URL("../shared/harnesses.mjs", import.meta.url), "utf8");
 	const m = /^export const HARNESSES = (\{[\s\S]*?\n\});/m.exec(text);
-	assert.ok(m, "HARNESSES export must remain a strict JSON object literal for org-dispatch.el");
-	assert.deepEqual(JSON.parse(m[1]!), HARNESS_TABLE);
+	assert.ok(m, "HARNESSES export must remain a strict JSON object literal for the QML bundle");
+	const json = JSON.parse(await readFile(new URL("../shared/harnesses.json", import.meta.url), "utf8"));
+	assert.deepEqual(JSON.parse(m[1]!), json);
+	assert.deepEqual(json, HARNESS_TABLE);
 	assert.deepEqual(Object.keys(ACCOUNT_HARNESSES), HARNESS_NAMES);
 	assert.deepEqual(LAUNCHABLE, LAUNCHABLE_HARNESSES);
 });

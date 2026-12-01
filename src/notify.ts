@@ -1,9 +1,8 @@
 // What June hears on her own initiative, such as a brief's report or news of a task she follows, is an ordinary input queued
 // behind whatever she is doing. The commit that admits it also records where the user last spoke, as `surface` in its
 // june.input data, so the view can alert that surface when she answers and the Telegram bridge knows to send it.
+import { isClientSource, isJuneInputText, sourceName, type Surface } from "../shared/sources.ts";
 import type { ConversationHandle, ConversationId, SubmissionId, Tx } from "@earendil-works/pi-durable";
-import { SOURCES } from "./protocol.ts";
-import { sourceName, type Surface } from "./transcript.ts";
 
 export type WorkerHeadline = { title: string; signal: string; headline: string; agent?: string; session?: string };
 
@@ -20,10 +19,6 @@ export type Notice = {
 	readonly watch?: WorkerHeadline[];
 };
 
-/** Sources of the user's own messages; everything else in june.input is June's own. */
-const CLIENTS = new Set<string>(SOURCES);
-/** Tags of June's own inputs and the stop boundary, which say nothing about where the user is. */
-const OWN = /^\[(\/stop|work|follow|reminder|heartbeat|watch)\b/;
 /** How far back to look for the user's latest message before falling back to the terminal. */
 const SCAN_LIMIT = 2000;
 const PAGE = 200;
@@ -51,15 +46,15 @@ export async function surfaceFor(tx: Tx, conversationId: ConversationId): Promis
 function sourceOf(entry: { kind: string; data?: unknown; model?: readonly any[] }): string | undefined {
 	if (entry.kind === "june.input") {
 		const source = sourceName(String((entry.data as { source?: unknown } | undefined)?.source ?? ""));
-		return CLIENTS.has(source) ? source : undefined;
+		return isClientSource(source) ? source : undefined;
 	}
 	if (entry.kind !== "pi.user") return undefined;
 	// Before the bridge, Telegram messages were untagged pi.user entries.
 	const content = entry.model?.[0]?.content;
 	const text = typeof content === "string" ? content : Array.isArray(content) ? content.flatMap((b: any) => (b?.type === "text" ? [b.text] : [])).join(" ") : "";
-	if (OWN.test(text)) return undefined;
+	if (isJuneInputText(text)) return undefined;
 	const tag = /^\[(\w+)\]/.exec(text)?.[1];
-	return tag !== undefined && CLIENTS.has(sourceName(tag)) ? sourceName(tag) : "telegram";
+	return tag !== undefined && isClientSource(sourceName(tag)) ? sourceName(tag) : "telegram";
 }
 
 /**

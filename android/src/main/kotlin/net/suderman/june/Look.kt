@@ -45,8 +45,7 @@ object Look {
      * The page around the strip and the console's colours, by look and scheme, as Theme.qml's pick() has them: the
      * comic's light (paper) and dark (neon; the strip's panels stay printed in either), the console's dark and light.
      * SURFACE is a docket's or card's stock and SURFACEINK and SURFACEMUTED the text on it; LINE draws its edge, RULE
-     * its ruled lines, SHADOW its hard offset shadow (paper) or glow (neon). TONES gives each state its meaning colour,
-     * HARNESSES each clanker's frame; both pass 4.5:1 on SURFACE.
+     * its ruled lines, SHADOW its hard offset shadow (paper) or glow (neon). TONES gives each state its meaning colour. The tones pass 4.5:1 on SURFACE.
      */
     data class Palette(
         val page: Color, val pageInk: Color, val muted: Color, val field: Color, val ink: Color, val accent: Color,
@@ -54,7 +53,7 @@ object Look {
         val kind: Kind = Kind.Paper,
         val surface: Color = field, val surfaceInk: Color = pageInk, val surfaceMuted: Color = muted,
         val line: Color = pageInk, val rule: Color = muted, val shadow: Color = pageInk,
-        val tones: Map<String, Color> = emptyMap(), val harnesses: Map<String, Color> = emptyMap(),
+        val tones: Map<String, Color> = emptyMap(),
         // Comic strip balloons and elements: light printed paper by default, inverted/darkened in late night neon.
         val balloon: Color = Look.balloon, val balloonInk: Color = Look.ink, val balloonLine: Color = Look.ink,
         val balloonHighlight: Color = Look.highlight, val thoughtInk: Color = Look.thoughtInk, val codeFill: Color = Look.cardFill,
@@ -67,8 +66,6 @@ object Look {
         val neon get() = kind == Kind.Neon
         /** A state's colour (TODO, PROG, …), or the line for one without. */
         fun tone(state: String): Color = tones[state] ?: line
-        /** A harness's colour; the console has none, so its frames use the line. */
-        fun harness(name: String): Color = harnesses[name] ?: harnesses["other"] ?: line
         /** The text styles for this look: the console sets everything in its monospace face. */
         val type: Type by lazy { Type(console) }
     }
@@ -95,7 +92,6 @@ object Look {
             kind = Kind.Neon, surface = Color(0xFF1C1830), surfaceInk = Color(0xFFF4EEFF), surfaceMuted = Color(0xFFADA5CC),
             line = Color(0xFF9D7BFF), rule = Color(0xFF3A3258), shadow = Color(0xFFFF4FA3),
             tones = mapOf("TODO" to Color(0xFFFF5C7A), "PROG" to Color(0xFF3FE0F0), "EVAL" to Color(0xFFB48CFF), "HOLD" to Color(0xFFFFC247), "AUTO" to Color(0xFF4FF0C8), "DONE" to Color(0xFFA8F05A)),
-            harnesses = mapOf("pi" to Color(0xFF2EE6D2), "claude" to Color(0xFFFF9A4D), "codex" to Color(0xFF6FA8FF), "agy" to Color(0xFFB48CFF), "opencode" to Color(0xFF7CE38B), "other" to Color(0xFFFFD84D)),
             balloon = Color(0xFF1E1A33), balloonInk = Color(0xFFF4EEFF), balloonLine = Color(0xFF9D7BFF),
             balloonHighlight = Color(0xFF5A2D6B), thoughtInk = Color(0xFFC4B9E6), codeFill = Color(0xFF101322),
             noteFill = Color(0xFF162642), noteLine = Color(0xFF72B8FF), noteInk = Color(0xFFE3EFFF),
@@ -109,7 +105,6 @@ object Look {
             kind = Kind.Paper, surface = balloon, surfaceInk = ink, surfaceMuted = Color(0xFF66636C),
             line = ink, rule = Color(0x261B1A1F), shadow = ink,
             tones = mapOf("TODO" to Color(0xFFB3311F), "PROG" to Color(0xFF1C4F8F), "EVAL" to Color(0xFF5A3FA0), "HOLD" to Color(0xFF7A5900), "AUTO" to Color(0xFF0F6B5E), "DONE" to Color(0xFF2F6B22)),
-            harnesses = mapOf("pi" to Color(0xFF1F7F75), "claude" to Color(0xFFB4531C), "codex" to Color(0xFF355FA3), "agy" to Color(0xFF6A45B3), "opencode" to Color(0xFF367842), "other" to Color(0xFF8A6D10)),
         )
     }
 

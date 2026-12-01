@@ -3,6 +3,7 @@
 // can close the day without gaps, and asks about them or stays quiet. It is a heartbeat-tagged input in the main
 // conversation, so the view hides it and its quiet answer exactly as a heartbeat's, and its message goes where the user
 // last spoke. A receipt in the state directory makes it once a day, across restarts.
+import { isJuneInputText } from "../shared/sources.ts";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -17,7 +18,6 @@ import { isQuiet, QUIET } from "./transcript.ts";
 import { User, user } from "./user.ts";
 
 /** Own inputs June's tasks write; they say nothing about whether the user spoke today. */
-const OWN = /^\[(\/stop|work|follow|reminder|heartbeat|watch)\b/;
 
 export function createLooseEnds(options: {
 	config: Config["looseEnds"];
@@ -57,7 +57,7 @@ export function createLooseEnds(options: {
 			try {
 				const since = startOf(day);
 				const { messages } = await root.context(BG);
-				const spoke = messages.filter((m) => m.role === "user" && m.timestamp >= since && !OWN.test(text(m)));
+				const spoke = messages.filter((m) => m.role === "user" && m.timestamp >= since && !isJuneInputText(text(m)));
 				const { journalFile, heartbeatFile } = options.files();
 				const found = journalFile === undefined ? undefined : daySection(read(journalFile), day);
 				// The receipt first: a crash after it costs one evening; one before it would ask twice.

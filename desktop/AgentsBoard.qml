@@ -12,7 +12,7 @@ Item {
   id: board
 
   // agentsView's shape; empty until the daemon's board arrives.
-  property var view: ({ summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: ["kit", "cog"] })
+  property var view: ({ summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [] })
   property bool loaded: false
   property var openSections: ({ needs: true, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
@@ -293,7 +293,7 @@ Item {
       visible: !board.clankerDeploying
       card: board.activeCard
       creating: board.shownNew
-      hosts: board.view.rosterHosts ?? ["kit", "cog"]
+      hosts: board.view.rosterHosts ?? []
       notice: board.rosterNotice
       onBack: { board.rosterSlug = ""; board.rosterNew = false; }
       onSave: edit => board.rosterEdit(edit)

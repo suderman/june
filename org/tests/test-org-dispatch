@@ -18,6 +18,7 @@ export ORG_DISPATCH_EMACS_INIT="$fixture/no-init.el"
 export ORG_DISPATCH_ROOT="$fixture/org"
 export ORG_DISPATCH_PROMPTS="$org/prompts"
 export ORG_DISPATCH_HOST=kit
+export ORG_DISPATCH_HOSTS="kit cog lux"
 export ORG_DISPATCH_SETTLE=0
 export ORG_DISPATCH_LOG_KEEP=2
 export PATH="$fixture/bin:$PATH"
@@ -96,6 +97,58 @@ printf '{"dispatch": {"hosts": ["kit"], "host": "cog", "agent": "claude"}}\n' >"
 scan=$(ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
 check "June's default host applies to an untagged AUTO" lacks "$scan" "No host or agent"
 check "a host tag still beats the default" has "$scan" "Launch me"
+# A legacy allowlist did not define the host tags or the default dispatcher.
+printf '{"dispatch":{"hosts":["kit"]}}\n' >"$HOME/.config/june/config.json"
+scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+check "legacy host tags still route away from kit without a topology map" lacks "$scan" "The other host"
+check "legacy two-host tags still refuse an ambiguous launch" lacks "$scan" "Two hosts"
+scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_HOST=cog ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+check "a migrated cog dispatcher still sees its tagged work" has "$scan" "The other host"
+check "a migrated cog dispatcher leaves untagged work for a legacy kit" lacks "$scan" "No host or agent"
+
+# A mixed fleet must retain one legacy owner as its topology is configured.
+for hosts in '{}' '{"cog":{},"kit":{}}'; do
+  printf '{"topology":{"hosts":%s}}\n' "$hosts" >"$HOME/.config/june/config.json"
+  scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+  check "kit owns untagged legacy work with map $hosts" has "$scan" "No host or agent"
+  scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_HOST=cog ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+  check "cog leaves untagged legacy work to kit with map $hosts" lacks "$scan" "No host or agent"
+  check "cog still sees its legacy tag with map $hosts" has "$scan" "The other host"
+done
+
+printf '{"topology":{"hosts":{"kit":{},"cog":{}}},"dispatch":{"host":"cog"}}\n' >"$HOME/.config/june/config.json"
+scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_HOST=cog ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+check "an explicit dispatch default beats the legacy owner with a populated map" has "$scan" "No host or agent"
+scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+check "kit leaves untagged work to the explicit default with a populated map" lacks "$scan" "No host or agent"
+
+# A new local name cannot stand in for a shared fleet declaration.
+printf '{"topology":{"hosts":{}}}\n' >"$HOME/.config/june/config.json"
+scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_HOST=ridge ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+check "a new-name dispatcher leaves untagged work for kit with an empty map" lacks "$scan" "No host or agent"
+
+task '* AUTO New host tag :ridge:'
+printf '{"topology":{"hosts":{"ridge":{}}},"dispatch":{"hosts":["ridge"]}}\n' >"$HOME/.config/june/config.json"
+for local_host in kit ridge; do
+  log=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_HOST=$local_host ORG_DISPATCH_MAX_AGENTS=20 run scan)
+  scan=$(grep $'\t' <<<"$log" || true)
+  check "$local_host refuses untagged work with a new-only partial map" lacks "$scan" "No host or agent"
+  check "$local_host explains how to set a shared default" has "$log" "Set dispatch.host"
+done
+check "a host tag still routes work in a new-only map" has "$scan" "New host tag"
+
+printf '{"topology":{"hosts":{"ridge":{}}},"dispatch":{"host":"ridge"}}\n' >"$HOME/.config/june/config.json"
+scan=$(unset ORG_DISPATCH_HOSTS; ORG_DISPATCH_HOST=ridge ORG_DISPATCH_MAX_AGENTS=20 run scan | grep $'\t' || true)
+check "new-name dispatchers honor an explicit shared owner" has "$scan" "No host or agent"
+
+# An explicit override accepts either table format, regardless of its filename.
+{ printf '// Legacy adapter\nexport const HARNESSES = '; cat "$org/../shared/harnesses.json"; printf ';\n'; } >"$fixture/harness.fixture"
+harnesses=$(ORG_DISPATCH_HARNESSES="$fixture/harness.fixture" emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval '(princ org-dispatch-launchable)' 2>&1 || true)
+check "a suffix-free legacy harness override preserves launch order" has "$harnesses" '(claude codex pi opencode agy)'
+cp "$org/../shared/harnesses.json" "$fixture/harness.mjs"
+harnesses=$(ORG_DISPATCH_HARNESSES="$fixture/harness.mjs" emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval '(princ org-dispatch-launchable)' 2>&1 || true)
+check "an explicit JSON harness table can use an mjs suffix" has "$harnesses" '(claude codex pi opencode agy)'
+
 rm -r "$HOME/.config/june"
 for ((i = 1; i <= n; i++)); do rm -r "$ORG_DISPATCH_ROOT/scan$i"; done
 
@@ -753,6 +806,27 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (should-error (org-dispatch--command "claude"))))
   (test-with-command "pi" "/opt/workers/pi"
     (should (equal (org-dispatch--command "pi") "/opt/workers/pi"))))
+
+(ert-deftest config-file-preserves-roster-and-rejects-present-malformed-commands ()
+  (let ((org-dispatch-config (make-temp-file "dispatch-config"))
+        (org-dispatch--defaults nil))
+    (unwind-protect
+        (progn
+          (with-temp-file org-dispatch-config
+            (insert "{\"dispatch\":{\"roster\":[\"fixture-worker\",\"reserve-worker\"]}}"))
+          (with-temp-buffer
+            (org-mode)
+            (insert "* AUTO Fixture\n")
+            (goto-char (point-min))
+            (cl-letf (((symbol-function 'org-dispatch--owners) (lambda (_) nil)))
+              (should (equal (org-dispatch--roster-names) '("fixture-worker" "reserve-worker")))))
+          (should-not (org-dispatch--command "pi"))
+          (dolist (bad '("[]" "null" "false"))
+            (with-temp-file org-dispatch-config
+              (insert "{\"dispatch\":{\"commands\":" bad "}}"))
+            (let ((org-dispatch--defaults nil))
+              (should-error (org-dispatch--command "pi")))))
+      (delete-file org-dispatch-config))))
 
 (ert-deftest custom-launches-keep-worker-identity-and-native-flags ()
   (test-with-hc

@@ -5,10 +5,13 @@
 // closed more recently, while no thread names it at all, while a file in `keep` names it (such as the art's
 // provenance notes), and while it holds a git copy with changes or commits no remote has. What went, and what waits
 // for the user, is added to the record file. Review-loop snapshots (REVIEW-LOOP/TASK-ID/...) go with their task.
+import { STATE_PATTERN } from "./task-states.ts";
 import { readdirSync, readFileSync, appendFileSync, mkdirSync, existsSync, statSync, lstatSync, rmSync, chmodSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Logger } from "./runtime.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
+
+const THREAD_HEADING = new RegExp(String.raw`^\* (?:(${STATE_PATTERN}) )?(.*?)(?:\s+:[\w:@#%]+:)?\s*$`);
 
 export type Verdict = "delete" | "open" | "recent" | "keep" | "unsaved" | "unlinked";
 export type Folder = { dir: string; bytes: number; verdict: Verdict; threads: string[]; why?: string };
@@ -44,7 +47,7 @@ export async function survey(options: OrgWorkOptions): Promise<Folder[]> {
 		let i = line - 1;
 		while (i >= 0 && !lines[i]!.startsWith("* ")) i--;
 		if (i < 0) return undefined;
-		const m = /^\* (?:(TODO|AUTO|PROG|EVAL|HOLD|DONE) )?(.*?)(?:\s+:[\w:@#%]+:)?\s*$/.exec(lines[i]!);
+		const m = THREAD_HEADING.exec(lines[i]!);
 		const closed = lines.slice(i + 1, i + 4).map((l) => /CLOSED: \[(\d{4}-\d{2}-\d{2})/.exec(l)?.[1]).find(Boolean);
 		return { ...(m?.[1] ? { state: m[1] } : {}), ...(closed ? { closed } : {}), title: (m?.[2] ?? "").slice(0, 80), archived: /\/archive(\/|\.org$)/.test(file) };
 	};

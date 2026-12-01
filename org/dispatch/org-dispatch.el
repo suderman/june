@@ -35,29 +35,59 @@
   (let ((value (getenv name)))
     (if (and value (not (string-empty-p value))) value default)))
 
+(defconst org-dispatch--shared
+  (expand-file-name "../../shared" (file-name-directory (or load-file-name buffer-file-name)))
+  "Shared data beside this revision's Org and desktop sources.")
+
+(defun org-dispatch--json-file (file &optional object-type)
+  "Read a complete JSON document from FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (json-parse-string (buffer-string) :object-type (or object-type 'hash-table)
+                       :array-type 'list :null-object nil :false-object nil)))
+
+(defvar org-dispatch-config
+  (expand-file-name "config.json"
+                    (org-dispatch--env "JUNE_CONFIG_DIR"
+                                       (expand-file-name "june" (org-dispatch--env "XDG_CONFIG_HOME" "~/.config"))))
+  "June's config.json, whose topology and dispatch settings are read here.")
+
+(defun org-dispatch--config ()
+  (when (file-exists-p org-dispatch-config)
+    ;; Keep arrays, null and false distinguishable from a missing setting.
+    (with-temp-buffer
+      (insert-file-contents org-dispatch-config)
+      (json-parse-string (buffer-string)))))
+
+(defun org-dispatch--config-object (key config)
+  (let ((value (and (hash-table-p config) (gethash key config))))
+    (when (hash-table-p value) value)))
+
 (defvar org-dispatch-host
   (org-dispatch--env "ORG_DISPATCH_HOST" (car (split-string (system-name) "\\."))))
 (defvar org-dispatch-harnesses-file
-  ;; One shared table (desktop/harnesses.mjs) read by Node, QML, Android and Emacs.
-  (expand-file-name
-   (org-dispatch--env "ORG_DISPATCH_HARNESSES"
-                      (expand-file-name "../../desktop/harnesses.mjs"
-                                        (file-name-directory (or load-file-name buffer-file-name default-directory)))))
-  "Path to desktop/harnesses.mjs holding the shared HARNESSES JSON object.")
+  (expand-file-name (org-dispatch--env "ORG_DISPATCH_HARNESSES"
+                                       (expand-file-name "harnesses.json" org-dispatch--shared)))
+  "Path to the shared harness JSON, defaulting to this revision's table.")
 
-(defun org-dispatch--read-harnesses (file)
-  "Read the shared HARNESSES JSON table from FILE as an alist keyed by string."
-  (with-temp-buffer
-    (insert-file-contents file)
-    (goto-char (point-min))
-    (unless (re-search-forward "^export const HARNESSES = " nil t)
-      (error "Missing HARNESSES table in %s" file))
-    (mapcar (lambda (pair) (cons (symbol-name (car pair)) (cdr pair)))
-            (json-parse-buffer :object-type 'alist :array-type 'list
-                               :null-object nil :false-object nil))))
+(defun org-dispatch--read-harnesses (file &optional legacy)
+  "Read FILE as JSON, allowing an explicit LEGACY adapter regardless of its name."
+  (let ((table
+         (condition-case err
+             (org-dispatch--json-file file 'alist)
+           (json-parse-error
+            (unless legacy (signal (car err) (cdr err)))
+            (with-temp-buffer
+              (insert "\n")
+              (insert-file-contents file)
+              (goto-char (point-min))
+              (unless (search-forward "\nexport const HARNESSES = " nil t)
+                (signal (car err) (cdr err)))
+              (json-parse-buffer :object-type 'alist :array-type 'list :null-object nil :false-object nil))))))
+    (mapcar (lambda (pair) (cons (symbol-name (car pair)) (cdr pair))) table)))
 
 (defconst org-dispatch--harnesses
-  (org-dispatch--read-harnesses org-dispatch-harnesses-file)
+  (org-dispatch--read-harnesses org-dispatch-harnesses-file (org-dispatch--env "ORG_DISPATCH_HARNESSES" nil))
   "Shared harness table read from `org-dispatch-harnesses-file'.")
 
 (defun org-dispatch--harness (name)
@@ -70,8 +100,61 @@
     (and (alist-get 'launchable dispatch)
          (not (alist-get 'sessionIdFlag dispatch)))))
 
-(defvar org-dispatch-hosts
-  (split-string (org-dispatch--env "ORG_DISPATCH_HOSTS" "kit cog lux")))
+(defun org-dispatch--config-topology (config)
+  (let ((topology (and config (gethash "topology" config))))
+    (when (and topology (not (hash-table-p topology)))
+      (error "topology must be an object"))
+    topology))
+
+(defun org-dispatch--fleet (topology)
+  "Return the configured host map, or nil when it is absent."
+  (when-let* ((fleet (and topology (gethash "hosts" topology))))
+    (let ((case-fold-search nil))
+      (unless (and (hash-table-p fleet)
+                   (cl-loop for name being the hash-keys of fleet using (hash-values entry)
+                            always (and (string-match-p "\\`[a-z0-9][a-z0-9-]*\\'" name)
+                                        (hash-table-p entry)
+                                        (let ((ssh (gethash "ssh" entry)))
+                                          (or (null ssh)
+                                              (and (stringp ssh) (string-match-p "\\`[A-Za-z0-9_][A-Za-z0-9_.@:%+-]*\\'" ssh)))))))
+        (error "topology.hosts must map plain host names to objects with optional SSH destinations")))
+    fleet))
+
+;; Keep interpreting persisted host tags and drawers across the fleet migration.
+(defconst org-dispatch--legacy-hosts '("kit" "cog" "lux"))
+(defvar org-dispatch-hosts nil "Known names for HOST drawers and tags.")
+(defvar org-dispatch-default-host nil
+  "Shared fallback for untagged work, or nil when a default must be configured.")
+(defvar org-dispatch--defaults nil)
+
+(defun org-dispatch--configure-host-routing (config)
+  "Refresh known hosts, the shared fallback and dispatch defaults from CONFIG."
+  (let* ((fleet (org-dispatch--fleet (org-dispatch--config-topology config)))
+         (dispatch (org-dispatch--config-object "dispatch" config))
+         (herdr (org-dispatch--config-object "herdr" config))
+         (allowed (and dispatch (gethash "hosts" dispatch)))
+         (default (and dispatch (gethash "host" dispatch)))
+         (legacy-fleet (and (not fleet) herdr (gethash "hosts" herdr)))
+         (configured (append (when fleet (sort (hash-table-keys fleet) #'string-lessp))
+                             (when (vectorp allowed) (seq-filter #'stringp (append allowed nil)))
+                             (when (stringp default) (list default))
+                             (when (hash-table-p legacy-fleet) (sort (hash-table-keys legacy-fleet) #'string-lessp))))
+         (override (org-dispatch--env "ORG_DISPATCH_HOSTS" nil))
+         (known (if override (split-string override)
+                  (delete-dups (append configured (list org-dispatch-host) org-dispatch--legacy-hosts nil))))
+         ;; A list of new names can omit kit while it still runs the old dispatcher.
+         (fallback (cond (override (car known))
+                         ((or (null configured)
+                              (seq-intersection configured org-dispatch--legacy-hosts))
+                          (car org-dispatch--legacy-hosts)))))
+    (setq org-dispatch-hosts known
+          org-dispatch-default-host fallback
+          org-dispatch--defaults (or dispatch (make-hash-table :test 'equal)))))
+
+(defconst org-dispatch--startup-config (org-dispatch--config))
+(org-dispatch--configure-host-routing org-dispatch--startup-config)
+(defconst org-dispatch--missing-host
+  "No shared default HOST. Set dispatch.host on all dispatchers or name a host on the task.")
 (defconst org-dispatch-launchable
   (delq nil (mapcar (lambda (entry)
                       (when (alist-get 'launchable (alist-get 'dispatch (cdr entry)))
@@ -81,11 +164,6 @@
 (defvar org-dispatch-agents
   (split-string (org-dispatch--env "ORG_DISPATCH_AGENTS" (string-join org-dispatch-launchable " ")))
   "Agents a task may name in AGENT or a tag.")
-(defvar org-dispatch-config
-  (expand-file-name "config.json"
-                    (org-dispatch--env "JUNE_CONFIG_DIR"
-                                       (expand-file-name "june" (org-dispatch--env "XDG_CONFIG_HOME" "~/.config"))))
-  "June's config.json, whose dispatch.host and dispatch.agent are the defaults.")
 (defvar org-dispatch-root
   (expand-file-name (org-dispatch--env "ORG_DISPATCH_ROOT" "~/org/work"))
   "Directory scanned when Jon's Emacs config cannot list agenda files.")
@@ -135,16 +213,59 @@ Nil takes dispatch.settle from June's config.json, else 120.")
   (string-to-number (org-dispatch--env "ORG_DISPATCH_RETRY_MIN" "900"))
   "Seconds ahead a retry must be scheduled, so a task cannot spin.")
 
-;; Calgary time regardless of the host's zone; date-only SCHEDULED is midnight.
-;; libc falls back to UTC without a word when it cannot find the zone, which
-;; dates evenings as tomorrow, so refuse to run instead.
-(let ((zones (or (getenv "TZDIR") "/usr/share/zoneinfo")))
-  (unless (file-readable-p (expand-file-name "America/Edmonton" zones))
-    (error "No zone data for America/Edmonton in %s; set TZDIR" zones)))
-(set-time-zone-rule "America/Edmonton")
+;; Org stamps are wall time, midnight without a time. libc silently uses UTC
+;; if a named zone cannot be loaded, so refuse to use missing zone data.
+(defvar org-dispatch-zone
+  (when-let* ((topology (org-dispatch--config-topology org-dispatch--startup-config)))
+    (gethash "zone" topology))
+  "The configured Org zone, or nil to inherit the host's time zone.")
+(when org-dispatch-zone
+  (let ((zones (or (getenv "TZDIR") "/usr/share/zoneinfo")))
+    (unless (and (stringp org-dispatch-zone)
+                 (string-match-p "\\`[A-Za-z0-9_+-]+\\(?:/[A-Za-z0-9_+-]+\\)*\\'" org-dispatch-zone))
+      (error "topology.zone must be an IANA time zone"))
+    (unless (and (file-regular-p (expand-file-name org-dispatch-zone zones))
+                 (file-readable-p (expand-file-name org-dispatch-zone zones)))
+      (error "No zone data for %s in %s; set TZDIR" org-dispatch-zone zones)))
+  (set-time-zone-rule org-dispatch-zone))
 
-(setq org-todo-keywords '((sequence "TODO" "PROG" "EVAL" "HOLD" "|" "DONE")
-                          (sequence "AUTO" "|"))
+(defun org-dispatch--wall-time (year month day hour minute)
+  "Resolve a wall clock in the Org zone to epoch seconds.
+Use the later instant for an overlap and advance by the size of a gap.
+The UTC samples bracket the transition regardless of the local offset.
+Decode each candidate explicitly so libc's previous time conversions do
+not influence the result. See orgTime in src/tools/org.ts."
+  (let* ((wall (time-convert (encode-time 0 minute hour day month year t) 'integer))
+         (before (nth 8 (decode-time (- wall 86400))))
+         (after (nth 8 (decode-time (+ wall 86400))))
+         (low (min before after))
+         (high (max before after))
+         (later (- wall low))
+         (earlier (- wall high)))
+    (if (and (/= low high)
+             (/= (nth 8 (decode-time later)) low)
+             (= (nth 8 (decode-time earlier)) high))
+        earlier
+      later)))
+
+(defun org-dispatch--stamp-time (stamp)
+  "Resolve the start of an Org STAMP, including a range or repeater."
+  (when stamp
+    (pcase-let ((`(,_ ,minute ,hour ,day ,month ,year . ,_) (org-parse-time-string stamp)))
+      (org-dispatch--wall-time year month day hour minute))))
+
+(defconst org-dispatch--task-states
+  (org-dispatch--json-file (expand-file-name "task-states.json" org-dispatch--shared)))
+(defun org-dispatch-task-states (key)
+  (gethash key org-dispatch--task-states))
+(defconst org-dispatch--state-pattern
+  (regexp-opt (append (org-dispatch-task-states "open") (org-dispatch-task-states "closed"))))
+
+(setq org-todo-keywords
+      (let ((queued (org-dispatch-task-states "queued")))
+        (list (append '(sequence) (remove queued (org-dispatch-task-states "open"))
+                      '("|") (org-dispatch-task-states "closed"))
+              (list 'sequence queued "|")))
       org-log-into-drawer t
       org-log-done 'time
       org-log-repeat nil
@@ -908,23 +1029,23 @@ with NOTE, moving the Sessions links into it, then trim the log."
         (car repos)
       (directory-file-name (file-name-directory file)))))
 
-(defvar org-dispatch--defaults nil)
 (defun org-dispatch--default (key fallback)
   "June's dispatch KEY, such as \"host\" or \"settle\", or FALLBACK when it
 has none of FALLBACK's type. A nil FALLBACK returns the untyped value."
   (unless org-dispatch--defaults
     (setq org-dispatch--defaults
-          (or (ignore-errors
-                (with-temp-buffer
-                  (insert-file-contents org-dispatch-config)
-                  (let ((dispatch (gethash "dispatch" (json-parse-buffer))))
-                    (and (hash-table-p dispatch) dispatch))))
+          (or (ignore-errors (org-dispatch--config-object "dispatch" (org-dispatch--config)))
               (make-hash-table :test 'equal))))
   (let ((value (gethash key org-dispatch--defaults)))
     (cond ((and (stringp fallback) (stringp value) (not (string-empty-p value))) value)
           ((and (numberp fallback) (natnump value)) value)
           ((null fallback) value)
           (t fallback))))
+
+(defun org-dispatch--default-host ()
+  "Return the configured fallback for untagged work, or nil."
+  (let ((host (org-dispatch--default "host" (or org-dispatch-default-host ""))))
+    (unless (string-empty-p host) host)))
 
 (defun org-dispatch--command (agent)
   "Executable override for AGENT, or nil for Herdr's native launcher."
@@ -955,6 +1076,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
                (list :problem (format "tagged for %s" (string-join tagged " and "))))
               (tagged (list :value (car tagged) :fill t))
               ((member default known) (list :value default :fill t))
+              ((and (equal property "HOST") (null default)) (list :problem org-dispatch--missing-host))
               (t (list :problem (format "no %s, and the default %s is not one of %s"
                                         property default (string-join known ", ")))))))))
 
@@ -1026,8 +1148,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
 
 (defun org-dispatch--task ()
   "Describe the entry at point."
-  (let* ((host (org-dispatch--resolve "HOST" org-dispatch-hosts
-                                      (org-dispatch--default "host" (car org-dispatch-hosts))))
+  (let* ((host (org-dispatch--resolve "HOST" org-dispatch-hosts (org-dispatch--default-host)))
          (named (org-dispatch--roster-names))
          ;; A roster task's harness is known once June picks its agent.
          (agent (if named (list :value nil)
@@ -1060,7 +1181,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
                        (alist-get 'error live-content) (alist-get 'error scoped-deploy))
           :fill (append (when (plist-get agent :fill) (list (cons "AGENT" (plist-get agent :value))))
                         (when (plist-get host :fill) (list (cons "HOST" (plist-get host :value)))))
-          :scheduled (org-get-scheduled-time (point))
+          :scheduled (org-dispatch--stamp-time (org-entry-get nil "SCHEDULED"))
           :repeat (org-get-repeat)
           :depends (split-string (or (org-entry-get nil "DEPENDS") ""))
           :retry (string-to-number (or (org-entry-get nil "RETRY") "0"))
@@ -1382,7 +1503,7 @@ replaying the same key and spec; missing prerequisites block partial plans."
              (file (org-dispatch--plan-target (alist-get 'file task) agenda))
              (heading (org-dispatch--plan-title (alist-get 'title task)))
              (body (alist-get 'body task))
-             (host (or (alist-get 'host task) (org-dispatch--default "host" (car org-dispatch-hosts))))
+             (host (or (alist-get 'host task) (org-dispatch--default-host)))
              (agent (or (alist-get 'agent task) (org-dispatch--default "agent" "pi")))
              ;; Roster agents to choose among, in order, written as AGENTS instead.
              (agents (alist-get 'agents task))
@@ -1395,7 +1516,8 @@ replaying the same key and spec; missing prerequisites block partial plans."
         (unless (and (stringp body) (not (string-empty-p (string-trim body)))
                      (not (string-match-p "^\\*[ \t]\\|^[ \t]*:\\(?:PROPERTIES\\|END\\):" body)))
           (error "Task body is Org text without top-level headings or property drawers"))
-        (unless (member host org-dispatch-hosts) (error "Unknown host %s" host))
+        (cond ((and (null host) (null existing)) (error "%s" org-dispatch--missing-host))
+              ((and host (not (member host org-dispatch-hosts))) (error "Unknown host %s" host)))
         (if agents
             (unless (and (listp agents) agents
                          (seq-every-p (lambda (name) (and (stringp name) (string-match-p "\\`[a-z0-9-]+\\'" name))) agents))
@@ -2122,7 +2244,7 @@ The original file may still exist after its heading has been archived."
       (ignore-errors (org-dispatch--edit (plist-get state :file) id #'org-dispatch--untag-auto))
       (org-dispatch--drop-state id)
       (org-dispatch--record-run "end" state
-                                (if (member todo '("DONE" "EVAL" "HOLD")) (downcase todo) "stopped")
+                                (if (member todo (org-dispatch-task-states "reportable")) (downcase todo) "stopped")
                                 (format "state changed to %s" todo)))
      ((> (- (float-time) (plist-get state :started)) org-dispatch-time-limit)
       (ignore-errors (org-dispatch--hc "interrupt" (plist-get state :terminal)))
@@ -2750,7 +2872,7 @@ ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
                        (json-parse-buffer :object-type 'plist :null-object nil :false-object nil))))
          result)
     (setq command-line-args-left nil)
-    (unless (member todo '("EVAL" "ASK" "HOLD" "DONE"))
+    (unless (or (equal todo "ASK") (member todo (org-dispatch-task-states "reportable")))
       (error "STATE must be EVAL, ASK, HOLD, or DONE"))
     (when (and (equal todo "ASK") (string-empty-p note))
       (error "ASK needs the question for Jon"))
@@ -2818,6 +2940,7 @@ ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
          (org-time-was-given (string-match-p "[0-9]:[0-5][0-9]" when-text))
          (time (if org-time-was-given time (org-read-date nil t (format-time-string "%F" time))))
          (stamp (format-time-string (if org-time-was-given "%F %a %H:%M" "%F %a") time))
+         (time (org-dispatch--stamp-time (concat "<" stamp ">")))
          left)
     (setq command-line-args-left nil)
     (when (string-empty-p note)

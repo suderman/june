@@ -235,11 +235,11 @@ private fun android.graphics.drawable.Drawable.toImage(px: Int): androidx.compos
 private fun PairingForm() {
     val context = LocalContext.current
     val saved = remember { Pairing.load(context) }
-    var url by remember { mutableStateOf(saved?.url ?: Pairing.DEFAULT_URL) }
+    var url by remember { mutableStateOf(saved?.url.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var paired by remember { mutableStateOf(saved != null) }
     Text("Pairing", style = MaterialTheme.typography.titleMedium)
-    Text(if (paired) "This phone has a token saved." else "Not paired yet: paste the token from `june device add NAME`.")
+    Text(if (paired) "This phone has a token saved." else "Enter June’s address and the token from `june device add NAME`.")
     OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("June's address") }, singleLine = true)
     OutlinedTextField(
         token, { token = it }, Modifier.fillMaxWidth(), label = { Text(if (paired) "New token" else "Token") }, singleLine = true,

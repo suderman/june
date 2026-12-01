@@ -1,5 +1,6 @@
 // Queue new AUTO tasks for org-dispatch, and nudge this host's dispatcher. June writes the heading as text, as agents
 // do; resuming existing headings goes through org-edit. The dispatcher, not June, launches the work.
+import { startsWithTaskState, states } from "../task-states.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
-import { LAUNCHABLE_HARNESSES } from "../../desktop/harnesses.mjs";
+import { LAUNCHABLE_HARNESSES } from "../../shared/harnesses.mjs";
 import { type Config, expandHome } from "../config.ts";
 import { type Card, findCard, ownersOf, readClankers } from "../roster.ts";
 import { leaderboard, listRuns } from "../runs.ts";
@@ -122,7 +123,7 @@ export function checkRequest(request: QueueRequest, dispatch: Config["dispatch"]
 	checkAgents(request.agents, dispatchAgents(dispatch), roster);
 	if (/[\n\r]/.test(request.title) || request.title.trim() !== request.title || request.title === "")
 		throw new Error("The title is one line without surrounding spaces");
-	if (/^(TODO|AUTO|PROG|EVAL|HOLD|DONE)\b/.test(request.title) || /\s:[\w@#%:]+:$/.test(request.title))
+	if (startsWithTaskState.test(request.title) || /\s:[\w@#%:]+:$/.test(request.title))
 		throw new Error("The title must not carry a keyword or tags");
 	// Second-level headings and below are fine; a first-level one would split the task in two.
 	if (/^\* /m.test(request.body)) throw new Error("The body must not contain a first-level heading");
@@ -394,9 +395,9 @@ export class Dispatch {
 			if (existing !== null) return { file: this.#org.rel(path), written: false, ...this.#located(content, existing.index) };
 			// Only before the first write: a replay finds the heading above, whatever the date now means.
 			if (request.scheduled !== undefined) stamp ??= await this.#stamp(request.scheduled);
-			const startsAt = stamp === undefined ? undefined : orgTime(stamp)!;
+			const startsAt = stamp === undefined ? undefined : orgTime(stamp, this.#config.topology?.zone)!;
 			if (startsAt !== undefined && startsAt <= this.#now())
-				throw new Error(`scheduled ${stamp} has already passed in Calgary time; omit scheduled to start now, or choose a later time`);
+				throw new Error(`scheduled ${stamp} has already passed in the Org zone; omit scheduled to start now, or choose a later time`);
 			const id = randomUUID();
 			const next = insertAfterPreamble(content, renderTask({ agent: this.#config.dispatch.agent ?? "pi", ...request, ...(owners.length ? { agents: owners } : {}) }, id, stamp));
 			// Replace only if nobody (Emacs, Syncthing) changed the file since it was read.
@@ -488,7 +489,7 @@ export class Dispatch {
 	/** Resume the same heading, with Org applying the state, tags, and Dialog entry in one save. */
 	async resume(request: ResumeRequest, herdr: Herdr) {
 		if (!this.#config.dispatch.hosts.includes(request.host)) throw new Error(`No allowed dispatcher on ${request.host}`);
-		if (!["TODO", "EVAL", "HOLD"].includes(request.expected)) throw new Error("Only TODO, EVAL, or HOLD tasks can resume");
+		if (!states.resumable.includes(request.expected)) throw new Error("Only TODO, EVAL, or HOLD tasks can resume");
 		if (request.agent !== undefined) {
 			const agents = dispatchAgents(this.#config.dispatch);
 			if (!agents.includes(request.agent)) {
@@ -647,7 +648,7 @@ export class Dispatch {
 	/** Remove selected edges without launching work. A queued task is paused for a separate, reviewed resume. */
 	async removeDependencies(request: RemoveDependenciesRequest, herdr: Herdr) {
 		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(request.heading)) throw new Error("heading must be id:UUID of the existing task");
-		if (!["TODO", "EVAL", "HOLD", "AUTO"].includes(request.expected)) throw new Error("Only TODO, EVAL, HOLD, or AUTO tasks allow dependency removal");
+		if (![...states.resumable, states.queued].includes(request.expected)) throw new Error("Only TODO, EVAL, HOLD, or AUTO tasks allow dependency removal");
 		if (!/^[0-9a-f]{64}$/.test(request.revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!request.remove.length || request.remove.some((ref) => !/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(ref))) throw new Error("remove needs selected id:UUID dependency edges");
 		if (!request.note.trim() || /[\n\r]/.test(request.note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction and any prose gate lifted`);
@@ -788,7 +789,7 @@ export function createDispatchExtension(
 		// A scheduled task would only be skipped now; the dispatcher's timer launches it when its time comes.
 		let started = "";
 		if (result.scheduled)
-			started = ` It is SCHEDULED for ${result.scheduled}, Calgary time: the dispatcher holds it until then and its timer launches it within about a minute after.`;
+			started = ` It is SCHEDULED for ${result.scheduled}, Org time: the dispatcher holds it until then and its timer launches it within about a minute after.`;
 		else if (result.written && request.host === config.herdr.host)
 			started = await dispatch.kick().then(
 				() => " The dispatcher was started and launches it now.",
@@ -832,7 +833,7 @@ export function createDispatchExtension(
 					dir: opt(str({ description: "Existing working directory override, usually one of the project's local repository links. Omit for one-offs without a checkout: the dispatcher uses the project directory" })),
 					shareDir: opt(bool({ description: "true only when the worker never writes in its directory: a read-only review, audit or research, or work done in its own git worktree or copy elsewhere. It then runs beside other tasks in the same checkout instead of waiting for them, and holds no one up. Leave it unset for a task that edits, builds, commits or runs tests there. Agent review always holds the directory" })),
 review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at EVAL for ${user()}'s review, including read-only lookups you will review yourself. "agent" only when ${user()} asks for agent review: when the worker finishes at EVAL, the dispatcher starts an independent agent review of its exact commit, sends in-scope fixes back to the same worker, and brings the task to ${user()} only for named human checks or a decision; it needs a Git repository. Set false only when ${user()} explicitly waives review` })),
-					scheduled: opt(str({ description: `Only when ${user()} wants it to start later: the earliest start, in Calgary time as the dispatcher reads it, as a date (2026-11-07, today, tomorrow, fri, +2d; a weekday name is the next one, never today) and optional time (09:30). Omit to start now. It goes into the heading before the file is saved, so the task cannot launch early; a time already past is refused` })),
+					scheduled: opt(str({ description: `Only when ${user()} wants it to start later: the earliest start, in the Org zone as the dispatcher reads it, as a date (2026-11-07, today, tomorrow, fri, +2d; a weekday name is the next one, never today) and optional time (09:30). Omit to start now. It goes into the heading before the file is saved, so the task cannot launch early; a time already past is refused` })),
 				}),
 				// Idempotent by key: a rerun after a restart finds the heading it wrote.
 				replay: "safe",
@@ -979,19 +980,19 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_reschedule_task",
-				description: `When ${user()} explicitly corrects the start time of a queued AUTO task, read the whole task and Dialog with org_read_task and use this tool on its dispatcher host. Change only SCHEDULED, keeping AUTO, the same ID, agent, prerequisites, permissions, and any existing follow. It appends the correction to Dialog and does not start a worker. Requires a future Calgary date and optional 24-hour time. If the corrected time has passed, ask for a new time; never treat that as permission to start now. Refuses claimed tasks, active or uncertain workers, remote tasks, stale reads, and schedules with repeaters, ranges, or delay cookies. If busy or changed, re-read before retrying. Do not park, resume, duplicate, or directly edit the task as a workaround.`,
+				description: `When ${user()} explicitly corrects the start time of a queued AUTO task, read the whole task and Dialog with org_read_task and use this tool on its dispatcher host. Change only SCHEDULED, keeping AUTO, the same ID, agent, prerequisites, permissions, and any existing follow. It appends the correction to Dialog and does not start a worker. Requires a future Org date and optional 24-hour time. If the corrected time has passed, ask for a new time; never treat that as permission to start now. Refuses claimed tasks, active or uncertain workers, remote tasks, stale reads, and schedules with repeaters, ranges, or delay cookies. If busy or changed, re-read before retrying. Do not park, resume, duplicate, or directly edit the task as a workaround.`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the queued AUTO task, from org_read_task" }),
 					revision: str({ description: "Exact revision returned by org_read_task" }),
-					scheduled: str({ description: "Future Calgary start as YYYY-MM-DD HH:MM (24-hour), or YYYY-MM-DD for midnight" }),
+					scheduled: str({ description: "Future start in the Org zone as YYYY-MM-DD HH:MM (24-hour), or YYYY-MM-DD for midnight" }),
 					note: str({ description: `One line recording ${user()}'s schedule correction, including any earlier timing instruction it supersedes` }),
 				}),
 				replay: "safe",
 				execute: async (args, api) => {
 					const result = await dispatch.reschedule({ ...args, key: `${instance}:${api.taskId}` });
 					const note = result.written
-						? "Report the corrected Calgary start. The task stays queued; the timer launches it when eligible, including any prerequisites. No new worker was started."
+						? "Report the corrected start in the Org zone. The task stays queued; the timer launches it when eligible, including any prerequisites. No new worker was started."
 						: "This correction was already recorded. Nothing was written on replay; re-read the task before reporting its current state or schedule.";
 					return { output: [{ type: "text", text: `${JSON.stringify(result, null, 1)}\n${note}` }] };
 				},

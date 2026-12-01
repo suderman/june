@@ -108,7 +108,7 @@ test("Org reads a task's SCHEDULED start as Calgary time", async (t) => {
 	const root = join(tmp.dir, "org");
 	await mkdir(root);
 	await writeFile(join(root, "todo.org"), "* AUTO Later\nSCHEDULED: <2026-11-07 Sat 09:30>\n:PROPERTIES:\n:ID: aaaaaaaa-0000-4000-8000-000000000001\n:END:\n* AUTO Summer\nDEADLINE: <2026-07-02 Thu> SCHEDULED: <2026-07-01 Wed>\n:PROPERTIES:\n:ID: aaaaaaaa-0000-4000-8000-000000000002\n:END:\n* AUTO Now\n:PROPERTIES:\n:ID: aaaaaaaa-0000-4000-8000-000000000003\n:END:\n** Child\nSCHEDULED: <2026-11-08 Sun>\n* AUTO Winter\nSCHEDULED: <2026-01-15 Thu 09:30>\n:PROPERTIES:\n:ID: aaaaaaaa-0000-4000-8000-000000000004\n:END:\n");
-	const org = new Org(root);
+	const org = new Org(root, undefined, "America/Edmonton");
 	assert.equal((await org.byId("aaaaaaaa-0000-4000-8000-000000000001"))?.scheduledAt, Date.UTC(2026, 10, 7, 15, 30), "after Alberta's 2026 change, 09:30 stays UTC-6");
 	assert.equal((await org.byId("aaaaaaaa-0000-4000-8000-000000000002"))?.scheduledAt, Date.UTC(2026, 6, 1, 6), "a date alone is midnight MDT");
 	assert.equal((await org.byId("aaaaaaaa-0000-4000-8000-000000000003"))?.scheduledAt, undefined, "a child's date is not the task's");
@@ -150,7 +150,7 @@ test("queueing and correcting a future start keeps one follow without starting t
 	await ask(tmp.paths.socket, "queue it for the 31st");
 	assert.match(await readFile(file, "utf8"), /^\* AUTO Check docs\nSCHEDULED: <2036-12-31 Wed 09:30>\n:PROPERTIES:\n/m);
 	assert.deepEqual(runs, [["org-edit", "date", "2036-12-31 9:30"]], "nothing starts the dispatcher for a task it would only skip");
-	assert.match(JSON.stringify((await daemon.root.context(BG)).entries), /SCHEDULED for <2036-12-31 Wed 09:30>, Calgary time/, "the tool result tells June when it starts");
+	assert.match(JSON.stringify((await daemon.root.context(BG)).entries), /SCHEDULED for <2036-12-31 Wed 09:30>, Org time/, "the tool result tells June when it starts");
 	const followers = async () => (await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").map((task) => task.record.id);
 	const before = await followers();
 	assert.equal(before.length, 1, "it is followed");

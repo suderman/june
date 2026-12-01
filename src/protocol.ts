@@ -1,5 +1,6 @@
 // Client/daemon protocol: one JSON object per line over a Unix socket, or per text frame over the WebSocket (remote.ts). After `attach` the daemon sends the folded view:
 // a reset with every item, then the changes to it (see "Attaching to the folded view" in docs/architecture.org).
+import type { Source } from "../shared/sources.ts";
 import type { Act } from "./tools/phone.ts";
 import type { Agenda, Agents } from "./board.ts";
 import type { TaskEdit } from "./board-edit.ts";
@@ -16,8 +17,7 @@ import type { Written } from "./written.ts";
  * June's clients, in three letters: the terminal client in any emulator, one-shot commands, the desktop client, and the
  * Android app; and the Telegram bridge. `kitty` is what the terminal sent before it was `tui`, and is recorded as `tui`.
  */
-export const SOURCES = ["tui", "cli", "gui", "apk", "telegram"] as const;
-export type Source = (typeof SOURCES)[number] | "kitty";
+export { SOURCES, type Source } from "../shared/sources.ts";
 
 /** Terminal commands. All except /reload are also Telegram's. */
 export const COMMANDS = [

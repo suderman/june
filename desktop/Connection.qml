@@ -24,6 +24,7 @@ QtObject {
     return true;
   }
   function refresh() {
+    if (url === "") return;
     linked = false;
     ws.active = false;
     deadline.stop();
@@ -34,7 +35,7 @@ QtObject {
   property WebSocket socket: WebSocket {
     id: ws
     url: link.url
-    active: true
+    active: link.url !== ""
     onTextMessageReceived: message => {
       deadline.restart();
       let reply;
@@ -61,7 +62,7 @@ QtObject {
         ws.active = false;
         deadline.stop();
         reconnect.interval = link.refusals >= 2 ? 60000 : link.retryMs;
-        reconnect.restart();
+        if (link.url !== "") reconnect.restart();
       }
     }
   }

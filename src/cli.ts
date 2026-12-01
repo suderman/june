@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs";
 import { createLogger } from "./runtime.ts";
-import { daemonHost, loadConfig, paths, readConfigFile, readEnvFiles, shortHostname } from "./config.ts";
+import { daemonHost, loadConfig, paths, readConfigFile, readEnvFiles, shortHostname, topologyOf } from "./config.ts";
 import { startDaemon } from "./daemon.ts";
 import { parseSince, renderHistory } from "./history.ts";
 import { formatSize } from "./inbox.ts";
@@ -112,8 +112,8 @@ async function main(argv: string[]): Promise<number> {
 		["tui", "ask", "status", "agenda", "tasks", "transcript", "device", "usage"].includes(command) ||
 		(command === "agents" && ["record", "leaderboard", "stats", "history"].includes(args[0] ?? ""))
 	) {
-		const remote = remoteHost(p);
-		if (remote !== undefined) return overSsh(remote, command, argv);
+		const remote = remoteHost(p, "ssh");
+		if (remote !== undefined) return overSsh(remote.target, command, argv);
 	}
 	switch (command) {
 		case "tui": {
@@ -196,10 +196,18 @@ async function harnessCommand(args: string[]): Promise<number> {
 }
 
 /** The daemon host when it is another machine and no daemon answers here; undefined to run locally. */
-function remoteHost(p: ReturnType<typeof paths>): string | undefined {
+function remoteHost(p: ReturnType<typeof paths>, transport: "ssh" | "quota") {
 	if (process.env.JUNE_LOCAL === "1" || existsSync(p.socket)) return undefined;
-	const host = daemonHost();
-	return host !== undefined && host !== shortHostname() ? host : undefined;
+	const explicit = daemonHost();
+	// An explicit SSH destination works without any local runtime settings.
+	if (transport === "ssh" && explicit)
+		return explicit === shortHostname() ? undefined : { host: explicit, target: explicit, url: undefined };
+	const raw = readConfigFile(p);
+	const topology = topologyOf(raw.topology);
+	const host = explicit ?? topology.daemonHost;
+	if (host === undefined || host === shortHostname()) return undefined;
+	const target = explicit ?? topology.hosts?.[host]?.ssh ?? host;
+	return { host, target, url: topology.daemonUrl };
 }
 
 /** Run the same june command on `host`. Arguments are quoted for the remote shell; stdin and the terminal pass through. */
@@ -778,8 +786,8 @@ async function accountsLogin(a: typeof import("./accounts.ts"), config: import("
  * The daemon host's quota from its listener (GET /quota), authorised by this device's desktop token, as the desktop
  * client connects: undefined when it cannot be reached. JUNE_DAEMON_URL overrides https://june.HOST.
  */
-async function daemonQuotas(host: string, fresh: boolean): Promise<import("./accounts.ts").Quota[] | undefined> {
-	const base = process.env.JUNE_DAEMON_URL?.replace(/\/+$/, "") || `https://june.${host}`;
+async function daemonQuotas(remote: NonNullable<ReturnType<typeof remoteHost>>, fresh: boolean): Promise<import("./accounts.ts").Quota[] | undefined> {
+	const base = process.env.JUNE_DAEMON_URL?.replace(/\/+$/, "") || remote.url?.replace(/^ws/, "http").replace(/\/+$/, "") || `https://june.${remote.host}`;
 	const tokenFile = process.env.JUNE_DESKTOP_TOKEN_FILE || `${homedir()}/.local/state/june-desktop/token`;
 	let token: string;
 	try {
@@ -805,17 +813,17 @@ async function daemonQuotas(host: string, fresh: boolean): Promise<import("./acc
  */
 async function currentQuotas(a: typeof import("./accounts.ts"), config: import("./accounts.ts").AccountsConfig, p: ReturnType<typeof paths>, fresh = false) {
 	const file = `${p.state}/quota.json`;
-	const host = remoteHost(p);
-	if (!host) return a.sharedQuotas(config, people(p, a.parseAccountsOrg), file, { maxAge: 600, force: fresh });
+	const remote = remoteHost(p, "quota");
+	if (!remote) return a.sharedQuotas(config, people(p, a.parseAccountsOrg), file, { maxAge: 600, force: fresh });
 	const saved = fresh ? undefined : a.cached(file, 120);
 	if (saved) return saved;
-	const remote = await daemonQuotas(host, fresh);
-	if (remote) {
-		a.save(file, remote);
-		return remote;
+	const quotas = await daemonQuotas(remote, fresh);
+	if (quotas) {
+		a.save(file, quotas);
+		return quotas;
 	}
 	const last = a.savedQuotas(file)?.quotas ?? [];
-	return last.map((q) => ({ ...q, stale: true, error: q.error ?? `${host} did not answer for its quota` }));
+	return last.map((q) => ({ ...q, stale: true, error: q.error ?? `${remote.host} did not answer for its quota` }));
 }
 
 /**

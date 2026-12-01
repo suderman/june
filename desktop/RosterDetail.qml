@@ -11,7 +11,7 @@ Item {
   // Shaped card from board.mjs rosterView, or null when creating a new clanker.
   property var card: null
   property bool creating: false
-  property var hosts: ["kit", "cog"]
+  property var hosts: []
   property var notice: ({ text: "", busy: false, seq: 0, saved: "" })
   signal back()
   // Deploy this clanker somewhere, or visit it at work (AT is HOST/TERMINAL).
@@ -81,7 +81,7 @@ Item {
   function loadForm(c) {
     confirmingDelete = false;
     fName = c?.name ?? "";
-    fHost = c?.host ?? (hosts.length > 0 ? hosts[0] : "kit");
+    fHost = c?.host ?? (hosts[0] ?? "");
     fHarness = c?.harness && Board.ROSTER_HARNESSES.includes(c.harness) ? c.harness : "claude";
     fModel = c?.model ?? "";
     fEffort = c ? (c.effort ?? "") : "high";

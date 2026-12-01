@@ -4,6 +4,8 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import { activityOf, attachView as serveView, pollFollowing } from "../src/daemon.ts";
 import type { Reply } from "../src/protocol.ts";
+import { renderHistory } from "../src/history.ts";
+import { TimelineFold } from "../src/timeline.ts";
 import { createCodingExtension } from "../src/tools/coding.ts";
 import { applyChanges, diff, fold, type ViewItem } from "../src/transcript.ts";
 import { ask, attachView, lines, openTestDaemon, tempDir, until } from "./helpers.ts";
@@ -265,4 +267,33 @@ test("the view says what June is doing, following tasks included, and updates wh
 	assert.equal(next.state.activity, undefined, "no activity while none holds");
 	await view.stop();
 	follows.stop();
+});
+
+test("source contracts preserve private looks and both historical reminder formats", () => {
+	const response = (id: number, text = "June's answer") => said(id, [{ type: "text", text }]);
+	for (const source of ["heartbeat", "watch", "work", "follow"]) {
+		const input = { ...user(1, source, "private notice"), data: { source, text: "private notice", surface: "gui" } };
+		const folded = fold([input, response(2)], {}).items;
+		assert.deepEqual(folded.map((item) => item.kind), ["assistant"], source);
+		assert.equal(folded[0]?.kind === "assistant" && folded[0].alert, "gui", source);
+		assert.deepEqual(fold([input, response(2, "QUIET")], {}).items, [], source);
+		assert.equal(fold([input], {}, false, { detail: true }).items.some((item) => "private" in item && item.private), true, source);
+	}
+
+	const legacy = telegram(1, "[reminder] Old deadline.");
+	const stored = { ...user(3, "reminder", "Stored deadline."), data: { source: "reminder", text: "Stored deadline.", surface: "apk" } };
+	const items = fold([legacy, response(2), stored, response(4)], {}).items;
+	assert.deepEqual(items, [
+		{ kind: "user", id: "1", source: "reminder", text: "Old deadline." },
+		{ kind: "assistant", id: "2", answers: "reminder", text: "June's answer", streaming: false },
+		{ kind: "user", id: "3", source: "reminder", text: "Stored deadline." },
+		{ kind: "assistant", id: "4", answers: "reminder", text: "June's answer", streaming: false, alert: "apk" },
+	]);
+	const timeline = new TimelineFold();
+	assert.deepEqual([legacy, stored].flatMap((entry) => timeline.push(entry)).map(({ kind, source }) => [kind, source]), [
+		["note", "reminder"], ["note", "reminder"],
+	]);
+	const history = renderHistory([legacy, stored], { user: "Alex" });
+	assert.match(history, /\[reminder\]: \[reminder\] Old deadline\./);
+	assert.match(history, /Alex \(reminder\): Stored deadline\./);
 });

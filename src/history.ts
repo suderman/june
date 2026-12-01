@@ -1,7 +1,8 @@
 // June's conversation as text for a reader outside the terminal, such as a worker looking into a gap the user hit:
 // `june transcript`. The plain view is what the terminal shows; detail adds her thinking in full, tool arguments and
 // output, and her private looks (heartbeat, watch, work, follow), marked private.
-import { clip, isQuiet, PRIVATE, sourceName, summarize, textOf } from "./transcript.ts";
+import { isPrivateSource, sourceName } from "../shared/sources.ts";
+import { clip, isQuiet, summarize, textOf } from "./transcript.ts";
 import { writtenLabel, writtenOf } from "./written.ts";
 
 /** Tool output and private prompts in detail are cut to this many characters, keeping their line breaks. */
@@ -47,7 +48,7 @@ export function renderHistory(entries: readonly any[], options: { detail?: boole
 		switch (entry.kind) {
 			case "june.input": {
 				const source = sourceName(String(entry.data?.source ?? "?"));
-				looking = PRIVATE.has(source);
+				looking = isPrivateSource(source);
 				// A message queued offline says when it was written beside the time June received it.
 				const late = writtenLabel(writtenOf(entry.data?.written));
 				if (!looking) say(`${user} (${source}${late ? `, ${late}` : ""})`, `${entry.data?.text ?? ""}${entry.data?.imageCount ? ` [${entry.data.imageCount} image(s)]` : ""}`);
@@ -57,7 +58,7 @@ export function renderHistory(entries: readonly any[], options: { detail?: boole
 			case "pi.user": {
 				const text = textOf(message?.content);
 				const tag = /^\[(\/?\w+)\]/.exec(text)?.[1] ?? "";
-				looking = PRIVATE.has(tag);
+				looking = isPrivateSource(tag);
 				if (tag === "/stop") say("--", "stopped");
 				else if (!looking) say(tag ? `[${tag}]` : `${user} (telegram)`, text);
 				else if (detail) say(`[${tag}] (private)`, cut(text));
