@@ -80,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -644,7 +645,41 @@ private fun kindOf(e: JSONObject) = if (e.optString("kind") == "tools") (if (e.g
 private fun juneText(e: JSONObject, palette: Look.Palette = Look.palette(console = false, dark = false)): AnnotatedString = buildAnnotatedString {
     // Paths and commands read as a terminal, as the tool card does: smaller, light on dark.
     append(orgText(e.optString("text"), code = palette.chipInk, stress = SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, background = palette.balloonHighlight), link = palette.noteLine, terminal = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.8.em, color = Look.cardInk, background = palette.codeFill)))
-    if (e.optBoolean("streaming")) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
+    if (e.optBoolean("streaming") && !awaitingWords(e)) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
+}
+
+/** A reply balloon open before her first words: it shows typing dots instead of a lone cursor. */
+internal fun awaitingWords(e: JSONObject) = e.optBoolean("streaming") && e.optJSONObject("artifact") == null && e.optString("text").isBlank()
+
+// The dots' row: three dots and the gaps between, wide enough to read, fixed so the balloon keeps its size.
+private const val DOTS_W = 36f
+
+/**
+ * Three dots pulsing in turn, gently, until her words arrive and this leaves the balloon. Only the drawing reads the
+ * animation, so the balloon neither lays out nor recomposes each frame. With animations removed in the system settings
+ * (or battery saver) the dots stand still. One label for accessibility, never a per-frame announcement.
+ */
+@Composable
+private fun TypingDots(ink: Color, modifier: Modifier) {
+    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val phase = if (moving) androidx.compose.animation.core.rememberInfiniteTransition(label = "typing").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "typing",
+    ) else null
+    Canvas(modifier.clearAndSetSemantics { contentDescription = "Working on a reply" }) {
+        val r = 3.5f * density
+        val gap = (size.width - 6 * r) / 2
+        for (i in 0..2) {
+            // Each dot brightens in its third of the cycle and fades back; still dots sit at a middle tone.
+            val alpha = phase?.let { 0.3f + 0.7f * pulse(it.value - i / 3f) } ?: 0.6f
+            drawCircle(ink.copy(alpha = ink.alpha * alpha), r, Offset(r + i * (2 * r + gap), size.height / 2))
+        }
+    }
+}
+
+/** 0..1..0 over the first half of a cycle, 0 for the rest, for any phase. */
+internal fun pulse(t: Float): Float {
+    val x = ((t % 1f) + 1f) % 1f
+    return if (x < 0.5f) (1 - kotlin.math.cos(x * 4 * Math.PI.toFloat())) / 2 else 0f
 }
 
 private fun noteMarkerText(item: JSONObject): String {
@@ -678,7 +713,7 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             }
             val text = juneText(e)
             val style = balloonStyle(newest)
-            val words = min(natural(text, style) + 2, textWidth - 44)
+            val words = if (awaitingWords(e)) DOTS_W else min(natural(text, style) + 2, textWidth - 44)
             Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, 58f)), e, words)
         }
         "user" -> {
@@ -1021,7 +1056,9 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             if (artifact != null) ArtifactBalloon(artifact, Modifier.fillMaxSize())
             else {
                 Outline(box.optString("path"), palette.balloon, if (newest) 3f else 2.5f, palette.balloonLine)
-                Box(Modifier.offset(max((e.w - e.textW) / 2, 22f).dp, 14.dp).width(e.textW.dp)) { Text(juneText(el, palette), style = balloonStyle(newest, palette.balloonInk)) }
+                val at = Modifier.offset(max((e.w - e.textW) / 2, 22f).dp, 14.dp).width(e.textW.dp)
+                if (awaitingWords(el)) TypingDots(palette.balloonInk, at.height((e.h - 28).dp))
+                else Box(at) { Text(juneText(el, palette), style = balloonStyle(newest, palette.balloonInk)) }
             }
         }
         "user" -> {
