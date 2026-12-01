@@ -1,4 +1,4 @@
-# june-desktop: June's desktop client (desktop/), run from a checkout when configured, else the store. `june-desktop` runs it;
+# june-desktop: June's desktop client (desktop/), run from the checkout every June command selects (source.nix), else the store. `june-desktop` runs it;
 # `june-desktop cycle` steps the running one through live June, the full strip, and hidden, for a single compositor
 # bind; `toggle`, `open`, `close`, and `mini` reach each directly; `window` opens the strip in an ordinary window;
 # `live off` keeps live June away until `live on`; `look console` drops the comic for a terminal style, `look comic`
@@ -47,10 +47,10 @@ in
       personal="''${XDG_DATA_HOME:-$HOME/.local/share}/june/avatar"
       if [ -z "''${JUNE_DESKTOP_ART:-}" ] && [ -f "$personal/manifest.json" ]; then JUNE_DESKTOP_ART=$personal; fi
       export JUNE_DESKTOP_ART="''${JUNE_DESKTOP_ART:+$JUNE_DESKTOP_ART:}${art}"
-      # Service, launcher and IPC must select the same config. JUNE_SOURCE=none forces the packaged copy.
-      source="''${JUNE_SOURCE:-${lib.optionalString (source != null) source}}"
+      # Service, launcher and IPC must select the same config, and the same source as every other June command.
+      ${import ./source.nix lib source}
       config=${config}
-      if [[ -n $source && -f $source/desktop/shell.qml ]]; then config="$source/desktop"; fi
+      if [[ -n $source ]]; then config="$source/desktop"; fi
       case "''${1:-}" in
         "") exec qs -p "$config" ;;
         cycle | toggle | open | close | mini | window | refresh) exec qs -p "$config" ipc call june "$1" ;;

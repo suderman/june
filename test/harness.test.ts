@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { apply, context, destinations, doctor, sync } from "../src/harness/deploy.ts";
 import { parseStrict, pyDumpsSorted } from "../src/harness/files.ts";
-import { personalSkills, skillCommand, untar } from "../src/harness/skills.ts";
+import { ownSkills, personalSkills, skillCommand, untar } from "../src/harness/skills.ts";
 import { tempDir } from "./helpers.ts";
 
 const write = (file: string, content: string | object) => {
@@ -238,6 +238,44 @@ test("community skills are fetched at their locked revision, added and removed w
 	assert.match(readFileSync(join(data, "skills/two/SKILL.md"), "utf8"), /Changed/, "apply rebuilds a drifted tree from the lock");
 	write(join(data, "skills.lock"), { skills: [] });
 	assert.throws(() => apply(c), /skills.lock does not match skills.json/);
+});
+
+test("June's own skills follow the source june runs from, and doctor agrees through a rollback to the package", async (t) => {
+	const { home, data, c, lines } = await fixture(t);
+	const manifest = json(join(data, "skills.json"));
+	manifest.skills.push({ name: "org-triage", local: ["~/src/suderman/june/skills/org-triage", "~/.config/june/skills/org-triage"] });
+	write(join(data, "skills.json"), manifest);
+	git(data, "commit", "-qam", "june skill");
+	const checkout = join(home, "src/suderman/june/skills");
+	const packaged = join(home, ".config/june/skills");
+	const worktree = join(home, "worktree/skills");
+	for (const dir of [checkout, packaged, worktree]) skill(join(dir, "org-triage"), "org-triage");
+	const link = () => readlinkSync(join(data, "skills/org-triage"));
+	const failures = (own: string) => {
+		lines.length = 0;
+		doctor({ ...c, own });
+		return lines.filter((l) => l.startsWith("FAIL"));
+	};
+
+	apply({ ...c, own: checkout });
+	assert.equal(link(), join(checkout, "org-triage"), "from the checkout, its own skill");
+	assert.deepEqual(failures(checkout), []);
+	assert.match(failures(packaged).join("\n"), /community tree: org-triage: link does not point at .*\.config\/june\/skills\/org-triage/, "doctor from the package sees the checkout's link");
+
+	apply({ ...c, own: packaged });
+	assert.equal(link(), join(packaged, "org-triage"), "rolled back to none, the packaged copy");
+	assert.deepEqual(failures(packaged), [], "doctor passes while rolled back");
+	assert.equal(readlinkSync(join(data, "skills/local-one")), join(home, "src/owner/repo/skills/local-one"), "other local skills keep their first present path");
+
+	apply({ ...c, own: worktree });
+	assert.equal(link(), join(worktree, "org-triage"), "a switch naming another checkout links that checkout's skill");
+	assert.deepEqual(failures(worktree), []);
+
+	apply({ ...c, own: join(home, "empty") });
+	assert.equal(link(), join(checkout, "org-triage"), "a source without the skill falls back to the first present path");
+
+	assert.equal(ownSkills(home), join(dirname(import.meta.dirname), "skills"), "a june run from a checkout uses its skills/");
+	assert.equal(ownSkills(home, "/nix/store/abc-june/lib/june"), packaged, "the packaged june uses the packaged copy");
 });
 
 test("sync fast-forwards ~/.agents and refuses a dirty or diverged checkout", async (t) => {

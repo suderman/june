@@ -66,7 +66,27 @@ The module sets up =programs.june=: the =june= client, =org-edit=, =herdr-link= 
 config.json and AGENTS.md are not part of the module; =june init= writes starters in =~/.config/june=, or place your own there.
 
 * Checkout development cycle
-Set =programs.june.source= to an absolute checkout path. The =june= wrapper uses it when =src/cli.ts= and =node_modules= are present; =june status --json= reports the active source. The desktop wrapper uses its =desktop/shell.qml= when present. Its service, managed launcher and IPC commands all select the same directory. Qt, Quickshell, fonts and fallback art still come from Nix. =JUNE_SOURCE= overrides the configured checkout for either wrapper; =JUNE_SOURCE=none= forces the packaged copy.
+Set =programs.june.source= to an absolute checkout path. Every June wrapper selects its source the same way (=nix/source.nix=): =JUNE_SOURCE= in the environment, then the switch file =~/.config/june/source= (one line, a checkout path, =~/= allowed, or =none=), then =programs.june.source=, then the packaged copy. An empty or unreadable switch file is ignored. A checkout is used only when it has =src/cli.ts=, =node_modules=, =desktop/shell.qml=, =org/edit/org-edit= and =org/dispatch/org-dispatch=; otherwise every wrapper runs its packaged copy, so a host never mixes the two. The wrappers are =june= (and the daemon, Telegram bridge and weekly =org-work-tidy= it runs), =june-desktop= with its service, managed launcher and IPC commands, =org-edit=, =org-dispatch= with its Emacs Lisp and prompts, =herdr-link= and =herdr-notify=. From a checkout, the Org commands run that checkout's scripts with its =org/= Lisp and prompts. =june status --json= reports the daemon's source. Qt, Quickshell, Emacs, hc, fonts and fallback art still come from Nix. The switch file is not part of any deployment; a person writes it by hand.
+
+What a change of source, by a pull or by the switch file, reaches:
+
+- The next call of every batch command: =june= on the command line, =org-edit=, =org-dispatch= (the minutely timer, =finish= and =retry=), =herdr-link=, =herdr-notify send= and =org-work-tidy=, including calls from workers already running.
+- Only after a restart: the resident services =june.service= (and the Emacs it keeps for the boards, and the tools it loads), =june-telegram.service=, =june-desktop.service= and =herdr-notify.service= (=watch=). Check =june status --json= is idle before restarting the daemon. Until =june-desktop.service= restarts, its IPC commands select the new source while the running instance has the old one and do not reach it, so restart it with the switch.
+- June's repository skills only after =june harness apply=: in =~/.agents/skills.json=, an entry that lists the packaged copy in =~/.config/june/skills= links to the running june's checkout's =skills/=, or to that packaged copy when june runs from the package. =june harness doctor= checks the links the same way.
+
+A rollback to the package on one host is therefore:
+
+#+begin_src sh
+echo none > ~/.config/june/source
+june status --json                             # on the daemon host, wait until idle
+systemctl --user restart june.service          # daemon host, once idle
+systemctl --user restart june-telegram.service # daemon host, when the bridge is enabled
+systemctl --user restart june-desktop.service  # desktop hosts
+systemctl --user restart herdr-notify.service  # the one host that runs the watcher
+june harness apply
+#+end_src
+
+Remove the file, or write a checkout path, and repeat the restarts and apply to go back.
 
 After the initial Home Manager activation, ordinary daemon and desktop QML/JavaScript updates need no NixOS rebuild. On each affected host:
 

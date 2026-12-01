@@ -38,7 +38,8 @@ import { checkTree, collisions, declarations, type Entry, lockedEntries, persona
 export const HARNESSES = ["pi", "opencode", "hermes", "claude", "june", "agy", "codex"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
-export type Context = { home: string; data: string; env: NodeJS.ProcessEnv; log: (line: string) => void };
+/** `own` overrides where June's own skills come from (ownSkills in skills.ts), for tests. */
+export type Context = { home: string; data: string; env: NodeJS.ProcessEnv; log: (line: string) => void; own?: string };
 
 export function context(env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log): Context {
 	const home = env.HOME || homedir();
@@ -321,7 +322,7 @@ function claudePlan(c: Context, dest: string, entries: Entry[]): ClaudePlan {
 	}
 	sharedPrompts(prompts(c), src(c, "claude", "commands"));
 	// Only skills this host materialized: a local skill whose checkout is absent here has nothing to link.
-	const selected: Record<string, string> = Object.fromEntries(present(entries, c.home).map((e) => [e.name, join(c.data, "skills", e.name)]));
+	const selected: Record<string, string> = Object.fromEntries(present(entries, c.home, c.own).map((e) => [e.name, join(c.data, "skills", e.name)]));
 	const personal = join(c.home, "profile/skills");
 	if (isDir(personal))
 		for (const name of readdirSync(personal).sort()) {
@@ -669,13 +670,13 @@ export function apply(c: Context = context()): void {
 	const names = enabled(c.env);
 	const entries = preflight(c, names);
 	try {
-		checkTree(entries, c.data, c.home);
+		checkTree(entries, c.data, c.home, c.own);
 	} catch {
 		c.log("Rebuilding community skills from skills.lock");
 		// Fetch and check the whole staged tree before replacing anything.
-		realize(entries, c.data, c.home, { update: false, warn: (line) => console.error(line) });
+		realize(entries, c.data, c.home, { update: false, warn: (line) => console.error(line), own: c.own });
 	}
-	checkTree(entries, c.data, c.home);
+	checkTree(entries, c.data, c.home, c.own);
 	const all = adapters(() => entries);
 	const dest = destinations(c);
 	for (const name of names) {
@@ -707,7 +708,7 @@ export function doctor(c: Context = context()): boolean {
 		entries = lockedEntries(declarations(join(c.data, "skills.json")), c.data);
 		return `${entries.length} locked community skills`;
 	});
-	report("community tree", () => checkTree(entries, c.data, c.home));
+	report("community tree", () => checkTree(entries, c.data, c.home, c.own));
 	for (const rel of ["skills", "prompts"]) {
 		const path = join(c.home, "profile", rel);
 		c.log(`Personal ${rel}: ${path} (${isDir(path) ? "present" : "absent; optional"})`);

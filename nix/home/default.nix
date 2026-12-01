@@ -12,16 +12,16 @@ self: {
 
   # The client finds the daemon's host here; a shell can still override it.
   daemonHostLine = lib.optionalString (cfg.daemonHost != null) "export JUNE_DAEMON_HOST=\"\${JUNE_DAEMON_HOST:-${cfg.daemonHost}}\"";
-  # Run a writable checkout when one is installed, so code changes need only a restart; otherwise run the pinned
-  # package. A host without the checkout, or JUNE_SOURCE=none, runs the package.
+  # Run a writable checkout when one is selected, so code changes need only a restart; otherwise run the pinned
+  # package. Every June wrapper selects the same way (../source.nix), so ~/.config/june/source switches them together.
   wrapper = pkgs.writeShellApplication {
     name = "june";
     runtimeInputs = [pkgs.coreutils pkgs.ripgrep pkgs.openssh pkgs.wl-clipboard pkgs.poppler-utils pkgs.libsecret pkgs.git pkgs.yq-go];
     text = ''
       ${daemonHostLine}
       export ICU_TIMEZONE_FILES_DIR=${june.timezoneData}
-      source="''${JUNE_SOURCE:-${lib.optionalString (cfg.source != null) cfg.source}}"
-      if [[ -n $source && -f $source/src/cli.ts && -d $source/node_modules ]]; then
+      ${import ../source.nix lib cfg.source}
+      if [[ -n $source ]]; then
         exec ${pkgs.nodejs_22}/bin/node --disable-warning=ExperimentalWarning "$source/src/cli.ts" "$@"
       fi
       exec ${june}/bin/june "$@"
@@ -74,7 +74,7 @@ in {
       type = lib.types.nullOr lib.types.str;
       default = null;
       example = "/home/alex/src/june";
-      description = "A checkout of June used instead of the pinned package: src/cli.ts and node_modules for the daemon/client, desktop/shell.qml for the desktop. Null uses the package unless JUNE_SOURCE overrides it.";
+      description = "A checkout of June that every June command and service runs instead of the pinned package, when it has src/cli.ts, node_modules, desktop/shell.qml and the Org scripts. JUNE_SOURCE, then ~/.config/june/source (a checkout path or none), override it; null uses the package unless one of them names a checkout.";
     };
     daemonHost = lib.mkOption {
       type = lib.types.nullOr lib.types.str;

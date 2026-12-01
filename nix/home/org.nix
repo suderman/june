@@ -1,6 +1,6 @@
 # The Org agent system: org-edit, herdr-link and herdr-notify wherever June is enabled, with programs.june.dispatch.enable
-# the dispatcher every minute, and with programs.june.notify.watch the one hc event watcher. All of it, prompts and
-# skills too, comes from the same June commit as the package.
+# the dispatcher every minute, and with programs.june.notify.watch the one hc event watcher. Each command, the prompts
+# included, runs from the source every June wrapper selects (../source.nix); ~/.config/june/skills is the packaged copy.
 self: {
   config,
   lib,
@@ -12,54 +12,83 @@ self: {
   tzdir = "${pkgs.tzdata}/share/zoneinfo";
   hc = lib.optional (cfg.hcPackage != null) cfg.hcPackage;
 
+  # Each command runs its script from the checkout every June command selects (../source.nix), else the packaged
+  # script, which writeShellApplication has checked. `files` names the Emacs Lisp and prompts it reads, under org/.
+  command = {
+    name,
+    script,
+    runtimeInputs,
+    runtimeEnv ? {},
+    files ? {},
+  }: let
+    packaged = pkgs.writeShellApplication {
+      inherit name runtimeInputs;
+      runtimeEnv = runtimeEnv // lib.mapAttrs (_: path: "${org}/${path}") files;
+      text = builtins.readFile "${org}/${script}";
+    };
+  in
+    pkgs.writeShellApplication {
+      inherit name runtimeInputs runtimeEnv;
+      text = ''
+        ${import ../source.nix lib cfg.source}
+        if [[ -n $source ]]; then
+          ${lib.concatStrings (lib.mapAttrsToList (var: path: "export ${var}=\"$source/org/${path}\"\n") files)}
+          exec ${pkgs.runtimeShell} "$source/org/${script}" "$@"
+        fi
+        exec ${lib.getExe packaged} "$@"
+      '';
+    };
+
   # Agent notices through ntfy; without a URL it is left out, and the dispatcher sends none.
-  herdrNotify = pkgs.writeShellApplication {
+  herdrNotify = command {
     name = "herdr-notify";
+    script = "bin/herdr-notify";
     runtimeInputs = with pkgs; [coreutils curl jq] ++ hc;
     runtimeEnv =
       {HERDR_NOTIFY_URL = cfg.notify.url;}
       // lib.optionalAttrs (cfg.notify.tokenFile != null) {HERDR_NOTIFY_TOKEN_FILE = cfg.notify.tokenFile;};
-    text = builtins.readFile "${org}/bin/herdr-notify";
   };
   notify = lib.optional (cfg.notify.url != null) herdrNotify;
 
-  orgDispatch = pkgs.writeShellApplication {
+  orgDispatch = command {
     name = "org-dispatch";
+    script = "dispatch/org-dispatch";
     runtimeInputs = [pkgs.coreutils cfg.emacsPackage pkgs.git pkgs.util-linux] ++ hc ++ notify;
     runtimeEnv = {
       TZDIR = tzdir;
-      ORG_DISPATCH_EL = "${org}/dispatch/org-dispatch.el";
-      ORG_DISPATCH_PROMPTS = "${org}/prompts";
       # June picks the roster agent for each task (june agents pick).
       ORG_DISPATCH_JUNE = lib.getExe cfg.package;
     };
-    text = builtins.readFile "${org}/dispatch/org-dispatch";
+    files = {
+      ORG_DISPATCH_EL = "dispatch/org-dispatch.el";
+      ORG_DISPATCH_PROMPTS = "prompts";
+    };
   };
 
   # Agents set TODO states and dates through Org rather than editing text.
-  orgEdit = pkgs.writeShellApplication {
+  orgEdit = command {
     name = "org-edit";
+    script = "edit/org-edit";
     runtimeInputs = [pkgs.coreutils cfg.emacsPackage pkgs.git pkgs.util-linux] ++ hc;
-    runtimeEnv = {
-      TZDIR = tzdir;
-      ORG_EDIT_EL = "${org}/edit/org-edit.el";
-      ORG_DISPATCH_EL = "${org}/dispatch/org-dispatch.el";
+    runtimeEnv.TZDIR = tzdir;
+    files = {
+      ORG_EDIT_EL = "edit/org-edit.el";
+      ORG_DISPATCH_EL = "dispatch/org-dispatch.el";
     };
-    text = builtins.readFile "${org}/edit/org-edit";
   };
 
   # Org links to agent sessions; jump shows them in the Herdr app on a desktop, and attaches elsewhere.
-  herdrLink = pkgs.writeShellApplication {
+  herdrLink = command {
     name = "herdr-link";
+    script = "bin/herdr-link";
     runtimeInputs = with pkgs; [coreutils jq openssh procps gawk gnugrep gnused util-linux] ++ hc;
-    text = builtins.readFile "${org}/bin/herdr-link";
   };
 in {
   config = lib.mkIf cfg.enable {
     # Agents call org-edit, herdr-link, and org-dispatch finish, so they must be on PATH in hc terminals.
     home.packages = [orgEdit herdrLink] ++ notify ++ lib.optional cfg.dispatch.enable orgDispatch;
 
-    # The pinned project-org-tasks and org-triage, for agents to link into their skills.
+    # The packaged repository skills, which june harness apply links when the selected source is the package.
     xdg.configFile."june/skills".source = "${self}/skills";
 
     systemd.user.services.org-dispatch = lib.mkIf cfg.dispatch.enable {
@@ -91,8 +120,8 @@ in {
         Type = "oneshot";
         Nice = 10;
         IOSchedulingClass = "idle";
-        # The package's june, built with these flags, never a checkout that may lag behind them.
-        Environment = ["PATH=${lib.makeBinPath (with pkgs; [coreutils git ripgrep])}" "JUNE_SOURCE=none"];
+        # The same source as every other June command (../source.nix), so ~/.config/june/source rolls it back too.
+        Environment = ["PATH=${lib.makeBinPath (with pkgs; [coreutils git ripgrep])}"];
         ExecStart = lib.concatStringsSep " " ([(lib.getExe cfg.package) "org-work" "--clean" "--after-days" (toString cfg.orgWork.afterDays)]
           ++ map (path: "--keep ${lib.escapeShellArg path}") cfg.orgWork.keep
           ++ lib.optional (cfg.orgWork.record != null) "--record ${lib.escapeShellArg cfg.orgWork.record}");

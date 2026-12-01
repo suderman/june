@@ -1,11 +1,13 @@
 // Community skills locked to exact Git revisions, plus local skills other checkouts own, materialized into
 // ~/.agents/skills, where every harness finds them. A local entry, {"name", "local": path or [paths]}, links the first
 // path present on this host, such as a writable checkout before a pinned copy; it is never fetched or locked, and a
-// host with none of its paths goes without it. Nothing here changes personal skills or a harness's own skills.
+// host with none of its paths goes without it. June's own skills, the entries that name the packaged copy in
+// ~/.config/june/skills, follow the source this june runs from instead. Nothing here changes personal skills or a
+// harness's own skills.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync, mkdtempSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { exists, git, isDir, isLink, json2, parseStrict } from "./files.ts";
 
 export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -62,10 +64,24 @@ export const declarations = (file: string, locked = false) => parseDeclarations(
 
 const expand = (path: string, home: string) => (path.startsWith("~/") ? join(home, path.slice(2)) : path);
 export const candidates = (e: LocalEntry, home: string) => (typeof e.local === "string" ? [e.local] : e.local).map((p) => expand(p, home));
-/** The source a local entry links to: its first path present on this host. */
-export const localSource = (e: LocalEntry, home: string) => candidates(e, home).find(isDir);
+/**
+ * Where June's own skills come from in this run: the checkout this june runs from, or, from the package, the packaged
+ * copy Home Manager links at ~/.config/june/skills. Every June wrapper selects the same source (nix/source.nix), so
+ * apply and doctor follow ~/.config/june/source with the rest, and a rollback to none links the packaged skills.
+ */
+export const ownSkills = (home: string, root = dirname(dirname(import.meta.dirname))) =>
+	root.startsWith("/nix/store/") ? join(home, ".config/june/skills") : join(root, "skills");
+/**
+ * The source a local entry links to. One of June's own skills, an entry naming its packaged copy, links the one in
+ * `own` when that has it; any other entry links its first path present on this host.
+ */
+export const localSource = (e: LocalEntry, home: string, own = ownSkills(home)) => {
+	const paths = candidates(e, home);
+	if (paths.includes(join(home, ".config/june/skills", e.name)) && isDir(join(own, e.name))) return join(own, e.name);
+	return paths.find(isDir);
+};
 /** The entries this host can install: every Git skill, and local ones with a path present here. */
-export const present = (entries: Entry[], home: string) => entries.filter((e) => !isLocal(e) || localSource(e, home) !== undefined);
+export const present = (entries: Entry[], home: string, own?: string) => entries.filter((e) => !isLocal(e) || localSource(e, home, own) !== undefined);
 
 const withoutRevision = ({ revision: _, ...e }: GitEntry) => e;
 
@@ -175,16 +191,16 @@ function* walkAll(dir: string, links: Set<string>, prefix = ""): Generator<strin
 }
 
 /** Check ~/.agents/skills against the entries: the right names, links and contents, as last materialized. */
-export function checkTree(entries: Entry[], data: string, home: string): void {
+export function checkTree(entries: Entry[], data: string, home: string, own?: string): void {
 	const target = join(data, "skills");
 	if (isLink(target) || !isDir(target)) throw new Error("skills must be a generated directory; run june harness apply");
-	const installed = present(entries, home);
+	const installed = present(entries, home, own);
 	const expected = new Set([...installed.map((e) => e.name), ".state.json"]);
 	const actual = new Set(readdirSync(target));
 	if (expected.size !== actual.size || [...expected].some((n) => !actual.has(n))) throw new Error("skills does not match the lock; run june harness apply");
 	const links = new Set(installed.filter(isLocal).map((e) => e.name));
 	for (const e of installed) {
-		if (isLocal(e) && readlinkSync(join(target, e.name)) !== localSource(e, home)) throw new Error(`${e.name}: link does not point at ${localSource(e, home)}; run june harness apply`);
+		if (isLocal(e) && readlinkSync(join(target, e.name)) !== localSource(e, home, own)) throw new Error(`${e.name}: link does not point at ${localSource(e, home, own)}; run june harness apply`);
 		validateSkill(join(target, e.name), e.name);
 	}
 	const state = JSON.parse(readFileSync(join(target, ".state.json"), "utf8"));
@@ -263,7 +279,7 @@ export function untar(buffer: Buffer): TarMember[] {
  * `update`), and replace the tree and, as asked, skills.lock and skills.json only once everything has been fetched
  * and checked.
  */
-export function realize(entries: Entry[], data: string, home: string, options: { update: boolean; select?: boolean; warn?: (line: string) => void }): void {
+export function realize(entries: Entry[], data: string, home: string, options: { update: boolean; select?: boolean; warn?: (line: string) => void; own?: string }): void {
 	const target = join(data, "skills");
 	const scratch = join(data, ".scratch");
 	for (const path of [target, scratch]) if (isLink(path) || (exists(path) && !isDir(path))) throw new Error(`${path.split("/").at(-1)} must be a generated directory, not a symlink or file`);
@@ -275,7 +291,7 @@ export function realize(entries: Entry[], data: string, home: string, options: {
 		const fetched = new Map<string, [string, string]>();
 		for (const entry of entries) {
 			if (isLocal(entry)) {
-				const source = localSource(entry, home);
+				const source = localSource(entry, home, options.own);
 				if (!source) {
 					options.warn?.(`${entry.name}: none of its local paths is on this host; skipped`);
 					continue;
@@ -302,7 +318,7 @@ export function realize(entries: Entry[], data: string, home: string, options: {
 		const community = entries.filter((e) => !isLocal(e));
 		if (options.update) writeFileSync(join(work, "skills.lock"), json2({ skills: community.map(pythonOrder) }));
 		if (options.select) writeFileSync(join(work, "skills.json"), json2({ skills: entries.map((e) => (isLocal(e) ? e : pythonOrder(withoutRevision(e as GitEntry)))) }));
-		const installed = present(entries, home);
+		const installed = present(entries, home, options.own);
 		const links = new Set(installed.filter(isLocal).map((e) => e.name));
 		writeFileSync(join(staged, ".state.json"), json2({ skills: installed, tree: treeState(staged, links) }));
 		// Every fetch and check is done; only now replace the tree and the source files.
