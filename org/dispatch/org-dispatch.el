@@ -1861,7 +1861,8 @@ terminal from another run. Returns \"gone\", \"settled\" (it was not working),
 
 (defun org-dispatch--claim (task terminal session)
   "Mark TASK in progress and link SESSION in TERMINAL, in one edit.
-Without a TERMINAL, as when its launcher could not start, nothing is linked."
+Without a TERMINAL or SESSION, as when a launcher or harness could not
+start, nothing is linked."
   (let* ((agent (plist-get task :agent))
          (link (format "herdr:%s/%s:%s" org-dispatch-host agent session)))
     (org-dispatch--edit
@@ -1882,7 +1883,7 @@ Without a TERMINAL, as when its launcher could not start, nothing is linked."
        (org-dispatch--headline nil nil)
        (org-todo "PROG")
        (org-toggle-tag "auto" 'on)
-       (unless (or (null terminal)
+       (unless (or (null terminal) (null session)
                    (let ((section (org-dispatch--section-bounds "Sessions")))
                  (and section (string-search (concat link "@" terminal)
                                              (buffer-substring-no-properties
@@ -2020,7 +2021,7 @@ The terminal is relabelled with it; STATE is unchanged when none shows."
         (progn (org-dispatch--log "%s at %s: no session found; the task restarts fresh if resumed" agent (plist-get state :terminal))
                state)
       (org-dispatch--hc "label" (plist-get state :terminal) (concat "org.session=" found))
-      (plist-put state :session found))))
+      (plist-put (plist-put state :session found) :session-found t))))
 
 (defun org-dispatch--await-start (address agent)
   "Wait until the worker at ADDRESS reports a status, or fail.
@@ -2154,7 +2155,12 @@ is accepted as unknown, which the watcher never mistakes for idle."
               ((plist-get task :review-loop)
                (org-dispatch--uncertain-launch state reason))
               (address
-               (org-dispatch--claim task address (plist-get state :session))
+               ;; A harness that picks its own ID has no session to link or resume until one shows;
+               ;; the ID reserved for the terminal label is not one.
+               (org-dispatch--claim task address
+                                    (unless (and (org-dispatch--awaits-session-p agent) (not (and resume (not fresh)))
+                                                 (not (plist-get state :session-found)))
+                                      (plist-get state :session)))
                (org-dispatch--park
                 state (format "%s did not start cleanly in hc terminal %s on %s: %s. Inspect it with hc read %s before resuming."
                               agent address org-dispatch-host reason address)))

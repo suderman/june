@@ -1202,6 +1202,21 @@ cat >"$fixture/launch-tests.el" <<'EOF'
           (should (string-search "hc read t-new" (org-dispatch--subtree-text)))))
        (should-not (org-dispatch--eligible (org-dispatch--tasks) nil t))))))
 
+(ert-deftest a-harness-that-exits-before-choosing-a-session-links-none ()
+  ;; Codex picks its own session ID after launch. One that exits during startup never made a session,
+  ;; so the task links none and a resume starts fresh rather than reopening the reserved ID.
+  (test-with-hc
+   (let* ((task (plist-put (copy-sequence (test-task "codex")) :card nil))
+          (test-exit-at-start t))
+     (should (org-dispatch--awaits-session-p "codex"))
+     (should-not (org-dispatch--launch task))
+     (org-dispatch--edit
+      (plist-get task :file) (plist-get task :id)
+      (lambda ()
+        (should (equal (org-get-todo-state) "EVAL"))
+        (should-not (org-dispatch--section-bounds "Sessions"))
+        (should (string-search "hc read t-new" (org-dispatch--subtree-text))))))))
+
 (ert-deftest an-unrunnable-launcher-goes-to-jon-and-hc-outages-wait ()
   (test-with-hc
    (test-with-command "claude" "claude-missing"
