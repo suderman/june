@@ -68,7 +68,9 @@ export function readScenery(manifest, base) {
 		if (!temperature && weather.length === 0 && dates.length === 0 && seasons.length === 0) continue;
 		props.push({ id, url: base + p.file, width: p.size[0], height: p.size[1], spots, temperature, weather, dates, seasons, rooms: Array.isArray(p.rooms) ? p.rooms.filter((r) => typeof r === "string") : [] });
 	}
-	return { rooms, plates, props };
+	const desk = b.foregroundDesk;
+	const deskUrl = typeof desk === "string" && /^[\w./-]+\.webp$/i.test(desk) && desk.split("/").every((part) => part && part !== "." && part !== "..") ? base + desk : "";
+	return { rooms, plates, props, deskUrl };
 }
 
 /** A theme's art in this set, or the room's theme-neutral art. */
@@ -78,10 +80,11 @@ function roomArt(room, mode) {
 
 /** Several sets in order. A lower set can supply missing art for a room with the same id. */
 export function mergeScenery(sets) {
-	const out = { rooms: [], plates: [], props: [] };
+	const out = { rooms: [], plates: [], props: [], deskUrl: "" };
 	const seen = { plates: new Set(), props: new Set() };
 	const roomIndex = new Map();
 	for (const set of sets) {
+		if (!out.deskUrl && set?.deskUrl) out.deskUrl = set.deskUrl;
 		for (const room of set?.rooms ?? []) {
 			const i = roomIndex.get(room.id);
 			if (i === undefined) {
@@ -270,6 +273,7 @@ export function panelScene({ panel, layout, pose, sizes, width, now, hourOverrid
 		props,
 		clear,
 		sky: skyLook(light, weather ? weather.condition : ""),
+		deskUrl: layout.desk ? scenery?.deskUrl ?? "" : "",
 		blur: focusBlur(layout.framing),
 	};
 }

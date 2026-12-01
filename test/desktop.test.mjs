@@ -831,6 +831,20 @@ test("the desktop client's settings, seasons, and spots match the daemon's, and 
 	assert.equal(merged.rooms.find((r) => r.id === "study").url, "mine", "the first set wins a shared id");
 });
 
+test("the optional foreground desk comes from the first usable set and only loads for a desk layout", () => {
+	const set = (file, base) => readScenery({ backgrounds: { foregroundDesk: file } }, base);
+	const personal = set("backgrounds/foreground-desk.webp", "daemon:");
+	const other = set("desk.webp", "file:///other/");
+	assert.equal(mergeScenery([set("./invalid.webp", "daemon:"), other]).deskUrl, "file:///other/desk.webp");
+	const art = mergeScenery([personal, other]);
+	const sceneFor = (desk, scenery) => panelScene({
+		panel: { id: "desk", side: "left", elements: [] }, layout: { height: 520, elements: [], desk }, sizes: [], width: 820, now: 0, scenery,
+	});
+	assert.equal(sceneFor({ y: 468, h: 52 }, art).deskUrl, "daemon:backgrounds/foreground-desk.webp");
+	assert.equal(sceneFor({ y: 468, h: 52 }, scenery).deskUrl, "");
+	assert.equal(sceneFor(null, art).deskUrl, "");
+});
+
 test("a pose's setting picks the room, the season the view, and a panel's seed keeps the choice", () => {
 	assert.ok(chooseRoom(scenery.rooms, "couch").settings.includes("couch"));
 	assert.ok(chooseRoom(scenery.rooms, "kitchen").settings.includes("kitchen"));

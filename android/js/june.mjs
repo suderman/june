@@ -118,7 +118,7 @@ function scene(panel, laid, pose, sizes, width, now, hourOverride, sky, dark) {
 		gradeAmount: L.gradeAmount,
 		figure: { grade: L.figureGrade, brightness: L.figureBrightness, saturation: L.figureSaturation },
 		key: { colour: L.key, strength: L.keyStrength },
-		desk: laid.desk ? { y: laid.desk.y, h: laid.desk.h, top: g(laid.desk.top), front: g(laid.desk.front) } : null,
+		desk: laid.desk ? { y: laid.desk.y, h: laid.desk.h, url: sc.deskUrl, top: g(laid.desk.top), front: g(laid.desk.front) } : null,
 		lamp: back.kind === "cutaway" || !sc.faceCentre ? 0 : L.lampOn,
 		faceCentre: sc.faceCentre,
 	};

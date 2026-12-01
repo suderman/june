@@ -167,7 +167,12 @@ export type Prop = {
 	rooms?: string[];
 	description?: string;
 };
-export type Backgrounds = { rooms?: Record<string, Room>; plates?: Record<string, Plate>; props?: Record<string, Prop> };
+export type Backgrounds = {
+	rooms?: Record<string, Room>;
+	plates?: Record<string, Plate>;
+	props?: Record<string, Prop>;
+	foregroundDesk?: string;
+};
 
 const isExpression = (name: string): name is Expression => Object.hasOwn(EXPRESSIONS, name);
 const positiveInt = (n: unknown) => Number.isInteger(n) && (n as number) > 0;
@@ -279,7 +284,10 @@ function backgroundErrors(data: unknown): string[] {
 	if (!record(data)) return ["backgrounds must be an object"];
 	const errors: string[] = [];
 	const b = data as Record<string, unknown>;
-	for (const key of Object.keys(b)) if (!["rooms", "plates", "props"].includes(key)) errors.push(`backgrounds: ${key} is not rooms, plates, or props`);
+	for (const key of Object.keys(b)) if (!["rooms", "plates", "props", "foregroundDesk"].includes(key)) errors.push(`backgrounds: ${key} is not rooms, plates, props, or foregroundDesk`);
+	const desk = b.foregroundDesk;
+	if (desk !== undefined && (typeof desk !== "string" || !/^[\w./-]+\.webp$/i.test(desk) || desk.split("/").some((part) => !part || part === "." || part === "..")))
+		errors.push("backgrounds.foregroundDesk must be a .webp path inside the set");
 	for (const kind of ["rooms", "plates", "props"] as const) if (b[kind] !== undefined && !record(b[kind])) errors.push(`backgrounds.${kind} must be an object`);
 	const rooms = (record(b.rooms) ? b.rooms : {}) as Record<string, Partial<Room>>;
 	for (const [name, r] of Object.entries(rooms)) {

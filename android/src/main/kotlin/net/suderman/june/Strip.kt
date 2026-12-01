@@ -59,6 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -813,7 +816,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             }
         }
         if (clip.optBoolean("inset")) Box(Modifier.offset(clip.getDouble("x").dp, clip.getDouble("y").dp).size(clip.getDouble("w").dp, clip.getDouble("h").dp).border(2.dp, Look.ink))
-        scene?.optJSONObject("desk")?.let { DeskView(it) }
+        scene?.optJSONObject("desk")?.let { DeskView(it, avatar, Look.color(scene.getString("grade")), scene.getDouble("gradeAmount").toFloat()) }
         // Marks that reinforce her pose, beside her face, under the words (compose.mjs MARK_SHAPES).
         val marks = l.optJSONArray("marks")
         if (marks != null && marks.length() > 0) MarksView(marks, l.optJSONObject("markShapes"))
@@ -830,10 +833,32 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
 
 /** The desk or counter she stands behind on a long panel, as Panel.qml draws it. */
 @Composable
-private fun DeskView(desk: JSONObject) {
+private fun DeskView(desk: JSONObject, avatar: Avatar, grade: Color, amount: Float) {
+    val url = desk.getString("url")
+    val image by key(avatar, url) {
+        produceState<ImageBitmap?>(null) {
+            value = url.takeIf { it.isNotEmpty() }?.let { avatar.image(it) }
+        }
+    }
+    val picture = image
+    val paint = remember(grade, amount) {
+        val matrix = android.graphics.ColorMatrix().apply {
+            setScale(1 - amount + amount * grade.red, 1 - amount + amount * grade.green, 1 - amount + amount * grade.blue, 1f)
+        }
+        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
+        }
+    }
     Canvas(Modifier.fillMaxSize()) {
         val y = desk.getDouble("y").toFloat() * density
         val h = desk.getDouble("h").toFloat() * density
+        if (picture != null) {
+            // The loader may halve the bitmap. Map the 16 clear rows to its decoded height.
+            val crop = android.graphics.Rect(0, picture.height * 16 / 208, picture.width, picture.height)
+            val bounds = android.graphics.RectF(0f, y, size.width, y + h)
+            drawIntoCanvas { it.nativeCanvas.drawBitmap(picture.asAndroidBitmap(), crop, bounds, paint) }
+            return@Canvas
+        }
         val lip = 12f * density
         val line = 2f * density
         drawRect(Look.color(desk.getString("front")), Offset(0f, y), Size(size.width, h))

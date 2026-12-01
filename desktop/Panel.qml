@@ -334,16 +334,37 @@ Item {
   }
   // The desk or counter she stands behind on a long panel, when her drawing ends at her hips.
   Item {
+    id: foreground
     readonly property var desk: panel.layout.desk
     visible: desk !== null
     x: 0
     y: desk ? desk.y : 0
     width: panel.width
     height: desk ? desk.h : 0
-    Rectangle { anchors.fill: parent; color: parent.desk ? Light.graded(parent.desk.front, panel.light) : "transparent" }
-    Rectangle { width: parent.width; height: 12; color: parent.desk ? Light.graded(parent.desk.top, panel.light) : "transparent" }
-    Rectangle { width: parent.width; height: Theme.line; color: Theme.ink }
-    Rectangle { y: 12; width: parent.width; height: Theme.line; color: Theme.ink }
+
+    Item {
+      anchors.fill: parent
+      visible: !deskArt.visible
+      Rectangle { anchors.fill: parent; color: foreground.desk ? Light.graded(foreground.desk.front, panel.light) : "transparent" }
+      Rectangle { width: parent.width; height: 12; color: foreground.desk ? Light.graded(foreground.desk.top, panel.light) : "transparent" }
+      Rectangle { width: parent.width; height: Theme.line; color: Theme.ink }
+      Rectangle { y: 12; width: parent.width; height: Theme.line; color: Theme.ink }
+    }
+    Image {
+      id: deskImage
+      visible: false
+      source: GraphicsInfo.api === GraphicsInfo.Software ? "" : panel.scene.deskUrl
+      asynchronous: true
+    }
+    ShaderEffect {
+      id: deskArt
+      anchors.fill: parent
+      visible: deskImage.status === Image.Ready && status !== ShaderEffect.Error
+      property var source: deskImage
+      property color roomGrade: panel.light.grade
+      property real gradeAmount: panel.light.gradeAmount
+      fragmentShader: "foreground-desk.frag.qsb"
+    }
   }
   Rectangle {
     visible: panel.layout.clip.inset

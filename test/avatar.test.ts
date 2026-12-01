@@ -178,6 +178,9 @@ test("bad backgrounds name each problem", () => {
 	assert.throws(bad({ props: { fan: { ...prop, when: { dates: [["13-01", "12-31"]] } } } }), /when.dates must list/);
 	assert.throws(bad({ props: { fan: { ...prop, when: { temperature: [30, 20] } } } }), /when.temperature must be/);
 	assert.throws(bad({ rooms: { study: room }, props: { fan: { ...prop, rooms: ["attic"] } } }), /rooms must name rooms of this set/);
-	assert.throws(bad({ lawns: {} }), /lawns is not rooms, plates, or props/);
+	assert.doesNotThrow(bad({ foregroundDesk: "backgrounds/foreground-desk.webp" }));
+	for (const foregroundDesk of ["../foreground-desk.webp", "a//desk.webp", "a/./desk.webp", "desk.svg"])
+		assert.throws(bad({ foregroundDesk }), /foregroundDesk must be a .webp path inside the set/);
+	assert.throws(bad({ lawns: {} }), /lawns is not rooms, plates, props, or foregroundDesk/);
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { "idle-sat": { file: "a.svg", size: [10, 10], expression: "idle", face: [0, 0, 1, 1], mouth: [0.5, 0.5], facing: "front", setting: "garden" } } } as never), /setting must be one of/);
 });

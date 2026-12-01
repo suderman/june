@@ -22,7 +22,7 @@
     root = ../.;
     # The helper scripts too: attach.sh reads attachments and draft.sh keeps the unsent draft.
     fileset = lib.fileset.unions [
-      (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh") ../desktop)
+      (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh" || file.hasExt "qsb") ../desktop)
       # Quickshell loads imports inside desktop/ through this relative symlink.
       ../desktop/shared
       ../shared/daemon-address.ts
