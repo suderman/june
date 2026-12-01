@@ -1962,6 +1962,12 @@ The card's model comes through the task's :model."
          ("config" (list (alist-get 'flag ins-spec)
                          (concat (alist-get 'key ins-spec) "=" (org-dispatch--json instructions)))))))))
 
+;; A session that already labels a terminal belongs to another worker, one
+;; started moments earlier in the same directory.
+(defun org-dispatch--unclaimed (session)
+  "SESSION, unless a terminal is already labelled with it."
+  (and session (null (org-dispatch--session-terminals session)) session))
+
 (defun org-dispatch--find-session (agent dir since)
   "The session AGENT started in DIR after SINCE (float time), or nil.
 Harnesses that pick their own IDs declare a sessionLookup in the shared table."
@@ -1982,7 +1988,7 @@ Harnesses that pick their own IDs declare a sessionLookup in the shared table."
                           ;; its start, not its last write, must follow the launch.
                           (and (equal (alist-get 'cwd payload) dir)
                                started (< (- since 5) started)
-                               (alist-get 'id payload))))))
+                               (org-dispatch--unclaimed (alist-get 'id payload)))))))
                (sort (file-expand-wildcards (expand-file-name "~/.codex/sessions/*/*/*/rollout-*.jsonl"))
                      #'file-newer-than-file-p)))
     ("agy"
@@ -1993,7 +1999,7 @@ Harnesses that pick their own IDs declare a sessionLookup in the shared table."
                         (insert-file-contents-literally file)
                         (when (file-exists-p (concat file "-wal")) (insert-file-contents-literally (concat file "-wal")))
                         (search-forward (encode-coding-string dir 'utf-8) nil t))
-                      (file-name-base file)))
+                      (org-dispatch--unclaimed (file-name-base file))))
                (sort (file-expand-wildcards (expand-file-name "~/.gemini/antigravity-cli/conversations/*.db"))
                      #'file-newer-than-file-p)))
     ;; OpenCode keeps sessions in its database, shared by every account; ask it.

@@ -1033,11 +1033,15 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                                           "\n")
                                   nil file)))))
     (unwind-protect
-        (progn
-          (funcall write "rollout-old.jsonl" "old" (- since 840))
-          (should-not (org-dispatch--find-session "codex" dir since))
-          (funcall write "rollout-new.jsonl" "new" (+ since 2))
-          (should (equal (org-dispatch--find-session "codex" dir since) "new")))
+        (test-with-hc
+         (funcall write "rollout-old.jsonl" "old" (- since 840))
+         (should-not (org-dispatch--find-session "codex" dir since))
+         ;; One launched a moment earlier falls inside the start slack, but its terminal holds it.
+         (funcall write "rollout-near.jsonl" "near" (- since 2))
+         (test-hc "run" "--label" "org.session=near" "--" "codex")
+         (should-not (org-dispatch--find-session "codex" dir since))
+         (funcall write "rollout-new.jsonl" "new" (+ since 2))
+         (should (equal (org-dispatch--find-session "codex" dir since) "new")))
       (delete-directory home t))))
 
 (ert-deftest codex-and-antigravity-agents-launch-and-link-the-session-they-start ()
