@@ -160,7 +160,7 @@ test("invalid and truncated reviews do not fall through to Durable's default com
 	await seed(f);
 	const entries = (await f.root.context(BG)).entries;
 	assert.match(await f.compact(), /Compaction skipped: Memory review returned invalid JSON/);
-	assert.match(await f.compact(), /Compaction skipped: Memory review did not finish/);
+	assert.match(await f.compact(), /Compaction skipped: Memory review did not finish \(it stopped with length after \d+ output tokens\)/, "the failure says why");
 	assert.equal(faux.state.callCount, 2, "no default summary and no automatic retry loop");
 	assert.equal(existsSync(env.memory), false);
 	assert.deepEqual((await f.root.context(BG)).entries, entries);

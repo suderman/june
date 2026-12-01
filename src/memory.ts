@@ -27,6 +27,9 @@ const MemorySpend = defineDoc<{ recorded: boolean }>({
 const REVIEW_TIMEOUT_MS = 300_000;
 /** After a failed review, automatic compaction declines at once for this long, so one failure does not stall every step. */
 export const REVIEW_COOLDOWN_MS = 10 * 60_000;
+/** The review's output budget: a summary of the day, perhaps the whole of MEMORY.org rewritten, and journal entries, and a
+ * reasoning model spends its thinking from the same budget, which 8192 tokens did not cover. */
+const REVIEW_MAX_TOKENS = 32_768;
 
 type Review = { file: string; base: string | null; next: string | null; summary: string; journal?: JournalEntry[] };
 
@@ -188,7 +191,7 @@ export function createMemoryExtension(files: () => PromptFiles, getHarness: () =
 								focus: compaction.instructions ?? "", conversation: transcript(compaction.messages),
 							}), timestamp: Date.now() },
 						],
-					}, { signal, cacheRetention: "none", maxTokens: Math.min(8192, model.maxTokens || 8192),
+					}, { signal, cacheRetention: "none", maxTokens: Math.min(REVIEW_MAX_TOKENS, model.maxTokens || REVIEW_MAX_TOKENS),
 						...(agent?.thinkingLevel === undefined || agent.thinkingLevel === "off" ? {} : { reasoning: agent.thinkingLevel }),
 					})), context);
 					context.abortSignal?.throwIfAborted();
@@ -208,8 +211,11 @@ export function createMemoryExtension(files: () => PromptFiles, getHarness: () =
 						}
 						spend.recorded = true;
 					}, context);
-					if (message.stopReason !== "stop" || message.content.some((part) => part.type === "toolCall"))
-						throw new Error("Memory review did not finish; retry compaction");
+					if (message.stopReason !== "stop" || message.content.some((part) => part.type === "toolCall")) {
+						// Say how it stopped, so the next failure tells its cause rather than only that it failed.
+						const why = message.stopReason === "stop" ? "it called a tool" : `it stopped with ${message.stopReason} after ${message.usage?.output ?? "?"} output tokens${message.errorMessage ? `: ${message.errorMessage.slice(0, 160)}` : ""}`;
+						throw new Error(`Memory review did not finish (${why}); retry compaction`);
+					}
 					let parsed: unknown;
 					try { parsed = JSON.parse(message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")); }
 					catch { throw new Error("Memory review returned invalid JSON; retry compaction"); }
