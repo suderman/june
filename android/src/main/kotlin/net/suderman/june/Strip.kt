@@ -909,7 +909,7 @@ private val STARS = listOf(0.12f to 0.2f, 0.44f to 0.1f, 0.7f to 0.26f, 0.3f to 
 /**
  * What stands behind her (the glue's `scene`): an abstract pattern on the ground, or her room with its window's sky,
  * sun or moon, stars, view, and weather, the room cut around it, and the props, graded by the hour as one print and out
- * of focus behind a close framing; then the lamp's warm pool after dark.
+ * of focus behind a close framing; then the mounted lights and the lamp's warm pool after dark.
  */
 @Composable
 private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
@@ -1018,6 +1018,8 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
             // The hour's grade over the whole room, as one print under coloured light.
             if (amount > 0) drawRect(grade.copy(alpha = amount), blendMode = BlendMode.SrcAtop)
         }
+        val lights = scene.optJSONObject("windowLights")
+        if (lights != null && win != null && roomImage != null) WindowLights(lights, win.getDouble("y"), avatar, grade)
         }
     }
     val lamp = scene.optDouble("lamp", 0.0).toFloat()
@@ -1026,6 +1028,31 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
         val centre = Offset(face.getDouble("x").toFloat() * density, (face.getDouble("y").toFloat() + 40) * density)
         val r = max(size.width, size.height) * 0.45f
         drawRect(Brush.radialGradient(listOf(Color(0x8CFFC478), Color(0x00FFC478)), center = centre, radius = r), alpha = lamp.coerceIn(0f, 1f))
+    }
+}
+
+@Composable
+private fun WindowLights(mount: JSONObject, headerHeight: Double, avatar: Avatar, grade: Color) {
+    val url = mount.getString("url")
+    val image by key(avatar, url) { produceState<ImageBitmap?>(null) { value = avatar.image(url) } }
+    val strand = image ?: return
+    val blur = mount.getDouble("blur").toFloat()
+    val amount = mount.getDouble("gradeAmount").toFloat()
+    // Keep the strand's blur above the glass even when its canvas just meets the opening.
+    Box(Modifier.fillMaxWidth().height(headerHeight.dp).clipToBounds()) {
+        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 12).dp) else Modifier)
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+            val d = density
+            val x = (mount.getDouble("x") * d).toInt()
+            val y = (mount.getDouble("y") * d).toInt()
+            val w = (mount.getDouble("w") * d).toInt()
+            val h = (mount.getDouble("h") * d).toInt()
+            val mirror = if (mount.optBoolean("mirror")) -1f else 1f
+            scale(mirror, 1f, pivot = Offset(x + w / 2f, y.toFloat())) {
+                drawImage(strand, dstOffset = IntOffset(x, y), dstSize = IntSize(w, h))
+            }
+            if (amount > 0) drawRect(grade.copy(alpha = amount), blendMode = BlendMode.SrcAtop)
+        }
     }
 }
 

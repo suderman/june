@@ -1,7 +1,6 @@
 // June's room behind her, back to front: the hour's sky with the sun or moon and stars, the season's view, rain or snow,
-// all through the window; the room with its window cut out; the props the day brings out. The whole is graded by the
-// hour as one print. scenery.mjs chooses and places; light.mjs gives the sky. See "Rooms, windows, and props" in
-// docs/interfaces.org.
+// all through the window; the room with its window cut out; the props the day brings out. The room takes the hour's
+// grade as one print, with lit bulbs in their own pass. scenery.mjs chooses and places; light.mjs gives the sky.
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
@@ -18,6 +17,7 @@ Item {
   required property var sky
   // Placed props (placeProps).
   property var props: []
+  property var windowLights: null
   required property var light
   property int seed: 0
   // Out of focus behind a close framing (focusBlur), 0 to 1.
@@ -91,6 +91,7 @@ Item {
     }
 
     Image {
+      id: roomImage
       source: scene.room ? scene.room.url : ""
       x: scene.place ? scene.place.x : 0
       y: scene.place ? scene.place.y : 0
@@ -125,5 +126,44 @@ Item {
     blurEnabled: scene.blur > 0
     blur: scene.blur
     blurMax: 24
+  }
+
+  Item {
+    width: parent.width
+    height: scene.win ? Math.max(0, scene.win.y) : 0
+    clip: true
+    visible: scene.windowLights !== null && roomImage.status === Image.Ready
+
+    Item {
+      id: mountedStrand
+      readonly property var mount: scene.windowLights
+      x: mount ? mount.x : 0
+      y: mount ? mount.y : 0
+      width: mount ? mount.w : 0
+      height: mount ? mount.h : 0
+      // Mirror the effect output. The effect reads the source texture before Image.mirror.
+      transform: Scale { origin.x: mountedStrand.width / 2; xScale: mountedStrand.mount?.mirror ? -1 : 1 }
+
+      Image {
+        id: strand
+        anchors.fill: parent
+        source: parent.mount ? parent.mount.url : ""
+        sourceSize.width: Math.ceil(width)
+        sourceSize.height: Math.ceil(height)
+        asynchronous: true
+        smooth: true
+        visible: false
+      }
+      MultiEffect {
+        anchors.fill: parent
+        source: strand
+        visible: strand.status === Image.Ready
+        colorization: parent.mount?.gradeAmount ?? 0
+        colorizationColor: scene.light.grade
+        blurEnabled: blur > 0
+        blur: parent.mount?.blur ?? 0
+        blurMax: 24
+      }
+    }
   }
 }

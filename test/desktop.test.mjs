@@ -970,6 +970,44 @@ test("props come out by holiday, weather, and temperature, holidays first, never
 	assert.ok(!ids({ date: new Date(2026, 6, 15), weather: null }).includes("fan"), "without the weather, no weather props");
 });
 
+test("window lights follow the room's visible header and omit the stock sprite", () => {
+	const art = { file: "room.webp", size: [4000, 2400], window: [0.55, 0.25, 0.3, 0.4], windowHeader: [0.7, 0.24], spots: { wall: [[0.7, 0.22]] } };
+	const stock = manifest.backgrounds.props["string-lights"];
+	const rooms = { study: { settings: ["desk"], variants: { light: art, dark: { ...art, windowHeader: ["0.7", 0.24] } } } };
+	const personal = readScenery({ backgrounds: { rooms, props: { "string-lights": { ...stock, file: "lights.webp", size: [1400, 240] } } } }, "mine/");
+	const [prop] = personal.props;
+	const room = chooseRoom(personal.rooms, "desk");
+	const place = placeRoom(room, 1000, 600, "left");
+	const mirrored = placeRoom(room, 1000, 600, "right");
+	const at = (room, place, obstacles = []) => placeProps([prop], room, place, 1000, 600, obstacles);
+	assert.deepEqual(at(room, place), [{ id: prop.id, url: prop.url, x: 525, y: 84, w: 350, h: 60, mirror: false }]);
+	const [reflected] = at(room, mirrored);
+	assert.ok(reflected.mirror && Math.abs(reflected.x - 125) < 1e-9);
+	assert.deepEqual(at(chooseRoom(personal.rooms, "desk", 0, true), place), []);
+	assert.deepEqual(at({ ...room, windowHeader: [0.7, 0.26] }, place), []);
+	assert.deepEqual(at({ ...room, windowHeader: [0.3, 0.24] }, place), []);
+	assert.deepEqual(at(room, place, [{ x: 530, y: 90, w: 20, h: 40 }]), []);
+	const stockSprite = scenery.props.find((p) => p.id === prop.id);
+	assert.deepEqual(placeProps([stockSprite], room, place, 1000, 600), []);
+	assert.deepEqual(placeProps([{ ...stockSprite, url: "stock.webp" }], room, place, 1000, 600), []);
+
+	const scene = (month, day, hourOverride) => panelScene({
+		panel: { id: "lights", side: "left", elements: [] },
+		layout: { height: 600, framing: "head", elements: [] },
+		pose: { setting: "desk" }, sizes: [], width: 1000, now: new Date(2026, month - 1, day, 12).getTime(),
+		hourOverride, scenery: personal,
+	});
+	assert.equal(scene(11, 30, 13).windowLights, null);
+	assert.equal(scene(1, 7, 13).windowLights, null);
+	const day = scene(12, 1, 13);
+	const night = scene(1, 6, 22);
+	assert.equal(day.windowLights.blur, day.blur);
+	assert.equal(night.windowLights.blur, night.blur * (1 - 0.58 * night.light.lampOn));
+	assert.equal(night.windowLights.gradeAmount, night.light.gradeAmount * (1 - 0.55 * night.light.lampOn));
+	assert.ok(night.windowLights.blur < day.windowLights.blur);
+	assert.deepEqual(night.props, []);
+});
+
 test("an inset has its own room, covering the inset, and the panel around it has none", () => {
 	const study = scenery.rooms.find((r) => r.id === "study");
 	const pose = { setting: "desk", id: "p" };

@@ -32,6 +32,7 @@ function readRoomArt(art, base) {
 		width: art.size[0],
 		height: art.size[1],
 		window: Array.isArray(w) && w.length === 4 && w.every(fraction) && w[2] > 0 && w[3] > 0 ? { x: w[0], y: w[1], w: w[2], h: w[3] } : null,
+		windowHeader: point(art.windowHeader) ? art.windowHeader : null,
 		spots,
 	};
 }
@@ -220,14 +221,23 @@ export function placeProps(props, room, place, w, h, obstacles = []) {
 	const out = [];
 	for (const prop of props) {
 		if (out.length >= MAX_PROPS) break;
+		const header = prop.id === "string-lights";
+		// The survey fits the full-size canvas. Android also packages the smaller stock placeholder as a WebP.
+		if (header && (!place.window || !room.windowHeader || prop.width !== 1400 || prop.height !== 240 || !/\.webp$/i.test(prop.url))) continue;
 		let placed = null;
 		for (const spot of prop.spots) {
-			for (const [fx, fy] of room.spots[spot] ?? []) {
+			const anchors = header ? (spot === "wall" ? [room.windowHeader] : []) : room.spots[spot] ?? [];
+			for (const [fx, fy] of anchors) {
 				const at = roomPoint(place, fx, fy);
 				const pw = prop.width * place.scale;
 				const ph = prop.height * place.scale;
 				const box = { x: at.x - pw / 2, y: at.y - ph, w: pw, h: ph };
 				if (box.x < 0 || box.y < 0 || box.x + box.w > w || box.y + box.h > h) continue;
+				// The surveyed canvas sits above the opening and straddles its centre.
+				if (header) {
+					const centre = place.window.x + place.window.w / 2;
+					if (at.y > place.window.y || centre <= box.x || centre >= box.x + box.w) continue;
+				}
 				if (obstacles.some((o) => overlaps(box, o, 6))) continue;
 				if (out.some((o) => overlaps(box, o, 4))) continue;
 				placed = { id: prop.id, url: prop.url, x: box.x, y: box.y, w: box.w, h: box.h, mirror: place.mirror };
@@ -294,6 +304,12 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 		const chosen = chooseProps(scenery.props, { date: new Date(when), weather, room, seed });
 		props = placeProps(chosen, room, roomPlace, width, layout.height, clear);
 	}
+	const blur = focusBlur(layout.framing);
+	const strand = props.find((p) => p.id === "string-lights");
+	const windowLights = strand ? Object.assign({}, strand, {
+		gradeAmount: light.gradeAmount * (1 - 0.55 * light.lampOn),
+		blur: blur * (1 - 0.58 * light.lampOn),
+	}) : null;
 	return {
 		when,
 		light,
@@ -307,12 +323,13 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 		inset,
 		weather,
 		plate,
-		props,
+		props: strand ? props.filter((p) => p !== strand) : props,
+		windowLights,
 		clear,
 		sky: skyLook(light, weather ? weather.condition : ""),
 		deskUrl: layout.desk ? scenery?.deskUrl ?? "" : "",
 		// The set's painted pieces for a cutaway, by CUTAWAY_PIECES name; each one missing keeps its painter.
 		cutawayArt: back.kind === "cutaway" ? scenery?.cutaways ?? {} : {},
-		blur: focusBlur(layout.framing),
+		blur,
 	};
 }

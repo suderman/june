@@ -154,7 +154,7 @@ export type Manifest = {
  * `spots` are where props can stand, as [x, y] fractions marking a prop's bottom centre; `settings` are the pose
  * settings the room serves.
  */
-type RoomArt = { file: string; size: [number, number]; window?: [number, number, number, number]; spots?: Partial<Record<(typeof SPOTS)[number], [number, number][]>> };
+type RoomArt = { file: string; size: [number, number]; window?: [number, number, number, number]; windowHeader?: [number, number]; spots?: Partial<Record<(typeof SPOTS)[number], [number, number][]>> };
 export type Room = Partial<RoomArt> & { settings: Setting[]; variants?: Partial<Record<"light" | "dark", RoomArt>>; description?: string };
 /** The view through a window in one season: hills, trees, sky left transparent so the client's sky shows. */
 export type Plate = { file: string; size: [number, number]; season: (typeof SEASONS)[number]; description?: string };
@@ -288,6 +288,9 @@ function roomArtErrors(at: string, art: Partial<RoomArt> | undefined): string[] 
 	const w = art?.window;
 	if (w !== undefined && (!Array.isArray(w) || w.length !== 4 || !w.every(fraction) || !(w[2]! > 0 && w[3]! > 0) || w[0]! + w[2]! > 1 || w[1]! + w[3]! > 1))
 		errors.push(`${at}: window must be [x, y, width, height] inside the image, as fractions`);
+	const header = art?.windowHeader;
+	if (header !== undefined && (!Array.isArray(header) || header.length !== 2 || !header.every(fraction)))
+		errors.push(`${at}: windowHeader must be [x, y] inside the image, as fractions`);
 	if (art?.spots !== undefined) {
 		if (!record(art.spots)) errors.push(`${at}: spots must be an object`);
 		else
@@ -326,7 +329,7 @@ function backgroundErrors(data: unknown): string[] {
 		const at = `room ${name}`;
 		if (!slug(name)) errors.push(`${at}: name must be lowercase words joined by hyphens`);
 		if (!listOf(r?.settings, SETTINGS)) errors.push(`${at}: settings must list some of ${SETTINGS.join(", ")}`);
-		if (r?.variants === undefined || [r.file, r.size, r.window, r.spots].some((field) => field !== undefined))
+		if (r?.variants === undefined || [r.file, r.size, r.window, r.windowHeader, r.spots].some((field) => field !== undefined))
 			errors.push(...roomArtErrors(at, r));
 		if (r?.variants !== undefined) {
 			if (!record(r.variants) || Object.keys(r.variants).length === 0) errors.push(`${at}: variants must contain light or dark art`);

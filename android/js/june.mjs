@@ -114,6 +114,7 @@ function scene(panel, laid, pose, width, now, hourOverride, sky, dark) {
 		falling: win && sc.sky.falling ? light.fallingPath(sc.sky.falling, win.w, win.h, sc.seed) : "",
 		plate: sc.plate ? { url: sc.plate.url, width: sc.plate.width, height: sc.plate.height } : null,
 		props: sc.props,
+		windowLights: sc.windowLights,
 		blur: sc.blur,
 		grade: L.grade,
 		gradeAmount: L.gradeAmount,

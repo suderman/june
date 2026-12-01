@@ -139,6 +139,7 @@ Item {
     plate: panel.scene.plate
     sky: panel.scene.sky
     props: panel.scene.props
+    windowLights: panel.scene.windowLights
     light: panel.light
     seed: panel.seed
     blur: panel.scene.blur

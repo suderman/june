@@ -179,12 +179,14 @@ test("bad backgrounds name each problem", () => {
 	}));
 	assert.throws(bad({ backdrops: { thunder: "thunder.webp" } }), /backgrounds.backdrops.thunder: must be one of/);
 	assert.throws(bad({ backdrops: { gloom: "../gloom.webp", calm: "calm.svg" } }), /gloom: file must be a .webp[\s\S]*calm: file must be a .webp/);
-	const variant = { file: "rooms/study-dark.webp", size: [3200, 2000], window: [0.4, 0.1, 0.3, 0.4], spots: { sill: [[0.5, 0.52]] } };
+	const variant = { file: "rooms/study-dark.webp", size: [3200, 2000], window: [0.4, 0.1, 0.3, 0.4], windowHeader: [0.55, 0.08], spots: { sill: [[0.5, 0.52]] } };
 	const themed = { settings: ["desk"], variants: { dark: variant } };
 	assert.doesNotThrow(bad({ rooms: { study: themed }, props: { fan: prop } }));
 	assert.throws(bad({ rooms: { study: { ...themed, variants: {} } } }), /variants must contain light or dark art/);
 	assert.throws(bad({ rooms: { study: { ...themed, variants: { neon: variant } } } }), /unknown variant neon/);
 	assert.throws(bad({ rooms: { study: { ...themed, variants: { dark: { ...variant, window: [0.8, 0.1, 0.3, 0.4] } } } } }), /room study variants.dark: window must be/);
+	assert.throws(bad({ rooms: { study: { ...themed, variants: { dark: { ...variant, windowHeader: [0.55, -0.01] } } } } }), /room study variants.dark: windowHeader must be/);
+	assert.throws(bad({ rooms: { study: { ...room, windowHeader: [0.55] } } }), /room study: windowHeader must be/);
 	assert.throws(bad({ rooms: { study: { ...themed, variants: { dark: { ...variant, file: "../study.webp" } } } } }), /room study variants.dark: file must be/);
 	assert.throws(bad({ rooms: { study: { ...room, settings: ["garden"] } } }), /room study: settings must list/);
 	assert.throws(bad({ rooms: { study: { ...room, window: [0.8, 0.1, 0.3, 0.4] } } }), /room study: window must be/);
