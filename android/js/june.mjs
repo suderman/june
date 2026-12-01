@@ -103,6 +103,7 @@ function scene(panel, laid, pose, width, now, hourOverride, sky, dark) {
 	const win = sc.roomPlace ? sc.roomPlace.window : null;
 	return {
 		kind: back.kind,
+		backdropArt: sc.backdropArt,
 		cutaway: back.kind === "cutaway" ? Object.assign({ scene: back.scene }, light.cutaway(back, width, laid.height, sc.seed, sc.clear)) : null,
 		ground,
 		pattern: pattern ? { path: light.patternPath(back.pattern, width, laid.height, sc.faceCentre, sc.seed), stroke: g(pattern.stroke), fill: g(pattern.fill), width: pattern.width, opacity: pattern.opacity } : null,

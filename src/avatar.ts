@@ -140,7 +140,7 @@ export type Manifest = {
 	live?: Partial<Record<LiveState, Asset>>;
 	/** Live June's brief reaction when a reply's face is picked, by expression; a missing one falls back along the chain. */
 	chibi?: Partial<Record<Expression, Asset>>;
-	/** What stands behind her in a comic panel: rooms, the view through their window by season, and props. */
+	/** What stands behind her in a comic panel: rooms, seasonal window views, props, and manga backdrops. */
 	backgrounds?: Backgrounds;
 };
 
@@ -167,11 +167,13 @@ export type Prop = {
 	rooms?: string[];
 	description?: string;
 };
+const BACKDROPS = ["focus", "gloom", "calm"] as const;
 export type Backgrounds = {
 	rooms?: Record<string, Room>;
 	plates?: Record<string, Plate>;
 	props?: Record<string, Prop>;
 	foregroundDesk?: string;
+	backdrops?: Partial<Record<(typeof BACKDROPS)[number], string>>;
 };
 
 const isExpression = (name: string): name is Expression => Object.hasOwn(EXPRESSIONS, name);
@@ -278,17 +280,24 @@ function roomArtErrors(at: string, art: Partial<RoomArt> | undefined): string[] 
 	return errors;
 }
 
-/** Problems with a manifest's optional backgrounds: rooms, window views, and props. */
+/** Problems with a manifest's optional background art. */
 function backgroundErrors(data: unknown): string[] {
 	if (data === undefined) return [];
 	if (!record(data)) return ["backgrounds must be an object"];
 	const errors: string[] = [];
 	const b = data as Record<string, unknown>;
-	for (const key of Object.keys(b)) if (!["rooms", "plates", "props", "foregroundDesk"].includes(key)) errors.push(`backgrounds: ${key} is not rooms, plates, props, or foregroundDesk`);
+	const kinds = ["rooms", "plates", "props", "backdrops"];
+	for (const key of Object.keys(b)) if (key !== "foregroundDesk" && !kinds.includes(key)) errors.push(`backgrounds: unknown field ${key}`);
+	for (const kind of kinds) if (b[kind] !== undefined && !record(b[kind])) errors.push(`backgrounds.${kind} must be an object`);
 	const desk = b.foregroundDesk;
 	if (desk !== undefined && (typeof desk !== "string" || !/^[\w./-]+\.webp$/i.test(desk) || desk.split("/").some((part) => !part || part === "." || part === "..")))
 		errors.push("backgrounds.foregroundDesk must be a .webp path inside the set");
-	for (const kind of ["rooms", "plates", "props"] as const) if (b[kind] !== undefined && !record(b[kind])) errors.push(`backgrounds.${kind} must be an object`);
+	for (const [name, file] of Object.entries(record(b.backdrops) ? (b.backdrops as Record<string, unknown>) : {})) {
+		const at = `backgrounds.backdrops.${name}`;
+		if (!(BACKDROPS as readonly string[]).includes(name)) errors.push(`${at}: must be focus, gloom, or calm`);
+		if (typeof file !== "string" || !/^[\w./-]+\.webp$/i.test(file) || file.split("/").some((part) => !part || part === "." || part === ".."))
+			errors.push(`${at}: file must be a .webp path inside the set`);
+	}
 	const rooms = (record(b.rooms) ? b.rooms : {}) as Record<string, Partial<Room>>;
 	for (const [name, r] of Object.entries(rooms)) {
 		const at = `room ${name}`;

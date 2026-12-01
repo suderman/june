@@ -122,6 +122,7 @@ Item {
   Backdrop {
     anchors.fill: parent
     spec: panel.backdrop
+    art: panel.scene.backdropArt
     light: panel.light
     tint: Theme.tint(panel.p.id)
     centre: panel.faceCentre

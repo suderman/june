@@ -163,6 +163,9 @@ test("bad backgrounds name each problem", () => {
 	const plate = { file: "plates/hills.svg", size: [800, 500], season: "autumn" };
 	assert.doesNotThrow(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, backgrounds: { rooms: { study: room }, plates: { hills: plate }, props: { fan: prop } } }));
 	const bad = (backgrounds: unknown) => () => parseManifest({ version: 1, size: [64, 64], expressions: idle, backgrounds } as never);
+	assert.doesNotThrow(bad({ backdrops: { focus: "backgrounds/focus.webp", calm: "calm.webp" } }));
+	assert.throws(bad({ backdrops: { sparkle: "sparkle.webp" } }), /backgrounds.backdrops.sparkle: must be focus, gloom, or calm/);
+	assert.throws(bad({ backdrops: { gloom: "../gloom.webp", calm: "calm.svg" } }), /gloom: file must be a .webp[\s\S]*calm: file must be a .webp/);
 	const variant = { file: "rooms/study-dark.webp", size: [3200, 2000], window: [0.4, 0.1, 0.3, 0.4], spots: { sill: [[0.5, 0.52]] } };
 	const themed = { settings: ["desk"], variants: { dark: variant } };
 	assert.doesNotThrow(bad({ rooms: { study: themed }, props: { fan: prop } }));
@@ -181,6 +184,6 @@ test("bad backgrounds name each problem", () => {
 	assert.doesNotThrow(bad({ foregroundDesk: "backgrounds/foreground-desk.webp" }));
 	for (const foregroundDesk of ["../foreground-desk.webp", "a//desk.webp", "a/./desk.webp", "desk.svg"])
 		assert.throws(bad({ foregroundDesk }), /foregroundDesk must be a .webp path inside the set/);
-	assert.throws(bad({ lawns: {} }), /lawns is not rooms, plates, props, or foregroundDesk/);
+	assert.throws(bad({ lawns: {} }), /backgrounds: unknown field lawns/);
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { "idle-sat": { file: "a.svg", size: [10, 10], expression: "idle", face: [0, 0, 1, 1], mouth: [0.5, 0.5], facing: "front", setting: "garden" } } } as never), /setting must be one of/);
 });

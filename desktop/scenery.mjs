@@ -16,6 +16,7 @@ export const MAX_PROPS = 2;
 const fraction = (n) => typeof n === "number" && n >= 0 && n <= 1;
 const size = (s) => Array.isArray(s) && s.length === 2 && s[0] > 0 && s[1] > 0;
 const point = (p) => Array.isArray(p) && p.length === 2 && fraction(p[0]) && fraction(p[1]);
+const BACKDROPS = ["focus", "gloom", "calm"];
 const monthDay = (s) => typeof s === "string" && /^\d\d-\d\d$/.test(s);
 
 function readRoomArt(art, base) {
@@ -33,7 +34,7 @@ function readRoomArt(art, base) {
 }
 
 /**
- * One set's rooms, window views, and props, with image URLs under `base`. An entry the desktop client cannot use is skipped, so
+ * One set's rooms, window views, props, and manga backdrops, with image URLs under `base`. An entry the desktop client cannot use is skipped, so
  * one bad entry never blanks a panel.
  */
 export function readScenery(manifest, base) {
@@ -70,7 +71,13 @@ export function readScenery(manifest, base) {
 	}
 	const desk = b.foregroundDesk;
 	const deskUrl = typeof desk === "string" && /^[\w./-]+\.webp$/i.test(desk) && desk.split("/").every((part) => part && part !== "." && part !== "..") ? base + desk : "";
-	return { rooms, plates, props, deskUrl };
+	const backdrops = {};
+	for (const name of BACKDROPS) {
+		const file = b.backdrops?.[name];
+		if (typeof file === "string" && /^[\w./-]+\.webp$/i.test(file)
+			&& !file.split("/").some((part) => !part || part === "." || part === "..")) backdrops[name] = base + file;
+	}
+	return { rooms, plates, props, deskUrl, backdrops };
 }
 
 /** A theme's art in this set, or the room's theme-neutral art. */
@@ -80,11 +87,15 @@ function roomArt(room, mode) {
 
 /** Several sets in order. A lower set can supply missing art for a room with the same id. */
 export function mergeScenery(sets) {
-	const out = { rooms: [], plates: [], props: [], deskUrl: "" };
+	const out = { rooms: [], plates: [], props: [], deskUrl: "", backdrops: {} };
 	const seen = { plates: new Set(), props: new Set() };
 	const roomIndex = new Map();
 	for (const set of sets) {
 		if (!out.deskUrl && set?.deskUrl) out.deskUrl = set.deskUrl;
+		for (const name of BACKDROPS) {
+			const url = set?.backdrops?.[name];
+			if (url && !out.backdrops[name]) out.backdrops[name] = url;
+		}
 		for (const room of set?.rooms ?? []) {
 			const i = roomIndex.get(room.id);
 			if (i === undefined) {
@@ -227,6 +238,20 @@ export function placeProps(props, room, place, w, h, obstacles = []) {
 	return out;
 }
 
+/** The approved plates cover the panel. Focus stays centred on the face, regardless of its side. */
+function placeBackdrop(name, width, height, centre) {
+	if (name === "focus") {
+		const cx = centre ? centre.x : width / 2;
+		const cy = centre ? centre.y : height / 2;
+		const half = Math.max(296, cx, width - cx, cy, height - cy) + 2;
+		return { x: cx - half, y: cy - half, w: half * 2, h: half * 2 };
+	}
+	const aspect = name === "gloom" ? 1536 / 800 : 1536 / 864;
+	const w = Math.max(width, height * aspect);
+	const h = name === "gloom" ? height : Math.max(height, width / aspect);
+	return { x: (width - w) / 2, y: name === "gloom" ? 0 : (height - h) / 2, w, h };
+}
+
 /**
  * Everything behind June in a laid-out panel, as every client decides it: the hour its words were written (or the
  * clock, or `hourOverride` when previewing the light), the light then at home under the daemon's `sky`, what stands
@@ -239,6 +264,8 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 	const light = look(hourOverride >= 0 ? hourOverride : hourOf(when), sunFor(hourOverride >= 0 ? now : when, sky));
 	const back = chooseBackdrop(panel, { live: Boolean(panel.live) });
 	const faceCentre = layout.face ? { x: layout.face.x + layout.face.w / 2, y: layout.face.y + layout.face.h / 2 } : null;
+	const backdropName = back.kind === "abstract" ? back.pattern : back.kind === "calm" ? "calm" : "";
+	const backdropUrl = scenery?.backdrops?.[backdropName];
 	const seed = hash(panel.id) % 997;
 	const rooms = scenery ? scenery.rooms : [];
 	// An inset is a small picture of its own, as in a comic: it has its own room, placed in the inset's coordinates.
@@ -259,6 +286,8 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 		when,
 		light,
 		backdrop: back,
+		backdropArt: backdropUrl && width > 0 && layout.height > 0
+			? { url: backdropUrl, box: placeBackdrop(backdropName, width, layout.height, faceCentre) } : null,
 		faceCentre,
 		seed,
 		room,
