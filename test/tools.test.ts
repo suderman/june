@@ -161,7 +161,7 @@ test("herdr runs hc argv without a shell and summarizes agents from their labels
 		});
 		const address = argv[argv.indexOf("get") + 1];
 		return JSON.stringify(address === "t2"
-			? { address: "t2", state: "live", status: { state: "blocked" }, title: "π - june", foreground: { cwd: "/src/june/sub" },
+			? { address: "t2", state: "live", status: { state: "blocked" }, status_ms: 1796083661589, title: "π - june", foreground: { cwd: "/src/june/sub" },
 				labels: { "org.agent": "pi", "org.session": "01a1176c-3aa6-7717-a4c6-eaa0aa0a0833", "org.task": "task-1" } }
 			: { address, state: "live", status: null, labels: {} });
 	});
@@ -170,7 +170,7 @@ test("herdr runs hc argv without a shell and summarizes agents from their labels
 			host: "kit", terminal: "t2", agent: "pi", status: "blocked", where: "june / 2", cwd: "/src/june/sub",
 			session: "01a1176c-3aa6-7717-a4c6-eaa0aa0a0833",
 			herdrLink: "herdr:kit/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@t2",
-			task: "task-1", title: "π - june",
+			task: "task-1", title: "π - june", changedAt: 1796083661589,
 		},
 		// A live agent that reports no status is unknown, never idle.
 		{ host: "kit", terminal: "t4", agent: "claude", status: "unknown", cwd: "/src/x" },

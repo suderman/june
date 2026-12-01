@@ -100,11 +100,27 @@ object Terminals {
         prefs(context).edit().remove("host").remove("terminal").remove("link").apply()
 }
 
-/** The agents the board lists, as the switcher offers them; `folder` is the last part of the directory it works in. */
-internal data class Agent(val target: TerminalTarget, val name: String, val detail: String, val status: String, val folder: String, val worker: JSONObject)
+/**
+ * The agents the board lists, as the switcher offers them; `folder` is the last part of the directory it works in, and
+ * `changedAt` when its status last changed (0 when the board does not say).
+ */
+internal data class Agent(val target: TerminalTarget, val name: String, val detail: String, val status: String, val folder: String, val worker: JSONObject, val changedAt: Long = 0L)
 
-/** Working first, then waiting, idle, and finished last, as Jon looks for what is running. */
-private val statusRank = mapOf("working" to 0, "blocked" to 1, "waiting" to 1, "idle" to 2, "done" to 4)
+/** Working and blocked first; the rest by when each last did something. "done" only means a turn ended, so an agent
+ * waiting for a reply says it too, and it is no reason to sink a live session below old runs. */
+private val statusRank = mapOf("working" to 0, "blocked" to 1)
+
+/** How long ago, briefly: "now", "5m", "3h", "2d"; "" when unknown. */
+internal fun ago(changedAt: Long, now: Long): String {
+    if (changedAt <= 0L) return ""
+    val s = ((now - changedAt) / 1000).coerceAtLeast(0)
+    return when {
+        s < 60 -> "now"
+        s < 3600 -> "${s / 60}m"
+        s < 86_400 -> "${s / 3600}h"
+        else -> "${s / 86_400}d"
+    }
+}
 
 /** Herdr numbers terminals in base 36 after a "t" (t8t, then t12z), so their text sorts out of order. */
 internal fun terminalOrder(terminal: String): Long = terminal.removePrefix("t").toLongOrNull(36) ?: -1
@@ -116,7 +132,7 @@ internal fun Agent.answers(query: String): Boolean {
 }
 
 internal fun sortAgents(agents: List<Agent>): List<Agent> =
-    agents.sortedWith(compareBy<Agent>({ statusRank[it.status] ?: 3 }, { -terminalOrder(it.target.terminal) }, { it.target.host }))
+    agents.sortedWith(compareBy<Agent>({ statusRank[it.status] ?: 2 }, { -it.changedAt }, { -terminalOrder(it.target.terminal) }, { it.target.host }))
 
 private fun agentsOf(link: Link): List<Agent> {
     val workers = link.agents?.optJSONArray("workers") ?: return emptyList()
@@ -135,6 +151,7 @@ private fun agentsOf(link: Link): List<Agent> {
             w.optString("status"),
             w.optString("cwd").trimEnd('/').substringAfterLast('/'),
             w,
+            w.optLong("changedAt"),
         )
     }.let(::sortAgents)
 }
@@ -335,9 +352,8 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                     )
                     val found = agents.filter { it.answers(query) }
                     if (agents.isNotEmpty() && found.isEmpty()) DropdownMenuItem(text = { Text("Nothing matches", color = muted) }, onClick = {}, enabled = false)
-                    for ((i, a) in found.withIndex()) {
-                        if (a.status == "done" && (i == 0 || found[i - 1].status != "done"))
-                            Text("finished", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = muted, fontSize = 11.sp)
+                    val now = System.currentTimeMillis()
+                    for (a in found) {
                         DropdownMenuItem(
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -345,7 +361,7 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                                     Column(Modifier.padding(start = 10.dp)) {
                                         Text(a.name + if (a.matches(target)) "  ·  shown" else "", fontSize = 14.sp)
                                         Text(
-                                            listOf(a.detail, a.status, a.folder, a.worker.optString("title")).filter { it.isNotEmpty() }.joinToString(" · "),
+                                            listOf(a.detail, listOf(a.status, ago(a.changedAt, now)).filter { it.isNotEmpty() }.joinToString(" "), a.folder, a.worker.optString("title")).filter { it.isNotEmpty() }.joinToString(" · "),
                                             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }

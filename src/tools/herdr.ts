@@ -32,6 +32,8 @@ export type Terminal = {
 	title?: string;
 	turn?: number;
 	foreground?: { name?: string; cwd?: string } | null;
+	/** When the status last changed, in Unix milliseconds. */
+	status_ms?: number;
 };
 
 export class Herdr {
@@ -219,6 +221,9 @@ export type AgentSummary = {
 	herdrLink?: string;
 	/** The roster agent this terminal belongs to (its june.agent label), while it works there. */
 	rosterAgent?: string;
+	/** When its status last changed, in Unix milliseconds: an agent waiting for a reply says "done" too, so this,
+	 * not the status, tells a live session from an old one. */
+	changedAt?: number;
 };
 
 function sameHost(address: string, prefix: string): boolean {
@@ -241,6 +246,7 @@ function summarize(host: string, prefix: string, row: any, full: Terminal | unde
 		...(labels["org.task"] ? { task: labels["org.task"] } : {}),
 		...(labels["june.agent"] ? { rosterAgent: labels["june.agent"] } : {}),
 		...(full?.title ? { title: String(full.title).slice(0, 120) } : {}),
+		...(typeof full?.status_ms === "number" ? { changedAt: full.status_ms } : {}),
 	};
 }
 
