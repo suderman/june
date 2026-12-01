@@ -742,6 +742,30 @@ cat >"$fixture/launch-tests.el" <<'EOF'
    (test-terminal "t-twin" "claude" test-session)
    (should-error (org-dispatch--live-session test-session "claude"))))
 
+(ert-deftest a-launch-that-fails-holds-its-own-task-and-the-pass-goes-on ()
+  ;; One task's session runs in two terminals; the next task must still launch.
+  (test-with-hc
+   (let* ((stuck (test-task "claude" t))
+          (other-file (expand-file-name "other.org" org-dispatch-root))
+          (other (progn
+                   (with-temp-file other-file
+                     (insert "* AUTO Other launch\n:PROPERTIES:\n:ID: 00000000-0000-0000-0000-000000000098\n:HOST: kit\n:AGENT: claude\n:END:\n"))
+                   (org-dispatch--edit other-file "00000000-0000-0000-0000-000000000098" #'org-dispatch--task))))
+     (test-terminal "t-live" "claude" test-session)
+     (test-terminal "t-twin" "claude" test-session)
+     (cl-letf (((symbol-function 'org-dispatch--eligible) (lambda (&rest _) (list stuck other)))
+               ((symbol-function 'org-dispatch--retire-enabled) #'ignore)
+               ((symbol-function 'org-dispatch--agent-reviews) #'ignore))
+       (org-dispatch--run-locked))
+     (org-dispatch--edit (plist-get stuck :file) (plist-get stuck :id)
+                         (lambda ()
+                           (should (equal (org-get-todo-state) "EVAL"))
+                           (should (org-entry-get nil "ASKED"))
+                           (should (string-search "runs in 2 terminals" (org-dispatch--subtree-text)))))
+     (org-dispatch--edit other-file (plist-get other :id)
+                         (lambda () (should (equal (org-get-todo-state) "PROG"))))
+     (should (test-argv)))))
+
 (ert-deftest resume-starts-a-closed-session-with-native-flags ()
   (test-with-hc
    (dolist (test-agent '("pi" "claude"))

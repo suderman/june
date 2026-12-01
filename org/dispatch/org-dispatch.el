@@ -2859,7 +2859,31 @@ then launch."
       (org-dispatch--agent-reviews)
     (error (org-dispatch--log "agent reviews failed: %s" (error-message-string err))))
   (dolist (task (org-dispatch--eligible (org-dispatch--tasks) (org-dispatch--states)))
-    (org-dispatch--launch task)))
+    (condition-case err
+        (org-dispatch--launch task)
+      (error (org-dispatch--launch-failed task err)))))
+
+(defun org-dispatch--launch-failed (task err)
+  "Hold TASK, whose launch raised ERR, so the rest of the pass still launches.
+The task goes to Jon at EVAL with the reason in Dialog. An hc failure is only
+logged and retried next pass, since hc itself may be down and would hold every
+task. Any saved run state stays, as it may name a terminal already started."
+  (let ((reason (org-dispatch--reason err))
+        (heading (plist-get task :heading)))
+    (org-dispatch--log "launch failed for %s: %s" heading reason)
+    (unless (eq (car err) 'org-dispatch-hc)
+      (condition-case err
+          (progn
+            (org-dispatch--edit (plist-get task :file) (plist-get task :id)
+                                (lambda ()
+                                  (org-todo "EVAL")
+                                  (org-dispatch--ask
+                                   "Dispatcher"
+                                   (format "Could not launch on %s: %s. Other tasks still launched. Fix the cause, then set this task to AUTO again."
+                                           org-dispatch-host reason)))
+                                heading)
+            (org-dispatch--notify (concat "EVAL · " heading) reason))
+        (error (org-dispatch--log "could not hold %s: %s" heading (org-dispatch--reason err)))))))
 
 (defun org-dispatch-scan ()
   (dolist (task (org-dispatch--eligible (org-dispatch--tasks) (org-dispatch--states) t))
