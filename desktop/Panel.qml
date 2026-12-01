@@ -377,7 +377,7 @@ Item {
   // Marks that reinforce her pose, drawn beside her face, never baked into the art; in a reveal they land a beat late.
   Repeater {
     model: panel.marksShown ? panel.layout.marks : []
-    delegate: Shape {
+    delegate: Item {
       id: mark
       required property var modelData
       x: modelData.x
@@ -388,13 +388,25 @@ Item {
       transformOrigin: Item.TopLeft
       readonly property var shape: Compose.MARK_SHAPES[modelData.kind] ?? { stroke: "ink", fill: "transparent", path: "" }
       readonly property var look: ({ stroke: shape.stroke === "ink" ? Theme.ink : shape.stroke, fill: shape.fill, path: shape.path })
-      ShapePath {
-        strokeColor: mark.look.stroke
-        fillColor: mark.look.fill
-        strokeWidth: 7
-        capStyle: ShapePath.RoundCap
-        joinStyle: ShapePath.RoundJoin
-        PathSvg { path: mark.look.path }
+      Image {
+        id: markImage
+        anchors.fill: parent
+        source: panel.pose?.faceMarks?.[mark.modelData.kind] ?? ""
+        asynchronous: true
+        mipmap: true
+        visible: status === Image.Ready
+      }
+      Shape {
+        anchors.fill: parent
+        visible: markImage.status !== Image.Ready
+        ShapePath {
+          strokeColor: mark.look.stroke
+          fillColor: mark.look.fill
+          strokeWidth: 7
+          capStyle: ShapePath.RoundCap
+          joinStyle: ShapePath.RoundJoin
+          PathSvg { path: mark.look.path }
+        }
       }
     }
   }

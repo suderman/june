@@ -140,6 +140,8 @@ export type Manifest = {
 	live?: Partial<Record<LiveState, Asset>>;
 	/** Live June's brief reaction when a reply's face is picked, by expression; a missing one falls back along the chain. */
 	chibi?: Partial<Record<Expression, Asset>>;
+	/** Optional WebPs for the face marks named by poses in this set. */
+	faceMarks?: Partial<Record<Mark, string>>;
 	/** What stands behind her in a comic panel: rooms, the view through their window by season, and props. */
 	backgrounds?: Backgrounds;
 };
@@ -201,6 +203,7 @@ export function parseManifest(data: unknown, options: { base?: boolean } = {}): 
 	errors.push(...poseErrors(m.poses, options));
 	errors.push(...liveErrors(m.live));
 	errors.push(...chibiErrors(m.chibi));
+	errors.push(...faceMarkErrors(m.faceMarks));
 	errors.push(...backgroundErrors(m.backgrounds));
 	if (errors.length > 0) throw new Error(`manifest: ${errors.join("; ")}`);
 	return m as Manifest;
@@ -260,6 +263,19 @@ const monthDay = (s: unknown) => typeof s === "string" && /^(0[1-9]|1[0-2])-(0[1
 const record = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value);
 const slug = (name: string) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name);
 
+const inSetWebp = (file: unknown) => typeof file === "string" && /^[\w./-]+\.webp$/i.test(file) && file.split("/").every((part) => part && part !== "." && part !== "..");
+
+function faceMarkErrors(data: unknown): string[] {
+	if (data === undefined) return [];
+	if (!record(data)) return ["faceMarks must be an object"];
+	const errors: string[] = [];
+	for (const [kind, file] of Object.entries(data as Record<string, unknown>)) {
+		if (!(MARKS as readonly string[]).includes(kind)) errors.push(`faceMarks.${kind}: not in the mark vocabulary`);
+		if (!inSetWebp(file)) errors.push(`faceMarks.${kind}: file must be a .webp path inside the set`);
+	}
+	return errors;
+}
+
 function roomArtErrors(at: string, art: Partial<RoomArt> | undefined): string[] {
 	const errors: string[] = [];
 	if (!imageFile(art?.file)) errors.push(`${at}: file must be a .png, .webp, or .svg path inside the set`);
@@ -286,7 +302,7 @@ function backgroundErrors(data: unknown): string[] {
 	const b = data as Record<string, unknown>;
 	for (const key of Object.keys(b)) if (!["rooms", "plates", "props", "foregroundDesk"].includes(key)) errors.push(`backgrounds: ${key} is not rooms, plates, props, or foregroundDesk`);
 	const desk = b.foregroundDesk;
-	if (desk !== undefined && (typeof desk !== "string" || !/^[\w./-]+\.webp$/i.test(desk) || desk.split("/").some((part) => !part || part === "." || part === "..")))
+	if (desk !== undefined && !inSetWebp(desk))
 		errors.push("backgrounds.foregroundDesk must be a .webp path inside the set");
 	for (const kind of ["rooms", "plates", "props"] as const) if (b[kind] !== undefined && !record(b[kind])) errors.push(`backgrounds.${kind} must be an object`);
 	const rooms = (record(b.rooms) ? b.rooms : {}) as Record<string, Partial<Room>>;

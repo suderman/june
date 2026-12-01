@@ -256,6 +256,18 @@ test("poses are read leniently from a manifest, and chosen by name, expression c
 	for (const id of Array.from({ length: 50 }, (_, i) => `panel-${i}`)) for (const elements of [[], work]) assert.ok(["idle", "curious"].includes(standIn({ id, elements }, false).expression), id);
 });
 
+test("face mark overrides follow their source set and leave the pose's marks intact", () => {
+	const poses = { wink: { ...manifest.poses["playful-wink-pointing"], marks: ["sparkle", "sweat"] } };
+	const faceMarks = { sparkle: "marks/sparkle.webp", sweat: "../sweat.webp", star: "marks/star.webp" };
+	const [local] = readPoses({ poses, faceMarks }, "file:///personal/");
+	const [phone] = readPoses({ poses, faceMarks }, "daemon:");
+	const [base] = readPoses({ poses }, "file:///base/");
+	assert.deepEqual(local.faceMarks, { sparkle: "file:///personal/marks/sparkle.webp" });
+	assert.deepEqual(phone.faceMarks, { sparkle: "daemon:marks/sparkle.webp" });
+	assert.deepEqual(base.faceMarks, {});
+	assert.deepEqual(local.marks, ["sparkle", "sweat"]);
+});
+
 test("June alternates sides, except when a pose that may not be mirrored would face away from the words", () => {
 	assert.equal(chooseSide(undefined, pose("idle-attentive")), "left");
 	assert.equal(chooseSide("left", pose("idle-attentive")), "right");

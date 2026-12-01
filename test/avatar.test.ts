@@ -156,6 +156,16 @@ test("the placeholder backgrounds validate, cover every setting and season, and 
 	assert.ok(props.some((p) => p.when.dates) && props.some((p) => p.when.weather) && props.some((p) => p.when.temperature), "props by holiday, weather, and temperature");
 });
 
+test("face mark overrides name known marks and in-set WebPs", () => {
+	const parse = (faceMarks: unknown) => parseManifest({ version: 1, size: [64, 64], expressions: {}, faceMarks });
+	assert.deepEqual(parse({ sparkle: "marks/sparkle.webp" }).faceMarks, { sparkle: "marks/sparkle.webp" });
+	for (const map of [null, [], "marks/sparkle.webp"])
+		assert.throws(() => parse(map), /faceMarks must be an object/);
+	assert.throws(() => parse({ star: "marks/star.webp" }), /faceMarks.star: not in the mark vocabulary/);
+	for (const file of [null, "marks/sparkle.svg", "/sparkle.webp", "../sparkle.webp", "marks/./sparkle.webp", "marks//sparkle.webp", "marks/%2e%2e/sparkle.webp"])
+		assert.throws(() => parse({ sparkle: file }), /faceMarks.sparkle: file must be a .webp path inside the set/);
+});
+
 test("bad backgrounds name each problem", () => {
 	const idle = { idle: { file: "idle.png", play: "still" as const } };
 	const room = { file: "rooms/study.svg", size: [1600, 1000], settings: ["desk"], window: [0.5, 0.1, 0.3, 0.4], spots: { desk: [[0.2, 0.6]] } };

@@ -101,6 +101,13 @@ const crownCut = (pose) => pose.figure !== null && pose.figure !== undefined && 
  * desktop client cannot place is skipped, so one bad entry never blanks the strip.
  */
 export function readPoses(manifest, base) {
+	const faceMarks = {};
+	const replacements = manifest?.faceMarks;
+	if (replacements && typeof replacements === "object" && !Array.isArray(replacements)) {
+		for (const [kind, file] of Object.entries(replacements))
+			if (MARKS.includes(kind) && typeof file === "string" && /^[\w./-]+\.webp$/i.test(file) && file.split("/").every((part) => part && part !== "." && part !== ".."))
+				faceMarks[kind] = base + file;
+	}
 	const out = [];
 	for (const [id, p] of Object.entries(manifest?.poses ?? {})) {
 		if (typeof p?.file !== "string" || typeof p.expression !== "string") continue;
@@ -122,6 +129,7 @@ export function readPoses(manifest, base) {
 			mirror: p.mirror !== false,
 			framings: framings.length > 0 ? framings : [...USUAL],
 			marks: Array.isArray(p.marks) ? p.marks.filter((m) => MARKS.includes(m)) : [],
+			faceMarks,
 			gestures: readGestures(p.gestures),
 			figure: readBox(p.figure),
 			added: typeof p.added === "string" && !Number.isNaN(Date.parse(p.added)) ? Date.parse(p.added) : null,

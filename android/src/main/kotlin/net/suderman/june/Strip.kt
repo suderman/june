@@ -819,7 +819,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         scene?.optJSONObject("desk")?.let { DeskView(it, avatar, Look.color(scene.getString("grade")), scene.getDouble("gradeAmount").toFloat()) }
         // Marks that reinforce her pose, beside her face, under the words (compose.mjs MARK_SHAPES).
         val marks = l.optJSONArray("marks")
-        if (marks != null && marks.length() > 0) MarksView(marks, l.optJSONObject("markShapes"))
+        if (marks != null && marks.length() > 0) MarksView(marks, l.optJSONObject("markShapes"), pose?.optJSONObject("faceMarks"), avatar)
         val boxes = l.getJSONArray("elements")
         for (i in measured.indices) {
             val box = boxes.optJSONObject(i) ?: continue
@@ -962,19 +962,36 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, seed: Int) {
 }
 
 @Composable
-private fun MarksView(marks: JSONArray, shapes: JSONObject?) {
+private fun MarksView(marks: JSONArray, shapes: JSONObject?, faceMarks: JSONObject?, avatar: Avatar) {
+    val images = List(marks.length()) { i ->
+        val url = faceMarks?.optString(marks.getJSONObject(i).getString("kind")).orEmpty()
+        if (url.isEmpty()) null else key(avatar, url) {
+            produceState<ImageBitmap?>(null) { value = avatar.image(url) }
+        }
+    }
+    val paint = remember { android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG) }
     val paths = remember(shapes) { mutableMapOf<String, Path>() }
     Canvas(Modifier.fillMaxSize()) {
         for (i in 0 until marks.length()) {
             val mark = marks.getJSONObject(i)
+            val x = mark.getDouble("x").toFloat() * density
+            val y = mark.getDouble("y").toFloat() * density
+            val markSize = mark.getDouble("size").toFloat()
+            val picture = images[i]?.value
+            if (picture != null) {
+                val extent = markSize * density
+                val bounds = android.graphics.RectF(x, y, x + extent, y + extent)
+                drawIntoCanvas { it.nativeCanvas.drawBitmap(picture.asAndroidBitmap(), null, bounds, paint) }
+                continue
+            }
             val shape = shapes?.optJSONObject(mark.optString("kind")) ?: continue
             val d = shape.optString("path")
             if (d.isEmpty()) continue
             val outline = paths.getOrPut(d) { path(d) }
             val stroke = shape.optString("stroke").let { if (it == "ink") Look.ink else Look.color(it) }
             val fill = shape.optString("fill")
-            val unit = mark.getDouble("size").toFloat() / 100f * density
-            translate(mark.getDouble("x").toFloat() * density, mark.getDouble("y").toFloat() * density) {
+            val unit = markSize / 100f * density
+            translate(x, y) {
                 scale(unit, unit, pivot = Offset.Zero) {
                     if (fill != "transparent" && fill.isNotEmpty()) drawPath(outline, Look.color(fill))
                     drawPath(outline, stroke, style = Stroke(width = 7f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
