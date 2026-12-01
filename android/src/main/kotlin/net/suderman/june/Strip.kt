@@ -811,7 +811,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     val scene = l.optJSONObject("scene")
     PanelActions(panel, link, Modifier.width(width.dp).height(l.getDouble("height").dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
         if (scene != null) SceneView(scene, avatar, panel.optInt("seed"))
-        scene?.optJSONObject("cutaway")?.let { CutawayView(it) }
+        scene?.optJSONObject("cutaway")?.let { CutawayView(it, avatar) }
         val art = l.optJSONObject("art")
         val clip = l.getJSONObject("clip")
         val picture = image
@@ -1236,10 +1236,12 @@ fun LiveBadge(link: Link, decisions: Decisions, avatar: Avatar) {
 /**
  * A cutaway to the work while she does it (light.mjs `cutaway`, Backdrop.qml on the desktop): delegating, a pane per
  * brief named by its narration with the run's calls as a chain coloured by status; digging, the places her calls
- * looked as labelled drawers on archive shelves. Never graded: it is the work, lit by its own screens.
+ * looked as labelled drawers on archive shelves, or as the avatar set's painted folders on its walnut shelving, each
+ * piece falling back to its painter while missing, loading, failed, or uncached offline. Never graded: it is the work,
+ * lit by its own screens.
  */
 @Composable
-private fun CutawayView(cut: JSONObject) {
+private fun CutawayView(cut: JSONObject, avatar: Avatar) {
     val label = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFE4E8F2))
     if (cut.optString("scene") == "delegating") {
         val panes = cut.optJSONArray("panes") ?: JSONArray()
@@ -1277,18 +1279,40 @@ private fun CutawayView(cut: JSONObject) {
             }
         }
     } else {
-        Canvas(Modifier.fillMaxSize()) { for (i in 1..3) drawRect(Color(0xFFCBBDA6), topLeft = Offset(0f, size.height * i / 4), size = androidx.compose.ui.geometry.Size(size.width, 3f * density)) }
+        // The set's painted pieces by name (scenery.mjs CUTAWAY_PIECES), through the avatar cache.
+        val art = cut.optJSONObject("art")
+        val pictures by produceState(emptyMap<String, ImageBitmap>(), art?.toString()) {
+            value = art?.keys()?.asSequence()?.toList().orEmpty().mapNotNull { piece ->
+                art?.optString(piece)?.takeIf { it.isNotEmpty() }?.let { url -> avatar.image(url)?.let { piece to it } }
+            }.toMap()
+        }
+        val ground = pictures["digging-ground"]
+        Canvas(Modifier.fillMaxSize()) {
+            if (ground != null) drawImage(ground, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+            else for (i in 1..3) drawRect(Color(0xFFCBBDA6), topLeft = Offset(0f, size.height * i / 4), size = androidx.compose.ui.geometry.Size(size.width, 3f * density))
+        }
         val drawers = cut.optJSONArray("drawers") ?: JSONArray()
         for (i in 0 until drawers.length()) {
             val drawer = drawers.getJSONObject(i)
             val w = drawer.getDouble("w").toFloat()
             val fill = Look.color(drawer.optString("fill"))
+            val folder = pictures["digging-folder-" + drawer.optString("skin")]
+            val paper = drawer.optJSONObject("paper")
             Box(Modifier.offset(drawer.getDouble("x").dp, drawer.getDouble("y").dp).size(w.dp, (w * 0.69f).dp).rotate(drawer.getDouble("r").toFloat())) {
-                Box(Modifier.offset(14.dp, (-14).dp).size(60.dp, 18.dp).background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Look.ink, RoundedCornerShape(6.dp)))
-                Box(Modifier.fillMaxSize().background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Look.ink, RoundedCornerShape(6.dp)))
-                Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(12.dp, 14.dp).width((w - 24).dp))
-                Box(Modifier.offset(12.dp, (w * 0.69f * 0.42f).dp).size((w - 26).dp, 6.dp).background(Look.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
-                Box(Modifier.offset(12.dp, (w * 0.69f * 0.56f).dp).size((w - 52).dp, 6.dp).background(Look.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+                if (folder != null && paper != null) {
+                    // The painted folder, tab and all, stands 14 dp above the drawer's box, so draw it unconstrained.
+                    Canvas(Modifier.fillMaxSize()) {
+                        val tab = Math.round(14f * density)
+                        drawImage(folder, dstOffset = IntOffset(0, -tab), dstSize = IntSize(size.width.toInt(), size.height.toInt() + tab))
+                    }
+                    Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(paper.getDouble("x").dp, paper.getDouble("y").dp).width(paper.getDouble("w").dp))
+                } else {
+                    Box(Modifier.offset(14.dp, (-14).dp).size(60.dp, 18.dp).background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Look.ink, RoundedCornerShape(6.dp)))
+                    Box(Modifier.fillMaxSize().background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Look.ink, RoundedCornerShape(6.dp)))
+                    Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(12.dp, 14.dp).width((w - 24).dp))
+                    Box(Modifier.offset(12.dp, (w * 0.69f * 0.42f).dp).size((w - 26).dp, 6.dp).background(Look.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+                    Box(Modifier.offset(12.dp, (w * 0.69f * 0.56f).dp).size((w - 52).dp, 6.dp).background(Look.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+                }
             }
         }
     }

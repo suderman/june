@@ -127,6 +127,7 @@ Item {
     centre: panel.faceCentre
     seed: panel.seed
     clear: panel.scene.clear
+    art: panel.scene.cutawayArt
   }
 
   Scenery {

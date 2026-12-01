@@ -191,6 +191,11 @@ test("bad backgrounds name each problem", () => {
 	assert.doesNotThrow(bad({ foregroundDesk: "backgrounds/foreground-desk.webp" }));
 	for (const foregroundDesk of ["../foreground-desk.webp", "a//desk.webp", "a/./desk.webp", "desk.svg"])
 		assert.throws(bad({ foregroundDesk }), /foregroundDesk must be a .webp path inside the set/);
-	assert.throws(bad({ lawns: {} }), /lawns is not rooms, plates, props, or foregroundDesk/);
+	assert.doesNotThrow(bad({ cutaways: { "digging-ground": "cutaways/digging-ground.webp", "digging-folder-rose": "cutaways/digging-folder-rose.webp" } }));
+	assert.throws(bad({ cutaways: [] }), /backgrounds.cutaways must be an object/);
+	assert.throws(bad({ cutaways: { "delegating-pane": "cutaways/delegating-pane.webp" } }), /delegating-pane is not one of digging-ground/);
+	for (const file of ["../digging-ground.webp", "cutaways//ground.webp", "digging-ground.png", 7])
+		assert.throws(bad({ cutaways: { "digging-ground": file } }), /cutaways.digging-ground must be a .webp path inside the set/);
+	assert.throws(bad({ lawns: {} }), /lawns is not rooms, plates, props, foregroundDesk, or cutaways/);
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { "idle-sat": { file: "a.svg", size: [10, 10], expression: "idle", face: [0, 0, 1, 1], mouth: [0.5, 0.5], facing: "front", setting: "garden" } } } as never), /setting must be one of/);
 });

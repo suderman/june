@@ -64,6 +64,8 @@ export type Setting = (typeof SETTINGS)[number];
 export const SEASONS = ["spring", "summer", "autumn", "winter"] as const;
 /** Where a prop can stand in a room. */
 export const SPOTS = ["floor", "desk", "wall", "sill"] as const;
+/** Painted cutaway pieces a set may supply (Backdrop.qml, Strip.kt); a copy of CUTAWAY_PIECES in desktop/scenery.mjs. */
+export const CUTAWAY_PIECES = ["digging-ground", "digging-folder-wheat", "digging-folder-sage", "digging-folder-blue", "digging-folder-rose"] as const;
 /** Marks a client may draw beside a pose's face to reinforce it; never baked into the art. */
 export const MARKS = ["sparkle", "heart", "sweat", "vein", "steam", "emphasis"] as const;
 export type Mark = (typeof MARKS)[number];
@@ -174,6 +176,7 @@ export type Backgrounds = {
 	plates?: Record<string, Plate>;
 	props?: Record<string, Prop>;
 	foregroundDesk?: string;
+	cutaways?: Partial<Record<(typeof CUTAWAY_PIECES)[number], string>>;
 };
 
 const isExpression = (name: string): name is Expression => Object.hasOwn(EXPRESSIONS, name);
@@ -300,10 +303,16 @@ function backgroundErrors(data: unknown): string[] {
 	if (!record(data)) return ["backgrounds must be an object"];
 	const errors: string[] = [];
 	const b = data as Record<string, unknown>;
-	for (const key of Object.keys(b)) if (!["rooms", "plates", "props", "foregroundDesk"].includes(key)) errors.push(`backgrounds: ${key} is not rooms, plates, props, or foregroundDesk`);
+	for (const key of Object.keys(b))
+		if (!["rooms", "plates", "props", "foregroundDesk", "cutaways"].includes(key)) errors.push(`backgrounds: ${key} is not rooms, plates, props, foregroundDesk, or cutaways`);
 	const desk = b.foregroundDesk;
 	if (desk !== undefined && !inSetWebp(desk))
 		errors.push("backgrounds.foregroundDesk must be a .webp path inside the set");
+	if (b.cutaways !== undefined && !record(b.cutaways)) errors.push("backgrounds.cutaways must be an object");
+	for (const [piece, file] of Object.entries(record(b.cutaways) ? (b.cutaways as Record<string, unknown>) : {})) {
+		if (!(CUTAWAY_PIECES as readonly string[]).includes(piece)) errors.push(`backgrounds.cutaways: ${piece} is not one of ${CUTAWAY_PIECES.join(", ")}`);
+		else if (!inSetWebp(file)) errors.push(`backgrounds.cutaways.${piece} must be a .webp path inside the set`);
+	}
 	for (const kind of ["rooms", "plates", "props"] as const) if (b[kind] !== undefined && !record(b[kind])) errors.push(`backgrounds.${kind} must be an object`);
 	const rooms = (record(b.rooms) ? b.rooms : {}) as Record<string, Partial<Room>>;
 	for (const [name, r] of Object.entries(rooms)) {

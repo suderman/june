@@ -7,9 +7,9 @@ import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, file
 import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
-import { CALM_GROUND, LONG_SHARE, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
-import { MAX_PROPS, focusBlur, panelScene, SEASONS as SCENE_SEASONS, SETTINGS as SCENE_SETTINGS, SPOTS, choosePlate, chooseProps, chooseRoom, mergeScenery, placeProps, placeRoom, readScenery, roomPoint, season } from "../desktop/scenery.mjs";
-import { SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src/avatar.ts";
+import { CALM_GROUND, LONG_SHARE, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
+import { CUTAWAY_PIECES as SCENE_CUTAWAY_PIECES, MAX_PROPS, focusBlur, panelScene, SEASONS as SCENE_SEASONS, SETTINGS as SCENE_SETTINGS, SPOTS, choosePlate, chooseProps, chooseRoom, mergeScenery, placeProps, placeRoom, readScenery, roomPoint, season } from "../desktop/scenery.mjs";
+import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src/avatar.ts";
 import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizeTab, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
 import { FACES, LOOKS, face, liveFace, lines as consoleLines } from "../desktop/console.mjs";
 import { LIVE_STATES as LIVE, RECENT_MS, REACTION_MS, cycleAction, excerpt, idleState, liveState, newFace, newReply, nextPatrolStep, patrolSeed, patrolStartX, reactionArt, readChibi, readLive, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
@@ -855,6 +855,44 @@ test("the optional foreground desk comes from the first usable set and only load
 	assert.equal(sceneFor({ y: 468, h: 52 }, art).deskUrl, "daemon:backgrounds/foreground-desk.webp");
 	assert.equal(sceneFor({ y: 468, h: 52 }, scenery).deskUrl, "");
 	assert.equal(sceneFor(null, art).deskUrl, "");
+});
+
+test("painted cutaway pieces come per piece from the first set that has them, only behind a cutaway", async () => {
+	assert.deepEqual(SCENE_CUTAWAY_PIECES, [...CUTAWAY_PIECES]);
+	const pieces = (cutaways, base) => readScenery({ backgrounds: { cutaways } }, base);
+	const personal = pieces({ "digging-ground": "cutaways/digging-ground.webp", "digging-folder-rose": "../rose.webp", "delegating-pane": "pane.webp" }, "daemon:");
+	assert.deepEqual(personal.cutaways, { "digging-ground": "daemon:cutaways/digging-ground.webp" }, "unknown or unsafe pieces are dropped");
+	const other = pieces({ "digging-ground": "ground.webp", "digging-folder-rose": "rose.webp" }, "file:///other/");
+	const art = mergeScenery([personal, other, null]).cutaways;
+	assert.deepEqual(art, { "digging-ground": "daemon:cutaways/digging-ground.webp", "digging-folder-rose": "file:///other/rose.webp" });
+	const tool = (id, name, summary) => ({ kind: "tool", id, name, summary, status: "running" });
+	const run = panels([user("u1", "find it"), tool("t1", "notmuch_search", "query=tag:inbox"), tool("t2", "read", "path=/tmp/stage-map.pdf")])[0];
+	const sceneOf = (panel) => panelScene({ panel, layout: { height: 400, elements: [] }, sizes: [], width: 820, now: 0, scenery: mergeScenery([personal, other]) });
+	assert.deepEqual(sceneOf({ ...run, live: true }).cutawayArt, art);
+	assert.deepEqual(sceneOf(run).cutawayArt, {}, "settled, her room, so no cutaway art");
+	assert.deepEqual(panelScene({ panel: { ...run, live: true }, layout: { height: 400, elements: [] }, sizes: [], width: 820, now: 0, scenery }).cutawayArt, {});
+
+	const drawers = cutaway(backdrop({ ...run, live: true }, { live: true }), 820, 400).drawers;
+	const skins = { "#fbf0c9": "wheat", "#dfead6": "sage", "#d7e4f2": "blue", "#f6dccb": "rose" };
+	for (const d of drawers) {
+		assert.equal(d.skin, skins[d.fill], "each fill has its colourway");
+		assert.deepEqual(d.paper, drawerPaper(d.w));
+	}
+	const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
+	const wide = drawerPaper(150);
+	near(wide.x, 16.67);
+	near(wide.y, 23.17);
+	near(wide.w, 116.67);
+	assert.deepEqual(drawerPaper(108), { x: 12, y: 14, w: 84 }, "the approved narrow folder keeps the painter's inset");
+
+	// The phone gets the same pieces and drawers, through its bundle's own module state.
+	const phone = await import("../android/js/june.mjs?cutaway-art");
+	phone.setArt(manifest, { version: 1, size: [64, 64], backgrounds: { cutaways: { "digging-folder-rose": "cutaways/digging-folder-rose.webp" } } });
+	const live = phone.panels([user("u1", "find it"), tool("t1", "notmuch_search", "query=tag:inbox"), tool("t2", "read", "path=/tmp/stage-map.pdf")], "working")[0];
+	const laid = phone.layout({ ...live, live: true }, 360, live.elements.map((e) => ({ kind: e.kind, w: 120, h: 40 })), 0, 13, null, false);
+	assert.equal(laid.scene.cutaway.scene, "digging");
+	assert.deepEqual(laid.scene.cutaway.art, { "digging-folder-rose": "daemon:cutaways/digging-folder-rose.webp" });
+	assert.ok(laid.scene.cutaway.drawers.every((d) => d.skin && d.paper.w > 0));
 });
 
 test("a pose's setting picks the room, the season the view, and a panel's seed keeps the choice", () => {

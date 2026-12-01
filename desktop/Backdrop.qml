@@ -18,6 +18,9 @@ Item {
   property int seed: 0
   // Her words and face, which a cutaway's panes and drawers keep clear of.
   property var clear: []
+  // The avatar set's painted cutaway pieces by name (panelScene's cutawayArt). A piece missing, loading, or failed
+  // keeps the painter below.
+  property var art: ({})
 
   readonly property var pattern: spec.kind === "abstract" ? Light.PATTERNS[spec.pattern] : null
   readonly property var scene: spec.kind === "cutaway" ? Light.cutaway(spec, width, height, seed, clear) : null
@@ -29,6 +32,16 @@ Item {
     anchors.fill: parent
     color: back.ground
     Behavior on color { ColorAnimation { duration: 220 } }
+  }
+
+  Image {
+    id: paintedGround
+    anchors.fill: parent
+    source: back.scene ? back.art[back.spec.scene + "-ground"] ?? "" : ""
+    visible: status === Image.Ready
+    asynchronous: true
+    smooth: true
+    fillMode: Image.Stretch
   }
 
   Shape {
@@ -112,38 +125,55 @@ Item {
     }
   }
 
-  // Digging: the places her calls looked, as labelled drawers on archive shelves.
+  // Digging: the places her calls looked, as labelled drawers on archive shelves, or as the set's painted folders on its
+  // walnut shelving. Each piece falls back to its painter on its own.
   Item {
     anchors.fill: parent
     visible: back.scene !== null && back.spec.scene === "digging"
     Repeater {
-      model: 3
+      model: paintedGround.visible ? 0 : 3
       delegate: Rectangle { required property int index; x: 0; width: back.width; y: back.height * (index + 1) / 4; height: 3; color: "#cbbda6" }
     }
     Repeater {
       model: back.scene && back.spec.scene === "digging" ? back.scene.drawers : []
       delegate: Item {
+        id: folder
         required property var modelData
+        // The painted folder, tab and all, when the set has its colourway; its label then sits on the paper.
+        readonly property bool painted: folderArt.status === Image.Ready
         x: modelData.x
         y: modelData.y
         width: modelData.w
         height: modelData.w * 0.69
         rotation: modelData.r
         Rectangle {
+          visible: !folder.painted
           x: 14; y: -14; width: 60; height: 18; radius: 6
           color: modelData.fill
           border.color: Theme.ink
           border.width: 2.5
         }
+        Image {
+          id: folderArt
+          y: -14
+          width: folder.width
+          height: folder.height + 14
+          source: back.art["digging-folder-" + folder.modelData.skin] ?? ""
+          visible: folder.painted
+          asynchronous: true
+          smooth: true
+        }
         Rectangle {
           anchors.fill: parent
           radius: 6
-          color: modelData.fill
+          color: folder.painted ? "transparent" : modelData.fill
           border.color: Theme.ink
-          border.width: 2.5
+          border.width: folder.painted ? 0 : 2.5
           Text {
-            x: 12; y: 14
-            width: parent.width - 24
+            objectName: "drawerLabel"
+            x: folder.painted ? folder.modelData.paper.x : 12
+            y: folder.painted ? folder.modelData.paper.y : 14
+            width: folder.painted ? folder.modelData.paper.w : parent.width - 24
             elide: Text.ElideRight
             text: modelData.label
             color: Theme.ink
@@ -151,8 +181,8 @@ Item {
             font.pixelSize: 12
             font.bold: true
           }
-          Rectangle { x: 12; y: parent.height * 0.42; width: parent.width - 26; height: 6; radius: 3; color: Theme.ink; opacity: 0.25 }
-          Rectangle { x: 12; y: parent.height * 0.56; width: parent.width - 52; height: 6; radius: 3; color: Theme.ink; opacity: 0.25 }
+          Rectangle { visible: !folder.painted; x: 12; y: parent.height * 0.42; width: parent.width - 26; height: 6; radius: 3; color: Theme.ink; opacity: 0.25 }
+          Rectangle { visible: !folder.painted; x: 12; y: parent.height * 0.56; width: parent.width - 52; height: 6; radius: 3; color: Theme.ink; opacity: 0.25 }
         }
       }
     }

@@ -10,6 +10,8 @@ export { SETTINGS };
 export const SEASONS = ["spring", "summer", "autumn", "winter"];
 /** Where a prop can stand in a room. A copy of SPOTS in src/avatar.ts. */
 export const SPOTS = ["floor", "desk", "wall", "sill"];
+/** Painted cutaway pieces a set may supply. A copy of CUTAWAY_PIECES in src/avatar.ts. */
+export const CUTAWAY_PIECES = ["digging-ground", "digging-folder-wheat", "digging-folder-sage", "digging-folder-blue", "digging-folder-rose"];
 /** At most this many props at once, so the room stays hers rather than a shop window. */
 export const MAX_PROPS = 2;
 
@@ -17,6 +19,7 @@ const fraction = (n) => typeof n === "number" && n >= 0 && n <= 1;
 const size = (s) => Array.isArray(s) && s.length === 2 && s[0] > 0 && s[1] > 0;
 const point = (p) => Array.isArray(p) && p.length === 2 && fraction(p[0]) && fraction(p[1]);
 const monthDay = (s) => typeof s === "string" && /^\d\d-\d\d$/.test(s);
+const webp = (file) => typeof file === "string" && /^[\w./-]+\.webp$/i.test(file) && file.split("/").every((part) => part && part !== "." && part !== "..");
 
 function readRoomArt(art, base) {
 	if (typeof art?.file !== "string" || !art.file || !size(art.size)) return null;
@@ -68,9 +71,11 @@ export function readScenery(manifest, base) {
 		if (!temperature && weather.length === 0 && dates.length === 0 && seasons.length === 0) continue;
 		props.push({ id, url: base + p.file, width: p.size[0], height: p.size[1], spots, temperature, weather, dates, seasons, rooms: Array.isArray(p.rooms) ? p.rooms.filter((r) => typeof r === "string") : [] });
 	}
-	const desk = b.foregroundDesk;
-	const deskUrl = typeof desk === "string" && /^[\w./-]+\.webp$/i.test(desk) && desk.split("/").every((part) => part && part !== "." && part !== "..") ? base + desk : "";
-	return { rooms, plates, props, deskUrl };
+	const deskUrl = webp(b.foregroundDesk) ? base + b.foregroundDesk : "";
+	const cutaways = {};
+	const pieces = typeof b.cutaways === "object" && b.cutaways !== null ? b.cutaways : {};
+	for (const piece of CUTAWAY_PIECES) if (webp(pieces[piece])) cutaways[piece] = base + pieces[piece];
+	return { rooms, plates, props, deskUrl, cutaways };
 }
 
 /** A theme's art in this set, or the room's theme-neutral art. */
@@ -80,11 +85,12 @@ function roomArt(room, mode) {
 
 /** Several sets in order. A lower set can supply missing art for a room with the same id. */
 export function mergeScenery(sets) {
-	const out = { rooms: [], plates: [], props: [], deskUrl: "" };
+	const out = { rooms: [], plates: [], props: [], deskUrl: "", cutaways: {} };
 	const seen = { plates: new Set(), props: new Set() };
 	const roomIndex = new Map();
 	for (const set of sets) {
 		if (!out.deskUrl && set?.deskUrl) out.deskUrl = set.deskUrl;
+		for (const piece of CUTAWAY_PIECES) if (!out.cutaways[piece] && set?.cutaways?.[piece]) out.cutaways[piece] = set.cutaways[piece];
 		for (const room of set?.rooms ?? []) {
 			const i = roomIndex.get(room.id);
 			if (i === undefined) {
@@ -274,6 +280,8 @@ export function panelScene({ panel, layout, pose, sizes, width, now, hourOverrid
 		clear,
 		sky: skyLook(light, weather ? weather.condition : ""),
 		deskUrl: layout.desk ? scenery?.deskUrl ?? "" : "",
+		// The set's painted pieces for a cutaway, by CUTAWAY_PIECES name; each one missing keeps its painter.
+		cutawayArt: back.kind === "cutaway" ? scenery?.cutaways ?? {} : {},
 		blur: focusBlur(layout.framing),
 	};
 }

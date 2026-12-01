@@ -269,6 +269,8 @@ export function patternPath(kind, w, h, centre, seed = 0) {
 
 const STATUS = { running: "#ffd36b", done: "#86e08f", error: "#ff8f80" };
 const DRAWERS = ["#fbf0c9", "#dfead6", "#d7e4f2", "#f6dccb"];
+/** Each drawer fill's painted folder, `digging-folder-<skin>` in an avatar set's cutaways (scenery.mjs CUTAWAY_PIECES). */
+const SKINS = ["wheat", "sage", "blue", "rose"];
 const clipLabel = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Where a tool call looks, named as a place: mail, Org, the calendar, the shell, the web, or the file it touched. */
@@ -288,6 +290,17 @@ export function place(tool) {
 /** A delegating pane's height (Backdrop.qml: its header and three lines), and how far a drawer's tab stands above it. */
 const PANE_H = 69;
 const DRAWER_TAB = 14;
+
+/**
+ * Where a drawer's label sits on the painted folder's blank paper, in the drawer's own coordinates. The folder art is
+ * drawn from DRAWER_TAB above the drawer to its foot, w by w * 0.69 + DRAWER_TAB, and the paper's inset scales with it:
+ * the fractions are the approved 108 px folder's 12 px side and 28 px top inset. The width keeps equal sides.
+ */
+export function drawerPaper(w) {
+	const x = (w * 12) / 108;
+	const y = ((w * 0.69 + DRAWER_TAB) * 28) / (108 * 0.69 + DRAWER_TAB) - DRAWER_TAB;
+	return { x, y, w: w - 2 * x };
+}
 const overlaps = (a, b, pad) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
 /**
@@ -365,6 +378,8 @@ export function cutaway(spec, w, h, seed = 0, clear = []) {
 	const drawers = places.map((label, i) => ({
 		label,
 		fill: DRAWERS[(hash(label) + seed) % DRAWERS.length],
+		skin: SKINS[(hash(label) + seed) % DRAWERS.length],
+		paper: drawerPaper(n(drawerW)),
 		x: n(w * (0.05 + 0.24 * i)),
 		y: n(h * (0.12 + 0.16 * (i % 2))),
 		w: n(drawerW),
