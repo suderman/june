@@ -11,6 +11,7 @@ Item {
 
   required property var spec
   required property var light
+  property var art: null
   // The room's tint, from Theme.
   required property string tint
   // Her face's centre, in this item's coordinates, for focus lines and a burst.
@@ -20,7 +21,7 @@ Item {
   property var clear: []
   // The avatar set's painted cutaway pieces by name (panelScene's cutawayArt). A piece missing, loading, or failed
   // keeps the painter below.
-  property var art: ({})
+  property var cutawayArt: ({})
 
   readonly property var pattern: spec.kind === "abstract" ? Light.PATTERNS[spec.pattern] : null
   readonly property var scene: spec.kind === "cutaway" ? Light.cutaway(spec, width, height, seed, clear) : null
@@ -37,18 +38,58 @@ Item {
   Image {
     id: paintedGround
     anchors.fill: parent
-    source: back.scene ? back.art[back.spec.scene + "-ground"] ?? "" : ""
+    source: back.scene ? back.cutawayArt[back.spec.scene + "-ground"] ?? "" : ""
     visible: status === Image.Ready
     asynchronous: true
     smooth: true
     fillMode: Image.Stretch
   }
 
+  Image {
+    id: ink
+    source: back.art && GraphicsInfo.api !== GraphicsInfo.Software ? back.art.url : ""
+    visible: false
+    asynchronous: true
+    mipmap: true
+  }
+
+  ShaderEffect {
+    id: backdropLayer
+    readonly property var box: back.art ? back.art.box : null
+    readonly property string readyUrl: box !== null && ink.status === Image.Ready && status !== ShaderEffect.Error ? String(ink.source) : ""
+    readonly property bool ready: readyUrl !== ""
+    x: box ? box.x : 0
+    y: box ? box.y : 0
+    width: box ? box.w : 0
+    height: box ? box.h : 0
+    visible: ready
+    opacity: 0
+    onReadyUrlChanged: {
+      // Drop the old plate immediately, then reveal the selected one when its pixels are available.
+      revealBackdrop.stop();
+      opacity = 0;
+      if (readyUrl) revealBackdrop.start();
+    }
+    NumberAnimation {
+      id: revealBackdrop
+      target: backdropLayer
+      property: "opacity"
+      from: 0
+      to: 1
+      duration: 220
+    }
+    property var source: ink
+    property color printGrade: back.light.grade
+    property real gradeAmount: back.light.gradeAmount
+    fragmentShader: "manga-backdrop.frag.qsb"
+  }
+
   Shape {
     anchors.fill: parent
-    opacity: back.pattern ? back.pattern.opacity : 0
+    property real patternOpacity: back.pattern ? back.pattern.opacity : 0
+    opacity: patternOpacity * (1 - (backdropLayer.ready ? backdropLayer.opacity : 0))
     visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: 220 } }
+    Behavior on patternOpacity { NumberAnimation { duration: 220 } }
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
       strokeColor: back.pattern ? back.g(back.pattern.stroke) : "transparent"
@@ -158,7 +199,7 @@ Item {
           y: -14
           width: folder.width
           height: folder.height + 14
-          source: back.art["digging-folder-" + folder.modelData.skin] ?? ""
+          source: back.cutawayArt["digging-folder-" + folder.modelData.skin] ?? ""
           visible: folder.painted
           asynchronous: true
           smooth: true

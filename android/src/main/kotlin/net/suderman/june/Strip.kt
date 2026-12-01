@@ -58,12 +58,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
@@ -237,7 +237,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
                 items(count, key = { shown.getJSONObject(count - 1 - it).getString("id") }) { i ->
                     val panel = shown.getJSONObject(count - 1 - i)
                     Box(if (panel.getString("id") == marked) Modifier.border(4.dp, palette.accent) else Modifier) {
-                        PanelView(panel, newest = i == 0, width.value, m, decisions, avatar, now, sky, link, palette)
+                        PanelView(panel, newest = i == 0, width.value, m, decisions, avatar, art, now, sky, link, palette)
                     }
                 }
             }
@@ -786,7 +786,7 @@ private fun path(d: String): Path = PathParser().parsePathString(d).toPath()
 
 /** One panel: its ground, June framed into her clip, the words where the layout put them, and the frame over all. */
 @Composable
-private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONObject, decisions: Decisions, avatar: Avatar, now: Long, sky: JSONObject?, link: Link, palette: Look.Palette) {
+private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONObject, decisions: Decisions, avatar: Avatar, artVersion: Int, now: Long, sky: JSONObject?, link: Link, palette: Look.Palette) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val textWidth = m.getDouble("textWidth").toFloat()
@@ -797,7 +797,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     }
     val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()) })
     val skyText = sky?.toString()
-    val layout by produceState<JSONObject?>(null, key, width, sizes.toString(), now / 60_000, skyText, palette.neon) {
+    val layout by produceState<JSONObject?>(null, key, width, sizes.toString(), artVersion, now / 60_000, skyText, palette.neon) {
         value = runCatching { JSONObject(decisions.call("layout", panel, width.toDouble(), sizes, now.toDouble(), -1, sky, palette.neon)) }
             .onFailure { android.util.Log.w(TAG, "layout failed: $it") }.getOrNull()
     }
@@ -810,7 +810,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     val image by produceState<ImageBitmap?>(null, pose?.optString("url")) { value = pose?.optString("url")?.takeIf { it.isNotEmpty() }?.let { avatar.image(it) } }
     val scene = l.optJSONObject("scene")
     PanelActions(panel, link, Modifier.width(width.dp).height(l.getDouble("height").dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
-        if (scene != null) SceneView(scene, avatar, panel.optInt("seed"))
+        if (scene != null) SceneView(scene, avatar, artVersion)
         scene?.optJSONObject("cutaway")?.let { CutawayView(it, avatar) }
         val art = l.optJSONObject("art")
         val clip = l.getJSONObject("clip")
@@ -912,9 +912,42 @@ private val STARS = listOf(0.12f to 0.2f, 0.44f to 0.1f, 0.7f to 0.26f, 0.3f to 
  * of focus behind a close framing; then the lamp's warm pool after dark.
  */
 @Composable
-private fun SceneView(scene: JSONObject, avatar: Avatar, seed: Int) {
+private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
     val density = LocalDensity.current.density
-    scene.optJSONObject("pattern")?.let { pattern ->
+    val backdrop = scene.optJSONObject("backdropArt")
+    val backdropUrl = backdrop?.getString("url")
+    val backdropImage by key(avatar, backdropUrl) {
+        produceState<ImageBitmap?>(null, artVersion) {
+            value = backdropUrl?.let { avatar.image(it) }
+        }
+    }
+    val picture = backdropImage
+    if (picture != null && backdrop != null) {
+        val box = backdrop.getJSONObject("box")
+        val grade = Look.color(scene.getString("grade"))
+        val amount = scene.getDouble("gradeAmount").toFloat()
+        val paint = remember(grade, amount) {
+            val matrix = android.graphics.ColorMatrix().apply {
+                setScale(1 - amount + amount * grade.red, 1 - amount + amount * grade.green, 1 - amount + amount * grade.blue, 1f)
+            }
+            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
+            }
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            val x = box.getDouble("x")
+            val y = box.getDouble("y")
+            val bounds = android.graphics.RectF(
+                (x * density).toFloat(), (y * density).toFloat(),
+                ((x + box.getDouble("w")) * density).toFloat(), ((y + box.getDouble("h")) * density).toFloat()
+            )
+            clipRect {
+                drawIntoCanvas { it.nativeCanvas.drawBitmap(picture.asAndroidBitmap(), null, bounds, paint) }
+            }
+        }
+    }
+    val pattern = scene.optJSONObject("pattern")
+    if (picture == null && pattern != null) {
         val shape = remember(pattern.optString("path")) { path(pattern.optString("path")) }
         Canvas(Modifier.fillMaxSize()) {
             scale(density, density, pivot = Offset.Zero) {

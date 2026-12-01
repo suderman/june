@@ -84,7 +84,7 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
 		return e;
 	});
 	const out = Object.assign({}, laid.layout, { elements, pose: laid.pose, tint: tint(panel.id, dark === true), markShapes: compose.MARK_SHAPES });
-	out.scene = scene(panel, out, laid.pose, sizes, width, now ?? Date.now(), hourOverride ?? -1, sky ?? null, dark === true);
+	out.scene = scene(panel, out, laid.pose, width, now ?? Date.now(), hourOverride ?? -1, sky ?? null, dark === true);
 	return out;
 }
 
@@ -93,8 +93,8 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
  * pattern, her room with the window's sky, sun, stars, weather, view, and props, how far out of focus it is, the
  * lamp, and how she is graded and lit; or a cutaway's panes, chain, or drawers while she works.
  */
-function scene(panel, laid, pose, sizes, width, now, hourOverride, sky, dark) {
-	const sc = scenery.panelScene({ panel, layout: laid, pose, sizes, width, now, hourOverride, sky, scenery: rooms, dark });
+function scene(panel, laid, pose, width, now, hourOverride, sky, dark) {
+	const sc = scenery.panelScene({ panel, layout: laid, pose, width, now, hourOverride, sky, scenery: rooms, dark });
 	const L = sc.light;
 	const g = (c) => (c === "transparent" ? c : light.graded(c, L));
 	const back = sc.backdrop;
@@ -103,6 +103,7 @@ function scene(panel, laid, pose, sizes, width, now, hourOverride, sky, dark) {
 	const win = sc.roomPlace ? sc.roomPlace.window : null;
 	return {
 		kind: back.kind,
+		backdropArt: sc.backdropArt,
 		cutaway: back.kind === "cutaway" ? Object.assign({ scene: back.scene, art: sc.cutawayArt }, light.cutaway(back, width, laid.height, sc.seed, sc.clear)) : null,
 		ground,
 		pattern: pattern ? { path: light.patternPath(back.pattern, width, laid.height, sc.faceCentre, sc.seed), stroke: g(pattern.stroke), fill: g(pattern.fill), width: pattern.width, opacity: pattern.opacity } : null,

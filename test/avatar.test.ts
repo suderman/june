@@ -173,6 +173,12 @@ test("bad backgrounds name each problem", () => {
 	const plate = { file: "plates/hills.svg", size: [800, 500], season: "autumn" };
 	assert.doesNotThrow(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, backgrounds: { rooms: { study: room }, plates: { hills: plate }, props: { fan: prop } } }));
 	const bad = (backgrounds: unknown) => () => parseManifest({ version: 1, size: [64, 64], expressions: idle, backgrounds } as never);
+	assert.doesNotThrow(bad({
+		backdrops: Object.fromEntries(["focus", "gloom", "calm", "bubbles", "sparkle", "burst"].map((name) => [name, `backgrounds/${name}.webp`])),
+		foregroundDesk: "backgrounds/foreground-desk.webp",
+	}));
+	assert.throws(bad({ backdrops: { thunder: "thunder.webp" } }), /backgrounds.backdrops.thunder: must be one of/);
+	assert.throws(bad({ backdrops: { gloom: "../gloom.webp", calm: "calm.svg" } }), /gloom: file must be a .webp[\s\S]*calm: file must be a .webp/);
 	const variant = { file: "rooms/study-dark.webp", size: [3200, 2000], window: [0.4, 0.1, 0.3, 0.4], spots: { sill: [[0.5, 0.52]] } };
 	const themed = { settings: ["desk"], variants: { dark: variant } };
 	assert.doesNotThrow(bad({ rooms: { study: themed }, props: { fan: prop } }));
@@ -196,6 +202,6 @@ test("bad backgrounds name each problem", () => {
 	assert.throws(bad({ cutaways: { "delegating-pane": "cutaways/delegating-pane.webp" } }), /delegating-pane is not one of digging-ground/);
 	for (const file of ["../digging-ground.webp", "cutaways//ground.webp", "digging-ground.png", 7])
 		assert.throws(bad({ cutaways: { "digging-ground": file } }), /cutaways.digging-ground must be a .webp path inside the set/);
-	assert.throws(bad({ lawns: {} }), /lawns is not rooms, plates, props, foregroundDesk, or cutaways/);
+	assert.throws(bad({ lawns: {} }), /backgrounds: unknown field lawns/);
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { "idle-sat": { file: "a.svg", size: [10, 10], expression: "idle", face: [0, 0, 1, 1], mouth: [0.5, 0.5], facing: "front", setting: "garden" } } } as never), /setting must be one of/);
 });

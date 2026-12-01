@@ -7,7 +7,7 @@ import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, file
 import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
-import { CALM_GROUND, LONG_SHARE, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
+import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
 import { CUTAWAY_PIECES as SCENE_CUTAWAY_PIECES, MAX_PROPS, focusBlur, panelScene, SEASONS as SCENE_SEASONS, SETTINGS as SCENE_SETTINGS, SPOTS, choosePlate, chooseProps, chooseRoom, mergeScenery, placeProps, placeRoom, readScenery, roomPoint, season } from "../desktop/scenery.mjs";
 import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src/avatar.ts";
 import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizeTab, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
@@ -19,7 +19,7 @@ import { replyParts } from "../src/artifact.ts";
 import { fold } from "../src/transcript.ts";
 import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
-import { panels as phonePanels, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
+import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
 	const arrived = new Date(2026, 10, 30, 0, 50).getTime();
@@ -739,7 +739,7 @@ test("a panel is lit by when its words were written, and a live one by the clock
 	assert.equal(moment(panels([user("u1"), june("a1", "no times")])[0]), null);
 });
 
-test("behind her: a cutaway while tools run, a calm ground or a rare face's effect when settled, a flat tint when long", () => {
+test("behind her: a cutaway while tools run, a calm ground or a rare face's effect when settled, the room otherwise", () => {
 	const tool = (id, name, summary, status = "running") => ({ kind: "tool", id, name, summary, status });
 	const digging = panels([user("u1", "anything new?"), tool("t1", "notmuch_search", "query=tag:inbox"), tool("t2", "read", "path=/home/jon/org/work/june.org")]);
 	const dig = backdrop(digging[0], { live: true });
@@ -767,10 +767,22 @@ test("behind her: a cutaway while tools run, a calm ground or a rare face's effe
 	assert.deepEqual(backdrop(faced("gentle")), { kind: "calm" });
 	assert.deepEqual(backdrop(faced("warm")), { kind: "room" }, "a common face keeps her room");
 	assert.deepEqual(backdrop(panels([user("u1"), june("a1", "ok")])[0]), { kind: "room" }, "a stand-in never earns an effect");
-	assert.deepEqual(backdrop(faced("surprised"), { share: LONG_SHARE + 0.1 }), { kind: "flat" });
 	assert.ok(CALM_GROUND && Object.keys(PATTERNS).length === 5);
 	assert.equal(place({ name: "bash", summary: "command=git status" }), "shell");
 	assert.equal(place({ name: "org_search", summary: "query=june" }), "org");
+});
+
+test("dense panels keep the backdrop picked for their reply at desktop and phone widths", () => {
+	for (const width of [360, 820]) {
+		const sizes = [{ kind: "june", w: metrics(width).textWidth, h: 1000 }];
+		for (const [expression, kind] of [["warm", "room"], ["gentle", "calm"], ["surprised", "abstract"]]) {
+			const panel = { ...panels([{ ...june("a1", "ok"), expression }])[0], side: "left", pose: null };
+			const { layout } = panelLayout({ panel, width, sizes });
+			assert.ok(sizes[0].w * sizes[0].h > width * layout.height / 2, "exercise the old cutoff");
+			assert.equal(panelScene({ panel, layout, pose: null, width, now: 0 }).backdrop.kind, kind);
+			assert.equal(phoneLayout(panel, width, sizes, 0).scene.kind, kind);
+		}
+	}
 });
 
 test("abstract patterns fill the panel, and focus lines and a burst centre on her face", () => {
@@ -964,9 +976,9 @@ test("an inset has its own room, covering the inset, and the panel around it has
 	const panel = { id: "p", side: "right", elements: [] };
 	const clip = { x: 500, y: 18, w: 240, h: 300, inset: true };
 	const layout = { height: 700, framing: "bust", clip, face: { x: 560, y: 60, w: 90, h: 110 }, elements: [{ x: 18, y: 18, w: 460, h: 660 }] };
-	const scene = panelScene({ panel, layout, pose, sizes: [{ w: 460, h: 660 }], width: 760, now: Date.UTC(2026, 10, 8, 18), hourOverride: 12, scenery: { rooms: [study], plates: [], props: scenery.props } });
+	const scene = panelScene({ panel, layout, pose, width: 760, now: Date.UTC(2026, 10, 8, 18), hourOverride: 12, scenery: { rooms: [study], plates: [], props: scenery.props } });
 	assert.equal(scene.inset, clip);
-	assert.ok(scene.room, "a room even where a long panel would have a flat ground");
+	assert.ok(scene.room, "the inset keeps its own room above the outer tint");
 	const place = scene.roomPlace;
 	assert.ok(place.x <= 0.01 && place.y <= 0.01 && place.x + place.w >= clip.w - 0.01 && place.y + place.h >= clip.h - 0.01, "the room covers the inset, in its coordinates");
 	assert.deepEqual(scene.props, [], "no props in so small a picture");
@@ -1339,14 +1351,14 @@ test("a panel's scene is decided once for every client: the hour's light, her ro
 	const [panel] = composeStrip(panels(items), { running: false }, poses, { sides: {}, poseIds: {}, livePoses: {} });
 	const sizes = [{ kind: "user", w: 140, h: 44 }, { kind: "june", w: 260, h: 70 }];
 	const { layout, pose } = panelLayout({ panel, width: 700, sizes, poses });
-	const scene = panelScene({ panel, layout, pose, sizes, width: 700, now: at, sky: null, scenery: sceneryAll });
+	const scene = panelScene({ panel, layout, pose, width: 700, now: at, sky: null, scenery: sceneryAll });
 	assert.equal(scene.when, at, "lit by its own time");
 	assert.equal(scene.backdrop.kind, "room");
 	assert.ok(scene.room && scene.roomPlace && scene.roomPlace.window, "her room for her pose, with its window");
 	assert.ok(scene.light.lampOn > 0, "the lamp on at half past nine");
 	assert.equal(scene.weather, null, "no sky, no weather");
 	assert.ok(scene.props.some((p) => p.id === "pumpkin"), "October brings the pumpkin out where it fits");
-	const noon = panelScene({ panel, layout, pose, sizes, width: 700, now: at, hourOverride: 12, sky: null, scenery: sceneryAll });
+	const noon = panelScene({ panel, layout, pose, width: 700, now: at, hourOverride: 12, sky: null, scenery: sceneryAll });
 	assert.equal(noon.light.lampOn, 0, "a previewed noon turns the lamp off");
 });
 
