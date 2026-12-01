@@ -36,7 +36,9 @@
   (let ((config (org-dispatch--config)))
     (org-dispatch--configure-zone config)
     (org-dispatch--configure-host-routing config))
-  (setq org-dispatch--agenda-memo nil))
+  ;; Roster file owners are read once per process; read them again for each request.
+  (setq org-dispatch--agenda-memo nil
+        org-dispatch--owners 'unread))
 
 (defun june-org-server--run (op args)
   "Run OP with ARGS, as the org-edit wrapper or the agenda export would, and return what it printed."

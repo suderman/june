@@ -24,6 +24,9 @@ export class OrgEditError extends Error {
 	}
 }
 
+/** What the daemon, the boards and the tools need from an Org engine: this one, or the host runner's (src/host.ts). */
+export type OrgEngine = Pick<OrgWorker, "edit" | "agenda" | "stop">;
+
 type Pending = { resolve: (out: string) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; timeout?: OrgWorkerDown };
 
 export type OrgWorkerOptions = {

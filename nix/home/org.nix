@@ -1,5 +1,6 @@
 # The Org agent system: org-edit, herdr-link and herdr-notify wherever June is enabled, with programs.june.dispatch.enable
-# the dispatcher every minute, and with programs.june.notify.watch the one hc event watcher. Each command, the prompts
+# the dispatcher every minute, and with programs.june.notify.watch the one hc event watcher. With programs.june.host.enable
+# the host runner starts the dispatcher's passes instead of its timer. Each command, the prompts
 # included, runs from the source every June wrapper selects (../source.nix); ~/.config/june/skills is the packaged copy.
 self: {
   config,
@@ -138,7 +139,35 @@ in {
       Install.WantedBy = ["timers.target"];
     };
 
-    systemd.user.timers.org-dispatch = lib.mkIf cfg.dispatch.enable {
+    # The host runner owns the host's dispatcher passes in place of the timer. While it holds its lock, a pass started
+    # any other way skips, so a timer left from the generation before never makes a second dispatcher.
+    systemd.user.services.june-host = lib.mkIf cfg.host.enable {
+      Unit = {
+        Description = "June's host runner: the resident Org engine and the dispatcher's passes";
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 5;
+      };
+      Service = {
+        Type = "simple";
+        ExecStart = "${lib.getExe cfg.package} host";
+        # No PATH of its own: the pass, the org-dispatch wrapper, gets the user manager's environment as the timer's
+        # service gave it. The june wrapper adds this host's Emacs and flock after that PATH, for the engine and the locks.
+        Environment = lib.optional cfg.dispatch.enable "JUNE_HOST_DISPATCH=${lib.getExe orgDispatch}";
+        # Private files and socket, as the daemon's own engine made them under june.service: a project the engine creates
+        # under ~/org keeps the folder's default ACL rather than being chmod'ed world-readable.
+        UMask = "0077";
+        Restart = "on-failure";
+        RestartSec = 10;
+        # 75: another runner holds the host, which a restart cannot change.
+        RestartPreventExitStatus = 75;
+        # SIGTERM reaches the runner alone, which lets a pass that may be launching a worker finish first.
+        KillMode = "mixed";
+        TimeoutStopSec = 150;
+      };
+      Install.WantedBy = ["default.target"];
+    };
+
+    systemd.user.timers.org-dispatch = lib.mkIf (cfg.dispatch.enable && !cfg.host.enable) {
       Unit.Description = "Check Org for autonomous tasks every minute";
       Timer = {
         OnCalendar = "minutely";

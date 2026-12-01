@@ -9,7 +9,7 @@ import { dirname, join, relative } from "node:path";
 import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus, type Quota, type SlotStatus } from "./accounts.ts";
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
-import { type OrgWorker, OrgWorkerDown } from "./org-worker.ts";
+import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
 import { assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
@@ -173,7 +173,7 @@ export function exportArgv(listFile: string, env: Record<string, string> = {}): 
 }
 
 /** Run the export and shape it. The JSON is the last line; Org may log before it. */
-export async function loadAgenda(listFile: string, root: string, run: Run = runProcess, env?: Record<string, string>, now = Date.now(), org?: OrgWorker): Promise<Agenda> {
+export async function loadAgenda(listFile: string, root: string, run: Run = runProcess, env?: Record<string, string>, now = Date.now(), org?: OrgEngine): Promise<Agenda> {
 	// June's long-running Emacs keeps the files read and each file's day entries; a one-off Emacs when it is down.
 	let out: string | undefined;
 	if (org) {
@@ -403,7 +403,7 @@ export type BoardsOptions = {
 	/** Extra environment for the Emacs export, for tests. */
 	env?: Record<string, string>;
 	/** June's long-running Emacs, which reads the agenda when it is up. */
-	org?: OrgWorker;
+	org?: OrgEngine;
 	/** How often the agents are checked while a client subscribes. */
 	agentsMs?: number;
 	/** How often the agenda is recomputed while a client subscribes, beside file changes. */
@@ -426,7 +426,7 @@ export class Boards {
 	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here">> & {
 		env?: Record<string, string>;
 		herdr: Herdr;
-		org?: OrgWorker;
+		org?: OrgEngine;
 		dataDir?: string;
 		stateDir?: string;
 		configFile?: string;

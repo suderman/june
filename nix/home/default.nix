@@ -14,11 +14,14 @@ self: {
   daemonHostLine = lib.optionalString (cfg.daemonHost != null) "export JUNE_DAEMON_HOST=\"\${JUNE_DAEMON_HOST:-${cfg.daemonHost}}\"";
   # Run a writable checkout when one is selected, so code changes need only a restart; otherwise run the pinned
   # package. Every June wrapper selects the same way (../source.nix), so ~/.config/june/source switches them together.
+  # Emacs, flock and sh go after the caller's PATH, for june host's Org engine and its locks (the Lisp holds
+  # org-dispatch.lock through flock and sh) on hosts whose PATH lacks them, without shadowing what the caller chose.
   wrapper = pkgs.writeShellApplication {
     name = "june";
     runtimeInputs = [pkgs.coreutils pkgs.ripgrep pkgs.openssh pkgs.wl-clipboard pkgs.poppler-utils pkgs.libsecret pkgs.git pkgs.yq-go];
     text = ''
       ${daemonHostLine}
+      export PATH="''${PATH:+$PATH:}${lib.makeBinPath [cfg.emacsPackage pkgs.util-linux pkgs.bash]}"
       export ICU_TIMEZONE_FILES_DIR=${june.timezoneData}
       ${import ../source.nix lib cfg.source}
       if [[ -n $source ]]; then
@@ -38,6 +41,10 @@ in {
       codex, pi, agy) in ~/.local/bin, so the host's harness modules hand June their own launchers at
       ~/.local/libexec/june/<harness> instead of linking those names there, and check this option to decide'';
     dispatch.enable = lib.mkEnableOption "the Org dispatcher, which runs AUTO headings for this host";
+    host.enable = lib.mkEnableOption ''
+      June's host runner here (june host, the june-host service): the resident Org engine that June's daemon on this
+      host uses instead of its own, and with dispatch.enable the dispatcher's pass each minute, as a separate batch
+      Emacs, in place of the org-dispatch timer. Disabling it brings the timer back'';
     orgWork = {
       enable = lib.mkEnableOption "the weekly tidy of this host's ~/.local/state/org-work runtime folders (june org-work --clean), on each host where agents work, as each runs its own dispatcher";
       keep = lib.mkOption {

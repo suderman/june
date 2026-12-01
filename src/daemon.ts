@@ -61,6 +61,7 @@ import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
+import { hostSocket, PreferredEngine } from "./host.ts";
 import { Pushes } from "./push.ts";
 import { createDispatchExtension, instanceId } from "./tools/dispatch.ts";
 import { createTeamExtension } from "./tools/team.ts";
@@ -147,7 +148,13 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const herdr = new Herdr(config.herdr);
 		const phones = new Phones();
 		let boards: Boards | undefined;
-		const orgWorker = new OrgWorker({ log, env: { JUNE_CONFIG_DIR: paths.config, ORG_EDIT_PROTECTED: protectedOf(config.org).join(":") } });
+		// The host runner's Org engine when one runs here with the same settings (src/host.ts), else the daemon's own.
+		const orgWorker = new PreferredEngine({
+			socket: hostSocket(paths),
+			local: new OrgWorker({ log, env: { JUNE_CONFIG_DIR: paths.config, ORG_EDIT_PROTECTED: protectedOf(config.org).join(":") } }),
+			expect: { configDir: paths.config, protected: protectedOf(config.org).join(":") },
+			log,
+		});
 		const taskCommands = new TaskCommands(undefined, orgWorker, [`JUNE_CONFIG_DIR=${paths.config}`, `ORG_EDIT_PROTECTED=${protectedOf(config.org).join(":")}`]);
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),

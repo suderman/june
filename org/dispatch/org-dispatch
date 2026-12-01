@@ -20,7 +20,24 @@ batch=(emacs -Q --batch -l "$ORG_DISPATCH_EL")
 
 case ${1:-run} in
   # The run takes the lock itself, after listing the agenda files (org-dispatch--with-lock).
-  run) exec "${batch[@]}" -f org-dispatch-run ;;
+  run)
+    # A host runner (june host) that starts this host's passes holds this lock, so a pass started any other way, such as
+    # the minutely timer left behind by a rollout, skips rather than make a second dispatcher on the host. Only 75
+    # means another holder; a lock that cannot be checked is an error, never a silent skip.
+    owner="${XDG_RUNTIME_DIR:-/tmp}/june-host-dispatch.lock"
+    if [[ -z ${JUNE_HOST_PASS:-} && -e $owner ]]; then
+      status=0
+      flock -n -E 75 "$owner" true || status=$?
+      if [[ $status == 75 ]]; then
+        echo "june host starts this host's dispatcher passes; skipping this one" >&2
+        exit 0
+      elif [[ $status != 0 ]]; then
+        echo "could not check $owner (exit $status); not running a pass" >&2
+        exit "$status"
+      fi
+    fi
+    exec "${batch[@]}" -f org-dispatch-run
+    ;;
   scan) exec "${batch[@]}" -f org-dispatch-scan ;;
   reconcile)
     [[ $# -eq 2 && $2 == --dry-run ]] || { echo "only reconcile --dry-run is supported; enabled runs retire workers" >&2; exit 2; }

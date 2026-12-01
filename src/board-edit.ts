@@ -8,7 +8,7 @@ import { SETTABLE, states } from "./task-states.ts";
 import { join } from "node:path";
 import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
-import { OrgEditError, type OrgWorker } from "./org-worker.ts";
+import { OrgEditError, type OrgEngine } from "./org-worker.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { findCard, readClankers } from "./roster.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
@@ -47,7 +47,7 @@ export class TaskEdits {
 	readonly #dataDir: string | undefined;
 
 	/** ORG, June's long-running Emacs, makes the edits when it is up; RUN runs the org-edit wrapper otherwise. */
-	constructor(config: Config, run: Run = runProcess, org?: OrgWorker, dataDir?: string, commands = new TaskCommands(run, org)) {
+	constructor(config: Config, run: Run = runProcess, org?: OrgEngine, dataDir?: string, commands = new TaskCommands(run, org)) {
 		this.#config = config;
 		this.#commands = commands;
 		this.#dataDir = dataDir;

@@ -257,6 +257,9 @@ function protectedFiles(value: unknown): string[] {
 	return value.map((f: string) => f.trim());
 }
 
+/** The protected files config.json names, as loadConfig reads them, for commands that need no model, such as june host. */
+export const protectedInFile = (p: Paths): readonly string[] => protectedFiles({ ...DEFAULTS.org, ...readConfigFile(p).org }.protected);
+
 /** config.json over the defaults, with the machine's settings from the environment. */
 export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.env): Config {
 	const raw = readConfigFile(p);

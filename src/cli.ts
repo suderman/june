@@ -2,9 +2,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { createLogger } from "./runtime.ts";
-import { daemonHost, loadConfig, paths, readConfigFile, readEnvFiles, shortHostname, topologyOf } from "./config.ts";
+import { daemonHost, loadConfig, paths, protectedInFile, readConfigFile, readEnvFiles, shortHostname, topologyOf } from "./config.ts";
 import { startDaemon } from "./daemon.ts";
 import { parseSince, renderHistory } from "./history.ts";
 import { formatSize } from "./inbox.ts";
@@ -81,6 +81,10 @@ const USAGE = `usage:
   june doctor             check configuration and dependencies
   june init [NAME]        create missing personal files from the templates, for NAME or user.name
   june serve              run the daemon
+  june host               run this host's runner: the resident Org engine for June's daemon and, when
+                          JUNE_HOST_DISPATCH names org-dispatch, its pass each minute in place of the timer
+  june host status [--json]
+                          whether a runner owns this host, its dispatcher passes and the last one's result
   june telegram           run the Telegram bridge, a client of the daemon`;
 
 /** USAGE's entries for COMMAND, each with its continuation lines; the whole text when none names it. */
@@ -123,6 +127,8 @@ async function main(argv: string[]): Promise<number> {
 		}
 		case "serve":
 			return serve();
+		case "host":
+			return host(args, json);
 		case "telegram": {
 			const { runTelegram } = await import("./telegram.ts");
 			return runTelegram();
@@ -264,6 +270,60 @@ async function serve(): Promise<number> {
 	});
 	await daemon.close();
 	return 0;
+}
+
+async function host(args: string[], json: boolean): Promise<number> {
+	const { HostOwned, hostRequest, hostSocket, startHost } = await import("./host.ts");
+	const p = paths();
+	const socket = hostSocket(p);
+	if (args[0] === "status" && args.length === 1) {
+		const reply = await hostRequest(socket, { op: "status" }, 5_000).catch(() => undefined);
+		if (!reply?.ok || !reply.status) {
+			if (json) console.log(JSON.stringify({ ok: false, socket, error: "no host runner" }));
+			else console.error(`No June host runner is running (${socket})`);
+			return 3;
+		}
+		const s = reply.status;
+		if (json) console.log(JSON.stringify({ ok: true, ...s }));
+		else {
+			console.log(`host runner pid ${s.pid} since ${s.startedAt}, socket ${s.socket}`);
+			console.log(s.dispatch ? `dispatcher: ${s.passes} passes, ${s.skipped} skipped${s.running ? `, one running since ${s.running.startedAt}` : ""}` : "dispatcher: not run here");
+			if (s.last) console.log(`last pass ${s.last.startedAt} to ${s.last.endedAt}, exit ${s.last.exit ?? s.last.signal}${s.last.timedOut ? " (timed out)" : ""}`);
+		}
+		return 0;
+	}
+	if (args.length > 0) {
+		console.error(usageFor("host"));
+		return 2;
+	}
+	// Private files for the engine and the passes however the runner is started, as june-host.service's UMask makes them.
+	process.umask(0o077);
+	const log = createLogger({ level: (process.env.JUNE_LOG_LEVEL as never) ?? "info" });
+	const { OrgWorker } = await import("./org-worker.ts");
+	const expect = { configDir: p.config, protected: protectedInFile(p).join(":") };
+	mkdirSync(p.runtime, { recursive: true, mode: 0o700 });
+	const dispatcher = process.env.JUNE_HOST_DISPATCH;
+	const engine = new OrgWorker({ log, env: { JUNE_CONFIG_DIR: p.config, ORG_EDIT_PROTECTED: expect.protected } });
+	let runner;
+	try {
+		runner = await startHost({ socket, engine, expect, log, ...(dispatcher ? { dispatch: { argv: [dispatcher, "run"] } } : {}) });
+	} catch (error) {
+		engine.stop();
+		console.error(error instanceof Error ? error.message : String(error));
+		return error instanceof HostOwned ? 75 : 1;
+	}
+	let lost = false;
+	await Promise.race([
+		new Promise<void>((resolve) => {
+			process.once("SIGTERM", resolve);
+			process.once("SIGINT", resolve);
+		}),
+		runner.lost.then(() => {
+			lost = true;
+		}),
+	]);
+	await runner.close();
+	return lost ? 1 : 0;
 }
 
 async function connect(socket: string): Promise<Client | undefined> {
