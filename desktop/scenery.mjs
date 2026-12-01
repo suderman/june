@@ -18,6 +18,20 @@ const size = (s) => Array.isArray(s) && s.length === 2 && s[0] > 0 && s[1] > 0;
 const point = (p) => Array.isArray(p) && p.length === 2 && fraction(p[0]) && fraction(p[1]);
 const monthDay = (s) => typeof s === "string" && /^\d\d-\d\d$/.test(s);
 
+function readRoomArt(art, base) {
+	if (typeof art?.file !== "string" || !art.file || !size(art.size)) return null;
+	const w = art.window;
+	const spots = {};
+	for (const spot of SPOTS) spots[spot] = Array.isArray(art.spots?.[spot]) ? art.spots[spot].filter(point) : [];
+	return {
+		url: base + art.file,
+		width: art.size[0],
+		height: art.size[1],
+		window: Array.isArray(w) && w.length === 4 && w.every(fraction) && w[2] > 0 && w[3] > 0 ? { x: w[0], y: w[1], w: w[2], h: w[3] } : null,
+		spots,
+	};
+}
+
 /**
  * One set's rooms, window views, and props, with image URLs under `base`. An entry the desktop client cannot use is skipped, so
  * one bad entry never blanks a panel.
@@ -26,20 +40,14 @@ export function readScenery(manifest, base) {
 	const b = manifest && typeof manifest.backgrounds === "object" && manifest.backgrounds !== null ? manifest.backgrounds : {};
 	const rooms = [];
 	for (const [id, r] of Object.entries(b.rooms ?? {})) {
-		if (typeof r?.file !== "string" || !size(r.size)) continue;
+		const art = readRoomArt(r, base);
+		const light = readRoomArt(r?.variants?.light, base);
+		const dark = readRoomArt(r?.variants?.dark, base);
+		if (!art && !light && !dark) continue;
 		const settings = Array.isArray(r.settings) ? r.settings.filter((s) => SETTINGS.includes(s)) : [];
-		const w = r.window;
-		const spots = {};
-		for (const spot of SPOTS) spots[spot] = Array.isArray(r.spots?.[spot]) ? r.spots[spot].filter(point) : [];
-		rooms.push({
-			id,
-			url: base + r.file,
-			width: r.size[0],
-			height: r.size[1],
-			settings: settings.length > 0 ? settings : ["desk"],
-			window: Array.isArray(w) && w.length === 4 && w.every(fraction) && w[2] > 0 && w[3] > 0 ? { x: w[0], y: w[1], w: w[2], h: w[3] } : null,
-			spots,
-		});
+		const room = Object.assign({ id, settings: settings.length > 0 ? settings : ["desk"] }, art);
+		if (light || dark) room.variants = { light, dark };
+		rooms.push(room);
 	}
 	const plates = [];
 	for (const [id, p] of Object.entries(b.plates ?? {})) {
@@ -63,17 +71,38 @@ export function readScenery(manifest, base) {
 	return { rooms, plates, props };
 }
 
-/** Several sets' scenery in order, the first set winning a shared id. */
+/** A theme's art in this set, or the room's theme-neutral art. */
+function roomArt(room, mode) {
+	return room.variants?.[mode] ?? (room.url ? room : null);
+}
+
+/** Several sets in order. A lower set can supply missing art for a room with the same id. */
 export function mergeScenery(sets) {
 	const out = { rooms: [], plates: [], props: [] };
-	const seen = { rooms: {}, plates: {}, props: {} };
-	for (const set of sets)
-		for (const kind of ["rooms", "plates", "props"])
+	const seen = { plates: new Set(), props: new Set() };
+	const roomIndex = new Map();
+	for (const set of sets) {
+		for (const room of set?.rooms ?? []) {
+			const i = roomIndex.get(room.id);
+			if (i === undefined) {
+				roomIndex.set(room.id, out.rooms.length);
+				out.rooms.push(room);
+			} else {
+				const first = out.rooms[i];
+				const light = roomArt(first, "light");
+				const dark = roomArt(first, "dark");
+				if (!light || !dark) out.rooms[i] = Object.assign({}, first, {
+					variants: { light: light ?? roomArt(room, "light"), dark: dark ?? roomArt(room, "dark") },
+				});
+			}
+		}
+		for (const kind of ["plates", "props"])
 			for (const item of set?.[kind] ?? [])
-				if (!seen[kind][item.id]) {
-					seen[kind][item.id] = true;
+				if (!seen[kind].has(item.id)) {
+					seen[kind].add(item.id);
 					out[kind].push(item);
 				}
+	}
 	return out;
 }
 
@@ -89,11 +118,13 @@ export function season(date) {
 }
 
 /** The room for a pose's setting, by `seed` among those that serve it; any room when none does. Null without rooms. */
-export function chooseRoom(rooms, setting, seed = 0) {
+export function chooseRoom(rooms, setting, seed = 0, dark = false) {
 	if (rooms.length === 0) return null;
 	const fit = rooms.filter((r) => r.settings.includes(setting ?? "desk"));
 	const from = fit.length > 0 ? fit : rooms;
-	return from[seed % from.length];
+	const room = from[seed % from.length];
+	const art = roomArt(room, dark ? "dark" : "light") ?? roomArt(room, dark ? "light" : "dark");
+	return !art || art === room ? room : Object.assign({}, art, { id: room.id, settings: room.settings });
 }
 
 /** The view through the window for the season, by `seed` among several; null when the set has none for it. */
@@ -201,7 +232,7 @@ export function placeProps(props, room, place, w, h, obstacles = []) {
  * from the last few hours only), the props the day brings out placed clear of her face and the words, and how far out
  * of focus it is. `sizes` are the elements' measured sizes; `scenery` is mergeScenery's.
  */
-export function panelScene({ panel, layout, pose, sizes, width, now, hourOverride = -1, sky = null, scenery }) {
+export function panelScene({ panel, layout, pose, sizes, width, now, hourOverride = -1, sky = null, scenery, dark = false }) {
 	const when = moment(panel) ?? now;
 	const light = look(hourOverride >= 0 ? hourOverride : hourOf(when), sunFor(hourOverride >= 0 ? now : when, sky));
 	let covered = 0;
@@ -213,7 +244,7 @@ export function panelScene({ panel, layout, pose, sizes, width, now, hourOverrid
 	const rooms = scenery ? scenery.rooms : [];
 	// An inset is a small picture of its own, as in a comic: it has its own room, placed in the inset's coordinates.
 	const inset = layout.clip && layout.clip.inset ? layout.clip : null;
-	const room = (back.kind === "room" || inset) && pose ? chooseRoom(rooms, pose.setting, seed) : null;
+	const room = (back.kind === "room" || inset) && pose ? chooseRoom(rooms, pose.setting, seed, dark) : null;
 	const roomPlace = room && width > 0 && layout.height > 0 ? placeRoom(room, inset ? inset.w : width, inset ? inset.h : layout.height, panel.side) : null;
 	const weather = sky && sky.condition && Math.abs(now - when) < WEATHER_MS ? sky : null;
 	const plate = room ? choosePlate(scenery.plates, season(new Date(when)), seed) : null;

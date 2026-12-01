@@ -94,7 +94,7 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
  * lamp, and how she is graded and lit; or a cutaway's panes, chain, or drawers while she works.
  */
 function scene(panel, laid, pose, sizes, width, now, hourOverride, sky, dark) {
-	const sc = scenery.panelScene({ panel, layout: laid, pose, sizes, width, now, hourOverride, sky, scenery: rooms });
+	const sc = scenery.panelScene({ panel, layout: laid, pose, sizes, width, now, hourOverride, sky, scenery: rooms, dark });
 	const L = sc.light;
 	const g = (c) => (c === "transparent" ? c : light.graded(c, L));
 	const back = sc.backdrop;

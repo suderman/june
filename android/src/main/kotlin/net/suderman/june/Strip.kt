@@ -33,6 +33,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -873,7 +874,8 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, seed: Int) {
         val sky = scene.getJSONObject("sky")
         val plate = scene.optJSONObject("plate")
         val props = scene.optJSONArray("props") ?: JSONArray()
-        val roomImage by produceState<ImageBitmap?>(null, room.optString("url")) { value = avatar.image(room.optString("url")) }
+        val roomUrl = room.getString("url")
+        val roomImage by key(roomUrl) { produceState<ImageBitmap?>(null) { value = avatar.image(roomUrl) } }
         val plateImage by produceState<ImageBitmap?>(null, plate?.optString("url")) { value = plate?.optString("url")?.let { avatar.image(it) } }
         val propImages by produceState(emptyMap<String, ImageBitmap>(), props.toString()) {
             value = (0 until props.length()).mapNotNull { i -> props.getJSONObject(i).optString("url").let { url -> avatar.image(url)?.let { url to it } } }.toMap()

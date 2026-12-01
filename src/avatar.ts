@@ -150,7 +150,8 @@ export type Manifest = {
  * `spots` are where props can stand, as [x, y] fractions marking a prop's bottom centre; `settings` are the pose
  * settings the room serves.
  */
-export type Room = { file: string; size: [number, number]; settings: Setting[]; window?: [number, number, number, number]; spots?: Partial<Record<(typeof SPOTS)[number], [number, number][]>>; description?: string };
+type RoomArt = { file: string; size: [number, number]; window?: [number, number, number, number]; spots?: Partial<Record<(typeof SPOTS)[number], [number, number][]>> };
+export type Room = Partial<RoomArt> & { settings: Setting[]; variants?: Partial<Record<"light" | "dark", RoomArt>>; description?: string };
 /** The view through a window in one season: hills, trees, sky left transparent so the client's sky shows. */
 export type Plate = { file: string; size: [number, number]; season: (typeof SEASONS)[number]; description?: string };
 /**
@@ -254,6 +255,24 @@ const monthDay = (s: unknown) => typeof s === "string" && /^(0[1-9]|1[0-2])-(0[1
 const record = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value);
 const slug = (name: string) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name);
 
+function roomArtErrors(at: string, art: Partial<RoomArt> | undefined): string[] {
+	const errors: string[] = [];
+	if (!imageFile(art?.file)) errors.push(`${at}: file must be a .png, .webp, or .svg path inside the set`);
+	if (!pixels(art?.size)) errors.push(`${at}: size must be [width, height] in pixels`);
+	const w = art?.window;
+	if (w !== undefined && (!Array.isArray(w) || w.length !== 4 || !w.every(fraction) || !(w[2]! > 0 && w[3]! > 0) || w[0]! + w[2]! > 1 || w[1]! + w[3]! > 1))
+		errors.push(`${at}: window must be [x, y, width, height] inside the image, as fractions`);
+	if (art?.spots !== undefined) {
+		if (!record(art.spots)) errors.push(`${at}: spots must be an object`);
+		else
+			for (const [spot, points] of Object.entries(art.spots)) {
+				if (!(SPOTS as readonly string[]).includes(spot)) errors.push(`${at}: ${spot} is not one of ${SPOTS.join(", ")}`);
+				if (!Array.isArray(points) || !points.every((p) => Array.isArray(p) && p.length === 2 && p.every(fraction))) errors.push(`${at}: spots.${spot} must list [x, y] fractions`);
+			}
+	}
+	return errors;
+}
+
 /** Problems with a manifest's optional backgrounds: rooms, window views, and props. */
 function backgroundErrors(data: unknown): string[] {
 	if (data === undefined) return [];
@@ -266,18 +285,15 @@ function backgroundErrors(data: unknown): string[] {
 	for (const [name, r] of Object.entries(rooms)) {
 		const at = `room ${name}`;
 		if (!slug(name)) errors.push(`${at}: name must be lowercase words joined by hyphens`);
-		if (!imageFile(r?.file)) errors.push(`${at}: file must be a .png, .webp, or .svg path inside the set`);
-		if (!pixels(r?.size)) errors.push(`${at}: size must be [width, height] in pixels`);
 		if (!listOf(r?.settings, SETTINGS)) errors.push(`${at}: settings must list some of ${SETTINGS.join(", ")}`);
-		const w = r?.window;
-		if (w !== undefined && (!Array.isArray(w) || w.length !== 4 || !w.every(fraction) || !(w[2]! > 0 && w[3]! > 0) || w[0]! + w[2]! > 1 || w[1]! + w[3]! > 1))
-			errors.push(`${at}: window must be [x, y, width, height] inside the image, as fractions`);
-		if (r?.spots !== undefined) {
-			if (!record(r.spots)) errors.push(`${at}: spots must be an object`);
+		if (r?.variants === undefined || [r.file, r.size, r.window, r.spots].some((field) => field !== undefined))
+			errors.push(...roomArtErrors(at, r));
+		if (r?.variants !== undefined) {
+			if (!record(r.variants) || Object.keys(r.variants).length === 0) errors.push(`${at}: variants must contain light or dark art`);
 			else
-				for (const [spot, points] of Object.entries(r.spots)) {
-					if (!(SPOTS as readonly string[]).includes(spot)) errors.push(`${at}: ${spot} is not one of ${SPOTS.join(", ")}`);
-					if (!Array.isArray(points) || !points.every((p) => Array.isArray(p) && p.length === 2 && p.every(fraction))) errors.push(`${at}: spots.${spot} must list [x, y] fractions`);
+				for (const [mode, art] of Object.entries(r.variants)) {
+					if (mode === "light" || mode === "dark") errors.push(...roomArtErrors(`${at} variants.${mode}`, art));
+					else errors.push(`${at}: unknown variant ${mode}`);
 				}
 		}
 	}

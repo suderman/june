@@ -394,19 +394,22 @@ function sheet(set, name, outPath) {
 			if (e) found = { section, entry: e };
 		}
 		if (!found) throw new Error(`${name}: not in ${set}/manifest.json`);
-		const path = join(set, found.entry.file);
-		const draw = [];
-		if (found.section === "rooms") {
-			const [W, H] = found.entry.size;
-			const s = 900 / W;
-			const win = found.entry.window;
-			draw.push("-fill", "none", "-stroke", "#d33", "-strokewidth", "3", "-draw", `rectangle ${win[0] * W * s},${win[1] * H * s} ${(win[0] + win[2]) * W * s},${(win[1] + win[3]) * H * s}`);
-			for (const [spot, points] of Object.entries(found.entry.spots ?? {}))
-				for (const [x, y] of points) draw.push("-fill", "#2a6", "-stroke", "none", "-draw", `circle ${x * W * s},${y * H * s} ${x * W * s + 7},${y * H * s}`, "-fill", "#2a6", "-pointsize", "16", "-annotate", `+${x * W * s + 10}+${y * H * s - 6}`, spot);
-		}
-		// See-through parts show as a checkerboard, so a missing or ragged cut-out shows.
 		const room = found.section === "rooms";
-		tiles.push(["(", "-size", room ? "900x562" : "600x600", "pattern:checkerboard", "(", path, "-resize", room ? "900x562!" : "600x600>", ")", "-gravity", room ? "northwest" : "center", "-composite", "-gravity", "northwest", ...draw, ")"]);
+		const art = room ? [found.entry, found.entry.variants?.light, found.entry.variants?.dark].filter((a) => a?.file) : [found.entry];
+		for (const entry of art) {
+			const path = join(set, entry.file);
+			const draw = [];
+			if (room) {
+				const [W, H] = entry.size;
+				const s = 900 / W;
+				const win = entry.window;
+				if (win) draw.push("-fill", "none", "-stroke", "#d33", "-strokewidth", "3", "-draw", `rectangle ${win[0] * W * s},${win[1] * H * s} ${(win[0] + win[2]) * W * s},${(win[1] + win[3]) * H * s}`);
+				for (const [spot, points] of Object.entries(entry.spots ?? {}))
+					for (const [x, y] of points) draw.push("-fill", "#2a6", "-stroke", "none", "-draw", `circle ${x * W * s},${y * H * s} ${x * W * s + 7},${y * H * s}`, "-fill", "#2a6", "-pointsize", "16", "-annotate", `+${x * W * s + 10}+${y * H * s - 6}`, spot);
+			}
+			// See-through parts show as a checkerboard, so a missing or ragged cut-out shows.
+			tiles.push(["(", "-size", room ? "900x562" : "600x600", "pattern:checkerboard", "(", path, "-resize", room ? "900x562!" : "600x600>", ")", "-gravity", room ? "northwest" : "center", "-composite", "-gravity", "northwest", ...draw, ")"]);
+		}
 	}
 	magick(...tiles.flat(), "-background", "#ffffff", "-gravity", "north", "+append", "-gravity", "northwest", out);
 	console.log(out);

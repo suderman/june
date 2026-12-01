@@ -148,6 +148,7 @@ test("the placeholder backgrounds validate, cover every setting and season, and 
 	for (const season of SEASONS) assert.ok(Object.values(b.plates ?? {}).some((p) => p.season === season), `a view for ${season}`);
 	assert.ok(Object.values(manifest.poses ?? {}).some((p) => p.setting && p.setting !== "desk"), "poses name their settings");
 	for (const [name, item] of [...Object.entries(b.rooms ?? {}), ...Object.entries(b.plates ?? {}), ...Object.entries(b.props ?? {})]) {
+		assert.ok(item.file, `${name} has a stock image`);
 		const svg = await readFile(new URL(item.file, base), "utf8");
 		assert.deepEqual([Number(/width="(\d+)"/.exec(svg)?.[1]), Number(/height="(\d+)"/.exec(svg)?.[1])], item.size, name);
 	}
@@ -162,6 +163,13 @@ test("bad backgrounds name each problem", () => {
 	const plate = { file: "plates/hills.svg", size: [800, 500], season: "autumn" };
 	assert.doesNotThrow(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, backgrounds: { rooms: { study: room }, plates: { hills: plate }, props: { fan: prop } } }));
 	const bad = (backgrounds: unknown) => () => parseManifest({ version: 1, size: [64, 64], expressions: idle, backgrounds } as never);
+	const variant = { file: "rooms/study-dark.webp", size: [3200, 2000], window: [0.4, 0.1, 0.3, 0.4], spots: { sill: [[0.5, 0.52]] } };
+	const themed = { settings: ["desk"], variants: { dark: variant } };
+	assert.doesNotThrow(bad({ rooms: { study: themed }, props: { fan: prop } }));
+	assert.throws(bad({ rooms: { study: { ...themed, variants: {} } } }), /variants must contain light or dark art/);
+	assert.throws(bad({ rooms: { study: { ...themed, variants: { neon: variant } } } }), /unknown variant neon/);
+	assert.throws(bad({ rooms: { study: { ...themed, variants: { dark: { ...variant, window: [0.8, 0.1, 0.3, 0.4] } } } } }), /room study variants.dark: window must be/);
+	assert.throws(bad({ rooms: { study: { ...themed, variants: { dark: { ...variant, file: "../study.webp" } } } } }), /room study variants.dark: file must be/);
 	assert.throws(bad({ rooms: { study: { ...room, settings: ["garden"] } } }), /room study: settings must list/);
 	assert.throws(bad({ rooms: { study: { ...room, window: [0.8, 0.1, 0.3, 0.4] } } }), /room study: window must be/);
 	assert.throws(bad({ rooms: { study: { ...room, spots: { roof: [[0.1, 0.1]] } } } }), /roof is not one of/);

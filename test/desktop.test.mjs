@@ -846,6 +846,40 @@ test("a pose's setting picks the room, the season the view, and a panel's seed k
 	assert.ok(focusBlur("close-up") > focusBlur("head") && focusBlur("head") > focusBlur("bust") && focusBlur("full") === 0, "the closer the shot, the softer the room");
 });
 
+test("room theme uses the same id with its own geometry, falling through the sets for missing art", () => {
+	const light = { file: "light.webp", size: [1600, 1000], window: [0.1, 0.2, 0.3, 0.4], spots: { sill: [[0.2, 0.61]] } };
+	const dark = { file: "dark.webp", size: [3200, 2000], window: [0.3, 0.2, 0.3, 0.4], spots: { sill: [[0.4, 0.63]] } };
+	const personal = readScenery({ backgrounds: { rooms: {
+		study: { settings: ["desk", "standing"], variants: { light, dark } },
+		"living-room": { settings: ["couch"], variants: { dark, light: { file: 42 } } },
+		"reading-nook": { settings: ["couch"], variants: { dark } },
+	}, plates: { "hills-winter": { file: "snow.webp", size: [1600, 1000], season: "winter" } } } }, "mine/");
+	const sets = [personal, scenery];
+	const merged = mergeScenery(sets);
+	assert.deepEqual(mergeScenery(sets), merged, "reloading the same inputs leaves the first set untouched");
+	assert.equal(merged.rooms.length, scenery.rooms.length + 1);
+	const choose = (setting, seed, darkMode) => chooseRoom(merged.rooms, setting, seed, darkMode);
+	const paper = choose("desk", 3, false);
+	const neon = choose("desk", 3, true);
+	assert.equal(paper.id, "study");
+	assert.equal(neon.id, paper.id);
+	assert.equal(paper.url, "mine/light.webp");
+	assert.equal(neon.url, "mine/dark.webp");
+	assert.equal(neon.width, 3200);
+	assert.equal(paper.window.x, 0.1);
+	assert.equal(neon.window.x, 0.3);
+	assert.deepEqual(paper.spots.sill, light.spots.sill);
+	assert.deepEqual(neon.spots.sill, dark.spots.sill);
+	assert.deepEqual(choose("couch", 0, false), chooseRoom(scenery.rooms, "couch"));
+	assert.equal(choose("couch", 0, true).id, "living-room");
+	assert.equal(choose("couch", 1, false).id, "reading-nook");
+	assert.equal(choose("couch", 1, false).url, choose("couch", 1, true).url);
+	assert.deepEqual(choose("kitchen", 0, true), chooseRoom(scenery.rooms, "kitchen"));
+	assert.equal(merged.plates.length, scenery.plates.length);
+	assert.equal(choosePlate(merged.plates, "winter", 3).url, "mine/snow.webp");
+	assert.deepEqual(choosePlate(merged.plates, "summer"), choosePlate(scenery.plates, "summer"));
+});
+
 test("props come out by holiday, weather, and temperature, holidays first, never more than two", () => {
 	const ids = (opts) => chooseProps(scenery.props, opts).map((p) => p.id);
 	assert.deepEqual(ids({ date: new Date(2026, 6, 15) }), [], "an ordinary summer day without weather: none");
