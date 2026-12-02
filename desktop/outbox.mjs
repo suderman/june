@@ -35,6 +35,15 @@ const STATES = [QUEUED, SENDING, ACCEPTED, FAILED, DONE];
 export const valid = (id) => typeof id === "string" && ID.test(id);
 
 /**
+ * Whether an entry can still be called back (Edit, Delete): queued or failed, or sending but not on its way in this
+ * process (`flying`), which is what a crash mid-send leaves. Its id stays the same if it is left to go.
+ */
+export function callable(e, flying) {
+	if (flying.indexOf(e.id) >= 0) return false;
+	return e.state === QUEUED || e.state === FAILED || e.state === SENDING;
+}
+
+/**
  * The features a hello lists, as a plain array; none for an older daemon. A list that crossed a QML `var` signal is a
  * sequence that Qt 6.12's Array.isArray refuses, so it is read by its length.
  */
@@ -155,11 +164,11 @@ export function retry(list, id) {
 }
 
 /**
- * Takes a queued or failed entry out, with its attachments, for Edit (back to the draft, to go later under a new id) or
- * Delete. Null for one on its way (`flying`) or delivered, which can no longer be called back.
+ * Takes an entry out with its attachments (callable(): queued, failed, or left sending by a crash), for Edit (back to
+ * the draft, to go later under a new id) or Delete. Null for one on its way (`flying`) or delivered.
  */
 export function take(list, id, flying) {
-	const e = list.find((x) => x.id === id && (x.state === QUEUED || x.state === FAILED) && flying.indexOf(id) < 0);
+	const e = list.find((x) => x.id === id && callable(x, flying));
 	if (!e) return null;
 	return { list: list.filter((x) => x.id !== id), entry: e };
 }
@@ -343,11 +352,12 @@ function when(ms, now) {
  * Where an entry stands, for the pending list at the foot of the chat, as the phone's Pending.kt says it: waiting ones
  * with their written time, a delivered one keeping its words, a failed one with why. Tombstones show nothing.
  */
-export function status(e, now) {
-	if (e.state === SENDING) return "sending…";
+export function status(e, now, flying = []) {
+	// Sending only while this process has it on its way; one a crash left sending waits like any other.
+	if (e.state === SENDING && flying.indexOf(e.id) >= 0) return "sending…";
 	if (e.state === ACCEPTED) return `delivered ${clock(e.deliveredAt)}, waiting for June`;
 	if (e.state === FAILED) return `not sent: ${e.error}`;
-	if (e.state === QUEUED) return `waiting for June · written ${when(e.writtenAt, now)}`;
+	if (e.state === QUEUED || e.state === SENDING) return `waiting for June · written ${when(e.writtenAt, now)}`;
 	return "";
 }
 
@@ -359,10 +369,10 @@ export function pending(list, now, flying) {
 			id: e.id,
 			text: e.text.trim() !== "" ? e.text : e.files.map((f) => f.name).join(", "),
 			attached: e.files.length > 0 && e.text.trim() !== "" ? e.files.length : 0,
-			status: status(e, now),
+			status: status(e, now, flying),
 			failed: e.state === FAILED,
 			retry: e.state === FAILED,
-			edit: (e.state === FAILED || e.state === QUEUED) && flying.indexOf(e.id) < 0,
+			edit: callable(e, flying),
 		}));
 }
 

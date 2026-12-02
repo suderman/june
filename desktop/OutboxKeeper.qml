@@ -35,7 +35,7 @@ Item {
   property var flying: []
   property string flight: ""
   // Loaded, with nothing waiting to be written: for tests.
-  readonly property bool settled: loaded && jobs.length === 0 && !writer.running
+  readonly property bool settled: loaded && jobs.length === 0 && job === null && !writer.running
   readonly property int waiting: Outbox.waitingCount(entries)
   signal delivered(string id)
 
@@ -45,12 +45,13 @@ Item {
 
   function now() { return Date.now(); }
 
-  // An explicit Send: Jon's words and attachments as a new entry. done(true) once it is on disk, done(false) when it
-  // could not be kept (the caller keeps the draft).
+  // An explicit Send: Jon's words and attachments as a new entry, its id returned. done(true) once it is on disk,
+  // done(false) when the write failed (the caller keeps the draft). "" when it is refused at once, and then done is
+  // never called, so the caller handles that refusal once.
   function keep(text, attachments, followUp, done) {
-    if (!loaded || newer) { done(false); return ""; }
+    if (!loaded || newer) return "";
     const e = Outbox.entry(Outbox.newId(), text, attachments, followUp ? "followUp" : "steer", now(), zone);
-    if (Outbox.add(entries, e) === null) { done(false); return ""; }
+    if (Outbox.add(entries, e) === null) return "";
     const steps = e.files.map(f => ({ put: [e.id, f.key, f.data] }));
     steps.push({ save: true, adding: e, done: done });
     jobs = jobs.concat(steps);
@@ -66,7 +67,8 @@ Item {
   }
 
   function run() {
-    if (writer.running || jobs.length === 0) return;
+    // `job` marks the step from its start to its exit: the process says it runs only once it has started.
+    if (job !== null || writer.running || jobs.length === 0) return;
     const j = jobs[0];
     jobs = jobs.slice(1);
     job = j;
@@ -125,6 +127,8 @@ Item {
         keeper.refused = early || (saved.refused && keeper.features === null);
         keeper.loaded = true;
         if (saved.refused !== keeper.refused) keeper.save();
+        // A view that came before the list loaded may already show some of these.
+        if (keeper.seenItems !== null) keeper.fold(keeper.seenItems);
         keeper.tidy();
         keeper.flush();
       }
@@ -203,8 +207,11 @@ Item {
     flush();
   }
 
-  // The conversation shows these request ids: their entries are June's now.
+  // The conversation shows these request ids: their entries are June's now. The latest view is kept for the load.
+  property var seenItems: null
   function fold(items) {
+    seenItems = items;
+    if (!loaded) return;
     const out = Outbox.folded(entries, Outbox.refsOf(items), now());
     if (out === null) return;
     entries = out;
@@ -229,7 +236,7 @@ Item {
 
   // A queued or failed entry, held back from delivery until take() or release(), for Edit to put into the draft first.
   function hold(id) {
-    const e = entries.find(x => x.id === id && (x.state === Outbox.QUEUED || x.state === Outbox.FAILED) && flying.indexOf(id) < 0);
+    const e = entries.find(x => x.id === id && Outbox.callable(x, flying));
     if (!e) return null;
     flying = flying.concat([id]);
     return e;

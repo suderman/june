@@ -89,6 +89,22 @@ test("a moved hidden revision drops the chat and every day before anything is sh
 	assert.equal(v.state.running, false);
 });
 
+test("what was kept while a cache loaded goes over the disk's record, which keeps its own reconciled revision", () => {
+	const now = Date.UTC(2026, 11, 1, 12);
+	let disk = Cache.reconcile(Cache.empty(), "h1");
+	disk = Cache.keep(disk, "agenda", { tasks: {} }, "rev-old", now - 1000);
+	disk = Cache.keep(disk, "agents", { roster: [] }, "agents-old", now - 1000);
+	disk = Cache.keepDay(disk, "2026-11-29", [{ kind: "user", id: "a", text: "kept" }], now - 1000);
+	let fresh = Cache.keep(Cache.empty(), "agenda", { tasks: {} }, "rev-new", now);
+	fresh = Cache.keepDay(fresh, "2026-11-30", [{ kind: "user", id: "b", text: "new" }], now);
+	const merged = Cache.merge(disk, fresh);
+	assert.equal(merged.hidden, "h1");
+	assert.equal(merged.agenda.revision, "rev-new");
+	assert.equal(merged.agents.revision, "agents-old");
+	assert.deepEqual(Object.keys(merged.opened).sort(), ["2026-11-29", "2026-11-30"]);
+	assert.deepEqual(Cache.merge(disk, Cache.empty()), disk, "nothing fresh leaves the disk's as it was");
+});
+
 test("the masthead says honestly what the desktop has while offline", () => {
 	const at = new Date(2026, 10, 28, 14, 32).getTime();
 	assert.equal(Cache.offlineLine({ refused: false, waiting: 0, fetchedAt: at, everLinked: true, host: "kit" }), "offline · as of Sat 14:32");
@@ -195,7 +211,7 @@ async function scriptedDaemon(t, features, handle) {
 // One Quickshell run of the desktop's offline parts as shell.qml wires them: Connection to `url`, OutboxKeeper fed
 // every frame and every view's refs, ReadCache, and DraftKeeper held while a Send is kept. `steps` runs once all have
 // loaded; it reports with report() and ends with Qt.quit().
-async function quickshell(t, dir, url, steps, { env: extraEnv = {}, failing = false, token = "test-token", started = null } = {}) {
+async function quickshell(t, dir, url, steps, { env: extraEnv = {}, failing = false, token = "test-token", started = null, draftScript = "", outboxScript = "", early = "", draftFailing = false, cacheKey = "0123456789abcdef0123456789abcdef", cacheScript = "" } = {}) {
 	const source = new URL("../desktop", import.meta.url).href;
 	await writeFile(join(dir, "shell.qml"), `
 import QtQuick
@@ -208,8 +224,9 @@ ShellRoot {
     id: root
     property string draft: ""
     property var outbox: []
-    property int keeping: 0
     property var view: Strip.emptyView()
+    property var said: []
+    function say(text) { root.said = root.said.concat([text]); }
     property var frames: []
     Connection {
       id: link
@@ -222,48 +239,26 @@ ShellRoot {
         if (reply.type === "view") { root.view = Strip.applyView(root.view, reply); keeper.fold(root.view.items); }
       }
     }
-    ReadCache { id: cache; key: "0123456789abcdef0123456789abcdef"; live: false; delay: 50 }
-    OutboxKeeper { id: keeper; linked: link.linked; send: request => link.send(request); answerMs: 1500; retryMs: 200 }
+    ReadCache { id: cache; key: ${JSON.stringify(cacheKey)}; live: false; delay: 50${cacheScript ? `; script: ${JSON.stringify(cacheScript)}` : ""} }
+    OutboxKeeper { id: keeper; linked: link.linked; send: request => link.send(request); answerMs: 1500; retryMs: 200${outboxScript ? `; script: ${JSON.stringify(outboxScript)}` : ""} }
     DraftKeeper {
       id: draftKeeper
       draft: root.draft
       outbox: root.outbox
       delay: 50
-      holds: root.keeping
+      holds: handoff.keeping${draftScript ? `; script: ${JSON.stringify(draftScript)}` : ""}
       onRestored: (text, outbox) => { root.outbox = outbox; root.draft = text; }
     }
-    // shell.qml's submit for a message: kept in the outbox first, the bar cleared at once, the draft on disk held.
+    // shell.qml's Send and Edit, by the same Handoff.qml it uses.
+    Handoff { id: handoff; host: root; keeper: keeper; drafts: draftKeeper; onKept: (words, ok) => root.kept.push([words, ok]) }
+    property var kept: []
+    // A message from a compose bar, as shell.qml's submit gives it to Handoff, and the bar clearing on true.
     function send(text, followUp) {
-      const attachments = root.outbox;
-      root.keeping += 1;
-      const id = keeper.keep(text, attachments, followUp, ok => { root.keeping -= 1; root.kept.push([text, ok]); if (!ok) root.draft = text; });
-      if (id === "") { root.keeping -= 1; return false; }
-      root.outbox = [];
+      if (!handoff.send(text, root.outbox, followUp)) return false;
       root.draft = "";
       return true;
     }
-    property var kept: []
-    // shell.qml's Edit: held back from delivery, into the draft and on disk at once, and only then out of the outbox.
-    property string editing: ""
-    function edit(id) {
-      const e = keeper.hold(id);
-      if (e === null) return false;
-      const items = e.files.map(f => ({ key: f.key + "x", kind: f.picture ? "picture" : "file", name: f.name, mimeType: f.mimeType, size: f.size, data: f.data }));
-      root.outbox = items.concat(root.outbox);
-      root.draft = e.text + (root.draft === "" ? "" : "\n" + root.draft);
-      root.editing = id;
-      draftKeeper.now();
-      return true;
-    }
-    Connections {
-      target: draftKeeper
-      function onSettledChanged() {
-        if (!draftKeeper.settled || root.editing === "") return;
-        const id = root.editing;
-        root.editing = "";
-        keeper.take(id);
-      }
-    }
+    function edit(id) { return handoff.edit(id); }
     function states() { return keeper.entries.map(e => [e.id.slice(0, 12), e.text, e.state, e.attempts, e.error]); }
     function report(what) { console.log("REPORT " + JSON.stringify(what)); }
     function after(test, then) {
@@ -274,11 +269,12 @@ ShellRoot {
         if (!test() && waited < 8000) return;
         timer.stop();
         if (waited >= 8000) { console.error("TIMED_OUT " + JSON.stringify(root.states()) + " refused=" + keeper.refused + " jobs=" + keeper.jobs.length + " settled=" + keeper.settled + " frames=" + JSON.stringify(root.frames)); Qt.quit(); return; }
-        then();
+        // A step that throws ends the run at once, as a failure, rather than leaving the client running.
+        try { then(); } catch (e) { console.error("STEP_FAILED " + e); Qt.quit(); }
       });
       timer.start();
     }
-    Component.onCompleted: after(() => keeper.loaded && draftKeeper.settled && cache.loaded, () => { ${steps} })
+    Component.onCompleted: { ${early} after(() => keeper.loaded && draftKeeper.settled && cache.loaded, () => { ${steps} }); }
   }
 }
 `);
@@ -287,14 +283,15 @@ ShellRoot {
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	let output = "";
-	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; if (process.env.QS_DEBUG) process.stderr.write(data); });
 	t.after(() => child.kill());
 	// A test that kills the client itself (SIGKILL, as a crash) reads the disk afterwards instead.
 	if (started) started(child);
 	const [code, signal] = await once(child, "close");
 	if (signal === "SIGKILL") return { killed: true, output };
 	assert.equal(code, 0, output);
-	assert.doesNotMatch(output, /TIMED_OUT|TypeError|ReferenceError|draft\.sh .*failed|Unable to assign/, output);
+	assert.doesNotMatch(output, /TIMED_OUT|STEP_FAILED|TypeError|ReferenceError|Unable to assign/, output);
+	assert.equal(/draft\.sh .*failed/.test(output), draftFailing, output);
 	assert.equal(/outbox\.sh .*failed/.test(output), failing, output);
 	return Object.assign({}, ...output.split("\n").filter((l) => l.includes("REPORT ")).map((l) => JSON.parse(l.slice(l.indexOf("REPORT ") + 7))));
 }
@@ -434,7 +431,7 @@ test("Quickshell: a Send the outbox cannot keep stays in the draft, on disk", { 
 	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
       root.draft = "keep me";
       root.send(root.draft, false);
-      after(() => root.kept.length === 1 && root.keeping === 0 && draftKeeper.settled && keeper.settled, () => { report({ kept: root.kept, draft: root.draft, entries: keeper.entries.length }); Qt.quit(); });
+      after(() => root.kept.length === 1 && handoff.keeping === 0 && draftKeeper.settled && keeper.settled, () => { report({ kept: root.kept, draft: root.draft, entries: keeper.entries.length }); Qt.quit(); });
     `, { env: { JUNE_DESKTOP_OUTBOX: join(blocked, "outbox") }, failing: true });
 	assert.deepEqual(out, { kept: [["keep me", false]], draft: "keep me", entries: 0 });
 	const draft = JSON.parse(await readFile(join(dir, "state", "june-desktop", "draft", "draft.json"), "utf8"));
@@ -561,7 +558,7 @@ test("Quickshell: Edit puts a waiting message back into the draft on disk before
         root.draft = "typed meanwhile";
         root.edit(ids[0]);
         const heldBack = keeper.flying.indexOf(ids[0]) >= 0 && keeper.entries.length === 2;
-        after(() => root.editing === "" && keeper.settled && draftKeeper.settled, () => {
+        after(() => handoff.editing === "" && keeper.settled && draftKeeper.settled, () => {
           keeper.take(ids[1]);
           after(() => keeper.settled, () => { report({ heldBack: heldBack, draft: root.draft, attached: root.outbox.map(a => [a.name, a.data]), left: keeper.entries.length }); Qt.quit(); });
         });
@@ -572,4 +569,177 @@ test("Quickshell: Edit puts a waiting message back into the draft on disk before
 	assert.equal(draft.text, "edit me\ntyped meanwhile");
 	assert.deepEqual(draft.items.map((i) => i.name), ["n.txt"]);
 	assert.deepEqual(await readdir(outboxDir), [".lock"], "both entries and their folders gone");
+});
+
+// Round 1 review regressions (Grep, of dadee5d): each failure handoff and race the review reproduced.
+
+// A draft.sh that logs each call (its verb and how many bytes it was given) and then runs the real one, refusing any
+// write whose input holds `refuse`.
+async function loggingDraftScript(dir, refuse = "") {
+	const log = join(dir, "draft-calls.log");
+	const script = join(dir, "draft-logged.sh");
+	const real = new URL("../desktop/draft.sh", import.meta.url).pathname;
+	await writeFile(script, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ \${1:-} == load ]]; then exec bash ${JSON.stringify(real)} "$@"; fi
+data=$(cat)
+printf '%s %d\\n' "$1" "\${#data}" >> ${JSON.stringify(log)}
+${refuse ? `if [[ $data == *${JSON.stringify(refuse)}* ]]; then exit 1; fi` : ""}
+printf '%s' "$data" | bash ${JSON.stringify(real)} "$@"
+`, { mode: 0o755 });
+	return { script, calls: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean) };
+}
+
+test("Quickshell (round 1, 1): a Send the outbox cannot keep never empties the draft on disk, and one refused at once is handled once", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const blocked = join(dir, "blocked");
+	await writeFile(blocked, "not a directory");
+	const drafts = await loggingDraftScript(dir);
+	const draftFile = join(dir, "state", "june-desktop", "draft", "draft.json");
+	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      root.draft = "keep me safe";
+      after(() => draftKeeper.settled, () => {
+        report({ before: true });
+        root.send(root.draft, false);
+        after(() => root.kept.length === 1 && handoff.keeping === 0 && draftKeeper.settled && keeper.settled, () => {
+          report({ kept: root.kept, draft: root.draft, said: root.said });
+          Qt.quit();
+        });
+      });
+    `, { env: { JUNE_DESKTOP_OUTBOX: join(blocked, "outbox") }, failing: true, draftScript: drafts.script });
+	assert.deepEqual(out.kept, [["keep me safe", false]]);
+	assert.equal(out.draft, "keep me safe");
+	assert.deepEqual(out.said, ["not saved on this device; your balloon is kept"]);
+	const saves = (await drafts.calls()).filter((c) => c.startsWith("save"));
+	assert.ok(saves.length >= 1);
+	assert.deepEqual(saves.filter((c) => c === "save 0"), [], "never an empty save, which would remove the draft");
+	assert.equal(JSON.parse(await readFile(draftFile, "utf8")).text, "keep me safe");
+
+	// Refused at once (a list a newer client wrote): the bar keeps its words, the hold lifts once, one notice.
+	const once = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      keeper.newer = true;
+      root.draft = "still here";
+      const ok = root.send(root.draft, false);
+      after(() => draftKeeper.settled, () => { report({ ok: ok, keeping: handoff.keeping, said: root.said, draft: root.draft, kept: root.kept }); Qt.quit(); });
+    `);
+	assert.deepEqual(once, { ok: false, keeping: 0, said: ["not saved on this device; your balloon is kept"], draft: "still here", kept: [] });
+});
+
+test("Quickshell (round 1, 2): Edit whose draft cannot be written leaves the entry in the outbox and the draft as it was", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	// draft.sh refuses any draft holding the entry's words, as a full disk would.
+	const drafts = await loggingDraftScript(dir, "edit me");
+	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      handoff.send("edit me", [], false);
+      after(() => root.kept.length === 1 && keeper.settled, () => {
+        root.draft = "typed before";
+        after(() => draftKeeper.settled, () => {
+          const id = keeper.entries[0].id;
+          const started = root.edit(id);
+          after(() => handoff.editing === "" && draftKeeper.settled && keeper.settled, () => {
+            report({ started: started, draft: root.draft, entries: keeper.entries.map(e => [e.id === id, e.text, e.state]), flying: keeper.flying, said: root.said, editable: Outbox.pending(keeper.entries, Date.now(), keeper.flying)[0].edit });
+            Qt.quit();
+          });
+        });
+      });
+    `, { draftScript: drafts.script, draftFailing: true });
+	assert.equal(out.started, true);
+	assert.equal(out.draft, "typed before", "the draft went back to what it was");
+	assert.deepEqual(out.entries, [[true, "edit me", "queued"]], "the entry stayed, under its id");
+	assert.deepEqual(out.flying, [], "and was let go, to send or edit again");
+	assert.equal(out.editable, true);
+	assert.deepEqual(out.said, ["the draft could not be saved; the message stays in the outbox"]);
+	const queue = JSON.parse(await readFile(join(dir, "state", "june-desktop", "outbox", "queue.json"), "utf8"));
+	assert.deepEqual(queue.entries.map((e) => e.text), ["edit me"]);
+	assert.equal(JSON.parse(await readFile(join(dir, "state", "june-desktop", "draft", "draft.json"), "utf8")).text, "typed before");
+});
+
+test("Quickshell (round 1, 3 and 4): overlapping wipes do not stop the cache, and what is kept while a cache loads is not lost to it", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const cacheDir = join(dir, "state", "june-desktop", "cache");
+	const first = "0123456789abcdef0123456789abcdef";
+	const second = "fedcba9876543210fedcba9876543210";
+	// Two wipes at once (a revocation and the refused reconnect), then a new pairing that keeps a board.
+	const wiped = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      cache.boards = true;
+      cache.keep("agenda", { tasks: {} }, "rev-old");
+      after(() => cache.settled, () => {
+        cache.wipe();
+        cache.wipe();
+        cache.key = ${JSON.stringify(second)};
+        after(() => cache.settled, () => {
+          cache.keep("agenda", { tasks: {} }, "rev-new");
+          after(() => cache.settled, () => { report({ revision: cache.record.agenda.revision }); Qt.quit(); });
+        });
+      });
+    `);
+	assert.equal(wiped.revision, "rev-new");
+	assert.deepEqual(await readdir(cacheDir), [`${second}.json`], "the first pairing's file went, the new one is written");
+	assert.equal(JSON.parse(await readFile(join(cacheDir, `${second}.json`), "utf8")).agenda.revision, "rev-new");
+
+	// On disk for a third pairing: an older cache under hidden revision h0, with a chat, an opened day and boards.
+	const third = "00112233445566778899aabbccddeeff";
+	const now = Date.now();
+	const part = (value, revision = "") => ({ fetchedAt: now - 60000, revision, value });
+	await writeFile(join(cacheDir, `${third}.json`), JSON.stringify({ version: 1, hidden: "h0", chat: part({ items: [{ kind: "user", id: "o", source: "gui", text: "old, maybe hidden now" }], state: {} }, "h0"), opened: { "2026-11-30": part([{ kind: "user", id: "d", source: "gui", text: "old day" }]) }, agenda: part({ tasks: {} }, "rev-old"), agents: part({ roster: [] }, "agents-old") }), { mode: 0o600 });
+	// A cold start whose hello beats the cache's load (slowed here): this link reconciles h1 and keeps the agenda, days
+	// and chat while the disk's file is still loading.
+	const slow = join(dir, "cache-slow.sh");
+	await writeFile(slow, `#!/usr/bin/env bash\nif [[ \${1:-} == load ]]; then sleep 0.5; fi\nexec bash ${JSON.stringify(new URL("../desktop/cache.sh", import.meta.url).pathname)} "$@"\n`, { mode: 0o755 });
+	const merged = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      after(() => cache.settled, () => { report({ record: cache.record }); Qt.quit(); });
+    `, {
+		cacheKey: third,
+		cacheScript: slow,
+		early: `after(() => cache.loading, () => {
+        cache.boards = true;
+        cache.live = true;
+        report({ loading: !cache.loaded });
+        cache.reconcile("h1");
+        cache.keep("agenda", { tasks: {} }, "rev-new");
+        cache.keep("days", { days: [{ date: "2026-12-01", count: 1 }], today: "2026-12-01" }, "");
+        cache.keepChat({ items: [{ kind: "user", id: "n", source: "gui", text: "fresh" }], state: {} });
+      });`,
+	});
+	assert.equal(merged.loading, true, "the keeps came while the load ran");
+	for (const record of [merged.record, JSON.parse(await readFile(join(cacheDir, `${third}.json`), "utf8"))]) {
+		assert.equal(record.hidden, "h1");
+		assert.equal(record.agenda.revision, "rev-new", "the fresh board, not the disk's");
+		assert.equal(record.agents.revision, "agents-old", "a board kept only on disk stays");
+		assert.deepEqual(record.days.value.days, [{ date: "2026-12-01", count: 1 }]);
+		assert.deepEqual(record.chat.value.items.map((i) => i.text), ["fresh"]);
+		assert.equal(record.opened, undefined, "the disk's day from before h1 went");
+	}
+});
+
+test("Quickshell (round 1, 5 and 6b): a Send a crash left sending waits and can be edited offline, and a fold before the outbox loaded still lands", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const outboxDir = join(dir, "state", "june-desktop", "outbox");
+	await mkdir(outboxDir, { recursive: true, mode: 0o700 });
+	const entry = (id, text, state, extra = {}) => ({ v: 1, id, kind: "chat", text, files: [], writtenAt: Date.now() - 60000, writtenZone: "", whenBusy: "steer", state, attempts: 1, error: "", deliveredAt: 0, submissionId: 0, doneAt: 0, ...extra });
+	const crashed = "out-11111111-2222-4333-8444-555555555555";
+	const folded = "out-66666666-7777-4888-8999-000000000000";
+	await writeFile(join(outboxDir, "queue.json"), JSON.stringify({ v: 1, refused: "", entries: [entry(crashed, "left sending", "sending"), entry(folded, "already June's", "accepted", { deliveredAt: Date.now() - 30000, submissionId: 4 })] }), { mode: 0o600 });
+	// The outbox loads slowly, and the conversation's first view, which shows the accepted one, comes before it.
+	const slow = join(dir, "outbox-slow.sh");
+	await writeFile(slow, `#!/usr/bin/env bash\nif [[ \${1:-} == load ]]; then sleep 0.5; fi\nexec bash ${JSON.stringify(new URL("../desktop/outbox.sh", import.meta.url).pathname)} "$@"\n`, { mode: 0o755 });
+	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      const shown = Outbox.pending(keeper.entries, Date.now(), keeper.flying).map(p => [p.text, p.status.replace(/written .*/, "written"), p.edit]);
+      const states = root.states().map(s => [s[1], s[2]]);
+      const started = root.edit(${JSON.stringify(crashed)});
+      after(() => handoff.editing === "" && draftKeeper.settled && keeper.settled, () => {
+        report({ early: early, shown: shown, states: states, started: started, draft: root.draft, left: root.states().map(s => [s[1], s[2]]) });
+        Qt.quit();
+      });
+    `, { outboxScript: slow, early: `keeper.fold([{ kind: "user", id: "u4", source: "gui", text: "already June's", ref: ${JSON.stringify(folded)} }]); const early = !keeper.loaded;` });
+	assert.equal(out.early, true, "the fold came before the list loaded");
+	assert.deepEqual(out.states, [["left sending", "sending"], ["", "done"]], "the early fold landed once loaded; the interrupted one keeps its state and id");
+	assert.deepEqual(out.shown, [["left sending", "waiting for June · written", true]], "an interrupted Send shows as waiting, with edit");
+	assert.equal(out.started, true);
+	assert.equal(out.draft, "left sending");
+	assert.deepEqual(out.left, [["", "done"]]);
 });

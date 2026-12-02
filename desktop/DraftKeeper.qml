@@ -23,7 +23,11 @@ Item {
 
   property bool loaded: false
   // Loaded, with nothing waiting to be written or being written: for tests.
-  readonly property bool settled: loaded && !wanted && !saving.running && !writer.running
+  readonly property bool settled: loaded && !wanted && !saving.running && !writing && !writer.running
+  // From the moment a write is asked for until its exit: the process may not say it runs until it has started.
+  property bool writing: false
+  // The last write failed, so the draft on disk is not what is shown: Edit (Handoff.qml) keeps the outbox entry then.
+  property bool failed: false
   property bool wanted: false
   property var kept: ({})
   property string job: ""
@@ -44,7 +48,10 @@ Item {
   function now() { if (!loaded) return; wanted = true; saving.stop(); next(); }
 
   function next() {
-    if (writer.running || !wanted || saving.running || holds > 0) return;
+    if (writing || writer.running || !wanted || saving.running || holds > 0) return;
+    // Writing before `wanted` clears below, so `settled` never reads true between the two.
+    writing = true;
+    failed = false;
     const pending = Draft.unkept(outbox, kept);
     if (pending) {
       job = pending.key;
@@ -64,6 +71,9 @@ Item {
     id: writer
     onStarted: { write(keeper.input); stdinEnabled = false; keeper.input = ""; }
     onExited: (code, status) => {
+      // Failed first, so nothing that waits for `settled` sees the draft as written.
+      if (code !== 0) keeper.failed = true;
+      keeper.writing = false;
       if (code !== 0) {
         console.warn("draft.sh failed (" + code + "): the draft is not saved on disk");
         // A failed attachment waits for the next change rather than retrying in a loop.

@@ -140,6 +140,22 @@ export function reconcile(record, hidden) {
 	return out;
 }
 
+/**
+ * The disk's record (`disk`, already reconciled with this link's hidden revision) with what was kept while it loaded
+ * (`fresh`) over it: each part and each opened day that `fresh` holds is newer than the disk's. The hidden revision is
+ * the disk's, which the reconcile set. Within bounds.
+ */
+export function merge(disk, fresh) {
+	const out = clone(disk);
+	for (const name of PARTS) if (fresh[name] !== undefined) out[name] = clone(fresh[name]);
+	const days = fresh.opened ?? {};
+	for (const date of Object.keys(days)) {
+		if (!out.opened) out.opened = {};
+		out.opened[date] = clone(days[date]);
+	}
+	return bound(out);
+}
+
 /** The record as saved. */
 export function serialize(record) {
 	return JSON.stringify(bound(record));

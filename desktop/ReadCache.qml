@@ -1,13 +1,16 @@
 // The desktop's read cache (readcache.mjs) for one pairing, kept on disk by cache.sh: what the strip and boards last
 // read, for reading offline. `key` names the pairing (a digest of the daemon's address and this device's token); a new
-// key loads that pairing's cache and removes every other. Writes wait a moment and go one at a time, so a streaming
-// reply costs one write per pause, not one per change.
+// key loads that pairing's cache and removes every other. Writes wait a moment, so a streaming reply costs one write
+// per pause, not one per change.
 //
 // The shell keeps the boards while `boards`: linked to a daemon that lists `hidden` and `unauthorized`; and the
 // conversation (chat, days) only while `live` as well: after this link's first view reset has reconciled the hidden
 // revision. `epoch` moves with every link and every hidden change; a reply to a request asked under an older epoch is
-// not kept. A reconcile told before the cache loaded is applied to it as it loads. Only wipe(), for the daemon's
-// unauthorized frame, deletes the cache.
+// not kept. Only wipe(), for the daemon's unauthorized frame, deletes the cache.
+//
+// One cache.sh runs at a time, in this order of what waits: a drop (wipe), a load, a write (pump). What is kept while a
+// load runs is not lost to it: the disk's record is reconciled with the hidden revision this link told, and then what
+// was kept meanwhile goes over it (readcache.mjs merge) and is written.
 import QtQuick
 import Quickshell.Io
 import "readcache.mjs" as Cache
@@ -29,32 +32,57 @@ Item {
   // The newest view to keep as the chat, read when the write goes rather than on every streaming change.
   property var chatView: null
   property bool wanted: false
-  // Loaded, with nothing waiting to be written: for tests.
-  readonly property bool settled: loaded && !wanted && !dropping && !saving.running && !writer.running && !dropper.running && !loader.running
-  // A wipe or a new pairing's load waiting for the write in progress, so nothing lands after it.
-  property bool dropping: false
+  // What waits to run: a load, and a drop of this pairing's file (its key, "" for none).
   property bool reload: false
+  property string dropKey: ""
+  // A load from its start until both its exit and its output are in.
+  property bool loading: false
+  // Each process from the moment it is asked for until its exit: one only says it runs once it has started.
+  property bool writing: false
+  property bool dropping: false
+  readonly property bool busy: loading || writing || dropping || loader.running || writer.running || dropper.running
+  // Loaded, with nothing waiting or running: for tests.
+  readonly property bool settled: loaded && !wanted && !reload && dropKey === "" && !saving.running && !busy
   signal ready()
 
   function now() { return Date.now(); }
 
   onKeyChanged: load()
   Component.onCompleted: load()
+  // A new pairing (or the first): nothing read for another is kept in memory, and its own file loads next.
   function load() {
-    if (writer.running || dropper.running || loader.running) { reload = true; return; }
-    reload = false;
     loaded = false;
     record = Cache.empty();
     chatView = null;
     wanted = false;
     saving.stop();
-    if (key === "") { loadedKey = ""; loaded = true; ready(); return; }
-    loader.output = "";
-    loadSteps = 0;
-    loadEpoch = wipes;
-    loader.command = ["bash", script, "load", key];
-    loader.running = true;
+    reload = true;
+    pump();
   }
+
+  function pump() {
+    if (busy) return;
+    if (dropKey !== "") {
+      dropper.command = ["bash", script, "drop", dropKey];
+      dropKey = "";
+      dropping = true;
+      dropper.running = true;
+      return;
+    }
+    if (reload) {
+      reload = false;
+      if (key === "") { loadedKey = ""; loaded = true; ready(); pump(); return; }
+      loading = true;
+      loader.output = "";
+      loadSteps = 0;
+      loadEpoch = wipes;
+      loader.command = ["bash", script, "load", key];
+      loader.running = true;
+      return;
+    }
+    if (wanted && loaded && !saving.running) startWrite();
+  }
+
   // Quickshell may report the exit before the output: the cache loads once both are in.
   property int loadSteps: 0
   // A wipe while loading: what the load read is no longer this device's to show.
@@ -72,14 +100,24 @@ Item {
   function loadStep() {
     loadSteps += 1;
     if (loadSteps < 2) return;
-    record = loadEpoch === wipes ? Cache.parse(loader.output, now()) : Cache.empty();
+    let disk = loadEpoch === wipes ? Cache.parse(loader.output, now()) : Cache.empty();
     loader.output = "";
-    if (reload) { Qt.callLater(load); return; }
+    // A newer load is asked for (another pairing): this one's is of no use.
+    if (reload) { loading = false; pump(); return; }
+    let moved = false;
+    if (told !== null) {
+      const out = Cache.reconcile(disk, told);
+      if (out !== null) { disk = out; moved = true; }
+    }
+    // What was kept while loading (in `record` and `chatView`) is newer than the disk's.
+    const fresh = Cache.hasReads(record) || chatView !== null;
+    record = Cache.merge(disk, record);
+    loading = false;
     loadedKey = key;
     loaded = true;
-    const moved = told === null ? null : Cache.reconcile(record, told);
-    if (moved !== null) { record = moved; saveSoon(true); }
+    if (moved || fresh) wanted = true;
     ready();
+    pump();
   }
 
   // A new link: nothing told yet, and replies to what an older one asked are not kept.
@@ -100,6 +138,7 @@ Item {
     return true;
   }
 
+  // Kept in memory even while loading (merged over the disk's then); written once loaded.
   function keepChat(view) {
     if (!live) return;
     chatView = view;
@@ -116,15 +155,15 @@ Item {
     saveSoon(false);
   }
 
-  function saveSoon(now) {
+  function saveSoon(atOnce) {
     if (!loaded || key === "" || loadedKey !== key) return;
     wanted = true;
-    if (now) { saving.stop(); write(); }
+    if (atOnce) { saving.stop(); pump(); }
     else if (!saving.running) saving.restart();
   }
-  Timer { id: saving; interval: cache.delay; onTriggered: cache.write() }
-  function write() {
-    if (writer.running || !wanted || dropping || dropper.running || loader.running) return;
+  Timer { id: saving; interval: cache.delay; onTriggered: cache.pump() }
+  function startWrite() {
+    writing = true;
     wanted = false;
     if (chatView !== null && live) {
       record = Cache.keep(record, "chat", { items: Cache.simpleItems(chatView.items), state: Cache.idleState(chatView.state) }, record.hidden ?? "", now());
@@ -141,14 +180,14 @@ Item {
     onStarted: { write(input); stdinEnabled = false; input = ""; }
     onExited: (code, status) => {
       if (code !== 0) console.warn("cache.sh save failed (" + code + "): the read cache is not saved");
-      if (cache.dropping) cache.drop();
-      else if (cache.reload) cache.load();
-      else if (cache.wanted && !saving.running) cache.write();
+      cache.writing = false;
+      cache.pump();
     }
   }
 
   // The daemon refused this device (its unauthorized frame), or no longer lists what keeping a cache safely needs:
-  // nothing read is kept for this pairing. Unsent messages are the outbox's, and stay.
+  // nothing read is kept for this pairing. Unsent messages are the outbox's, and stay. Wipes may overlap: each asks
+  // for the drop again, and it runs after whatever runs now.
   function wipe() {
     record = Cache.empty();
     chatView = null;
@@ -156,21 +195,15 @@ Item {
     saving.stop();
     epoch += 1;
     wipes += 1;
-    if (key === "") return;
-    dropping = true;
-    drop();
-  }
-  function drop() {
-    if (writer.running || dropper.running) return;
-    dropping = false;
-    dropper.command = ["bash", script, "drop", key];
-    dropper.running = true;
+    if (key !== "") dropKey = key;
+    pump();
   }
   Process {
     id: dropper
     onExited: (code, status) => {
       if (code !== 0) console.warn("cache.sh drop failed (" + code + ")");
-      if (cache.reload) cache.load();
+      cache.dropping = false;
+      cache.pump();
     }
   }
 }

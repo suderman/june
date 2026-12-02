@@ -283,3 +283,15 @@ test("the desktop's outbox list survives its own round trip and is careful with 
 	assert.equal(desk<Record<string, unknown>[]>("pending", delivered, now, [])[1].status, "delivered 09:31, waiting for June");
 	assert.deepEqual(desk<Record<string, unknown>[]>("pending", desk("folded", delivered, ["out-b"], now), now, []).map((p) => p.id), ["out-a"]);
 });
+
+test("an entry a crash left sending can be called back and says it waits, until this process has it on its way", () => {
+	const e = { ...(desk<DeskEntry>("entry", "out-c", "left sending", [], "steer", 1000, "")), state: "sending", attempts: 1 };
+	const now = new Date(2026, 11, 1, 9, 30).getTime();
+	assert.equal(desk("callable", e, []), true);
+	assert.equal(desk("callable", e, ["out-c"]), false);
+	assert.match(desk<string>("status", e, now, []), /^waiting for June · written /);
+	assert.equal(desk("status", e, now, ["out-c"]), "sending…");
+	assert.equal(desk<{ entry: DeskEntry } | null>("take", [e], "out-c", [])?.entry.id, "out-c", "its id is the same if Edit takes it");
+	assert.equal(desk("take", [e], "out-c", ["out-c"]), null);
+	for (const state of ["accepted", "done"]) assert.equal(desk("callable", { ...e, state }, []), false, state);
+});

@@ -456,7 +456,7 @@ ShellRoot {
       // Offline, a day opened online in the last week reads from the cache; any other needs a connection.
       const items = Cache.day(readCache.record, date);
       if (items === null) { say("that day needs a connection"); return; }
-      past = { date: date, items: items, at: "" };
+      past = { date: date, items: items, at: "", cached: true };
       markedPanel = "";
       sync();
       landed("");
@@ -900,14 +900,19 @@ ShellRoot {
     id: draftKeeper
     draft: root.draft
     outbox: root.outbox
-    holds: root.keeping
+    holds: handoff.keeping
     onRestored: (text, outbox) => { root.outbox = outbox; root.draft = text; }
   }
 
   // Offline (see "Offline clients" in docs/interfaces.org): what Jon sent and June has not yet shown, kept on disk and
   // delivered in order on each hello (OutboxKeeper.qml), and what the strip and boards last read, for this pairing
-  // (ReadCache.qml). `keeping` counts Sends not yet on disk in the outbox; the draft on disk waits for them.
-  property int keeping: 0
+  // (ReadCache.qml). Handoff.qml moves words between the draft and the outbox without losing them on a failed write.
+  Handoff {
+    id: handoff
+    host: root
+    keeper: outboxKeeper
+    drafts: draftKeeper
+  }
   OutboxKeeper {
     id: outboxKeeper
     linked: root.linked
@@ -987,7 +992,11 @@ ShellRoot {
       if (key !== readCache.key) readCache.key = key;
       // A daemon that cannot say what was hidden since, or that this device was refused (an older one, after a
       // rollback), keeps no cache: one kept before could show what it hides now.
-      if (features.indexOf("hidden") < 0 || features.indexOf("unauthorized") < 0) readCache.wipe();
+      if (features.indexOf("hidden") < 0 || features.indexOf("unauthorized") < 0) {
+        readCache.wipe();
+        // A past day on show from that cache goes with it.
+        if (past !== null && past.cached === true) { past = null; markedPanel = ""; sync(); }
+      }
       fetchArt(reply.avatar);
       root.attached = attachedUrl(reply.attached);
       // A new connection must ask again to keep the boards fresh; an edit sent on the old one may never be answered.
@@ -1085,7 +1094,13 @@ ShellRoot {
         if (features !== null && features.indexOf("hidden") >= 0 && readCache.reconcile(reply.state?.hidden ?? "")) {
           hits = [];
           searchDone = true;
-          if (past !== null && past.date) ask({ op: "day", requestId: rid(), date: past.date });
+          // The day on show may hold what is hidden now: it empties at once, and fills again from the daemon.
+          if (past !== null && past.date) {
+            past = { date: past.date, items: [], at: "" };
+            markedPanel = "";
+            sync();
+            ask({ op: "day", requestId: rid(), date: past.date });
+          }
         }
         reconciled = true;
         showingCache = false;
@@ -1201,58 +1216,18 @@ ShellRoot {
       return true;
     }
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; your balloon is kept"); return false; }
-    const words = input.kind === "empty" ? "" : input.text;
-    const attachments = outbox;
-    keeping += 1;
-    const id = outboxKeeper.keep(words, attachments, followUp, ok => {
-      root.keeping -= 1;
-      if (ok) return;
-      // Not kept: the words and attachments go back into the draft, before anything typed since.
-      const back = Draft.restore({ text: words, items: root.rekeyed(attachments) }, root.draft, root.outbox);
-      root.outbox = back.outbox;
-      root.draft = back.text;
-      root.say("not saved on this device; your balloon is kept");
-    });
-    if (id === "") {
-      keeping -= 1;
-      say("not saved on this device; your balloon is kept");
-      return false;
-    }
-    outbox = [];
+    if (!handoff.send(input.kind === "empty" ? "" : input.text, outbox, followUp)) return false;
     if (!linked) say(refused ? "saved; it waits until this device is paired again" : "saved; June gets it when she is reachable");
     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
     backToToday();
     return true;
   }
 
-  // The pending list's actions (PendingList.qml). Edit puts the words and attachments back into the draft, on disk at
-  // once, and only then takes the entry out of the outbox, so a crash between leaves both, never neither; the next
-  // Send gives it a new id.
-  property string editing: ""
-  // Attachments back in the draft under new keys: the draft's own files for the old ones went when it was cleared.
-  function rekeyed(items) { return items.map(a => Object.assign({}, a, { key: Draft.newKey() })); }
-  function editPending(id) {
-    if (editing !== "") return;
-    const e = outboxKeeper.hold(id);
-    if (e === null) return;
-    const items = e.files.map(f => ({ key: f.key, kind: f.picture ? "picture" : "file", name: f.name, mimeType: f.mimeType, size: f.size, data: f.data }));
-    const back = Draft.restore({ text: e.text, items: rekeyed(items) }, draft, outbox);
-    outbox = back.outbox;
-    draft = back.text;
-    editing = id;
-    draftKeeper.now();
-  }
-  Connections {
-    target: draftKeeper
-    function onSettledChanged() {
-      if (!draftKeeper.settled || root.editing === "") return;
-      const id = root.editing;
-      root.editing = "";
-      outboxKeeper.take(id);
-    }
-  }
+  // The pending list's actions (PendingList.qml), through Handoff.qml: Edit puts the words and attachments back into
+  // the draft, on disk, and only then takes the entry out of the outbox; the next Send gives it a new id.
+  function editPending(id) { handoff.edit(id); }
   function retryPending(id) { if (outboxKeeper.retry(id) && !linked) say("it goes when June is reachable"); }
-  function deletePending(id) { outboxKeeper.take(id); }
+  function deletePending(id) { handoff.remove(id); }
   StripWindow { id: stripWindow; shell: root }
 
   // Max mode: the strip at the screen's right edge, full height, unfolding out of live June's card, which stays in the
