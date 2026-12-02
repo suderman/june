@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.clickable
@@ -55,12 +56,17 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -821,12 +827,14 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
             val key = scene?.optJSONObject("key")
             // She takes the room's grade more gently, and the key light from the open side falls on her alone.
-            val filter = remember(figure?.toString()) {
+            val filter = remember(grade, figure?.toString()) {
                 figure?.let {
-                    val m = androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(it.optDouble("saturation", 1.0).toFloat()) }
-                    val b = it.optDouble("brightness", 1.0).toFloat()
-                    m.timesAssign(androidx.compose.ui.graphics.ColorMatrix().apply { setToScale(b, b, b, 1f) })
-                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(m)
+                    comicGrade(
+                        grade,
+                        it.optDouble("grade", 0.0).toFloat(),
+                        it.optDouble("brightness", 1.0).toFloat() - 1f,
+                        it.optDouble("saturation", 1.0).toFloat()
+                    )
                 }
             }
             val side = panel.optString("side")
@@ -840,7 +848,6 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
                     scale(if (mirror) -1f else 1f, 1f, pivot = Offset(x + w / 2, y + h / 2)) {
                         drawImage(picture, dstOffset = IntOffset(x.toInt(), y.toInt()), dstSize = IntSize(w.toInt(), h.toInt()), colorFilter = filter)
                     }
-                    if (figure != null) drawRect(grade.copy(alpha = figure.optDouble("grade", 0.0).toFloat().coerceIn(0f, 1f)), blendMode = BlendMode.SrcAtop)
                     if (key != null) {
                         val glow = Look.color(key.optString("colour"))
                         val clear = glow.copy(alpha = 0f)
@@ -864,6 +871,22 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         }
         Box(Modifier.matchParentSize().border(3.dp, Look.ink))
     }
+}
+
+/** Qt MultiEffect's brightness offset, luminance tint and saturation, in that order. */
+private fun comicGrade(grade: Color, amount: Float, brightness: Float = 0f, saturation: Float = 1f): ColorFilter {
+    val tint = floatArrayOf(grade.red, grade.green, grade.blue)
+    val luma = floatArrayOf(0.299f, 0.587f, 0.114f)
+    val matrix = ColorMatrix()
+    val original = saturation * (1f - amount)
+    for (row in tint.indices) {
+        val grey = 1f - saturation + saturation * amount * tint[row]
+        for (column in luma.indices) matrix[row, column] = grey * luma[column]
+        matrix[row, row] += original
+        // The matrix works on straight RGB in 0..255 and leaves alpha intact.
+        matrix[row, 4] = brightness * 255f * (original + grey)
+    }
+    return ColorFilter.colorMatrix(matrix)
 }
 
 /** The desk or counter she stands behind on a long panel, as Panel.qml draws it. */
@@ -977,7 +1000,15 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
         val grade = Look.color(scene.optString("grade"))
         val amount = scene.optDouble("gradeAmount", 0.0).toFloat().coerceIn(0f, 1f)
         val blur = scene.optDouble("blur", 0.0).toFloat()
-        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 3).dp) else Modifier).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+        val gradePaint = remember(grade, amount) {
+            if (amount > 0f) Paint().apply { colorFilter = comicGrade(grade, amount) } else null
+        }
+        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 3).dp) else Modifier)
+            .drawWithContent {
+                val paint = gradePaint
+                if (paint == null) drawContent()
+                else drawContext.canvas.withSaveLayer(size.toRect(), paint) { drawContent() }
+            }) {
             val d = density
             if (win != null) {
                 val wx = win.getDouble("x").toFloat() * d
@@ -1015,8 +1046,6 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
                 val img = propImages[prop.optString("url")] ?: continue
                 drawImage(img, dstOffset = IntOffset((prop.getDouble("x") * d).toInt(), (prop.getDouble("y") * d).toInt()), dstSize = IntSize((prop.getDouble("w") * d).toInt(), (prop.getDouble("h") * d).toInt()))
             }
-            // The hour's grade over the whole room, as one print under coloured light.
-            if (amount > 0) drawRect(grade.copy(alpha = amount), blendMode = BlendMode.SrcAtop)
         }
         val lights = scene.optJSONObject("windowLights")
         if (lights != null && win != null && roomImage != null) WindowLights(lights, win.getDouble("y"), avatar, grade)
@@ -1038,10 +1067,10 @@ private fun WindowLights(mount: JSONObject, headerHeight: Double, avatar: Avatar
     val strand = image ?: return
     val blur = mount.getDouble("blur").toFloat()
     val amount = mount.getDouble("gradeAmount").toFloat()
+    val filter = remember(grade, amount) { if (amount > 0f) comicGrade(grade, amount) else null }
     // Keep the strand's blur above the glass even when its canvas just meets the opening.
     Box(Modifier.fillMaxWidth().height(headerHeight.dp).clipToBounds()) {
-        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 12).dp) else Modifier)
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 12).dp) else Modifier)) {
             val d = density
             val x = (mount.getDouble("x") * d).toInt()
             val y = (mount.getDouble("y") * d).toInt()
@@ -1049,9 +1078,8 @@ private fun WindowLights(mount: JSONObject, headerHeight: Double, avatar: Avatar
             val h = (mount.getDouble("h") * d).toInt()
             val mirror = if (mount.optBoolean("mirror")) -1f else 1f
             scale(mirror, 1f, pivot = Offset(x + w / 2f, y.toFloat())) {
-                drawImage(strand, dstOffset = IntOffset(x, y), dstSize = IntSize(w, h))
+                drawImage(strand, dstOffset = IntOffset(x, y), dstSize = IntSize(w, h), colorFilter = filter)
             }
-            if (amount > 0) drawRect(grade.copy(alpha = amount), blendMode = BlendMode.SrcAtop)
         }
     }
 }
