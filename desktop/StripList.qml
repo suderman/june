@@ -76,10 +76,10 @@ ListView {
     if (follow && !glide.running) positionViewAtBeginning();
   }
 
-  // The newest panel changes size as she writes, calls tools and settles, and a new one arrives in front. Panels above
-  // the change would jump by it; keep them where they were, then, while following, glide briefly to the newest panel's
-  // new bottom. Reading earlier panels stays still. Reduced motion, a panel's first measuring, a rebuilt list and a width
-  // change snap as before.
+  // The newest panel changes size as she writes, calls tools and settles, and a new one arrives in front. Following, the
+  // list hangs from the newest panel, which eases its own height (Panel.qml), so the panels above move with its edge; a
+  // new panel holds them where they were and the strip glides briefly to it. Reading earlier panels stays still.
+  // Reduced motion, a panel's first measuring, a rebuilt list and a width change snap.
   property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
   NumberAnimation {
     id: glide
@@ -94,6 +94,8 @@ ListView {
   function newestResized(eased) {
     pushed = null;
     if (landingTop || widthQuiet.running || count < 2) return;
+    // Following, only a glide toward an arriving panel needs its target moved.
+    if (follow && !glide.running) return;
     // How far the panel above moves when the list lays itself out for the change: nothing when the list hangs from it.
     const above = itemAtIndex(1);
     if (!above) return;
@@ -428,7 +430,8 @@ ListView {
         json: cell.json
         width: list.width
         newest: cell.index === 0
-        glides: cell.index === 0 && list.motion
+        // The panel a new one pushed up eases too: its face often settles in the same update.
+        glides: cell.index <= 1 && list.motion
         activity: list.activity
         poses: list.poses
         now: list.now

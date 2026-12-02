@@ -75,6 +75,8 @@ Item {
         verticalAlignment: Image.AlignBottom
         sourceSize.width: Math.ceil(width)
         asynchronous: true
+        // Its decode size follows the panel's: keep the last picture while a resize decodes the next.
+        retainWhileLoading: true
         smooth: true
       }
       Shape {
@@ -101,7 +103,12 @@ Item {
       sourceSize.width: Math.ceil(width)
       sourceSize.height: Math.ceil(height)
       asynchronous: true
+      retainWhileLoading: true
       smooth: true
+      // Shown once this room has loaded, and through a resize's new decode (retainWhileLoading).
+      property string readySource: ""
+      onStatusChanged: if (status === Image.Ready) readySource = String(source)
+      readonly property bool shown: status === Image.Ready || (status === Image.Loading && readySource === String(source))
     }
 
     Repeater {
@@ -113,6 +120,7 @@ Item {
         sourceSize.width: Math.ceil(width)
         sourceSize.height: Math.ceil(height)
         asynchronous: true
+        retainWhileLoading: true
         smooth: true
       }
     }
@@ -132,7 +140,7 @@ Item {
     width: parent.width
     height: scene.win ? Math.max(0, scene.win.y) : 0
     clip: true
-    visible: scene.windowLights !== null && roomImage.status === Image.Ready
+    visible: scene.windowLights !== null && roomImage.shown
 
     Item {
       id: mountedStrand
@@ -151,13 +159,16 @@ Item {
         sourceSize.width: Math.ceil(width)
         sourceSize.height: Math.ceil(height)
         asynchronous: true
+        retainWhileLoading: true
         smooth: true
         visible: false
+        property string readySource: ""
+        onStatusChanged: if (status === Image.Ready) readySource = String(source)
       }
       MultiEffect {
         anchors.fill: parent
         source: strand
-        visible: strand.status === Image.Ready
+        visible: strand.status === Image.Ready || (strand.status === Image.Loading && strand.readySource === String(strand.source))
         colorization: parent.mount?.gradeAmount ?? 0
         colorizationColor: scene.light.grade
         blurEnabled: blur > 0

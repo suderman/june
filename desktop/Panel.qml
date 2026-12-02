@@ -40,7 +40,11 @@ Item {
   readonly property var pose: laid.pose
   readonly property var layout: laid.layout
 
-  implicitHeight: layout.height
+  // The strip's newest panels ease to a new height, its frame and backdrop with it, over words and art laid out for the
+  // new height at once (easing, below). A first measuring, a resize and reduced motion snap.
+  implicitHeight: shownHeight
+  property real shownHeight: layout.height
+  Behavior on shownHeight { enabled: panel.easing; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
   clip: true
 
   // Where the pictures the user's messages brought are served (the hello's `attached` on the daemon's host), or "".
@@ -115,7 +119,7 @@ Item {
   }
   // Whether its words have been measured once: the strip snaps to a panel's first real size (StripList.qml).
   property bool measured: false
-  // Whether layout changes ease: only in the strip's newest panel, whose glide they match, and not while resized.
+  // Whether its height and layout changes ease: only in the strip's two newest panels, and not while it is resized.
   property bool glides: false
   readonly property bool easing: glides && measured && !widthQuiet.running
   Timer { id: widthQuiet; interval: 250 }
@@ -292,6 +296,8 @@ Item {
       sourceSize.height: Math.ceil(height)
       smooth: true
       asynchronous: true
+      // Re-laid as the panel grows, she decodes at the new size: keep her showing until it lands, never a blank frame.
+      retainWhileLoading: true
       onStatusChanged: if (status === Image.Ready && panel.front === 1) panel.land()
     }
     Image {
@@ -310,6 +316,8 @@ Item {
       sourceSize.height: Math.ceil(height)
       smooth: true
       asynchronous: true
+      // Re-laid as the panel grows, she decodes at the new size: keep her showing until it lands, never a blank frame.
+      retainWhileLoading: true
       onStatusChanged: if (status === Image.Ready && panel.front === 0) panel.land()
     }
     }
@@ -450,8 +458,8 @@ Item {
       readonly property var box: panel.layout.elements[index] ?? null
       x: box ? box.x : 0
       y: box ? box.y : 0
-      // In the strip's newest panel a balloon or card the layout moves glides there, with the strip's glide
-      // (StripList.qml), so what stays put on the page stays put. A slot snaps to its first measured place.
+      // In the strip's newest panels a balloon or card the layout moves glides there as the panel eases its height, so
+      // what stays put on the page stays put. A slot snaps to its first measured place.
       property bool placed: false
       Behavior on x { enabled: panel.easing && slot.placed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       Behavior on y { enabled: panel.easing && slot.placed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
