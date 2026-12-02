@@ -320,6 +320,7 @@ FloatingWindow {
       anchors.rightMargin: 8
       linked: win.shell.linked
       refusals: win.shell.refusals
+      offline: win.shell.offlineLine
       host: win.shell.host
       background: win.shell.view.state.background ?? 0
       status: win.shell.status.text
@@ -461,7 +462,7 @@ FloatingWindow {
       id: strip
       visible: win.layout.columns || win.tab === "chat"
       anchors.top: toggles.bottom
-      anchors.bottom: composer.top
+      anchors.bottom: pendingList.visible ? pendingList.top : composer.top
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.leftMargin: 16
@@ -492,6 +493,20 @@ FloatingWindow {
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottomMargin: 6
       text: win.shell.toast
+    }
+
+    // What waits to go to June, just above the compose bar.
+    PendingList {
+      id: pendingList
+      anchors.left: composer.left
+      anchors.right: composer.right
+      anchors.bottom: composer.top
+      anchors.bottomMargin: 8
+      visible: win.shell.pending.length > 0 && composer.visible
+      entries: win.shell.pending
+      onRetry: id => win.shell.retryPending(id)
+      onEdit: id => win.shell.editPending(id)
+      onRemove: id => win.shell.deletePending(id)
     }
 
     Composer {

@@ -383,7 +383,7 @@ Reviewed in November 2026: an audit, two revisions and three independent reviews
 |    6 | Runner channel, remote stop, reassign and reschedule, and an honest CLI; quota refresh on request; =space.new= on the desktop-role host                         | Not started, except that =--help= is answered locally (=b19a47f=) |
 |    7 | Decide whether orchestration leaves Emacs Lisp                                                                                                                  | Later                                                             |
 
-The offline track runs beside Steps 0 to 3: Stage 1 drafts on disk on Android and the desktop (built, "Graphical clients" in =docs/usage.org=), Stage 2 the daemon contract (built, "Offline clients: the daemon contract" above), Stage 3 the Android outbox and widget capture and Stage 4 the Android read cache (built, "Offline clients" in =docs/interfaces.org=), Stage 5 the desktop outbox and cache (not built) and Stage 6 online-only task edits checked by revision (not built).
+The offline track runs beside Steps 0 to 3: Stage 1 drafts on disk on Android and the desktop (built, "Graphical clients" in =docs/usage.org=), Stage 2 the daemon contract (built, "Offline clients: the daemon contract" above), Stage 3 the Android outbox and widget capture and Stage 4 the Android read cache (built, "Offline clients" in =docs/interfaces.org=), Stage 5 the desktop outbox and cache (built, "Offline clients" in =docs/interfaces.org=) and Stage 6 online-only task edits checked by revision (not built).
 
 ** Step 1 gates
 Built in source; it takes effect on a host only when that host's June input is bumped and activated. Jon chose no dirty-checkout guard (choice 1, 2026-11-30).

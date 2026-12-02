@@ -89,6 +89,19 @@ Item {
         onLinkActivated: url => row.link(url)
         HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
         }
+        // A late message's written and arrived times (the daemon's writtenLabel).
+        Text {
+          objectName: "writtenLabel"
+          visible: Boolean(entry.modelData.writtenLabel)
+          width: column.width
+          leftPadding: 16
+          text: entry.modelData.writtenLabel ?? ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          font.family: "monospace"
+          font.pixelSize: 12
+          color: Theme.muted
+        }
       }
     }
     Text {

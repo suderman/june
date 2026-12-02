@@ -578,7 +578,11 @@ Item {
       // Files it brought, as document cards clipped on below the words, a row each.
       readonly property var files: element && element.files ? element.files : []
       readonly property real cardW: Math.min(260, panel.m.textWidth - 28)
-      readonly property real cardsTop: Math.max(body.height, marker.height, pictures > 0 ? 78 : 0) + 16
+      // A late message's written and arrived times (the daemon's writtenLabel), under the words, as the phone has it.
+      readonly property string label: item && typeof item.writtenLabel === "string" ? item.writtenLabel : ""
+      readonly property real labelTop: Math.max(body.height, marker.height, pictures > 0 ? 78 : 0) + 16
+      readonly property real labelSpace: label !== "" ? writtenLine.height + 6 : 0
+      readonly property real cardsTop: labelTop + labelSpace
       // Everything the message brought for the preview to step through, every picture (not only the three drawn) then
       // every file, opened at `at`.
       function brought(at) {
@@ -590,8 +594,8 @@ Item {
         const shown = set[Math.min(at, set.length - 1)];
         return { kind: shown.kind, url: shown.url, name: shown.name, set: set, at: Math.min(at, set.length - 1) };
       }
-      readonly property real w: Math.ceil(Math.min(Math.max(marker.implicitWidth + 8 + (said || (pictures === 0 && files.length === 0) ? body.width : 0) + photos, files.length > 0 ? cardW : 0) + 28, panel.m.textWidth))
-      readonly property real h: Math.ceil(Math.max(body.height, marker.height, pictures > 0 ? 78 : 0) + 20 + (files.length > 0 ? files.length * 32 : 0))
+      readonly property real w: Math.ceil(Math.min(Math.max(marker.implicitWidth + 8 + (said || (pictures === 0 && files.length === 0) ? body.width : 0) + photos, files.length > 0 ? cardW : 0, label !== "" ? writtenNatural.implicitWidth + 2 : 0) + 28, panel.m.textWidth))
+      readonly property real h: Math.ceil(Math.max(body.height, marker.height, pictures > 0 ? 78 : 0) + 20 + labelSpace + (files.length > 0 ? files.length * 32 : 0))
       width: w
       height: h
       radius: 14
@@ -608,6 +612,21 @@ Item {
         color: Theme.noteLine
       }
       Text { id: natural; visible: false; text: body.text; font: body.font }
+      Text { id: writtenNatural; visible: false; text: noteBox.label; font: writtenLine.font }
+      Text {
+        id: writtenLine
+        objectName: "writtenLabel"
+        visible: noteBox.label !== ""
+        x: 14
+        y: noteBox.labelTop - 6
+        width: noteBox.w - 28
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: noteBox.label
+        font.family: Theme.caption
+        font.pixelSize: 12
+        color: Theme.noteLine
+      }
       TextEdit {
         id: body
         x: marker.x + marker.implicitWidth + 8

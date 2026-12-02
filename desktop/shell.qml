@@ -25,6 +25,8 @@ import "console.mjs" as Console
 import "desktop.mjs" as Desktop
 import "attach.mjs" as Attach
 import "draft.mjs" as Draft
+import "outbox.mjs" as Outbox
+import "readcache.mjs" as Cache
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
 
@@ -244,7 +246,15 @@ ShellRoot {
   property var view: Strip.emptyView()
   property alias linked: connection.linked
   property var taking: ({})
-  onLinkedChanged: if (!linked) taking = ({})
+  onLinkedChanged: {
+    if (linked) { everLinked = true; return; }
+    taking = ({});
+    features = null;
+    reconciled = false;
+    // What she was doing is not what she is doing now: no spinner, cursor or running tool while offline.
+    view = { items: Cache.simpleItems(view.items), state: Cache.idleState(view.state), earlier: view.earlier };
+    sync();
+  }
   // Closed before hello twice running: the token is wrong or revoked, so stop hammering and say so.
   property alias refusals: connection.refusals
   property string toast: ""
@@ -297,7 +307,7 @@ ShellRoot {
   function editRoster(edit) {
     const id = rid();
     if (!send({ op: "roster", requestId: id, edit: edit })) {
-      rosterNotice = { text: "not connected", busy: false, seq: rosterNotice.seq + 1, saved: "", deleted: false };
+      rosterNotice = { text: "needs a connection", busy: false, seq: rosterNotice.seq + 1, saved: "", deleted: false };
       return;
     }
     rosterPendingId = id;
@@ -311,7 +321,7 @@ ShellRoot {
   function deploy(request) {
     const id = rid();
     if (!send(Object.assign({ op: "deploy", requestId: id }, request))) {
-      deployNotice = { text: "not connected", busy: false };
+      deployNotice = { text: "needs a connection", busy: false };
       return;
     }
     deployPendingId = id;
@@ -361,7 +371,8 @@ ShellRoot {
     if (!send({ op: "task", requestId: id, key: key, edit: change })) {
       delete next[key];
       setPending(next);
-      taskNotice = { key: key, text: "not connected", pending: "", from: "", undo: null };
+      // Offline the boards edit nothing and queue nothing: an edit made hours late could undo newer work.
+      taskNotice = { key: key, text: "needs a connection", pending: "", from: "", undo: null };
       return;
     }
     next[key] = { applied: applied, change: change, queue: queue, id: id, done: false, at: Date.now(), undo: undo };
@@ -419,12 +430,43 @@ ShellRoot {
   property string markedPanel: ""
   // Each strip lands on a day as it opens: on its newest panel, or on the panel holding the moment.
   signal landed(string panel)
-  function listDays() { send({ op: "days", requestId: rid() }); }
+  // Each history request with the read cache's epoch when it was asked: a reply from before the hidden revision moved
+  // may hold what is hidden now, so it is neither kept nor shown, and the day is asked for again.
+  property var asked: ({})
+  function ask(request) {
+    if (!send(request)) return false;
+    const next = Object.assign({}, asked);
+    next[request.requestId] = { epoch: readCache.epoch, date: request.date ?? "", at: request.at };
+    asked = next;
+    return true;
+  }
+  function answered(requestId) {
+    const was = asked[requestId];
+    if (was === undefined) return null;
+    const next = Object.assign({}, asked);
+    delete next[requestId];
+    asked = next;
+    return was;
+  }
+  function listDays() { ask({ op: "days", requestId: rid() }); }
   function openDay(date) {
     if (date === today) backToToday();
-    else send({ op: "day", requestId: rid(), date: date });
+    else if (linked) ask({ op: "day", requestId: rid(), date: date });
+    else {
+      // Offline, a day opened online in the last week reads from the cache; any other needs a connection.
+      const items = Cache.day(readCache.record, date);
+      if (items === null) { say("that day needs a connection"); return; }
+      past = { date: date, items: items, at: "", cached: true };
+      markedPanel = "";
+      sync();
+      landed("");
+    }
   }
-  function openMoment(id) { if (id !== undefined) send({ op: "day", requestId: rid(), at: id }); }
+  function openMoment(id) {
+    if (id === undefined) return;
+    if (!linked) { say("that moment needs a connection"); return; }
+    ask({ op: "day", requestId: rid(), at: id });
+  }
   function backToToday() {
     if (past === null) return;
     past = null;
@@ -437,7 +479,8 @@ ShellRoot {
     hits = [];
     hitsMore = false;
     searchDone = words.trim() === "";
-    if (!searchDone) send({ op: "search", requestId: searchId, query: words, limit: 50 });
+    if (searchDone) return;
+    if (!send({ op: "search", requestId: searchId, query: words, limit: 50 })) { searchDone = true; say("search needs a connection"); }
   }
   // The masthead's plain phrase and the tasks she follows.
   // Tasks the user dismissed at their signal, for this run of the desktop client.
@@ -683,8 +726,10 @@ ShellRoot {
   // Turning live June off puts her away at once.
   onLiveEnabledChanged: if (!liveEnabled) hideMini()
 
+  // A command never queues: a /stop delivered hours late would stop an unrelated run.
   function stopJune() {
     if (send({ op: "command", requestId: rid(), name: "stop" })) say("stopping");
+    else say("/stop needs a connection");
   }
 
   IpcHandler {
@@ -852,15 +897,106 @@ ShellRoot {
   // an unsent message outlasts a restart; it is never sent by itself, only by submit().
   property string draft: ""
   DraftKeeper {
+    id: draftKeeper
     draft: root.draft
     outbox: root.outbox
+    holds: handoff.keeping
     onRestored: (text, outbox) => { root.outbox = outbox; root.draft = text; }
+  }
+
+  // Offline (see "Offline clients" in docs/interfaces.org): what Jon sent and June has not yet shown, kept on disk and
+  // delivered in order on each hello (OutboxKeeper.qml), and what the strip and boards last read, for this pairing
+  // (ReadCache.qml). Handoff.qml moves words between the draft and the outbox without losing them on a failed write.
+  Handoff {
+    id: handoff
+    host: root
+    keeper: outboxKeeper
+    drafts: draftKeeper
+  }
+  OutboxKeeper {
+    id: outboxKeeper
+    linked: root.linked
+    send: request => root.send(request)
+  }
+  readonly property var pending: Outbox.pending(outboxKeeper.entries, root.now, outboxKeeper.flying)
+  // The daemon's features on this link, null before its hello; caching reads needs `hidden` and `unauthorized`, and
+  // waits for this link's first view reset to reconcile the hidden revision.
+  property var features: null
+  property bool reconciled: false
+  // Refused by the daemon's unauthorized frame: nothing read is shown or kept until a hello says otherwise.
+  readonly property bool refused: outboxKeeper.refused
+  property bool everLinked: false
+  // A pairing is the daemon's address with this device's token; its digest names the cache, never the token itself.
+  function pairingKey() {
+    tokenFile.reload();
+    const token = tokenFile.text().trim();
+    return url !== "" && token !== "" ? Qt.md5(url + "\n" + token) : "";
+  }
+  ReadCache {
+    id: readCache
+    Component.onCompleted: key = root.pairingKey()
+    boards: root.linked && root.features !== null && root.features.indexOf("hidden") >= 0 && root.features.indexOf("unauthorized") >= 0
+    live: boards && root.reconciled
+    onReady: root.showCached()
+  }
+  // Offline with nothing live: the cached chat, days and boards, marked with when they were read.
+  property bool showingCache: false
+  function showCached() {
+    if (linked || refused) return;
+    const cached = Cache.view(readCache.record);
+    const d = Cache.days(readCache.record);
+    if (cached === null && d === null && readCache.record.agenda === undefined && readCache.record.agents === undefined) return;
+    if (cached !== null && view.items.length === 0) { view = cached; showingCache = true; }
+    if (d !== null && days.length === 0) { days = d.days; today = d.today; }
+    if (agendaBoard === null && readCache.record.agenda) agendaBoard = readCache.record.agenda.value;
+    if (agentsBoard === null && readCache.record.agents) agentsBoard = readCache.record.agents.value;
+    sync();
+  }
+  // An older daemon refuses a token without its frame: two closes after the socket opened, before hello, say so.
+  readonly property string offlineLine: connection.unanswered >= 2 && !refused
+    ? "pairing needed: check this device's token"
+    : Cache.offlineLine({ refused: refused, waiting: outboxKeeper.waiting, fetchedAt: Cache.fetchedAt(readCache.record), everLinked: everLinked, host: host })
+
+  // The daemon's unauthorized frame: this device is not paired any more. Everything read goes, from the screen and the
+  // disk; the outbox keeps what waits and pauses until a hello. Nothing else (a restart, a timeout, a proxy error, a
+  // close without the frame) wipes anything.
+  function unpaired() {
+    readCache.wipe();
+    view = Strip.emptyView();
+    showingCache = false;
+    days = [];
+    past = null;
+    hits = [];
+    agendaBoard = null;
+    agentsBoard = null;
+    sync();
   }
   // file:// URLs from a picker or a drop, as paths.
   function pathsOf(urls) { return Array.from(urls).map(u => decodeURIComponent(String(u).replace(/^file:\/\//, ""))).filter(p => p.startsWith("/")); }
 
   function receive(reply) {
+    // The outbox reads every frame: a hello starts delivery, an answer ends the attempt in flight.
+    outboxKeeper.receive(reply);
+    if (reply.type === "error" && reply.code === "unauthorized") {
+      unpaired();
+      say(reply.message || "This device is not paired with June");
+      return;
+    }
     if (reply.type === "hello") {
+      features = Outbox.featuresOf(reply);
+      reconciled = false;
+      // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
+      asked = ({});
+      readCache.newLink();
+      const key = pairingKey();
+      if (key !== readCache.key) readCache.key = key;
+      // A daemon that cannot say what was hidden since, or that this device was refused (an older one, after a
+      // rollback), keeps no cache: one kept before could show what it hides now.
+      if (features.indexOf("hidden") < 0 || features.indexOf("unauthorized") < 0) {
+        readCache.wipe();
+        // A past day on show from that cache goes with it.
+        if (past !== null && past.cached === true) { past = null; markedPanel = ""; sync(); }
+      }
       fetchArt(reply.avatar);
       root.attached = attachedUrl(reply.attached);
       // A new connection must ask again to keep the boards fresh; an edit sent on the old one may never be answered.
@@ -883,6 +1019,7 @@ ShellRoot {
     }
     if (reply.type === "agenda") {
       agendaBoard = reply.agenda;
+      readCache.keep("agenda", reply.agenda, reply.revision);
       boardRevisions = Object.assign({}, boardRevisions, { agenda: reply.revision });
       settlePending();
       return;
@@ -942,6 +1079,7 @@ ShellRoot {
     }
     if (reply.type === "agents") {
       agentsBoard = reply.agents;
+      readCache.keep("agents", reply.agents, reply.revision);
       boardNow = Date.now();
       boardRevisions = Object.assign({}, boardRevisions, { agents: reply.revision });
       agentsFetching = false;
@@ -950,7 +1088,27 @@ ShellRoot {
       return;
     }
     if (reply.type === "view") {
+      if (reply.reset === true) {
+        // The hidden revision first: when it moved, the cached chat and days go before anything new is kept, and
+        // a past day or search on show is asked for again under the new revision.
+        if (features !== null && features.indexOf("hidden") >= 0 && readCache.reconcile(reply.state?.hidden ?? "")) {
+          hits = [];
+          searchDone = true;
+          // The day on show may hold what is hidden now: it empties at once, and fills again from the daemon.
+          if (past !== null && past.date) {
+            past = { date: past.date, items: [], at: "" };
+            markedPanel = "";
+            sync();
+            ask({ op: "day", requestId: rid(), date: past.date });
+          }
+        }
+        reconciled = true;
+        showingCache = false;
+      }
       view = Strip.applyView(view, reply);
+      // What the conversation shows is June's: those outbox entries lose their words.
+      outboxKeeper.fold(view.items);
+      readCache.keepChat(view);
       const revisions = view.state?.boards;
       if (boardsWanted && revisions) {
         const agenda = (revisions.agenda ?? "") !== "" && revisions.agenda !== boardRevisions.agenda;
@@ -966,12 +1124,23 @@ ShellRoot {
       return;
     }
     if (reply.type === "days") {
+      const was = answered(reply.requestId);
+      if (was !== null && was.epoch !== readCache.epoch) { listDays(); return; }
       days = reply.days;
       today = reply.today;
+      if (was !== null) readCache.keep("days", { days: reply.days, today: reply.today }, "");
       return;
     }
     if (reply.type === "day") {
+      const was = answered(reply.requestId);
+      // Asked before the hidden revision moved: it may show what is hidden now. Ask again.
+      if (was !== null && was.epoch !== readCache.epoch) {
+        if (was.at !== undefined) openMoment(was.at);
+        else openDay(was.date);
+        return;
+      }
       if (reply.today && reply.at === undefined) { backToToday(); return; }
+      if (was !== null && !reply.today) readCache.keepDay(reply.date, reply.items);
       past = { date: reply.date, items: reply.items, at: reply.at ?? "" };
       sync();
       markedPanel = past.at === "" ? "" : Strip.panelOf(Strip.panels(past.items), past.at);
@@ -1034,26 +1203,31 @@ ShellRoot {
     for (let i = 0; i < rows.length; i++) if (strip.get(i).json !== rows[i].json) strip.setProperty(i, "json", rows[i].json);
   }
 
+  // Send from any compose bar. A command goes only over a live link and never queues. A message goes into the outbox
+  // on disk first (OutboxKeeper.keep), with its attachments, before anything touches the network; the compose bar
+  // clears at once, but the draft on disk stays until the outbox has the message, and comes back if it could not be
+  // kept. Offline it waits there, shown at the foot of the chat, and goes on the next hello.
   function submit(text, followUp) {
     const input = Strip.readInput(text);
     if (input.kind === "empty" && outbox.length === 0) return true;
     if (input.kind === "refuse") { say(input.message); return false; }
-    if (!linked) { say("not connected to June; your balloon is kept"); return false; }
-    if (input.kind === "command") send({ op: "command", requestId: rid(), name: input.name, args: input.args });
-    else {
-      const extra = Attach.payload(outbox);
-      // QML's JavaScript has no object spread, so the attachments are set one by one.
-      const request = { op: "submit", requestId: rid(), text: input.kind === "empty" ? "" : input.text, source: "gui", whenBusy: followUp ? "followUp" : "steer" };
-      if (extra.images.length > 0) request.images = extra.images;
-      if (extra.files.length > 0) request.files = extra.files;
-      send(request);
-      outbox = [];
-      // Sent from a past day, the message joins today's conversation, so the strip follows it there.
-      backToToday();
+    if (input.kind === "command") {
+      if (!send({ op: "command", requestId: rid(), name: input.name, args: input.args })) { say("/" + input.name + " needs a connection"); return false; }
+      return true;
     }
+    if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; your balloon is kept"); return false; }
+    if (!handoff.send(input.kind === "empty" ? "" : input.text, outbox, followUp)) return false;
+    if (!linked) say(refused ? "saved; it waits until this device is paired again" : "saved; June gets it when she is reachable");
+    // Sent from a past day, the message joins today's conversation, so the strip follows it there.
+    backToToday();
     return true;
   }
 
+  // The pending list's actions (PendingList.qml), through Handoff.qml: Edit puts the words and attachments back into
+  // the draft, on disk, and only then takes the entry out of the outbox; the next Send gives it a new id.
+  function editPending(id) { handoff.edit(id); }
+  function retryPending(id) { if (outboxKeeper.retry(id) && !linked) say("it goes when June is reachable"); }
+  function deletePending(id) { handoff.remove(id); }
   StripWindow { id: stripWindow; shell: root }
 
   // Max mode: the strip at the screen's right edge, full height, unfolding out of live June's card, which stays in the
@@ -1379,6 +1553,7 @@ ShellRoot {
             anchors.margins: 16
             linked: root.linked
             refusals: root.refusals
+            offline: root.offlineLine
             host: root.host
             background: root.view.state.background ?? 0
             status: root.status.text
@@ -1452,8 +1627,8 @@ ShellRoot {
             visible: boardsPaper.fits || root.overlayTab === "chat"
             anchors.top: masthead.bottom
             anchors.bottom: parent.bottom
-            // Its newest panel ends just above the compose bar, as live June's does.
-            anchors.bottomMargin: page.height - composer.y + 8
+            // Its newest panel ends just above the compose bar, as live June's does, and the outbox above that.
+            anchors.bottomMargin: page.height - (pendingList.visible ? pendingList.y : composer.y) + 8
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 16
@@ -1507,6 +1682,21 @@ ShellRoot {
             onLaunch: app => { if (root.openApp(app)) root.hide(); }
           }
         }
+      }
+
+      // What waits to go to June, just above the compose bar.
+      PendingList {
+        id: pendingList
+        anchors.left: composer.left
+        anchors.right: composer.right
+        anchors.bottom: composer.top
+        anchors.bottomMargin: 8
+        visible: root.pending.length > 0 && composer.visible
+        opacity: composer.opacity
+        entries: root.pending
+        onRetry: id => root.retryPending(id)
+        onEdit: id => root.editPending(id)
+        onRemove: id => root.deletePending(id)
       }
 
       // The compose bar across the strip, where live June has hers: the strip grows up out of it and her newest panel,

@@ -14,12 +14,20 @@ Item {
   property var outbox: []
   property string script: decodeURIComponent(String(Qt.resolvedUrl("draft.sh")).replace(/^file:\/\//, ""))
   property int delay: 500
+  // Sends being kept by the outbox (OutboxKeeper.qml): until each is on disk there, the draft on disk stays as it was,
+  // so a crash between Send and the outbox's write cannot lose the words.
+  property int holds: 0
+  onHoldsChanged: if (holds === 0) next()
   // The saved draft, joined with what was typed or attached before it loaded.
   signal restored(string text, var outbox)
 
   property bool loaded: false
   // Loaded, with nothing waiting to be written or being written: for tests.
-  readonly property bool settled: loaded && !wanted && !saving.running && !writer.running
+  readonly property bool settled: loaded && !wanted && !saving.running && !writing && !writer.running
+  // From the moment a write is asked for until its exit: the process may not say it runs until it has started.
+  property bool writing: false
+  // The last write failed, so the draft on disk is not what is shown: Edit (Handoff.qml) keeps the outbox entry then.
+  property bool failed: false
   property bool wanted: false
   property var kept: ({})
   property string job: ""
@@ -36,8 +44,14 @@ Item {
 
   Timer { id: saving; interval: keeper.delay; onTriggered: keeper.next() }
 
+  // Writes what waits at once, without the usual pause: Edit puts an outbox entry's words here before it leaves the outbox.
+  function now() { if (!loaded) return; wanted = true; saving.stop(); next(); }
+
   function next() {
-    if (writer.running || !wanted || saving.running) return;
+    if (writing || writer.running || !wanted || saving.running || holds > 0) return;
+    // Writing before `wanted` clears below, so `settled` never reads true between the two.
+    writing = true;
+    failed = false;
     const pending = Draft.unkept(outbox, kept);
     if (pending) {
       job = pending.key;
@@ -58,11 +72,18 @@ Item {
     onStarted: { write(keeper.input); stdinEnabled = false; keeper.input = ""; }
     onExited: (code, status) => {
       if (code !== 0) {
+        // Failed first, so nothing that waits for `settled` sees the draft as written.
+        keeper.failed = true;
         console.warn("draft.sh failed (" + code + "): the draft is not saved on disk");
         // A failed attachment waits for the next change rather than retrying in a loop.
         if (keeper.job !== "") keeper.wanted = false;
+        keeper.writing = false;
+        // A change asked for while this write ran (Edit's now(), more typing) gets a write of its own: a passing failure
+        // costs nothing, and a lasting one fails that write too, which then settles failed with nothing left waiting.
+        keeper.next();
         return;
       }
+      keeper.writing = false;
       if (keeper.job !== "") {
         const kept = Object.assign({}, keeper.kept);
         kept[keeper.job] = true;
@@ -88,8 +109,10 @@ Item {
       const joined = Draft.restore(saved, keeper.draft, keeper.outbox);
       keeper.restored(joined.text, joined.outbox);
     }
+    // Something to write is wanted before `loaded`, so `settled` never reads true while it waits.
+    if (draft !== "" || outbox.length > 0) wanted = true;
     loaded = true;
-    if (draft !== "" || outbox.length > 0) touched();
+    if (wanted) touched();
   }
   Process {
     id: loader

@@ -8,6 +8,9 @@ Row {
 
   property bool linked: false
   property int refusals: 0
+  // What to say while not linked (readcache.mjs offlineLine): offline as of when, a refused pairing with what waits,
+  // or that nothing is saved on this device yet; "" keeps the plain reconnecting line.
+  property string offline: ""
   property string host: ""
   property int background: 0
   // What she is doing in plain words, and the tasks she follows for a click (strip.mjs status).
@@ -40,7 +43,8 @@ Row {
   // date opens the calendar and search.
   Row {
     id: day
-    visible: masthead.browser !== null && masthead.showDays && masthead.linked
+    // Offline, the days read online in the last week still step and open from the cache.
+    visible: masthead.browser !== null && masthead.showDays && (masthead.linked || (masthead.browser.days ?? []).length > 0)
     anchors.verticalCenter: parent.verticalCenter
     spacing: 8
     readonly property var b: masthead.browser
@@ -87,7 +91,7 @@ Row {
     anchors.verticalCenter: parent.verticalCenter
     width: Math.min(implicitWidth, Math.max(0, masthead.width - x - (meanwhileBox.visible ? meanwhileBox.width + masthead.spacing : 0)))
     elide: Text.ElideRight
-    text: (!masthead.linked ? (masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.status) + (masthead.quiet ? " · do not disturb" : "") + (masthead.linked && masthead.detail.length > 0 ? (masthead.detailOpen ? "  ▴" : "  ▾") : "")
+    text: (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.status) + (masthead.quiet ? " · do not disturb" : "") + (masthead.linked && masthead.detail.length > 0 ? (masthead.detailOpen ? "  ▴" : "  ▾") : "")
     font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
     color: masthead.linked && !masthead.detail.some(f => f.needsYou) ? Theme.muted : Theme.accent
     MouseArea {
