@@ -294,6 +294,13 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 	const inset = layout.clip && layout.clip.inset ? layout.clip : null;
 	const room = (back.kind === "room" || inset) && pose ? chooseRoom(rooms, pose.setting, seed, dark) : null;
 	const roomPlace = room && width > 0 && layout.height > 0 ? placeRoom(room, inset ? inset.w : width, inset ? inset.h : layout.height, panel.side) : null;
+	let roomFigureBottom = null;
+	if (back.kind === "room" && roomPlace && layout.metrics?.stacked && !inset && !layout.illustration && layout.art && pose?.figure
+		&& layout.clip.y + layout.clip.h < layout.height) {
+		const replies = panel.elements.filter((e) => e.kind === "june");
+		// The renderer projects this measured source fraction against its own painted border.
+		if (replies.length === 1 && !replies[0].artifact) roomFigureBottom = Math.min(1, pose.figure.y + pose.figure.h);
+	}
 	const weather = sky && sky.condition && Math.abs(now - when) < WEATHER_MS ? sky : null;
 	const plate = room ? choosePlate(scenery.plates, season(new Date(when)), seed) : null;
 	// Her words and face, which a prop or a cutaway's pieces keep clear of.
@@ -320,6 +327,7 @@ export function panelScene({ panel, layout, pose, width, now, hourOverride = -1,
 		seed,
 		room,
 		roomPlace,
+		roomFigureBottom,
 		inset,
 		weather,
 		plate,

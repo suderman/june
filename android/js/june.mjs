@@ -85,16 +85,6 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
 	});
 	const out = Object.assign({}, laid.layout, { elements, pose: laid.pose, tint: tint(panel.id, dark === true), markShapes: compose.MARK_SHAPES });
 	out.scene = scene(panel, out, laid.pose, width, now ?? Date.now(), hourOverride ?? -1, sky ?? null, dark === true);
-	const { art, clip, height, pose, metrics, illustration } = out;
-	const figure = pose?.figure;
-	if (metrics.stacked && !illustration && out.scene.kind === "room" && out.scene.room && art && figure && clip.y + clip.h < height) {
-		const replies = panel.elements.filter((e) => e.kind === "june");
-		const figureBottom = art.y + Math.min(1, figure.y + figure.h) * art.h;
-		// A single speech balloon (including typing dots) stays in front of the art.
-		if (replies.length === 1 && !replies[0].artifact && figureBottom >= height) {
-			out.roomFigureToBorder = true;
-		}
-	}
 	return out;
 }
 
@@ -118,6 +108,7 @@ function scene(panel, laid, pose, width, now, hourOverride, sky, dark) {
 		ground,
 		pattern: pattern ? { path: light.patternPath(back.pattern, width, laid.height, sc.faceCentre, sc.seed), stroke: g(pattern.stroke), fill: g(pattern.fill), width: pattern.width, opacity: pattern.opacity } : null,
 		room: sc.roomPlace ? { url: sc.room.url, place: sc.roomPlace } : null,
+		roomFigureBottom: sc.roomFigureBottom,
 		inset: sc.inset,
 		window: win,
 		sky: sc.sky,

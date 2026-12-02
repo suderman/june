@@ -819,6 +819,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     }
     val scene = l.optJSONObject("scene")
     val height = l.getDouble("height")
+    val border = 3.dp
     PanelActions(panel, link, Modifier.width(width.dp).height(height.dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
         if (scene != null) SceneView(scene, avatar, artVersion)
         scene?.optJSONObject("cutaway")?.let { CutawayView(it, avatar) }
@@ -828,7 +829,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         if (art != null && loaded != null) {
             val (pictureUrl, picture) = loaded
             // A pose swap can retain the previous bitmap while loading. Its bounds may differ from the new pose's.
-            val bottom = if (l.optBoolean("roomFigureToBorder") && pictureUrl == poseUrl) height else clip.getDouble("y") + clip.getDouble("h")
+            val roomFigureBottom = if (pictureUrl == poseUrl) scene?.optDouble("roomFigureBottom") ?: Double.NaN else Double.NaN
             val mirror = l.optBoolean("mirror")
             val figure = scene?.optJSONObject("figure")
             val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
@@ -847,13 +848,18 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             val side = panel.optString("side")
             Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
                 val d = density.density
-                clipRect(clip.getDouble("x").toFloat() * d, clip.getDouble("y").toFloat() * d, (clip.getDouble("x") + clip.getDouble("w")).toFloat() * d, bottom.toFloat() * d) {
-                    val x = art.getDouble("x").toFloat() * d
-                    val y = art.getDouble("y").toFloat() * d
-                    val w = art.getDouble("w").toFloat() * d
-                    val h = art.getDouble("h").toFloat() * d
+                val x = art.getDouble("x").toFloat() * d
+                val y = art.getDouble("y").toFloat() * d
+                val w = art.getDouble("w").toFloat() * d
+                val h = art.getDouble("h").toFloat() * d
+                val offset = IntOffset(x.toInt(), y.toInt())
+                val dimensions = IntSize(w.toInt(), h.toInt())
+                // Use the same integer destination as drawImage and the inner edge of Compose's rounded-up stroke.
+                val reachesBorder = offset.y + dimensions.height * roomFigureBottom >= size.height - ceil(border.toPx())
+                val bottom = if (reachesBorder) size.height else (clip.getDouble("y") + clip.getDouble("h")).toFloat() * d
+                clipRect(clip.getDouble("x").toFloat() * d, clip.getDouble("y").toFloat() * d, (clip.getDouble("x") + clip.getDouble("w")).toFloat() * d, bottom) {
                     scale(if (mirror) -1f else 1f, 1f, pivot = Offset(x + w / 2, y + h / 2)) {
-                        drawImage(picture, dstOffset = IntOffset(x.toInt(), y.toInt()), dstSize = IntSize(w.toInt(), h.toInt()), colorFilter = filter)
+                        drawImage(picture, dstOffset = offset, dstSize = dimensions, colorFilter = filter)
                     }
                     if (key != null) {
                         val glow = Look.color(key.optString("colour"))
@@ -876,7 +882,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
                 ElementView(measured[i], box, newest, palette)
             }
         }
-        Box(Modifier.matchParentSize().border(3.dp, Look.ink))
+        Box(Modifier.matchParentSize().border(border, Look.ink))
     }
 }
 

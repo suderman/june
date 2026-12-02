@@ -259,7 +259,16 @@ Item {
     x: panel.layout.clip.x
     y: panel.layout.clip.y
     width: panel.layout.clip.w
-    height: panel.layout.clip.h
+    height: {
+      const bottom = panel.scene.roomFigureBottom;
+      const shown = panel.layerAt(panel.front);
+      // Keep the old clip while a different bitmap can still contribute to the pose reveal.
+      if (bottom !== null && shown.box && shown.status === Image.Ready && !panel.revealing && !reveal.running
+          && shown.source.toString() === panel.pose.url && shown.box.y + shown.box.h * bottom >= panel.height - frame.border.width) {
+        return Math.max(panel.layout.clip.h, panel.height - y);
+      }
+      return panel.layout.clip.h;
+    }
     clip: true
     Rectangle { anchors.fill: parent; visible: panel.layout.clip.inset; color: Light.graded(Theme.tint(panel.p.id), panel.light) }
     // An inset's own room, like a small panel set into the page.
@@ -483,7 +492,7 @@ Item {
   onWidthChanged: { widthQuiet.restart(); Qt.callLater(panel.measure); }
 
   // The panel's frame, over everything it holds.
-  Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.ink; border.width: 3 }
+  Rectangle { id: frame; anchors.fill: parent; color: "transparent"; border.color: Theme.ink; border.width: 3 }
 
   // What June showed with her show tool, loose on her side with no container, since it says nothing itself: the pictures
   // as polaroids fanned as a note's are, and the other files as document cards below. A click opens any of them in the
