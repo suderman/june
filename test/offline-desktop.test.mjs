@@ -872,3 +872,65 @@ test("Quickshell (round 2, 2): a chat kept just before the link drops is still w
 	const fresh = JSON.parse(await readFile(join(cacheDir, "fedcba9876543210fedcba9876543210.json"), "utf8"));
 	assert.deepEqual(Object.keys(fresh).sort(), ["hidden", "version"]);
 });
+
+// Round 3 review notes (Grep, of 5ac481e): two cold-start races.
+
+test("Quickshell (round 3, 1): Edit waits for the saved draft to load, so a failed save cannot drop it or the queued message", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const state = join(dir, "state", "june-desktop");
+	await mkdir(join(state, "draft", "files"), { recursive: true, mode: 0o700 });
+	await writeFile(join(state, "draft", "draft.json"), JSON.stringify({ v: 1, text: "saved words", items: [] }), { mode: 0o600 });
+	await mkdir(join(state, "outbox"), { recursive: true, mode: 0o700 });
+	const id = "out-12121212-3434-4565-8787-909090909090";
+	await writeFile(join(state, "outbox", "queue.json"), JSON.stringify({ v: 1, refused: "", entries: [{ v: 1, id, kind: "chat", text: "queued words", files: [], writtenAt: Date.now() - 60000, writtenZone: "", whenBusy: "steer", state: "queued", attempts: 0, error: "", deliveredAt: 0, submissionId: 0, doneAt: 0 }] }), { mode: 0o600 });
+	// The draft loads slowly and every draft save fails.
+	const real = new URL("../desktop/draft.sh", import.meta.url).pathname;
+	const script = join(dir, "draft-slow-failing.sh");
+	await writeFile(script, `#!/usr/bin/env bash\nif [[ \${1:-} == load ]]; then sleep 1; exec bash ${JSON.stringify(real)} "$@"; fi\ncat >/dev/null\nexit 1\n`, { mode: 0o755 });
+	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      report({ draft: root.draft, entries: keeper.entries.map(e => [e.text, e.state]), flying: keeper.flying, editing: handoff.editing });
+      Qt.quit();
+    `, {
+		draftScript: script,
+		// The loaded draft is saved again once loaded, and that save fails here.
+		draftFailing: true,
+		early: `after(() => keeper.loaded && !draftKeeper.loaded, () => { report({ early: root.edit(${JSON.stringify(id)}), loading: !draftKeeper.loaded }); });`,
+	});
+	assert.deepEqual([out.early, out.loading], [false, true], "Edit during the load is refused");
+	assert.equal(out.draft, "saved words", "the saved draft is on screen");
+	assert.deepEqual(out.entries, [["queued words", "queued"]]);
+	assert.deepEqual(out.flying, []);
+	assert.equal(out.editing, "");
+	assert.equal(JSON.parse(await readFile(join(state, "draft", "draft.json"), "utf8")).text, "saved words");
+	assert.deepEqual(JSON.parse(await readFile(join(state, "outbox", "queue.json"), "utf8")).entries.map((e) => e.id), [id]);
+});
+
+test("Quickshell (round 3, 2): a refusal while the cache loads leaves nothing on disk, not even the revision told before it", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const cacheDir = join(dir, "state", "june-desktop", "cache");
+	const key = "0123456789abcdef0123456789abcdef";
+	await mkdir(cacheDir, { recursive: true, mode: 0o700 });
+	await writeFile(join(cacheDir, `${key}.json`), JSON.stringify({ version: 1, hidden: "h0", chat: { fetchedAt: Date.now() - 60000, revision: "h0", value: { items: [{ kind: "user", id: "o", source: "gui", text: "old" }], state: {} } } }), { mode: 0o600 });
+	const slow = join(dir, "cache-slow.sh");
+	await writeFile(slow, `#!/usr/bin/env bash\nif [[ \${1:-} == load ]]; then sleep 0.5; fi\nexec bash ${JSON.stringify(new URL("../desktop/cache.sh", import.meta.url).pathname)} "$@"\n`, { mode: 0o755 });
+	// hello, the view's reset (h1) and the unauthorized frame all come before the cache's load ends.
+	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      after(() => cache.settled, () => { report({ record: cache.record, told: cache.told }); Qt.quit(); });
+    `, {
+		cacheScript: slow,
+		early: `after(() => cache.loading, () => {
+        cache.boards = true;
+        cache.newLink();
+        cache.live = true;
+        cache.reconcile("h1");
+        cache.live = false;
+        cache.boards = false;
+        cache.wipe();
+      });`,
+	});
+	assert.deepEqual(out.record, { version: 1, hidden: "" });
+	assert.equal(out.told, null);
+	assert.deepEqual(await readdir(cacheDir), [], "the file went, and nothing was written back");
+});

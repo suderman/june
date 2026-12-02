@@ -109,8 +109,10 @@ Item {
       const joined = Draft.restore(saved, keeper.draft, keeper.outbox);
       keeper.restored(joined.text, joined.outbox);
     }
+    // Something to write is wanted before `loaded`, so `settled` never reads true while it waits.
+    if (draft !== "" || outbox.length > 0) wanted = true;
     loaded = true;
-    if (draft !== "" || outbox.length > 0) touched();
+    if (wanted) touched();
   }
   Process {
     id: loader

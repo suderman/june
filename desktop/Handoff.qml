@@ -48,7 +48,8 @@ Item {
   }
 
   function edit(id) {
-    if (editing !== "") return false;
+    // Before the saved draft has loaded, a rollback would drop it from the screen: Edit waits for the load.
+    if (editing !== "" || !drafts.loaded) return false;
     const e = keeper.hold(id);
     if (e === null) return false;
     before = { draft: host.draft, outbox: host.outbox };

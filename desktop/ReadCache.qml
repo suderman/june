@@ -193,6 +193,8 @@ Item {
   function wipe() {
     record = Cache.empty();
     chatView = null;
+    // Nothing this link told outlives the refusal: a load that ends after it writes nothing back.
+    told = null;
     wanted = false;
     saving.stop();
     epoch += 1;
