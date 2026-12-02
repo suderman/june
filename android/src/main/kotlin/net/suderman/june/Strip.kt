@@ -102,7 +102,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -121,6 +123,7 @@ class Avatar internal constructor(private val context: Context, private val tick
     private val poses = object : LruCache<String, PoseBitmap>(3 * POSE_BITMAP_BYTES) {
         override fun sizeOf(key: String, value: PoseBitmap) = value.image.asAndroidBitmap().allocationByteCount
     }
+    private val poseRequests = mutableMapOf<String, PoseRequest>()
     private val client = okhttp3.OkHttpClient()
     private val disk = ticket?.let { java.io.File(context.cacheDir, "read-cache/${it.session.key}/avatar") }
     @Volatile private var remote: String? = null
@@ -172,23 +175,44 @@ class Avatar internal constructor(private val context: Context, private val tick
     /** A panel pose may need the full source when its half-size decode would be enlarged about 2× or more. */
     internal suspend fun pose(url: String, destination: IntSize): ImageBitmap? {
         poses.get(url)?.forSize(destination)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            // Recheck after waiting: several panels can ask for the same pose, or leave the list while queued.
-            poseDecode.withLock {
-                ensureActive()
-                poses.get(url)?.forSize(destination) ?: runCatching {
+        val request = synchronized(poseRequests) {
+            poseRequests.getOrPut(url, ::PoseRequest).also { it.users++ }
+        }
+        try {
+            // Panels asking for the same URL share the completed bitmap. Other URLs can download independently.
+            return request.lock.withLock {
+                poses.get(url)?.forSize(destination) ?: withContext(Dispatchers.IO) {
+                    suspend fun decodeAndCache(decode: (BitmapFactory.Options) -> Bitmap?): ImageBitmap? =
+                        poseDecode.withLock {
+                            ensureActive()
+                            runCatching { decodePose(destination, decode) }.getOrNull()
+                                ?.also { poses.put(url, it) }?.image
+                        }
+
                     if (url.startsWith(DAEMON)) {
-                        fetch(url.removePrefix(DAEMON))?.let { bytes ->
-                            decodePose(destination) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+                        // Hold a slot through decode so at most two compressed responses can wait for the decoder.
+                        poseDownloads.withPermit {
+                            ensureActive()
+                            val bytes = runCatching { fetch(url.removePrefix(DAEMON)) }.getOrNull() ?: return@withPermit null
+                            decodeAndCache { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
                         }
                     } else {
-                        decodePose(destination) { options ->
+                        decodeAndCache { options ->
                             context.assets.open("avatar/$url").use { BitmapFactory.decodeStream(it, null, options) }
                         }
                     }
-                }.getOrNull()?.also { poses.put(url, it) }?.image
+                }
+            }
+        } finally {
+            synchronized(poseRequests) {
+                if (--request.users == 0) poseRequests.remove(url)
             }
         }
+    }
+
+    private class PoseRequest {
+        val lock = Mutex()
+        var users = 0
     }
 
     private class PoseBitmap(val image: ImageBitmap, val enlargeAt: IntSize?) {
@@ -230,6 +254,7 @@ class Avatar internal constructor(private val context: Context, private val tick
         // Fits a full 1024×2048 ARGB pose. Budget three such bitmaps in the LRU and one decode in flight.
         private const val POSE_BITMAP_BYTES = 8 * 1024 * 1024
         private val poseDecode = Mutex()
+        private val poseDownloads = Semaphore(2)
 
         private fun IntSize.enlarges(source: IntSize) = width >= source.width || height >= source.height
     }
