@@ -1235,7 +1235,8 @@ cat >"$fixture/launch-tests.el" <<'EOF'
     (test-with-hc
      (let* ((task (test-task "claude"))
             (test-status (and (eq failure 'blocked) "blocked"))
-            (test-exit-at-start (eq failure 'exited)))
+            (test-exit-at-start (eq failure 'exited))
+            (org-dispatch-blocked-grace 0))
        (should-not (org-dispatch--launch task))
        (should-not (org-dispatch--states))
        (should-not (seq-find (lambda (args) (equal (car args) "send")) test-calls))
@@ -1252,6 +1253,19 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                                  (org-dispatch--subtree-text)))
           (should (string-search "hc read t-new" (org-dispatch--subtree-text)))))
        (should-not (org-dispatch--eligible (org-dispatch--tasks) nil t))))))
+
+(ert-deftest a-startup-that-is-blocked-for-a-moment-launches ()
+  ;; Antigravity reported blocked while loading, then worked on without anyone answering.
+  (test-with-hc
+   (let ((task (test-task "claude"))
+         (test-status "blocked"))
+     (cl-letf (((symbol-function 'sleep-for)
+                (lambda (_) (setf (alist-get 'status (cdr (assoc "t-new" test-terminals))) '((state . "working"))))))
+       (should (org-dispatch--launch task)))
+     (org-dispatch--edit (plist-get task :file) (plist-get task :id)
+                         (lambda ()
+                           (should (equal (org-get-todo-state) "PROG"))
+                           (should-not (org-entry-get nil "ASKED")))))))
 
 (ert-deftest a-harness-that-exits-before-choosing-a-session-links-none ()
   ;; Codex picks its own session ID after launch. One that exits during startup never made a session,

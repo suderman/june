@@ -2061,17 +2061,25 @@ The terminal is relabelled with it; STATE is unchanged when none shows."
       (org-dispatch--hc "label" (plist-get state :terminal) (concat "org.session=" found))
       (plist-put (plist-put state :session found) :session-found t))))
 
+(defvar org-dispatch-blocked-grace 30
+  "Seconds a worker may report blocked during startup before it is held.
+Antigravity can report blocked for a moment while it loads, then work on.")
+
 (defun org-dispatch--await-start (address agent)
   "Wait until the worker at ADDRESS reports a status, or fail.
-A blocked startup is an error for the caller to hold; no status after a minute
-is accepted as unknown, which the watcher never mistakes for idle."
-  (let ((deadline (+ (float-time) 60)) status)
+A startup still blocked after `org-dispatch-blocked-grace' is an error for the
+caller to hold; no status after a minute is accepted as unknown, which the
+watcher never mistakes for idle."
+  (let ((deadline (+ (float-time) 60)) blocked-until status)
     (while (progn
              (let ((terminal (org-dispatch--terminal address)))
                (unless (org-dispatch--live-p terminal)
                  (error "%s exited during startup (code %s)" agent (alist-get 'exit_code terminal)))
                (setq status (org-dispatch--get terminal 'status 'state)))
-             (and (null status) (< (float-time) deadline)))
+             (when (and (equal status "blocked") (null blocked-until))
+               (setq blocked-until (+ (float-time) org-dispatch-blocked-grace)))
+             (cond ((null status) (< (float-time) deadline))
+                   ((equal status "blocked") (< (float-time) blocked-until))))
       (sleep-for 0.5))
     (when (equal status "blocked") (error "%s is blocked during startup" agent))
     (or status
