@@ -636,6 +636,7 @@ private class Measured(
 
 private val SOURCES = mapOf("tui" to "terminal", "kitty" to "terminal", "apk" to "phone", "telegram" to "telegram", "cli" to "command line")
 
+private const val BALLOON_MIN_HEIGHT = 58f
 private fun balloonStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
 private val noteMarker = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Look.noteLine)
 private val noteBody = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Look.noteInk)
@@ -720,7 +721,7 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             val text = juneText(e)
             val style = balloonStyle(newest)
             val words = if (awaitingWords(e)) DOTS_W else min(natural(text, style) + 2, textWidth - 44)
-            Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, 58f)), e, words)
+            Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, BALLOON_MIN_HEIGHT)), e, words)
         }
         "user" -> {
             val item = e.getJSONObject("item")
@@ -801,7 +802,11 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         val elements = panel.getJSONArray("elements")
         List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density) }
     }
-    val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()) })
+    val sizes = JSONArray(measured.map {
+        JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()).apply {
+            if (it.kind == "june" && it.h == BALLOON_MIN_HEIGHT) put("compact", true)
+        }
+    })
     val skyText = sky?.toString()
     val layout by produceState<JSONObject?>(null, key, width, sizes.toString(), artVersion, now / 60_000, skyText, palette.neon) {
         value = runCatching { JSONObject(decisions.call("layout", panel, width.toDouble(), sizes, now.toDouble(), -1, sky, palette.neon)) }
@@ -813,15 +818,22 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         return
     }
     val pose = l.optJSONObject("pose")
-    val image by produceState<ImageBitmap?>(null, pose?.optString("url")) { value = pose?.optString("url")?.takeIf { it.isNotEmpty() }?.let { avatar.image(it) } }
+    val poseUrl = pose?.optString("url")?.takeIf { it.isNotEmpty() }
+    val image by produceState<Pair<String, ImageBitmap>?>(null, poseUrl) {
+        value = poseUrl?.let { url -> avatar.image(url)?.let { url to it } }
+    }
     val scene = l.optJSONObject("scene")
-    PanelActions(panel, link, Modifier.width(width.dp).height(l.getDouble("height").dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
+    val height = l.getDouble("height")
+    PanelActions(panel, link, Modifier.width(width.dp).height(height.dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
         if (scene != null) SceneView(scene, avatar, artVersion)
         scene?.optJSONObject("cutaway")?.let { CutawayView(it, avatar) }
         val art = l.optJSONObject("art")
         val clip = l.getJSONObject("clip")
-        val picture = image
-        if (art != null && picture != null) {
+        val loaded = image
+        if (art != null && loaded != null) {
+            val (pictureUrl, picture) = loaded
+            // A pose swap can retain the previous bitmap while loading. Its bounds may differ from the new pose's.
+            val bottom = if (l.optBoolean("roomFigureToBorder") && pictureUrl == poseUrl) height else clip.getDouble("y") + clip.getDouble("h")
             val mirror = l.optBoolean("mirror")
             val figure = scene?.optJSONObject("figure")
             val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
@@ -840,7 +852,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             val side = panel.optString("side")
             Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
                 val d = density.density
-                clipRect(clip.getDouble("x").toFloat() * d, clip.getDouble("y").toFloat() * d, (clip.getDouble("x") + clip.getDouble("w")).toFloat() * d, (clip.getDouble("y") + clip.getDouble("h")).toFloat() * d) {
+                clipRect(clip.getDouble("x").toFloat() * d, clip.getDouble("y").toFloat() * d, (clip.getDouble("x") + clip.getDouble("w")).toFloat() * d, bottom.toFloat() * d) {
                     val x = art.getDouble("x").toFloat() * d
                     val y = art.getDouble("y").toFloat() * d
                     val w = art.getDouble("w").toFloat() * d
