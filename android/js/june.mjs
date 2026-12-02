@@ -88,9 +88,10 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
 	const { art, clip, height, pose, metrics, illustration } = out;
 	const figure = pose?.figure;
 	if (metrics.stacked && !illustration && out.scene.kind === "room" && out.scene.room && art && figure && clip.y + clip.h < height) {
-		const replies = sizes.filter((e) => e.kind === "june");
-		// A compact balloon (including typing dots) stays over her blouse. Extend only when measured art reaches the frame.
-		if (replies.length === 1 && replies[0].compact && art.y + Math.min(1, figure.y + figure.h) * art.h > height) {
+		const replies = panel.elements.filter((e) => e.kind === "june");
+		const figureBottom = art.y + Math.min(1, figure.y + figure.h) * art.h;
+		// A single speech balloon (including typing dots) stays in front of the art.
+		if (replies.length === 1 && !replies[0].artifact && figureBottom >= height) {
 			out.roomFigureToBorder = true;
 		}
 	}
