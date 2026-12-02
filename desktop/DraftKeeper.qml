@@ -14,6 +14,10 @@ Item {
   property var outbox: []
   property string script: decodeURIComponent(String(Qt.resolvedUrl("draft.sh")).replace(/^file:\/\//, ""))
   property int delay: 500
+  // Sends being kept by the outbox (OutboxKeeper.qml): until each is on disk there, the draft on disk stays as it was,
+  // so a crash between Send and the outbox's write cannot lose the words.
+  property int holds: 0
+  onHoldsChanged: if (holds === 0) next()
   // The saved draft, joined with what was typed or attached before it loaded.
   signal restored(string text, var outbox)
 
@@ -36,8 +40,11 @@ Item {
 
   Timer { id: saving; interval: keeper.delay; onTriggered: keeper.next() }
 
+  // Writes what waits at once, without the usual pause: Edit puts an outbox entry's words here before it leaves the outbox.
+  function now() { if (!loaded) return; wanted = true; saving.stop(); next(); }
+
   function next() {
-    if (writer.running || !wanted || saving.running) return;
+    if (writer.running || !wanted || saving.running || holds > 0) return;
     const pending = Draft.unkept(outbox, kept);
     if (pending) {
       job = pending.key;

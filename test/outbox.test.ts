@@ -74,3 +74,204 @@ test("the daemon admits every submit the phone would send, once, and a resend is
 		assert.equal(Array.isArray(data.files) ? data.files.length : 0, Array.isArray(frame.files) ? frame.files.length : 0, about);
 	}
 });
+
+// The desktop's outbox (desktop/outbox.mjs, Offline Stage 5) against the same contract: its scenarios move the desktop's
+// list as they move the phone's, its exchanges end the same way on the live link, and the desktop's own submits (no
+// monotonic age, source gui) are admitted once and estimated by skew correction.
+// A plain JavaScript module with no declarations: imported by a path TypeScript does not resolve.
+const deskModule = "../desktop/outbox.mjs";
+const Desk = (await import(deskModule)) as unknown as Record<string, (...args: never[]) => unknown> & { MAX_FRAME: number };
+type DeskEntry = { id: string; state: string; attempts: number; text: string; error: string; files: unknown[]; deliveredAt: number };
+type Step = Record<string, unknown>;
+const scenarios = (contract as unknown as { scenarios: { about: string; steps: Step[] }[] }).scenarios;
+const desk = <T>(name: string, ...args: unknown[]) => (Desk[name] as unknown as (...a: unknown[]) => T)(...args);
+
+test("the desktop's outbox moves as the contract's scenarios say", () => {
+	for (const { about, steps } of scenarios) {
+		let list: DeskEntry[] = [];
+		let refused = false;
+		let flying: string[] = [];
+		let began = "";
+		for (const [n, step] of steps.entries()) {
+			const at = `${about}, step ${n + 1}`;
+			if (step.add) {
+				const a = step.add as { id: string; kind: string; text: string; at: number; files?: { key: string; name: string; mimeType: string; picture: boolean; data: string }[] };
+				const e = desk("entry", a.id, a.text, a.files ?? [], a.kind === "capture" ? "followUp" : "steer", a.at, "America/Edmonton", a.kind);
+				const added = desk<DeskEntry[] | null>("add", list, e);
+				assert.equal(added !== null, step.ok ?? true, at);
+				if (added) list = added;
+			} else if (step.send) {
+				const script = [...(step.send as string[])];
+				const sent: string[] = [];
+				// One in flight at a time, oldest first, until nothing waits or June is out of reach or refuses the pairing.
+				for (;;) {
+					const picked: { list: DeskEntry[]; entry: DeskEntry } | null = desk("next", list, flying, refused);
+					if (picked === null) break;
+					list = picked.list;
+					sent.push(picked.entry.id);
+					const o = script.shift();
+					assert.ok(o !== undefined, `${at}: more sent than scripted`);
+					const outcome = o === "accepted" ? { type: "accepted", submissionId: sent.length } : o === "unreachable" ? { type: "unreachable", reason: "off the tailnet" } : o === "refused" ? { type: "refused" } : { type: "failed", reason: o.replace(/^failed:/, "") };
+					list = desk("settle", list, picked.entry.id, outcome, step.at);
+					if (outcome.type === "refused") refused = true;
+					if (outcome.type === "unreachable" || outcome.type === "refused") break;
+				}
+				assert.deepEqual(sent, step.sent, at);
+			} else if (step.crash) {
+				// The client died with an entry on its way: a new one finds it sending and has nothing in flight.
+				const crashed: { list: DeskEntry[] } | null = desk("next", list, flying, refused);
+				if (crashed) list = crashed.list;
+				flying = [];
+				list = desk<{ list: DeskEntry[] }>("parse", `outbox\t${desk<string>("index", list, refused)}\n` + list.flatMap((e) => (e.files as { key: string; data: string }[]).map((f) => `file\t${e.id}\t${f.key}\t${f.data}`)).join("\n")).list;
+			} else if (step.begin) {
+				const picked: { list: DeskEntry[]; entry: DeskEntry } = desk("next", list, flying, refused);
+				assert.equal(picked.entry.id, step.begin, at);
+				list = picked.list;
+				began = picked.entry.id;
+				flying = [began];
+			} else if (step.end) {
+				list = desk("settle", list, began, step.end === "accepted" ? { type: "accepted", submissionId: 1 } : { type: "failed", reason: step.end }, step.at);
+				flying = [];
+			} else if (step.retry) {
+				const out = desk<DeskEntry[] | null>("retry", list, step.retry);
+				assert.equal(out !== null, step.ok, at);
+				if (out) list = out;
+			} else if (step.resume) refused = false;
+			else if (step.fold) list = desk<DeskEntry[] | null>("folded", list, step.fold, step.at) ?? list;
+			else if (step.tidy) list = desk<DeskEntry[] | null>("tidy", list, step.tidy) ?? list;
+			else if (step.take) {
+				const got = desk<{ list: DeskEntry[]; entry: DeskEntry } | null>("take", list, step.take, flying);
+				assert.equal(got !== null, step.ok, at);
+				if (got) {
+					list = got.list;
+					assert.equal(got.entry.text, step.text, at);
+					assert.equal(got.entry.files.length, step.files, at);
+				}
+			} else if (step.expect) {
+				const want = step.expect as Record<string, unknown>[];
+				assert.deepEqual(list.map((e) => e.id), want.map((w) => w.id), at);
+				for (const [i, w] of want.entries()) {
+					const e = list[i] as unknown as Record<string, unknown>;
+					assert.equal(e.state, w.state, at);
+					for (const field of ["attempts", "text", "error", "deliveredAt"]) if (field in w) assert.equal(e[field], w[field], `${at}: ${field}`);
+					if ("files" in w) assert.equal((e.files as unknown[]).length, w.files, `${at}: files`);
+				}
+				if ("refused" in step) assert.equal(refused, step.refused, at);
+				if ("folders" in step) assert.deepEqual(desk<string[]>("folders", list), step.folders, at);
+			} else assert.fail(`${at}: unknown step`);
+		}
+	}
+});
+
+test("on the desktop's live link an attempt ends as the contract's exchanges say, and only the unauthorized frame refuses", () => {
+	const id = "out-77777777-7777-4777-8777-777777777777";
+	for (const e of contract.exchanges as unknown as { about: string; frames: Record<string, unknown>[]; ended?: string; maxFrame?: number; build?: Record<string, unknown>; sent: boolean; outcome: { type: string; submissionId?: number; reason?: string; reasonStarts?: string } }[]) {
+		// Connection.qml handles the hello; a hello error or a close before the answer is the link going down.
+		let outcome: { type: string; submissionId?: number; reason?: string } | null = null;
+		let sent = false;
+		for (const f of e.frames) {
+			if (outcome) break;
+			if (f.type === "hello") {
+				const encoded = desk<{ text?: string; failed?: string }>("encode", { ...(e.build ?? { op: "submit" }), requestId: id }, e.maxFrame ?? Desk.MAX_FRAME);
+				if (encoded.failed) outcome = { type: "failed", reason: encoded.failed };
+				else sent = true;
+				continue;
+			}
+			if (f.type === "error" && f.requestId === "bg-hello" && f.code !== "unauthorized") { outcome = { type: "unreachable" }; continue; }
+			outcome = desk("answer", f, id);
+		}
+		outcome ??= { type: "unreachable" };
+		assert.equal(sent, e.sent, e.about);
+		assert.equal(outcome.type, e.outcome.type, e.about);
+		if (e.outcome.submissionId !== undefined) assert.equal(outcome.submissionId, e.outcome.submissionId, e.about);
+		if (e.outcome.reason !== undefined) assert.equal(outcome.reason, e.outcome.reason, e.about);
+		if (e.outcome.reasonStarts !== undefined) assert.ok(outcome.reason?.startsWith(e.outcome.reasonStarts), e.about);
+	}
+});
+
+// The phone's entries as the desktop sends them: no age, source gui, written and sending times only for a daemon that
+// lists `written`, and a late message (by the wall clock, the desktop's only one) behind a busy June.
+const deskFrames = contract.frames
+	.filter(({ entry }) => entry.kind === "chat")
+	.map((c) => {
+		const e = c.entry as unknown as { id: string; text: string; writtenAt: number; writtenZone: string; whenBusy: string; files?: { key: string; name: string; mimeType: string; picture: boolean }[] };
+		const data = (c as unknown as { data?: Record<string, string> }).data ?? {};
+		const clock = (c as unknown as { clock: { now: number } }).clock;
+		const entry = desk("entry", e.id, e.text, (e.files ?? []).map((f) => ({ ...f, data: data[f.key] })), e.whenBusy, e.writtenAt, e.writtenZone);
+		return { about: c.about, contract: c, now: clock.now, frame: desk<Frame>("frame", { ...(entry as object), state: "sending" }, c.features, clock.now) };
+	});
+
+test("the desktop's submit is the phone's without a monotonic age, from the gui", () => {
+	assert.ok(deskFrames.length >= 4);
+	for (const { about, contract: c, now, frame } of deskFrames) {
+		const want: Record<string, unknown> = { ...c.frame, source: "gui" };
+		delete want.age;
+		const late = now - (c.entry as unknown as { writtenAt: number }).writtenAt > 2 * 60_000;
+		want.whenBusy = late ? "followUp" : (c.entry as unknown as { whenBusy: string }).whenBusy;
+		assert.deepEqual(frame, want, about);
+		// Without an age the daemon corrects the written time by the device's skew, and marks an impossible one uncertain.
+		const written = estimate(readClock(frame), c.received);
+		if (c.features.includes("written")) assert.equal(written?.at, frame.writtenAt as number + (c.received - (frame.sendingAt as number)), about);
+		else assert.equal(written, undefined, about);
+	}
+});
+
+test("the daemon admits each desktop submit once, keeps its request id as ref, and a resend is the same submission", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const faux = fauxProvider({ models: [{ id: "faux-1", input: ["text", "image"] }] });
+	faux.setResponses(deskFrames.map(() => () => fauxAssistantMessage("ok")));
+	const daemon = await openTestDaemon({ ...tmp, faux });
+	t.after(() => daemon.close());
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const first = new Map<string, unknown>();
+	for (const { about, frame } of deskFrames) {
+		const reply = await client.request(frame as never);
+		assert.equal(reply.type, "accepted", `${about}: ${JSON.stringify(reply)}`);
+		first.set(frame.requestId, (reply as { submissionId: number }).submissionId);
+		const again = await client.request(frame as never);
+		assert.equal(again.type === "accepted" && again.submissionId, first.get(frame.requestId), about);
+	}
+	await until(() => faux.state.callCount >= deskFrames.length);
+	const inputs = (await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input").map((e) => e.data as Record<string, unknown>);
+	assert.equal(inputs.length, deskFrames.length, "one input each, resends admitted nothing");
+	for (const { about, frame } of deskFrames) assert.equal(inputs.find((d) => d.ref === frame.requestId)?.source, "gui", about);
+});
+
+test("the desktop's outbox list survives its own round trip and is careful with what it cannot read", () => {
+	const pic = "iVBORw0KGgo=";
+	const a = desk<DeskEntry>("entry", "out-a", "look", [{ key: "k1", kind: "picture", name: "a.png", mimeType: "image/png", size: 8, data: pic }], "steer", 1000, "America/Edmonton");
+	const b = desk<DeskEntry>("entry", "out-b", "and this", [], "followUp", 2000, "Not a zone!");
+	let list = desk<DeskEntry[]>("add", desk<DeskEntry[]>("add", [], a), b);
+	assert.equal(desk("add", list, a), null, "an id is kept once");
+	assert.equal(desk("add", list, desk("entry", "bad id", "x", [], "steer", 1, "")), null);
+	const saved = desk<string>("index", list, true);
+	assert.doesNotMatch(saved, new RegExp(pic), "attachment bytes stay out of the list");
+	const back = desk<{ list: DeskEntry[]; refused: boolean; zone: string; newer: boolean }>("parse", `zone\tAmerica/Edmonton\noutbox\t${saved}\nfile\tout-a\tk1\t${pic}\n`);
+	assert.deepEqual(back.list, list);
+	assert.equal(back.refused, true);
+	assert.equal(back.zone, "America/Edmonton");
+	assert.equal((list[1] as unknown as { writtenZone: string }).writtenZone, "", "a malformed zone is left out");
+	// Its picture gone from disk: it fails with why, and does not go without it.
+	const lost = desk<{ list: DeskEntry[] }>("parse", `outbox\t${saved}\n`).list;
+	assert.equal(lost[0].state, "failed");
+	assert.match(lost[0].error, /not readable on this device: a\.png/);
+	assert.equal(lost[1].state, "queued");
+	// A newer client's list is left alone; a damaged one is none.
+	assert.equal(desk<{ newer: boolean }>("parse", `outbox\t{"v":2,"entries":[]}\n`).newer, true);
+	assert.deepEqual(desk<{ list: unknown[] }>("parse", "outbox\t{not json\n").list, []);
+	assert.equal(desk("index", [], false), "", "nothing kept removes the list");
+	// The pending list shows waiting, delivered and failed entries with what each can do, never a tombstone.
+	list = desk<DeskEntry[]>("settle", desk<{ list: DeskEntry[] }>("next", list, [], false).list, "out-a", { type: "failed", reason: "no pictures" }, 3000);
+	const now = new Date(2026, 11, 1, 9, 30).getTime();
+	const shown = desk<Record<string, unknown>[]>("pending", list, now, []);
+	assert.deepEqual(shown.map((p) => [p.id, p.status, p.retry, p.edit, p.failed, p.attached]), [
+		["out-a", "not sent: no pictures", true, true, true, 1],
+		["out-b", `waiting for June · written ${desk<string>("status", { state: "queued", writtenAt: 2000 }, now).replace("waiting for June · written ", "")}`, false, true, false, 0],
+	]);
+	assert.equal(desk<Record<string, unknown>[]>("pending", list, now, ["out-b"])[1].edit, false, "one on its way cannot be called back");
+	const delivered = desk<DeskEntry[]>("settle", desk<{ list: DeskEntry[] }>("next", list, [], false).list, "out-b", { type: "accepted", submissionId: 4 }, new Date(2026, 11, 1, 9, 31).getTime());
+	assert.equal(desk<Record<string, unknown>[]>("pending", delivered, now, [])[1].status, "delivered 09:31, waiting for June");
+	assert.deepEqual(desk<Record<string, unknown>[]>("pending", desk("folded", delivered, ["out-b"], now), now, []).map((p) => p.id), ["out-a"]);
+});
