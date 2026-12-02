@@ -165,7 +165,9 @@ Item {
   function startWrite() {
     writing = true;
     wanted = false;
-    if (chatView !== null && live) {
+    // A chat kept while live stays good after the link drops: a new pairing (load), a moved hidden revision
+    // (reconcile) and a refusal (wipe) each clear it first.
+    if (chatView !== null) {
       record = Cache.keep(record, "chat", { items: Cache.simpleItems(chatView.items), state: Cache.idleState(chatView.state) }, record.hidden ?? "", now());
       chatView = null;
     }

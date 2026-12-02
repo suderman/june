@@ -71,15 +71,19 @@ Item {
     id: writer
     onStarted: { write(keeper.input); stdinEnabled = false; keeper.input = ""; }
     onExited: (code, status) => {
-      // Failed first, so nothing that waits for `settled` sees the draft as written.
-      if (code !== 0) keeper.failed = true;
-      keeper.writing = false;
       if (code !== 0) {
+        // Failed first, so nothing that waits for `settled` sees the draft as written.
+        keeper.failed = true;
         console.warn("draft.sh failed (" + code + "): the draft is not saved on disk");
         // A failed attachment waits for the next change rather than retrying in a loop.
         if (keeper.job !== "") keeper.wanted = false;
+        keeper.writing = false;
+        // A change asked for while this write ran (Edit's now(), more typing) gets a write of its own: a passing failure
+        // costs nothing, and a lasting one fails that write too, which then settles failed with nothing left waiting.
+        keeper.next();
         return;
       }
+      keeper.writing = false;
       if (keeper.job !== "") {
         const kept = Object.assign({}, keeper.kept);
         kept[keeper.job] = true;

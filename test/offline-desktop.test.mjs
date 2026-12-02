@@ -743,3 +743,132 @@ test("Quickshell (round 1, 5 and 6b): a Send a crash left sending waits and can 
 	assert.equal(out.draft, "left sending");
 	assert.deepEqual(out.left, [["", "done"]]);
 });
+
+// Round 2 review regressions (Grep, of ac0ad39).
+
+// A draft.sh whose saves take a while and fail while the file `fails` holds a count above zero (counting down), or
+// always while it holds "always".
+async function failingDraftScript(dir) {
+	const fails = join(dir, "fails");
+	const script = join(dir, "draft-failing.sh");
+	const real = new URL("../desktop/draft.sh", import.meta.url).pathname;
+	await writeFile(fails, "0");
+	await writeFile(script, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ \${1:-} == load ]]; then exec bash ${JSON.stringify(real)} "$@"; fi
+data=$(cat)
+if [[ \${1:-} == save ]]; then
+	sleep 0.4
+	n=$(cat ${JSON.stringify(fails)})
+	if [[ $n == always ]]; then exit 1; fi
+	if (( n > 0 )); then echo $((n - 1)) > ${JSON.stringify(fails)}; exit 1; fi
+fi
+printf '%s' "$data" | bash ${JSON.stringify(real)} "$@"
+`, { mode: 0o755 });
+	return { script, fail: (n) => writeFile(fails, String(n)) };
+}
+
+for (const [kind, fails] of [["a passing failure", "1"], ["a lasting failure", "always"]]) {
+	test(`Quickshell (round 2, 1): Edit while a draft write is already running settles after ${kind} of that write`, { skip: qs, timeout: 60000 }, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+		t.after(() => rm(dir, { recursive: true, force: true }));
+		const drafts = await failingDraftScript(dir);
+		// The draft write in flight when Edit is clicked fails as `fails` says; the outbox is fine.
+		const flag = join(dir, "armed");
+		await writeFile(join(dir, "arm.sh"), `#!/usr/bin/env bash\nprintf '%s' ${JSON.stringify(fails)} > ${JSON.stringify(join(dir, "fails"))}\ntouch ${JSON.stringify(flag)}\n`, { mode: 0o755 });
+		const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      handoff.send("edit me", [], false);
+      after(() => root.kept.length === 1 && keeper.settled && draftKeeper.settled, () => {
+        const id = keeper.entries[0].id;
+        const arm = Qt.createQmlObject('import Quickshell.Io; Process { command: ["bash", ${JSON.stringify(join(dir, "arm.sh"))}] }', root);
+        arm.exited.connect(() => {
+          root.draft = "typed before";
+          draftKeeper.now();
+          after(() => draftKeeper.writing, () => {
+            const started = root.edit(id);
+            after(() => handoff.editing === "" && draftKeeper.settled && keeper.settled, () => {
+              report({ started: started, draft: root.draft, entries: keeper.entries.map(e => [e.id === id, e.text, e.state]), flying: keeper.flying, said: root.said, failed: draftKeeper.failed });
+              Qt.quit();
+            });
+          });
+        });
+        arm.running = true;
+      });
+    `, { draftScript: drafts.script, draftFailing: true });
+		assert.equal(out.started, true, "Edit began while the earlier write ran");
+		assert.deepEqual(out.flying, [], "nothing is left held back");
+		if (fails === "1") {
+			// The earlier write failed once; Edit's own write then went through, and the entry left the outbox.
+			assert.equal(out.failed, false);
+			assert.equal(out.draft, "edit me\ntyped before");
+			assert.deepEqual(out.entries, []);
+			assert.deepEqual(out.said, []);
+			assert.equal(JSON.parse(await readFile(join(dir, "state", "june-desktop", "draft", "draft.json"), "utf8")).text, "edit me\ntyped before");
+		} else {
+			// Every write fails: Edit rolls back, and the entry stays queued under its id, editable again.
+			assert.equal(out.failed, true);
+			assert.equal(out.draft, "typed before");
+			assert.deepEqual(out.entries, [[true, "edit me", "queued"]]);
+			assert.deepEqual(out.said, ["the draft could not be saved; the message stays in the outbox"]);
+		}
+	});
+}
+
+test("Quickshell (round 2, 2): a chat kept just before the link drops is still written; a new pairing, a moved revision and a refusal still drop it", { skip: qs, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-offline-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const cacheDir = join(dir, "state", "june-desktop", "cache");
+	const key = "0123456789abcdef0123456789abcdef";
+	const chatOf = async () => JSON.parse(await readFile(join(cacheDir, `${key}.json`), "utf8")).chat?.value.items.map((i) => i.text);
+	const view = (text) => `({ items: [{ kind: "user", id: "u", source: "gui", text: ${JSON.stringify(text)} }], state: {} })`;
+	const out = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      cache.delay = 400;
+      cache.boards = true;
+      cache.live = true;
+      cache.reconcile("h1");
+      cache.keepChat(${view("OLD CHAT")});
+      after(() => cache.settled, () => {
+        // A reply arrives while live, and the link drops inside the write's pause.
+        cache.keepChat(${view("FRESH REPLY")});
+        cache.live = false;
+        after(() => cache.settled, () => {
+          report({ dropped: cache.record.chat.value.items.map(i => i.text), chatView: cache.chatView === null });
+          // A moved hidden revision drops a chat kept under the old one, even after the link went.
+          cache.live = true;
+          cache.keepChat(${view("UNDER H1")});
+          cache.live = false;
+          cache.reconcile("h2");
+          after(() => cache.settled, () => { report({ moved: cache.record.chat === undefined }); Qt.quit(); });
+        });
+      });
+    `);
+	assert.deepEqual(out.dropped, ["FRESH REPLY"], "written though the link dropped before the pause ended");
+	assert.equal(out.chatView, true);
+	assert.equal(out.moved, true);
+	assert.equal(await chatOf(), undefined, "and not on disk either");
+
+	// A refusal and a new pairing each drop a chat kept a moment before.
+	const later = await quickshell(t, dir, "ws://127.0.0.1:9", `
+      cache.delay = 400;
+      cache.boards = true;
+      cache.live = true;
+      cache.reconcile("h2");
+      cache.keepChat(${view("BEFORE THE REFUSAL")});
+      cache.live = false;
+      cache.wipe();
+      after(() => cache.settled, () => {
+        const refused = cache.record.chat === undefined;
+        cache.live = true;
+        cache.reconcile("h2");
+        cache.keepChat(${view("OLD PAIRING")});
+        cache.live = false;
+        cache.key = "fedcba9876543210fedcba9876543210";
+        after(() => cache.settled, () => { report({ refused: refused, repaired: cache.record.chat === undefined }); Qt.quit(); });
+      });
+    `);
+	assert.deepEqual(later, { refused: true, repaired: true });
+	// The refused pairing's file went; the new pairing's holds only the revision this link told, no chat.
+	assert.deepEqual(await readdir(cacheDir), ["fedcba9876543210fedcba9876543210.json"]);
+	const fresh = JSON.parse(await readFile(join(cacheDir, "fedcba9876543210fedcba9876543210.json"), "utf8"));
+	assert.deepEqual(Object.keys(fresh).sort(), ["hidden", "version"]);
+});
