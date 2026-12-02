@@ -977,7 +977,7 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
         val grade = Look.color(scene.optString("grade"))
         val amount = scene.optDouble("gradeAmount", 0.0).toFloat().coerceIn(0f, 1f)
         val blur = scene.optDouble("blur", 0.0).toFloat()
-        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 12).dp) else Modifier).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+        Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur((blur * 3).dp) else Modifier).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
             val d = density
             if (win != null) {
                 val wx = win.getDouble("x").toFloat() * d
