@@ -186,7 +186,7 @@ Item {
   function receive(reply) {
     if (!reply || typeof reply !== "object") return;
     if (reply.type === "hello") {
-      features = Array.isArray(reply.features) ? reply.features : [];
+      features = Outbox.featuresOf(reply);
       if (refused) { refused = false; save(); }
       flush();
       return;

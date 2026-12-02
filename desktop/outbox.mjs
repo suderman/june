@@ -33,6 +33,16 @@ const ZONE = /^[A-Za-z0-9_+\-/]{1,64}$/;
 const STATES = [QUEUED, SENDING, ACCEPTED, FAILED, DONE];
 
 export const valid = (id) => typeof id === "string" && ID.test(id);
+
+/**
+ * The features a hello lists, as a plain array; none for an older daemon. A list that crossed a QML `var` signal is a
+ * sequence that Qt 6.12's Array.isArray refuses, so it is read by its length.
+ */
+export function featuresOf(reply) {
+	const list = reply && reply.features;
+	if (!list || typeof list !== "object" || typeof list.length !== "number") return [];
+	return Array.from(list).filter((f) => typeof f === "string");
+}
 export const waiting = (e) => e.state === QUEUED || e.state === SENDING;
 
 /** A fresh id, `out-` and a version 4 UUID. QML has no crypto; the id need only be unique, not secret. */

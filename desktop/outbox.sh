@@ -42,7 +42,7 @@ commit() {
 
 put() {
 	local id=${1:-} key=${2:-} tmp
-	valid_id "$id" && valid_key "$key" || { echo "outbox.sh: bad id or key" >&2; exit 2; }
+	if ! valid_id "$id" || ! valid_key "$key"; then echo "outbox.sh: bad id or key" >&2; exit 2; fi
 	prepare
 	lock
 	mkdir -p -- "$dir/$id"
@@ -92,7 +92,7 @@ load() {
 		[[ -f $f ]] || continue
 		key=$(basename -- "$f")
 		id=$(basename -- "$(dirname -- "$f")")
-		valid_id "$id" && valid_key "$key" || continue
+		if ! valid_id "$id" || ! valid_key "$key"; then continue; fi
 		printf 'file\t%s\t%s\t' "$id" "$key"
 		base64 -w0 -- "$f"
 		printf '\n'

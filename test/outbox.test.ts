@@ -239,6 +239,14 @@ test("the daemon admits each desktop submit once, keeps its request id as ref, a
 	for (const { about, frame } of deskFrames) assert.equal(inputs.find((d) => d.ref === frame.requestId)?.source, "gui", about);
 });
 
+test("the desktop reads a hello's features as a plain list, whatever shape the list took", () => {
+	assert.deepEqual(desk("featuresOf", { features: ["written", "hidden"] }), ["written", "hidden"]);
+	// A Qt 6.12 sequence from a QML var signal: array-like, not an Array.
+	assert.deepEqual(desk("featuresOf", { features: { length: 2, 0: "written", 1: 3 } }), ["written"]);
+	assert.deepEqual(desk("featuresOf", { type: "hello" }), [], "an older daemon lists none");
+	assert.deepEqual(desk("featuresOf", null), []);
+});
+
 test("the desktop's outbox list survives its own round trip and is careful with what it cannot read", () => {
 	const pic = "iVBORw0KGgo=";
 	const a = desk<DeskEntry>("entry", "out-a", "look", [{ key: "k1", kind: "picture", name: "a.png", mimeType: "image/png", size: 8, data: pic }], "steer", 1000, "America/Edmonton");

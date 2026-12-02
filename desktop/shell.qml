@@ -978,7 +978,7 @@ ShellRoot {
       return;
     }
     if (reply.type === "hello") {
-      features = Array.isArray(reply.features) ? reply.features : [];
+      features = Outbox.featuresOf(reply);
       reconciled = false;
       // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
       asked = ({});
