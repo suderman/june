@@ -3,6 +3,7 @@ package net.suderman.june
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.core.animateFloat
@@ -98,7 +99,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -114,6 +118,9 @@ import kotlin.math.min
 class Avatar internal constructor(private val context: Context, private val ticket: ReadCache.Stamp?) {
     val manifest: JSONObject = JSONObject(context.assets.open("avatar/manifest.json").bufferedReader().use { it.readText() })
     private val cache = LruCache<String, ImageBitmap>(12)
+    private val poses = object : LruCache<String, PoseBitmap>(3 * POSE_BITMAP_BYTES) {
+        override fun sizeOf(key: String, value: PoseBitmap) = value.image.asAndroidBitmap().allocationByteCount
+    }
     private val client = okhttp3.OkHttpClient()
     private val disk = ticket?.let { java.io.File(context.cacheDir, "read-cache/${it.session.key}/avatar") }
     @Volatile private var remote: String? = null
@@ -155,12 +162,64 @@ class Avatar internal constructor(private val context: Context, private val tick
     /** A picture by its url as the decisions name it: `daemon:` and a path in the daemon's set, else a path in the assets. */
     suspend fun image(url: String): ImageBitmap? = cache.get(url) ?: withContext(Dispatchers.IO) {
         runCatching {
-            // Half size is still sharper than any panel draws her on a phone, at a quarter of the memory.
+            // Other art keeps its existing half-size decode.
             val half = BitmapFactory.Options().apply { inSampleSize = 2 }
             if (url.startsWith(DAEMON)) fetch(url.removePrefix(DAEMON))?.let { BitmapFactory.decodeByteArray(it, 0, it.size, half) }
             else context.assets.open("avatar/$url").use { BitmapFactory.decodeStream(it, null, half) }
         }.getOrNull()?.asImageBitmap()
     }?.also { cache.put(url, it) }
+
+    /** A panel pose may need the full source when its half-size decode would be enlarged about 2× or more. */
+    internal suspend fun pose(url: String, destination: IntSize): ImageBitmap? {
+        poses.get(url)?.forSize(destination)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            // Recheck after waiting: several panels can ask for the same pose, or leave the list while queued.
+            poseDecode.withLock {
+                ensureActive()
+                poses.get(url)?.forSize(destination) ?: runCatching {
+                    if (url.startsWith(DAEMON)) {
+                        fetch(url.removePrefix(DAEMON))?.let { bytes ->
+                            decodePose(destination) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+                        }
+                    } else {
+                        decodePose(destination) { options ->
+                            context.assets.open("avatar/$url").use { BitmapFactory.decodeStream(it, null, options) }
+                        }
+                    }
+                }.getOrNull()?.also { poses.put(url, it) }?.image
+            }
+        }
+    }
+
+    private class PoseBitmap(val image: ImageBitmap, val enlargeAt: IntSize?) {
+        // A full-size decode also serves smaller panels. Keep one bitmap per pose URL.
+        fun forSize(destination: IntSize) = image.takeUnless { enlargeAt?.let { destination.enlarges(it) } == true }
+    }
+
+    private fun decodePose(destination: IntSize, decode: (BitmapFactory.Options) -> Bitmap?): PoseBitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decode(options)
+        val source = IntSize(options.outWidth, options.outHeight)
+        if (source.width <= 0 || source.height <= 0) return null
+        val bytesPerPixel = if (options.outConfig == Bitmap.Config.RGBA_F16) 8 else 4
+        fun fits(sample: Int): Boolean {
+            val width = (source.width.toLong() + sample - 1) / sample
+            val height = (source.height.toLong() + sample - 1) / sample
+            return width * height <= POSE_BITMAP_BYTES / bytesPerPixel
+        }
+
+        val fullFits = fits(1)
+        var sample = if (fullFits && destination.enlarges(source)) 1 else 2
+        while (!fits(sample)) sample *= 2
+        options.inJustDecodeBounds = false
+        options.inSampleSize = sample
+        val bitmap = decode(options) ?: return null
+        if (bitmap.allocationByteCount > POSE_BITMAP_BYTES) {
+            bitmap.recycle()
+            return null
+        }
+        return PoseBitmap(bitmap.asImageBitmap(), source.takeIf { sample > 1 && fullFits })
+    }
 
     internal fun attachments(stamp: ReadCache.Stamp, base: String?, kept: Boolean) =
         Attachments(context, client, stamp, base, kept)
@@ -168,6 +227,11 @@ class Avatar internal constructor(private val context: Context, private val tick
     companion object {
         /** The prefix the decisions give the daemon's pictures (june.mjs setArt). */
         const val DAEMON = "daemon:"
+        // Fits a full 1024×2048 ARGB pose. Budget three such bitmaps in the LRU and one decode in flight.
+        private const val POSE_BITMAP_BYTES = 8 * 1024 * 1024
+        private val poseDecode = Mutex()
+
+        private fun IntSize.enlarges(source: IntSize) = width >= source.width || height >= source.height
     }
 }
 
@@ -815,8 +879,12 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     }
     val pose = l.optJSONObject("pose")
     val poseUrl = pose?.optString("url")?.takeIf { it.isNotEmpty() }
-    val image by produceState<Pair<String, ImageBitmap>?>(null, poseUrl) {
-        value = poseUrl?.let { url -> avatar.image(url)?.let { url to it } }
+    val art = l.optJSONObject("art")
+    val poseSize = art?.let {
+        IntSize((it.getDouble("w").toFloat() * density.density).toInt(), (it.getDouble("h").toFloat() * density.density).toInt())
+    }
+    val image by produceState<Pair<String, ImageBitmap>?>(null, avatar, poseUrl, poseSize) {
+        value = if (poseUrl != null && poseSize != null) avatar.pose(poseUrl, poseSize)?.let { poseUrl to it } else null
     }
     val scene = l.optJSONObject("scene")
     val height = l.getDouble("height")
@@ -824,10 +892,9 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     PanelActions(panel, link, Modifier.width(width.dp).height(height.dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
         if (scene != null) SceneView(scene, avatar, artVersion)
         scene?.optJSONObject("cutaway")?.let { CutawayView(it, avatar) }
-        val art = l.optJSONObject("art")
         val clip = l.getJSONObject("clip")
         val loaded = image
-        if (art != null && loaded != null) {
+        if (art != null && poseSize != null && loaded != null) {
             val (pictureUrl, picture) = loaded
             // A pose swap can retain the previous bitmap while loading. Its bounds may differ from the new pose's.
             val roomFigureBottom = if (pictureUrl == poseUrl) scene?.optDouble("roomFigureBottom") ?: Double.NaN else Double.NaN
@@ -854,13 +921,12 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
                 val w = art.getDouble("w").toFloat() * d
                 val h = art.getDouble("h").toFloat() * d
                 val offset = IntOffset(x.toInt(), y.toInt())
-                val dimensions = IntSize(w.toInt(), h.toInt())
                 // Use the same integer destination as drawImage and the inner edge of Compose's rounded-up stroke.
-                val reachesBorder = offset.y + dimensions.height * roomFigureBottom >= size.height - ceil(border.toPx())
+                val reachesBorder = offset.y + poseSize.height * roomFigureBottom >= size.height - ceil(border.toPx())
                 val bottom = if (reachesBorder) size.height else (clip.getDouble("y") + clip.getDouble("h")).toFloat() * d
                 clipRect(clip.getDouble("x").toFloat() * d, clip.getDouble("y").toFloat() * d, (clip.getDouble("x") + clip.getDouble("w")).toFloat() * d, bottom) {
                     scale(if (mirror) -1f else 1f, 1f, pivot = Offset(x + w / 2, y + h / 2)) {
-                        drawImage(picture, dstOffset = offset, dstSize = dimensions, colorFilter = filter)
+                        drawImage(picture, dstOffset = offset, dstSize = poseSize, colorFilter = filter)
                     }
                     if (key != null) {
                         val glow = Look.color(key.optString("colour"))
