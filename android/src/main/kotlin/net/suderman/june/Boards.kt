@@ -150,16 +150,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, o
             drawCircle(face, 1.5f, Offset(15f, 11.6f))
             stroke(face, 9.5f, 15.6f, 14.5f, 15.6f)
         }
-        // Muse's speech bubble: an oval with its tail at the lower left.
+        // June's mark: a moonstone crescent whose belly ends in a speech tail, with a pearl in its hollow.
+        // The bite is a second circle; both meet at 8.79 and 267.40 degrees on the moon.
         Tab.Chat -> {
-            val bubble = Path().apply {
-                op(
-                    Path().apply { addOval(androidx.compose.ui.geometry.Rect(3f, 3.5f, 21f, 17.5f)) },
-                    Path().apply { moveTo(6.5f, 14.5f); lineTo(4f, 20.5f); lineTo(11f, 17f); close() },
-                    androidx.compose.ui.graphics.PathOperation.Union,
-                )
+            val moon = androidx.compose.ui.geometry.Rect(4f, 3f, 20.8f, 19.8f)
+            val bite = androidx.compose.ui.geometry.Rect(9.8f, 1.4f, 22.8f, 14.4f)
+            val mark = Path().apply {
+                arcTo(moon, 8.79f, 111.21f, true)
+                lineTo(2.8f, 22.2f)
+                arcTo(moon, 150f, 117.4f, false)
+                arcTo(bite, 228.81f, -181.43f, false)
+                close()
             }
-            if (on) drawPath(bubble, ink) else drawPath(bubble, ink, style = line)
+            if (on) drawPath(mark, ink)
+            drawPath(mark, ink, style = line)
+            drawCircle(ink, 1.8f, Offset(17f, 7.2f))
         }
         // Muse's checkbox: a rounded square with a tick.
         Tab.Projects -> {

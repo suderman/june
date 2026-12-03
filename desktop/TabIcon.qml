@@ -1,5 +1,5 @@
 // One of June's five Muse-style navigation icons drawn on a 24-unit grid, matching the phone's Boards.kt tabIcon:
-// terminal (command prompt), agents (robot head), chat (speech bubble), projects (checkbox), editor (pen on paper).
+// terminal (command prompt), agents (robot head), chat (June's moon and pearl), projects (checkbox), editor (pen on paper).
 import QtQuick
 
 Canvas {
@@ -77,18 +77,19 @@ Canvas {
       dot(face, 15, 11.6, 1.5);
       poly(face, [9.5, 15.6, 14.5, 15.6]);
     } else if (icon.kind === "chat") {
-      const a0 = Math.atan2(4.21 / 7, -7.19 / 9);
-      const a1 = Math.atan2(6.76 / 7, -2.33 / 9) + Math.PI * 2;
+      // June's mark: a moonstone crescent whose belly ends in a speech tail, with a pearl in its hollow.
+      // The bite is a second circle; both meet at 8.79 and 267.40 degrees on the moon.
+      const deg = Math.PI / 180;
       ctx.beginPath();
-      for (let i = 0; i <= 40; i++) {
-        const a = a0 + (a1 - a0) * (i / 40);
-        const x = 12 + 9 * Math.cos(a), y = 10.5 + 7 * Math.sin(a);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.lineTo(4, 20.5);
+      ctx.arc(12.4, 11.4, 8.4, 8.79 * deg, 120 * deg, false);
+      ctx.lineTo(2.8, 22.2);
+      ctx.arc(12.4, 11.4, 8.4, 150 * deg, 267.4 * deg, false);
+      ctx.arc(16.3, 7.9, 6.5, 228.81 * deg, 47.38 * deg, true);
       ctx.closePath();
       if (icon.on) { ctx.fillStyle = icon.ink; ctx.fill(); }
-      else { ctx.strokeStyle = icon.ink; ctx.stroke(); }
+      ctx.strokeStyle = icon.ink;
+      ctx.stroke();
+      dot(icon.ink, 17, 7.2, 1.8);
     } else if (icon.kind === "projects") {
       roundBox(4, 4, 20, 20, 4, icon.on);
       poly(icon.on ? icon.paper : icon.ink, [8, 12.3, 10.9, 15.2, 16.2, 9.2]);
