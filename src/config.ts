@@ -132,6 +132,11 @@ export type Config = {
 	readonly mail: { readonly enabled: boolean; readonly query: string; readonly accounts: Readonly<Record<string, string>> };
 	/** Dispatched tasks June did not queue, on `dispatch.hosts`: news reaches her in waking hours, at most every `gapMinutes`. */
 	readonly watch: { readonly enabled: boolean; readonly gapMinutes: number };
+	/**
+	 * Run-log subscriptions (src/subscriptions.ts): off (the default, the follow and watch tell all task news), shadow
+	 * (also note what the subscriptions would tell, telling nothing more), or on (they tell this host's run news).
+	 */
+	readonly subscriptions?: { readonly mode: "off" | "shadow" | "on" };
 	/** Replies meant for the phone, pushed to this ntfy topic's URL while the app is closed (src/ntfy.ts); off without one. */
 	readonly ntfy?: { readonly url: string };
 	/** The "now" prompt section: calendars read for today and tomorrow, and Home Assistant people (with HASS_URL and HASS_TOKEN). */
@@ -301,6 +306,7 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 		conflicts: daily("conflicts", { ...DEFAULTS.conflicts, ...raw.conflicts }),
 		mail: mail({ ...DEFAULTS.mail, ...raw.mail }),
 		watch: watch({ ...DEFAULTS.watch, ...raw.watch }),
+		...(raw.subscriptions !== undefined ? { subscriptions: subscriptions(raw.subscriptions) } : {}),
 		...(raw.ntfy !== undefined ? { ntfy: ntfy(raw.ntfy) } : {}),
 		patter: patterTiming({ ...DEFAULTS.patter, ...raw.patter }),
 		situation: situation(raw.situation ?? {}),
@@ -402,6 +408,12 @@ function ntfy(given: unknown): NonNullable<Config["ntfy"]> {
 function watch(given: Config["watch"]): Config["watch"] {
 	if (!(typeof given.gapMinutes === "number" && given.gapMinutes >= 0)) throw new Error("watch.gapMinutes must be 0 or more");
 	return given;
+}
+
+function subscriptions(given: unknown): NonNullable<Config["subscriptions"]> {
+	const mode = (given as { mode?: unknown } | null)?.mode ?? "off";
+	if (typeof given !== "object" || given === null || !["off", "shadow", "on"].includes(mode as string)) throw new Error("subscriptions.mode must be off, shadow or on");
+	return { mode: mode as "off" | "shadow" | "on" };
 }
 
 function mail(given: Config["mail"]): Config["mail"] {

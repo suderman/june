@@ -11,6 +11,7 @@ import { LAUNCHABLE_HARNESSES } from "../../shared/harnesses.mjs";
 import { type Config, expandHome } from "../config.ts";
 import { type Card, findCard, ownersOf, readClankers } from "../roster.ts";
 import { leaderboard, listRuns } from "../runs.ts";
+import { parityFile } from "../run-news.ts";
 import { type Run, runProcess } from "./herdr.ts";
 import { createFollowTask, FOLLOW_DEFAULTS, type FollowInput, type FollowOptions, follow, listFollowing } from "./follow.ts";
 import type { Herdr } from "./herdr.ts";
@@ -656,7 +657,12 @@ export function createDispatchExtension(
 	commands = new TaskCommands(run),
 ): Extension {
 	const dispatch = new Dispatch(org, config, run, commands);
-	const followTask = createFollowTask(org, herdr, followOptions);
+	// The follow shares run-state news with the run-log subscriptions on this host (src/subscriptions.ts).
+	const followTask = createFollowTask(org, herdr, followOptions, {
+		mode: config.subscriptions?.mode ?? "off",
+		host: config.herdr.host,
+		...(database ? { parity: parityFile(dirname(database)) } : {}),
+	});
 	const minute = followOptions.minuteMs ?? 60_000;
 	const hosts = config.dispatch.hosts;
 	const defaultHost = config.dispatch.host ?? hosts[0];

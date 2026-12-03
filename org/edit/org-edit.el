@@ -466,6 +466,11 @@ The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
              (error "stop pending but task is not HOLD; inspect before continuing")))
          (setq result `((id . ,id) (title . ,(org-get-heading t t t t))
                         (state . ,(org-get-todo-state)) (replay . ,(if replay t :false)))))) t)
+    ;; June's subscriptions hear of the HOLD from this host's run log.
+    (unless replay
+      (org-dispatch--log-event "task-changed" (list :id (alist-get 'id result) :run (plist-get state :run)
+                                                    :started (plist-get state :started) :heading (alist-get 'title result))
+                               "--state" "HOLD" "--note" "stopped"))
     ;; Recover a crash after the Org receipt but before the local state save.
     (when confirmed
       (let ((state-file (org-dispatch--state-file (substring heading 3))))

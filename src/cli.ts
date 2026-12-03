@@ -36,6 +36,14 @@ const USAGE = `usage:
   june agents owners [--json]
                           the clankers whose card owns files (:OWNS:), with their host and each owned path in full;
                           the dispatcher gives an unassigned task in an owned file to its owners
+  june run-log [--after SEQ] [--limit N] [--json]
+                          this host's run log: the run starts, ends and worker states its dispatcher recorded, oldest first
+  june run-log append KIND --task ID --host HOST [--run ID] [--started SECONDS] [--outcome O] [--status S]
+                          [--state STATE] [--title T] [--note N]
+                          add one event (launched, finished, status, task-changed); the dispatcher calls it
+  june subscriptions parity [--json]
+                          compare the notices June's run-log subscriptions would have sent in shadow mode with the
+                          ones the follow and watch sent, from this host's parity record
   june start NAME [PROMPT...]
                           start clanker NAME here, in this terminal, on the account its harness picks; refuses
                           while NAME is busy or works on another host
@@ -112,12 +120,16 @@ async function main(argv: string[]): Promise<number> {
 	const json = rest.includes("--json");
 	const args = rest.filter((a) => a !== "--json");
 	const p = paths();
+	// A run's start and end go in this host's own run log before anything is sent to the daemon host's history.
+	const forwarded = command === "agents" && args[0] === "record" && args.includes("--forwarded");
+	if (command === "agents" && args[0] === "record" && !forwarded) await recordRunEvent(p, args.slice(1));
 	if (
 		["tui", "ask", "status", "agenda", "tasks", "transcript", "device", "usage"].includes(command) ||
 		(command === "agents" && ["record", "leaderboard", "stats", "history"].includes(args[0] ?? ""))
 	) {
 		const remote = remoteHost(p, "ssh");
-		if (remote !== undefined) return overSsh(remote.target, command, argv);
+		// The receiving host leaves its own run log alone; an older one ignores the flag.
+		if (remote !== undefined) return overSsh(remote.target, command, command === "agents" && args[0] === "record" && !forwarded ? [...argv, "--forwarded"] : argv);
 	}
 	switch (command) {
 		case "tui": {
@@ -153,6 +165,10 @@ async function main(argv: string[]): Promise<number> {
 			return accountsCommand(p, args, json);
 		case "agents":
 			return agentsCommand(p, args, json);
+		case "run-log":
+			return runLogCommand(p, args, json);
+		case "subscriptions":
+			return subscriptionsCommand(p, args, json);
 		case "start":
 			return startCommand(p, args);
 		case "quota":
@@ -1168,6 +1184,117 @@ async function agentsRecord(p: ReturnType<typeof paths>, args: string[]): Promis
 	}
 	console.error("usage: june agents record start|end --run ID ...");
 	return 2;
+}
+
+/** Flags of the form --name VALUE, and the words left over. */
+function flags(args: readonly string[], names: readonly string[]): { values: Record<string, string>; rest: string[] } {
+	const values: Record<string, string> = {};
+	const rest: string[] = [];
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i]!;
+		if (names.includes(arg) && i + 1 < args.length) values[arg.slice(2)] = args[++i]!;
+		else rest.push(arg);
+	}
+	return { values, rest };
+}
+
+/** The flags of a run-log event; a function, since main() runs before this module's constants are set. */
+function runFlags(): readonly string[] {
+	return ["--task", "--host", "--run", "--started", "--outcome", "--status", "--state", "--title", "--note", "--at"];
+}
+
+/** One event from run-log flags; --started is the dispatcher's epoch seconds. */
+function runEventFrom(kind: string, values: Record<string, string>): import("./runlog.ts").RunEventDraft {
+	const started = Number(values.started);
+	const at = Number(values.at);
+	return {
+		kind: kind as import("./runlog.ts").RunEventKind,
+		task: values.task ?? "",
+		host: values.host || shortHostname(),
+		...(values.run ? { run: values.run } : {}),
+		...(Number.isFinite(started) && started > 0 ? { started: Math.round(started * 1000) } : {}),
+		...(values.outcome ? { outcome: values.outcome } : {}),
+		...(values.status ? { status: values.status } : {}),
+		...(values.state ? { state: values.state } : {}),
+		...(values.title ? { title: values.title } : {}),
+		...(values.note ? { note: values.note } : {}),
+		...(Number.isFinite(at) && at > 0 ? { at } : {}),
+	};
+}
+
+/** `june agents record start|end` also appends `launched` or `finished` to this host's run log; never fails the record. */
+async function recordRunEvent(p: ReturnType<typeof paths>, args: string[]): Promise<void> {
+	const kind = args[0] === "start" ? "launched" : args[0] === "end" ? "finished" : undefined;
+	if (kind === undefined) return;
+	const { values } = flags(args.slice(1), runFlags());
+	if (!values.run || !values.task) return;
+	try {
+		const { appendRunEvent, runLogFile } = await import("./runlog.ts");
+		appendRunEvent(runLogFile(p.state), runEventFrom(kind, values));
+	} catch (error) {
+		console.error(`june: run log: ${(error as Error).message}`);
+	}
+}
+
+/** `june run-log [--after SEQ] [--limit N]` and `june run-log append KIND ...`. */
+async function runLogCommand(p: ReturnType<typeof paths>, args: string[], json: boolean): Promise<number> {
+	const { appendRunEvent, readRunLog, runLogFile, RUN_EVENTS } = await import("./runlog.ts");
+	const file = runLogFile(p.state);
+	if (args[0] === "append") {
+		const { values, rest } = flags(args.slice(1), runFlags());
+		const kind = rest[0];
+		if (rest.length !== 1 || !kind || !(RUN_EVENTS as readonly string[]).includes(kind) || !values.task) {
+			console.error(usageFor("run-log"));
+			return 2;
+		}
+		try {
+			const { seq } = appendRunEvent(file, runEventFrom(kind, values));
+			if (json) console.log(JSON.stringify({ seq }));
+			return 0;
+		} catch (error) {
+			console.error(`june run-log: ${(error as Error).message}`);
+			return 1;
+		}
+	}
+	const { values, rest } = flags(args, ["--after", "--limit"]);
+	const after = Number(values.after ?? 0);
+	const limit = Number(values.limit ?? 200);
+	if (rest.length || !Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1) {
+		console.error(usageFor("run-log"));
+		return 2;
+	}
+	const page = readRunLog(file, after, limit);
+	if (json) {
+		console.log(JSON.stringify(page ?? { events: [], last: 0 }));
+		return 0;
+	}
+	if (!page || page.events.length === 0) {
+		console.log(page ? "No run-log events after that." : "This host has no run log yet.");
+		return 0;
+	}
+	for (const e of page.events) {
+		const what = e.outcome ?? e.status ?? e.state ?? "";
+		console.log(`${e.seq}\t${new Date(e.at).toISOString()}\t${e.host}\t${e.kind}${what ? ` ${what}` : ""}\t${e.task}${e.title ? `\t${e.title}` : ""}`);
+	}
+	return 0;
+}
+
+/** `june subscriptions parity`: what shadow mode recorded, compared. */
+async function subscriptionsCommand(p: ReturnType<typeof paths>, args: string[], json: boolean): Promise<number> {
+	if (args[0] !== "parity" || args.length !== 1) {
+		console.error(usageFor("subscriptions"));
+		return 2;
+	}
+	const { compareParity, parityFile, readParity } = await import("./subscriptions.ts");
+	const report = compareParity(readParity(parityFile(p.state)));
+	if (json) {
+		console.log(JSON.stringify(report));
+		return 0;
+	}
+	console.log(`${report.matched} matched, ${report.missing.length} missing from the subscriptions, ${report.extra.length} only from the subscriptions, ${report.ignored} on hosts without a subscription.`);
+	for (const r of report.missing) console.log(`missing\t${new Date(r.seenAt).toISOString()}\t${r.host}\t${r.signal}\t${r.task}\t${r.via}`);
+	for (const r of report.extra) console.log(`extra\t${new Date(r.seenAt).toISOString()}\t${r.host}\t${r.signal}\t${r.task}\t${r.via}`);
+	return report.missing.length || report.extra.length ? 1 : 0;
 }
 
 /** `june agents leaderboard [--json]`: per-agent completion counts and stats from june.sqlite. */

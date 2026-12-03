@@ -361,4 +361,24 @@
     (test-stop nil "test:after-manual-stop")
     (should (equal (plist-get (car (org-dispatch--states)) :status) "stopped"))))
 
+(ert-deftest stop-tells-the-run-log-of-its-hold-once ()
+  ;; Migration Step 5: June's subscriptions hear of the stop's HOLD from the run log; a replay adds nothing.
+  (test-with-stop
+    (let* ((bin (make-temp-file "june-bin" t))
+           (org-dispatch-june (expand-file-name "june" bin))
+           (calls (expand-file-name "calls" bin))
+           (revision (test-stop-revision)))
+      (with-temp-file org-dispatch-june (insert "#!/bin/sh\necho \"$*\" >> " calls "\n"))
+      (set-file-modes org-dispatch-june #o755)
+      (unwind-protect
+          (progn
+            (test-stop revision)
+            (test-stop revision)
+            (let ((lines (split-string (with-temp-buffer (insert-file-contents calls) (buffer-string)) "\n" t)))
+              (should (= (length lines) 1))
+              (should (string-prefix-p (format "run-log append task-changed --task %s --host kit --run %s --started " test-stop-id test-stop-run)
+                                       (car lines)))
+              (should (string-suffix-p "--title Task --state HOLD --note stopped" (car lines)))))
+        (delete-directory bin t)))))
+
 (ert-run-tests-batch-and-exit)

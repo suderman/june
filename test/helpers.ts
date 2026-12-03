@@ -107,6 +107,7 @@ export async function openTestDaemon(options: {
 	conflictsClock?: { now: () => Date; tickMs: number; run?: (argv: readonly string[]) => Promise<string> };
 	mailRun?: (argv: readonly string[]) => Promise<string>;
 	watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> };
+	subscriptionsClock?: { now: () => Date; tickMs: number };
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
 	boards?: Boards;
 	edits?: Pick<TaskEdits, "apply">;
@@ -131,6 +132,7 @@ export async function openTestDaemon(options: {
 		...(options.conflictsClock ? { conflictsClock: options.conflictsClock } : {}),
 		...(options.mailRun ? { mailRun: options.mailRun } : {}),
 		...(options.watchClock ? { watchClock: options.watchClock } : {}),
+		...(options.subscriptionsClock ? { subscriptionsClock: options.subscriptionsClock } : {}),
 		...(options.remoteTiming ? { remoteTiming: options.remoteTiming } : {}),
 		...(options.boards ? { boards: options.boards } : {}),
 		...(options.edits ? { edits: options.edits } : {}),

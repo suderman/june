@@ -510,6 +510,8 @@ Calls `june agents record'; never fails a pass or blocks when june is absent."
                                  "--harness" (or (plist-get state :agent) "")
                                  "--host" (or (plist-get state :host) org-dispatch-host)
                                  "--model" (or (plist-get state :model) ""))
+                           (when (numberp (plist-get state :started))
+                             (list "--started" (format "%.3f" (plist-get state :started))))
                            (when (equal phase "end")
                              (append (list "--outcome" (or outcome "stopped")
                                            "--switches" (number-to-string (or (plist-get state :switches) 0)))
@@ -517,6 +519,23 @@ Calls `june agents record'; never fails a pass or blocks when june is absent."
                                        (list "--note" note)))))))
         (ignore-errors
           (apply #'call-process june nil nil nil args))))))
+
+(defun org-dispatch--log-event (kind state &rest args)
+  "Best-effort append of KIND for STATE's task to this host's run log.
+STATE needs :id and may carry :run, :started and :heading; ARGS are more
+`june run-log append' flags. Never fails a pass or blocks when june is absent.
+Run starts and ends reach the log through `june agents record'."
+  (let ((june (executable-find org-dispatch-june))
+        (id (plist-get state :id)))
+    (when (and june id)
+      (ignore-errors
+        (apply #'call-process june nil nil nil "run-log" "append" kind
+               "--task" id "--host" (or (plist-get state :host) org-dispatch-host)
+               (append (when (plist-get state :run) (list "--run" (plist-get state :run)))
+                       (when (numberp (plist-get state :started))
+                         (list "--started" (format "%.3f" (plist-get state :started))))
+                       (when (plist-get state :heading) (list "--title" (plist-get state :heading)))
+                       args))))))
 
 (defun org-dispatch--task-agents (state)
   "Candidate roster agents listed in :AGENTS: on STATE's Org heading, or nil."
@@ -2259,6 +2278,7 @@ The original file may still exist after its heading has been archived."
         (org-entry-put nil "ASKED" (org-dispatch--stamp))
         (org-dispatch--append "Dialog" (org-dispatch--entry "Dispatcher"
           (concat "Review-loop launch ownership is uncertain; directory/slot remain reserved and no relaunch or terminal input is allowed. Jon must inspect hc, this receipt and child processes before recovery. " reason))))))
+  (org-dispatch--log-event "task-changed" state "--state" "HOLD" "--note" reason)
   (org-dispatch--notify (concat "HOLD · " (plist-get state :heading)) reason))
 
 (defun org-dispatch--watch (state)
@@ -2267,6 +2287,12 @@ The original file may still exist after its heading has been archived."
          ;; Only a terminal carrying this run's labels counts as its worker.
          (status (and (plist-get state :terminal) (org-dispatch--agent-status state)))
          (nudges (plist-get state :nudges)))
+    ;; A running worker becoming blocked, or no longer blocked, is news for June's run-log subscriptions.
+    (when (and status (equal todo "PROG") (equal (plist-get state :status) "running")
+               (not (eq (equal status "blocked") (eq (plist-get state :blocked) 1))))
+      (org-dispatch--log-event "status" state "--status" status)
+      (setq state (plist-put state :blocked (if (equal status "blocked") 1 0)))
+      (org-dispatch--save-state state))
     (cond
      ((equal (plist-get state :status) "launch-uncertain")
       ;; Recover a crash after reserving but before the Org HOLD save.
@@ -2475,6 +2501,7 @@ kept in DEV_REVIEW."
                  (org-review--advance (list :commit (plist-get (org-dispatch--loop) :commit)
                                             :revision (org-dispatch--revision)))))))
     (org-dispatch--log "agent review of %s: %s" parent (plist-get loop :phase))
+    (org-dispatch--log-event "task-changed" (list :id parent) "--note" (format "agent review: %s" (plist-get loop :phase)))
     (pcase (plist-get loop :phase)
       ("accepted" (org-dispatch--notify (concat "DONE · " parent) "The agent review passed; no human checks remained."))
       ("human" (org-dispatch--notify (concat "EVAL · " parent) (concat "The agent review passed; Jon's checks remain: " (string-join (plist-get loop :human) "; "))))
@@ -2486,6 +2513,7 @@ kept in DEV_REVIEW."
                       (lambda ()
                         (unless (org-entry-get nil "ASKED")
                           (org-dispatch--ask "Dispatcher" (format "Agent review stopped: %s. Jon decides how to continue." reason)))))
+  (org-dispatch--log-event "task-changed" (list :id id) "--note" (concat "agent review stopped: " reason))
   (org-dispatch--notify (concat "ASK · " id) (concat "Agent review stopped: " reason))
   (org-dispatch--log "agent review of %s stopped: %s" id reason))
 
@@ -2925,6 +2953,7 @@ task. Any saved run state stays, as it may name a terminal already started."
                                    (format "Could not launch on %s: %s. Other tasks still launched. Fix the cause, then set this task to AUTO again."
                                            org-dispatch-host reason)))
                                 heading)
+            (org-dispatch--log-event "task-changed" task "--state" "EVAL" "--note" reason)
             (org-dispatch--notify (concat "EVAL · " heading) reason))
         (error (org-dispatch--log "could not hold %s: %s" heading (org-dispatch--reason err)))))))
 

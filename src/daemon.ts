@@ -45,6 +45,9 @@ import { createConflicts } from "./conflicts.ts";
 import { createLooseEnds } from "./loose.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
+import { createSubscriptions, markSubscriptionsOff } from "./subscriptions.ts";
+import { parityFile } from "./run-news.ts";
+import { runLogFile } from "./runlog.ts";
 import { type DeviceInfo, readLines, type Reply, type Request, type Status, writeLine } from "./protocol.ts";
 import { Devices } from "./devices.ts";
 import { type Remote, type Session, startRemote } from "./remote.ts";
@@ -122,6 +125,8 @@ export type DaemonOptions = {
 	readonly mailRun?: Run;
 	/** Tests set the watch's clock, loop speed, home directory for local run records, and commands. */
 	readonly watchClock?: { now: () => Date; tickMs: number; home: string; run: Run };
+	/** Tests set the run-log subscriptions' clock and loop speed. */
+	readonly subscriptionsClock?: { now: () => Date; tickMs: number };
 };
 
 export type Daemon = {
@@ -295,6 +300,24 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			? createConflicts({ config: config.conflicts, quiet: config.rhythm.quiet, root: config.org.root, state: paths.state, log, ...options.conflictsClock }).start(harness, root)
 			: undefined;
 
+		// Run-log subscriptions on this host's own run log (Migration Step 5); off unless the config says otherwise.
+		const subscriptionMode = config.subscriptions?.mode ?? "off";
+		const subscriptionSettings = { mode: subscriptionMode, host: config.herdr.host, parity: parityFile(paths.state) };
+		if (subscriptionMode === "off") await markSubscriptionsOff(harness);
+		const stopSubscriptions =
+			subscriptionMode !== "off" && config.dispatch.hosts.length > 0
+				? createSubscriptions({
+						mode: subscriptionMode,
+						host: config.herdr.host,
+						file: runLogFile(paths.state),
+						org,
+						watch: config.watch,
+						window: { start: config.rhythm.wake, end: config.rhythm.quiet },
+						parity: subscriptionSettings.parity,
+						log,
+						...options.subscriptionsClock,
+					}).start(harness, root)
+				: undefined;
 		const watchRun = options.watchClock?.run ?? runProcess;
 		const stopWatch =
 			config.watch.enabled && config.dispatch.hosts.length > 0
@@ -310,6 +333,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						run: watchRun,
 						state: paths.state,
 						log,
+						subscriptions: subscriptionSettings,
 						...(options.watchClock ? { now: options.watchClock.now, tickMs: options.watchClock.tickMs, home: options.watchClock.home } : {}),
 					}).start(harness, root)
 				: undefined;
@@ -400,6 +424,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				stopConflicts?.();
 				await ntfyView?.stop();
 				await stopWatch?.();
+				await stopSubscriptions?.();
 				stopInbox();
 				stopImages();
 				immich?.watch.stop();

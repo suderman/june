@@ -12,6 +12,7 @@ import type { Logger } from "./runtime.ts";
 import type { Config } from "./config.ts";
 import { within } from "./heartbeat.ts";
 import { admitNotice, type Notice, type WorkerHeadline } from "./notify.ts";
+import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news.ts";
 import { Follows } from "./tools/follow.ts";
 import type { Herdr, Run } from "./tools/herdr.ts";
 import { type Org, underAgentReview } from "./tools/org.ts";
@@ -21,8 +22,13 @@ import { user } from "./user.ts";
 /** A dispatcher receipt. terminal is the hc address of its worker; pane is a receipt from before herdr-core. */
 export type DispatchRun = { id: string; heading?: string; file?: string; status?: string; started?: number; terminal?: string; pane?: string };
 
-/** `missed` marks one look that could not find the task, which only a second look in a row confirms. `followed` marks a run June's follow task already owns, so `watch` stays quiet even after the follow ends. */
-type Seen = { signal: string; title: string; host: string; file?: string; headlineAt?: number; report?: WorkerHeadline; missed?: true; followed?: true };
+/**
+ * `missed` marks one look that could not find the task, which only a second look in a row confirms. `followed` marks a
+ * run June's follow task already owns, so `watch` stays quiet even after the follow ends. `since` is when the watch first
+ * saw `signal`, and `after`, on pending news, when it first saw the state before it: another path's telling of the same
+ * change is one made since then (src/run-news.ts).
+ */
+type Seen = { signal: string; title: string; host: string; file?: string; headlineAt?: number; report?: WorkerHeadline; missed?: true; followed?: true; since?: number; after?: number };
 /** `hosts` have had a first look, which only learns what is there. */
 type Ledger = { runs: Record<string, Seen>; pending: Record<string, Seen>; notified: number; hosts: string[] };
 
@@ -48,6 +54,8 @@ export function createWatch(options: {
 	run: Run;
 	state: string;
 	log: Logger;
+	/** With mode on, the local host's run-state news comes from its run log (src/subscriptions.ts) after one last look. */
+	subscriptions?: { mode: SubscriptionMode; host: string; parity?: string };
 	/** Tests run the clock, the loop, and the local run records. */
 	now?: () => Date;
 	tickMs?: number;
@@ -121,13 +129,18 @@ export function createWatch(options: {
 			? { ...last, missed: true, host }
 			: { ...observed, host, ...(last?.followed ? { followed: true as const } : {}) };
 
+	const subscribed = options.subscriptions?.mode === "on" ? options.subscriptions.host : undefined;
 	const start = (harness: Harness, root: Conversation) => {
 		let busy = false;
 		let inFlight: Promise<void> | undefined;
+		// The first poll still looks at a host the subscriptions own, so nothing that changed before they took over is lost.
+		let looked = false;
 		const tick = async () => {
 			busy = true;
 			try {
 				const at = now();
+				const skip = looked ? subscribed : undefined;
+				looked = true;
 				const ledger: Ledger = { runs: {}, pending: {}, notified: 0, hosts: [], ...load() };
 				const live = new Set<string>();
 				// June's own follows report her tasks; a run she follows is recorded here but never raised, even if the
@@ -157,7 +170,7 @@ export function createWatch(options: {
 					return started !== undefined && started > 0 && started * 1000 <= done.endedAt;
 				};
 				for (const host of options.hosts) {
-					const found = await runs(host);
+					const found = host === skip ? undefined : await runs(host);
 					// An unreachable host keeps what is known of it, so its runs are not news when it is back.
 					if (found === undefined) {
 						for (const key of Object.keys(ledger.runs)) if (key.startsWith(`${host}:`)) live.add(key);
@@ -174,7 +187,7 @@ export function createWatch(options: {
 							if (owned && !last.followed) ledger.runs[key] = { ...last, followed: true };
 							continue;
 						}
-						const seen = confirm(await observe(host, run, last), last, host);
+						const seen = since(confirm(await observe(host, run, last), last, host), last, at, run.started);
 						ledger.runs[key] = owned ? { ...seen, followed: true } : seen;
 						if (seen.signal === last?.signal) continue;
 						// The first look at a host only learns what is there; it raises nothing.
@@ -191,7 +204,7 @@ export function createWatch(options: {
 							delete ledger.pending[key];
 							continue;
 						}
-						const seen = confirm(await observe(host, { id: id!, heading: last.title, status: "finished", started: Number(started) }, last), last, host);
+						const seen = since(confirm(await observe(host, { id: id!, heading: last.title, status: "finished", started: Number(started) }, last), last, host), last, at, Number(started));
 						// Not found this once: keep it for one more look.
 						if (seen.missed) {
 							ledger.runs[key] = seen;
@@ -220,16 +233,37 @@ export function createWatch(options: {
 					const { report: _report, ...plain } = seen;
 					return plain;
 				}));
-				const headlines = ready.flatMap((seen) => seen.report ? [seen.report] : []);
-				const notice: Notice = {
-					requestId: `watch:${at.getTime()}`, content: `[watch] ${message(ready)}`, source: "watch",
-					label: `${pending.length} dispatched task${pending.length === 1 ? "" : "s"} changed`,
-					...(headlines.length ? { watch: headlines } : {}),
-				};
+				const requestId = `watch:${at.getTime()}`;
+				const keys = Object.keys(ledger.pending);
 				// The ledger first: a crash after it loses one notice; one before it would repeat it.
 				save({ ...ledger, pending: {}, notified: at.getTime() });
-				await root.commit((tx) => admitNotice(tx, root, root.id, notice), BG);
-				log.info("watch_notified", { count: pending.length });
+				let told: Seen[] = [];
+				await root.commit(async (tx) => {
+					// A change the follow or the run-log subscriptions already told is left out.
+					const fresh: Seen[] = [];
+					for (const [i, seen] of ready.entries()) {
+						const id = keys[i]!.split(":")[1]!;
+						if (!(await toldSince(tx, "watch", id, seen.signal, seen.after ?? 0, startedOf(keys[i]!)))) fresh.push(seen);
+					}
+					told = fresh;
+					if (fresh.length === 0) return;
+					const headlines = fresh.flatMap((seen) => seen.report ? [seen.report] : []);
+					const notice: Notice = {
+						requestId, content: `[watch] ${message(fresh)}`, source: "watch",
+						label: `${fresh.length} dispatched task${fresh.length === 1 ? "" : "s"} changed`,
+						...(headlines.length ? { watch: headlines } : {}),
+					};
+					await admitNotice(tx, root, root.id, notice);
+					for (const [i, seen] of ready.entries())
+						if (fresh.includes(seen)) await tell(tx, keys[i]!.split(":")[1]!, seen.signal, { seenAt: seen.since ?? at.getTime(), via: "watch", requestId, ...(startedOf(keys[i]!) !== undefined ? { started: startedOf(keys[i]!) } : {}) });
+				}, BG);
+				if (told.length === 0) return log.info("watch_already_told", { count: pending.length });
+				log.info("watch_notified", { count: told.length });
+				const sub = options.subscriptions;
+				if (sub?.mode === "shadow" && sub.parity)
+					for (const [i, seen] of ready.entries())
+						if (told.includes(seen))
+							appendParity(sub.parity, { path: "legacy", via: "watch", host: seen.host, task: keys[i]!.split(":")[1]!, signal: seen.signal, seenAt: seen.since ?? at.getTime(), requestId, subscribed: seen.host === sub.host, covered: true });
 			} finally {
 				busy = false;
 			}
@@ -245,6 +279,18 @@ export function createWatch(options: {
 		};
 	};
 	return { start };
+}
+
+/** The run's start in epoch ms from a ledger key, host:task:started-seconds; undefined when the receipt had none. */
+function startedOf(key: string): number | undefined {
+	const seconds = Number(key.split(":")[2]);
+	return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : undefined;
+}
+
+/** SEEN with when the watch first saw its signal, and for a new signal, when it first saw the one before. */
+function since(seen: Seen, last: Seen | undefined, at: Date, started: number | undefined): Seen {
+	if (last !== undefined && seen.signal === last.signal) return last.since !== undefined ? { ...seen, since: last.since } : seen;
+	return { ...seen, since: at.getTime(), after: last?.since ?? (started ?? 0) * 1000 };
 }
 
 /** A run record, or nothing for a partial or foreign file. */

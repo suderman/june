@@ -1,0 +1,382 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
+import { defineExtension } from "@earendil-works/pi-durable";
+import { fauxAssistantMessage, fauxProvider, type TranscriptContext } from "@earendil-works/pi-ai";
+import type { Config } from "../src/config.ts";
+import { compareParity, type ParityRecord, parityFile, readParity, RunNews, Subscriptions } from "../src/run-news.ts";
+import { appendRunEvent, readRunLog, type RunEventDraft, runLogFile } from "../src/runlog.ts";
+import { createFollowTask, follow, type FollowSubscriptions } from "../src/tools/follow.ts";
+import { Herdr } from "../src/tools/herdr.ts";
+import { Org } from "../src/tools/org.ts";
+import { hcStatus, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
+
+const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+const SESSION = "01234567-89ab-cdef-0123-456789abcdef";
+
+const heading = (state: string, title: string, id: string, extra = "") =>
+	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n${extra}:END:\n** Sessions\n- [[herdr:kit/pi:${SESSION}@t1][worker]]\n`;
+const replace = (file: string, text: string) => {
+	writeFileSync(`${file}.tmp`, text);
+	renameSync(`${file}.tmp`, file);
+};
+
+test("the run log numbers every event once, keeps its ID, refuses what is not an event, and forgets only old rows", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const file = runLogFile(tmp.paths.state);
+	assert.equal(readRunLog(file, 0), undefined, "no log until the first event");
+	const base: RunEventDraft = { kind: "launched", host: "kit", task: "task-aaaa-0001", run: "run-1", started: 1_000, title: "One", at: 10_000 };
+	const first = appendRunEvent(file, base);
+	const second = appendRunEvent(file, { ...base, kind: "finished", outcome: "eval", note: "done", at: 11_000 });
+	assert.equal(second.log, first.log);
+	assert.equal(second.seq, first.seq + 1);
+	const page = readRunLog(file, 0)!;
+	assert.equal(page.log, first.log);
+	assert.deepEqual(page.events.map((e) => [e.seq, e.kind, e.outcome, e.started, e.title]), [[1, "launched", undefined, 1_000, "One"], [2, "finished", "eval", 1_000, "One"]]);
+	assert.deepEqual(readRunLog(file, 1)!.events.map((e) => e.seq), [2], "after a cursor only what follows it");
+	assert.throws(() => appendRunEvent(file, { ...base, kind: "bogus" as never }), /not a run event/);
+	assert.throws(() => appendRunEvent(file, { ...base, task: "../x" }), /not a task ID/);
+	// Thirty-one days later both rows go, but their numbers are never used again.
+	const later = appendRunEvent(file, { ...base, at: 10_000 + 31 * 24 * 3600_000 });
+	assert.equal(later.seq, 3);
+	assert.deepEqual(readRunLog(file, 0)!.events.map((e) => e.seq), [3]);
+	assert.equal(readRunLog(file, 0)!.last, 3);
+});
+
+test("june agents record writes this host's run log once, the forwarded copy does not, and run-log append takes worker states", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const env = { PATH: process.env.PATH, HOME: tmp.dir, JUNE_LOCAL: "1", JUNE_STATE_DIR: tmp.paths.state, JUNE_CONFIG_DIR: tmp.dir, JUNE_RUNTIME_DIR: join(tmp.dir, "run"), ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR ?? "" };
+	const june = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { env, encoding: "utf8" });
+	const common = ["--run", "run-1", "--task", "task-bbbb-0001", "--agent", "pi", "--title", "Two", "--harness", "pi", "--host", "kit", "--model", "", "--started", "1700000000.250"];
+	assert.equal(june("agents", "record", "start", ...common).status, 0);
+	assert.equal(june("agents", "record", "end", ...common, "--outcome", "eval", "--switches", "0", "--note", "ok", "--forwarded").status, 0, "the copy a remote host forwards");
+	assert.equal(june("agents", "record", "end", ...common, "--outcome", "eval", "--switches", "0", "--note", "ok").status, 0);
+	const status = june("run-log", "append", "status", "--task", "task-bbbb-0001", "--host", "kit", "--run", "run-1", "--started", "1700000000.250", "--status", "blocked", "--json");
+	assert.equal(status.status, 0, status.stderr);
+	assert.deepEqual(JSON.parse(status.stdout), { seq: 3 });
+	assert.equal(june("run-log", "append", "nonsense", "--task", "task-bbbb-0001").status, 2);
+	const listed = JSON.parse(june("run-log", "--json").stdout) as { events: { kind: string; outcome?: string; status?: string; started?: number }[] };
+	assert.deepEqual(listed.events.map((e) => [e.kind, e.outcome ?? e.status, e.started]), [["launched", undefined, 1_700_000_000_250], ["finished", "eval", 1_700_000_000_250], ["status", "blocked", 1_700_000_000_250]]);
+	// The run history is still written as before, once per call that reached it.
+	const leaderboard = JSON.parse(june("agents", "leaderboard", "--json").stdout) as { agent: string; runs: number; eval: number }[];
+	assert.deepEqual(leaderboard.map((a) => [a.agent, a.runs, a.eval]), [["pi", 1, 1]]);
+	assert.match(june("run-log").stdout, /1\t.*\tkit\tlaunched\ttask-bbbb-0001\tTwo/);
+});
+
+test("concurrent writers each get their own sequence number", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const env = { ...process.env, JUNE_LOCAL: "1", JUNE_STATE_DIR: tmp.paths.state, JUNE_CONFIG_DIR: tmp.dir };
+	const runs = Array.from({ length: 8 }, (_, i) => new Promise<number>((resolve) => {
+		const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, "run-log", "append", "status", "--task", `task-cccc-000${i}`, "--host", "kit", "--status", "working"], { env, stdio: "ignore" });
+		child.on("exit", (code) => resolve(code ?? 1));
+	}));
+	assert.deepEqual(await Promise.all(runs), Array(8).fill(0));
+	const page = readRunLog(runLogFile(tmp.paths.state), 0)!;
+	assert.deepEqual(page.events.map((e) => e.seq), [1, 2, 3, 4, 5, 6, 7, 8]);
+	assert.equal(new Set(page.events.map((e) => e.task)).size, 8);
+});
+
+test("parity pairs the two paths' lines within the tolerance, keeps the follow's own news apart, and waits on recent lines", () => {
+	const line = (path: ParityRecord["path"], task: string, signal: string, seenAt: number, extra: Partial<ParityRecord> = {}): ParityRecord =>
+		({ path, via: "follow", host: "kit", task, signal, seenAt, requestId: `${path}-${task}`, ...extra });
+	const now = 100 * 60_000;
+	const report = compareParity([
+		line("legacy", "a", "EVAL", 10 * 60_000, { subscribed: true, covered: true }),
+		line("subscription", "a", "EVAL", 10 * 60_000 + 50_000),
+		line("legacy", "b", "HOLD", 20 * 60_000, { subscribed: true, covered: true }),
+		line("subscription", "c", "DONE", 30 * 60_000),
+		line("legacy", "d", "EVAL", 40 * 60_000, { subscribed: true, covered: false }),
+		line("legacy", "e", "EVAL", 40 * 60_000, { subscribed: false }),
+		line("legacy", "f", "blocked", 99 * 60_000, { subscribed: true, covered: true }),
+		line("subscription", "a", "EVAL", 50 * 60_000),
+	], now);
+	assert.equal(report.matched, 1);
+	assert.deepEqual(report.missing.map((r) => r.task), ["b"]);
+	assert.deepEqual(report.extra.map((r) => [r.task, r.seenAt]), [["c", 30 * 60_000], ["a", 50 * 60_000]], "a second line for the same change is extra");
+	assert.deepEqual([report.kept, report.ignored, report.recent], [1, 1, 1]);
+});
+
+/** A daemon with the run-log subscriptions in MODE and a follow task that shares news with them. */
+async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> } } = {}) {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "work.org");
+	const log = runLogFile(tmp.paths.state);
+	const parity = parityFile(tmp.paths.state);
+	const hc: string[][] = [];
+	const subscriptions: FollowSubscriptions = { mode, host: "kit", parity };
+	const followTask = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked", hc)), { intervalMs: options.followMs ?? 60, launchMs: options.launchMs ?? 60_000, maxMs: 3_600_000 }, subscriptions);
+	const extensions = [defineExtension({ name: "subscriptions-test", tasks: [followTask] })];
+	const faux = fauxProvider();
+	const heard: string[] = [];
+	const answer = (ctx: TranscriptContext) => {
+		const last = ctx.messages.findLast((m) => m.role === "user")!;
+		heard.push(typeof last.content === "string" ? last.content : last.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+		return fauxAssistantMessage("noted");
+	};
+	faux.setResponses(Array.from({ length: 40 }, () => answer));
+	const config: Partial<Config> & { subscriptions: { mode: "off" | "shadow" | "on" } } = {
+		dispatch: { hosts: ["kit"] },
+		subscriptions: { mode },
+		watch: { enabled: false, gapMinutes: 0, ...options.watch },
+		rhythm: { wake: "00:00", quiet: "23:59", sleep: "01:00" },
+	};
+	const open = () => openTestDaemon({ ...tmp, faux, config, extensions, subscriptionsClock: { now: () => new Date(), tickMs: 30 }, ...(options.watchClock ? { watchClock: options.watchClock } : {}) });
+	let daemon = await open();
+	t.after(() => daemon.close());
+	const inputs = async (source?: string) =>
+		(await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input" && (source === undefined || (e.data as { source?: string }).source === source));
+	const doc = async () => (await daemon.harness.snapshot(Subscriptions, BG))!;
+	const quiet = async () => !(await daemon.status()).busy && (await daemon.status()).queued === 0;
+	const append = (draft: Omit<RunEventDraft, "host"> & { host?: string }) => appendRunEvent(log, { host: "kit", ...draft });
+	const followIt = (id: string, title: string) =>
+		daemon.harness.commit((tx) => follow(tx, followTask, { id, title, host: "kit", queuedAt: Date.now() }, Number(daemon.root.id)), BG);
+	return {
+		tmp, root, file, log, parity, hc, heard, faux, inputs, doc, quiet, append, followIt,
+		get daemon() {
+			return daemon;
+		},
+		/** Reopen the daemon, with the subscriptions switched to NEXT when given. */
+		async restart(next?: "off" | "shadow" | "on") {
+			await daemon.close();
+			if (next) config.subscriptions = { mode: subscriptions.mode = next };
+			daemon = await open();
+		},
+	};
+}
+
+/** Wait until the subscriptions' cursor reaches SEQ. */
+const caughtUp = (s: Awaited<ReturnType<typeof subscribed>>, seq: number) => until(async () => ((await s.doc())?.cursor ?? -1) >= seq, 8000);
+
+test("with the subscriptions on, a followed run's finish is told once from the run log, in the follow's words, across duplicate, late and replayed events and a restart", async (t) => {
+	const s = await subscribed(t, "on");
+	const id = "task-dddd-0001";
+	replace(s.file, heading("AUTO", "Ship the site", id));
+	// Events before the subscriptions first look are not news.
+	s.append({ kind: "finished", task: "task-old0-0001", run: "old", outcome: "eval" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Ship the site");
+	const started = Date.now();
+	replace(s.file, heading("PROG", "Ship the site", id));
+	const launched = s.append({ kind: "launched", task: id, run: "run-a", started, title: "Ship the site" });
+	await caughtUp(s, launched.seq);
+	// A running dispatcher run: the follow takes its worker state from the log, never from hc.
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(s.hc.length, 0, "no hc reads for a running dispatcher run");
+	s.append({ kind: "status", task: id, run: "run-a", started, status: "blocked" });
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /^\[follow\] The agent working on the task «Ship the site» \(work\.org\) you queued is blocked/);
+	s.append({ kind: "status", task: id, run: "run-a", started, status: "working" });
+	replace(s.file, heading("EVAL", "Ship the site", id, `:HEADLINE: Shipped it.\n:HEADLINE_STATE: EVAL\n:HEADLINE_AT: ${Math.ceil(Date.now() / 1000)}\n`));
+	const finished = s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval", note: "Shipped it." });
+	// The same finish twice, and a late worker state after it.
+	s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval" });
+	const late = s.append({ kind: "status", task: id, run: "run-a", started, status: "blocked" });
+	await caughtUp(s, late.seq);
+	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
+	const reports = await s.inputs("follow");
+	assert.match(s.heard.at(-1)!, /is now EVAL\. Read it with org_read_task[\s\S]*\nWorker headline \(pi\): Shipped it\.$/);
+	assert.deepEqual((reports[1]!.data as { follow?: unknown }).follow, { title: "Ship the site", signal: "EVAL", headline: "Shipped it.", agent: "pi", session: SESSION });
+	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told;
+	assert.equal(told[`${id}:EVAL`]!.requestId, `run:kit:${(await s.doc()).log}:${finished.seq}`, "the request ID is the host, the log and the sequence number");
+	// The follow sees EVAL itself, says nothing more and ends.
+	await until(async () => (await s.daemon.harness.inspect(BG)).tasks.every((task) => task.record.kind !== "june.follow" || task.record.state.status === "terminal"), 8000);
+	// Replay: the cursor moves back over the finish, and a restart reads it again.
+	await s.daemon.harness.commit(async (tx) => void ((await tx.doc(Subscriptions)).cursor = launched.seq), BG);
+	await s.restart();
+	await caughtUp(s, late.seq);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs("follow")).length, 2, "a replayed event is told once");
+	assert.equal((await s.inputs()).length, 2);
+});
+
+test("with the subscriptions on, news of a task June does not follow waits for the watch's batch, and a restart keeps it", async (t) => {
+	const s = await subscribed(t, "on", { watch: { gapMinutes: 0 } });
+	replace(s.file, heading("PROG", "Fix the build", "task-eeee-0001") + heading("PROG", "Tidy notes", "task-eeee-0002"));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm", title: "Warm up" });
+	await caughtUp(s, 1);
+	const started = Date.now();
+	s.append({ kind: "launched", task: "task-eeee-0001", run: "r1", started, title: "Fix the build" });
+	s.append({ kind: "launched", task: "task-eeee-0002", run: "r2", started, title: "Tidy notes" });
+	replace(s.file, heading("HOLD", "Fix the build", "task-eeee-0001") + heading("EVAL", "Tidy notes", "task-eeee-0002", ":ASKED: [2026-12-03 Thu 12:00]\n"));
+	s.append({ kind: "finished", task: "task-eeee-0001", run: "r1", started, outcome: "hold" });
+	const last = s.append({ kind: "finished", task: "task-eeee-0002", run: "r2", started, outcome: "ask" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /^\[watch\] Dispatched tasks you did not queue changed since you last heard:\n- «Fix the build» \(work\.org\) on kit is on HOLD[^\n]*\n- «Tidy notes» \(work\.org\) on kit is at EVAL with a question/);
+	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told;
+	assert.equal(told["task-eeee-0002:asks"]!.requestId, `runs:kit:${(await s.doc()).log}:${last.seq}`);
+	await s.restart();
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs("watch")).length, 1, "nothing is told again after a restart");
+	// An event from another host in this log (an older runner's forwarded record) is not this host's news.
+	const foreign = s.append({ kind: "finished", host: "cog", task: "task-eeee-0001", run: "r9", started, outcome: "done" });
+	await caughtUp(s, foreign.seq);
+	await new Promise((r) => setTimeout(r, 200));
+	assert.equal((await s.inputs()).length, 1);
+});
+
+test("an event of an older run, a finish before its start, and a review's verdict are each read the way the follow and watch would", async (t) => {
+	const s = await subscribed(t, "on");
+	const id = "task-ffff-0001";
+	replace(s.file, heading("PROG", "Review me", id, ":REVIEW: agent\n"));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Review me");
+	const started = Date.now();
+	s.append({ kind: "launched", task: id, run: "new", started, title: "Review me" });
+	// A late finish of a run before this one changes nothing.
+	const stale = s.append({ kind: "finished", task: id, run: "older", started: started - 60_000, outcome: "done" });
+	await caughtUp(s, stale.seq);
+	assert.equal((await s.doc()).runs[id]!.run, "new");
+	assert.equal((await s.doc()).runs[id]!.ended, undefined);
+	// EVAL under the standing agent review is not news; the verdict is.
+	replace(s.file, heading("EVAL", "Review me", id, ":REVIEW: agent\n:REVIEW_PHASE: review\n"));
+	const reviewing = s.append({ kind: "finished", task: id, run: "new", started, outcome: "eval" });
+	await caughtUp(s, reviewing.seq);
+	await new Promise((r) => setTimeout(r, 200));
+	assert.equal((await s.inputs()).length, 0);
+	assert.equal((await s.doc()).runs[id]!.signal, "reviewing");
+	replace(s.file, heading("DONE", "Review me", id, ":REVIEW: agent\n"));
+	s.append({ kind: "task-changed", task: id, note: "agent review: accepted" });
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«Review me» \(work\.org\) you queued is now DONE/);
+	// A finish logged before its start: the start that comes after does not reopen the run.
+	const other = "task-ffff-0002";
+	replace(s.file, heading("DONE", "Review me", id, ":REVIEW: agent\n") + heading("EVAL", "Quick one", other));
+	s.append({ kind: "finished", task: other, run: "quick", started, outcome: "eval", title: "Quick one" });
+	const start = s.append({ kind: "launched", task: other, run: "quick", started, title: "Quick one" });
+	await caughtUp(s, start.seq);
+	assert.ok((await s.doc()).runs[other]!.ended !== undefined, "still ended");
+});
+
+test("shadow mode tells nothing more, and its parity record pairs the follow's news with the subscriptions'", async (t) => {
+	const s = await subscribed(t, "shadow");
+	const id = "task-gggg-0001";
+	replace(s.file, heading("AUTO", "Shadow me", id));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Shadow me");
+	const started = Date.now();
+	replace(s.file, heading("PROG", "Shadow me", id));
+	s.append({ kind: "launched", task: id, run: "s1", started, title: "Shadow me" });
+	// In shadow the follow still asks hc and tells the blocked agent itself.
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.ok(s.hc.length > 0);
+	const blocked = s.append({ kind: "status", task: id, run: "s1", started, status: "blocked" });
+	await caughtUp(s, blocked.seq);
+	replace(s.file, heading("EVAL", "Shadow me", id));
+	const done = s.append({ kind: "finished", task: id, run: "s1", started, outcome: "eval" });
+	await caughtUp(s, done.seq);
+	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 2, "only the follow told June");
+	const lines = readParity(s.parity);
+	assert.deepEqual(lines.map((l) => [l.path, l.via, l.signal]).sort(), [["legacy", "follow", "EVAL"], ["legacy", "follow", "blocked"], ["subscription", "follow", "EVAL"], ["subscription", "follow", "blocked"]]);
+	const report = compareParity(lines, Date.now() + 10 * 60_000);
+	assert.deepEqual([report.matched, report.missing.length, report.extra.length], [2, 0, 0]);
+	const listed = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cli, "subscriptions", "parity", "--json"], { env: { ...process.env, JUNE_LOCAL: "1", JUNE_STATE_DIR: s.tmp.paths.state, JUNE_CONFIG_DIR: s.tmp.dir }, encoding: "utf8" });
+	assert.equal(JSON.parse(listed.stdout).matched, 2);
+});
+
+test("switched on from shadow, a finish the shadow already read is still told by the follow; switched back off, nothing is told twice", async (t) => {
+	const s = await subscribed(t, "shadow", { followMs: 400 });
+	const id = "task-hhhh-0001";
+	replace(s.file, heading("PROG", "Switch me", id));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Switch me");
+	const started = Date.now();
+	s.append({ kind: "launched", task: id, run: "w1", started, title: "Switch me" });
+	replace(s.file, heading("HOLD", "Switch me", id));
+	const hold = s.append({ kind: "finished", task: id, run: "w1", started, outcome: "hold" });
+	await caughtUp(s, hold.seq);
+	// The shadow read the HOLD before the follow polled; the daemon restarts with the subscriptions on, so the
+	// HOLD is neither the subscriptions' (they only shadowed it) nor lost: the follow tells it.
+	await s.restart("on");
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is on HOLD/);
+	await new Promise((r) => setTimeout(r, 600));
+	assert.equal((await s.inputs()).length, 1);
+	// Back to work, then EVAL told by the subscriptions.
+	const second = Date.now();
+	replace(s.file, heading("PROG", "Switch me", id));
+	const relaunch = s.append({ kind: "launched", task: id, run: "w2", started: second, title: "Switch me" });
+	await caughtUp(s, relaunch.seq);
+	replace(s.file, heading("EVAL", "Switch me", id));
+	const finished = s.append({ kind: "finished", task: id, run: "w2", started: second, outcome: "eval" });
+	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
+	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:EVAL`]!;
+	assert.deepEqual([told.via, told.requestId], ["subscription", `run:kit:${(await s.doc()).log}:${finished.seq}`]);
+	// Rolled back to off before the follow polled again: it sees EVAL itself, and leaves it, already told.
+	await s.restart("off");
+	await until(async () => (await s.daemon.harness.inspect(BG)).tasks.every((task) => task.record.kind !== "june.follow" || task.record.state.status === "terminal"), 8000);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 2, "nothing told twice across the rollback");
+	assert.equal((await s.doc()).mode, "off", "the subscriptions' state says they were off");
+});
+
+test("with the subscriptions on, the follow keeps its launch alarm and tells what has no dispatcher run behind it", async (t) => {
+	const s = await subscribed(t, "on", { launchMs: 250 });
+	const id = "task-iiii-0001";
+	replace(s.file, heading("AUTO", "Never launched", id));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Never launched");
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /has not launched/);
+	// Worked by hand: no run in the log, so the follow asks hc and tells the blocked agent and the EVAL itself.
+	replace(s.file, heading("PROG", "Never launched", id));
+	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is blocked, waiting for a person/);
+	assert.ok(s.hc.length > 0);
+	replace(s.file, heading("EVAL", "Never launched", id));
+	await until(async () => (await s.inputs("follow")).length === 3 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is now EVAL/);
+	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:EVAL`]!.via, "follow");
+});
+
+test("with the subscriptions on, the watch takes one last look at this host and leaves it; rolled back, it tells nothing already told", async (t) => {
+	const home = await tempDir();
+	t.after(home.cleanup);
+	const records = join(home.dir, ".local/state/org-dispatch");
+	await mkdir(records, { recursive: true });
+	const reads: string[] = [];
+	const run = async (argv: readonly string[]) => {
+		reads.push(argv.join(" "));
+		if (argv[0] === "hc" && argv[1] === "machine") return JSON.stringify({ machines: [] });
+		return JSON.stringify({ address: "t1", state: "live", status: { state: "working" } });
+	};
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 0 }, watchClock: { now: () => new Date(), tickMs: 40, home: home.dir, run } });
+	const id = "task-jjjj-0001";
+	const startedS = Math.floor(Date.now() / 1000);
+	replace(s.file, heading("PROG", "Not followed", id));
+	writeFileSync(join(records, `${id}.json`), JSON.stringify({ id, heading: "Not followed", status: "running", started: startedS, terminal: "t1" }));
+	s.append({ kind: "launched", task: id, run: "nf", started: startedS * 1000, title: "Not followed" });
+	await caughtUp(s, 1);
+	const ledger = join(s.tmp.paths.state, "watch.json");
+	await until(() => { try { return readFileSync(ledger, "utf8").includes(id); } catch { return false; } }, 8000);
+	await new Promise((r) => setTimeout(r, 200));
+	const looked = reads.length;
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(reads.length, looked, "after its last look the watch reads nothing on this host");
+	replace(s.file, heading("EVAL", "Not followed", id));
+	const finished = s.append({ kind: "finished", task: id, run: "nf", started: startedS * 1000, outcome: "eval" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«Not followed» \(work\.org\) on kit is now EVAL/);
+	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:EVAL`]!.requestId, `runs:kit:${(await s.doc()).log}:${finished.seq}`);
+	// Rolled back: the watch looks at this host again, finds the EVAL its ledger never saw, and leaves it, told.
+	await s.restart("off");
+	await until(async () => JSON.parse(readFileSync(ledger, "utf8")).runs[`kit:${id}:${startedS}`]?.signal === "EVAL", 8000);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 1, "the EVAL is told once across the rollback");
+	assert.deepEqual(JSON.parse(readFileSync(ledger, "utf8")).pending, {});
+});

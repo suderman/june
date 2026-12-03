@@ -3,6 +3,7 @@
 // or when a progress update the user asked for is due.
 import { defineDoc, defineTask, type Tx } from "@earendil-works/pi-durable";
 import { admitNotice, type Notice } from "../notify.ts";
+import { appendParity, RUN_SIGNALS, runGoingOn, type SubscriptionMode, tell, toldSince } from "../run-news.ts";
 import type { Herdr } from "./herdr.ts";
 import { type Org, underAgentReview } from "./org.ts";
 import { User, user } from "../user.ts";
@@ -24,8 +25,20 @@ export type FollowInput = {
 	/** Org IDs of the prerequisites from `:DEPENDS:`; the dispatcher holds the task in AUTO until each is DONE. */
 	depends?: string[];
 };
-/** `reported` is when June was last asked for a progress update; `waited` is when the task was last seen waiting on a prerequisite. */
-type FollowState = { phase: "watch"; due: number; checks: number; last: string; reported?: number; missing?: boolean; waited?: number };
+/**
+ * `reported` is when June was last asked for a progress update; `waited` is when the task was last seen waiting on a
+ * prerequisite; `since` is when the follow first saw `last` (absent in checkpoints from before it was kept).
+ */
+type FollowState = { phase: "watch"; due: number; checks: number; last: string; reported?: number; missing?: boolean; waited?: number; since?: number };
+
+/** How the follow shares run-state news with the run-log subscriptions (src/subscriptions.ts). */
+export type FollowSubscriptions = {
+	mode: SubscriptionMode;
+	/** The host whose run log the subscriptions read. */
+	host: string;
+	/** The shadow-mode parity record. */
+	parity?: string;
+};
 
 /** Org ID → follow task, so a task is followed once however often it is queued or replayed. */
 export const Follows = defineDoc<{ ids: Record<string, number> }>({
@@ -155,41 +168,55 @@ function progress(input: FollowInput, file: string | undefined): string {
 /** Recorded when a follow ends, so `watch` knows which dispatch run it already reported. Legacy tasks have `null`. */
 export type FollowResult = { endedAt: number; signal: string } | null;
 
-export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions = FOLLOW_DEFAULTS) {
-	const observe = async (input: FollowInput): Promise<Observation> => {
-		const task = input.file !== undefined ? await org.byHeading(input.file, input.title) : await org.byId(input.id);
-		if (task === undefined) return { state: undefined, missing: true };
-		const session = task.herdrSessions.filter((s) => s.host === input.host).at(-1);
-		let agent: string | undefined;
-		if (task.state === "PROG" && session) {
-			// The session's label finds its terminal. An unreachable host only means no signal this time.
-			const terminal = await herdr.session(input.host, session.session).catch(() => undefined);
-			if (terminal?.state === "live") agent = terminal.status?.state ?? "unknown";
-		}
-		let waiting = false;
-		if (task.state === "AUTO" && input.depends?.length) {
-			// A prerequisite no longer in live Org was archived, which happens only after DONE.
-			for (const id of input.depends) {
-				const prerequisite = await org.byId(id);
-				if (prerequisite !== undefined && prerequisite.state !== "DONE") waiting = true;
-			}
-		}
-		const worker = task.herdrSessions.filter((s) => s.host === input.host).at(-1);
-		// A standing review whose reviewer could not go on (ASKED) is the user's, not the agents'.
-		const stuck = task.state === "EVAL" && task.reviewPhase === "review" && task.reviewId !== undefined && underAgentReview(task)
-			? (await org.byId(task.reviewId).catch(() => undefined))?.asked === true
-			: false;
-		return {
-			state: task.state, missing: false, file: task.file,
-			...(agent ? { agent } : {}), ...(waiting ? { waiting } : {}),
-			...(task.state === "EVAL" && (task.asked || stuck) ? { asked: true } : {}),
-			...(task.state === "EVAL" && !task.asked && !stuck && underAgentReview(task) ? { reviewing: true } : {}),
-			...(task.headline !== undefined ? { headline: task.headline } : {}),
-			...(task.scheduledAt !== undefined ? { scheduledAt: task.scheduledAt } : {}),
-			...(worker ? { worker: { agent: worker.agent, session: worker.session } } : {}),
-		};
-	};
+/** What a follow says of a change: the notice June gets, built the same way whichever path sends it. */
+export function followNotice(input: FollowInput, seen: Observation, signal: string, say: string, requestId: string, update = false): Notice {
+	const news = !update && ["DONE", "EVAL", "asks", "HOLD"].includes(signal) && seen.headline !== undefined
+		? { title: input.title, signal: signal === "asks" ? "EVAL" : signal, headline: seen.headline, ...seen.worker }
+		: undefined;
+	const workerLine = news ? `\nWorker headline${news.agent ? ` (${news.agent})` : ""}: ${news.headline}` : "";
+	return { requestId, content: `[follow] ${say}${workerLine}`, source: "follow", label: `${say}${workerLine}`, ...(news ? { follow: news } : {}) };
+}
 
+/**
+ * Read a followed task's Org state and its agent. With `agent` given, the run-log subscriptions already know the
+ * worker's state, and hc is not asked.
+ */
+export async function observeFollowed(org: Org, herdr: Herdr, input: FollowInput, agentKnown?: string): Promise<Observation> {
+	const task = input.file !== undefined ? await org.byHeading(input.file, input.title) : await org.byId(input.id);
+	if (task === undefined) return { state: undefined, missing: true };
+	const session = task.herdrSessions.filter((s) => s.host === input.host).at(-1);
+	let agent: string | undefined;
+	if (task.state === "PROG" && agentKnown !== undefined) agent = agentKnown;
+	else if (task.state === "PROG" && session) {
+		// The session's label finds its terminal. An unreachable host only means no signal this time.
+		const terminal = await herdr.session(input.host, session.session).catch(() => undefined);
+		if (terminal?.state === "live") agent = terminal.status?.state ?? "unknown";
+	}
+	let waiting = false;
+	if (task.state === "AUTO" && input.depends?.length) {
+		// A prerequisite no longer in live Org was archived, which happens only after DONE.
+		for (const id of input.depends) {
+			const prerequisite = await org.byId(id);
+			if (prerequisite !== undefined && prerequisite.state !== "DONE") waiting = true;
+		}
+	}
+	const worker = task.herdrSessions.filter((s) => s.host === input.host).at(-1);
+	// A standing review whose reviewer could not go on (ASKED) is the user's, not the agents'.
+	const stuck = task.state === "EVAL" && task.reviewPhase === "review" && task.reviewId !== undefined && underAgentReview(task)
+		? (await org.byId(task.reviewId).catch(() => undefined))?.asked === true
+		: false;
+	return {
+		state: task.state, missing: false, file: task.file,
+		...(agent ? { agent } : {}), ...(waiting ? { waiting } : {}),
+		...(task.state === "EVAL" && (task.asked || stuck) ? { asked: true } : {}),
+		...(task.state === "EVAL" && !task.asked && !stuck && underAgentReview(task) ? { reviewing: true } : {}),
+		...(task.headline !== undefined ? { headline: task.headline } : {}),
+		...(task.scheduledAt !== undefined ? { scheduledAt: task.scheduledAt } : {}),
+		...(worker ? { worker: { agent: worker.agent, session: worker.session } } : {}),
+	};
+}
+
+export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions = FOLLOW_DEFAULTS, subscriptions?: FollowSubscriptions) {
 	return defineTask<FollowInput, FollowState, FollowResult>({
 		name: "june.follow",
 		version: 1,
@@ -200,13 +227,20 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				// The due time is in the checkpoint, so a restart keeps the schedule instead of starting it over.
 				if (runtime.now() < due) return runtime.sleepUntil(due, task.state.checkpoint, context);
 				let superseded = false;
+				const mode = subscriptions?.mode ?? "off";
+				// A dispatcher run the subscriptions read from this host's run log brings its own news (subscription mode on),
+				// and its worker's state, so hc is not asked; shadow mode only notes which news that would be.
+				const subscribed = mode !== "off" && task.input.file === undefined && task.input.host === subscriptions?.host;
+				let going: Awaited<ReturnType<typeof runGoingOn>>;
 				await runtime.commit(async (tx) => {
 					const doc = await tx.doc(Follows);
 					superseded = doc.ids[task.input.id] !== Number(task.id);
+					if (!superseded && subscribed) going = await runGoingOn(tx, task.input.id, task.input.host, runtime.now());
 					return superseded ? { status: "terminal", outcome: { status: "completed", result: null } } : undefined;
 				}, context);
 				if (superseded) return;
-				const seen = await observe(task.input).catch((error: Error) => {
+				const agentKnown = mode === "on" && going ? (going.signal === "blocked" ? "blocked" : "working") : undefined;
+				const seen = await observeFollowed(org, herdr, task.input, agentKnown).catch((error: Error) => {
 					runtime.report(error);
 					return undefined;
 				});
@@ -219,31 +253,36 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				const changed = next?.say !== undefined && next.signal !== last;
 				const update = !changed && next !== undefined && progressDue(task.input, next.signal, reported, now);
 				const say = changed ? next.say : update ? progress(task.input, seen?.file) : undefined;
-				const news = changed && ["DONE", "EVAL", "asks", "HOLD"].includes(next!.signal) && seen?.headline !== undefined
-					? { title: task.input.title, signal: next!.signal === "asks" ? "EVAL" : next!.signal, headline: seen.headline, ...seen.worker }
-					: undefined;
-				const workerLine = news ? `\nWorker headline${news.agent ? ` (${news.agent})` : ""}: ${news.headline}` : "";
 				const notice: Notice | undefined =
 					say !== undefined
-						? {
-								requestId: `follow:${task.input.request ?? task.input.id}:${update ? "progress" : next!.signal}:${checks}`,
-								content: `[follow] ${say}${workerLine}`,
-								source: "follow",
-								label: `${say}${workerLine}`,
-								...(news ? { follow: news } : {}),
-							}
+						? followNotice(task.input, seen!, next!.signal, say, `follow:${task.input.request ?? task.input.id}:${update ? "progress" : next!.signal}:${checks}`, update)
 						: undefined;
+				// A run-state change is told once, by whichever of the follow, watch and subscriptions comes first.
+				const runNews = changed && RUN_SIGNALS.has(next!.signal) ? next!.signal : undefined;
+				const lastSince = task.state.checkpoint.since ?? task.input.queuedAt;
+				const since = next !== undefined && next.signal !== last ? now : lastSince;
 				// Wake for the next update on time rather than up to a check late.
 				const nextUpdate = (update ? now : reported) + (task.input.everyMs ?? Number.POSITIVE_INFINITY);
 				const nextDue = nextUpdate > now ? Math.min(now + options.intervalMs, nextUpdate) : now + options.intervalMs;
 				// One commit admits the notice and moves the checkpoint on, so a rerun after a crash admits it once.
 				const root = notice !== undefined ? (await runtime.conversation(runtime.conversationId, context))! : undefined;
+				let admitted = false;
 				await runtime.commit(async (tx) => {
-					if (notice !== undefined) await admitNotice(tx, root!, runtime.conversationId, notice);
+					admitted = false;
+					// With the subscriptions on, a running dispatcher run's news is theirs.
+					const theirs = runNews !== undefined && mode === "on" && going !== undefined;
+					const told = runNews !== undefined && !theirs ? await toldSince(tx, "follow", task.input.id, runNews, lastSince) : undefined;
+					if (notice !== undefined && !theirs && told === undefined) {
+						await admitNotice(tx, root!, runtime.conversationId, notice);
+						admitted = true;
+						if (runNews !== undefined) await tell(tx, task.input.id, runNews, { seenAt: now, via: "follow", requestId: notice.requestId });
+					}
 					return next?.done
 						? { status: "terminal", outcome: { status: "completed", result: { endedAt: now, signal: next.signal } } }
-						: { status: "running", checkpoint: { phase: "watch", due: nextDue, checks: checks + 1, last: next?.signal ?? last, reported: update ? now : reported, missing, ...(waited !== undefined ? { waited } : {}) } };
+						: { status: "running", checkpoint: { phase: "watch", due: nextDue, checks: checks + 1, last: next?.signal ?? last, reported: update ? now : reported, missing, since, ...(waited !== undefined ? { waited } : {}) } };
 				}, context);
+				if (admitted && runNews !== undefined && mode === "shadow" && subscriptions?.parity)
+					appendParity(subscriptions.parity, { path: "legacy", via: "follow", host: task.input.host, task: task.input.id, signal: runNews, seenAt: now, requestId: notice!.requestId, subscribed, covered: going !== undefined });
 			},
 		},
 		abort: (_task, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),

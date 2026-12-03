@@ -1374,6 +1374,45 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                              (should (string-search "claude is no longer running in its hc terminal t-new"
                                                     (org-dispatch--subtree-text)))))))))
 
+;; Migration Step 5: the run log hears the run's start and end through `june agents
+;; record', and a worker becoming blocked, or no longer blocked, once per change.
+(ert-deftest the-run-log-hears-starts-blocked-workers-and-parks-once-each ()
+  (let* ((bin (make-temp-file "june-bin" t))
+         (org-dispatch-june (expand-file-name "june" bin))
+         (calls (expand-file-name "calls" bin))
+         (lines (lambda () (if (file-exists-p calls)
+                               (split-string (with-temp-buffer (insert-file-contents calls) (buffer-string)) "\n" t)
+                             nil))))
+    (with-temp-file org-dispatch-june
+      (insert "#!/bin/sh\ncase \"$1 $2\" in 'agents pick') exit 1 ;; esac\necho \"$*\" >> " calls "\n"))
+    (set-file-modes org-dispatch-june #o755)
+    (unwind-protect
+        (test-with-hc
+         (let* ((task (test-task "claude")))
+           (should (org-dispatch--launch task))
+           (let* ((state (car (org-dispatch--states)))
+                  (run (plist-get state :run))
+                  (started (format "%.3f" (plist-get state :started))))
+             (should (equal (seq-filter (lambda (l) (string-prefix-p "agents record" l)) (funcall lines))
+                            (list (format "agents record start --run %s --task %s --agent claude --title Test launch --harness claude --host kit --model  --started %s"
+                                          run (plist-get task :id) started))))
+             (setf (alist-get 'status (cdr (assoc "t-new" test-terminals))) '((state . "blocked")))
+             (dotimes (_ 2) (org-dispatch--watch (car (org-dispatch--states))))
+             (setf (alist-get 'status (cdr (assoc "t-new" test-terminals))) '((state . "working")))
+             (dotimes (_ 2) (org-dispatch--watch (car (org-dispatch--states))))
+             (should (equal (seq-filter (lambda (l) (string-prefix-p "run-log" l)) (funcall lines))
+                            (mapcar (lambda (status)
+                                      (format "run-log append status --task %s --host kit --run %s --started %s --title Test launch --status %s"
+                                              (plist-get task :id) run started status))
+                                    '("blocked" "working"))))
+             ;; The worker gone: the park is the run's end, through agents record, not a second event.
+             (setf (alist-get 'state (cdr (assoc "t-new" test-terminals))) "finished")
+             (org-dispatch--watch (car (org-dispatch--states)))
+             (should (string-prefix-p (format "agents record end --run %s" run) (car (last (funcall lines)))))
+             (should (string-search "--outcome parked" (car (last (funcall lines)))))
+             (should (= 2 (length (seq-filter (lambda (l) (string-prefix-p "run-log" l)) (funcall lines))))))))
+      (delete-directory bin t))))
+
 (ert-deftest watch-nudges-only-its-own-run-and-ignores-relabelled-terminals ()
   (test-with-hc
    (let* ((task (test-task "pi")) (org-dispatch-nudge-after 0) (clock 1000))
