@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- June's olive-green eye (#69732A, art/colour-targets.json) with the amber near her pupil glowing behind the pearl. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="66.24" android:centerY="41.04" android:gradientRadius="57.6">
+                <item android:offset="0" android:color="#C99A45" />
+                <item android:offset="0.16" android:color="#9A8236" />
+                <item android:offset="0.45" android:color="#69732A" />
+                <item android:offset="1" android:color="#262A0E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- June's icon, Moon and pearl: a moonstone crescent with a speech tail, and a pearl, June's other birthstone, in its hollow. -->
+<!-- June's icon, Moon and pearl: a moonstone crescent with a speech tail, and a pearl, June's other birthstone, in its hollow. Cream on her olive eye (ic_launcher_background). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -7,15 +7,15 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path android:pathData="M75.38,54.24 A20.16,20.16 0 0,1 45.38,68.62 L32.42,77.08 L38,61.24 A20.16,20.16 0 0,1 54.55,31.02 A15.6,15.6 0 1,0 75.38,54.24 Z"
-        android:strokeColor="#BCD0FF"
+        android:strokeColor="#EFE6C8"
         android:strokeWidth="0.84"
         android:strokeLineJoin="round">
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial" android:centerX="45.4" android:centerY="63.6" android:gradientRadius="34">
                 <item android:offset="0" android:color="#FFFFFF" />
-                <item android:offset="0.55" android:color="#EEF0FB" />
-                <item android:offset="0.85" android:color="#C8D6FB" />
-                <item android:offset="1" android:color="#8FB4FF" />
+                <item android:offset="0.55" android:color="#FBF7EA" />
+                <item android:offset="0.85" android:color="#EFE6C8" />
+                <item android:offset="1" android:color="#D9C98F" />
             </gradient>
         </aapt:attr>
     </path>
@@ -23,19 +23,19 @@
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial" android:centerX="64.99" android:centerY="39.14" android:gradientRadius="7.56">
                 <item android:offset="0" android:color="#FFFFFF" />
-                <item android:offset="0.5" android:color="#F5EFF8" />
-                <item android:offset="0.82" android:color="#DDD0EA" />
-                <item android:offset="1" android:color="#C3B1D8" />
+                <item android:offset="0.5" android:color="#F8F4EC" />
+                <item android:offset="0.82" android:color="#E6DCCB" />
+                <item android:offset="1" android:color="#CDBFA6" />
             </gradient>
         </aapt:attr>
     </path>
     <path android:pathData="M61.59,41.08 a4.91,4.91 0 1,0 9.83,0 a4.91,4.91 0 1,0 -9.83,0 Z"
         android:strokeWidth="0.86"
-        android:strokeAlpha="0.38">
+        android:strokeAlpha="0.45">
         <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="61.1" android:startY="35.68" android:endX="71.9" android:endY="46.48">
-                <item android:offset="0" android:color="#4FF0C8" />
-                <item android:offset="1" android:color="#FF4FA3" />
+                <item android:offset="0" android:color="#E0B45A" />
+                <item android:offset="1" android:color="#69732A" />
             </gradient>
         </aapt:attr>
     </path>
@@ -43,6 +43,6 @@
         <path android:fillColor="#FFFFFF"
             android:pathData="M63.31,39.14 a1.4,0.92 0 1,0 2.81,0 a1.4,0.92 0 1,0 -2.81,0 Z" />
     </group>
-    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M35.1,35 a0.9,0.9 0 1,0 1.8,0 a0.9,0.9 0 1,0 -1.8,0 Z" />
-    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M78.2,70 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 Z" />
+    <path android:fillColor="#FFF3D6" android:fillAlpha="0.55" android:pathData="M35.1,35 a0.9,0.9 0 1,0 1.8,0 a0.9,0.9 0 1,0 -1.8,0 Z" />
+    <path android:fillColor="#FFF3D6" android:fillAlpha="0.45" android:pathData="M78.2,70 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 Z" />
 </vector>
