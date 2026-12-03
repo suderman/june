@@ -20,6 +20,10 @@ self: {
     echo "june-desktop did not start; see journalctl --user -u june-desktop" >&2
     exit 1
   '';
+  # June's mark, for the launcher entry and her window, whose app ID (desktop/shell.qml) names this entry.
+  icon = pkgs.runCommand "june-icon" {} ''
+    install -Dm644 ${../../desktop/june.svg} $out/share/icons/hicolor/scalable/apps/june.svg
+  '';
 in {
   options.programs.june.desktop = {
     enable = lib.mkEnableOption "June's desktop client";
@@ -44,12 +48,13 @@ in {
       }
     ];
 
-    home.packages = [desktop];
+    home.packages = [desktop icon];
 
     xdg.desktopEntries.june = {
       name = "June";
       genericName = "Assistant";
       comment = "June's conversation as a comic strip";
+      icon = "june";
       exec = "${openWindow}";
       categories = ["Utility"];
       terminal = false;

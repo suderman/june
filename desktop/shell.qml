@@ -1,3 +1,4 @@
+//@ pragma AppId june
 // June's desktop client: a resident Quickshell client that shows the one conversation as a comic strip above
 // every window, fullscreen ones included, without taking the active window. It talks to the daemon over the WebSocket
 // listener with a device token (see "Client protocol for graphical clients" in docs/architecture.org).
