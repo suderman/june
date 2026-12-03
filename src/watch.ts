@@ -11,7 +11,7 @@ import type { Conversation, Harness, RegistrySnapshot, TaskId } from "@earendil-
 import type { Logger } from "./runtime.ts";
 import type { Config } from "./config.ts";
 import { within } from "./heartbeat.ts";
-import { admitNotice, type Notice, type WorkerHeadline } from "./notify.ts";
+import { admitNotice, holdsNights, type Notice, type WorkerHeadline } from "./notify.ts";
 import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news.ts";
 import { Follows } from "./tools/follow.ts";
 import type { Herdr, Run } from "./tools/herdr.ts";
@@ -218,7 +218,8 @@ export function createWatch(options: {
 				for (const key of Object.keys(ledger.runs)) if (!live.has(key)) delete ledger.runs[key];
 
 				const pending = Object.values(ledger.pending);
-				const due = pending.length > 0 && within(at, options.window) && at.getTime() - ledger.notified >= config.gapMinutes * 60_000;
+				// With the night hold on, news reaches June at any hour and only her messages wait for the morning.
+				const due = pending.length > 0 && (within(at, options.window) || holdsNights(root.id)) && at.getTime() - ledger.notified >= config.gapMinutes * 60_000;
 				if (!due) return save(ledger);
 				// A queued state report stays as before. Its optional quote must still be current at admission.
 				const ready = await Promise.all(Object.entries(ledger.pending).map(async ([key, seen]): Promise<Seen> => {

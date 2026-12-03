@@ -23,7 +23,7 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Conversation, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Config } from "./config.ts";
 import { within } from "./heartbeat.ts";
-import { admitNotice, type Notice, type WorkerHeadline } from "./notify.ts";
+import { admitNotice, holdsNights, type Notice, type WorkerHeadline } from "./notify.ts";
 import { appendParity, type ParityRecord, type Pending, RUN_SIGNALS, type SubscriptionMode, Subscriptions, type SubscriptionState, tell, toldSince, type Tracked } from "./run-news.ts";
 import { type RunEvent, readRunLog } from "./runlog.ts";
 import type { Logger } from "./runtime.ts";
@@ -299,7 +299,8 @@ export function createSubscriptions(options: {
 			if (!options.watch.enabled) return;
 			const doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
 			const pending = Object.values(doc?.pending ?? {});
-			if (pending.length === 0 || !within(new Date(at), options.window) || at - (doc?.notified ?? 0) < options.watch.gapMinutes * 60_000) return;
+			// With the night hold on, news reaches June at any hour and only her messages wait for the morning.
+			if (pending.length === 0 || (!within(new Date(at), options.window) && !holdsNights(root.id)) || at - (doc?.notified ?? 0) < options.watch.gapMinutes * 60_000) return;
 			// A quoted headline must still be the task's own when the batch goes.
 			const ready = await Promise.all(pending.map(async (p): Promise<Pending> => {
 				if (!p.report) return p;

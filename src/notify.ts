@@ -3,6 +3,8 @@
 // june.input data, so the view can alert that surface when she answers and the Telegram bridge knows to send it.
 import { isClientSource, isJuneInputText, sourceName, type Surface } from "../shared/sources.ts";
 import type { ConversationHandle, ConversationId, SubmissionId, Tx } from "@earendil-works/pi-durable";
+import { within } from "./heartbeat.ts";
+import { user } from "./user.ts";
 
 export type WorkerHeadline = { title: string; signal: string; headline: string; agent?: string; session?: string };
 
@@ -28,19 +30,55 @@ const PAGE = 200;
  * `gui`, the terminal surface. Reads in `tx`, so call it before the commit's first table write.
  */
 export async function surfaceFor(tx: Tx, conversationId: ConversationId): Promise<Surface> {
+	return (await lastOwn(tx, conversationId)).surface;
+}
+
+/** The surface of the user's latest own message, and when they sent it (0 when none is found). */
+async function lastOwn(tx: Tx, conversationId: ConversationId): Promise<{ surface: Surface; at: number }> {
 	let cursor: Parameters<Tx["scanEntries"]>[2];
 	for (let seen = 0; seen < SCAN_LIMIT; ) {
 		const page = await tx.scanEntries({ conversationId, order: "descending" }, PAGE, cursor);
 		for (const entry of page.items) {
 			const from = sourceOf(entry);
-			if (from !== undefined) return from === "telegram" ? "telegram" : "gui";
+			if (from !== undefined) return { surface: from === "telegram" ? "telegram" : "gui", at: Number(entry.model?.[0]?.timestamp ?? 0) };
 		}
 		seen += page.items.length;
 		if (page.next === undefined || page.items.length === 0) break;
 		cursor = page.next;
 	}
-	return "gui";
+	return { surface: "gui", at: 0 };
 }
+
+/**
+ * The night hold: outside `window` (the user's waking hours), unless they wrote within `awakeMinutes`, a notice is
+ * admitted without a surface, so June's answer shows in the conversation but alerts nothing, and she is told it is
+ * night. Set per conversation by the daemon; without one, notices alert at any hour.
+ */
+export type NightHold = { window: { start: string; end: string }; awakeMinutes: number; now?: () => Date };
+const holds = new Map<string, NightHold>();
+
+export function holdNights(conversationId: ConversationId, hold: NightHold): () => void {
+	holds.set(String(conversationId), hold);
+	return () => {
+		if (holds.get(String(conversationId)) === hold) holds.delete(String(conversationId));
+	};
+}
+
+/** Whether a notice admitted now would be held for the morning. */
+export function heldNow(conversationId: ConversationId, spoke: number): boolean {
+	const hold = holds.get(String(conversationId));
+	if (hold === undefined) return false;
+	const now = hold.now?.() ?? new Date();
+	return !within(now, hold.window) && now.getTime() - spoke >= hold.awakeMinutes * 60_000;
+}
+
+/** Whether the night hold is on for this conversation, so news may reach June at any hour. */
+export function holdsNights(conversationId: ConversationId): boolean {
+	return holds.has(String(conversationId));
+}
+
+const NIGHT = () =>
+	`It is night and ${user()} is asleep: what you write now shows in the conversation in the morning without alerting them. Do what can be done for them now, keep your open items current, and leave anything for them to your first look in the morning; answering QUIET is fine.`;
 
 /** The client a user's own message came from, or undefined for anything else. */
 function sourceOf(entry: { kind: string; data?: unknown; model?: readonly any[] }): string | undefined {
@@ -62,12 +100,13 @@ function sourceOf(entry: { kind: string; data?: unknown; model?: readonly any[] 
  * table write. Its request id makes a rerun admit it once.
  */
 export async function admitNotice(tx: Tx, conversation: Pick<ConversationHandle, "admit">, conversationId: ConversationId, notice: Notice): Promise<SubmissionId> {
-	const surface = await surfaceFor(tx, conversationId);
+	const { surface, at } = await lastOwn(tx, conversationId);
+	const held = heldNow(conversationId, at);
 	return conversation.admit(tx, {
 		type: "input",
 		requestId: notice.requestId,
-		content: notice.content,
+		content: held ? `${notice.content}\n\n${NIGHT()}` : notice.content,
 		whenBusy: "followUp",
-		entry: { kind: "june.input", data: { source: notice.source, text: notice.label, surface, ...(notice.follow ? { follow: notice.follow } : {}), ...(notice.watch ? { watch: notice.watch } : {}) } },
+		entry: { kind: "june.input", data: { source: notice.source, text: notice.label, ...(held ? { held: true } : { surface }), ...(notice.follow ? { follow: notice.follow } : {}), ...(notice.watch ? { watch: notice.watch } : {}) } },
 	});
 }

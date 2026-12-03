@@ -25,6 +25,8 @@ export function createLooseEnds(options: {
 	quiet: string;
 	/** The heartbeat's chatting threshold, so a look while the user is chatting is just her next line. */
 	chattingMinutes: number;
+	/** Her open items and what she closed since `since`, so the day's account knows what is still open. */
+	open?: { render(since: number, at: Date): string };
 	files: () => PromptFiles;
 	state: string;
 	log: Logger;
@@ -66,7 +68,8 @@ export function createLooseEnds(options: {
 				// A day the user shared nothing has no loose ends of theirs, whatever June wrote herself, so the model is not asked.
 				if (spoke.length === 0) return log.info("loose_ends_quiet", { day, reason: "user said nothing today" });
 				const chatting = at.getTime() - (spoke.at(-1)?.timestamp ?? 0) < options.chattingMinutes * 60_000;
-				const content = prompt({ day, chatting, journal: found?.text, instructions: standing(heartbeatFile) });
+				const open = options.open?.render(since, at) ?? "";
+				const content = prompt({ day, chatting, journal: found?.text, open, instructions: standing(heartbeatFile) });
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, { requestId: `loose-ends:${day}`, content, source: "heartbeat", label: "loose ends" }), BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("loose_ends_unanswered", { day, status: settled.status });
@@ -83,7 +86,7 @@ export function createLooseEnds(options: {
 	return { start };
 }
 
-export function prompt({ day, chatting, journal, instructions }: { day: string; chatting: boolean; journal: string | undefined; instructions: string }): string {
+export function prompt({ day, chatting, journal, open = "", instructions }: { day: string; chatting: boolean; journal: string | undefined; open?: string; instructions: string }): string {
 	return [
 		`[heartbeat] Your evening look for loose ends, private like a heartbeat: ${User()} does not see this or anything you do for it, only a message you choose to send them. Tonight your reflection closes ${day} in your journal from its entries and the day's conversation. Look over today's conversation and your entries below for a few loose ends that would leave a gap in that account: something ${user()} or their family started or planned whose outcome you never heard. For example, ${user()} mentioned starting a conversation with a client, coworker, or friend without saying how it ended, or someone planned an outing and you do not know whether it happened or they got home.`,
 		`This is not a task audit or an interrogation. Leave out task status and work tracking, anything already settled, anything small or routine, and anything ${user()} would rather not talk about. Pick at most three that would matter to the day's story, or none. Most evenings have none.`,
@@ -92,6 +95,9 @@ export function prompt({ day, chatting, journal, instructions }: { day: string; 
 			: `${User()} is not chatting with you right now, so a message reaches them wherever they are; send one only if it is worth that.`,
 		`Ask in one short, natural message, the way a friend who was paying attention would, without lists or numbering. They may answer or not: never press, guess, or ask again tonight. When they do answer, write what they told you in today's journal with the journal tool, as you would anything they share, so the reflection has it. Never record an outcome they did not give you.`,
 		journal ? `Your journal for today so far:\n${journal}` : "You have no journal entries for today; look at the conversation.",
+		open
+			? `Your open items, what you told ${user()} you would do, so the day's account knows what is still open:\n${open}\nThey are not loose ends to ask about. Mention one only if it has waited on ${user()} for more than a day, or is stuck, and you have not raised it today.`
+			: "",
 		instructions ? `${User()}'s standing instructions for what is worth a nudge, from HEARTBEAT.org, still apply:\n${instructions}` : "",
 		`If nothing is worth asking, answer with exactly ${QUIET} and nothing else. Otherwise answer with only your message to ${user()}, in the markup of where they last spoke.`,
 	]

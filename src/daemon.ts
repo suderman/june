@@ -43,6 +43,8 @@ import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
 import { createLooseEnds } from "./loose.ts";
+import { createOpenExtension, createOpenPass, summary as openSummary } from "./open.ts";
+import { holdNights } from "./notify.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
 import { createSubscriptions, markSubscriptionsOff } from "./subscriptions.ts";
@@ -110,6 +112,8 @@ export type DaemonOptions = {
 	readonly heartbeatClock?: { now: () => Date; tickMs: number };
 	/** Tests set the clock and loop speed of the evening look for loose ends. */
 	readonly looseEndsClock?: { now: () => Date; tickMs: number };
+	/** Tests set the open-items pass's clock and loop speed, which the night hold reads too. */
+	readonly openClock?: { now: () => Date; tickMs: number };
 	/** Tests set the clock, loop speed, and command runner of the nightly Syncthing check. */
 	readonly conflictsClock?: { now: () => Date; tickMs: number; run?: Run };
 	/** Tests shorten the WebSocket's hello timeout, ping interval, and backlog limit. */
@@ -175,6 +179,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const hidden = new Hidden(`${paths.state}/hidden.json`);
 		let timeline: Timeline | undefined;
 		const memory = createMemoryExtension(prompt.files, () => harness, () => timeline);
+		const openItems = config.open.enabled ? createOpenExtension({ files: prompt.files, state: paths.state, maxTries: () => config.open.maxTries, ...(options.openClock ? { now: options.openClock.now } : {}) }) : undefined;
 		// Shown things are kept in the inbox beside the user's own files, for the same 30 days.
 		const show = createShowExtension(`${paths.state}/inbox`, config.herdr.host);
 		const images = `${paths.state}/images`;
@@ -192,9 +197,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				})
 			: undefined;
 		// June's working context does the work only: no memory review, task queueing, team actions, patter, or messages to the user.
-		const childless = [memory, show, ...extensions.filter((e) => e.name === "dispatch" || e.name === "team"), ...(patter ? [patter.extension] : [])];
+		const childless = [memory, show, ...(openItems ? [openItems] : []), ...extensions.filter((e) => e.name === "dispatch" || e.name === "team"), ...(patter ? [patter.extension] : [])];
 		const work = createWorkExtension(config, () => childless);
-		for (const extension of [prompt.extension, greeting.extension, memory, show, work, keptImages, payloads, ...(patter ? [patter.extension] : []), ...extensions]) registry.install(extension);
+		for (const extension of [prompt.extension, greeting.extension, memory, ...(openItems ? [openItems] : []), show, work, keptImages, payloads, ...(patter ? [patter.extension] : []), ...extensions]) registry.install(extension);
 
 		const workdir = `${paths.state}/files`;
 		mkdirSync(workdir, { recursive: true, mode: 0o700 });
@@ -273,16 +278,35 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const stopReflection = config.reflection.enabled
 			? createReflection({ models: options.models, model: config.model.chat, config: config.reflection, window: { start: config.rhythm.sleep, end: config.rhythm.wake }, files: prompt.files, people: config.org.people, timeline: () => timeline, state: paths.state, log, ...options.reflectionClock }).start(harness, root)
 			: undefined;
-		const stopHeartbeat = config.heartbeat.enabled
+		// June's open items, told to the heartbeat's first look of the day and to the evening look.
+		const open = config.open.enabled ? { render: (since: number, at: Date) => openSummary(prompt.files().openFile, paths.state, config.open, since, at.getTime()) } : undefined;
+		// With open items on, her own notices at night show in the morning without alerting the user.
+		const releaseHold = config.open.enabled
+			? holdNights(root.id, { window: { start: config.rhythm.wake, end: config.rhythm.quiet }, awakeMinutes: 60, ...(options.openClock ? { now: options.openClock.now } : {}) })
+			: undefined;
+		const heartbeat = config.heartbeat.enabled
 			? createHeartbeat({
 					config: config.heartbeat,
 					window: { start: config.rhythm.wake, end: config.rhythm.quiet },
 					situation,
 					...(config.mail.enabled ? { mail: createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) } : {}),
+					...(open ? { open } : {}),
 					files: prompt.files,
 					state: paths.state,
 					log,
 					...options.heartbeatClock,
+				})
+			: undefined;
+		const stopHeartbeat = heartbeat?.start(harness, root);
+		const stopOpen = config.open.enabled
+			? createOpenPass({
+					config: config.open,
+					window: { start: config.rhythm.wake, end: config.rhythm.quiet },
+					chattingMinutes: config.heartbeat.chattingMinutes,
+					files: prompt.files,
+					heartbeatDue: (at) => heartbeat?.due(at) ?? false,
+					log,
+					...options.openClock,
 				}).start(harness, root)
 			: undefined;
 		const stopLooseEnds = config.looseEnds.enabled
@@ -290,6 +314,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					config: config.looseEnds,
 					quiet: config.rhythm.quiet,
 					chattingMinutes: config.heartbeat.chattingMinutes,
+					...(open ? { open } : {}),
 					files: prompt.files,
 					state: paths.state,
 					log,
@@ -420,6 +445,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				boards.stop();
 				orgWorker.stop();
 				stopHeartbeat?.();
+				stopOpen?.();
+				releaseHold?.();
 				stopLooseEnds?.();
 				stopConflicts?.();
 				await ntfyView?.stop();

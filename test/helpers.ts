@@ -46,6 +46,7 @@ export function testConfig(dir: string, extra: Partial<Config> = {}): Config {
 		heartbeatFile: undefined,
 		moodFile: undefined,
 		selfFile: undefined,
+		openFile: undefined,
 		instructionsFile: undefined,
 		daemonHost: undefined,
 		skillDirs: [],
@@ -57,6 +58,7 @@ export function testConfig(dir: string, extra: Partial<Config> = {}): Config {
 		reflection: { enabled: false, quietMinutes: 60, recentDays: 3, periods: [] },
 		heartbeat: { enabled: false, everyMinutes: 60, chattingMinutes: 15 },
 		looseEnds: { enabled: false, at: "20:30" },
+		open: { enabled: false, settleMinutes: 5, everyMinutes: 60, outsideHours: 4, maxTries: 3 },
 		conflicts: { enabled: false, at: "00:30" },
 		mail: { enabled: false, query: "tag:inbox and tag:unread", accounts: {} },
 		watch: { enabled: false, gapMinutes: 10 },
@@ -104,6 +106,7 @@ export async function openTestDaemon(options: {
 	reflectionClock?: { now: () => Date; tickMs: number };
 	heartbeatClock?: { now: () => Date; tickMs: number };
 	looseEndsClock?: { now: () => Date; tickMs: number };
+	openClock?: { now: () => Date; tickMs: number };
 	conflictsClock?: { now: () => Date; tickMs: number; run?: (argv: readonly string[]) => Promise<string> };
 	mailRun?: (argv: readonly string[]) => Promise<string>;
 	watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> };
@@ -129,6 +132,7 @@ export async function openTestDaemon(options: {
 		...(options.reflectionClock ? { reflectionClock: options.reflectionClock } : {}),
 		...(options.heartbeatClock ? { heartbeatClock: options.heartbeatClock } : {}),
 		...(options.looseEndsClock ? { looseEndsClock: options.looseEndsClock } : {}),
+		...(options.openClock ? { openClock: options.openClock } : {}),
 		...(options.conflictsClock ? { conflictsClock: options.conflictsClock } : {}),
 		...(options.mailRun ? { mailRun: options.mailRun } : {}),
 		...(options.watchClock ? { watchClock: options.watchClock } : {}),

@@ -43,6 +43,8 @@ export type Config = {
 	readonly moodFile: string | undefined;
 	/** SELF.org beside SOUL.org: June's own account of who she has become, revised by the month's reflection. */
 	readonly selfFile: string | undefined;
+	/** OPEN.org beside SOUL.org: what June told the user she would do and has not finished, kept with her own tools. */
+	readonly openFile: string | undefined;
 	/** AGENTS.md from the config directory, when it exists. */
 	readonly instructionsFile: string | undefined;
 	/** The host that runs the daemon; elsewhere the client commands run there over SSH. */
@@ -124,6 +126,13 @@ export type Config = {
 	 */
 	readonly looseEnds: { readonly enabled: boolean; readonly at: string };
 	/**
+	 * June's open items (src/open.ts): her own list of what she said she would do, and a pass around the clock that keeps
+	 * it moving. An item yours to move gets a look `settleMinutes` after it changes, then every `everyMinutes`; one
+	 * waiting outside every `outsideHours`; after `maxTries` looks without progress it is stuck and waits for the morning.
+	 * On, her notices at night stop alerting the user, so the watch tells her news at any hour; off by default.
+	 */
+	readonly open: { readonly enabled: boolean; readonly settleMinutes: number; readonly everyMinutes: number; readonly outsideHours: number; readonly maxTries: number };
+	/**
 	 * June's nightly Syncthing check: once a day from `at`, local "HH:MM", until `rhythm.quiet`, the org-conflicts skill's
 	 * command retires conflict copies under the Org root that add nothing, and she reconciles the rest; off by default.
 	 */
@@ -203,6 +212,7 @@ const DEFAULTS = {
 	reflection: { enabled: true, quietMinutes: 60, recentDays: 3, periods: ["week", "month", "quarter", "year"], bitcoin: false },
 	heartbeat: { enabled: false, everyMinutes: 60, chattingMinutes: 15 },
 	looseEnds: { enabled: false, at: "20:30" },
+	open: { enabled: false, settleMinutes: 5, everyMinutes: 60, outsideHours: 4, maxTries: 3 },
 	conflicts: { enabled: false, at: "00:30" },
 	mail: { enabled: false, query: "tag:inbox and tag:unread", accounts: {} as Record<string, string> },
 	watch: { enabled: false, gapMinutes: 10 },
@@ -303,6 +313,7 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 		reflection: reflection({ ...DEFAULTS.reflection, ...raw.reflection }),
 		heartbeat: heartbeat({ ...DEFAULTS.heartbeat, ...raw.heartbeat }),
 		looseEnds: daily("looseEnds", { ...DEFAULTS.looseEnds, ...raw.looseEnds }),
+		open: open({ ...DEFAULTS.open, ...raw.open }),
 		conflicts: daily("conflicts", { ...DEFAULTS.conflicts, ...raw.conflicts }),
 		mail: mail({ ...DEFAULTS.mail, ...raw.mail }),
 		watch: watch({ ...DEFAULTS.watch, ...raw.watch }),
@@ -351,6 +362,13 @@ function reflection(given: Config["reflection"] & { start?: unknown; end?: unkno
 function heartbeat(given: Config["heartbeat"]): Config["heartbeat"] {
 	if (!(typeof given.everyMinutes === "number" && given.everyMinutes >= 5)) throw new Error("heartbeat.everyMinutes must be 5 or more");
 	if (!(typeof given.chattingMinutes === "number" && given.chattingMinutes >= 0)) throw new Error("heartbeat.chattingMinutes must be 0 or more");
+	return given;
+}
+
+function open(given: Config["open"]): Config["open"] {
+	if (typeof given.enabled !== "boolean") throw new Error("open.enabled must be true or false");
+	for (const key of ["settleMinutes", "everyMinutes", "outsideHours", "maxTries"] as const)
+		if (!(typeof given[key] === "number" && given[key] >= 1)) throw new Error(`open.${key} must be 1 or more`);
 	return given;
 }
 
@@ -445,7 +463,7 @@ function patterTiming(given: Config["patter"]): Config["patter"] {
 	return given;
 }
 
-export type PromptFiles = Pick<Config, "soulFile" | "memoryFile" | "journalFile" | "heartbeatFile" | "moodFile" | "selfFile" | "instructionsFile">;
+export type PromptFiles = Pick<Config, "soulFile" | "memoryFile" | "journalFile" | "heartbeatFile" | "moodFile" | "selfFile" | "openFile" | "instructionsFile">;
 
 /** The prompt files as they are now; /reload calls this again so files made since startup are found. */
 export function promptFiles(p: Pick<Paths, "config" | "data">): PromptFiles {
@@ -459,6 +477,7 @@ export function promptFiles(p: Pick<Paths, "config" | "data">): PromptFiles {
 		heartbeatFile: soul ? join(p.data, "HEARTBEAT.org") : undefined,
 		moodFile: soul ? join(p.data, "MOOD.org") : undefined,
 		selfFile: soul ? join(p.data, "SELF.org") : undefined,
+		openFile: soul ? join(p.data, "OPEN.org") : undefined,
 		instructionsFile: existsSync(instructionsFile) ? instructionsFile : undefined,
 	};
 }

@@ -492,3 +492,50 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 	const watchNotice = (await entriesBySource("watch"))[0]!;
 	assert.match(JSON.stringify(watchNotice), /Followed task.*DONE|is DONE/);
 });
+
+test("with June's open items on, news reaches her at night, held so her answer alerts no one until morning", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const org = join(tmp.dir, "org");
+	const home = join(tmp.dir, "home");
+	const records = join(home, ".local/state/org-dispatch");
+	await mkdir(org, { recursive: true });
+	await mkdir(records, { recursive: true });
+	const tasks = join(org, "work.org");
+	replace(tasks, task("PROG", "Ship the site", "task-ship-0001"));
+	await writeFile(join(records, "task-ship-0001.json"), JSON.stringify({ id: "task-ship-0001", heading: "Ship the site", status: "running", started: 100, terminal: "t1" }));
+	const run = async (argv: readonly string[]) => {
+		if (argv[0] === "hc" && argv[1] === "machine") return JSON.stringify({ machines: [] });
+		if (argv.includes("get")) return JSON.stringify({ address: argv[argv.indexOf("get") + 1], state: "live", status: { state: "working" } });
+		throw new Error(`unexpected ${argv.join(" ")}`);
+	};
+	const clock = new Date(2026, 9, 28, 2, 0).getTime();
+	const notices: string[] = [];
+	const faux = fauxProvider();
+	faux.setResponses([(ctx) => (notices.push(lastInput(ctx)), fauxAssistantMessage("Queued the review of the site for the morning."))]);
+	await writeFile(join(tmp.dir, "SOUL.org"), "* June\n");
+	const daemon = await openTestDaemon({
+		...tmp,
+		faux,
+		config: {
+			soulFile: join(tmp.dir, "SOUL.org"),
+			openFile: join(tmp.dir, "OPEN.org"),
+			open: { enabled: true, settleMinutes: 5, everyMinutes: 60, outsideHours: 4, maxTries: 3 },
+			dispatch: { hosts: ["kit"] },
+			watch: { enabled: true, gapMinutes: 10 },
+		},
+		watchClock: { now: () => new Date(clock), tickMs: 20, home, run },
+		openClock: { now: () => new Date(clock), tickMs: 1_000_000 },
+	});
+	t.after(() => daemon.close());
+	const ledger = join(tmp.paths.state, "watch.json");
+	await until(async () => (await readFile(ledger, "utf8").catch(() => "")).includes("task-ship-0001"));
+	replace(tasks, task("EVAL", "Ship the site", "task-ship-0001"));
+	await until(() => notices.length === 1, 10_000);
+	assert.match(notices[0]!, /«Ship the site» \(work\.org\) on kit is now EVAL/, "at 02:00, not held for waking hours");
+	assert.match(notices[0]!, /It is night and Alex is asleep/);
+	const entries = await daemon.root.entries({ kinds: ["june.input"] } as never, 50, undefined, BG);
+	const input = (entries.items as unknown as { data?: { source?: string; held?: boolean; surface?: string } }[]).find((e) => e.data?.source === "watch");
+	assert.equal(input?.data?.held, true);
+	assert.equal(input?.data?.surface, undefined, "no surface, so her answer alerts nothing");
+});
