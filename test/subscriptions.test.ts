@@ -103,8 +103,18 @@ test("parity pairs the two paths' lines within the tolerance, keeps the follow's
 	assert.deepEqual([report.kept, report.ignored, report.recent], [1, 1, 1]);
 });
 
+const ALL_DAY: Config["rhythm"] = { wake: "00:00", quiet: "23:59", sleep: "01:00" };
+/** Waking hours that start two hours from now, so the watch's batch is held until a test changes them. */
+const notYet = (): Config["rhythm"] => {
+	const at = (hours: number) => {
+		const d = new Date(Date.now() + hours * 3600_000);
+		return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+	};
+	return { wake: at(2), quiet: at(3), sleep: at(4) };
+};
+
 /** A daemon with the run-log subscriptions in MODE and a follow task that shares news with them. */
-async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; deferMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> }; beforeOpen?: (fixture: { file: string; log: string }) => void } = {}) {
+async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; deferMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> }; beforeOpen?: (fixture: { file: string; log: string }) => void; rhythm?: Config["rhythm"] } = {}) {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
@@ -124,11 +134,11 @@ async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" 
 		return fauxAssistantMessage("noted");
 	};
 	faux.setResponses(Array.from({ length: 40 }, () => answer));
-	const config: Partial<Config> & { subscriptions: { mode: "off" | "shadow" | "on" } } = {
+	const config: Partial<Config> & { subscriptions: { mode: "off" | "shadow" | "on" }; rhythm: Config["rhythm"] } = {
 		dispatch: { hosts: ["kit"] },
 		subscriptions: { mode },
 		watch: { enabled: false, gapMinutes: 0, ...options.watch },
-		rhythm: { wake: "00:00", quiet: "23:59", sleep: "01:00" },
+		rhythm: options.rhythm ?? ALL_DAY,
 	};
 	// An enabled watch never reads this host's real receipts: a fixture home with none, unless the test brings its own.
 	const watchClock = options.watchClock ?? (options.watch?.enabled ? { now: () => new Date(), tickMs: 40, home: join(tmp.dir, "watch-home"), run: async () => "" } : undefined);
@@ -148,10 +158,12 @@ async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" 
 		get daemon() {
 			return daemon;
 		},
-		/** Reopen the daemon, with the subscriptions switched to NEXT when given. */
-		async restart(next?: "off" | "shadow" | "on") {
+		config,
+		/** Reopen the daemon, with the subscriptions switched to NEXT when given, after BETWEEN runs while it is closed. */
+		async restart(next?: "off" | "shadow" | "on", between?: () => void) {
 			await daemon.close();
 			if (next) config.subscriptions = { mode: subscriptions.mode = next };
+			between?.();
 			daemon = await open();
 		},
 	};
@@ -617,4 +629,83 @@ test("a watch line written at its batch waits out the settle time before its mis
 	const line: ParityRecord = { path: "legacy", via: "watch", host: "kit", task: "task-vvvv-0001", signal: "EVAL", seenAt, requestId: "watch:1", subscribed: true, covered: true, toldAt: seenAt + 20 * 60_000 };
 	const now = seenAt + 30 * 60_000;
 	assert.deepEqual([compareParity([line], now).missing.length, compareParity([line], now, 5 * 60_000, 15 * 60_000).recent], [1, 1]);
+});
+
+// Round 2 review (Null): regressions for findings 1-3.
+
+test("a batch waits until the backlog is read, so a change back to work on a later page cancels it", async (t) => {
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 0 }, rhythm: notYet() });
+	const [unblocked, still] = ["task-wwww-0001", "task-wwww-0002"];
+	replace(s.file, heading("PROG", "Unblocked later", unblocked) + heading("PROG", "Still blocked", still));
+	const started = Date.now();
+	s.append({ kind: "launched", task: unblocked, run: "u1", started });
+	s.append({ kind: "launched", task: still, run: "b1", started });
+	s.append({ kind: "status", task: unblocked, run: "u1", started, status: "blocked" });
+	const held = s.append({ kind: "status", task: still, run: "b1", started, status: "blocked" });
+	await until(async () => ((await s.doc())?.cursor ?? 0) >= held.seq && Object.keys((await s.doc()).pending).length === 2, 8000);
+	// Closed overnight: 200 other events, then the first worker is back at work; morning comes.
+	let last = 0;
+	await s.restart(undefined, () => {
+		for (let i = 0; i < 200; i++) appendRunEvent(s.log, { kind: "launched", host: "kit", task: `task-fill-${String(i).padStart(4, "0")}`, run: `f${i}` });
+		last = appendRunEvent(s.log, { kind: "status", host: "kit", task: unblocked, run: "u1", started, status: "working" }).seq;
+		s.config.rhythm = ALL_DAY;
+	});
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.ok(((await s.doc()).cursor) >= last);
+	assert.match(s.heard.at(-1)!, /«Still blocked»/);
+	assert.ok(!s.heard.at(-1)!.includes("Unblocked later"), "the change back to work on page 2 cancelled it");
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 1);
+});
+
+test("news another mode left waiting is dropped when the mode changes", async (t) => {
+	const s = await subscribed(t, "shadow", { watch: { enabled: true, gapMinutes: 0 }, rhythm: notYet() });
+	const id = "task-xxxx-0001";
+	replace(s.file, heading("PROG", "Left waiting", id));
+	const started = Date.now();
+	s.append({ kind: "launched", task: id, run: "x1", started });
+	const blocked = s.append({ kind: "status", task: id, run: "x1", started, status: "blocked" });
+	await until(async () => ((await s.doc())?.cursor ?? 0) >= blocked.seq && (await s.doc()).pending[id] !== undefined, 8000);
+	await s.restart("off", () => replace(s.file, heading("TODO", "Left waiting", id)));
+	await until(async () => (await s.doc()).mode === "off", 8000);
+	assert.deepEqual((await s.doc()).pending, {}, "switched off, nothing waits");
+	await s.restart("on", () => (s.config.rhythm = ALL_DAY));
+	await until(async () => (await s.doc()).mode === "on", 8000);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 0);
+	assert.deepEqual(readParity(s.parity), []);
+	// Straight from shadow to on, too.
+	await s.restart("shadow", () => (s.config.rhythm = notYet()));
+	replace(s.file, heading("PROG", "Left waiting", id));
+	const again = Date.now();
+	s.append({ kind: "launched", task: id, run: "x2", started: again });
+	const reblocked = s.append({ kind: "status", task: id, run: "x2", started: again, status: "blocked" });
+	await until(async () => ((await s.doc())?.cursor ?? 0) >= reblocked.seq && (await s.doc()).pending[id] !== undefined, 8000);
+	await s.restart("on", () => (s.config.rhythm = ALL_DAY));
+	await until(async () => (await s.doc()).mode === "on", 8000);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.deepEqual([(await s.inputs()).length, Object.keys((await s.doc()).pending).length], [0, 0]);
+});
+
+test("learned runs take their state from Org, not from an ignored late event, so a review's verdict is still news", async (t) => {
+	const id = "task-yyyy-0001";
+	const started = Date.now() - 120_000;
+	const s = await subscribed(t, "on", { followMs: 60_000, beforeOpen: ({ file, log }) => {
+		writeFileSync(file, heading("EVAL", "Reviewed", id, ":REVIEW: agent\n:REVIEW_PHASE: review\n"));
+		const at = started;
+		appendRunEvent(log, { kind: "launched", host: "kit", task: id, run: "r1", started, at });
+		appendRunEvent(log, { kind: "finished", host: "kit", task: id, run: "r1", started, outcome: "eval", at: at + 1 });
+		// A late worker state after the finish, and another host's record: both ignored.
+		appendRunEvent(log, { kind: "status", host: "kit", task: id, run: "r1", started, status: "working", at: at + 2 });
+		appendRunEvent(log, { kind: "status", host: "cog", task: id, run: "r9", started, status: "blocked", at: at + 3 });
+	} });
+	await caughtUp(s, 4);
+	await until(async () => (await s.doc()).runs[id]?.unsettled === undefined, 8000);
+	assert.equal((await s.doc()).runs[id]!.signal, "reviewing", "Org's reading, not the finish's outcome");
+	await s.followIt(id, "Reviewed");
+	replace(s.file, heading("EVAL", "Reviewed", id, ":REVIEW: agent\n:REVIEW_PHASE: human\n"));
+	s.append({ kind: "task-changed", task: id, note: "agent review: human" });
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«Reviewed» \(work\.org\) you queued is now EVAL/);
+	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:EVAL`]!.via, "subscription");
 });

@@ -70,6 +70,8 @@ export type Tracked = {
 	seq: number;
 	/** The last HEADLINE_AT already reported. */
 	headlineAt?: number;
+	/** Learned from an event before the cutoff, without an Org read yet: the next settle reads Org for its state. */
+	unsettled?: true;
 };
 
 /** A change waiting for the watch's batch: news of a task June does not follow, from event SEQ of run log LOG. */

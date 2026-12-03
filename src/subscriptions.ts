@@ -35,10 +35,18 @@ type TaskInfo = NonNullable<Awaited<ReturnType<Org["byId"]>>>;
 
 export { compareParity, parityFile, readParity } from "./run-news.ts";
 
-/** With the subscriptions off, say so in their state, so switching them on later knows the time between was not theirs. */
+/**
+ * With the subscriptions off, say so in their state, so switching them on later knows the time between was not theirs,
+ * and drop news waiting for a batch: the watch tells what changed while they were off.
+ */
 export async function markSubscriptionsOff(harness: Harness): Promise<void> {
 	const doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
-	if (doc?.mode !== undefined && doc.mode !== "off") await harness.commit(async (tx) => void ((await tx.doc(Subscriptions)).mode = "off"), BG);
+	if (doc?.mode !== undefined && doc.mode !== "off")
+		await harness.commit(async (tx) => {
+			const d = await tx.doc(Subscriptions);
+			d.mode = "off";
+			d.pending = {};
+		}, BG);
 }
 
 /** Ended runs are forgotten after this long. */
@@ -200,13 +208,16 @@ export function createSubscriptions(options: {
 				// and a restart halfway through it keep it.
 				if (doc?.log !== page.log || doc.mode !== mode) {
 					const fresh = doc?.log !== page.log;
-					const learnUntil = doc?.log === undefined || doc.mode !== mode ? startedAt : doc.learnUntil;
+					const switched = doc?.mode !== mode;
+					const learnUntil = doc?.log === undefined || switched ? startedAt : doc.learnUntil;
 					await harness.commit(async (tx) => {
 						const d = await tx.doc(Subscriptions);
 						d.log = page!.log;
 						if (fresh) d.cursor = 0;
 						d.mode = mode;
 						if (learnUntil !== undefined) d.learnUntil = learnUntil;
+						// News another mode left waiting is from before the cutoff: the watch has told it, or will.
+						if (switched) d.pending = {};
 					}, BG);
 					log.info("subscriptions_started", { log: page.log, mode, ...(learnUntil !== undefined ? { learnUntil } : {}) });
 					doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState;
@@ -214,32 +225,65 @@ export function createSubscriptions(options: {
 					if (page === undefined) return;
 				}
 				const learnUntil = doc.learnUntil ?? 0;
-				// A learned event reads Org only for the task's last one in the page: what Org shows now is what later news
-				// is measured from.
-				const lastLearned = new Map<string, number>();
-				for (const event of page.events) if (event.at < learnUntil) lastLearned.set(event.task, event.seq);
+				let settled = false;
 				for (const event of page.events) {
 					if (stopped) return;
 					const learnOnly = event.at < learnUntil;
+					// Learned events read no Org; before the first live one, Org is read once for each run they changed.
+					if (!learnOnly && !settled) settled = await settle();
 					const tracked = (await harness.snapshot(Subscriptions, BG))?.runs[event.task] as Tracked | undefined;
-					const read = event.host === host && event.kind !== "launched" && (!learnOnly || lastLearned.get(event.task) === event.seq);
-					const observed = read ? await observe(event, tracked) : undefined;
+					const observed = event.host === host && event.kind !== "launched" && !learnOnly ? await observe(event, tracked) : undefined;
 					let parity: ParityRecord | undefined;
 					await root.commit(async (tx) => {
 						parity = undefined;
 						const d = await tx.doc(Subscriptions);
 						if (d.log !== page!.log || d.cursor >= event.seq) return;
 						// Another host's event in this log is an older runner's forwarded record; it is not this host's news.
-						if (event.host === host) parity = await apply(tx, d, event, observed, learnOnly, page!.log);
+						if (event.host === host) {
+							parity = await apply(tx, d, event, observed, learnOnly, page!.log);
+							// Only an event the run took counts; an ignored one (an older run's, a status after the end) leaves it.
+							const t = d.runs[event.task];
+							if (learnOnly && t?.seq === event.seq) d.runs[event.task] = { ...t, unsettled: true };
+						}
 						d.cursor = event.seq;
 						for (const [task, t] of Object.entries(d.runs)) if (t.ended !== undefined && at - t.ended > FORGET_MS) delete d.runs[task];
 					}, BG);
 					if (parity) appendParity(options.parity, parity);
 				}
-				await flush(at);
+				if (stopped) return;
+				if (!settled) await settle();
+				// A batch goes only once the backlog is read, so a later page's change back to work can still cancel it.
+				const caughtUp = ((await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined)?.cursor ?? 0;
+				if (caughtUp >= page.last) await flush(at);
 			} finally {
 				busy = false;
 			}
+		};
+
+		/**
+		 * Read Org once for each run changed only by learned events, and take what it shows as the state later news is
+		 * measured from. Org cannot show a blocked worker, so a learned block stands while Org shows the task at work.
+		 * The mark is kept in the doc, so a settle cut short by a stop runs on the next tick.
+		 */
+		const settle = async (): Promise<true> => {
+			const runs = ((await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined)?.runs ?? {};
+			for (const [task, tracked] of Object.entries(runs)) {
+				if (!tracked.unsettled || stopped) continue;
+				const observed = await observe({ seq: tracked.seq, at: tracked.since, host, kind: "task-changed", task }, tracked);
+				await harness.commit(async (tx) => {
+					const d = await tx.doc(Subscriptions);
+					const t = d.runs[task];
+					if (t === undefined || t.seq !== tracked.seq) return;
+					const { unsettled: _unsettled, ...rest } = t;
+					const signal = observed === undefined ? t.signal : observed.signal === "PROG" && t.signal === "blocked" ? "blocked" : observed.signal;
+					d.runs[task] = {
+						...rest, signal,
+						...(observed ? { title: observed.title } : {}), ...(observed?.file ? { file: observed.file } : {}),
+						...(observed?.headlineAt !== undefined ? { headlineAt: observed.headlineAt } : {}),
+					};
+				}, BG);
+			}
+			return true;
 		};
 
 		/** Tell June of the news waiting for the watch's batch, when it is due; in shadow mode, write what it would tell. */
