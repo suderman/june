@@ -145,7 +145,9 @@ export function createSubscriptions(options: {
 				// A finish logged before its start, or a change to a task with no run of its own.
 				tracked = { host, title: event.title ?? event.task, ...(event.run ? { run: event.run, started: event.started ?? at } : {}), signal: "none", since: at, seq: event.seq };
 			}
-			if (event.kind === "finished" && tracked.ended === undefined) tracked.ended = at;
+			// A finish ends the run, and so does a change the dispatcher made in its place: a stop, an uncertain or failed
+			// launch, a review's verdict or park.
+			if ((event.kind === "finished" || event.kind === "task-changed") && tracked.ended === undefined) tracked.ended = at;
 			tracked.seq = event.seq;
 			// Org did not show the task: fall back on what the runner said happened.
 			const seen = observed ?? fromOutcome(event, tracked);
@@ -159,6 +161,9 @@ export function createSubscriptions(options: {
 				tracked.since = at;
 			}
 			doc.runs[event.task] = tracked;
+			// Back at work, or anything else that is not news: news still waiting for its batch is out of date, as the
+			// watch drops it.
+			if (changed && !RUN_SIGNALS.has(seen.signal)) delete doc.pending[event.task];
 			if (!changed || !RUN_SIGNALS.has(seen.signal) || learnOnly) return undefined;
 			const follow = await owner(tx, event.task, tracked.started);
 			const requestId = `run:${host}:${logId}:${event.seq}`;
@@ -174,11 +179,11 @@ export function createSubscriptions(options: {
 				log.info("subscription_told", { task: event.task, signal: said.signal, seq: event.seq });
 				return undefined;
 			}
-			// The watch only ever told news of a dispatcher run, never a review's verdict on a finished one.
-			if (event.run === undefined) return undefined;
-			if (mode === "shadow") return { path: "subscription", via: "watch", host, task: event.task, signal: seen.signal, seenAt: at, requestId, seq: event.seq };
-			if (await toldSince(tx, "subscription", event.task, seen.signal, after, tracked.started)) return undefined;
-			doc.pending[event.task] = { task: event.task, host, title: seen.title, ...(seen.file ? { file: seen.file } : {}), signal: seen.signal, seenAt: at, after, seq: event.seq, ...(tracked.started !== undefined ? { started: tracked.started } : {}), ...(seen.report ? { report: seen.report } : {}) };
+			// The watch only ever told news of a dispatcher run, never a review's verdict on a finished one, and only when
+			// it is enabled. Shadow mode waits for the batch too, so its parity line is written when the watch's would be.
+			if (event.run === undefined || !options.watch.enabled) return undefined;
+			if (mode === "on" && (await toldSince(tx, "subscription", event.task, seen.signal, after, tracked.started))) return undefined;
+			doc.pending[event.task] = { task: event.task, host, title: seen.title, ...(seen.file ? { file: seen.file } : {}), signal: seen.signal, seenAt: at, after, log: logId, seq: event.seq, ...(tracked.started !== undefined ? { started: tracked.started } : {}), ...(seen.report ? { report: seen.report } : {}) };
 			return undefined;
 		};
 
@@ -186,51 +191,60 @@ export function createSubscriptions(options: {
 			busy = true;
 			try {
 				const at = now().getTime();
-				const doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
+				let doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
 				let page = readRunLog(options.file, doc?.cursor ?? 0);
 				if (page === undefined) return;
-				// The first look, or a new log: start at its end (first look) or its start (a new log on this host).
-				if (doc?.log !== page.log) {
-					const cursor = doc?.log === undefined ? page.last : 0;
+				// A first look, a new log on this host, or another mode. A log is always read from its start. What happened
+				// before this daemon started, at a first look or with the mode changed, was the follow's and the watch's to
+				// tell: it is learned, so open runs are known, but not told. The cutoff is kept, so the backlog's later pages
+				// and a restart halfway through it keep it.
+				if (doc?.log !== page.log || doc.mode !== mode) {
+					const fresh = doc?.log !== page.log;
+					const learnUntil = doc?.log === undefined || doc.mode !== mode ? startedAt : doc.learnUntil;
 					await harness.commit(async (tx) => {
 						const d = await tx.doc(Subscriptions);
 						d.log = page!.log;
-						d.cursor = cursor;
+						if (fresh) d.cursor = 0;
 						d.mode = mode;
+						if (learnUntil !== undefined) d.learnUntil = learnUntil;
 					}, BG);
-					log.info("subscriptions_started", { log: page.log, cursor, mode });
-					if (doc?.log === undefined) return;
-					page = readRunLog(options.file, 0);
+					log.info("subscriptions_started", { log: page.log, mode, ...(learnUntil !== undefined ? { learnUntil } : {}) });
+					doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState;
+					if (fresh) page = readRunLog(options.file, 0);
 					if (page === undefined) return;
 				}
-				// Switched on from another mode: what happened before this start was the follow's and the watch's to tell.
-				const learnBefore = doc?.mode !== undefined && doc.mode !== mode ? startedAt : 0;
+				const learnUntil = doc.learnUntil ?? 0;
+				// A learned event reads Org only for the task's last one in the page: what Org shows now is what later news
+				// is measured from.
+				const lastLearned = new Map<string, number>();
+				for (const event of page.events) if (event.at < learnUntil) lastLearned.set(event.task, event.seq);
 				for (const event of page.events) {
 					if (stopped) return;
+					const learnOnly = event.at < learnUntil;
 					const tracked = (await harness.snapshot(Subscriptions, BG))?.runs[event.task] as Tracked | undefined;
-					const observed = event.host === host && event.kind !== "launched" ? await observe(event, tracked) : undefined;
+					const read = event.host === host && event.kind !== "launched" && (!learnOnly || lastLearned.get(event.task) === event.seq);
+					const observed = read ? await observe(event, tracked) : undefined;
 					let parity: ParityRecord | undefined;
 					await root.commit(async (tx) => {
 						parity = undefined;
 						const d = await tx.doc(Subscriptions);
 						if (d.log !== page!.log || d.cursor >= event.seq) return;
 						// Another host's event in this log is an older runner's forwarded record; it is not this host's news.
-						if (event.host === host) parity = await apply(tx, d, event, observed, event.at < learnBefore, page!.log);
+						if (event.host === host) parity = await apply(tx, d, event, observed, learnOnly, page!.log);
 						d.cursor = event.seq;
-						d.mode = mode;
 						for (const [task, t] of Object.entries(d.runs)) if (t.ended !== undefined && at - t.ended > FORGET_MS) delete d.runs[task];
 					}, BG);
 					if (parity) appendParity(options.parity, parity);
 				}
-				if (doc?.mode !== mode) await harness.commit(async (tx) => void ((await tx.doc(Subscriptions)).mode = mode), BG);
-				if (mode === "on") await flush(at);
+				await flush(at);
 			} finally {
 				busy = false;
 			}
 		};
 
-		/** Tell June of the news waiting for the watch's batch, when it is due. */
+		/** Tell June of the news waiting for the watch's batch, when it is due; in shadow mode, write what it would tell. */
 		const flush = async (at: number) => {
+			if (!options.watch.enabled) return;
 			const doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
 			const pending = Object.values(doc?.pending ?? {});
 			if (pending.length === 0 || !within(new Date(at), options.window) || at - (doc?.notified ?? 0) < options.watch.gapMinutes * 60_000) return;
@@ -242,13 +256,29 @@ export function createSubscriptions(options: {
 				const { report: _report, ...plain } = p;
 				return plain;
 			}));
-			const last = Math.max(...ready.map((p) => p.seq));
-			const requestId = `runs:${host}:${doc!.log}:${last}`;
-			await root.commit(async (tx) => {
-				const d = await tx.doc(Subscriptions);
-				const fresh: Pending[] = [];
-				for (const p of ready) if (d.pending[p.task]?.seq === p.seq && !(await toldSince(tx, "subscription", p.task, p.signal, p.after, p.started))) fresh.push(p);
-				if (fresh.length > 0) {
+			// Each run log's news goes out under that log's own ID, so a log replaced while news waited cannot lend its
+			// sequence numbers to the next one's.
+			for (const logId of new Set(ready.map((p) => p.log))) {
+				const group = ready.filter((p) => p.log === logId);
+				const last = Math.max(...group.map((p) => p.seq));
+				const requestId = `runs:${host}:${logId}:${last}`;
+				const lines: ParityRecord[] = [];
+				let told = 0;
+				await root.commit(async (tx) => {
+					const d = await tx.doc(Subscriptions);
+					lines.length = 0;
+					told = 0;
+					const current = group.filter((p) => d.pending[p.task]?.log === p.log && d.pending[p.task]?.seq === p.seq);
+					for (const p of current) delete d.pending[p.task];
+					if (mode === "shadow") {
+						for (const p of current) lines.push({ path: "subscription", via: "watch", host, task: p.task, signal: p.signal, seenAt: p.seenAt, requestId, seq: p.seq });
+						if (lines.length > 0) d.notified = at;
+						return;
+					}
+					const fresh: Pending[] = [];
+					for (const p of current) if (!(await toldSince(tx, "subscription", p.task, p.signal, p.after, p.started))) fresh.push(p);
+					// All of it told already by another path: no notice, and no gap before the next one.
+					if (fresh.length === 0) return;
 					const headlines = fresh.flatMap((p) => (p.report ? [p.report] : []));
 					const notice: Notice = {
 						requestId, content: `[watch] ${message(fresh)}`, source: "watch",
@@ -257,11 +287,12 @@ export function createSubscriptions(options: {
 					};
 					await admitNotice(tx, root, root.id, notice);
 					for (const p of fresh) await tell(tx, p.task, p.signal, { seenAt: p.seenAt, via: "subscription", requestId, ...(p.started !== undefined ? { started: p.started } : {}) });
-					log.info("subscription_watch_told", { count: fresh.length, seq: last });
-				}
-				for (const p of ready) if (d.pending[p.task]?.seq === p.seq) delete d.pending[p.task];
-				d.notified = at;
-			}, BG);
+					d.notified = at;
+					told = fresh.length;
+				}, BG);
+				for (const line of lines) appendParity(options.parity, line);
+				if (told > 0) log.info("subscription_watch_told", { count: told, seq: last });
+			}
 		};
 
 		const timer = setInterval(() => {

@@ -1286,12 +1286,15 @@ async function subscriptionsCommand(p: ReturnType<typeof paths>, args: string[],
 		return 2;
 	}
 	const { compareParity, parityFile, readParity } = await import("./subscriptions.ts");
-	const report = compareParity(readParity(parityFile(p.state)));
+	// A watch line and its pair each wait for their own batch, up to a gap apart.
+	const gap = Number((readConfigFile(p).watch as { gapMinutes?: unknown } | undefined)?.gapMinutes);
+	const tolerance = 5 * 60_000;
+	const report = compareParity(readParity(parityFile(p.state)), Date.now(), tolerance, tolerance + (Number.isFinite(gap) && gap >= 0 ? gap : 10) * 60_000);
 	if (json) {
 		console.log(JSON.stringify(report));
 		return 0;
 	}
-	console.log(`${report.matched} matched, ${report.missing.length} missing from the subscriptions, ${report.extra.length} only from the subscriptions, ${report.ignored} on hosts without a subscription.`);
+	console.log(`${report.matched} matched, ${report.missing.length} missing from the subscriptions, ${report.extra.length} only from the subscriptions, ${report.kept} told by a follow before any launch, ${report.ignored} on hosts without a subscription, ${report.recent} too recent to judge.`);
 	for (const r of report.missing) console.log(`missing\t${new Date(r.seenAt).toISOString()}\t${r.host}\t${r.signal}\t${r.task}\t${r.via}`);
 	for (const r of report.extra) console.log(`extra\t${new Date(r.seenAt).toISOString()}\t${r.host}\t${r.signal}\t${r.task}\t${r.via}`);
 	return report.missing.length || report.extra.length ? 1 : 0;

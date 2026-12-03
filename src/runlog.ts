@@ -52,8 +52,9 @@ function open(file: string): DatabaseSync {
 	return db;
 }
 
-/** The log's ID, made when the log is. */
+/** The log's ID, made when the log is; undefined while the file has no tables yet, as while its first writer runs. */
 function logId(db: DatabaseSync): string | undefined {
+	if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'events')").all().length < 2) return undefined;
 	return (db.prepare("SELECT value FROM meta WHERE key = 'log'").get() as { value?: string } | undefined)?.value;
 }
 

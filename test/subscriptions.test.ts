@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { defineExtension } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxProvider, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { Config } from "../src/config.ts";
-import { compareParity, type ParityRecord, parityFile, readParity, RunNews, Subscriptions } from "../src/run-news.ts";
+import { compareParity, type ParityRecord, parityFile, readParity, RunNews, Subscriptions, tell } from "../src/run-news.ts";
 import { appendRunEvent, readRunLog, type RunEventDraft, runLogFile } from "../src/runlog.ts";
 import { createFollowTask, follow, type FollowSubscriptions } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
@@ -104,7 +104,7 @@ test("parity pairs the two paths' lines within the tolerance, keeps the follow's
 });
 
 /** A daemon with the run-log subscriptions in MODE and a follow task that shares news with them. */
-async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> } } = {}) {
+async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; deferMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> }; beforeOpen?: (fixture: { file: string; log: string }) => void } = {}) {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
@@ -114,7 +114,7 @@ async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" 
 	const parity = parityFile(tmp.paths.state);
 	const hc: string[][] = [];
 	const subscriptions: FollowSubscriptions = { mode, host: "kit", parity };
-	const followTask = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked", hc)), { intervalMs: options.followMs ?? 60, launchMs: options.launchMs ?? 60_000, maxMs: 3_600_000 }, subscriptions);
+	const followTask = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked", hc)), { intervalMs: options.followMs ?? 60, launchMs: options.launchMs ?? 60_000, maxMs: 3_600_000, ...(options.deferMs !== undefined ? { deferMs: options.deferMs } : {}) }, subscriptions);
 	const extensions = [defineExtension({ name: "subscriptions-test", tasks: [followTask] })];
 	const faux = fauxProvider();
 	const heard: string[] = [];
@@ -130,7 +130,10 @@ async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" 
 		watch: { enabled: false, gapMinutes: 0, ...options.watch },
 		rhythm: { wake: "00:00", quiet: "23:59", sleep: "01:00" },
 	};
-	const open = () => openTestDaemon({ ...tmp, faux, config, extensions, subscriptionsClock: { now: () => new Date(), tickMs: 30 }, ...(options.watchClock ? { watchClock: options.watchClock } : {}) });
+	// An enabled watch never reads this host's real receipts: a fixture home with none, unless the test brings its own.
+	const watchClock = options.watchClock ?? (options.watch?.enabled ? { now: () => new Date(), tickMs: 40, home: join(tmp.dir, "watch-home"), run: async () => "" } : undefined);
+	const open = () => openTestDaemon({ ...tmp, faux, config, extensions, subscriptionsClock: { now: () => new Date(), tickMs: 30 }, ...(watchClock ? { watchClock } : {}) });
+	options.beforeOpen?.({ file, log });
 	let daemon = await open();
 	t.after(() => daemon.close());
 	const inputs = async (source?: string) =>
@@ -200,7 +203,7 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 });
 
 test("with the subscriptions on, news of a task June does not follow waits for the watch's batch, and a restart keeps it", async (t) => {
-	const s = await subscribed(t, "on", { watch: { gapMinutes: 0 } });
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 0 } });
 	replace(s.file, heading("PROG", "Fix the build", "task-eeee-0001") + heading("PROG", "Tidy notes", "task-eeee-0002"));
 	s.append({ kind: "launched", task: "task-old0-0001", run: "warm", title: "Warm up" });
 	await caughtUp(s, 1);
@@ -379,4 +382,239 @@ test("with the subscriptions on, the watch takes one last look at this host and 
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal((await s.inputs()).length, 1, "the EVAL is told once across the rollback");
 	assert.deepEqual(JSON.parse(readFileSync(ledger, "utf8")).pending, {});
+});
+
+// Round 1 review (Null): regressions for findings 1-8.
+
+/** Hold the subscriptions' watch batch (AT now) or let it go (0). */
+const notifiedAt = (s: Awaited<ReturnType<typeof subscribed>>, at: number) =>
+	s.daemon.harness.commit(async (tx) => void ((await tx.doc(Subscriptions)).notified = at), BG);
+const followState = async (s: Awaited<ReturnType<typeof subscribed>>) =>
+	(await s.daemon.harness.inspect(BG)).tasks.find((task) => task.record.kind === "june.follow")!.record.state as { status: string; checkpoint?: { last: string; deferred?: { signal: string } } };
+
+test("shadow parity counts a launched run's news the log never had as missing, and only news before any launch as kept", async (t) => {
+	const s = await subscribed(t, "shadow");
+	const [run, byHand] = ["task-kkkk-0001", "task-kkkk-0002"];
+	const text = (a: string, b: string) => heading(a, "Ran", run) + heading(b, "By hand", byHand);
+	replace(s.file, text("AUTO", "AUTO"));
+	await s.followIt(run, "Ran");
+	await s.followIt(byHand, "By hand");
+	// The dispatcher launches and finishes the first, but its run log is never written.
+	replace(s.file, text("PROG", "AUTO"));
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	replace(s.file, text("EVAL", "HOLD"));
+	await until(async () => (await s.inputs("follow")).length === 3 && (await s.quiet()), 8000);
+	const report = compareParity(readParity(s.parity), Date.now() + 3600_000);
+	assert.deepEqual(report.missing.map((r) => [r.task, r.signal]).sort(), [[run, "EVAL"], [run, "blocked"]]);
+	assert.equal(report.kept, 1, "a HOLD before any launch stays the follow's");
+});
+
+test("shadow watch news waits for the batch like the watch's, and a worker back at work before it cancels it", async (t) => {
+	const s = await subscribed(t, "shadow", { watch: { enabled: true, gapMinutes: 10 } });
+	const [done, unblocked] = ["task-llll-0001", "task-llll-0002"];
+	replace(s.file, heading("PROG", "Done one", done) + heading("PROG", "Blocked one", unblocked));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await notifiedAt(s, Date.now());
+	const started = Date.now();
+	s.append({ kind: "launched", task: done, run: "d1", started });
+	s.append({ kind: "launched", task: unblocked, run: "u1", started });
+	s.append({ kind: "status", task: unblocked, run: "u1", started, status: "blocked" });
+	s.append({ kind: "status", task: unblocked, run: "u1", started, status: "working" });
+	replace(s.file, heading("EVAL", "Done one", done) + heading("PROG", "Blocked one", unblocked));
+	const finished = s.append({ kind: "finished", task: done, run: "d1", started, outcome: "eval" });
+	await caughtUp(s, finished.seq);
+	await new Promise((r) => setTimeout(r, 200));
+	assert.deepEqual(readParity(s.parity).filter((l) => l.path === "subscription"), [], "nothing before the batch is due");
+	assert.deepEqual(Object.keys((await s.doc()).pending), [done]);
+	await notifiedAt(s, 0);
+	await until(() => readParity(s.parity).some((l) => l.path === "subscription"), 8000);
+	assert.deepEqual(readParity(s.parity).map((l) => [l.path, l.via, l.task, l.signal]), [["subscription", "watch", done, "EVAL"]]);
+	assert.equal((await s.inputs()).length, 0);
+});
+
+test("with the watch disabled, the subscriptions keep no watch news, on or in shadow", async (t) => {
+	const s = await subscribed(t, "on");
+	const [one, two] = ["task-mmmm-0001", "task-mmmm-0002"];
+	replace(s.file, heading("EVAL", "One", one) + heading("EVAL", "Two", two));
+	s.append({ kind: "launched", task: one, run: "o1" });
+	const a = s.append({ kind: "finished", task: one, run: "o1", outcome: "eval" });
+	await caughtUp(s, a.seq);
+	await new Promise((r) => setTimeout(r, 200));
+	assert.deepEqual([(await s.inputs()).length, Object.keys((await s.doc()).pending).length], [0, 0]);
+	await s.restart("shadow");
+	await until(async () => (await s.doc()).mode === "shadow", 8000);
+	s.append({ kind: "launched", task: two, run: "t1" });
+	const b = s.append({ kind: "finished", task: two, run: "t1", outcome: "eval" });
+	await caughtUp(s, b.seq);
+	await new Promise((r) => setTimeout(r, 200));
+	assert.deepEqual(readParity(s.parity), []);
+});
+
+test("a run log made after the daemon started is read from its start", async (t) => {
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 0 } });
+	const id = "task-nnnn-0001";
+	await new Promise((r) => setTimeout(r, 200));
+	assert.equal((await s.doc())?.log, undefined, "no log yet");
+	replace(s.file, heading("EVAL", "First ever", id));
+	s.append({ kind: "launched", task: id, run: "f1", title: "First ever" });
+	s.append({ kind: "finished", task: id, run: "f1", outcome: "eval" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«First ever» \(work\.org\) on kit is now EVAL/);
+});
+
+test("at a first look, runs already open are learned, so their later news is told", async (t) => {
+	const id = "task-oooo-0001";
+	const started = Date.now() - 60_000;
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 0 }, beforeOpen: ({ file, log }) => {
+		writeFileSync(file, heading("PROG", "Open run", id));
+		appendRunEvent(log, { kind: "launched", host: "kit", task: id, run: "o1", started, title: "Open run", at: started });
+	} });
+	await caughtUp(s, 1);
+	assert.equal((await s.doc()).runs[id]?.run, "o1");
+	assert.ok((await s.doc()).learnUntil !== undefined);
+	s.append({ kind: "status", task: id, run: "o1", started, status: "blocked" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«Open run» \(work\.org\) on kit/);
+});
+
+test("a backlog longer than one page stays learned past its first page", async (t) => {
+	const old = "task-pppp-0001";
+	const fresh = "task-pppp-0002";
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 0 }, beforeOpen: ({ file, log }) => {
+		writeFileSync(file, heading("EVAL", "Old news", old) + heading("PROG", "New news", fresh));
+		const at = Date.now() - 60_000;
+		for (let i = 0; i < 203; i++) appendRunEvent(log, { kind: "launched", host: "kit", task: `task-fill-${String(i).padStart(4, "0")}`, run: `f${i}`, at });
+		appendRunEvent(log, { kind: "launched", host: "kit", task: old, run: "o1", at });
+		appendRunEvent(log, { kind: "finished", host: "kit", task: old, run: "o1", outcome: "eval", at });
+	} });
+	await caughtUp(s, 205);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 0, "the backlog's last page is learned too");
+	s.append({ kind: "launched", task: fresh, run: "n1" });
+	replace(s.file, heading("EVAL", "Old news", old) + heading("EVAL", "New news", fresh));
+	s.append({ kind: "finished", task: fresh, run: "n1", outcome: "eval" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«New news»/);
+	assert.ok(!s.heard.at(-1)!.includes("Old news"));
+});
+
+test("a stop ends the run, so a later change by hand is the follow's to tell", async (t) => {
+	const s = await subscribed(t, "on");
+	const id = "task-qqqq-0001";
+	replace(s.file, heading("PROG", "Stop me", id));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Stop me");
+	const started = Date.now();
+	s.append({ kind: "launched", task: id, run: "s1", started, title: "Stop me" });
+	replace(s.file, heading("HOLD", "Stop me", id));
+	s.append({ kind: "task-changed", task: id, run: "s1", started, state: "HOLD", note: "stopped" });
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is on HOLD/);
+	assert.ok((await s.doc()).runs[id]!.ended !== undefined, "the stop ended the run");
+	replace(s.file, heading("DONE", "Stop me", id));
+	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is now DONE/);
+});
+
+test("a change the follow left to the subscriptions is still told after a rollback to off", async (t) => {
+	const s = await subscribed(t, "on");
+	const id = "task-rrrr-0001";
+	replace(s.file, heading("PROG", "Roll back", id));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "Roll back");
+	const started = Date.now();
+	const launched = s.append({ kind: "launched", task: id, run: "r1", started, title: "Roll back" });
+	await caughtUp(s, launched.seq);
+	// EVAL in Org before its finish reaches the log: the follow waits for it, without moving on or ending.
+	replace(s.file, heading("EVAL", "Roll back", id));
+	await until(async () => (await followState(s)).checkpoint?.deferred?.signal === "EVAL", 8000);
+	assert.notEqual((await followState(s)).status, "terminal");
+	assert.equal((await s.inputs()).length, 0);
+	await s.restart("off");
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is now EVAL/);
+	// Back on, the finish that comes late is already told.
+	await s.restart("on");
+	const finished = s.append({ kind: "finished", task: id, run: "r1", started, outcome: "eval" });
+	await caughtUp(s, finished.seq);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 1);
+});
+
+test("a change the log never brings is told by the follow once its deferral runs out", async (t) => {
+	const s = await subscribed(t, "on", { deferMs: 400 });
+	const id = "task-ssss-0001";
+	replace(s.file, heading("PROG", "No finish", id));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await s.followIt(id, "No finish");
+	const started = Date.now();
+	const launched = s.append({ kind: "launched", task: id, run: "n1", started, title: "No finish" });
+	await caughtUp(s, launched.seq);
+	replace(s.file, heading("EVAL", "No finish", id));
+	await until(async () => (await followState(s)).checkpoint?.deferred?.signal === "EVAL", 8000);
+	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /is now EVAL/);
+	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:EVAL`]!.via, "follow");
+	const finished = s.append({ kind: "finished", task: id, run: "n1", started, outcome: "eval" });
+	await caughtUp(s, finished.seq);
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal((await s.inputs()).length, 1, "the late finish is not told again");
+});
+
+test("news waiting while the run log is replaced goes out under each log's own ID", async (t) => {
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 10 } });
+	const [a, b] = ["task-tttt-0001", "task-tttt-0002"];
+	replace(s.file, heading("EVAL", "Before", a) + heading("EVAL", "After", b));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await notifiedAt(s, Date.now());
+	s.append({ kind: "launched", task: a, run: "a1" });
+	const first = s.append({ kind: "finished", task: a, run: "a1", outcome: "eval" });
+	await caughtUp(s, first.seq);
+	for (const suffix of ["", "-wal", "-shm"]) rmSync(`${s.log}${suffix}`, { force: true });
+	s.append({ kind: "launched", task: "task-old0-0002", run: "warm2" });
+	s.append({ kind: "launched", task: b, run: "b1" });
+	const second = s.append({ kind: "finished", task: b, run: "b1", outcome: "eval" });
+	assert.equal(second.seq, first.seq, "the new log reuses the old one's numbers");
+	await until(async () => (await s.doc()).log === second.log && (await s.doc()).pending[b] !== undefined, 8000);
+	await notifiedAt(s, 0);
+	await until(async () => (await s.inputs("watch")).length === 2 && (await s.quiet()), 8000);
+	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told;
+	assert.deepEqual([told[`${a}:EVAL`]!.requestId, told[`${b}:EVAL`]!.requestId], [`runs:kit:${first.log}:${first.seq}`, `runs:kit:${second.log}:${second.seq}`]);
+});
+
+test("an empty run log file is no log yet, and a batch another path already told leaves no gap", async (t) => {
+	const empty = await tempDir();
+	t.after(empty.cleanup);
+	writeFileSync(join(empty.dir, "runlog.sqlite"), "");
+	assert.equal(readRunLog(join(empty.dir, "runlog.sqlite"), 0), undefined);
+	const s = await subscribed(t, "on", { watch: { enabled: true, gapMinutes: 10 } });
+	const [a, b] = ["task-uuuu-0001", "task-uuuu-0002"];
+	replace(s.file, heading("EVAL", "Told", a) + heading("EVAL", "Next", b));
+	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
+	await caughtUp(s, 1);
+	await notifiedAt(s, Date.now());
+	s.append({ kind: "launched", task: a, run: "a1" });
+	const done = s.append({ kind: "finished", task: a, run: "a1", outcome: "eval" });
+	await caughtUp(s, done.seq);
+	await s.daemon.harness.commit((tx) => tell(tx, a, "EVAL", { seenAt: Date.now(), via: "watch", requestId: "watch:test" }), BG);
+	await notifiedAt(s, 0);
+	await until(async () => Object.keys((await s.doc()).pending).length === 0, 8000);
+	assert.equal((await s.doc()).notified, 0, "no notice, so no gap");
+	s.append({ kind: "launched", task: b, run: "b1" });
+	s.append({ kind: "finished", task: b, run: "b1", outcome: "eval" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /«Next»/);
+	assert.ok(!s.heard.at(-1)!.includes("«Told»"));
+});
+
+test("a watch line written at its batch waits out the settle time before its missing pair counts", () => {
+	const seenAt = 10 * 60_000;
+	const line: ParityRecord = { path: "legacy", via: "watch", host: "kit", task: "task-vvvv-0001", signal: "EVAL", seenAt, requestId: "watch:1", subscribed: true, covered: true, toldAt: seenAt + 20 * 60_000 };
+	const now = seenAt + 30 * 60_000;
+	assert.deepEqual([compareParity([line], now).missing.length, compareParity([line], now, 5 * 60_000, 15 * 60_000).recent], [1, 1]);
 });

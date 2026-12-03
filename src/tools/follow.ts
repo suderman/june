@@ -28,8 +28,16 @@ export type FollowInput = {
 /**
  * `reported` is when June was last asked for a progress update; `waited` is when the task was last seen waiting on a
  * prerequisite; `since` is when the follow first saw `last` (absent in checkpoints from before it was kept).
+ * `launched` says the follow has seen the task at PROG, EVAL or DONE, so its news has a dispatcher run behind it. `deferred` is a
+ * run-state change left to the subscriptions, and when the follow first saw it.
  */
-type FollowState = { phase: "watch"; due: number; checks: number; last: string; reported?: number; missing?: boolean; waited?: number; since?: number };
+type FollowState = { phase: "watch"; due: number; checks: number; last: string; reported?: number; missing?: boolean; waited?: number; since?: number; launched?: true; deferred?: { signal: string; at: number } };
+
+/**
+ * How long a follow leaves a running dispatcher run's change to the subscriptions before telling it itself: the run's
+ * end reaches the log within seconds of `org-dispatch finish`, and a change made by hand at the next minute's pass.
+ */
+export const DEFER_MS = 3 * 60_000;
 
 /** How the follow shares run-state news with the run-log subscriptions (src/subscriptions.ts). */
 export type FollowSubscriptions = {
@@ -93,6 +101,8 @@ export type FollowOptions = {
 	readonly maxMs: number;
 	/** What org_follow_task counts as a minute; tests shorten it. */
 	readonly minuteMs?: number;
+	/** How long a change left to the subscriptions waits before the follow tells it (DEFER_MS); tests shorten it. */
+	readonly deferMs?: number;
 };
 
 export const FOLLOW_DEFAULTS: FollowOptions = { intervalMs: 60_000, launchMs: 7 * 60_000, maxMs: 7 * 24 * 3600_000 };
@@ -259,6 +269,9 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 						: undefined;
 				// A run-state change is told once, by whichever of the follow, watch and subscriptions comes first.
 				const runNews = changed && RUN_SIGNALS.has(next!.signal) ? next!.signal : undefined;
+				// A dispatcher run passes through PROG and ends at EVAL or DONE; HOLD straight from AUTO is a person pausing it.
+				const launched = task.state.checkpoint.launched === true || (seen !== undefined && !seen.missing && ["PROG", "EVAL", "DONE"].includes(seen.state ?? ""));
+				const deferred = task.state.checkpoint.deferred;
 				const lastSince = task.state.checkpoint.since ?? task.input.queuedAt;
 				const since = next !== undefined && next.signal !== last ? now : lastSince;
 				// Wake for the next update on time rather than up to a check late.
@@ -269,20 +282,26 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				let admitted = false;
 				await runtime.commit(async (tx) => {
 					admitted = false;
-					// With the subscriptions on, a running dispatcher run's news is theirs.
-					const theirs = runNews !== undefined && mode === "on" && going !== undefined;
-					const told = runNews !== undefined && !theirs ? await toldSince(tx, "follow", task.input.id, runNews, lastSince) : undefined;
-					if (notice !== undefined && !theirs && told === undefined) {
+					const told = runNews !== undefined ? await toldSince(tx, "follow", task.input.id, runNews, lastSince) : undefined;
+					// With the subscriptions on, a running dispatcher run's news is theirs. Until another path has told it, the
+					// follow neither moves on past it nor ends, and tells it itself after DEFER_MS, so a late or missing log
+					// event, or a rollback to off meanwhile, loses nothing.
+					const since0 = deferred !== undefined && deferred.signal === runNews ? deferred.at : now;
+					const theirs = runNews !== undefined && mode === "on" && going !== undefined && told === undefined && now - since0 < (options.deferMs ?? DEFER_MS);
+					if (theirs)
+						return { status: "running", checkpoint: { ...task.state.checkpoint, due: now + options.intervalMs, checks: checks + 1, ...(launched ? { launched: true as const } : {}), deferred: { signal: runNews!, at: since0 } } };
+					if (notice !== undefined && told === undefined) {
 						await admitNotice(tx, root!, runtime.conversationId, notice);
 						admitted = true;
 						if (runNews !== undefined) await tell(tx, task.input.id, runNews, { seenAt: now, via: "follow", requestId: notice.requestId });
 					}
 					return next?.done
 						? { status: "terminal", outcome: { status: "completed", result: { endedAt: now, signal: next.signal } } }
-						: { status: "running", checkpoint: { phase: "watch", due: nextDue, checks: checks + 1, last: next?.signal ?? last, reported: update ? now : reported, missing, since, ...(waited !== undefined ? { waited } : {}) } };
+						: { status: "running", checkpoint: { phase: "watch", due: nextDue, checks: checks + 1, last: next?.signal ?? last, reported: update ? now : reported, missing, since, ...(waited !== undefined ? { waited } : {}), ...(launched ? { launched: true as const } : {}) } };
 				}, context);
+				// Covered: the follow saw the dispatcher launch the task, so the run log should have the change too.
 				if (admitted && runNews !== undefined && mode === "shadow" && subscriptions?.parity)
-					appendParity(subscriptions.parity, { path: "legacy", via: "follow", host: task.input.host, task: task.input.id, signal: runNews, seenAt: now, requestId: notice!.requestId, subscribed, covered: going !== undefined });
+					appendParity(subscriptions.parity, { path: "legacy", via: "follow", host: task.input.host, task: task.input.id, signal: runNews, seenAt: now, requestId: notice!.requestId, subscribed, covered: launched });
 			},
 		},
 		abort: (_task, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),

@@ -72,14 +72,16 @@ export type Tracked = {
 	headlineAt?: number;
 };
 
-/** A change waiting for the watch's batch: news of a task June does not follow. */
-export type Pending = { task: string; host: string; title: string; file?: string; signal: string; seenAt: number; after: number; seq: number; started?: number; report?: WorkerHeadline };
+/** A change waiting for the watch's batch: news of a task June does not follow, from event SEQ of run log LOG. */
+export type Pending = { task: string; host: string; title: string; file?: string; signal: string; seenAt: number; after: number; log: string; seq: number; started?: number; report?: WorkerHeadline };
 
 export type SubscriptionState = {
 	/** The run log's ID; another ID means a new log, read from its start. */
 	log?: string;
 	cursor: number;
 	mode?: SubscriptionMode;
+	/** Events from before this time (epoch ms) are learned, not told: the daemon start at which this log was first read or the mode last changed. Kept, so a later page or a restart keeps it. */
+	learnUntil?: number;
 	runs: Record<string, Tracked>;
 	pending: Record<string, Pending>;
 	notified: number;
@@ -111,8 +113,9 @@ export async function runGoingOn(tx: Tx, task: string, host: string, now: number
 
 /**
  * One line of the parity record. `subscription` is what the subscriptions would have told; `legacy` what the follow or
- * watch told. `covered` on a legacy line says the subscriptions would own it once switched on (a running dispatcher run,
- * or any watch news on the host); a follow keeps telling June of the rest itself.
+ * watch told. `covered` on a legacy line says the run log should have it: the follow saw the dispatcher launch the task,
+ * or it is watch news on the host. Only what a follow told before any launch is its own (`kept`). `toldAt` is when the
+ * line was written: watch lines wait for their batch, so a pair may come up to a gap later.
  */
 export type ParityRecord = {
 	path: "legacy" | "subscription";
@@ -126,6 +129,7 @@ export type ParityRecord = {
 	subscribed?: boolean;
 	covered?: boolean;
 	seq?: number;
+	toldAt?: number;
 };
 
 export const parityFile = (state: string): string => join(state, "subscriptions-parity.jsonl");
@@ -134,7 +138,7 @@ export const parityFile = (state: string): string => join(state, "subscriptions-
 export function appendParity(file: string, record: ParityRecord): void {
 	try {
 		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-		appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+		appendFileSync(file, `${JSON.stringify({ toldAt: Date.now(), ...record })}\n`, { mode: 0o600 });
 	} catch {
 		/* Comparison only. */
 	}
@@ -168,10 +172,12 @@ export type ParityReport = {
 };
 
 /**
- * Pair each legacy line with a subscription line for the same task and signal seen within TOLERANCE of it. Lines newer
- * than NOW minus TOLERANCE are left out of the lists while their pair may still come.
+ * Pair each legacy line with a subscription line for the same task and signal seen within TOLERANCE of it. Lines seen
+ * or written within SETTLE of NOW (by default TOLERANCE; give it the watch's gap too) are left out of the lists while
+ * their pair may still come.
  */
-export function compareParity(records: readonly ParityRecord[], now = Date.now(), toleranceMs = 5 * 60_000): ParityReport {
+export function compareParity(records: readonly ParityRecord[], now = Date.now(), toleranceMs = 5 * 60_000, settleMs = toleranceMs): ParityReport {
+	const recent = (r: ParityRecord) => Math.max(r.seenAt, r.toldAt ?? 0) > now - settleMs;
 	const report: ParityReport = { matched: 0, missing: [], extra: [], kept: 0, ignored: 0, recent: 0 };
 	const subs = records.filter((r) => r.path === "subscription");
 	const used = new Set<number>();
@@ -185,13 +191,13 @@ export function compareParity(records: readonly ParityRecord[], now = Date.now()
 			used.add(pair);
 			report.matched++;
 		} else if (legacy.covered === false) report.kept++;
-		else if (legacy.seenAt > now - toleranceMs) report.recent++;
+		else if (recent(legacy)) report.recent++;
 		else report.missing.push(legacy);
 	}
 	subs.forEach((s, i) => {
 		if (used.has(i)) return;
 		// A follow also tells what it keeps; a subscription line paired with a kept legacy line is no extra.
-		if (s.seenAt > now - toleranceMs) report.recent++;
+		if (recent(s)) report.recent++;
 		else report.extra.push(s);
 	});
 	return report;
