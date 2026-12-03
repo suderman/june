@@ -680,6 +680,9 @@ Sessions are shared between a harness's accounts, so the agent carries on."
          (command (or (org-dispatch--command agent) agent))
          (prompt (format "The account you were working on (%s) ran out of quota: %s. This is the same session, resumed on another account. Continue the task from where you stopped." slot reason))
          (old (plist-get state :terminal))
+         ;; The old terminal's space, where Jon may have moved it, else the project's.
+         (space (or (ignore-errors (org-dispatch--label (org-dispatch--terminal old) 'herdr.space))
+                    (org-dispatch--space (file-name-base (plist-get state :file)))))
          (slug (alist-get 'slug card)))
     (ignore-errors (org-dispatch--hc "kill" old))
     (let* ((started (apply #'org-dispatch--hc "run" "--bg" "--no-parent"
@@ -690,7 +693,8 @@ Sessions are shared between a harness's accounts, so the agent carries on."
                            "--label" (concat "org.run=" (plist-get state :run))
                            "--label" (concat "org.agent=" agent)
                            "--label" (concat "org.session=" (plist-get state :session))
-                           (append (when slug (list "--label" (concat "june.agent=" slug)))
+                           (append (when space (list "--label" (concat "herdr.space=" space)))
+                                   (when slug (list "--label" (concat "june.agent=" slug)))
                                    (list "--")
                                    (org-dispatch--agent-argv task command (plist-get state :session) nil prompt))))
            (address (alist-get 'address started)))
@@ -746,16 +750,22 @@ Ambiguity is an error: two live terminals must never run one session."
     (when (cdr live) (error "session %s runs in %d terminals" session (length live)))
     (alist-get 'address (car live))))
 
-(defun org-dispatch--space (project)
-  "The herdr-app space named PROJECT, from the labels of its live terminals.
+(defun org-dispatch--named-space (name)
+  "The herdr-app space named NAME, from the labels of its live terminals.
 The app labels each terminal it shows with where (\"SPACE / TAB\") and
-herdr.space. Spaces only decide where the app shows a worker; nil keeps it
-hidden."
-  (let ((pattern (concat "\\`\\(?:\\[[0-9]+\\] \\)?" (regexp-quote project) " / ")))
+herdr.space."
+  (let ((pattern (concat "\\`\\(?:\\[[0-9]+\\] \\)?" (regexp-quote name) " / ")))
     (seq-some (lambda (row)
                 (and (string-match-p pattern (or (alist-get 'where row) ""))
                      (org-dispatch--label (org-dispatch--terminal (alist-get 'address row)) 'herdr.space)))
               (ignore-errors (org-dispatch--get (org-dispatch--hc "ls") 'terminals)))))
+
+(defun org-dispatch--space (project)
+  "The herdr-app space for PROJECT's workers: the one named PROJECT, else main.
+Spaces only decide where the app shows a worker; nil, with neither, keeps it
+hidden. Without main, a worker opened from a link would join whatever space
+the app was showing."
+  (or (org-dispatch--named-space project) (org-dispatch--named-space "main")))
 
 (defun org-dispatch--shared-claude-session-p (uuid)
   "Non-nil when Claude session UUID is in ~/.claude/projects, which June's

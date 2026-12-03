@@ -188,7 +188,7 @@ The dispatcher starts each worker as the program of its own hc terminal, with =h
 
 Claude workers get =--settings '{"env":{"CLAUDE_CODE_DISABLE_TERMINAL_TITLE":""}}'=, because that variable also turns off Claude's OSC 7501 status, and the watcher needs it. Status is whatever the agent reports. A worker that reports none is unknown: never nudged as idle, still held after the time limit. A reported =done= ends a turn, not the task; only the worker's =org-dispatch finish= moves the task to EVAL, HOLD or DONE. While a run is active, finish, retry and general =org-edit todo= writes are accepted only from that run's terminal (=HC_TERMINAL_ID=), so a late result from an older worker cannot change a newer attempt.
 
-A worker appears in the Herdr app in the space named for its project, when the app's terminals show one (their =where= label starts with the project name), by its =herdr.space= label. Otherwise it stays hidden from the app but listed by =hc ls=, June and waybar, and reachable by its Org link. Spaces never decide identity or lifecycle.
+A worker appears in the Herdr app in the space named for its project, when the app's terminals show one (their =where= label starts with the project name), by its =herdr.space= label, else in main, and keeps its space when it moves to another account. With neither space it stays hidden from the app but listed by =hc ls=, June and waybar, and reachable by its Org link. Spaces never decide identity or lifecycle.
 
 A launch that hc cannot start at all (=spawn_failed=, a wrong launcher) holds the task; an hc failure such as a stopped core leaves it AUTO for a later run. A worker that blocks or exits during startup is linked and held with the terminal to read.
 

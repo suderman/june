@@ -105,27 +105,30 @@ EOF
   esac
 }
 
+# The herdr-app space named NAME, from a live terminal whose place reads
+# "NAME / TAB", or nothing.
+named_space() {
+  local address
+  address=$(on_host hc ls --json | jq -r --arg p "$1" '
+    first(.terminals[] | select((.where // "") | ascii_downcase | sub("^\\[[0-9]+\\] "; "") | startswith(($p | ascii_downcase) + " / ")) | .address) // empty')
+  [[ -z $address ]] || on_host hc get --json "$address" | jq -r '.labels["herdr.space"] // empty'
+}
+
 # The herdr-app space a resumed session opens in: the one named for the task's
-# project when its terminals show one, else SPACE (the shown space on a desktop),
-# else none, which keeps it hidden from the app but in hc ls. org-dispatch names
-# its sessions "auto · HEADING"; their project is the Org file whose Sessions
-# link names this session.
+# project when its terminals show one, else main, else SPACE (the shown space on
+# a desktop), else none, which keeps it hidden from the app but in hc ls.
+# org-dispatch names its sessions "auto · HEADING"; their project is the Org
+# file whose Sessions link names this session.
 space_for() {
-  local fallback=${1:-} project='' address
+  local fallback=${1:-} project='' space=''
   if [[ ${name:-} == "auto · "* ]]; then
     project=$(grep -rlF --include='*.org' --exclude='archive*' --exclude='*.sync-conflict-*' \
       ":$session@" "$HOME/org" 2>/dev/null | head -n1 || true)
     [[ -z $project ]] || project=$(basename "$project" .org)
   fi
-  if [[ -n $project ]]; then
-    address=$(on_host hc ls --json | jq -r --arg p "$project" '
-      first(.terminals[] | select((.where // "") | ascii_downcase | sub("^\\[[0-9]+\\] "; "") | startswith(($p | ascii_downcase) + " / ")) | .address) // empty')
-    if [[ -n $address ]]; then
-      on_host hc get --json "$address" | jq -r '.labels["herdr.space"] // empty'
-      return
-    fi
-  fi
-  printf '%s\n' "$fallback"
+  [[ -z $project ]] || space=$(named_space "$project")
+  [[ -n $space ]] || space=$(named_space main)
+  printf '%s\n' "${space:-$fallback}"
 }
 
 # Start the saved session again in a new terminal of its own, labelled so this
@@ -165,8 +168,11 @@ jump() {
     target=$(resume "$(space_for "$(herdr-app status | jq -r '.space // empty')")")
     [[ -n $target ]] || die "could not resume $agent:$session"
   elif [[ -z $(hc get --json "$target" | jq -r '.labels["herdr.space"] // empty') ]]; then
-    # A hidden worker: show it in the current space.
-    hc label "$target" "herdr.space=$(herdr-app status | jq -r '.space // empty')" >/dev/null
+    # A hidden worker: show it in main, so it is not lost in whatever space is
+    # showing; the current space only when there is no main.
+    space=$(named_space main)
+    [[ -n $space ]] || space=$(herdr-app status | jq -r '.space // empty')
+    hc label "$target" "herdr.space=$space" >/dev/null
   fi
   raise_app
   herdr-app 'do' agent.focus --terminal "$target" >/dev/null
