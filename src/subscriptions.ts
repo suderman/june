@@ -225,14 +225,18 @@ export function createSubscriptions(options: {
 					if (page === undefined) return;
 				}
 				const learnUntil = doc.learnUntil ?? 0;
+				const reads = lastTaken(page.events, learnUntil, doc.runs, host);
 				let settled = false;
 				for (const event of page.events) {
 					if (stopped) return;
 					const learnOnly = event.at < learnUntil;
-					// Learned events read no Org; before the first live one, Org is read once for each run they changed.
+					// Leftovers first: a learned run that missed its Org read, such as one a stop cut short.
 					if (!learnOnly && !settled) settled = await settle();
 					const tracked = (await harness.snapshot(Subscriptions, BG))?.runs[event.task] as Tracked | undefined;
-					const observed = event.host === host && event.kind !== "launched" && !learnOnly ? await observe(event, tracked) : undefined;
+					// A learned event reads Org only when it is the last one in the page its run will take, at the moment it is
+					// read, as a live one does, so what Org shows then is what later news is measured from.
+					const read = event.host === host && event.kind !== "launched" && (!learnOnly || reads.has(event.seq));
+					const observed = read ? await observe(event, tracked) : undefined;
 					let parity: ParityRecord | undefined;
 					await root.commit(async (tx) => {
 						parity = undefined;
@@ -242,8 +246,12 @@ export function createSubscriptions(options: {
 						if (event.host === host) {
 							parity = await apply(tx, d, event, observed, learnOnly, page!.log);
 							// Only an event the run took counts; an ignored one (an older run's, a status after the end) leaves it.
+							// One taken without its Org read is marked, for the next settle.
 							const t = d.runs[event.task];
-							if (learnOnly && t?.seq === event.seq) d.runs[event.task] = { ...t, unsettled: true };
+							if (learnOnly && t?.seq === event.seq && event.kind !== "launched") {
+								const { unsettled: _unsettled, ...rest } = t;
+								d.runs[event.task] = observed === undefined ? { ...rest, unsettled: true } : rest;
+							}
 						}
 						d.cursor = event.seq;
 						for (const [task, t] of Object.entries(d.runs)) if (t.ended !== undefined && at - t.ended > FORGET_MS) delete d.runs[task];
@@ -261,9 +269,9 @@ export function createSubscriptions(options: {
 		};
 
 		/**
-		 * Read Org once for each run changed only by learned events, and take what it shows as the state later news is
-		 * measured from. Org cannot show a blocked worker, so a learned block stands while Org shows the task at work.
-		 * The mark is kept in the doc, so a settle cut short by a stop runs on the next tick.
+		 * Read Org for each run a learned event changed without its Org read, and take what it shows as the state later
+		 * news is measured from. Org cannot show a blocked worker, so a learned block stands while Org shows the task at
+		 * work. The mark is kept in the doc, so a settle cut short by a stop runs on the next tick.
 		 */
 		const settle = async (): Promise<true> => {
 			const runs = ((await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined)?.runs ?? {};
@@ -350,6 +358,33 @@ export function createSubscriptions(options: {
 		};
 	};
 	return { start };
+}
+
+/**
+ * The sequence numbers of the learned events (before LEARN_UNTIL, from HOST, given the runs known in RUNS) that are each task's
+ * last one in EVENTS its run will take, by the rules `apply` ignores events with: another host's, an older run's, or
+ * a worker state with no open run. Those are the learned events that read Org.
+ */
+function lastTaken(events: readonly RunEvent[], learnUntil: number, runs: Record<string, Tracked>, host: string): Set<number> {
+	const runOf = new Map<string, { run?: string; started?: number; ended: boolean }>();
+	const last = new Map<string, number>();
+	for (const event of events) {
+		if (event.at >= learnUntil || event.host !== host) continue;
+		const known = runs[event.task];
+		const t = runOf.get(event.task) ?? { ...(known?.run !== undefined ? { run: known.run } : {}), ...(known?.started !== undefined ? { started: known.started } : {}), ended: known?.ended !== undefined };
+		runOf.set(event.task, t);
+		if (t.run !== undefined && event.run !== undefined && event.run !== t.run && (event.started ?? 0) < (t.started ?? 0)) continue;
+		if (event.kind === "launched") {
+			if (event.run !== t.run) Object.assign(t, { run: event.run, started: event.started ?? event.at, ended: false });
+		} else if (event.kind === "status") {
+			if (t.run !== undefined && t.run === event.run && !t.ended) last.set(event.task, event.seq);
+		} else {
+			last.set(event.task, event.seq);
+			if (event.run !== undefined && event.run !== t.run) Object.assign(t, { run: event.run, started: event.started ?? event.at });
+			t.ended = true;
+		}
+	}
+	return new Set(last.values());
 }
 
 /** What the runner said happened, when Org cannot be read. */

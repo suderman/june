@@ -699,10 +699,11 @@ test("learned runs take their state from Org, not from an ignored late event, so
 		appendRunEvent(log, { kind: "status", host: "kit", task: id, run: "r1", started, status: "working", at: at + 2 });
 		appendRunEvent(log, { kind: "status", host: "cog", task: id, run: "r9", started, status: "blocked", at: at + 3 });
 	} });
-	await caughtUp(s, 4);
-	await until(async () => (await s.doc()).runs[id]?.unsettled === undefined, 8000);
-	assert.equal((await s.doc()).runs[id]!.signal, "reviewing", "Org's reading, not the finish's outcome");
 	await s.followIt(id, "Reviewed");
+	await caughtUp(s, 4);
+	const learned = (await s.doc()).runs[id]!;
+	assert.deepEqual([learned.signal, learned.unsettled], ["reviewing", undefined], "Org's reading as the finish was read, not its outcome");
+	// The verdict at once, with no pause after the learned events: Org's change belongs to its own event.
 	replace(s.file, heading("EVAL", "Reviewed", id, ":REVIEW: agent\n:REVIEW_PHASE: human\n"));
 	s.append({ kind: "task-changed", task: id, note: "agent review: human" });
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
