@@ -213,7 +213,7 @@ export function line(item: Item, now: number, maxTries?: number): string {
 }
 
 const RULE = () =>
-	`When you tell ${user()} you will do something and do not finish it in the same turn, open an item for it with open_item before you reply, so it is not lost when the conversation moves on. Keep items light and your own: a lookup, a list, a follow-up, a check. Anything that grows into real work belongs in an Org task for a clanker; queue it and close the item. Keep each item current with update_open_item as you work on it, and close it with close_open_item once it is done or no longer wanted. A question for ${user()} does not stop an item: pin it on the item and do every step that does not depend on the answer; set the item waiting on ${user()} only when nothing else can move. Ask ${user()} your pinned questions together, once, and mark them asked.`;
+	`When you tell ${user()} you will do something and do not finish it in the same turn, open an item for it with open_item before you reply, so it is not lost when the conversation moves on. Keep items light and your own: a lookup, a list, a follow-up, a check. Anything that grows into real work belongs in an Org task for a clanker; queue it and close the item. Keep each item current with update_open_item as you work on it, and close it with close_open_item once it is done or no longer wanted. A question for ${user()} does not stop an item: pin it on the item and do every step that does not depend on the answer; set the item waiting on ${user()} only when nothing else can move. Never hand ${user()} a step your own tools can do. Ask ${user()} your pinned questions together, once, and mark them asked.`;
 
 export function createOpenExtension(options: { files: () => PromptFiles; state: string; maxTries: () => number | undefined; now?: () => Date }) {
 	const now = () => (options.now?.() ?? new Date()).getTime();
@@ -232,6 +232,7 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 			for: opt(str({ description: `Who it is for, when not just ${user()}: "${user()}, for Ness"` })),
 			waiting: opt(waiting),
 			question: opt(str({ description: `A question for ${user()} pinned on it, if any` })),
+			asked: opt(bool({ description: `True when you are putting its question to ${user()} in this reply` })),
 			source: opt(str({ description: "An Org link to where it came from, such as a project file or a timeline moment" })),
 		}),
 		// A rerun finds the same item already open and opens nothing.
@@ -248,7 +249,7 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 					...(args.for?.trim() ? { for: args.for.trim() } : {}),
 					waiting: (args.waiting as Waiting | undefined) ?? "june",
 					next: args.next.trim(),
-					...(args.question?.trim() ? { question: args.question.trim() } : {}),
+					...(args.question?.trim() ? { question: args.question.trim(), ...(args.asked ? { asked: at } : {}) } : {}),
 					...(args.source?.trim() ? { source: args.source.trim() } : {}),
 					opened: at,
 					updated: at,

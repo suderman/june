@@ -11,6 +11,7 @@
 ;;   org-edit-update-task FILE HEADING JSON
 ;;   org-edit-reschedule-task FILE id:UUID WHEN JSON
 ;;   org-edit-reassign-task FILE id:UUID JSON (revision, request, note, agents)
+;;   org-edit-pause-task FILE id:UUID JSON (revision, request, note): queued AUTO to HOLD
 ;;   org-edit-reply     FILE HEADING JSON (who, text): the user's Dialog reply
 ;;
 ;; Task content updates use a read revision and preserve old wording in Dialog.
@@ -690,7 +691,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
            ;; reschedule-task), but not new Scope, which would change the work it was queued for.
            (unless (or (member (org-get-todo-state) (cons nil (org-dispatch-task-states "resumable")))
                        (and (equal (org-get-todo-state) "AUTO") (not (plist-member spec :scope))))
-             (error "only plain, TODO, HOLD or EVAL tasks can be updated, and queued AUTO tasks only renamed; never active work"))
+             (error "only plain, TODO, HOLD or EVAL tasks can be updated, and queued AUTO tasks only renamed; pause a queued task with pause-task to change its Scope; never active work"))
            (when (org-dispatch--in-loop-p)
              (error "task has a review contract; ask Jon before changing scope"))
            (when-let* ((host (org-entry-get nil "HOST")))
@@ -853,6 +854,42 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
              (format "Reassigned from %s to %s. %s" (or old "the default agent") (string-join agents " ") note))))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
                         (agents . ,(vconcat (split-string (or (org-entry-get nil "AGENTS") ""))))
+                        (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
+                        (written . ,(if replay :false t)))))) t)
+    (princ (concat (org-dispatch--json result) "\n"))))
+
+;; A queued task's Scope and permissions change only at HOLD, through update-task and resume.
+(defun org-edit-pause-task ()
+  "Park a queued, unclaimed AUTO task at HOLD: JSON with revision, request and note.
+Keeps ID, SCHEDULED, agents, prerequisites, approvals and history, and appends the
+reason to Dialog, so June can amend the task and resume it herself."
+  (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "pause-task FILE id:UUID JSON"))
+               (spec (json-parse-string json :object-type 'plist))
+               (revision (plist-get spec :revision)) (request (plist-get spec :request))
+               (note (plist-get spec :note))
+               (create-lockfiles t) (file-precious-flag t) (result nil))
+    (cl-loop for (key _value) on spec by #'cddr do
+             (unless (memq key '(:revision :request :note))
+               (error "unknown pause-task field %s" key)))
+    (unless (and (string-match-p "\\`id:[[:alnum:]][[:alnum:]-]*\\'" heading)
+                 (stringp revision) (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)
+                 (stringp request) (not (string-empty-p request))
+                 (stringp note) (not (string-empty-p (string-trim note)))
+                 (not (string-match-p "[\n\r]" (concat request note))))
+      (error "pause-task needs id:UUID, revision SHA256, request and one-line note"))
+    (setq file (org-edit--live-file file))
+    (org-edit--at
+     file heading
+     (lambda ()
+       (let ((replay (equal request (org-entry-get nil "JUNE_PAUSE"))))
+         (unless replay
+           (org-edit--check-queued file revision "pause")
+           (org-dispatch--headline nil "HOLD")
+           (org-todo "HOLD")
+           (org-entry-put nil "JUNE_PAUSE" request)
+           (org-dispatch--append "Dialog" (org-dispatch--entry "June"
+             (format "Paused the queued task at HOLD before it started. %s Re-read Scope and Dialog before resuming." note))))
+         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
                         (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
                         (written . ,(if replay :false t)))))) t)
     (princ (concat (org-dispatch--json result) "\n"))))

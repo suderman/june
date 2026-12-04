@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
 import { prompt as loosePrompt } from "../src/loose.ts";
 import { heldNow, holdNights } from "../src/notify.ts";
-import { due, type Item, parse, passPrompt, render, stamp, summary } from "../src/open.ts";
+import { createOpenExtension, due, type Item, parse, passPrompt, render, stamp, summary } from "../src/open.ts";
 import { setUser } from "../src/user.ts";
 import { ask, attachView, lines, openTestDaemon, tempDir, until } from "./helpers.ts";
 
@@ -210,4 +210,16 @@ test("the evening look sees her open items for the day's account, but does not a
 	assert.match(text, /Your open items, what you told Alex you would do, so the day's account knows what is still open:\nStill open:\n- \[a1\] Card list/);
 	assert.match(text, /They are not loose ends to ask about\. Mention one only if it has waited on Alex for more than a day, or is stuck/);
 	assert.doesNotMatch(loosePrompt({ day: "2026-12-03", chatting: false, journal: undefined, instructions: "" }), /open items/);
+});
+
+test("open_item can mark its question asked as it opens", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const file = join(tmp.dir, "OPEN.org");
+	const extension = createOpenExtension({ files: () => ({ openFile: file }) as never, state: tmp.dir, maxTries: () => 3, now: () => new Date(at(18, 58)) });
+	const open = extension.tools!.find((tool) => tool.name === "open_item")!;
+	await (open.execute as (args: unknown) => Promise<unknown>)({ title: "Schedule the watch", next: "Queue it", question: "Publish or only alert?", waiting: "user", asked: true });
+	const [opened] = parse(readFileSync(file, "utf8")).items;
+	assert.equal(opened!.asked, at(18, 58));
+	assert.equal(due(opened!, config, true), undefined, "an asked question is not asked again");
 });

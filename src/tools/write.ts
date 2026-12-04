@@ -72,7 +72,7 @@ export class OrgWrites {
 		const line = locate(lines, heading, this.#org.rel(path));
 		const current = parseHeading(lines[line - 1]!, line)!.state;
 		if (current === state) return { file: this.#org.rel(path), heading: lines[line - 1], written: false };
-		if (current === "AUTO") throw new Error("An AUTO task belongs to the dispatcher until an agent finishes it");
+		if (current === "AUTO") throw new Error("An AUTO task belongs to the dispatcher until an agent finishes it; to change a queued one, use org_pause_task");
 		if ((current ?? "") !== expected.trim().toUpperCase()) throw new Error(`Expected ${expected || "no state"}, found ${current ?? "no state"}; read it again`);
 		// Org checks again as it saves, in case the file changed since this read.
 		const check = current === undefined ? [] : ["--expect", current];
@@ -153,7 +153,7 @@ export function createOrgWriteExtension(config: Config, org: Org, instance: stri
 			}),
 			defineTool({
 				name: "org_update_task",
-				description: `Correct an existing task's stale title and/or Scope when ${user()} asks to organize or update their work. Read the whole task and Dialog with org_read_task first and pass its revision. Keeps state, priority, tags, dates, prerequisites, checklist and history; records replaced content and the reason in Dialog. scope replaces only a direct Scope section's prose. If none exists, it replaces the heading's own prose below metadata, before child sections. Old prose stays in Dialog. Never expand permissions, waive approval gates or rewrite Dialog. Refuses AUTO, PROG, DONE, active/unknown workers and review-contract tasks. Stop/reconcile active work first; this tool never resumes or launches anything. A remote task needs that host's June. Requires updated installed org-edit; never bypass a refusal with raw edits.`,
+				description: `Correct an existing task's stale title and/or Scope when ${user()} asks to organize or update their work. Read the whole task and Dialog with org_read_task first and pass its revision. Keeps state, priority, tags, dates, prerequisites, checklist and history; records replaced content and the reason in Dialog. scope replaces only a direct Scope section's prose. If none exists, it replaces the heading's own prose below metadata, before child sections. Old prose stays in Dialog. Never expand permissions, waive approval gates or rewrite Dialog. Refuses AUTO, PROG, DONE, active/unknown workers and review-contract tasks; to change a queued AUTO task, park it first with org_pause_task, then update it and requeue it with org_resume_task yourself. Stop/reconcile active work first; this tool never resumes or launches anything. A remote task needs that host's June. Requires updated installed org-edit; never bypass a refusal with raw edits.`,
 				parameters: obj({
 					file,
 					heading,

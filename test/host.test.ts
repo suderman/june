@@ -309,6 +309,21 @@ test("the runner's resident Emacs answers reads during a slow pass, refuses slow
 	await writeFile(f.file, queued("kit"));
 	await daemon.edit(["reassign-task", f.file, "id:5b0f5e1a-1111-4222-8333-444455556666", spec(queued("kit"))], 0);
 	assert.match(await readFile(f.file, "utf8"), /:AGENTS: +pi/);
+
+	// A queued task can be parked at HOLD to change it, keeping its schedule; a replay writes nothing more.
+	const scheduled = queued("kit").replace("* AUTO Queued work\n", "* AUTO Queued work\nSCHEDULED: <2099-01-02 Fri 05:00>\n");
+	await writeFile(f.file, scheduled);
+	const pause = (revision: string) => JSON.stringify({ revision, request: "inst:pause", note: "Jon approved publishing once both signals arrive." });
+	await assert.rejects(daemon.edit(["pause-task", f.file, "id:5b0f5e1a-1111-4222-8333-444455556666", pause("0".repeat(64))], 0), /revision changed/);
+	const paused = JSON.parse((await daemon.edit(["pause-task", f.file, "id:5b0f5e1a-1111-4222-8333-444455556666", pause(revisionOf(scheduled))], 0)).trim().split("\n").at(-1)!);
+	assert.deepEqual([paused.state, paused.written], ["HOLD", true]);
+	const after = await readFile(f.file, "utf8");
+	assert.match(after, /^\* HOLD Queued work\nSCHEDULED: <2099-01-02 Fri 05:00>/);
+	assert.match(after, /Paused the queued task at HOLD before it started\. Jon approved publishing/);
+	const replay = JSON.parse((await daemon.edit(["pause-task", f.file, "id:5b0f5e1a-1111-4222-8333-444455556666", pause(revisionOf(scheduled))], 0)).trim().split("\n").at(-1)!);
+	assert.equal(replay.written, false);
+	assert.equal(await readFile(f.file, "utf8"), after);
+	await assert.rejects(daemon.edit(["pause-task", f.file, "id:5b0f5e1a-1111-4222-8333-444455556666", JSON.stringify({ revision: revisionOf(after), request: "inst:again", note: "n" })], 0), /only an AUTO task/);
 });
 
 /** An Org tree, runtime and inert hc for one real dispatcher pass, as test-org-dispatch builds them. */

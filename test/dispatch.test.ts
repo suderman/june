@@ -727,6 +727,24 @@ const liveContent = {
 	limits: "Preserve records, downloads and surrounding content; targeted rollback only; no staging, theme/plugin deploy, database push or client mail",
 };
 
+test("a queued task is paused, then resumed with live-content approval and its schedule kept", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	const original = "* AUTO Watch for the release\nSCHEDULED: <2099-01-02 Fri 05:00>\n:PROPERTIES:\n:ID: resume123\n:HOST: kit\n:AGENTS: pi\n:END:\n** Scope\nWatch only.\n";
+	await writeFile(f.project, original);
+	const pause = { file: request.file, heading: "id:resume123", note: "Alex approved publishing once both signals arrive.", key: "inst:pause1" };
+	await assert.rejects(f.dispatch.pause({ ...pause, revision: "x" }), /revision must be the SHA256/);
+	const paused = await f.dispatch.pause({ ...pause, revision: await f.revision() });
+	assert.deepEqual([paused.state, paused.written, paused.file], ["HOLD", true, request.file]);
+	assert.equal((await f.dispatch.pause({ ...pause, revision: await f.revision() })).written, false, "a replay writes nothing");
+	await f.dispatch.resume({ file: request.file, heading: "id:resume123", expected: "HOLD", host: "kit", note: "Alex approved publishing once both signals arrive.", key: "inst:pause2", liveContent, revision: await f.revision() }, idleHerdr);
+	const auto = await readFile(f.project, "utf8");
+	assert.match(auto, /^\* AUTO Watch for the release\nSCHEDULED: <2099-01-02 Fri 05:00>/);
+	assert.deepEqual(JSON.parse(/^:LIVE_CONTENT: +(.+)$/m.exec(auto)![1]!), liveContent);
+	assert.match(auto, /- June .*Paused the queued task at HOLD before it started/);
+	await assert.rejects(f.dispatch.pause({ ...pause, key: "inst:pause3", revision: "0".repeat(64) }), /revision changed/);
+});
+
 test("scoped live-content approval crosses real resume and prompt rendering without granting deploy", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
 	t.after(f.cleanup);

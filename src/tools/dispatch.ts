@@ -509,6 +509,30 @@ export class Dispatch {
 		}
 	}
 
+	/** Park an unclaimed AUTO task at HOLD so its Scope and approvals can change before an explicit resume. */
+	async pause(request: StopTaskRequest) {
+		const { file, heading, revision, key, note } = request;
+		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(heading)) throw new Error("heading must be id:UUID of the queued task");
+		if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
+		if (!note.trim() || /[\n\r]/.test(note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction`);
+		const path = await this.#target(file);
+		const out = await this.#commands.edit([
+			"pause-task", path, heading, JSON.stringify({ revision, request: key, note: note.trim() }),
+		], 120_000).catch((error: Error) => {
+			if (/usage: org-edit todo\|schedule\|deadline|not a resident Org command/.test(error.message))
+				throw new Error(`The installed org-edit cannot pause queued AUTO tasks and wrote nothing; ${user()} needs to update June's Nix input and activate it.`);
+			throw error;
+		});
+		try {
+			const result = JSON.parse(out.trim().split("\n").at(-1)!) as { id: string; state: string | null; scheduled: string | null; written: boolean };
+			if (heading !== `id:${result.id}` || typeof result.written !== "boolean" || (result.written && result.state !== "HOLD"))
+				throw new Error("unexpected pause result");
+			return { ...result, file: this.#org.rel(path) };
+		} catch (cause) {
+			throw new Error("org-edit did not confirm the pause; re-read the whole task and Dialog before retrying", { cause });
+		}
+	}
+
 	/** Change who runs an unclaimed AUTO task, keeping its state, schedule, prerequisites and follow. */
 	async reassign(request: ReassignRequest) {
 		const { file, heading, revision, key, note, agents } = request;
@@ -911,6 +935,24 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 					const note = result.written
 						? "Report who now runs it and that its schedule is unchanged. The task stays queued; no worker was started, and your existing follow continues."
 						: "This reassignment was already recorded. Nothing was written on replay; re-read the task before reporting who runs it.";
+					return { output: [{ type: "text", text: `${JSON.stringify(result, null, 1)}\n${note}` }] };
+				},
+			}),
+			defineTool({
+				name: "org_pause_task",
+				description: `Park a queued AUTO task that has not started at HOLD, so you can change it yourself: when ${user()} changes what a queued task should do or what it may do (its Scope, cadence, cutoff or an approval such as live publication), read the whole task and Dialog with org_read_task, pause it here, re-read it, correct the Scope with org_update_task, then requeue it with org_resume_task (passing liveContent or deployment when ${user()} approved one). Do all of it in the same turn and never ask ${user()} to park the task for you. Keeps the ID, SCHEDULED, agents, prerequisites, approvals and history, and records the reason in Dialog. Starts and stops no worker. For only a new start time use org_reschedule_task, for only a new worker org_reassign_task, and for a running task org_stop_task. Refuses claimed tasks, active or uncertain workers, remote tasks or sessions, review loops and stale reads; if busy or changed, re-read before retrying.`,
+				parameters: obj({
+					file: str({ description: "Org agenda file under ~/org" }),
+					heading: str({ description: "id:UUID of the queued AUTO task, from org_read_task" }),
+					revision: str({ description: "Exact revision returned by org_read_task" }),
+					note: str({ description: `One line recording ${user()}'s change that needs the pause, naming ${user()} rather than writing you` }),
+				}),
+				replay: "safe",
+				execute: async (args, api) => {
+					const result = await dispatch.pause({ ...args, key: `${instance}:${api.taskId}` });
+					const note = result.written
+						? "The task is at HOLD with its schedule kept; no worker was started or stopped. Now re-read it, make the change, and requeue it with org_resume_task in this same turn."
+						: "This pause was already recorded. Nothing was written on replay; re-read the task before you change or resume it.";
 					return { output: [{ type: "text", text: `${JSON.stringify(result, null, 1)}\n${note}` }] };
 				},
 			}),
