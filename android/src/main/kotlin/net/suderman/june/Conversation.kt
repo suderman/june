@@ -338,12 +338,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
                     )
                     Row(Modifier.fillMaxWidth().padding(top = if (header != null) 8.dp else 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val ready = decisions
-                        if (ready != null && avatar != null) {
-                            if (link.checking) Spacer(Modifier.size(40.dp))
-                            else androidx.compose.runtime.key(link.presentation) { LiveBadge(link, ready, avatar) }
-                            Spacer(Modifier.width(8.dp))
-                        }
                         val needsYou = detail != null && (0 until detail.length()).any { detail.getJSONObject(it).optBoolean("needsYou") }
                         Text(
                             (said?.optString("text").takeIf { link.status is LinkStatus.Linked } ?: statusLine(link)).let { if (detail != null && detail.length() > 0) it + if (showFollows) "  ▴" else "  ▾" else it },

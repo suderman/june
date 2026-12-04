@@ -18,8 +18,6 @@ export { board, compose, light, live, looks, scenery, strip };
 const memory = { sides: {}, poseIds: {}, livePoses: {} };
 let poses = [];
 let rooms = { rooms: [], plates: [], props: [] };
-let liveArt = {};
-let chibiArt = {};
 
 /**
  * Read the avatar sets: the app's base set, and the daemon's (Jon's art) when it has one, which wins where both name a
@@ -28,19 +26,11 @@ let chibiArt = {};
 export function setArt(manifest, daemon) {
 	const sets = (daemon ? [[daemon, "daemon:"], [manifest, ""]] : [[manifest, ""]]).map(([m, prefix]) => ({
 		poses: compose.readPoses(m, prefix),
-		live: live.readLive(m, prefix),
-		chibi: live.readChibi(m, prefix),
 		scenery: scenery.readScenery(m, prefix),
 	}));
 	// Real art only, once there is any: the base set's drawn placeholders are left out, as on the desktop.
 	poses = compose.mergePoses(sets.map((s) => s.poses));
 	rooms = scenery.mergeScenery(sets.map((s) => s.scenery));
-	liveArt = {};
-	chibiArt = {};
-	for (let i = sets.length - 1; i >= 0; i--) {
-		Object.assign(liveArt, sets[i].live);
-		Object.assign(chibiArt, sets[i].chibi);
-	}
 	return poses.length;
 }
 
@@ -137,19 +127,3 @@ export function consoleStrip(items, state, holding) {
 	return panels(items, state, holding).map((panel) => ({ id: panel.id, live: panel.live === true, lines: looks.lines(panel, "app"), takeMenu: compose.takeMenu(panel) }));
 }
 
-/**
- * Live June now (live.mjs): what she is doing from the view and the clock, `idleSince` being when her last run ended,
- * and the art for it, the set's sipping loop standing in for a state it lacks.
- */
-export function liveNow(items, state, linked, idleSince, now) {
-	const which = live.liveState({ view: { items, state }, linked, now: new Date(now), idleSince, once: null });
-	return { state: which, art: liveArt[which] ?? liveArt.sipping ?? null };
-}
-
-/** A newly picked face since `seen` (a reply's id), with its chibi for her brief reaction; an empty object when none. */
-export function reactionTo(items, seen) {
-	const face = live.newFace(items, seen);
-	if (!face) return {};
-	const art = live.reactionArt(chibiArt, compose.chain(face.expression));
-	return { id: face.id, expression: face.expression, url: art ? art.url : null };
-}
