@@ -580,7 +580,9 @@ export function rosterView(agents, now) {
 		const b = entry.battery;
 		const hasLevel = b && typeof b.weekly === "number";
 		const remoteQuota = b && typeof b.reason === "string" && b.reason.indexOf("quota is read on") === 0;
-		const available = st === "idle" && (hasLevel || remoteQuota || !b);
+		// A busy clanker with room for another task is still available.
+		const room = st === "idle" || (busy && typeof entry.running === "number" && entry.running < entry.tasks);
+		const available = room && (hasLevel || remoteQuota || !b);
 		const statusLabel = st === "idle" ? "IDLE" : st.indexOf("working") >= 0 ? "WORKING" : busy ? "BUSY" : st === "invalid" ? "INVALID" : "OFFLINE";
 		const spec = [c.host ?? "", c.harness ?? "", c.model ?? "", c.effort ?? ""].filter((s) => s !== "").join(" · ");
 		const s = entry.stats;

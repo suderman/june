@@ -958,7 +958,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
 (ert-deftest roster-agents-launch-with-their-card-and-become-the-task-agent ()
   ;; June picks among AGENTS. The card's model, effort and instructions reach the
   ;; harness, the terminal carries june.agent so June shows it busy, the task
-  ;; names the agent from then on, and a second task in the pass skips it.
+  ;; names the agent from then on, and a second task in the pass counts it as taken.
   (let* ((bin (make-temp-file "june-bin" t))
          (org-dispatch-june (expand-file-name "june" bin))
          (calls (expand-file-name "calls" bin))
@@ -981,7 +981,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
            (should (equal (split-string (with-temp-buffer (insert-file-contents calls) (buffer-string)) "\n" t)
                           (let ((hs (string-join org-dispatch-launchable ",")))
                             (list (format "agents pick --json --host kit --harnesses %s --file %s bolt sprocket" hs (plist-get one :file))
-                                  (format "agents pick --json --host kit --harnesses %s --file %s --except bolt bolt sprocket" hs (plist-get two :file))))))
+                                  (format "agents pick --json --host kit --harnesses %s --file %s --taken bolt bolt sprocket" hs (plist-get two :file))))))
            (should (org-dispatch--launch (car chosen)))
            (let ((run (test-run-call)) (argv (test-argv)))
              (should (equal (car argv) "claude"))

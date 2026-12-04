@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES } from "../src/accounts.ts";
-import { assignRosterAgents, batteryOf, choose, computeStanding, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseRoster, projectOf, readClankers } from "../src/roster.ts";
+import { assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -106,6 +106,7 @@ test("a clanker's memory follows its directives at launch, newest lessons kept w
 	const card = { name: "Pax", slug: "pax", host: "kit", harness: "claude" as const, instructions: "Writes code.", dir, problems: [] };
 	assert.equal(launchInstructions({ ...card, dir: undefined }), "Writes code.", "a card without a folder has only its directives");
 	assert.match(launchInstructions(card), /^Writes code\.\n\nYour memory is .*clankers\/pax\/MEMORY\.org\. It holds nothing yet\.\n\nBefore you finish, keep each lesson/);
+	assert.match(launchInstructions(card), /Other sessions of you may be working other tasks at the same time/, "a card that may multitask is told so");
 	await writeFile(join(dir, "MEMORY.org"), "#+TITLE: Pax's memory\n\n- Run the typecheck before tests.\n");
 	const text = launchInstructions(card);
 	assert.match(text, /holds what you learned in earlier sessions:\n\n#\+TITLE: Pax's memory\n\n- Run the typecheck before tests\.\n\nBefore you finish/);
@@ -222,7 +223,7 @@ test("computeStanding combines roster cards, live workers, and account battery",
 	hosts.set("cog", []);
 	const standing = computeStanding([bolt!, rivet!, cid], hosts, logins, quotas, "kit", () => true, now);
 	assert.deepEqual(standing.map((s) => [s.card.slug, s.status, s.terminal, s.battery && "account" in s.battery ? [s.battery.account, s.battery.weekly] : undefined]), [
-		["bolt", "busy (working)", "kit/t3", undefined],
+		["bolt", "busy (working)", "kit/t3", ["claude1", 75]],
 		["rivet-jr", "idle", undefined, ["codex1", 40]],
 		["cid", "idle", undefined, ["claude1", 75]],
 	], "a clanker on another host shows the daemon's reading of the same accounts");
@@ -395,4 +396,59 @@ test("each harness with a login gets the battery a raw session would spend, in t
 	assert.deepEqual("account" in rows[0]!.battery ? [rows[0]!.battery.account, rows[0]!.battery.weekly] : rows[0]!.battery, ["claude1", 75]);
 	assert.ok("reason" in rows[1]!.battery, "a harness whose quota is unread says why");
 	assert.deepEqual(batteryOf("agy", logins, quotas, now), { reason: "no agy login here" });
+});
+
+test("a clanker works up to its :TASKS: at once, and an idle candidate goes ahead of a working one", () => {
+	const cards = parseRoster(`* Pax
+:PROPERTIES:
+:HOST: kit
+:HARNESS: pi
+:TASKS: 2
+:END:
+
+* Nit
+:PROPERTIES:
+:HOST: kit
+:HARNESS: pi
+:END:
+
+* Odd
+:PROPERTIES:
+:HOST: kit
+:HARNESS: pi
+:TASKS: none
+:END:
+`);
+	assert.deepEqual(cards.map((c) => c.tasks), [2, undefined, undefined]);
+	assert.deepEqual(cards[2]!.problems, [":TASKS: none is not a whole number of at least 1"]);
+	const worker = (terminal: string, task: string, rosterAgent: string) => ({ host: "kit", terminal, agent: "pi", status: "working", cwd: "/w", task, rosterAgent });
+	const logins = [{ name: "pi1", harness: "pi" as const, provider: "openai" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
+	const now = Date.UTC(2026, 10, 23, 12);
+	const quotas = [{ provider: "openai" as const, number: 1, fetched: Math.floor(now / 1000), windows: [{ name: "weekly", remaining: 60, resetAt: Math.floor((now + 100 * 3_600_000) / 1000) }] }];
+	const standing = (workers: ReturnType<typeof worker>[]) => computeStanding(cards.slice(0, 2), new Map([["kit", workers]]), logins, quotas, "kit", () => true, now);
+
+	const one = standing([worker("t1", "a", "pax")]);
+	assert.deepEqual(one.map((r) => [r.card.slug, r.status, r.running, r.tasks, r.terminal]), [
+		["pax", "busy (working)", 1, 2, "kit/t1"],
+		["nit", "idle", 0, DEFAULT_TASKS, undefined],
+	]);
+	assert.ok(one[0]!.battery, "a clanker with room for a task still shows its battery");
+	assert.equal(pickAgent(one, ["pax", "nit"]).result.chosen, "nit", "idle nit goes ahead of pax at work");
+	assert.equal(pickAgent(one, ["pax"]).result.chosen, "pax", "pax takes a second task when no one idle is named");
+	assert.equal(pickAgent(one, ["pax", "nit"], { taken: new Map([["nit", 1]]) }).result.chosen, "pax", "nit given a task this pass is no longer idle");
+	const full = pickAgent(one, ["pax"], { taken: new Map([["pax", 1]]) });
+	assert.equal(full.result.chosen, undefined, "a task given this pass counts against the limit");
+	assert.match(full.result.why, /pax: working 2 of its 2 tasks/);
+	assert.equal(pickAgent(one, ["pax", "nit"], { skipped: new Set(["nit"]) }).result.chosen, "pax", "a skipped agent is out altogether");
+	assert.equal(pickAgent(standing([worker("t1", "a", "pax"), worker("t2", "b", "pax")]), ["pax", "pi"]).result.chosen, "pi", "a full clanker falls through to an unnamed worker");
+});
+
+test("editClanker keeps a card's :TASKS: when the editor does not send it", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	editClanker(tmp.dir, { action: "save", name: "Pax", host: "kit", harness: "pi", tasks: "2" });
+	assert.equal(readClankers(tmp.dir)[0]!.tasks, 2);
+	editClanker(tmp.dir, { action: "save", original: "pax", name: "Pax", host: "kit", harness: "pi", instructions: "Careful." });
+	assert.equal(readClankers(tmp.dir)[0]!.tasks, 2);
+	assert.throws(() => editClanker(tmp.dir, { action: "save", original: "pax", name: "Pax", host: "kit", harness: "pi", tasks: 0 }), /tasks must be/);
 });

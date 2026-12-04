@@ -30,16 +30,18 @@ const USAGE = `usage:
   june org-work [--clean] [--keep PATH]... [--record FILE] [--after-days N] [--json]
                           this host's org-work folders and what the tidy rules make of them; --clean removes those due
   june agents [NAME] [--json]
-                          the clankers (clankers/*/CARD.org): each agent's host, harness, model and effort, whether it is busy,
-                          and its battery, the quota its harness has to spare there; NAME shows one agent's card
+                          the clankers (clankers/*/CARD.org): each agent's host, harness, model and effort, how many of its
+                          tasks (:TASKS:, 3 by default) it is working, and its battery, the quota its harness has to spare there; NAME shows one agent's card
   june agents leaderboard [--json]
                           per-agent run counts, completions, handoffs, parked runs, and average duration from june.sqlite
   june agents history [NAME] [--limit N] [--json]
                           recent dispatched runs (newest first), optionally for one agent
-  june agents pick NAME... [--host HOST] [--harnesses H,H] [--except A,A] [--file TASK.org] [--explain]
+  june agents pick NAME... [--host HOST] [--harnesses H,H] [--except A,A] [--taken A,A] [--file TASK.org] [--explain]
                           which of these agents, in your order, to give a task: the first available, unless a later
-                          one would lose quota at a reset within hours; a harness name (pi, claude, codex, agy) is
-                          an unnamed worker on it; the dispatcher passes its host and the harnesses it can start
+                          one would lose quota at a reset within hours; an idle agent goes ahead of one already working
+                          another task; a harness name (pi, claude, codex, agy) is an unnamed worker on it; the
+                          dispatcher passes its host, the harnesses it can start, and --taken, once for each task it
+                          gave an agent earlier in its pass; --except skips agents altogether
   june agents owners [--json]
                           the clankers whose card owns files (:OWNS:), with their host and each owned path in full;
                           the dispatcher gives an unassigned task in an owned file to its owners
@@ -53,7 +55,7 @@ const USAGE = `usage:
                           ones the follow and watch sent, from this host's parity record
   june start NAME [PROMPT...]
                           start clanker NAME here, in this terminal, on the account its harness picks; refuses
-                          while NAME is busy or works on another host
+                          while NAME works all the tasks it may at once, or works on another host
   june tasks [--json]     the dispatched tasks: what needs you, what is working, what is queued, and what finished today
   june transcript [--last N] [--since WHEN] [--detail] [--json]
                           the recent conversation as text: the last N entries (200 by default), or those since
@@ -1202,16 +1204,18 @@ async function agentsCommand(p: ReturnType<typeof paths>, args: string[], json: 
 		const { card, status, terminal, battery: b, stats: s } = rows[0]!;
 		const runSummary = s ? `#${s.rank}${s.level !== undefined ? ` · Lv.${s.level} ${s.title ?? ""} (${s.xp ?? 0} XP)` : ""} · ${s.runs} run${s.runs === 1 ? "" : "s"} (${s.completed} ok${s.handoffs ? `, ${s.handoffs} handoff` : ""}${s.parked ? `, ${s.parked} parked` : ""}${s.avgDurationMs ? `, ${formatDuration(s.avgDurationMs)} avg` : ""})` : undefined;
 		console.log(`${card.name} (${card.slug})`);
-		for (const [k, v] of [["host", card.host], ["harness", card.harness], ["model", card.model ?? "the harness's default"], ["effort", card.effort ?? "the harness's default"], ["status", terminal ? `${status} in ${terminal}` : status], ["battery", battery(b)], ["history", runSummary]] as const)
+		const load = rows[0]!.running ? `, ${rows[0]!.running} of ${rows[0]!.tasks} tasks` : "";
+		for (const [k, v] of [["host", card.host], ["harness", card.harness], ["model", card.model ?? "the harness's default"], ["effort", card.effort ?? "the harness's default"], ["status", terminal ? `${status} in ${terminal}${load}` : status], ["battery", battery(b)], ["history", runSummary]] as const)
 			if (v) console.log(`  ${k.padEnd(8)} ${v}`);
 		for (const problem of card.problems) console.log(`  problem  ${problem}`);
 		if (card.instructions) console.log(`\n${card.instructions}`);
 		return card.problems.length ? 1 : 0;
 	}
 	const width = Math.max(...rows.map((r) => r.card.name.length));
-	for (const { card, status, terminal, battery: b } of rows) {
+	for (const { card, status, terminal, running, tasks, battery: b } of rows) {
 		const kit = [card.harness, card.model, card.effort].filter(Boolean).join(" ");
-		console.log(`${card.name.padEnd(width)}  ${(card.host ?? "?").padEnd(4)}  ${kit.padEnd(28)}  ${(terminal ? `${status} ${terminal}` : status).padEnd(16)}  ${battery(b)}`);
+		const shown = terminal ? `${status} ${terminal}${running ? ` ${running}/${tasks}` : ""}` : status;
+		console.log(`${card.name.padEnd(width)}  ${(card.host ?? "?").padEnd(4)}  ${kit.padEnd(28)}  ${shown.padEnd(16)}  ${battery(b)}`);
 		for (const problem of card.problems) console.log(`${"".padEnd(width)}  ${problem}`);
 	}
 	return 0;
@@ -1460,8 +1464,7 @@ async function agentsOwners(p: ReturnType<typeof paths>, json: boolean): Promise
 }
 
 async function agentsPick(p: ReturnType<typeof paths>, args: string[], json: boolean): Promise<number> {
-	const { choose, findCard, launchInstructions } = await import("./roster.ts");
-	const a = await import("./accounts.ts");
+	const { pickAgent, launchInstructions } = await import("./roster.ts");
 	const flag = (name: string) => {
 		const i = args.indexOf(name);
 		if (i < 0) return undefined;
@@ -1474,37 +1477,17 @@ async function agentsPick(p: ReturnType<typeof paths>, args: string[], json: boo
 	const harnesses = flag("--harnesses")?.split(",");
 	// The task's Org file, so the instructions carry its project's notes and the clanker's lessons for that project.
 	const file = flag("--file");
-	// Agents the dispatcher has given a task earlier in this pass, not yet labelled busy.
-	const taken = new Set(flag("--except")?.split(",") ?? []);
+	// Agents to skip, such as those a handoff already tried.
+	const skipped = new Set(flag("--except")?.split(",") ?? []);
+	// Agents the dispatcher has given a task earlier in this pass, once per task, not yet labelled as working it.
+	const taken = new Map<string, number>();
+	for (const name of flag("--taken")?.split(",").filter(Boolean) ?? []) taken.set(name, (taken.get(name) ?? 0) + 1);
 	const names = args;
 	if (!names.length) {
 		console.error("june agents pick: name the candidates, in order");
 		return 2;
 	}
-	const rows = await rosterStanding(p);
-	type Option = import("./roster.ts").Option & { row?: import("./roster.ts").RosterEntry; legacy?: string };
-	const option = (row: import("./roster.ts").RosterEntry): Option => {
-		const b = row.battery;
-		const quota = b && "account" in b ? { weekly: b.weekly, hours: b.hours, rate: b.rate } : {};
-		const base = { name: row.card.slug, row, ...quota };
-		if (taken.has(row.card.slug)) return { ...base, available: false, reason: "given a task this pass" };
-		if (host && row.card.host !== host) return { ...base, available: false, reason: `works on ${row.card.host}` };
-		if (harnesses && !harnesses.includes(row.card.harness ?? "")) return { ...base, available: false, reason: `the dispatcher cannot start ${row.card.harness} yet` };
-		// A card on another host is available while idle; its quota is read there.
-		const spent = b && "reason" in b && !b.reason.startsWith("quota is read on");
-		return { ...base, available: row.status === "idle" && !spent, reason: spent ? (b as { reason: string }).reason : row.status };
-	};
-	const options: Option[] = names.flatMap((name): Option[] => {
-		const row = rows.find((r) => r.card === findCard(rows.map((x) => x.card), name));
-		if (row) return [option(row)];
-		// A harness name means an unnamed worker on it, as before the roster: always free, any number at once.
-		if (name in a.HARNESSES) {
-			if (harnesses && !harnesses.includes(name)) return [{ name, available: false, reason: `the dispatcher cannot start ${name} yet` }];
-			return [{ name, legacy: name, available: true, reason: `an unnamed ${name} worker` }];
-		}
-		return [{ name, available: false, reason: "not a clanker" }];
-	});
-	const result = choose(options);
+	const { result, options } = pickAgent(await rosterStanding(p), names, { host, harnesses, skipped, taken });
 	const picked = options.find((o) => o.name === result.chosen);
 	if (json)
 		console.log(
@@ -1544,8 +1527,8 @@ async function startCommand(p: ReturnType<typeof paths>, args: string[]): Promis
 		console.error(`june start: ${card.name} works on ${card.host}; start it there`);
 		return 1;
 	}
-	if (row.terminal) {
-		console.error(`june start: ${card.name} is busy in ${row.terminal}; one task at a time`);
+	if (row.terminal && (row.running ?? 0) >= (row.tasks ?? 1)) {
+		console.error(`june start: ${card.name} is working all ${row.tasks} of its tasks, the first in ${row.terminal}`);
 		return 1;
 	}
 	// Label this terminal as the agent's while it runs, so the roster shows it busy; the label goes when it stops.

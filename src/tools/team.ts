@@ -106,7 +106,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 
 	const statusTool = defineTool({
 		name: "clankers_status",
-		description: `Inspect live status of your team of clankers and hosts: who is idle or busy (with current task and terminal link), host reachability and CPU/memory load, provider quota and expiring resets, XP/level, current-model vs all-time stats, recent runs (with run IDs for clanker_rate_run), and each clanker's MEMORY.org. Call this before choosing a clanker or answering ${user()} about team status.`,
+		description: `Inspect live status of your team of clankers and hosts: who is idle or busy (with current task and terminal link, and how many of the tasks it may work at once it is working), host reachability and CPU/memory load, provider quota and expiring resets, XP/level, current-model vs all-time stats, recent runs (with run IDs for clanker_rate_run), and each clanker's MEMORY.org. Call this before choosing a clanker or answering ${user()} about team status.`,
 		parameters: obj({
 			clanker: opt(str({ description: "Optional clanker slug or name for full directives, full MEMORY.org lessons, and up to 10 recent runs" })),
 			includeMemory: opt(bool({ description: "Include every clanker's full MEMORY.org lessons in the team overview (default false; always true when clanker is specified)" })),
@@ -182,6 +182,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 					...(card.problems.length ? { problems: card.problems } : {}),
 					directives: single ? card.instructions : summarizeDirectives(card.instructions),
 					status,
+					...(entry.running ? { tasks: `working ${entry.running} of ${entry.tasks}` } : {}),
 					...(terminal ? { terminal } : {}),
 					...(liveWorker ? {
 						workingOn: {

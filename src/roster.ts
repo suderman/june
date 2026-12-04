@@ -3,7 +3,8 @@
 // harness's instructions. Its MEMORY.org is the clanker's own: lessons about how it works, given back to it at each
 // launch, with a heading named for a project holding lessons only for that project's tasks. What anyone working on a
 // project should know is in that project's notes.org instead, given to every clanker on its tasks. A card's :OWNS: names the files and directories it keeps, its area: an unassigned task in one goes to it,
-// and June hands it the deeper dives there. A clanker works one task at a time: it is busy while a live herdr terminal carries its june.agent label.
+// and June hands it the deeper dives there. A clanker works up to its :TASKS: at once (DEFAULT_TASKS without one), each in
+// its own live herdr terminal carrying its june.agent label; it is busy while one does, and full at its limit.
 // Accounts are not on the card; the harness's plain name picks one from quota on the clanker's host (src/accounts.ts).
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -14,6 +15,10 @@ import type { AgentSummary } from "./tools/herdr.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
+/** How many tasks a clanker works at once when its card has no :TASKS:. */
+export const DEFAULT_TASKS = 3;
+export const tasksOf = (card: Card) => card.tasks ?? DEFAULT_TASKS;
+
 export type Card = {
 	name: string;
 	/** The name as commands and labels write it: lowercase letters, digits and hyphens. */
@@ -22,6 +27,8 @@ export type Card = {
 	harness?: HarnessName;
 	model?: string;
 	effort?: string;
+	/** How many tasks it works at once, from :TASKS:; DEFAULT_TASKS without one. */
+	tasks?: number;
 	/** Files and directories it owns, as :OWNS: writes them (~/ allowed). */
 	owns?: string[];
 	/** The card's directives. */
@@ -67,6 +74,8 @@ export function parseRoster(text: string): Card[] {
 		if (cards.some((c) => c.slug === slug)) problems.push(`another agent is also called ${slug}`);
 		const owns = props.OWNS?.split(/\s+/).filter(Boolean) ?? [];
 		for (const path of owns) if (!path.startsWith("/") && !path.startsWith("~/")) problems.push(`:OWNS: ${path} is not an absolute or ~/ path`);
+		const tasks = props.TASKS === undefined ? undefined : /^[1-9]\d*$/.test(props.TASKS) ? Number(props.TASKS) : NaN;
+		if (Number.isNaN(tasks)) problems.push(`:TASKS: ${props.TASKS} is not a whole number of at least 1`);
 		cards.push({
 			name,
 			slug,
@@ -74,6 +83,7 @@ export function parseRoster(text: string): Card[] {
 			...(harness && harness in HARNESSES ? { harness: harness as HarnessName } : {}),
 			...(props.MODEL ? { model: props.MODEL } : {}),
 			...(effort ? { effort } : {}),
+			...(tasks && !Number.isNaN(tasks) ? { tasks } : {}),
 			...(owns.length ? { owns } : {}),
 			instructions: body.trim(),
 			problems,
@@ -199,9 +209,10 @@ export function launchInstructions(card: Card, taskFile?: string): string {
 				: `This task belongs to the project in ${project.dir}. Its notes, ${project.notes}, do not exist yet.`),
 		over &&
 			`Your memory is over its ${MEMORY_CHARS}-character limit, so its oldest lessons were left out above. Before you finish, read the whole file and bring it under the limit: merge lessons that repeat, shorten long ones, drop those no longer true, and move any about a project to that project's notes.`,
-		project
+		(project
 			? `${lesson} A lesson about this project, such as its systems, sites, data or the people involved, goes in its notes under a fitting heading; if the file is missing, create it with a #+TITLE line and link it from the project file's preamble. A lesson about how you yourself work goes in your memory: at the end, or under a heading "* ${project.slug}" when it only holds for this project. ${proposal}`
-			: `${lesson} A lesson about how you yourself work goes at the end of your memory. ${proposal}`,
+			: `${lesson} A lesson about how you yourself work goes at the end of your memory. ${proposal}`) +
+			(tasksOf(card) > 1 ? " Other sessions of you may be working other tasks at the same time, so read your memory again just before you change it." : ""),
 	]
 		.filter(Boolean)
 		.join("\n\n");
@@ -266,6 +277,54 @@ export function choose(options: readonly Option[]): { chosen?: string; why: stri
 	return { chosen: first.name, why: `${first.name} is the first available` };
 }
 
+export type PickOption = Option & { row?: RosterEntry; legacy?: string };
+
+/**
+ * Which of NAMES, in the caller's order, to give a task, from ROWS (computeStanding): an agent on HOST whose harness
+ * is in HARNESSES, not SKIPPED, with room for another task once those TAKEN earlier in the dispatcher's pass (counted
+ * per agent) are added to the ones it is working. An idle agent goes ahead of one already working another task, which
+ * is offered only when no idle one is free. A harness name is an unnamed worker on it: always free, any number at once.
+ */
+export function pickAgent(
+	rows: readonly RosterEntry[],
+	names: readonly string[],
+	{ host, harnesses, skipped = new Set(), taken = new Map() }: { host?: string; harnesses?: readonly string[]; skipped?: ReadonlySet<string>; taken?: ReadonlyMap<string, number> } = {},
+): { result: { chosen?: string; why: string }; options: PickOption[] } {
+	const option = (row: RosterEntry, multitask: boolean): PickOption => {
+		const b = row.battery;
+		const quota = b && "account" in b ? { weekly: b.weekly, hours: b.hours, rate: b.rate } : {};
+		const base = { name: row.card.slug, row, ...quota };
+		if (skipped.has(row.card.slug)) return { ...base, available: false, reason: "skipped" };
+		if (host && row.card.host !== host) return { ...base, available: false, reason: `works on ${row.card.host}` };
+		if (harnesses && !harnesses.includes(row.card.harness ?? "")) return { ...base, available: false, reason: `the dispatcher cannot start ${row.card.harness} yet` };
+		if (!row.tasks) return { ...base, available: false, reason: row.status };
+		const working = (row.running ?? 0) + (taken.get(row.card.slug) ?? 0);
+		const load = `working ${working} of its ${row.tasks} tasks`;
+		if (working >= row.tasks) return { ...base, available: false, reason: load };
+		if (working && !multitask) return { ...base, available: false, reason: `${load}; an idle agent goes first` };
+		// A card on another host is available with room for a task; its quota is read there.
+		const spent = b && "reason" in b && !b.reason.startsWith("quota is read on");
+		return { ...base, available: !spent, reason: spent ? (b as { reason: string }).reason : working ? load : "idle" };
+	};
+	const optionsFor = (multitask: boolean) =>
+		names.flatMap((name): PickOption[] => {
+			const row = rows.find((r) => r.card === findCard(rows.map((x) => x.card), name));
+			if (row) return [option(row, multitask)];
+			if (name in HARNESSES) {
+				if (harnesses && !harnesses.includes(name)) return [{ name, available: false, reason: `the dispatcher cannot start ${name} yet` }];
+				return [{ name, legacy: name, available: true, reason: `an unnamed ${name} worker` }];
+			}
+			return [{ name, available: false, reason: "not a clanker" }];
+		});
+	let options = optionsFor(false);
+	let result = choose(options);
+	if (!result.chosen) {
+		options = optionsFor(true);
+		result = choose(options);
+	}
+	return { result, options };
+}
+
 /** For an Antigravity card, the model group its quota comes from (Gemini models for gemini-4-neon). */
 export const familyOf = (card: Card) => (card.harness === "agy" && card.model ? new RegExp(/^(gemini|claude|gpt)/i.exec(card.model)?.[1] ?? "^$", "i") : undefined);
 
@@ -297,7 +356,11 @@ export type RosterRecentRun = {
 export type RosterEntry = {
 	card: Card;
 	status: string;
+	/** The first live terminal it works in. */
 	terminal?: string;
+	/** How many tasks it is working now, and how many it may work at once. */
+	running?: number;
+	tasks?: number;
 	battery?: RosterBattery;
 	stats?: RosterStats;
 	recentRuns?: RosterRecentRun[];
@@ -305,7 +368,7 @@ export type RosterEntry = {
 
 /** A clanker edit from a client: save (create or update) one card, or delete (destroy, archiving its folder) one by slug. */
 export type RosterEdit =
-	| { action: "save"; original?: string; name: string; host: string; harness: string; model?: string; effort?: string; owns?: string; instructions?: string }
+	| { action: "save"; original?: string; name: string; host: string; harness: string; model?: string; effort?: string; tasks?: number | string; owns?: string; instructions?: string }
 	| { action: "delete"; slug: string };
 
 /** Whether the dispatcher on this host has an active run of task ID, from its receipt in ~/.local/state/org-dispatch. */
@@ -366,11 +429,14 @@ export function computeStanding(
 		if (card.problems.length) return { card, status: "invalid" };
 		const terminals = hosts.get(card.host!);
 		if (!terminals) return { card, status: `${card.host} unreachable` };
-		// A dispatched worker holds its agent only while its run is active; a finished one's terminal stays open for
-		// review or resume without keeping the agent from its next task. A session started by hand holds it while open.
-		const busy = terminals.find((t) => t.rosterAgent === card.slug && (!t.task || active(t.task, card.host, t.status)));
-		if (busy) return { card, status: `busy (${busy.status})`, terminal: `${card.host}/${busy.terminal}` };
-		return { card, status: "idle", battery: batteryOf(card.harness!, logins, quotas, now, card.model) };
+		// A dispatched worker holds a place only while its run is active; a finished one's terminal stays open for
+		// review or resume without keeping the agent from its next task. A session started by hand holds one while open.
+		const busy = terminals.filter((t) => t.rosterAgent === card.slug && (!t.task || active(t.task, card.host, t.status)));
+		const tasks = tasksOf(card);
+		// A clanker with room for another task still needs the battery to take it.
+		const battery = busy.length < tasks ? { battery: batteryOf(card.harness!, logins, quotas, now, card.model) } : {};
+		if (!busy.length) return { card, status: "idle", running: 0, tasks, ...battery };
+		return { card, status: `busy (${busy[0]!.status})`, terminal: `${card.host}/${busy[0]!.terminal}`, running: busy.length, tasks, ...battery };
 	});
 }
 
@@ -404,7 +470,7 @@ const oneLine = (value: unknown, field: string): string => {
 };
 
 /** Format one card as an Org first-level heading with a PROPERTIES drawer and its directives. */
-export function formatCard(fields: { name: string; host: string; harness: string; model?: string; effort?: string; owns?: readonly string[]; instructions?: string }): string {
+export function formatCard(fields: { name: string; host: string; harness: string; model?: string; effort?: string; tasks?: number; owns?: readonly string[]; instructions?: string }): string {
 	const lines = [
 		`* ${fields.name}`,
 		":PROPERTIES:",
@@ -412,6 +478,7 @@ export function formatCard(fields: { name: string; host: string; harness: string
 		`:HARNESS: ${fields.harness}`,
 		...(fields.model ? [`:MODEL: ${fields.model}`] : []),
 		...(fields.effort ? [`:EFFORT: ${fields.effort}`] : []),
+		...(fields.tasks ? [`:TASKS: ${fields.tasks}`] : []),
 		...(fields.owns?.length ? [`:OWNS: ${fields.owns.join(" ")}`] : []),
 		":END:",
 	];
@@ -466,7 +533,11 @@ export function editClanker(dataDir: string, edit: RosterEdit, now = new Date())
 	if (slug !== original && (slugs.includes(slug) || existsSync(join(root, slug)))) throw new Error(`another clanker is already called ${name}`);
 
 	// An editor that does not show :OWNS: keeps what the card owns.
-	const owns = typeof edit.owns === "string" ? oneLine(edit.owns, "owns").split(/\s+/).filter(Boolean) : readClankers(dataDir).find((c) => c.slug === (original || slug))?.owns ?? [];
+	const before = readClankers(dataDir).find((c) => c.slug === (original || slug));
+	const owns = typeof edit.owns === "string" ? oneLine(edit.owns, "owns").split(/\s+/).filter(Boolean) : before?.owns ?? [];
+	// Nor does one without :TASKS: change how many tasks it works at once.
+	const tasks = edit.tasks === undefined ? before?.tasks : Number(edit.tasks);
+	if (tasks !== undefined && !(Number.isInteger(tasks) && tasks >= 1)) throw new Error("tasks must be a whole number of at least 1");
 	for (const path of owns) if (!path.startsWith("/") && !path.startsWith("~/")) throw new Error(`owns ${path} is not an absolute or ~/ path`);
 	const dir = join(root, slug);
 	if (original && original !== slug) renameSync(join(root, original), dir);
@@ -475,7 +546,7 @@ export function editClanker(dataDir: string, edit: RosterEdit, now = new Date())
 	const current = existsSync(file) ? readFileSync(file, "utf8") : "";
 	const first = /^\* /m.exec(current);
 	const preamble = (first ? current.slice(0, first.index) : current).trimEnd();
-	const card = formatCard({ name, host, harness, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(owns.length ? { owns } : {}), ...(instructions ? { instructions } : {}) });
+	const card = formatCard({ name, host, harness, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(tasks ? { tasks } : {}), ...(owns.length ? { owns } : {}), ...(instructions ? { instructions } : {}) });
 	writeAtomic(file, `${preamble ? `${preamble}\n\n` : ""}${card}\n`);
 	const memory = join(dir, "MEMORY.org");
 	if (!existsSync(memory)) writeAtomic(memory, `#+TITLE: ${name}'s memory\n\nLessons ${name} learned, one list item each, newest last; a heading named for a project holds lessons only for that project's tasks. ${name} adds to this file; edit or prune it freely.\n`);

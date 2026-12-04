@@ -1329,9 +1329,11 @@ its file, else takes June's dispatch.roster."
                  (append roster nil)))))))
 
 (defun org-dispatch--pick (names taken &optional file)
-  "June's choice among roster NAMES for this host, skipping TAKEN agents.
-FILE is the task's Org file, so the card's instructions carry its
-project's notes.  Return the parsed answer of `june agents pick',
+  "June's choice among roster NAMES for this host.
+TAKEN names an agent once for each task given it earlier in this
+pass, which counts against how many it may work at once.  FILE is
+the task's Org file, so the card's instructions carry its project's
+notes.  Return the parsed answer of `june agents pick',
 or nil when june cannot run."
   (let ((june (executable-find org-dispatch-june)))
     (when june
@@ -1340,7 +1342,7 @@ or nil when june cannot run."
                "--host" org-dispatch-host
                "--harnesses" (string-join org-dispatch-launchable ",")
                (append (when file (list "--file" file))
-                       (when taken (list "--except" (string-join taken ",")))
+                       (when taken (list "--taken" (string-join taken ",")))
                        names))
         (ignore-errors
           (json-parse-string (buffer-string) :object-type 'alist :null-object nil :false-object nil))))))
