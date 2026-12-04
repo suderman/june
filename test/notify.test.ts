@@ -15,7 +15,7 @@ const inputs = async (daemon: { root: { context(c: typeof BG): Promise<{ entries
 	(await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input").map((e) => e.data as { source: string; text: string; surface?: string });
 const reply = (items: readonly ViewItem[], text: string) => items.find((i): i is Extract<ViewItem, { kind: "assistant" }> => i.kind === "assistant" && i.text === text);
 
-test("a [work] report alerts Telegram after a Telegram message and the terminal after a terminal one", async (t) => {
+test("a [work] report alerts Telegram, the terminal or the phone app, wherever the user last wrote", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const faux = fauxProvider();
@@ -33,8 +33,14 @@ test("a [work] report alerts Telegram after a Telegram message and the terminal 
 				assert.match(last(ctx), /\[work\] Report: numbat\./);
 				return fauxAssistantMessage("It's numbat.");
 			},
+			call("work", { brief: "Find the third word." }),
+			fauxAssistantMessage("looking"),
+			(ctx) => {
+				assert.match(last(ctx), /\[work\] Report: quokka\./);
+				return fauxAssistantMessage("It's quokka.");
+			},
 		],
-		[() => fauxAssistantMessage("Report: wombat."), () => fauxAssistantMessage("Report: numbat.")],
+		[() => fauxAssistantMessage("Report: wombat."), () => fauxAssistantMessage("Report: numbat."), () => fauxAssistantMessage("Report: quokka.")],
 	));
 	const daemon = await openTestDaemon({ ...tmp, faux, extensions: [createCodingExtension()] });
 	t.after(() => daemon.close());
@@ -50,8 +56,12 @@ test("a [work] report alerts Telegram after a Telegram message and the terminal 
 	await until(() => reply(view.items(), "It's numbat.") !== undefined);
 	assert.equal(reply(view.items(), "It's numbat.")!.alert, "gui", "after a terminal message the report stays on the terminal surface");
 
+	assert.equal((await ask(tmp.paths.socket, "third word?", "c", "apk")).text, "looking");
+	await until(() => reply(view.items(), "It's quokka.") !== undefined);
+	assert.equal(reply(view.items(), "It's quokka.")!.alert, "apk", "after a phone message the report goes to the phone, through ntfy");
+
 	const reports = (await inputs(daemon)).filter((d) => d.source === "work");
-	assert.deepEqual(reports.map((d) => d.surface), ["telegram", "gui"]);
+	assert.deepEqual(reports.map((d) => d.surface), ["telegram", "gui", "apk"]);
 });
 
 test("a report admitted across a restart is admitted once, routed to Telegram", async (t) => {
@@ -117,6 +127,10 @@ test("the surface is where the user last spoke, reading stored and pre-bridge me
 	assert.equal(await surface(), "telegram");
 	await ask(tmp.paths.socket, "from june ask", "q", "cli");
 	assert.equal(await surface(), "gui");
+	await append("june.input", "from the phone app", { source: "apk", text: "from the phone app" });
+	assert.equal(await surface(), "apk", "the phone app, so notices reach it through ntfy");
+	await append("june.input", "[heartbeat] look", { source: "heartbeat", text: "heartbeat", surface: "apk" });
+	assert.equal(await surface(), "apk", "June's own inputs leave the phone as the surface");
 });
 
 test("a heartbeat that speaks alerts where the user last spoke; a quiet one alerts nothing", async (t) => {

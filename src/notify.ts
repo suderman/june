@@ -26,8 +26,8 @@ const SCAN_LIMIT = 2000;
 const PAGE = 200;
 
 /**
- * Where a notice admitted now should alert: `telegram` when the user's latest own message came from Telegram, otherwise
- * `gui`, the terminal surface. Reads in `tx`, so call it before the commit's first table write.
+ * Where a notice admitted now should alert: `telegram` or `apk` (the phone app, through ntfy) when the user's latest own
+ * message came from there, otherwise `gui`, the terminal surface. Reads in `tx`, so call it before the commit's first table write.
  */
 export async function surfaceFor(tx: Tx, conversationId: ConversationId): Promise<Surface> {
 	return (await lastOwn(tx, conversationId)).surface;
@@ -40,7 +40,7 @@ async function lastOwn(tx: Tx, conversationId: ConversationId): Promise<{ surfac
 		const page = await tx.scanEntries({ conversationId, order: "descending" }, PAGE, cursor);
 		for (const entry of page.items) {
 			const from = sourceOf(entry);
-			if (from !== undefined) return { surface: from === "telegram" ? "telegram" : "gui", at: Number(entry.model?.[0]?.timestamp ?? 0) };
+			if (from !== undefined) return { surface: from === "telegram" || from === "apk" ? from : "gui", at: Number(entry.model?.[0]?.timestamp ?? 0) };
 		}
 		seen += page.items.length;
 		if (page.next === undefined || page.items.length === 0) break;
