@@ -62,7 +62,7 @@ A task is an AUTO heading in the agenda files. Its property drawer names the mac
 | LIVE_CONTENT | none          | JSON with approved live content target, actions and limits; separate from code deployment |
 | BRANCH    | current          | push to this branch                         |
 | MODEL     | agent's default  | model passed to the selected agent          |
-| DIR       | project checkout | working directory                           |
+| DIR       | project checkout | working directory; when it is missing on the host, the agent starts in the task file's folder and is told to clone it |
 | SHARE_DIR | no               | =yes= for a task that never writes in =DIR= (a read-only review, or work in its own worktree): it neither waits for nor holds the directory. Ignored with =REVIEW: agent= |
 | RETRY     | 0                | times the agent may reschedule a one-off    |
 | DEPENDS   | none             | space-separated prerequisite =id:UUID= references; =org-edit todo --depends= adds them when June resumes a task |

@@ -1887,7 +1887,10 @@ terminal from another run. Returns \"gone\", \"settled\" (it was not working),
                  `(("ID" . ,(plist-get task :id))
                    ("FILE" . ,(abbreviate-file-name (plist-get task :file)))
                    ("HEADING" . ,(plist-get task :heading))
-                   ("DIR" . ,(abbreviate-file-name (plist-get task :dir)))
+                   ("DIR" . ,(concat (abbreviate-file-name (plist-get task :dir))
+                                     (when (plist-get task :missing)
+                                       (format " (the task's checkout, %s, is not on this host yet: clone it there before working)"
+                                               (abbreviate-file-name (plist-get task :missing))))))
                    ("POLICY" . ,(org-dispatch--policy task))
                    ("RETRY" . ,(org-dispatch--retry-rule task))
                    ("DEPENDENCIES" . ,(org-dispatch--dependency-block task)))
@@ -2123,6 +2126,17 @@ watcher never mistakes for idle."
         (progn (org-dispatch--log "%s at %s reports no status; watching it as unknown" agent address)
                "unknown"))))
 
+(defun org-dispatch--present-dir (task)
+  "TASK with a working directory that exists on this host.
+When its checkout is missing here, as on a host that has not cloned the
+project's repository yet, the agent starts in the task file's folder and
+:missing names the checkout for it to clone."
+  (let ((dir (plist-get task :dir)))
+    (if (or (null dir) (file-directory-p dir))
+        task
+      (plist-put (plist-put (copy-sequence task) :missing dir)
+                 :dir (directory-file-name (file-name-directory (plist-get task :file)))))))
+
 (defun org-dispatch--launch (task)
   "Start or resume TASK's agent in hc and claim it. Return non-nil on success."
   ;; Eligibility is only a snapshot. Recheck before starting anything.
@@ -2145,7 +2159,7 @@ watcher never mistakes for idle."
                  (null busy)))
       (setq task (plist-put (copy-sequence task) :depends (plist-get current :depends)))
       (let* ((id (or (plist-get task :id) (org-id-new)))
-             (task (plist-put (copy-sequence task) :id id))
+             (task (org-dispatch--present-dir (plist-put (copy-sequence task) :id id)))
              (agent (plist-get task :agent))
              (resume (plist-get task :session))
              ;; The session continues in a terminal that still runs it; otherwise

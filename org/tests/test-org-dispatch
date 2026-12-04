@@ -931,6 +931,30 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (insert (format "* AUTO Roster task %d\n:PROPERTIES:\n:ID: %s\n:HOST: kit\n:AGENTS: %s\n:DIR: %s\n:END:\n" n id agents dir)))
     (org-dispatch--edit file id #'org-dispatch--task)))
 
+(ert-deftest a-task-whose-checkout-is-missing-here-starts-in-its-folder-and-is-told-to-clone ()
+  ;; A host that has not cloned the project's repository yet must still launch
+  ;; the task, in a folder that exists, with the checkout named for the agent.
+  (let* ((file (expand-file-name "missing-checkout.org" org-dispatch-root))
+         (id "00000000-0000-0000-0000-000000000131")
+         (missing (expand-file-name "no-such-checkout" (make-temp-file "missing-parent" t))))
+    (unwind-protect
+        (test-with-hc
+         (with-temp-file file
+           (insert (format "* AUTO Work in a repo not cloned here\n:PROPERTIES:\n:ID: %s\n:HOST: kit\n:AGENT: pi\n:DIR: %s\n:END:\n" id missing)))
+         (let ((task (org-dispatch--edit file id #'org-dispatch--task)))
+           (should (equal (plist-get task :dir) missing))
+           (should (org-dispatch--launch task))
+           (let ((run (test-run-call)))
+             (should (equal (cadr (member "--cwd" run)) (directory-file-name org-dispatch-root))))
+           (should (seq-find (lambda (call)
+                               (seq-some (lambda (arg) (and (stringp arg)
+                                                           (string-search (format "the task's checkout, %s, is not on this host yet" (abbreviate-file-name missing)) arg)))
+                                         call))
+                             test-calls))
+           (should (equal (plist-get (car (org-dispatch--states)) :dir) (directory-file-name org-dispatch-root)))))
+      (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id)))
+      (delete-file file))))
+
 (ert-deftest roster-agents-launch-with-their-card-and-become-the-task-agent ()
   ;; June picks among AGENTS. The card's model, effort and instructions reach the
   ;; harness, the terminal carries june.agent so June shows it busy, the task

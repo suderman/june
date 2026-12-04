@@ -29,6 +29,15 @@ Jon, or June acting for him, queued this heading as AUTO. That state is his requ
 
 ** Doing the work
 
+- Before changing anything, bring each repository the task works in up to
+  date on this host. The project file's Repositories list gives each one's
+  local path and GitHub link. If a checkout is missing here, clone it from that
+  link into that path and work there. If it exists, run =git fetch=, then
+  =git pull --ff-only= when its worktree is clean and its branch tracks a
+  remote. If it has local changes or has diverged, leave it as it is: work from
+  it or from a worktree of the fetched branch, and say which in the record.
+  Never stash, reset, rebase or discard changes to update it. If a clone or
+  fetch fails, such as for missing access, ask Jon.
 - If the heading refers to earlier work, decisions, or files that are not in
   the live Org file, search the archives (=archive.org= and =archive/= beside
   the file, then in parent directories) as =project-org-tasks= describes,
