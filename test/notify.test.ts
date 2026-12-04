@@ -47,21 +47,21 @@ test("a [work] report alerts Telegram, the terminal or the phone app, wherever t
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
 
-	assert.equal((await ask(tmp.paths.socket, "first word?", "a", "telegram")).text, "on it");
+	assert.equal((await ask(tmp.paths.socket, "first word?", "a", "tgm")).text, "on it");
 	await until(() => reply(view.items(), "It's wombat.") !== undefined);
-	assert.equal(reply(view.items(), "It's wombat.")!.alert, "telegram", "the report's answer goes to Telegram");
+	assert.equal(reply(view.items(), "It's wombat.")!.alert, "tgm", "the report's answer goes to Telegram");
 	assert.equal(reply(view.items(), "on it")!.alert, undefined, "the bridge sends a direct answer by answers, not alert");
 
 	assert.equal((await ask(tmp.paths.socket, "second word?", "b", "tui")).text, "on that too");
 	await until(() => reply(view.items(), "It's numbat.") !== undefined);
 	assert.equal(reply(view.items(), "It's numbat.")!.alert, "gui", "after a terminal message the report stays on the terminal surface");
 
-	assert.equal((await ask(tmp.paths.socket, "third word?", "c", "apk")).text, "looking");
+	assert.equal((await ask(tmp.paths.socket, "third word?", "c", "app")).text, "looking");
 	await until(() => reply(view.items(), "It's quokka.") !== undefined);
-	assert.equal(reply(view.items(), "It's quokka.")!.alert, "apk", "after a phone message the report goes to the phone, through ntfy");
+	assert.equal(reply(view.items(), "It's quokka.")!.alert, "app", "after a phone message the report goes to the phone, through ntfy");
 
 	const reports = (await inputs(daemon)).filter((d) => d.source === "work");
-	assert.deepEqual(reports.map((d) => d.surface), ["telegram", "gui", "apk"]);
+	assert.deepEqual(reports.map((d) => d.surface), ["tgm", "gui", "app"]);
 });
 
 test("a report admitted across a restart is admitted once, routed to Telegram", async (t) => {
@@ -74,7 +74,7 @@ test("a report admitted across a restart is admitted once, routed to Telegram", 
 		[() => call("bash", { command: `echo ran >> ${log}` }), () => fauxAssistantMessage(`${"thinking ".repeat(200)}done`)],
 	));
 	let daemon = await openTestDaemon({ ...tmp, faux: slow, extensions: [createCodingExtension()] });
-	assert.equal((await ask(tmp.paths.socket, "count it", "c", "telegram")).text, "on it");
+	assert.equal((await ask(tmp.paths.socket, "count it", "c", "tgm")).text, "on it");
 	await until(() => existsSync(log));
 	await daemon.close();
 
@@ -85,9 +85,9 @@ test("a report admitted across a restart is admitted once, routed to Telegram", 
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
 	await until(() => reply(view.items(), "Counted once.") !== undefined);
-	assert.equal(reply(view.items(), "Counted once.")!.alert, "telegram");
+	assert.equal(reply(view.items(), "Counted once.")!.alert, "tgm");
 	await new Promise((r) => setTimeout(r, 300));
-	assert.deepEqual((await inputs(daemon)).filter((d) => d.source === "work").map((d) => d.surface), ["telegram"], "one report");
+	assert.deepEqual((await inputs(daemon)).filter((d) => d.source === "work").map((d) => d.surface), ["tgm"], "one report");
 
 	// The same request id admitted again, as a rerun after a crash would, finds the first submission.
 	const notice = { requestId: "notice:again", content: "[follow] the task reached EVAL", source: "follow", label: "the task reached EVAL" };
@@ -113,10 +113,10 @@ test("the surface is where the user last spoke, reading stored and pre-bridge me
 
 	assert.equal(await surface(), "gui", "nobody has spoken: the terminal");
 	await append("pi.user", "hi from the phone");
-	assert.equal(await surface(), "telegram", "an untagged message from before the bridge came from Telegram");
+	assert.equal(await surface(), "tgm", "an untagged message from before the bridge came from Telegram");
 	await append("pi.user", "[work] Report: done.");
 	await append("june.input", "[heartbeat] look", { source: "heartbeat", text: "heartbeat", surface: "gui" });
-	assert.equal(await surface(), "telegram", "June's own inputs say nothing about where the user is");
+	assert.equal(await surface(), "tgm", "June's own inputs say nothing about where the user is");
 	await append("june.input", "[kitty] at the desk", { source: "kitty", text: "at the desk" });
 	assert.equal(await surface(), "gui", "the stored terminal source");
 	await append("pi.user", "[reminder] legacy deadline");
@@ -124,13 +124,13 @@ test("the surface is where the user last spoke, reading stored and pre-bridge me
 	await append("pi.user", "[/stop] stopped");
 	assert.equal(await surface(), "gui", "visible reminders and stop boundaries are not user speech");
 	await ask(tmp.paths.socket, "from the phone", "p", "telegram");
-	assert.equal(await surface(), "telegram");
+	assert.equal(await surface(), "tgm", "legacy telegram submit normalizes to tgm");
 	await ask(tmp.paths.socket, "from june ask", "q", "cli");
 	assert.equal(await surface(), "gui");
 	await append("june.input", "from the phone app", { source: "apk", text: "from the phone app" });
-	assert.equal(await surface(), "apk", "the phone app, so notices reach it through ntfy");
+	assert.equal(await surface(), "app", "stored apk alias routes notices to app");
 	await append("june.input", "[heartbeat] look", { source: "heartbeat", text: "heartbeat", surface: "apk" });
-	assert.equal(await surface(), "apk", "June's own inputs leave the phone as the surface");
+	assert.equal(await surface(), "app", "June's own inputs leave the phone as the surface");
 });
 
 test("a heartbeat that speaks alerts where the user last spoke; a quiet one alerts nothing", async (t) => {
@@ -156,9 +156,9 @@ test("a heartbeat that speaks alerts where the user last spoke; a quiet one aler
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
 
-	assert.equal((await ask(tmp.paths.socket, "hi", "h1", "telegram")).text, "hello");
+	assert.equal((await ask(tmp.paths.socket, "hi", "h1", "tgm")).text, "hello");
 	await until(() => reply(view.items(), "Heater on soon?") !== undefined, 10_000);
-	assert.equal(reply(view.items(), "Heater on soon?")!.alert, "telegram");
+	assert.equal(reply(view.items(), "Heater on soon?")!.alert, "tgm");
 
 	assert.equal((await ask(tmp.paths.socket, "hi", "h2", "tui")).text, "hi again");
 	clock = new Date(clock.getTime() + 61 * 60_000);
@@ -174,5 +174,5 @@ test("a heartbeat that speaks alerts where the user last spoke; a quiet one aler
 	const quiet = view2.items().filter((i) => i.kind === "assistant" && i.text.trim() === "QUIET");
 	assert.equal(quiet.length, 1);
 	assert.equal((quiet[0] as Extract<ViewItem, { kind: "assistant" }>).alert, undefined, "a quiet heartbeat alerts nothing");
-	assert.deepEqual((await inputs(daemon)).filter((d) => d.source === "heartbeat").map((d) => d.surface), ["telegram", "gui", "gui"]);
+	assert.deepEqual((await inputs(daemon)).filter((d) => d.source === "heartbeat").map((d) => d.surface), ["tgm", "gui", "gui"]);
 });

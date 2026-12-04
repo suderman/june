@@ -228,7 +228,7 @@ private fun android.graphics.drawable.Drawable.toImage(px: Int): androidx.compos
 }
 
 /**
- * Pairing: June's address and this phone's token from `june device add apk` (or any name) on the daemon's host. The
+ * Pairing: June's address and this phone's token from `june device add app` (or any name) on the daemon's host. The
  * token is shown only as whether one is saved; pasting a new one replaces it.
  */
 @Composable

@@ -31,7 +31,7 @@ test("Android keeps late timestamps beside the original words in receipt order",
 		[{ at: arrived + 1, received: arrived, uncertain: true }, "written time unknown, device clock was wrong · arrived 00:50"],
 	];
 	const entries = cases.map(([written], id) => ({
-		id, kind: "june.input", data: { source: "apk", text: `message ${id}\nsecond line`, written, ref: `out-${id}` },
+		id, kind: "june.input", data: { source: "app", text: `message ${id}\nsecond line`, written, ref: `out-${id}` },
 	}));
 	const { items, state } = fold(entries, {});
 	const expected = entries.map(({ data }, i) => [data.text, cases[i][1]]);
@@ -599,7 +599,7 @@ test("she pops up for a newly finished desktop reply, once, with its opening lin
 	assert.equal(newReply([user("u1"), done("a1", "two need a reply.")], null).id, "a1");
 	assert.equal(newReply([user("u1"), done("a1", "two need a reply.")], "a1"), null, "already shown");
 	assert.equal(newReply([user("u1"), { ...june("a1", "writing", true), alert: "gui" }], null), null, "still streaming");
-	assert.equal(newReply([user("u1"), done("a1", "on telegram", "telegram")], null), null, "meant for another surface");
+	assert.equal(newReply([user("u1"), done("a1", "on telegram", "tgm")], null), null, "meant for another surface");
 	assert.equal(newReply([done("a0", "older"), user("u1"), done("a1", "  ")], null).id, "a0", "an empty reply is skipped");
 	assert.equal(excerpt("short reply.\n\nmore detail"), "more detail", "the last paragraph: the most recent thing she said");
 	assert.equal(
@@ -1073,7 +1073,7 @@ test("the console look gives every expression a text face, never an emoji", () =
 
 test("a panel becomes console lines: her name and face once a reply, tools as marked lines", () => {
 	const items = [
-		{ kind: "user", id: "u1", text: "is the deploy done?", source: "telegram" },
+		{ kind: "user", id: "u1", text: "is the deploy done?", source: "tgm" },
 		{ kind: "tool", id: "t1", name: "bash", summary: "command=git log", status: "ok" },
 		{ kind: "tool", id: "t2", name: "read", summary: "path=/a/b/notes.org", status: "error", error: "missing" },
 		{ kind: "patter", id: "p1", text: "checking the logs" },
@@ -1082,7 +1082,7 @@ test("a panel becomes console lines: her name and face once a reply, tools as ma
 	const [panel] = panels(items);
 	const out = consoleLines(panel);
 	assert.deepEqual(out.map((l) => [l.kind, l.prefix]), [
-		["user", "telegram ›"],
+		["user", "tgm ›"],
 		["tool", "✓"],
 		["tool", "✗"],
 		["thought", "~"],
@@ -1094,6 +1094,11 @@ test("a panel becomes console lines: her name and face once a reply, tools as ma
 	const streaming = consoleLines(panels([{ kind: "user", id: "u2", text: "hi", source: "gui" }, { kind: "assistant", id: "a2", text: "Hel", streaming: true }])[0]);
 	assert.deepEqual(streaming.map((l) => l.prefix), ["›", "june"]);
 	assert.equal(streaming[1].streaming, true);
+	const codes = ["cli", "tui", "kitty", "gui", "app", "apk", "tgm", "telegram", "web"];
+	const deskPrefixes = codes.map((source) => consoleLines(panels([{ kind: "user", id: `u-${source}`, text: "hi", source }])[0])[0].prefix);
+	assert.deepEqual(deskPrefixes, ["cli ›", "tui ›", "tui ›", "›", "app ›", "app ›", "tgm ›", "tgm ›", "web ›"]);
+	const appPrefixes = codes.map((source) => consoleLines(panels([{ kind: "user", id: `u-${source}`, text: "hi", source }])[0], "app")[0].prefix);
+	assert.deepEqual(appPrefixes, ["cli ›", "tui ›", "tui ›", "gui ›", "›", "›", "tgm ›", "tgm ›", "web ›"]);
 	const fenced = consoleLines(panels([{ kind: "assistant", id: "a3", text: "run this:\n\n```sh\nls -la\n```" }])[0]);
 	assert.equal(fenced[0].text, "run this:\n\n```sh\nls -la\n```", "the console keeps the block; markup draws it");
 	assert.equal(markup(fenced[0].text, { code: "C" }), 'run this:<br><br><span style="C">ls -la</span>');
@@ -1142,9 +1147,9 @@ test("live June watches while the daemon says she follows tasks, after anything 
 	assert.equal(noteText({ text: "what's this?", imageCount: 1 }), "what's this?\n+ picture", "a picture sent with words");
 	assert.equal(noteText({ text: "", imageCount: 2 }), "+ 2 pictures", "or with none");
 	assert.equal(noteText({ text: "look", files: [{ name: "invoice.pdf", size: 1, path: "/x" }] }), "look\n+ invoice.pdf");
-	const note = panels([{ kind: "user", id: "u1", source: "apk", text: "", imageCount: 1 }])[0].elements[0];
+	const note = panels([{ kind: "user", id: "u1", source: "app", text: "", imageCount: 1 }])[0].elements[0];
 	assert.deepEqual([note.text, note.pictures], ["", 1], "the comic draws the picture itself");
-	assert.equal(consoleLines(panels([{ kind: "user", id: "u1", source: "apk", text: "look", imageCount: 1 }])[0])[0].text, "look\n+ picture", "the console says it in words");
+	assert.equal(consoleLines(panels([{ kind: "user", id: "u1", source: "app", text: "look", imageCount: 1 }])[0])[0].text, "look\n+ picture", "the console says it in words");
 	const art = { title: "Generate June's standard poses and chibi stills", signal: "PROG" };
 	assert.equal(status({ running: false, background: 0 }, "kit").text, "on kit", "idle: where she is");
 	assert.equal(status({ running: false, background: 0, following: 1 }, "kit").text, "keeping an eye on 1 task", "an older daemon's count alone");

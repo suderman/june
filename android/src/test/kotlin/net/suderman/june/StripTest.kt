@@ -24,4 +24,18 @@ class StripTest {
         assertEquals(pulse(0.25f), pulse(-0.75f), 1e-6f)
         assertEquals(pulse(0.1f), pulse(1.1f), 1e-5f)
     }
+
+    @Test fun `note markers show three-letter client codes and hide the phone's own`() {
+        val marker = { source: String -> noteMarkerText(JSONObject().put("source", source)) }
+        assertEquals("›", marker("app"))
+        assertEquals("›", marker("apk"))
+        assertEquals("gui ›", marker("gui"))
+        assertEquals("tui ›", marker("tui"))
+        assertEquals("tui ›", marker("kitty"))
+        assertEquals("cli ›", marker("cli"))
+        assertEquals("tgm ›", marker("tgm"))
+        assertEquals("tgm ›", marker("telegram"))
+        assertEquals("web ›", marker("web"))
+        assertEquals("›", marker(""))
+    }
 }

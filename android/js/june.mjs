@@ -134,7 +134,7 @@ export function momentPanel(items, at) {
 }
 
 export function consoleStrip(items, state, holding) {
-	return panels(items, state, holding).map((panel) => ({ id: panel.id, live: panel.live === true, lines: looks.lines(panel), takeMenu: compose.takeMenu(panel) }));
+	return panels(items, state, holding).map((panel) => ({ id: panel.id, live: panel.live === true, lines: looks.lines(panel, "app"), takeMenu: compose.takeMenu(panel) }));
 }
 
 /**

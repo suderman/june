@@ -1,15 +1,24 @@
 // The serialized names are also used by older clients and transcripts.
-export const SOURCES = ["tui", "cli", "gui", "apk", "telegram"] as const;
-const ALIASES = { kitty: "tui" } as const;
+export const SOURCES = ["cli", "tui", "gui", "app", "tgm", "web"] as const;
+const ALIASES = { kitty: "tui", apk: "app", telegram: "tgm" } as const;
 export type Source = (typeof SOURCES)[number] | keyof typeof ALIASES;
 export const sourceName = (source: string) => Object.hasOwn(ALIASES, source) ? ALIASES[source as keyof typeof ALIASES] : source;
+export const sourceNames = (source: string): string[] => {
+	const canonical = sourceName(source);
+	return [canonical, ...Object.entries(ALIASES).filter(([, target]) => target === canonical).map(([alias]) => alias)];
+};
 const clients = new Set<string>(SOURCES);
 export const isClientSource = (source: string) => clients.has(source);
 
-const SURFACES = ["gui", "apk", "telegram"] as const;
+const SURFACES = ["gui", "app", "tgm"] as const;
 export type Surface = (typeof SURFACES)[number];
 const surfaces = new Set<unknown>(SURFACES);
 export const isSurface = (value: unknown): value is Surface => surfaces.has(value);
+export const surfaceName = (value: unknown): Surface | undefined => {
+	if (typeof value !== "string") return undefined;
+	const name = sourceName(value);
+	return isSurface(name) ? name : undefined;
+};
 
 // A notice can be visible without being user input. Old reminders are visible and route their replies.
 const NOTICE_SOURCES = {

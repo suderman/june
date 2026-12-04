@@ -358,7 +358,7 @@ class SendQueue(private val dir: File) {
             val age = age(entry, clock)
             val late = (age ?: (clock.now - entry.writtenAt)) > LATE_MS
             val request = JSONObject()
-                .put("op", "submit").put("requestId", entry.id).put("source", "apk")
+                .put("op", "submit").put("requestId", entry.id).put("source", "app")
                 .put("text", if (capture && !clean) "Add a TODO for me: ${entry.text}" else entry.text)
                 .put("whenBusy", if (capture || late) "followUp" else entry.whenBusy)
             if (clean) request.put("kind", "capture")

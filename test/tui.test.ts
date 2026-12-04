@@ -213,7 +213,7 @@ test("a watch, work, follow, or heartbeat notice shows only June's words, whethe
 		said(15, "yes, it runs on hub."),
 	];
 	const shown = fold(entries, {}).items.map((i) => (i.kind === "user" ? `${i.source} › ${i.text}` : i.kind === "assistant" ? `june: ${i.text}` : i.kind));
-	assert.deepEqual(shown, ["telegram › hi", "june: hello", "june: Snape's uptime report is at EVAL.", "june: The pirate report is done.", "june: Ship is ready.", "june: yes, it runs on hub."]);
+	assert.deepEqual(shown, ["tgm › hi", "june: hello", "june: Snape's uptime report is at EVAL.", "june: The pirate report is done.", "june: Ship is ready.", "june: yes, it runs on hub."]);
 });
 
 test("June's text reaches Jon as a keyboard types it: straight quotes, no em dashes, ranges kept", () => {

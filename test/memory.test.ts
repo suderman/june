@@ -592,12 +592,12 @@ test("the night's transcript keeps the talk and patter whole and trims what June
 	setUser("Alex");
 	const at = new Date(2026, 9, 27, 17, 25).getTime();
 	const text = dayTranscript([
-		{ id: 1, at, kind: "user", source: "apk", text: "yep. recognize him?" },
+		{ id: 1, at, kind: "user", source: "app", text: "yep. recognize him?" },
 		{ id: 2, at, kind: "patter", text: "the fort has a very accomplished little builder in it." },
 		{ id: 3, at, kind: "action", text: `bash command=${"x".repeat(500)}` },
-		{ id: 4, at, kind: "june", source: "apk", text: "that's Sam, isn't it?" },
+		{ id: 4, at, kind: "june", source: "app", text: "that's Sam, isn't it?" },
 	]);
-	assert.match(text, /Alex \(apk\): yep\. recognize him\?/);
+	assert.match(text, /Alex \(app\): yep\. recognize him\?/);
 	assert.match(text, /June \(patter\): the fort has a very accomplished little builder in it\./);
 	assert.match(text, /June did: bash command=x+…\n/);
 	assert.ok(text.split("\n")[2]!.length < 260, "a tool call is trimmed");

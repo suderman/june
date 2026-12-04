@@ -13,19 +13,19 @@ const said = (id: number, content: unknown[], extra: Record<string, unknown> = {
 const result = (id: number, callId: string, toolName: string, text: string) => ({ id, kind: "pi.tool-result", model: [{ role: "toolResult", toolCallId: callId, toolName, content: [{ type: "text", text }], isError: false }] });
 const assistants = (items: readonly ViewItem[]) => items.flatMap((i) => (i.kind === "assistant" ? [{ id: i.id, answers: i.answers, ...(i.alert ? { alert: i.alert } : {}) }] : []));
 
-test("answers names the input a reply follows, and only a finished reply to gui, apk, or a routed notice alerts", () => {
+test("answers names the input a reply follows, and only a finished reply to gui, app, or a routed notice alerts", () => {
 	const entries = [
 		input(1, "gui", "check the bins"),
 		said(2, [{ type: "text", text: "Looking." }, { type: "toolCall", id: "c1", name: "bash", arguments: {} }], { stopReason: "toolUse" }),
 		result(3, "c1", "bash", "ok"),
 		said(4, [{ type: "text", text: "Bins are out." }]),
-		input(5, "apk", "and the car?"),
+		input(5, "app", "and the car?"),
 		said(6, [{ type: "text", text: "Charging." }]),
 		input(7, "kitty", "thanks"),
 		said(8, [{ type: "text", text: "Any time." }]),
 		{ id: 9, kind: "pi.user", model: [{ role: "user", content: "from the phone" }] },
 		said(10, [{ type: "text", text: "Hi." }]),
-		input(11, "telegram", "from the bridge"),
+		input(11, "tgm", "from the bridge"),
 		said(12, [{ type: "text", text: "Hello." }]),
 		input(13, "work", "report: bins", { surface: "telegram" }),
 		said(14, [{ type: "text", text: "The bins are done." }]),
@@ -41,32 +41,34 @@ test("answers names the input a reply follows, and only a finished reply to gui,
 	assert.deepEqual(assistants(fold(entries, { "pi.live": live }).items), [
 		{ id: "2", answers: "gui" },
 		{ id: "4", answers: "gui", alert: "gui" },
-		{ id: "6", answers: "apk", alert: "apk" },
+		{ id: "6", answers: "app", alert: "app" },
 		{ id: "8", answers: "tui" },
-		{ id: "10", answers: "telegram" },
-		{ id: "12", answers: "telegram" },
-		{ id: "14", answers: "work", alert: "telegram" },
-		{ id: "16", answers: "heartbeat", alert: "apk" },
+		{ id: "10", answers: "tgm" },
+		{ id: "12", answers: "tgm" },
+		{ id: "14", answers: "work", alert: "tgm" },
+		{ id: "16", answers: "heartbeat", alert: "app" },
 		{ id: "20", answers: "follow" },
-		{ id: "live", answers: "apk" },
+		{ id: "live", answers: "app" },
 	]);
 	const unanswered = fold(entries.slice(0, 5), { "pi.live": { runFailure: { taskId: 4, inputs: [5], reason: "model_error", detail: "429" } } }).items;
-	assert.deepEqual(unanswered.at(-1), { kind: "assistant", id: "failure:4", text: "", streaming: false, answers: "apk", alert: "apk", error: "model error: 429" });
+	assert.deepEqual(unanswered.at(-1), { kind: "assistant", id: "failure:4", text: "", streaming: false, answers: "app", alert: "app", error: "model error: 429" });
 });
 
-test("stored kitty reads as tui, and every reply keeps the markup June wrote, for each client to render", () => {
+test("stored kitty, apk and telegram read as tui, app and tgm, and every reply keeps the markup June wrote", () => {
 	const entries = [
 		input(1, "kitty", "old terminal"),
 		said(2, [{ type: "text", text: "Use =june= *now*." }]),
 		input(3, "telegram", "from the bridge"),
 		said(4, [{ type: "text", text: "Use `june` *now*." }]),
-		input(5, "gui", "from the desktop client"),
+		input(5, "apk", "from the old phone app"),
 		said(6, [{ type: "text", text: "Use =june= *now*." }]),
+		input(7, "gui", "from the desktop client"),
+		said(8, [{ type: "text", text: "Use =june= *now*." }]),
 	];
 	const items = fold(entries, {}).items;
 	assert.deepEqual(
 		items.map((i) => (i.kind === "user" ? `${i.source} › ${i.text}` : i.kind === "assistant" ? i.text : i.kind)),
-		["tui › old terminal", "Use =june= *now*.", "telegram › from the bridge", "Use `june` *now*.", "gui › from the desktop client", "Use =june= *now*."],
+		["tui › old terminal", "Use =june= *now*.", "tgm › from the bridge", "Use `june` *now*.", "app › from the old phone app", "Use =june= *now*.", "gui › from the desktop client", "Use =june= *now*."],
 	);
 });
 
@@ -146,7 +148,7 @@ test("a scripted client sees what the terminal shows; detail toggles with a rese
 	t.after(() => full.close());
 
 	await ask(tmp.paths.socket, "read it", "g1", "gui");
-	await ask(tmp.paths.socket, "and the car?", "a1", "apk");
+	await ask(tmp.paths.socket, "and the car?", "a1", "app");
 	await ask(tmp.paths.socket, "thanks", "t1", "tui");
 	const settled = (items: readonly ViewItem[]) => {
 		const last = items.at(-1);
@@ -159,10 +161,10 @@ test("a scripted client sees what the terminal shows; detail toggles with a rese
 	assert.deepEqual(assistants(gui.items()), [
 		{ id: assistants(gui.items())[0]!.id, answers: "gui" },
 		{ id: assistants(gui.items())[1]!.id, answers: "gui", alert: "gui" },
-		{ id: assistants(gui.items())[2]!.id, answers: "apk", alert: "apk" },
+		{ id: assistants(gui.items())[2]!.id, answers: "app", alert: "app" },
 		{ id: assistants(gui.items())[3]!.id, answers: "tui" },
 	]);
-	assert.deepEqual(gui.items().map((i) => (i.kind === "assistant" ? i.text : i.kind === "user" ? `${i.source} › ${i.text}` : i.kind)), ["gui › read it", "", "tool", "It says *hi*.", "apk › and the car?", "Charging.", "tui › thanks", "Any time."]);
+	assert.deepEqual(gui.items().map((i) => (i.kind === "assistant" ? i.text : i.kind === "user" ? `${i.source} › ${i.text}` : i.kind)), ["gui › read it", "", "tool", "It says *hi*.", "app › and the car?", "Charging.", "tui › thanks", "Any time."]);
 
 	const thinking = full.items().find((i) => i.kind === "assistant" && i.thinking);
 	assert.equal(thinking?.kind === "assistant" && thinking.thinking, "**Reading** the file\nin full");
@@ -186,25 +188,27 @@ test("a scripted client sees what the terminal shows; detail toggles with a rese
 	assert.deepEqual(gui.items(), terminal.items, "the other connections stayed simple");
 });
 
-test("sources: kitty is recorded as tui, Telegram reaches the model untagged, and an unknown source is refused", async (t) => {
+test("sources: kitty, apk and telegram normalize to tui, app and tgm, every client is tagged, web is accepted, and unknown sources are refused", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const faux = fauxProvider();
-	faux.setResponses([fauxAssistantMessage("Use =june=."), fauxAssistantMessage("Use `june`.")]);
+	faux.setResponses([fauxAssistantMessage("Use =june=."), fauxAssistantMessage("Use `june`."), fauxAssistantMessage("On it."), fauxAssistantMessage("Web works.")]);
 	const daemon = await openTestDaemon({ ...tmp, faux });
 	t.after(() => daemon.close());
 	await ask(tmp.paths.socket, "from an old terminal", "k1", "kitty");
-	await ask(tmp.paths.socket, "from the phone", "m1", "telegram");
+	await ask(tmp.paths.socket, "from telegram", "m1", "telegram");
+	await ask(tmp.paths.socket, "from an old phone app", "p1", "apk");
+	await ask(tmp.paths.socket, "from the web", "w1", "web");
 	const context = await daemon.root.context(BG);
 	const inputs = context.entries.filter((e) => e.kind === "june.input").map((e) => (e.data as { source: string }).source);
-	assert.deepEqual(inputs, ["tui", "telegram"]);
+	assert.deepEqual(inputs, ["tui", "tgm", "app", "web"]);
 	const users = context.messages.filter((m) => m.role === "user").map((m) => m.content);
-	assert.deepEqual(users, ["[tui] from an old terminal", "from the phone"]);
+	assert.deepEqual(users, ["[tui] from an old terminal", "[tgm] from telegram", "[app] from an old phone app", "[web] from the web"]);
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
 	assert.deepEqual(
 		view.items().map((i) => (i.kind === "assistant" ? `${i.answers}: ${i.text}` : i.kind === "user" ? `${i.source} › ${i.text}` : i.kind)),
-		["tui › from an old terminal", "tui: Use =june=.", "telegram › from the phone", "telegram: Use `june`."],
+		["tui › from an old terminal", "tui: Use =june=.", "tgm › from telegram", "tgm: Use `june`.", "app › from an old phone app", "app: On it.", "web › from the web", "web: Web works."],
 	);
 	const client = await Client.open(tmp.paths.socket);
 	t.after(() => client.close());

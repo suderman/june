@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -290,7 +291,7 @@ test("a paired device loads the picture a message brought, and only a user's own
 	t.after(() => c.ws.terminate());
 	c.send({ op: "hello", requestId: "h", token, protocol: 1 });
 	const base = `http://127.0.0.1:${port}${((await c.reply("h")) as Extract<Reply, { type: "hello" }>).attached}`;
-	c.send({ op: "submit", requestId: "s", text: "", images: [{ type: "image", mimeType: "image/png", data: PNG }], source: "apk", wait: true });
+	c.send({ op: "submit", requestId: "s", text: "", images: [{ type: "image", mimeType: "image/png", data: PNG }], source: "app", wait: true });
 	await c.reply("s", "settled");
 	c.send({ op: "attach", requestId: "a" });
 	const view = (await c.reply("a", "view")) as Extract<Reply, { type: "view"; reset: true }>;
@@ -328,7 +329,7 @@ test("a paired device opens a file a message brought while the inbox keeps it, s
 	c.send({ op: "hello", requestId: "h", token, protocol: 1 });
 	const base = `http://127.0.0.1:${port}${((await c.reply("h")) as Extract<Reply, { type: "hello" }>).attached}`;
 	const page = "<script>alert(1)</script>";
-	c.send({ op: "submit", requestId: "s", text: "notes", files: [{ name: "My notes.pdf", mimeType: "application/pdf", data: Buffer.from("%PDF-1.4 tiny").toString("base64") }, { name: "page.html", mimeType: "text/html", data: Buffer.from(page).toString("base64") }, { name: "two pages.pdf", mimeType: "application/pdf", data: twoPages().toString("base64") }], source: "apk", wait: true });
+	c.send({ op: "submit", requestId: "s", text: "notes", files: [{ name: "My notes.pdf", mimeType: "application/pdf", data: Buffer.from("%PDF-1.4 tiny").toString("base64") }, { name: "page.html", mimeType: "text/html", data: Buffer.from(page).toString("base64") }, { name: "two pages.pdf", mimeType: "application/pdf", data: twoPages().toString("base64") }], source: "app", wait: true });
 	await c.reply("s", "settled");
 	c.send({ op: "attach", requestId: "a" });
 	const view = (await c.reply("a", "view")) as Extract<Reply, { type: "view"; reset: true }>;
@@ -454,4 +455,56 @@ test("a paired device reads the daemon's quota over HTTP with its token, and not
 	assert.equal(answer.status, 200);
 	assert.deepEqual(await answer.json(), { quotas: [] }, "no accounts configured, so none to report");
 	assert.equal((await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` } })).status, 404, "only GET");
+});
+
+test("attach with client app or legacy apk suppresses ntfy pushes while the phone app is open", async (t) => {
+	const pushed: string[] = [];
+	const ntfy = createServer((req, res) => {
+		let body = "";
+		req.setEncoding("utf8");
+		req.on("data", (chunk) => (body += chunk));
+		req.on("end", () => { pushed.push(body); res.end("ok"); });
+	});
+	await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+	t.after(() => ntfy.close());
+	const ntfyPort = (ntfy.address() as { port: number }).port;
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const faux = fauxProvider();
+	faux.setResponses([fauxAssistantMessage("First."), fauxAssistantMessage("Second."), fauxAssistantMessage("Third.")]);
+	const daemon = await openTestDaemon({ ...tmp, faux, config: { remote: { port: 0 }, ntfy: { url: `http://127.0.0.1:${ntfyPort}/june` } } });
+	t.after(() => daemon.close());
+	const port = (await daemon.status()).remote!.port;
+	const token = ((await device(tmp.paths.socket, "add", "gem")) as Extract<Reply, { type: "devices" }>).token!;
+
+	// Phone attached with new client "app": reply is not pushed.
+	const appConn = await connect(port);
+	t.after(() => appConn.ws.terminate());
+	appConn.send({ op: "hello", requestId: "h1", token, protocol: 1 });
+	await appConn.reply("h1", "hello");
+	appConn.send({ op: "attach", requestId: "a1", client: "app" });
+	await appConn.reply("a1", "view");
+	await ask(tmp.paths.socket, "from app", "m1", "app");
+	await new Promise((r) => setTimeout(r, 250));
+	assert.deepEqual(pushed, [], "no push while client app is attached");
+	appConn.ws.close();
+	await appConn.closed;
+
+	// Legacy phone attached with client "apk": reply is also not pushed.
+	const apkConn = await connect(port);
+	t.after(() => apkConn.ws.terminate());
+	apkConn.send({ op: "hello", requestId: "h2", token, protocol: 1 });
+	await apkConn.reply("h2", "hello");
+	apkConn.send({ op: "attach", requestId: "a2", client: "apk" });
+	await apkConn.reply("a2", "view");
+	await ask(tmp.paths.socket, "from old apk", "m2", "apk");
+	await new Promise((r) => setTimeout(r, 250));
+	assert.deepEqual(pushed, [], "no push while legacy client apk is attached");
+	apkConn.ws.close();
+	await apkConn.closed;
+
+	// With no phone app open, a reply to an app message pushes through ntfy.
+	await ask(tmp.paths.socket, "closed now", "m3", "app");
+	await until(() => pushed.length === 1);
+	assert.deepEqual(pushed, ["Third."]);
 });

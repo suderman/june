@@ -11,6 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Api, Bot, GrammyError, HttpError } from "grammy";
 import type { Message, Update } from "grammy/types";
+import { sourceName } from "../shared/sources.ts";
 import { loadConfig, paths, readEnvFiles } from "./config.ts";
 import { prepare } from "./images.ts";
 import type { FileAttachment } from "./inbox.ts";
@@ -219,7 +220,7 @@ export class Bridge {
 		}
 		const text = message.text ?? message.caption ?? "";
 		// The update id is the request id, so a message Telegram delivers again is the same submission.
-		const reply = await this.#o.link.request({ op: "submit", requestId: `update:${id}`, text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), source: "telegram", whenBusy: "followUp" }, { retry: true });
+		const reply = await this.#o.link.request({ op: "submit", requestId: `update:${id}`, text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), source: "tgm", whenBusy: "followUp" }, { retry: true });
 		this.#mark(id);
 		if (reply.type === "error") return this.#reply(`⚠ ${reply.message}`);
 		this.#o.log.info("telegram_message_submitted", { update_id: id, images: images.length, files: files.length });
@@ -311,7 +312,7 @@ export class Bridge {
 				const text = replyText(item);
 				this.#save();
 				if (text !== undefined) await this.#sendMarkdown(text);
-			} else if (item.kind === "patter" && latest === "telegram" && item.text.trim() !== "") await this.#patter(waitFirst!, item.text);
+			} else if (item.kind === "patter" && isTgm(latest) && item.text.trim() !== "") await this.#patter(waitFirst!, item.text);
 		}
 		this.#save();
 	}
@@ -391,7 +392,7 @@ export class Bridge {
 	#pulse(): void {
 		const items = this.#items;
 		const latest = items.findLast((item) => item.kind === "user");
-		if (latest?.kind !== "user" || latest.source !== "telegram" || this.#view === undefined) return;
+		if (latest?.kind !== "user" || !isTgm(latest.source) || this.#view === undefined) return;
 		const now = this.#now();
 		const live = items.find((item) => item.id === "live");
 		// June writes Org; Telegram renders Markdown.
@@ -427,9 +428,11 @@ export class Bridge {
 	}
 }
 
+const isTgm = (source?: string) => source !== undefined && sourceName(source) === "tgm";
+
 /** A reply that answers Telegram or is routed there, finished, with words or an error. */
 function qualifies(item: Extract<ViewItem, { kind: "assistant" }>): boolean {
-	return !item.streaming && (item.answers === "telegram" || item.alert === "telegram") && (item.text.trim() !== "" || item.error !== undefined);
+	return !item.streaming && (isTgm(item.answers) || isTgm(item.alert)) && (item.text.trim() !== "" || item.error !== undefined);
 }
 
 /**

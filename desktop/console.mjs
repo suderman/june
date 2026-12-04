@@ -44,8 +44,13 @@ export function liveFace(state, expression) {
 	return face(expression);
 }
 
-const SOURCES = { tui: "terminal", kitty: "terminal", apk: "phone", telegram: "telegram", cli: "command line" };
+const SOURCE_ALIASES = { kitty: "tui", apk: "app", telegram: "tgm" };
 const MARKS = { ok: "✓", error: "✗", running: "…" };
+
+function sourceCode(source) {
+	if (!source) return "";
+	return Object.prototype.hasOwnProperty.call(SOURCE_ALIASES, source) ? SOURCE_ALIASES[source] : source;
+}
 
 /**
  * A panel (strip.mjs `panels`) as console lines, in reading order. Each line has a `kind` (user, june, tool, thought,
@@ -53,12 +58,13 @@ const MARKS = { ok: "✓", error: "✗", running: "…" };
  * picked one; the reply's later beats continue under it. A streaming beat is marked `streaming`; a tool line carries
  * its `status`.
  */
-export function lines(panel) {
+export function lines(panel, own = "gui") {
 	const out = [];
 	let reply = "";
 	for (const e of panel.elements) {
 		if (e.kind === "user") {
-			const source = e.item.source && e.item.source !== "gui" ? `${SOURCES[e.item.source] ?? e.item.source} ` : "";
+			const code = sourceCode(e.item.source);
+			const source = code && code !== own ? `${code} ` : "";
 			const line = { kind: "user", prefix: `${source}›`, text: noteText(e.item) };
 			if (e.item.writtenLabel) line.writtenLabel = e.item.writtenLabel;
 			out.push(line);

@@ -49,7 +49,8 @@ Item {
 
   // Where the pictures the user's messages brought are served (the hello's `attached` on the daemon's host), or "".
   property string attached: ""
-  readonly property var sources: ({ tui: "terminal", kitty: "terminal", apk: "phone", telegram: "telegram", cli: "command line" })
+  readonly property var sourceAliases: ({ kitty: "tui", apk: "app", telegram: "tgm" })
+  function sourceCode(source) { return source ? (sourceAliases[source] ?? source) : ""; }
 
   function kindOf(e) { return e.kind === "tools" ? (e.items.length > 1 ? "card" : "chip") : e.kind; }
   function toggleTools() {
@@ -614,7 +615,7 @@ Item {
       Text {
         id: marker
         x: 14; y: 10
-        text: (noteBox.item && noteBox.item.source && noteBox.item.source !== "gui" ? (panel.sources[noteBox.item.source] ?? noteBox.item.source) + " " : "") + "›"
+        text: (noteBox.item && panel.sourceCode(noteBox.item.source) && panel.sourceCode(noteBox.item.source) !== "gui" ? panel.sourceCode(noteBox.item.source) + " " : "") + "›"
         font.family: Theme.caption
         font.weight: Font.Bold
         font.pixelSize: 16

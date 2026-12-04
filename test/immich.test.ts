@@ -88,7 +88,7 @@ test("the note names who the library recognized, and says nothing for a failed o
 
 test("the timeline shows who the library recognized in a photo", () => {
 	const fold = new TimelineFold();
-	const [item] = fold.push({ id: 7, kind: "june.input", model: [{ timestamp: 1 }], data: { source: "apk", text: "storytime", imageCount: 1, imagePeople: ["Sam", "Mum"] } });
+	const [item] = fold.push({ id: 7, kind: "june.input", model: [{ timestamp: 1 }], data: { source: "app", text: "storytime", imageCount: 1, imagePeople: ["Sam", "Mum"] } });
 	assert.equal(item!.text, "storytime [1 image: Sam, Mum]");
 });
 
@@ -150,6 +150,6 @@ test("when a photo was taken reads as today, yesterday, or a dated weekday, in l
 
 test("the timeline shows when and where the original was taken", () => {
 	const at = new Date(2026, 10, 11, 13, 16).toISOString();
-	const [item] = new TimelineFold().push({ id: 8, kind: "june.input", model: [{ timestamp: 1 }], data: { source: "apk", text: "", imageCount: 1, imagePeople: ["Mum", "Sam"], imageTaken: [{ takenAt: at, place: "Heritage Pointe, Alberta, Canada" }] } });
+	const [item] = new TimelineFold().push({ id: 8, kind: "june.input", model: [{ timestamp: 1 }], data: { source: "app", text: "", imageCount: 1, imagePeople: ["Mum", "Sam"], imageTaken: [{ takenAt: at, place: "Heritage Pointe, Alberta, Canada" }] } });
 	assert.equal(item!.text, "[1 image: Mum, Sam; taken 2026-11-11 13:16, Heritage Pointe, Alberta, Canada]");
 });

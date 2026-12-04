@@ -93,10 +93,10 @@ test("the device's clock is checked for type only, and a wrong clock is correcte
 	const past = Date.parse("2026-11-30T00:01:00");
 	assert.equal(writtenNote({ at: past - 2 * M, received: past }, true), "written 2026-11-29 Sun 23:59", "a capture sent just after midnight keeps the date it was written");
 	// The transcript's two renderers, on fixed times, the same day and across midnight.
-	const items = [{ id: 8, at: received, kind: "user" as const, source: "apk", text: "Book lunch", written: late }, { id: 9, at: midnight, kind: "user" as const, source: "apk", text: "Late night", written: overnight }, { id: 10, at: midnight, kind: "user" as const, source: "apk", text: "On time", written: { at: midnight, received: midnight } }];
-	assert.deepEqual(renderTimeline(items, { user: "alex" }).split("\n"), ["#8 2026-11-29 11:47 alex (apk) (written Sun 09:12 · arrived 11:47): Book lunch", "#9 2026-11-30 00:50 alex (apk) (written 2026-11-29 Sun 22:15 · arrived 00:50): Late night", "#10 2026-11-30 00:50 alex (apk): On time"]);
+	const items = [{ id: 8, at: received, kind: "user" as const, source: "app", text: "Book lunch", written: late }, { id: 9, at: midnight, kind: "user" as const, source: "app", text: "Late night", written: overnight }, { id: 10, at: midnight, kind: "user" as const, source: "app", text: "On time", written: { at: midnight, received: midnight } }];
+	assert.deepEqual(renderTimeline(items, { user: "alex" }).split("\n"), ["#8 2026-11-29 11:47 alex (app) (written Sun 09:12 · arrived 11:47): Book lunch", "#9 2026-11-30 00:50 alex (app) (written 2026-11-29 Sun 22:15 · arrived 00:50): Late night", "#10 2026-11-30 00:50 alex (app): On time"]);
 	const entries = items.map((item) => ({ id: item.id, kind: "june.input", data: { source: "apk", text: item.text, written: item.written }, model: [{ timestamp: item.at }] }));
-	assert.deepEqual(renderHistory(entries, { user: "Alex" }).split("\n"), ["== 2026-11-29", "11:47 Alex (apk, written Sun 09:12 · arrived 11:47): Book lunch", "== 2026-11-30", "00:50 Alex (apk, written 2026-11-29 Sun 22:15 · arrived 00:50): Late night", "00:50 Alex (apk): On time"]);
+	assert.deepEqual(renderHistory(entries, { user: "Alex" }).split("\n"), ["== 2026-11-29", "11:47 Alex (app, written Sun 09:12 · arrived 11:47): Book lunch", "== 2026-11-30", "00:50 Alex (app, written 2026-11-29 Sun 22:15 · arrived 00:50): Late night", "00:50 Alex (app): On time"]);
 	assert.deepEqual([lateBy(40 * M), lateBy(2 * H), lateBy(50 * H)], ["40 min", "2 h", "2 d 2 h"]);
 });
 
@@ -122,14 +122,14 @@ test("a retry is answered before validation, saving and Immich, across a restart
 	let daemon = await openTestDaemon({ ...tmp, faux: first, secrets });
 	await until(async () => (await readdir(tmp.paths.state)).includes("immich.json") && (await import("node:fs")).readFileSync(join(tmp.paths.state, "immich.json"), "utf8").includes('"up":true'));
 
-	const submit = { op: "submit", requestId: "out-7f3a", text: "look", images: [IMAGE], files: [NOTE], source: "apk", whenBusy: "followUp" };
+	const submit = { op: "submit", requestId: "out-7f3a", text: "look", images: [IMAGE], files: [NOTE], source: "app", whenBusy: "followUp" };
 	const accepted = await request(tmp.paths.socket, submit);
 	assert.equal(accepted.type, "accepted", JSON.stringify(accepted));
 	const id = (accepted as Extract<Reply, { type: "accepted" }>).submissionId;
 	// Durable has committed the submission when the acknowledgement goes out: another connection to the database sees it.
 	const db = new DatabaseSync(tmp.paths.database, { readOnly: true });
 	const table = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%submissions%'").get() as { name: string }).name;
-	assert.ok((db.prepare(`SELECT record FROM ${table}`).all() as { record: string }[]).some((row) => String(row.record).includes("apk:out-7f3a")), "committed before accepted");
+	assert.ok((db.prepare(`SELECT record FROM ${table}`).all() as { record: string }[]).some((row) => String(row.record).includes("app:out-7f3a")), "committed before accepted");
 	db.close();
 	await until(async () => !(await daemon.status()).busy);
 	assert.equal(scans, 1);
@@ -203,7 +203,7 @@ test("late messages and widget captures reach June framed with their written tim
 	t.after(() => view.close());
 	const send = async (value: Record<string, unknown>) => {
 		const before = seen.length;
-		const reply = await request(tmp.paths.socket, { op: "submit", source: "apk", ...value });
+		const reply = await request(tmp.paths.socket, { op: "submit", source: "app", ...value });
 		if (reply.type === "accepted") await until(() => seen.length === before + 1);
 		return reply;
 	};
@@ -213,13 +213,13 @@ test("late messages and widget captures reach June framed with their written tim
 	assert.equal((await send({ requestId: "out-late", text: "Book lunch with Dad at noon", writtenAt: fast - 2 * H - 35 * M, sendingAt: fast, writtenZone: "America/Edmonton" })).type, "accepted");
 	// A capture from the widget, written a minute ago by its monotonic age.
 	assert.equal((await send({ requestId: "out-cap", kind: "capture", text: "Buy milk", age: M, writtenAt: Date.now() - M, sendingAt: Date.now() })).type, "accepted");
-	assert.match(seen[1]!, /^\[apk, TODO capture apk:out-cap, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
+	assert.match(seen[1]!, /^\[app, TODO capture app:out-cap, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
 	// Written after it was sent, by its own clock: kept, and its written time is unknown.
 	assert.equal((await send({ requestId: "out-odd", text: "odd clock", writtenAt: Date.now() + 10 * M, sendingAt: Date.now() })).type, "accepted");
-	assert.match(seen[2]!, /^\[apk, written time unknown \(device clock was wrong\), received \d\d:\d\d\] odd clock$/);
+	assert.match(seen[2]!, /^\[app, written time unknown \(device clock was wrong\), received \d\d:\d\d\] odd clock$/);
 	// On time: nothing added.
 	assert.equal((await send({ requestId: "out-now", text: "right now", writtenAt: Date.now(), sendingAt: Date.now() })).type, "accepted");
-	assert.equal(seen[3], "[apk] right now");
+	assert.equal(seen[3], "[app] right now");
 
 	// Refused, with nothing admitted: a clock field of the wrong type, an unknown kind, a capture with a picture.
 	for (const bad of [{ requestId: "b1", text: "x", writtenAt: "09:12" }, { requestId: "b2", text: "x", kind: "voice" }, { requestId: "b3", text: "x", kind: "capture", images: [IMAGE] }, { requestId: "b4", text: " ", kind: "capture" }])
@@ -234,7 +234,7 @@ test("late messages and widget captures reach June framed with their written tim
 	// This runs on the live clock, so the late message's written time names its date exactly when it falls on the day
 	// before it was received (2 h 35 min before a time between midnight and 02:35); the fixed-time cases are above.
 	const date = new Date(late.written.at).toDateString() === new Date(late.written.received).toDateString() ? "" : "\\d{4}-\\d\\d-\\d\\d ";
-	assert.match(seen[0]!, new RegExp(`^\\[apk, written ${date}\\w{3} \\d\\d:\\d\\d, received \\d\\d:\\d\\d \\(2 h 3[45] min late\\)\\] Book lunch with Dad at noon$`));
+	assert.match(seen[0]!, new RegExp(`^\\[app, written ${date}\\w{3} \\d\\d:\\d\\d, received \\d\\d:\\d\\d \\(2 h 3[45] min late\\)\\] Book lunch with Dad at noon$`));
 
 	// The fold: in the order received, each with its written time and ref.
 	await until(() => view.items().filter((i) => i.kind === "user").length === 4);
@@ -244,15 +244,22 @@ test("late messages and widget captures reach June framed with their written tim
 	const timeline = (await request(tmp.paths.socket, { op: "timeline", kinds: ["user"], oldest: true })) as Extract<Reply, { type: "timeline" }>;
 	assert.deepEqual(timeline.items.map((i) => i.ref), ["out-late", "out-cap", "out-odd", "out-now"]);
 	assert.ok(timeline.items[0]!.written && timeline.items[0]!.written.at < timeline.items[0]!.at - 2 * H);
-	assert.match(renderTimeline(timeline.items, { user: "alex" }), new RegExp(`alex \\(apk\\) \\(written ${date}\\w{3} \\d\\d:\\d\\d · arrived \\d\\d:\\d\\d\\): Book lunch`));
+	assert.match(renderTimeline(timeline.items, { user: "alex" }), new RegExp(`alex \\(app\\) \\(written ${date}\\w{3} \\d\\d:\\d\\d · arrived \\d\\d:\\d\\d\\): Book lunch`));
 	assert.match(renderTimeline(timeline.items), /\(written time unknown, device clock was wrong · arrived \d\d:\d\d\): odd clock/);
 	const hits = (await request(tmp.paths.socket, { op: "search", query: "lunch" })) as Extract<Reply, { type: "search" }>;
 	assert.equal(hits.hits[0]?.ref, "out-late");
 	assert.equal(hits.hits[0]?.written?.at, late.written.at);
 	const history = (await request(tmp.paths.socket, { op: "history" })) as Extract<Reply, { type: "history" }>;
 	const text = renderHistory(history.entries, { user: "Alex" });
-	assert.match(text, new RegExp(`Alex \\(apk, written ${date}\\w{3} \\d\\d:\\d\\d · arrived \\d\\d:\\d\\d\\): Book lunch with Dad at noon`));
-	assert.match(text, /Alex \(apk\): right now/, "an on-time message reads as before");
+	assert.match(text, new RegExp(`Alex \\(app, written ${date}\\w{3} \\d\\d:\\d\\d · arrived \\d\\d:\\d\\d\\): Book lunch with Dad at noon`));
+	assert.match(text, /Alex \(app\): right now/, "an on-time message reads as before");
+
+	// A pre-upgrade capture stored under apk:<id> still deduplicates when retried under app or apk.
+	const legacySub = await daemon.root.submit({ type: "input", requestId: "apk:out-legacy", content: "[apk, TODO capture apk:out-legacy] Old milk", whenBusy: "followUp", entry: { kind: "june.input", data: { source: "apk", text: "Old milk", ref: "out-legacy", capture: true } } }, BG);
+	await until(() => seen.length === 5);
+	assert.deepEqual(await request(tmp.paths.socket, { op: "submit", requestId: "out-legacy", kind: "capture", source: "app", text: "Old milk" }), { type: "accepted", requestId: "out-legacy", submissionId: legacySub.id });
+	assert.deepEqual(await request(tmp.paths.socket, { op: "submit", requestId: "out-legacy", kind: "capture", source: "apk", text: "Old milk" }), { type: "accepted", requestId: "out-legacy", submissionId: legacySub.id });
+	assert.equal(faux.state.callCount, 5, "retries against a legacy apk: capture admit nothing new");
 });
 
 test("hiding entries resets attached views with a new hidden revision, and /attached/ refuses their pictures and files", async (t) => {

@@ -42,8 +42,8 @@ test("the fold: thinking as one line each, tool lines with their status, June's 
 		{ kind: "patter", id: "6", text: "rummaging" },
 		{ kind: "note", id: "7", text: "earlier conversation compacted" },
 		{ kind: "note", id: "8", text: "new context" },
-		{ kind: "user", id: "9", source: "telegram", text: "and from the phone?" },
-		{ kind: "assistant", id: "10", text: "Markdown *stays*.", streaming: false, answers: "telegram" },
+		{ kind: "user", id: "9", source: "tgm", text: "and from the phone?" },
+		{ kind: "assistant", id: "10", text: "Markdown *stays*.", streaming: false, answers: "tgm" },
 	]);
 	assert.deepEqual(state, { running: false, background: 0, queued: 0, model: "terra:medium", compacting: false, expression: "idle" });
 });
@@ -287,7 +287,7 @@ test("source contracts preserve private looks and both historical reminder forma
 		{ kind: "user", id: "1", source: "reminder", text: "Old deadline." },
 		{ kind: "assistant", id: "2", answers: "reminder", text: "June's answer", streaming: false },
 		{ kind: "user", id: "3", source: "reminder", text: "Stored deadline." },
-		{ kind: "assistant", id: "4", answers: "reminder", text: "June's answer", streaming: false, alert: "apk" },
+		{ kind: "assistant", id: "4", answers: "reminder", text: "June's answer", streaming: false, alert: "app" },
 	]);
 	const timeline = new TimelineFold();
 	assert.deepEqual([legacy, stored].flatMap((entry) => timeline.push(entry)).map(({ kind, source }) => [kind, source]), [

@@ -1,6 +1,6 @@
 // The June daemon: the one process that owns the Durable database. It runs the harness and a Unix socket that clients
 // attach to, folding the conversation into display items for each of them.
-import { isClientSource, isJuneInputText, isPrivateSource, sourceName } from "../shared/sources.ts";
+import { isClientSource, isJuneInputText, isPrivateSource, sourceName, sourceNames } from "../shared/sources.ts";
 import { chmodSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, sep } from "node:path";
@@ -402,10 +402,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// A phone's push address: the agenda changed, so its widget and reminders refresh at once (src/push.ts).
 		const pushes = new Pushes({ file: `${paths.state}/push.json`, origin: config.ntfy ? new URL(config.ntfy.url).origin : undefined, boards, log, ...(options.pushPost ? { post: options.pushPost } : {}) });
 		// How many connections have the phone app's conversation open (ntfy.ts pushes only while none does).
-		const apkViews = { count: 0 };
+		const appViews = { count: 0 };
 		const immichServer = immichFrom({ ...(options.env ?? process.env), ...options.secrets });
 		const immich = immichServer && { server: immichServer, watch: watchImmich(immichServer, { file: `${paths.state}/immich.json`, warn: (error) => log.warn("immich_status_failed", { error: error.message }) }) };
-		const scope: Scope = { wake: config.rhythm.wake, apkViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -423,7 +423,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		}
 		log.info("june_started", { pid: process.pid, socket: paths.socket, conversation: root.id, ...(remote ? { remote: remote.port } : {}) });
 		// Replies meant for the phone, pushed through ntfy while its app is closed.
-		const ntfy = config.ntfy ? createNtfy({ url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => apkViews.count > 0, log }) : undefined;
+		const ntfy = config.ntfy ? createNtfy({ url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, log }) : undefined;
 		const ntfyView = ntfy ? await attachView(root, BG, (reply) => ntfy.onView(reply), "ntfy", { hidden }) : undefined;
 
 		let closing: Promise<void> | undefined;
@@ -479,7 +479,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 	});
 }
 
-type Scope = CommandScope & { wake: string; immich?: { server: Immich; watch: ImmichWatch }; apkViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">;
+type Scope = CommandScope & { wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
 	edited: Map<string, Promise<void>>;
 	/** June's data directory, holding clankers/. */
@@ -565,8 +565,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// A second attach on one connection starts the view over.
 				await view?.stop();
 				// The phone app's view, while open, already shows what June says there: nothing is pushed then (ntfy.ts).
-				const app = !local && request.client === "apk";
-				if (app !== viewingApp) scope.apkViews.count += app ? 1 : -1;
+				const app = !local && sourceName(String(request.client ?? "")) === "app";
+				if (app !== viewingApp) scope.appViews.count += app ? 1 : -1;
 				viewingApp = app;
 				view = await attachView(scope.root, context, send, request.requestId, { detail: request.detail === true, wake: scope.wake, hidden: scope.hidden, ...(scope.sky ? { sky: scope.sky } : {}), ...(scope.follows ? { follows: scope.follows } : {}), boards: scope.boards });
 				// The connection closed while the view was starting.
@@ -696,7 +696,13 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// A known request id is a message already admitted, answered with its submission before anything is checked,
 				// saved or scanned: a retry after a lost acknowledgement must not fail on a model changed since, nor save its
 				// files or scan its pictures again. Durable keeps request ids for good and commits before submit resolves.
-				const known = await scope.root.commit((tx) => tx.submissionByRequest(scope.root.id, requestId), context);
+				const known = await scope.root.commit(async (tx) => {
+					for (const name of sourceNames(source)) {
+						const hit = await tx.submissionByRequest(scope.root.id, `${name}:${request.requestId}`);
+						if (hit !== undefined) return hit;
+					}
+					return undefined;
+				}, context);
 				const again = known === undefined ? undefined : await scope.harness.submission(known.id, context);
 				if (again !== undefined) return settle(request.requestId, again, request.wait === true);
 				const kind = request.kind ?? "chat";
@@ -716,7 +722,6 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// Saved before the submission, which names their paths; a retry finds what the first attempt saved.
 				const saved = await saveFiles(scope.inbox, requestId, files);
 				const said = [request.text, describeFiles(saved)].filter(Boolean).join("\n\n");
-				// Telegram stays untagged for the model, so June's prompt and her Markdown there hold.
 				// An attached image is outside content: a screenshot's words must not read as the user's instructions. The
 				// reminder about people sits beside the image because the prompt's photo paragraph is far back in a long
 				// context, where a replay of a real family photo found it named the child once in five first replies, and
@@ -733,7 +738,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const written = estimate(clock, received);
 				const note = writtenNote(written, kind === "capture");
 				const tag = [`${source}${device ? `@${device}` : ""}`, ...(kind === "capture" ? [`TODO capture ${requestId}`] : []), ...(note ? [note] : [])].join(", ");
-				const inputText = source === "telegram" ? framed : `[${tag}] ${framed}`;
+				const inputText = `[${tag}] ${framed}`;
 				const submission = await scope.root.submit(
 					{
 						type: "input",
@@ -827,7 +832,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 		close() {
 			abort.abort();
 			withdraw?.();
-			if (viewingApp) scope.apkViews.count--;
+			if (viewingApp) scope.appViews.count--;
 			viewingApp = false;
 			unsubscribe?.();
 			void view?.stop();

@@ -1,7 +1,7 @@
 // Folds a Pi Durable conversation view into the display items every client renders. The daemon runs it, one fold per
 // connection, over `Conversation.watch()` and a `ConversationTranscript`; clients only render. It is a pure function of
 // the view, so a reconnect, a reset, and a live update all show the same thing.
-import { isNoticeSource, isPrivateSource, isSurface, matchLegacyNotice, sourceName, type Surface } from "../shared/sources.ts";
+import { isNoticeSource, isPrivateSource, matchLegacyNotice, sourceName, surfaceName, type Surface } from "../shared/sources.ts";
 import type { Sky } from "./situation.ts";
 import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
 import { plain } from "./plain.ts";
@@ -126,7 +126,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 	let surface: Surface | undefined;
 	const mark = (shown: boolean) => (shown ? {} : { private: true as const });
 	const text = (raw: string) => plain(raw);
-	const alert = (): Surface | undefined => (answering === "gui" || answering === "apk" ? answering : isNoticeSource(answering) ? surface : undefined);
+	const alert = (): Surface | undefined => (answering === "gui" || answering === "app" ? answering : isNoticeSource(answering) ? surface : undefined);
 	/**
 	 * An assistant item. A finished one that ends its turn alerts; one in the middle of a tool round does not, nor does a
 	 * private one. In a look, only real words are a message to the user; the rest is private.
@@ -165,7 +165,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 				const source = sourceName(String(entry.data?.source ?? "?"));
 				hidden = isPrivateSource(source);
 				answering = source;
-				surface = isSurface(entry.data?.surface) ? entry.data.surface : undefined;
+				surface = surfaceName(entry.data?.surface);
 				const said = hidden ? textOf(message?.content) || (entry.data?.text ?? "") : (entry.data?.text ?? "");
 				const written = writtenOf(entry.data?.written);
 				const label = writtenLabel(written);
@@ -209,7 +209,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 				}
 				// Untagged user entries came from Telegram before the bridge, and so did notices relayed there.
 				const own = matchLegacyNotice(words);
-				answering = own ? own[1]! : "telegram";
+				answering = own ? own[1]! : "tgm";
 				items.push({ kind: "user", id, source: answering, text: own ? clip(words.slice(own[0].length), 80) : words, ...at });
 				break;
 			}

@@ -60,7 +60,7 @@ export function renderHistory(entries: readonly any[], options: { detail?: boole
 				const tag = /^\[(\/?\w+)\]/.exec(text)?.[1] ?? "";
 				looking = isPrivateSource(tag);
 				if (tag === "/stop") say("--", "stopped");
-				else if (!looking) say(tag ? `[${tag}]` : `${user} (telegram)`, text);
+				else if (!looking) say(tag ? `[${tag}]` : `${user} (tgm)`, text);
 				else if (detail) say(`[${tag}] (private)`, cut(text));
 				return;
 			}

@@ -46,7 +46,7 @@ test("the fold keeps what the user saw, word for word, and leaves out thinking, 
 	const items = folded();
 	const line = (item: TimelineItem) => `${item.id} ${item.kind}${item.source ? `/${item.source}` : ""}: ${item.text}`;
 	assert.deepEqual(items.map(line), [
-		"1 user/telegram: an old telegram message",
+		"1 user/tgm: an old telegram message",
 		"2 user/tui: Can you check the WORKER? [2 images]",
 		"3 action: herdr_read_agent target=w5A:p1",
 		"5 june/tui: He is running checks.",

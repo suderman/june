@@ -14,8 +14,9 @@ import type { Change, ViewItem, ViewState } from "./transcript.ts";
 import type { Written } from "./written.ts";
 
 /**
- * June's clients, in three letters: the terminal client in any emulator, one-shot commands, the desktop client, and the
- * Android app; and the Telegram bridge. `kitty` is what the terminal sent before it was `tui`, and is recorded as `tui`.
+ * June's clients, in three letters: one-shot commands, the terminal client in any emulator, the desktop client, the
+ * Android app, the Telegram bridge, and the web client. Stored aliases (`kitty` -> `tui`, `apk` -> `app`,
+ * `telegram` -> `tgm`) are normalized on read and submit.
  */
 export { SOURCES, type Source } from "../shared/sources.ts";
 
@@ -39,7 +40,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 export type Request =
 	| { op: "status"; requestId: string }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
-	/** `client: "apk"` marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
+	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
 	| { op: "attach"; requestId: string; detail?: boolean; client?: string }
 	/** Turn the complete view on or off; answered with a reset. */
 	| { op: "detail"; requestId: string; on: boolean }

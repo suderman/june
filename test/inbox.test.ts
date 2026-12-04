@@ -65,7 +65,7 @@ test("a file is saved privately in the inbox, June is told its name, type, size,
 
 test("a retried submit with the same request id saves its file once", async (t) => {
 	const { client, inputs, inbox } = await onDaemon(t, [fauxAssistantMessage("Saved.")]);
-	const request = { op: "submit" as const, requestId: "same", text: "keep this", files: [{ name: "a.pdf", mimeType: "application/pdf", data: b64("%PDF") }], source: "telegram" as const };
+	const request = { op: "submit" as const, requestId: "same", text: "keep this", files: [{ name: "a.pdf", mimeType: "application/pdf", data: b64("%PDF") }], source: "tgm" as const };
 	const first = await client.request(request);
 	const again = await client.request(request);
 	assert.equal(first.type, "accepted");

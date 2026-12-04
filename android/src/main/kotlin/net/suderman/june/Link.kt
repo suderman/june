@@ -615,7 +615,7 @@ class Link(private val context: Context) {
         }
     }
 
-    private fun requestId() = "apk-${UUID.randomUUID()}"
+    private fun requestId() = "app-${UUID.randomUUID()}"
 
     private fun connect() {
         val start = ReadCache.stamp(context)
@@ -669,7 +669,7 @@ class Link(private val context: Context) {
                             // Delivery still starts at hello. The read view waits for the hidden revision on attach.
                             Delivery.linked(context)
                             attachId = requestId()
-                            webSocket.send(JSONObject().put("op", "attach").put("requestId", attachId).put("client", "apk").toString())
+                            webSocket.send(JSONObject().put("op", "attach").put("requestId", attachId).put("client", "app").toString())
                         }
                         "view" -> {
                             val greeting = hello ?: return@post

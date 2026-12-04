@@ -115,7 +115,7 @@ test("a Telegram message is answered once, even when Telegram delivers it again,
 	await sleep(300);
 	await bridge.idle();
 	assert.deepEqual(telegram.sends().map((c) => [c.mode, c.text]), [["rich", "Hello **there**."]], "one answer, as rich Markdown");
-	assert.deepEqual((await inputs()).map((i) => [i.source, i.text]), [["telegram", "hi"]], "one submission");
+	assert.deepEqual((await inputs()).map((i) => [i.source, i.text]), [["tgm", "hi"]], "one submission");
 
 	// The daemon restarts: the bridge reconnects, takes the reset, sends nothing again, and answers what comes next.
 	await reopen();
@@ -228,7 +228,7 @@ test("a PDF goes to June's inbox with its caption, and one over the download lim
 	const { path } = input!.files![0]!;
 	assert.ok(path.startsWith(join(tmp.paths.state, "inbox") + "/"), path);
 	assert.deepEqual(readFileSync(path), pdf);
-	assert.match(told, /^what does this say\?\n\n\[file report\.pdf, application\/pdf, 20 B, saved at .+-report\.pdf\]$/);
+	assert.match(told, /^\[tgm\] what does this say\?\n\n\[file report\.pdf, application\/pdf, 20 B, saved at .+-report\.pdf\]$/);
 	assert.deepEqual(telegram.sends().map((c) => c.text), ["Read it."]);
 
 	let downloads = 0;
@@ -296,48 +296,49 @@ async function viewBridge(t: { after(fn: () => unknown): void }, items: ViewItem
 }
 
 test("a first start sends nothing it finds; later replies to Telegram are sent, and others are not", async (t) => {
-	const { telegram, put } = await viewBridge(t, [user(1, "telegram"), june(2, "Old answer.", "telegram")]);
+	const { telegram, put } = await viewBridge(t, [user(1, "tgm"), june(2, "Old answer.", "tgm")]);
 	assert.equal(telegram.sends().length, 0, "a reset sends nothing by itself");
-	await put(user(3, "telegram", "and now?"));
-	await put(june(4, "Now this.", "telegram"));
+	await put(user(3, "tgm", "and now?"));
+	await put(june(4, "Now this.", "tgm"));
 	await put(user(5, "tui", "from the desk"));
 	await put(june(6, "Desk answer.", "tui"));
-	await put(june(7, "", "telegram", { thinking: "Looking" }));
-	assert.deepEqual(telegram.sends().map((c) => c.text), ["Now this."]);
+	await put(june(7, "", "tgm", { thinking: "Looking" }));
+	await put(june(8, "Legacy answer.", "telegram"));
+	assert.deepEqual(telegram.sends().map((c) => c.text), ["Now this.", "Legacy answer."]);
 });
 
 test("June's Org reaches Telegram as the Markdown it renders", async (t) => {
-	const { telegram, put } = await viewBridge(t, [user(1, "telegram")]);
-	await put(user(2, "telegram", "where?"));
-	await put(june(3, "It is *here*, in =~/org/todo.org=, see [[https://a.ca][A]].", "telegram"));
+	const { telegram, put } = await viewBridge(t, [user(1, "tgm")]);
+	await put(user(2, "tgm", "where?"));
+	await put(june(3, "It is *here*, in =~/org/todo.org=, see [[https://a.ca][A]].", "tgm"));
 	assert.deepEqual(telegram.sends().map((c) => c.text), ["It is **here**, in `~/org/todo.org`, see [A](https://a.ca)."]);
 });
 
 test("a notice reaches Telegram only when it is routed there", async (t) => {
-	const { telegram, put } = await viewBridge(t, [user(1, "telegram")]);
-	await put(june(2, "Your audit finished.", "work", { alert: "telegram" }));
+	const { telegram, put } = await viewBridge(t, [user(1, "tgm")]);
+	await put(june(2, "Your audit finished.", "work", { alert: "tgm" }));
 	await put(june(3, "The build is green.", "follow", { alert: "gui" }));
 	await put(june(4, "Heartbeat note.", "heartbeat"));
-	await put(june("failure:9", "", "telegram", { error: "model error: overloaded" }));
-	await put(june(5, "", "telegram", { error: "aborted" }));
+	await put(june("failure:9", "", "tgm", { error: "model error: overloaded" }));
+	await put(june(5, "", "tgm", { error: "aborted" }));
 	assert.deepEqual(telegram.sends().map((c) => c.text), ["Your audit finished.", "⚠ model error: overloaded"]);
 });
 
 test("a failed attempt with no words stays off Telegram; the run's own failure is what reports it", async (t) => {
-	const { telegram, put } = await viewBridge(t, [user(1, "telegram")]);
-	await put(june(2, "", "telegram", { error: "Request timed out." }));
-	await put(june(3, "Done, the retry worked.", "telegram"));
-	await put(june(4, "Half an answer", "telegram", { error: "connection reset" }));
+	const { telegram, put } = await viewBridge(t, [user(1, "tgm")]);
+	await put(june(2, "", "tgm", { error: "Request timed out." }));
+	await put(june(3, "Done, the retry worked.", "tgm"));
+	await put(june(4, "Half an answer", "tgm", { error: "connection reset" }));
 	assert.deepEqual(telegram.sends().map((c) => c.text), ["Done, the retry worked.", "Half an answer\n\n⚠ connection reset"]);
 });
 
 test("patter grows one message per wait, and June's answer ends the wait", async (t) => {
-	const { telegram, put } = await viewBridge(t, [user(1, "telegram")], { running: true });
-	await put(user(10, "telegram", "build it"));
+	const { telegram, put } = await viewBridge(t, [user(1, "tgm")], { running: true });
+	await put(user(10, "tgm", "build it"));
 	await put(patter(11, "Tubes are clogged."));
 	await put({ kind: "tool", id: "call:a", name: "bash", summary: "", status: "running" });
 	await put(patter(12, "Still poking the robot."));
-	await put(june(13, "Built.", "telegram"));
+	await put(june(13, "Built.", "tgm"));
 	await put(patter(14, "Round two."));
 	assert.deepEqual(
 		telegram.calls.filter((c) => c.op === "send" || c.op === "edit").map((c) => [c.op, c.text]),
@@ -356,10 +357,10 @@ test("patter grows one message per wait, and June's answer ends the wait", async
 });
 
 test("an open patter message keeps growing after a bridge restart, and nothing is sent twice", async (t) => {
-	const first = await viewBridge(t, [user(1, "telegram")], { running: true });
+	const first = await viewBridge(t, [user(1, "tgm")], { running: true });
 	await first.put(patter(2, "One."));
 	await first.bridge.stop();
-	const second = await viewBridge(t, [user(1, "telegram"), patter(2, "One.")], { running: true }, { stateFile: first.stateFile });
+	const second = await viewBridge(t, [user(1, "tgm"), patter(2, "One.")], { running: true }, { stateFile: first.stateFile });
 	assert.equal(second.telegram.calls.filter((c) => c.op !== "typing").length, 0);
 	await second.put(patter(3, "Two."));
 	assert.deepEqual(second.telegram.calls.filter((c) => c.op === "edit").map((c) => [c.id, c.text]), [[100, "🦘 <i>One.</i>\n\n🦘 <i>Two.</i>"]]);
@@ -368,20 +369,20 @@ test("an open patter message keeps growing after a bridge restart, and nothing i
 });
 
 test("typing while June works on a Telegram message, and her streaming reply as a draft", async (t) => {
-	const { telegram, put, drop } = await viewBridge(t, [user(5, "telegram")], { running: true });
+	const { telegram, put, drop } = await viewBridge(t, [user(5, "tgm")], { running: true });
 	await sleep(200);
 	const typing = telegram.calls.filter((c) => c.op === "typing").length;
 	assert.ok(typing >= 2, `typing repeats while June works: ${typing}`);
-	await put(june("live", "Here is", "telegram", { streaming: true }), { running: true });
+	await put(june("live", "Here is", "tgm", { streaming: true }), { running: true });
 	await sleep(60);
-	await put(june("live", "Here is the answer", "telegram", { streaming: true }), { running: true });
+	await put(june("live", "Here is the answer", "tgm", { streaming: true }), { running: true });
 	await sleep(60);
 	const drafts = telegram.calls.filter((c) => c.op === "draft");
 	assert.deepEqual(drafts.map((c) => [c.id, c.text]).at(-1), [5, "Here is the answer"], "the draft follows the stream");
 	await sleep(300);
 	assert.ok(telegram.calls.filter((c) => c.op === "draft").length > drafts.length, "a quiet draft is refreshed");
 	await drop("live");
-	await put(june(6, "Here is the answer.", "telegram"), { running: false });
+	await put(june(6, "Here is the answer.", "tgm"), { running: false });
 	const after = telegram.calls.length;
 	await sleep(200);
 	assert.equal(telegram.calls.length, after, "nothing more once June is idle");
@@ -389,18 +390,18 @@ test("typing while June works on a Telegram message, and her streaming reply as 
 	await put(user(7, "tui"), { running: true });
 	await sleep(200);
 	assert.equal(telegram.calls.length, after + 0, "no typing for a terminal message");
-	await put(user(8, "telegram"), { background: 1 });
+	await put(user(8, "tgm"), { background: 1 });
 	await sleep(150);
 	assert.ok(telegram.calls.slice(after).some((c) => c.op === "typing"), "typing while background work runs");
 });
 
 test("a refused draft falls back to typing, and a refused rich message to HTML", async (t) => {
-	const { telegram, put } = await viewBridge(t, [user(5, "telegram")], { running: true }, { refuse: { rich: true, draft: true } });
-	await put(june("live", "Streaming", "telegram", { streaming: true }), { running: true });
+	const { telegram, put } = await viewBridge(t, [user(5, "tgm")], { running: true }, { refuse: { rich: true, draft: true } });
+	await put(june("live", "Streaming", "tgm", { streaming: true }), { running: true });
 	await sleep(200);
 	assert.equal(telegram.calls.filter((c) => c.op === "draft").length, 0);
 	assert.ok(telegram.calls.filter((c) => c.op === "typing").length >= 2);
-	await put(june(6, "**Bold** <b>tag</b>", "telegram"), { running: false });
+	await put(june(6, "**Bold** <b>tag</b>", "tgm"), { running: false });
 	assert.deepEqual(telegram.sends().map((c) => [c.mode, c.text]), [["html", "<b>Bold</b> &lt;b&gt;tag&lt;/b&gt;"]]);
 });
 
@@ -439,7 +440,7 @@ test("a submit waiting for an absent daemon gives up when the bridge stops", asy
 	t.after(tmp.cleanup);
 	const link = new SocketLink(join(tmp.dir, "nobody.sock"), log);
 	const running = link.run(() => {});
-	const pending = link.request({ op: "submit", requestId: "update:1", text: "hi", source: "telegram" }, { retry: true });
+	const pending = link.request({ op: "submit", requestId: "update:1", text: "hi", source: "tgm" }, { retry: true });
 	await sleep(50);
 	link.stop();
 	await assert.rejects(pending, /stopping/);

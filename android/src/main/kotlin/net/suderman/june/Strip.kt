@@ -634,7 +634,7 @@ private class Measured(
     val textW: Float = 0f, val markerW: Float = 0f, val labelTop: Float = 0f,
 )
 
-private val SOURCES = mapOf("tui" to "terminal", "kitty" to "terminal", "apk" to "phone", "telegram" to "telegram", "cli" to "command line")
+private val SOURCE_ALIASES = mapOf("kitty" to "tui", "apk" to "app", "telegram" to "tgm")
 
 private fun balloonStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
 private val noteMarker = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Look.noteLine)
@@ -688,9 +688,10 @@ internal fun pulse(t: Float): Float {
     return if (x < 0.5f) (1 - kotlin.math.cos(x * 4 * Math.PI.toFloat())) / 2 else 0f
 }
 
-private fun noteMarkerText(item: JSONObject): String {
-    val source = item.optString("source")
-    return (if (source.isNotEmpty() && source != "gui") "${SOURCES[source] ?: source} " else "") + "›"
+internal fun noteMarkerText(item: JSONObject): String {
+    val raw = item.optString("source")
+    val source = SOURCE_ALIASES[raw] ?: raw
+    return (if (source.isNotEmpty() && source != "app") "$source " else "") + "›"
 }
 
 private fun calls(e: JSONObject): List<JSONObject> = (0 until e.getJSONArray("items").length()).map { e.getJSONArray("items").getJSONObject(it) }

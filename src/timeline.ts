@@ -78,10 +78,10 @@ export class TimelineFold {
 				const text = textOf(message?.content);
 				const tag = /^\[(\/?\w+)\]/.exec(text)?.[1] ?? "";
 				this.#looking = isPrivateSource(tag);
-				this.#source = tag || "telegram";
+				this.#source = tag ? sourceName(tag) : "tgm";
 				if (tag === "/stop") return item("note", "stopped");
 				if (this.#looking) return [];
-				return tag ? item("note", text, tag) : item("user", text, "telegram");
+				return tag ? item("note", text, tag) : item("user", text, "tgm");
 			}
 			case "pi.assistant": {
 				const out: TimelineItem[] = [];

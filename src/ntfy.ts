@@ -1,5 +1,5 @@
 // June's replies reach the phone through ntfy when the app is not open: a reply meant for the phone (its view item
-// alerts `apk`, as one answering a phone message or a notice routed there does) is posted to the user's ntfy topic,
+// alerts `app`, as one answering a phone message or a notice routed there does) is posted to the user's ntfy topic,
 // once, unless the June app has the conversation open, where it already shows. A tap opens the app on it. The watcher
 // reads the same folded view clients do; a receipt of the newest entry it has seen keeps a restart from sending again.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ const LIMIT = 400;
 
 /** A finished reply meant for the phone, with words or an error to say. */
 export function pushable(item: ViewItem): item is Extract<ViewItem, { kind: "assistant" }> {
-	return item.kind === "assistant" && !item.streaming && item.alert === "apk" && (item.text.trim() !== "" || item.error !== undefined);
+	return item.kind === "assistant" && !item.streaming && item.alert === "app" && (item.text.trim() !== "" || item.error !== undefined);
 }
 
 /** A reply's words for a notification: her Org as plain text, links as their labels, cut short. */
