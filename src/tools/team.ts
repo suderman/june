@@ -272,13 +272,14 @@ export function createTeamExtension(options: TeamOptions): Extension {
 
 	const memoryTool = defineTool({
 		name: "clanker_memory",
-		description: "Read, add, remove, or prune lessons in a clanker's MEMORY.org (injected into that clanker at every launch). Keep lessons concise, general, and one line each; leave task-specific logs in Org. Refuses if a Syncthing conflict copy sits beside MEMORY.org.",
+		description: "Read, add, remove, or prune lessons in a clanker's MEMORY.org (injected into that clanker at every launch). It holds what is unique to that clanker: how it works, its harness and role, its habits. A lesson anyone working on a project should know goes in that project folder's notes.org instead, which every clanker reads on the project's tasks. Keep lessons concise and one line each; leave task-specific logs in Org. Refuses if a Syncthing conflict copy sits beside MEMORY.org.",
 		parameters: obj({
 			clanker: str({ description: "Clanker slug or name" }),
-			action: union([lit("read"), lit("add"), lit("remove"), lit("replace")], { description: "read lists current lessons; add appends one general lesson; remove drops one matching lesson; replace writes a pruned list" }),
+			action: union([lit("read"), lit("add"), lit("remove"), lit("replace")], { description: "read lists current lessons, a project heading's prefixed [project]; add appends one lesson; remove drops one matching lesson; replace writes a pruned list" }),
 			lesson: opt(str({ description: "For add: one concise single-line lesson" })),
 			match: opt(str({ description: "For remove: exact lesson or unique substring to drop" })),
 			lessons: opt(arr(str(), { description: "For replace: full list of lessons to keep, oldest first" })),
+			project: opt(str({ description: "For add or replace: the project folder's name, whose heading holds lessons this clanker needs only on that project's tasks; omit for general lessons" })),
 		}),
 		replay: "safe",
 		execute: async (args) => {
@@ -290,7 +291,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 			}
 			if (args.action === "add") {
 				if (!args.lesson) throw new Error("add requires lesson");
-				const result = editClankerMemory(dataDir, { clanker: card.slug, action: "add", lesson: args.lesson });
+				const result = editClankerMemory(dataDir, { clanker: card.slug, action: "add", lesson: args.lesson, ...(args.project ? { project: args.project } : {}) });
 				return { output: [{ type: "text", text: JSON.stringify({ clanker: card.slug, ...result }, null, 1) }] };
 			}
 			if (args.action === "remove") {
@@ -299,7 +300,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 				return { output: [{ type: "text", text: JSON.stringify({ clanker: card.slug, ...result }, null, 1) }] };
 			}
 			if (!args.lessons) throw new Error("replace requires lessons");
-			const result = editClankerMemory(dataDir, { clanker: card.slug, action: "replace", lessons: args.lessons });
+			const result = editClankerMemory(dataDir, { clanker: card.slug, action: "replace", lessons: args.lessons, ...(args.project ? { project: args.project } : {}) });
 			return { output: [{ type: "text", text: JSON.stringify({ clanker: card.slug, ...result }, null, 1) }] };
 		},
 	});

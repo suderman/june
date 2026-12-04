@@ -34,6 +34,8 @@ synchronize the project file before the final report.
 ├── northwind.org                       client file
 └── portal/
     ├── portal.org                      project file
+    ├── checkout.org                    feature file, linked from it
+    ├── notes.org                       project notes, linked from it
     └── 2026-09-20-update-selector/     task directory
 ```
 
@@ -44,6 +46,14 @@ synchronize the project file before the final report.
   one, or many repositories, and a repository may serve more than one project.
   A project's client does not change its path; projects are never nested under
   a client directory.
+- A project's `notes.org` holds what anyone working on it should know and
+  does not change task to task: systems, environments, quirks, gotchas,
+  people's preferences. Agents read it before working on the project and
+  add to it, one list item per fact under a fitting heading; link it from
+  the project file's preamble when creating it. It holds no tasks or states.
+  A repository's `AGENTS.md` and `.agents/skills` may be shared with other
+  contributors or public, so they hold only what suits everyone there, and
+  change only when Jon approves.
 - Repositories keep their real hosting namespace, for GitHub
   `~/src/<owner>/<repository>`. Never reshape `~/src` to mirror `~/org/work`,
   or the reverse. Matching names are a convention, not an invariant.
@@ -195,8 +205,10 @@ ambiguity instead of silently choosing.
 
 Never modify supplied files unless Jon asks. Do not create planning, status, or
 README files to document agent activity; the task heading is the record. When a
-task reveals durable knowledge, record it in the project file, the client file
-when it applies across projects, or the repository's documentation.
+task reveals durable knowledge, record it in the project's `notes.org`, or the
+client file when it applies across projects. Propose a change to a
+repository's `AGENTS.md`, its skills, or a personal skill to Jon instead of
+making it unasked.
 
 ## Task states
 

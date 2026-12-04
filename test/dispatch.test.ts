@@ -1255,7 +1255,7 @@ test("reassign changes only who runs a queued task: a future one cannot launch e
 	await writeFile(f.project, changed.replaceAll("* TODO ", "* DONE "));
 	assert.equal(eligible("<2036-11-20 Thu 23:37>"), "nil", "it cannot launch before its start");
 	assert.equal(eligible("<2036-11-20 Thu 23:38>"), '("resume123")', "and launches once, at the unchanged start");
-	assert.match(await readFile(f.picks, "utf8"), /^agents pick --json --host kit --harnesses \S+ pax$/m, "for pax, not pi");
+	assert.match(await readFile(f.picks, "utf8"), /^agents pick --json --host kit --harnesses \S+ --file \S+\/portal\.org pax$/m, "for pax, not pi, with the task's file");
 	await writeFile(f.project, changed);
 
 	await assert.rejects(f.move({ key: "inst:reassign2", revision: "0".repeat(64) }), /revision changed/);

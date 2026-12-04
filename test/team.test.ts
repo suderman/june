@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -52,6 +52,14 @@ test("clanker memory supports add, dedup, remove, replace, and refuses when a co
 
 	const replaced = editClankerMemory(tmp.dir, { clanker: "pax", action: "replace", lessons: ["Lesson one.", "Lesson two.", "Lesson one."] });
 	assert.deepEqual(replaced.lessons, ["Lesson one.", "Lesson two."]);
+
+	const portal = editClankerMemory(tmp.dir, { clanker: "pax", action: "add", lesson: "Portal's staging needs the VPN.", project: "portal" });
+	assert.deepEqual(portal.lessons, ["Lesson one.", "Lesson two.", "[portal] Portal's staging needs the VPN."]);
+	editClankerMemory(tmp.dir, { clanker: "pax", action: "add", lesson: "Lesson three." });
+	const cleared = editClankerMemory(tmp.dir, { clanker: "pax", action: "replace", lessons: ["Only one."] });
+	assert.deepEqual(cleared.lessons, ["Only one.", "[portal] Portal's staging needs the VPN."], "replacing general lessons keeps project headings");
+	assert.match(await readFile(cleared.file, "utf8"), /\n- Only one\.\n\n\* portal\n- Portal's staging needs the VPN\.\n$/);
+	assert.equal(editClankerMemory(tmp.dir, { clanker: "pax", action: "remove", match: "[portal] Portal's staging" }).lessons.length, 1, "a lesson listed under its project can be removed as read");
 
 	const card = readClankers(tmp.dir)[0]!;
 	await writeFile(join(card.dir!, "MEMORY.sync-conflict-20261127-010000-ABCDEFG.org"), "conflict");

@@ -35,7 +35,7 @@ const USAGE = `usage:
                           per-agent run counts, completions, handoffs, parked runs, and average duration from june.sqlite
   june agents history [NAME] [--limit N] [--json]
                           recent dispatched runs (newest first), optionally for one agent
-  june agents pick NAME... [--host HOST] [--harnesses H,H] [--except A,A] [--explain]
+  june agents pick NAME... [--host HOST] [--harnesses H,H] [--except A,A] [--file TASK.org] [--explain]
                           which of these agents, in your order, to give a task: the first available, unless a later
                           one would lose quota at a reset within hours; a harness name (pi, claude, codex, agy) is
                           an unnamed worker on it; the dispatcher passes its host and the harnesses it can start
@@ -1469,6 +1469,8 @@ async function agentsPick(p: ReturnType<typeof paths>, args: string[], json: boo
 	// The dispatcher asks for agents on its own host that it knows how to start.
 	const host = flag("--host");
 	const harnesses = flag("--harnesses")?.split(",");
+	// The task's Org file, so the instructions carry its project's notes and the clanker's lessons for that project.
+	const file = flag("--file");
 	// Agents the dispatcher has given a task earlier in this pass, not yet labelled busy.
 	const taken = new Set(flag("--except")?.split(",") ?? []);
 	const names = args;
@@ -1506,7 +1508,7 @@ async function agentsPick(p: ReturnType<typeof paths>, args: string[], json: boo
 			JSON.stringify({
 				...result,
 				// The dispatcher launches with the card's instructions: its directives and its memory.
-				...(picked?.row ? { card: { ...picked.row.card, instructions: launchInstructions(picked.row.card) } } : {}),
+				...(picked?.row ? { card: { ...picked.row.card, instructions: launchInstructions(picked.row.card, file) } } : {}),
 				...(picked?.legacy ? { legacy: picked.legacy } : {}),
 				options: options.map(({ row: _, ...o }) => o),
 			}),

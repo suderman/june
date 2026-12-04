@@ -546,14 +546,18 @@ Run starts and ends reach the log through `june agents record'."
                             (when agents (split-string agents))))
                         (plist-get state :heading))))
 
-(defun org-dispatch--pick-handoff (names tried)
-  "June's choice among handoff candidates NAMES across any host, skipping TRIED."
+(defun org-dispatch--pick-handoff (names tried &optional file)
+  "June's choice among handoff candidates NAMES across any host, skipping TRIED.
+FILE is the task's Org file, so the card's instructions carry its
+project's notes."
   (let ((june (executable-find org-dispatch-june)))
     (when june
       (with-temp-buffer
         (apply #'call-process june nil '(t nil) nil "agents" "pick" "--json"
                "--harnesses" (string-join org-dispatch-launchable ",")
-               (append (when tried (list "--except" (string-join tried ","))) names))
+               (append (when file (list "--file" file))
+                       (when tried (list "--except" (string-join tried ",")))
+                       names))
         (ignore-errors
           (json-parse-string (buffer-string) :object-type 'alist :null-object nil :false-object nil))))))
 
@@ -572,7 +576,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                                  (>= handoffs org-dispatch-max-handoffs))
                        (seq-remove (lambda (n) (member n tried))
                                    (org-dispatch--task-agents state))))
-         (pick (and candidates (org-dispatch--pick-handoff candidates tried)))
+         (pick (and candidates (org-dispatch--pick-handoff candidates tried (plist-get state :file))))
          (card (alist-get 'card pick))
          (new-harness (or (alist-get 'harness card) (alist-get 'legacy pick)))
          (new-slug (or (alist-get 'slug card) (alist-get 'legacy pick)))
@@ -1309,16 +1313,20 @@ its file, else takes June's dispatch.roster."
                (when (and (vectorp roster) (> (length roster) 0))
                  (append roster nil)))))))
 
-(defun org-dispatch--pick (names taken)
+(defun org-dispatch--pick (names taken &optional file)
   "June's choice among roster NAMES for this host, skipping TAKEN agents.
-Return the parsed answer of `june agents pick', or nil when june cannot run."
+FILE is the task's Org file, so the card's instructions carry its
+project's notes.  Return the parsed answer of `june agents pick',
+or nil when june cannot run."
   (let ((june (executable-find org-dispatch-june)))
     (when june
       (with-temp-buffer
         (apply #'call-process june nil '(t nil) nil "agents" "pick" "--json"
                "--host" org-dispatch-host
                "--harnesses" (string-join org-dispatch-launchable ",")
-               (append (when taken (list "--except" (string-join taken ","))) names))
+               (append (when file (list "--file" file))
+                       (when taken (list "--except" (string-join taken ",")))
+                       names))
         (ignore-errors
           (json-parse-string (buffer-string) :object-type 'alist :null-object nil :false-object nil))))))
 
@@ -1329,7 +1337,7 @@ TAKEN lists the roster agents given tasks earlier in this pass."
                     (when (plist-get task :agent) (list (plist-get task :agent)))))
          (single (and (null (cdr names)) (member (car names) org-dispatch-launchable) (car names)))
          ;; A task naming only a harness runs an unnamed worker on it, as before the roster.
-         (pick (unless single (org-dispatch--pick names taken)))
+         (pick (unless single (org-dispatch--pick names taken (plist-get task :file))))
          (card (alist-get 'card pick))
          (harness (or (alist-get 'legacy pick) (alist-get 'harness card)
                       (and (null pick) single))))

@@ -1,11 +1,12 @@
 // The clankers (clankers/ beside SOUL.org): named agents, one folder each. Its CARD.org is the user's: one heading whose
 // properties fix the host it works on, the harness, model and effort, and whose text is its directives, added to the
-// harness's instructions. Its MEMORY.org is the clanker's own: lessons it adds as it works, given back to it at each
-// launch. A card's :OWNS: names the files and directories it keeps, its area: an unassigned task in one goes to it,
+// harness's instructions. Its MEMORY.org is the clanker's own: lessons about how it works, given back to it at each
+// launch, with a heading named for a project holding lessons only for that project's tasks. What anyone working on a
+// project should know is in that project's notes.org instead, given to every clanker on its tasks. A card's :OWNS: names the files and directories it keeps, its area: an unassigned task in one goes to it,
 // and June hands it the deeper dives there. A clanker works one task at a time: it is busy while a live herdr terminal carries its june.agent label.
 // Accounts are not on the card; the harness's plain name picks one from quota on the clanker's host (src/accounts.ts).
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
 import { HARNESSES, type HarnessName, type Quota, rank, type SlotStatus } from "./accounts.ts";
 import { expandHome } from "./config.ts";
@@ -125,20 +126,69 @@ export function readClankers(dataDir: string): Card[] {
 
 /** How much of MEMORY.org goes into a clanker's instructions: the newest end, where lessons are added. */
 export const MEMORY_CHARS = 8000;
+/** How much of a project's notes.org goes into a clanker's instructions: the start, where the notes are organized. */
+export const NOTES_CHARS = 8000;
 
-/** A clanker's instructions at launch: its directives, then its memory and how to add to it. A card without a folder has only its directives. */
-export function launchInstructions(card: Card): string {
+/**
+ * The project a task file belongs to: its own folder when that folder holds a same-named Org file, as a project folder
+ * holds <project>.org beside its feature files. Its notes.org is what anyone working on the project has learned.
+ */
+export function projectOf(file: string): { dir: string; slug: string; notes: string } | undefined {
+	const dir = dirname(resolve(expandHome(file)));
+	const slug = basename(dir);
+	return existsSync(join(dir, `${slug}.org`)) ? { dir, slug, notes: join(dir, "notes.org") } : undefined;
+}
+
+const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The part of a clanker's memory for one launch: what sits before any heading, a General heading, and PROJECT's heading. */
+export function memoryFor(text: string, project?: string): string {
+	let keep = true;
+	const kept: string[] = [];
+	for (const line of text.split("\n")) {
+		const heading = /^\*+\s+(.*?)\s*$/.exec(line);
+		if (heading && !line.startsWith("**")) keep = sameTitle(heading[1]!, "General") || (project !== undefined && sameTitle(heading[1]!, project));
+		if (keep) kept.push(line);
+	}
+	return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const readText = (file: string) => {
+	try {
+		return readFileSync(file, "utf8").trim();
+	} catch {
+		return "";
+	}
+};
+
+/**
+ * A clanker's instructions at launch: its directives, its memory, and, for a task in a project, that project's notes,
+ * then where to keep what it learns. A card without a folder has only its directives.
+ */
+export function launchInstructions(card: Card, taskFile?: string): string {
 	if (!card.dir) return card.instructions;
 	const file = join(card.dir, "MEMORY.org");
-	let memory = "";
-	try {
-		memory = readFileSync(file, "utf8").trim();
-	} catch {}
+	const project = taskFile ? projectOf(taskFile) : undefined;
+	let memory = memoryFor(readText(file), project?.slug);
 	if (memory.length > MEMORY_CHARS) memory = `[older lessons left out; the file has them]\n${memory.slice(-MEMORY_CHARS).replace(/^[^\n]*\n/, "")}`;
+	let notes = project ? readText(project.notes) : "";
+	if (notes.length > NOTES_CHARS) {
+		const shown = notes.slice(0, NOTES_CHARS).replace(/\n[^\n]*$/, "");
+		const rest = [...notes.slice(shown.length).matchAll(/^\*\s+(.+?)\s*$/gm)].map((m) => m[1]);
+		notes = `${shown}\n[the notes continue in the file${rest.length ? `, under ${rest.join("; ")}` : ""}; read the parts that bear on this task]`;
+	}
+	const lesson = 'Before you finish, keep each lesson worth having in later sessions as a one-line Org list item ("- "), short and general, and leave out what the task\'s Org record already holds.';
+	const proposal = 'A lesson that belongs in a repository\'s AGENTS.md or in a skill goes in neither file: write it in your Outcome as a line starting "Lesson:" that names where it belongs, for approval.';
 	return [
 		card.instructions,
 		memory ? `Your memory, ${file}, holds what you learned in earlier sessions:\n\n${memory}` : `Your memory is ${file}. It holds nothing yet.`,
-		'Before you finish, add each lesson worth keeping for later sessions to the end of that file as a one-line Org list item ("- "). Keep a lesson general and short, and leave out what the task\'s Org record already holds.',
+		project &&
+			(notes
+				? `This task belongs to the project in ${project.dir}. Its notes, ${project.notes}, hold what anyone working on it has learned:\n\n${notes}`
+				: `This task belongs to the project in ${project.dir}. Its notes, ${project.notes}, do not exist yet.`),
+		project
+			? `${lesson} A lesson about this project, such as its systems, sites, data or the people involved, goes in its notes under a fitting heading; if the file is missing, create it with a #+TITLE line and link it from the project file's preamble. A lesson about how you yourself work goes in your memory: at the end, or under a heading "* ${project.slug}" when it only holds for this project. ${proposal}`
+			: `${lesson} A lesson about how you yourself work goes at the end of your memory. ${proposal}`,
 	]
 		.filter(Boolean)
 		.join("\n\n");
@@ -415,7 +465,7 @@ export function editClanker(dataDir: string, edit: RosterEdit, now = new Date())
 	const card = formatCard({ name, host, harness, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(owns.length ? { owns } : {}), ...(instructions ? { instructions } : {}) });
 	writeAtomic(file, `${preamble ? `${preamble}\n\n` : ""}${card}\n`);
 	const memory = join(dir, "MEMORY.org");
-	if (!existsSync(memory)) writeAtomic(memory, `#+TITLE: ${name}'s memory\n\nLessons ${name} learned, one list item each, newest last. ${name} adds to this file; edit or prune it freely.\n`);
+	if (!existsSync(memory)) writeAtomic(memory, `#+TITLE: ${name}'s memory\n\nLessons ${name} learned, one list item each, newest last; a heading named for a project holds lessons only for that project's tasks. ${name} adds to this file; edit or prune it freely.\n`);
 	return { slug };
 }
 
@@ -454,6 +504,7 @@ export function readHosts(dataDir: string): HostInfo[] {
 
 export type ClankerMemory = {
 	file: string;
+	/** Every lesson: the general ones first, then each project heading's, prefixed "[project] ". */
 	lessons: string[];
 	raw: string;
 	conflict?: string;
@@ -469,23 +520,45 @@ function memoryConflict(dir: string): string | undefined {
 	}
 }
 
-function parseMemoryLessons(text: string): { preamble: string; lessons: string[] } {
-	const lines = text.replace(/\r\n/g, "\n").split("\n");
-	const firstLesson = lines.findIndex((line) => /^\s*-\s+\S/.test(line));
-	if (firstLesson < 0) return { preamble: text.trimEnd(), lessons: [] };
-	const preamble = lines.slice(0, firstLesson).join("\n").trimEnd();
-	const lessons: string[] = [];
-	for (const line of lines.slice(firstLesson)) {
-		const m = /^\s*-\s+(.*)$/.exec(line);
-		if (m) {
-			const clean = m[1]!.trim();
-			if (clean) lessons.push(clean);
-		} else if (lessons.length > 0 && line.trim()) {
-			lessons[lessons.length - 1] = `${lessons[lessons.length - 1]} ${line.trim()}`;
+/** MEMORY.org as its preamble, its general lessons (before any heading), and its headings' lessons, in order. */
+type MemoryDoc = { preamble: string; general: string[]; sections: { title: string; lessons: string[] }[] };
+
+function parseMemory(text: string): MemoryDoc {
+	const doc: MemoryDoc = { preamble: "", general: [], sections: [] };
+	const preamble: string[] = [];
+	let lessons = doc.general;
+	let started = false;
+	for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+		const heading = /^\*\s+(.*?)\s*$/.exec(line);
+		if (heading) {
+			const title = heading[1]!;
+			let section = doc.sections.find((s) => sameTitle(s.title, title));
+			if (!section) doc.sections.push((section = { title, lessons: [] }));
+			lessons = sameTitle(title, "General") ? doc.general : section.lessons;
+			started = true;
+			continue;
 		}
+		const item = /^\s*-\s+(.*)$/.exec(line);
+		if (item) {
+			const clean = item[1]!.trim();
+			if (clean) lessons.push(clean);
+			started = true;
+		} else if (!started) preamble.push(line);
+		else if (lessons.length && line.trim()) lessons[lessons.length - 1] = `${lessons[lessons.length - 1]} ${line.trim()}`;
 	}
-	return { preamble, lessons };
+	doc.preamble = preamble.join("\n").trimEnd();
+	doc.sections = doc.sections.filter((s) => !sameTitle(s.title, "General"));
+	return doc;
 }
+
+function formatMemory(doc: MemoryDoc): string {
+	const list = (lessons: string[]) => lessons.map((l) => `- ${l}`).join("\n");
+	const blocks = [doc.preamble, doc.general.length ? list(doc.general) : ""].filter(Boolean);
+	for (const s of doc.sections) if (s.lessons.length) blocks.push(`* ${s.title}\n${list(s.lessons)}`);
+	return `${blocks.join("\n\n")}\n`;
+}
+
+const allLessons = (doc: MemoryDoc) => [...doc.general, ...doc.sections.flatMap((s) => s.lessons.map((l) => `[${s.title}] ${l}`))];
 
 /** Read one clanker's MEMORY.org as parsed lessons and raw text, flagging any Syncthing conflict copy. */
 export function readClankerMemory(card: Card): ClankerMemory {
@@ -496,14 +569,14 @@ export function readClankerMemory(card: Card): ClankerMemory {
 	try {
 		raw = readFileSync(file, "utf8");
 	} catch {}
-	const { lessons } = parseMemoryLessons(raw);
-	return { file, lessons, raw: raw.trim(), ...(conflict ? { conflict } : {}) };
+	return { file, lessons: allLessons(parseMemory(raw)), raw: raw.trim(), ...(conflict ? { conflict } : {}) };
 }
 
+/** An edit to a clanker's memory. PROJECT names the heading it applies to; without one it applies to the general lessons. */
 export type ClankerMemoryEdit =
-	| { clanker: string; action: "add"; lesson: string }
+	| { clanker: string; action: "add"; lesson: string; project?: string }
 	| { clanker: string; action: "remove"; match: string }
-	| { clanker: string; action: "replace"; lessons: readonly string[] };
+	| { clanker: string; action: "replace"; lessons: readonly string[]; project?: string };
 
 const cleanLesson = (text: string): string => {
 	const cleaned = oneLine(text, "lesson").replace(/^-\s+/, "").trim();
@@ -511,37 +584,41 @@ const cleanLesson = (text: string): string => {
 	return cleaned;
 };
 
-/** Add, remove, or replace lessons in a clanker's MEMORY.org atomically, refusing when a conflict copy sits beside it. */
+/** Add, remove, or replace lessons in a clanker's MEMORY.org atomically, keeping its project headings, and refusing when a conflict copy sits beside it. */
 export function editClankerMemory(dataDir: string, edit: ClankerMemoryEdit): { file: string; count: number; lessons: string[]; added?: boolean; removed?: number } {
 	const card = findCard(readClankers(dataDir), edit.clanker);
 	if (!card || !card.dir) throw new Error(`no clanker called ${edit.clanker}`);
 	const conflict = memoryConflict(card.dir);
 	if (conflict) throw new Error(`${card.slug}/MEMORY.org has a Syncthing conflict copy (${conflict}); resolve it with the org-conflicts skill first`);
 	const file = join(card.dir, "MEMORY.org");
-	const defaultPreamble = `#+TITLE: ${card.name}'s memory\n\nLessons ${card.name} learned, one list item each, newest last. ${card.name} adds to this file; edit or prune it freely.`;
-	const existing = existsSync(file) ? readFileSync(file, "utf8") : `${defaultPreamble}\n`;
-	const parsed = parseMemoryLessons(existing);
-	const preamble = parsed.preamble || defaultPreamble;
-	let lessons = [...parsed.lessons];
+	const defaultPreamble = `#+TITLE: ${card.name}'s memory\n\nLessons ${card.name} learned, one list item each, newest last; a heading named for a project holds lessons only for that project's tasks. ${card.name} adds to this file; edit or prune it freely.`;
+	const doc = parseMemory(existsSync(file) ? readFileSync(file, "utf8") : "");
+	if (!doc.preamble) doc.preamble = defaultPreamble;
+	const target = (project?: string): string[] => {
+		const title = project === undefined ? "" : oneLine(project, "project");
+		if (!title || sameTitle(title, "General")) return doc.general;
+		let section = doc.sections.find((s) => sameTitle(s.title, title));
+		if (!section) doc.sections.push((section = { title, lessons: [] }));
+		return section.lessons;
+	};
 	let added: boolean | undefined;
 	let removed: number | undefined;
 	if (edit.action === "add") {
 		const item = cleanLesson(edit.lesson);
-		if (lessons.includes(item)) {
-			added = false;
-		} else {
-			lessons.push(item);
-			added = true;
-		}
+		const lessons = target(edit.project);
+		added = !lessons.includes(item);
+		if (added) lessons.push(item);
 	} else if (edit.action === "remove") {
-		const needle = oneLine(edit.match, "match");
+		const needle = oneLine(edit.match, "match").replace(/^\[[^\]]*\]\s*/, "");
 		if (!needle) throw new Error("match is required");
-		const exact = lessons.filter((l) => l === needle);
-		const matches = exact.length ? exact : lessons.filter((l) => l.toLowerCase().includes(needle.toLowerCase()));
+		const lists = [doc.general, ...doc.sections.map((s) => s.lessons)];
+		const every = lists.flat();
+		const exact = every.filter((l) => l === needle);
+		const matches = exact.length ? exact : every.filter((l) => l.toLowerCase().includes(needle.toLowerCase()));
 		if (matches.length === 0) throw new Error(`no lesson in ${card.slug}'s memory matched ${JSON.stringify(needle)}`);
 		if (matches.length > 1 && exact.length === 0) throw new Error(`match ${JSON.stringify(needle)} matched ${matches.length} lessons; be more specific`);
 		const drop = new Set(matches);
-		lessons = lessons.filter((l) => !drop.has(l));
+		for (const list of lists) list.splice(0, list.length, ...list.filter((l) => !drop.has(l)));
 		removed = matches.length;
 	} else if (edit.action === "replace") {
 		const next: string[] = [];
@@ -549,11 +626,12 @@ export function editClankerMemory(dataDir: string, edit: ClankerMemoryEdit): { f
 			const item = cleanLesson(raw);
 			if (!next.includes(item)) next.push(item);
 		}
-		lessons = next;
+		const lessons = target(edit.project);
+		lessons.splice(0, lessons.length, ...next);
 	} else {
 		throw new Error(`unknown memory action ${String((edit as { action?: unknown }).action)}`);
 	}
-	const body = lessons.length ? `${preamble}\n\n${lessons.map((l) => `- ${l}`).join("\n")}\n` : `${preamble}\n`;
-	writeAtomic(file, body);
+	writeAtomic(file, formatMemory(doc));
+	const lessons = allLessons(doc);
 	return { file, count: lessons.length, lessons, ...(added !== undefined ? { added } : {}), ...(removed !== undefined ? { removed } : {}) };
 }

@@ -956,8 +956,8 @@ cat >"$fixture/launch-tests.el" <<'EOF'
            (should (equal org-dispatch-launchable '("claude" "codex" "pi" "opencode" "agy")))
            (should (equal (split-string (with-temp-buffer (insert-file-contents calls) (buffer-string)) "\n" t)
                           (let ((hs (string-join org-dispatch-launchable ",")))
-                            (list (format "agents pick --json --host kit --harnesses %s bolt sprocket" hs)
-                                  (format "agents pick --json --host kit --harnesses %s --except bolt bolt sprocket" hs)))))
+                            (list (format "agents pick --json --host kit --harnesses %s --file %s bolt sprocket" hs (plist-get one :file))
+                                  (format "agents pick --json --host kit --harnesses %s --file %s --except bolt bolt sprocket" hs (plist-get two :file))))))
            (should (org-dispatch--launch (car chosen)))
            (let ((run (test-run-call)) (argv (test-argv)))
              (should (equal (car argv) "claude"))
@@ -1052,6 +1052,28 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (insert "#!/bin/sh\necho '{\"chosen\":\"x\",\"why\":\"first\",\"card\":" card "}'\n"))
     (set-file-modes june #o755)
     june))
+
+(ert-deftest the-pick-names-the-task-file-so-its-project-notes-reach-the-card ()
+  ;; june agents pick builds the card's instructions, and needs the task's file to find its project.
+  (let* ((bin (make-temp-file "june-bin" t))
+         (args (expand-file-name "args" bin))
+         (june (expand-file-name "june" bin))
+         (after (lambda (flag)
+                  (let ((argv (with-temp-buffer (insert-file-contents args) (split-string (buffer-string) "\n" t))))
+                    (cadr (member flag argv))))))
+    (unwind-protect
+        (progn
+          (with-temp-file june
+            (insert "#!/bin/sh\nprintf '%s\\n' \"$@\" >" (shell-quote-argument args) "\necho '{\"why\":\"none\"}'\n"))
+          (set-file-modes june #o755)
+          (let ((org-dispatch-june june))
+            (org-dispatch--pick '("pax") nil "/org/work/studio/portal/portal.org")
+            (should (equal (funcall after "--file") "/org/work/studio/portal/portal.org"))
+            (should (equal (funcall after "--host") org-dispatch-host))
+            (org-dispatch--pick-handoff '("nit") '("pax") "/org/work/studio/portal/checkout.org")
+            (should (equal (funcall after "--file") "/org/work/studio/portal/checkout.org"))
+            (should (equal (funcall after "--except") "pax"))))
+      (delete-directory bin t))))
 
 (ert-deftest a-codex-session-started-before-the-launch-is-not-the-new-workers ()
   ;; Another worker's session in the same directory is still being written, so

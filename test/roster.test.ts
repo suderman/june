@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES } from "../src/accounts.ts";
-import { assignRosterAgents, batteryOf, choose, computeStanding, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, parseRoster, readClankers } from "../src/roster.ts";
+import { assignRosterAgents, batteryOf, choose, computeStanding, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseRoster, projectOf, readClankers } from "../src/roster.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -105,7 +105,7 @@ test("a clanker's memory follows its directives at launch, newest lessons kept w
 	await mkdir(dir, { recursive: true });
 	const card = { name: "Pax", slug: "pax", host: "kit", harness: "claude" as const, instructions: "Writes code.", dir, problems: [] };
 	assert.equal(launchInstructions({ ...card, dir: undefined }), "Writes code.", "a card without a folder has only its directives");
-	assert.match(launchInstructions(card), /^Writes code\.\n\nYour memory is .*clankers\/pax\/MEMORY\.org\. It holds nothing yet\.\n\nBefore you finish, add each lesson/);
+	assert.match(launchInstructions(card), /^Writes code\.\n\nYour memory is .*clankers\/pax\/MEMORY\.org\. It holds nothing yet\.\n\nBefore you finish, keep each lesson/);
 	await writeFile(join(dir, "MEMORY.org"), "#+TITLE: Pax's memory\n\n- Run the typecheck before tests.\n");
 	const text = launchInstructions(card);
 	assert.match(text, /holds what you learned in earlier sessions:\n\n#\+TITLE: Pax's memory\n\n- Run the typecheck before tests\.\n\nBefore you finish/);
@@ -113,6 +113,37 @@ test("a clanker's memory follows its directives at launch, newest lessons kept w
 	await writeFile(join(dir, "MEMORY.org"), `- first lesson\n${"- filler lesson\n".repeat(MEMORY_CHARS / 10)}- newest lesson\n`);
 	const long = launchInstructions(card);
 	assert.ok(long.includes("- newest lesson") && !long.includes("- first lesson") && long.includes("[older lessons left out"), "the oldest end is left out");
+});
+
+test("a task in a project folder gives the clanker that project's notes and its own lessons for it, and where to keep new ones", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const dir = join(tmp.dir, "clankers", "nit");
+	const project = join(tmp.dir, "work", "studio", "portal");
+	await mkdir(dir, { recursive: true });
+	await mkdir(project, { recursive: true });
+	await writeFile(join(project, "portal.org"), "#+TITLE: Portal\n");
+	await writeFile(join(tmp.dir, "work", "studio", "northwind.org"), "#+TITLE: Northwind\n");
+	const card = { name: "Nit", slug: "nit", host: "kit", harness: "codex" as const, instructions: "Checks work.", dir, problems: [] };
+	await writeFile(join(dir, "MEMORY.org"), "#+TITLE: Nit's memory\n\n- Run long checks in the background.\n\n* General\n- Read the diff before testing.\n\n* portal\n- Portal's staging needs the VPN.\n\n* other\n- Other's cache is slow.\n");
+	assert.deepEqual(projectOf(join(project, "checkout.org")), { dir: project, slug: "portal", notes: join(project, "notes.org") }, "a feature file belongs to its folder's project");
+	assert.equal(projectOf(join(tmp.dir, "work", "studio", "northwind.org")), undefined, "a client file belongs to no project");
+	const memory = memoryFor(await readFile(join(dir, "MEMORY.org"), "utf8"), "portal");
+	assert.ok(memory.includes("background") && memory.includes("Read the diff") && memory.includes("staging needs the VPN") && !memory.includes("Other's cache"), memory);
+	assert.ok(!memoryFor(await readFile(join(dir, "MEMORY.org"), "utf8")).includes("VPN"), "a project heading stays out of other launches");
+
+	const missing = launchInstructions(card, join(project, "portal.org"));
+	assert.match(missing, new RegExp(`Its notes, ${join(project, "notes.org")}, do not exist yet\\.`));
+	assert.match(missing, /goes in its notes under a fitting heading; if the file is missing, create it with a #\+TITLE line/);
+	assert.match(missing, /under a heading "\* portal" when it only holds for this project/);
+	assert.match(missing, /"Lesson:"/);
+	await writeFile(join(project, "notes.org"), `#+TITLE: Portal notes\n\n* Hosting\n- Purge the CDN after asset changes.\n${"- filler note\n".repeat(NOTES_CHARS / 10)}\n* Testing\n- last note\n`);
+	const text = launchInstructions(card, join(project, "portal.org"));
+	assert.ok(text.includes("Purge the CDN") && !text.includes("- last note"), "notes keep their start");
+	assert.match(text, /\[the notes continue in the file, under Testing; read the parts that bear on this task\]/, "and name the headings left out");
+	assert.ok(text.indexOf("Portal's staging") < text.indexOf("Purge the CDN"), "memory comes before the project's notes");
+	const outside = launchInstructions(card, join(tmp.dir, "work", "studio", "northwind.org"));
+	assert.ok(!outside.includes("notes") && !outside.includes("VPN") && outside.includes('"Lesson:"'), "a task outside a project gets only the clanker's memory");
 });
 
 test("clanker edits create, update, rename and destroy folders, keeping memory and archiving instead of deleting", async (t) => {
