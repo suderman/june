@@ -180,7 +180,8 @@ export function launchInstructions(card: Card, taskFile?: string): string {
 	const file = join(card.dir, "MEMORY.org");
 	const project = taskFile ? projectOf(taskFile) : undefined;
 	let memory = memoryFor(readText(file), project?.slug);
-	if (memory.length > MEMORY_CHARS) memory = `[older lessons left out; the file has them]\n${memory.slice(-MEMORY_CHARS).replace(/^[^\n]*\n/, "")}`;
+	const over = memory.length > MEMORY_CHARS;
+	if (over) memory = `[older lessons left out; the file has them]\n${memory.slice(-MEMORY_CHARS).replace(/^[^\n]*\n/, "")}`;
 	let notes = project ? readText(project.notes) : "";
 	if (notes.length > NOTES_CHARS) {
 		const shown = notes.slice(0, NOTES_CHARS).replace(/\n[^\n]*$/, "");
@@ -196,6 +197,8 @@ export function launchInstructions(card: Card, taskFile?: string): string {
 			(notes
 				? `This task belongs to the project in ${project.dir}. Its notes, ${project.notes}, hold what anyone working on it has learned:\n\n${notes}`
 				: `This task belongs to the project in ${project.dir}. Its notes, ${project.notes}, do not exist yet.`),
+		over &&
+			`Your memory is over its ${MEMORY_CHARS}-character limit, so its oldest lessons were left out above. Before you finish, read the whole file and bring it under the limit: merge lessons that repeat, shorten long ones, drop those no longer true, and move any about a project to that project's notes.`,
 		project
 			? `${lesson} A lesson about this project, such as its systems, sites, data or the people involved, goes in its notes under a fitting heading; if the file is missing, create it with a #+TITLE line and link it from the project file's preamble. A lesson about how you yourself work goes in your memory: at the end, or under a heading "* ${project.slug}" when it only holds for this project. ${proposal}`
 			: `${lesson} A lesson about how you yourself work goes at the end of your memory. ${proposal}`,

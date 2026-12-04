@@ -113,6 +113,8 @@ test("a clanker's memory follows its directives at launch, newest lessons kept w
 	await writeFile(join(dir, "MEMORY.org"), `- first lesson\n${"- filler lesson\n".repeat(MEMORY_CHARS / 10)}- newest lesson\n`);
 	const long = launchInstructions(card);
 	assert.ok(long.includes("- newest lesson") && !long.includes("- first lesson") && long.includes("[older lessons left out"), "the oldest end is left out");
+	assert.match(long, /over its 8000-character limit[^\n]*Before you finish, read the whole file and bring it under the limit/, "and the clanker is told to trim it");
+	assert.ok(!text.includes("over its"), "a memory within the limit gets no such request");
 });
 
 test("a task in a project folder gives the clanker that project's notes and its own lessons for it, and where to keep new ones", async (t) => {
