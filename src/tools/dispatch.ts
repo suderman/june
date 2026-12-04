@@ -12,6 +12,8 @@ import { type Config, expandHome } from "../config.ts";
 import { type Card, findCard, ownersOf, readClankers } from "../roster.ts";
 import { leaderboard, listRuns } from "../runs.ts";
 import { parityFile } from "../run-news.ts";
+import { mirrorFile } from "../runlog.ts";
+import { type RunnerHub, RunnerLost, type RunnerOp, RunnerUnavailable } from "../runners.ts";
 import { type Run, runProcess } from "./herdr.ts";
 import { createFollowTask, FOLLOW_DEFAULTS, type FollowInput, type FollowOptions, follow, listFollowing } from "./follow.ts";
 import type { Herdr } from "./herdr.ts";
@@ -277,12 +279,43 @@ export class Dispatch {
 	readonly #run: Run;
 
 	readonly #commands: TaskCommands;
+	readonly #runners: Pick<RunnerHub, "command"> | undefined;
 
-	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run)) {
+	/** RUNNERS, the runner channel (src/runners.ts), takes the four commands for a task another dispatch host owns. */
+	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), runners?: Pick<RunnerHub, "command">) {
 		this.#org = org;
 		this.#config = config;
 		this.#run = run;
 		this.#commands = commands;
+		this.#runners = runners;
+	}
+
+	/**
+	 * The other dispatch host that owns the task, as this host's copy of Org says, with the task's file; undefined for
+	 * this host's own tasks, without a runner channel, or when the task cannot be read here, which leaves the local path
+	 * and its refusals exactly as they were.
+	 */
+	async #owner(file: string, heading: string): Promise<{ host: string; file: string } | undefined> {
+		if (this.#runners === undefined) return undefined;
+		const task = await this.#org.read(file, heading).catch(() => undefined);
+		if (task === undefined) return undefined;
+		const host = /^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
+		if (host === undefined || host === this.#config.herdr.host || !this.#config.dispatch.hosts.includes(host)) return undefined;
+		return { host, file: task.file };
+	}
+
+	/** Send OP to the owner's runner, which runs the same checks there; nothing is ever applied to this host's copy instead. */
+	async #routed(op: RunnerOp, owner: { host: string; file: string }, request: Record<string, unknown>): Promise<Record<string, unknown>> {
+		try {
+			const result = await this.#runners!.command(owner.host, op, { ...request, file: owner.file });
+			return { ...(result && typeof result === "object" ? result : { result }), host: owner.host, via: "runner", copy: `Written in ${owner.host}'s copy of Org; this host's copy shows it once Syncthing has synced` };
+		} catch (error) {
+			if (error instanceof RunnerUnavailable)
+				throw new Error(`${error.message} The task runs on ${owner.host}, and only ${owner.host} may change it: do not apply this to this host's copy, queue it for later or retry it on a timer. Tell ${user()} ${owner.host} needs to be awake and connected.`, { cause: error });
+			if (error instanceof RunnerLost)
+				throw new Error(`${error.message}. Do not send it again blindly: read the task again once ${owner.host}'s copy has synced, and inspect the worker, before deciding what happened.`, { cause: error });
+			throw error;
+		}
 	}
 
 	#target(file: string): Promise<string> {
@@ -468,6 +501,8 @@ export class Dispatch {
 		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(request.heading)) throw new Error("heading must be id:UUID of the existing task");
 		if (!/^[0-9a-f]{64}$/.test(request.revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!request.note.trim() || /[\n\r]/.test(request.note)) throw new Error(`note must be one non-empty line recording ${user()}'s stop instruction`);
+		const owner = await this.#owner(request.file, request.heading);
+		if (owner) return this.#routed("stop-task", owner, { heading: request.heading, revision: request.revision, note: request.note.trim(), key: request.key });
 		if (!this.#config.dispatch.hosts.includes(this.#config.herdr.host)) throw new Error("No allowed local dispatcher");
 		const path = await this.#target(request.file);
 		const out = await this.#run([
@@ -490,6 +525,8 @@ export class Dispatch {
 	/** Correct an unclaimed AUTO start without changing its state or replacing its follow. */
 	async reschedule(request: RescheduleRequest) {
 		const { file, heading, scheduled, revision, key, note } = request;
+		const owner = await this.#owner(file, heading);
+		if (owner) return this.#routed("reschedule-task", owner, { heading, scheduled, revision, key, note });
 		const path = await this.#target(file);
 		const out = await this.#commands.edit([
 			"reschedule-task", path, heading, scheduled, JSON.stringify({ revision, request: key, note }),
@@ -541,6 +578,8 @@ export class Dispatch {
 		if (!note.trim() || /[\n\r]/.test(note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction`);
 		const roster = rosterCards(this.#config);
 		checkAgents(agents, dispatchAgents(this.#config.dispatch), roster);
+		const owner = await this.#owner(file, heading);
+		if (owner) return this.#routed("reassign-task", owner, { heading, revision, key, note: note.trim(), agents: [...agents] });
 		const path = await this.#target(file);
 		const task = await this.#org.read(file, heading);
 		const host = /^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
@@ -575,6 +614,8 @@ export class Dispatch {
 		if (!/^[0-9a-f]{64}$/.test(request.revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!request.remove.length || request.remove.some((ref) => !/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(ref))) throw new Error("remove needs selected id:UUID dependency edges");
 		if (!request.note.trim() || /[\n\r]/.test(request.note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction and any prose gate lifted`);
+		const owner = await this.#owner(request.file, request.heading);
+		if (owner) return this.#routed("remove-dependencies", owner, { heading: request.heading, expected: request.expected, revision: request.revision, remove: [...request.remove], note: request.note.trim(), key: request.key });
 		const path = await this.#target(request.file);
 		const task = await this.#org.read(request.file, request.heading);
 		const properties = task.text.split(/\n\*+ /, 1)[0]!;
@@ -679,13 +720,14 @@ export function createDispatchExtension(
 	followOptions: FollowOptions = FOLLOW_DEFAULTS,
 	database?: string,
 	commands = new TaskCommands(run),
+	runners?: Pick<RunnerHub, "command">,
 ): Extension {
-	const dispatch = new Dispatch(org, config, run, commands);
+	const dispatch = new Dispatch(org, config, run, commands, runners);
 	// The follow shares run-state news with the run-log subscriptions on this host (src/subscriptions.ts).
 	const followTask = createFollowTask(org, herdr, followOptions, {
 		mode: config.subscriptions?.mode ?? "off",
 		host: config.herdr.host,
-		...(database ? { parity: parityFile(dirname(database)) } : {}),
+		...(database ? { parity: parityFile(dirname(database)), carried: (h: string) => h !== config.herdr.host && config.dispatch.hosts.includes(h) && existsSync(mirrorFile(dirname(database), h)) } : {}),
 	});
 	const minute = followOptions.minuteMs ?? 60_000;
 	const hosts = config.dispatch.hosts;
@@ -845,7 +887,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			})]),
 			defineTool({
 				name: "org_stop_task",
-				description: `When ${user()} asks you to stop a running dispatcher task or switch its agent, read the whole task and Dialog, then use this tool first. It runs only on the task's dispatcher host and parks PROG at HOLD with dispatcher nudges off before it touches the worker. Then it checks that the worker's hc terminal still carries this run's task, run, agent and session labels, presses its stop key, waits for it to settle, and kills that one terminal only when the agent does not stop. It never touches another terminal, sends no prompt, and records what happened in Dialog: already exited, left running because it was not working, stopped at the interrupt, or killed. An error leaves the task parked and blocks resume, finish and retry; read the task and the worker (herdr_read_agent), then retry the same call, never raw keys or a duplicate task. It preserves ID, scope, schedule, prerequisites, findings and session history; a killed worker's session can still be resumed later. Re-read the task before org_resume_task with the requested agent, only if ${user()} authorized reassignment. Stop alone never starts work. Remote tasks need that host's June or ${user()}.`,
+				description: `When ${user()} asks you to stop a running dispatcher task or switch its agent, read the whole task and Dialog, then use this tool first. It runs only on the task's dispatcher host and parks PROG at HOLD with dispatcher nudges off before it touches the worker. Then it checks that the worker's hc terminal still carries this run's task, run, agent and session labels, presses its stop key, waits for it to settle, and kills that one terminal only when the agent does not stop. It never touches another terminal, sends no prompt, and records what happened in Dialog: already exited, left running because it was not working, stopped at the interrupt, or killed. An error leaves the task parked and blocks resume, finish and retry; read the task and the worker (herdr_read_agent), then retry the same call, never raw keys or a duplicate task. It preserves ID, scope, schedule, prerequisites, findings and session history; a killed worker's session can still be resumed later. Re-read the task before org_resume_task with the requested agent, only if ${user()} authorized reassignment. Stop alone never starts work. A task on another dispatch host goes to that host's runner, which runs the same checks there; when that host is asleep, offline or runs an older June, the stop is refused and nothing changes. Never stop it any other way then.`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the running dispatcher task, from org_read_task" }),
@@ -902,7 +944,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_reschedule_task",
-				description: `When ${user()} explicitly corrects the start time of a queued AUTO task, read the whole task and Dialog with org_read_task and use this tool on its dispatcher host. Change only SCHEDULED, keeping AUTO, the same ID, agent, prerequisites, permissions, and any existing follow. It appends the correction to Dialog and does not start a worker. Requires a future Org date and optional 24-hour time. If the corrected time has passed, ask for a new time; never treat that as permission to start now. Refuses claimed tasks, active or uncertain workers, remote tasks, stale reads, and schedules with repeaters, ranges, or delay cookies. If busy or changed, re-read before retrying. Do not park, resume, duplicate, or directly edit the task as a workaround.`,
+				description: `When ${user()} explicitly corrects the start time of a queued AUTO task, read the whole task and Dialog with org_read_task and use this tool on its dispatcher host. Change only SCHEDULED, keeping AUTO, the same ID, agent, prerequisites, permissions, and any existing follow. It appends the correction to Dialog and does not start a worker. Requires a future Org date and optional 24-hour time. If the corrected time has passed, ask for a new time; never treat that as permission to start now. A task on another dispatch host goes to that host's runner while it is connected, and is refused with nothing changed while it is not. Refuses claimed tasks, active or uncertain workers, stale reads, and schedules with repeaters, ranges, or delay cookies. If busy or changed, re-read before retrying. Do not park, resume, duplicate, or directly edit the task as a workaround.`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the queued AUTO task, from org_read_task" }),
@@ -921,7 +963,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_reassign_task",
-				description: `When ${user()} asks to change who runs a queued AUTO task that has not started, read the whole task and Dialog with org_read_task and use this tool on its dispatcher host. It writes the new clankers or harness as :AGENTS: and appends the change to Dialog in one locked save, keeping AUTO, the same ID, SCHEDULED, prerequisites, review and deploy settings, history and any existing follow. It starts no worker: the dispatcher launches the task when it is due and eligible, as before. Refuses claimed tasks, active or uncertain workers, remote tasks or sessions, review loops, stale reads, and clankers on another host. If busy or changed, re-read before retrying. For a running task use org_stop_task, then org_resume_task with the agent; for TODO, EVAL or HOLD use org_resume_task. Do not park, resume, duplicate, or directly edit a queued task to change its worker.${agentNote}`,
+				description: `When ${user()} asks to change who runs a queued AUTO task that has not started, read the whole task and Dialog with org_read_task and use this tool on its dispatcher host. It writes the new clankers or harness as :AGENTS: and appends the change to Dialog in one locked save, keeping AUTO, the same ID, SCHEDULED, prerequisites, review and deploy settings, history and any existing follow. It starts no worker: the dispatcher launches the task when it is due and eligible, as before. A task on another dispatch host goes to that host's runner while it is connected, and is refused with nothing changed while it is not. Refuses claimed tasks, active or uncertain workers, sessions on a host other than the task's, review loops, stale reads, and clankers on another host. If busy or changed, re-read before retrying. For a running task use org_stop_task, then org_resume_task with the agent; for TODO, EVAL or HOLD use org_resume_task. Do not park, resume, duplicate, or directly edit a queued task to change its worker.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the queued AUTO task, from org_read_task" }),
@@ -958,7 +1000,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_remove_dependencies",
-				description: `When ${user()} explicitly asks to remove prerequisites from an existing task, remove only those DEPENDS edges through org-edit. Read the whole task and Dialog first and pass its revision. Refuse PROG, DONE, active agents, stale reads, absent edges, ambiguous IDs and invalid remaining graphs. Run only on the task's dispatcher host; a remote task needs that host's June or ${user()}. AUTO becomes HOLD in the same locked save, so removing a gate never launches work. Other states stay unchanged. Keep identity, schedules, unrelated edges and history. note must record ${user()}'s approval and explicitly identify any older prose gate it supersedes; never rewrite Dialog or silently waive other instructions. Afterward re-read the task, reconcile any remaining scope conflicts, then use org_resume_task only if ${user()} authorized starting it. No dispatcher kick or resume occurs here.`,
+				description: `When ${user()} explicitly asks to remove prerequisites from an existing task, remove only those DEPENDS edges through org-edit. Read the whole task and Dialog first and pass its revision. Refuse PROG, DONE, active agents, stale reads, absent edges, ambiguous IDs and invalid remaining graphs. A task on another dispatch host goes to that host's runner while it is connected, and is refused with nothing changed while it is not. AUTO becomes HOLD in the same locked save, so removing a gate never launches work. Other states stay unchanged. Keep identity, schedules, unrelated edges and history. note must record ${user()}'s approval and explicitly identify any older prose gate it supersedes; never rewrite Dialog or silently waive other instructions. Afterward re-read the task, reconcile any remaining scope conflicts, then use org_resume_task only if ${user()} authorized starting it. No dispatcher kick or resume occurs here.`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the existing task, from org_read_task" }),

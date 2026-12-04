@@ -55,7 +55,7 @@ export function createWatch(options: {
 	state: string;
 	log: Logger;
 	/** With mode on, the local host's run-state news comes from its run log (src/subscriptions.ts) after one last look. */
-	subscriptions?: { mode: SubscriptionMode; host: string; parity?: string };
+	subscriptions?: { mode: SubscriptionMode; host: string; parity?: string; carried?: (host: string) => boolean };
 	/** Tests run the clock, the loop, and the local run records. */
 	now?: () => Date;
 	tickMs?: number;
@@ -264,7 +264,7 @@ export function createWatch(options: {
 				if (sub?.mode === "shadow" && sub.parity)
 					for (const [i, seen] of ready.entries())
 						if (told.includes(seen))
-							appendParity(sub.parity, { path: "legacy", via: "watch", host: seen.host, task: keys[i]!.split(":")[1]!, signal: seen.signal, seenAt: seen.since ?? at.getTime(), requestId, subscribed: seen.host === sub.host, covered: true });
+							appendParity(sub.parity, { path: "legacy", via: "watch", host: seen.host, task: keys[i]!.split(":")[1]!, signal: seen.signal, seenAt: seen.since ?? at.getTime(), requestId, subscribed: seen.host === sub.host || (sub.carried?.(seen.host) ?? false), covered: true });
 			} finally {
 				busy = false;
 			}

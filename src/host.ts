@@ -36,7 +36,14 @@ export class HostOwned extends Error {}
 export type EngineExpect = { configDir: string; protected: string };
 
 type Request = { id?: unknown; op?: unknown; args?: unknown; lockWait?: unknown; expect?: unknown };
-type Answer = { id: unknown; ok: boolean; out?: string; error?: string; code?: number; down?: boolean; mismatch?: boolean; closing?: boolean; status?: HostStatus };
+type Answer = { id: unknown; ok: boolean; out?: string; error?: string; code?: number; down?: boolean; mismatch?: boolean; closing?: boolean; status?: HostStatus; quota?: unknown };
+
+/** What the runner serves of its runner channel (src/runner-link.ts), once it has one. */
+export type HostLink = {
+	status(): unknown;
+	quota(): unknown;
+	refreshQuota(timeoutMs?: number): Promise<unknown>;
+};
 
 export type PassRecord = { startedAt: string; endedAt?: string; exit?: number | null; signal?: string | null; timedOut?: boolean };
 
@@ -52,6 +59,8 @@ export type HostStatus = {
 	skipped: number;
 	running?: PassRecord;
 	last?: PassRecord;
+	/** The runner channel to the daemon on another host, when this runner has one. */
+	runner?: unknown;
 };
 
 export type DispatchOptions = {
@@ -77,6 +86,8 @@ export type HostOptions = {
 	dispatch?: DispatchOptions;
 	/** How long close() lets a running pass finish before stopping it. */
 	stopWaitMs?: number;
+	/** The runner channel, set once the runner owns the host; `quota` and `quota-refresh` read it. */
+	link?: { current?: HostLink };
 };
 
 export type Host = {
@@ -88,7 +99,7 @@ export type Host = {
 	close(): Promise<void>;
 };
 
-const EDIT_OPS = new Set(["edit", "agenda", "ping", "status"]);
+const EDIT_OPS = new Set(["edit", "agenda", "ping", "status", "quota", "quota-refresh"]);
 
 /** Hold LOCK as the Lisp holds org-dispatch.lock: a flock child whose lock goes when this process or its pipe ends. */
 async function holdLock(lock: string, owned: string): Promise<ChildProcess> {
@@ -152,6 +163,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		skipped: state.skipped,
 		...(state.running ? { running: { ...state.running } } : {}),
 		...(state.last ? { last: { ...state.last } } : {}),
+		...(options.link?.current ? { runner: options.link.current.status() } : {}),
 	});
 
 	async function answer(request: Request): Promise<Answer> {
@@ -160,6 +172,16 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		if (typeof op !== "string" || !EDIT_OPS.has(op)) return { id, ok: false, error: `not a host runner request: ${String(op)}` };
 		if (op === "status") return { id, ok: true, status: status() };
 		if (op === "ping") return { id, ok: true, out: "pong" };
+		// The quota this host's june accounts uses: the daemon's last snapshot, or a fresh one asked for over the channel.
+		if (op === "quota" || op === "quota-refresh") {
+			const link = options.link?.current;
+			if (!link) return { id, ok: false, error: "this runner has no runner channel" };
+			try {
+				return { id, ok: true, quota: op === "quota" ? link.quota() : await link.refreshQuota() };
+			} catch (error) {
+				return { id, ok: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		}
 		if (closing) return { id, ok: false, closing: true, error: "the host runner is stopping" };
 		// Edits and reads say which settings they expect; one that does not is refused, never run on these.
 		const given = request.expect as Partial<EngineExpect> | undefined;

@@ -16,15 +16,18 @@
 //   last look, and a follow leaves a running dispatcher run's news here, keeping its own timers (the launch alarm,
 //   progress updates, a heading followed by file and title) and every change with no run behind it.
 //
-// Only the local host's log is read. Other hosts keep the watch's and the follow's polling until the runner channel
-// (Step 6) can bring their logs. All three paths record what they told in `RunNews`, so switching modes, a restart or
-// a rollback never tells one change twice.
+// The local host's log is read where it is. Another runner host's log comes over the runner channel (Step 6,
+// src/runners.ts) into a mirror under the same log ID and sequence numbers, read by its own instance of this with its
+// own state (subscriptionsDoc). For those hosts the watch and the follow keep their polling in every mode: whichever
+// path sees a change first tells it. All three paths record what they told in `RunNews`, so switching modes, a
+// restart, a reconnect that sends a page again or a rollback never tells one change twice.
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Conversation, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Config } from "./config.ts";
 import { within } from "./heartbeat.ts";
 import { admitNotice, holdsNights, type Notice, type WorkerHeadline } from "./notify.ts";
 import { appendParity, type ParityRecord, type Pending, RUN_SIGNALS, type SubscriptionMode, Subscriptions, type SubscriptionState, tell, toldSince, type Tracked } from "./run-news.ts";
+import { defineDoc } from "@earendil-works/pi-durable";
 import { type RunEvent, readRunLog } from "./runlog.ts";
 import type { Logger } from "./runtime.ts";
 import { decide, FOLLOW_DEFAULTS, type FollowInput, followNotice, type FollowResult, Follows, type Observation } from "./tools/follow.ts";
@@ -39,14 +42,26 @@ export { compareParity, parityFile, readParity } from "./run-news.ts";
  * With the subscriptions off, say so in their state, so switching them on later knows the time between was not theirs,
  * and drop news waiting for a batch: the watch tells what changed while they were off.
  */
-export async function markSubscriptionsOff(harness: Harness): Promise<void> {
-	const doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
+export async function markSubscriptionsOff(harness: Harness, Doc: typeof Subscriptions = Subscriptions): Promise<void> {
+	const doc = (await harness.snapshot(Doc, BG)) as SubscriptionState | undefined;
 	if (doc?.mode !== undefined && doc.mode !== "off")
 		await harness.commit(async (tx) => {
-			const d = await tx.doc(Subscriptions);
+			const d = await tx.doc(Doc);
 			d.mode = "off";
 			d.pending = {};
 		}, BG);
+}
+
+const docs = new Map<string, typeof Subscriptions>();
+/** The subscriptions' state for HOST's log: `june.subscriptions` for the daemon's own host, one of its own for each other. */
+export function subscriptionsDoc(host: string, local: string): typeof Subscriptions {
+	if (host === local) return Subscriptions;
+	let doc = docs.get(host);
+	if (doc === undefined) {
+		doc = defineDoc<SubscriptionState>({ kind: `june.subscriptions.${host}`, version: 1, checkpointWhen: () => false, scope: "session", initial: () => ({ cursor: 0, runs: {}, pending: {}, notified: 0 }) });
+		docs.set(host, doc);
+	}
+	return doc;
 }
 
 /** Ended runs are forgotten after this long. */
@@ -71,8 +86,11 @@ export function createSubscriptions(options: {
 	log: Logger;
 	now?: () => Date;
 	tickMs?: number;
+	/** The state for HOST's log: this host's own by default, another runner host's for its mirror (subscriptionsDoc). */
+	doc?: typeof Subscriptions;
 }): { start(harness: Harness, root: Conversation): () => Promise<void> } {
 	const { mode, host, log } = options;
+	const Doc = options.doc ?? Subscriptions;
 	const now = options.now ?? (() => new Date());
 
 	/** Where the task stands in Org after EVENT, as the watch reads it; undefined while Org does not show it. */
@@ -199,7 +217,7 @@ export function createSubscriptions(options: {
 			busy = true;
 			try {
 				const at = now().getTime();
-				let doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
+				let doc = (await harness.snapshot(Doc, BG)) as SubscriptionState | undefined;
 				let page = readRunLog(options.file, doc?.cursor ?? 0);
 				if (page === undefined) return;
 				// A first look, a new log on this host, or another mode. A log is always read from its start. What happened
@@ -211,7 +229,7 @@ export function createSubscriptions(options: {
 					const switched = doc?.mode !== mode;
 					const learnUntil = doc?.log === undefined || switched ? startedAt : doc.learnUntil;
 					await harness.commit(async (tx) => {
-						const d = await tx.doc(Subscriptions);
+						const d = await tx.doc(Doc);
 						d.log = page!.log;
 						if (fresh) d.cursor = 0;
 						d.mode = mode;
@@ -220,7 +238,7 @@ export function createSubscriptions(options: {
 						if (switched) d.pending = {};
 					}, BG);
 					log.info("subscriptions_started", { log: page.log, mode, ...(learnUntil !== undefined ? { learnUntil } : {}) });
-					doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState;
+					doc = (await harness.snapshot(Doc, BG)) as SubscriptionState;
 					if (fresh) page = readRunLog(options.file, 0);
 					if (page === undefined) return;
 				}
@@ -232,7 +250,7 @@ export function createSubscriptions(options: {
 					const learnOnly = event.at < learnUntil;
 					// Leftovers first: a learned run that missed its Org read, such as one a stop cut short.
 					if (!learnOnly && !settled) settled = await settle();
-					const tracked = (await harness.snapshot(Subscriptions, BG))?.runs[event.task] as Tracked | undefined;
+					const tracked = (await harness.snapshot(Doc, BG))?.runs[event.task] as Tracked | undefined;
 					// A learned event reads Org only when it is the last one in the page its run will take, at the moment it is
 					// read, as a live one does, so what Org shows then is what later news is measured from.
 					const read = event.host === host && event.kind !== "launched" && (!learnOnly || reads.has(event.seq));
@@ -240,7 +258,7 @@ export function createSubscriptions(options: {
 					let parity: ParityRecord | undefined;
 					await root.commit(async (tx) => {
 						parity = undefined;
-						const d = await tx.doc(Subscriptions);
+						const d = await tx.doc(Doc);
 						if (d.log !== page!.log || d.cursor >= event.seq) return;
 						// Another host's event in this log is an older runner's forwarded record; it is not this host's news.
 						if (event.host === host) {
@@ -261,7 +279,7 @@ export function createSubscriptions(options: {
 				if (stopped) return;
 				if (!settled) await settle();
 				// A batch goes only once the backlog is read, so a later page's change back to work can still cancel it.
-				const caughtUp = ((await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined)?.cursor ?? 0;
+				const caughtUp = ((await harness.snapshot(Doc, BG)) as SubscriptionState | undefined)?.cursor ?? 0;
 				if (caughtUp >= page.last) await flush(at);
 			} finally {
 				busy = false;
@@ -274,12 +292,12 @@ export function createSubscriptions(options: {
 		 * work. The mark is kept in the doc, so a settle cut short by a stop runs on the next tick.
 		 */
 		const settle = async (): Promise<true> => {
-			const runs = ((await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined)?.runs ?? {};
+			const runs = ((await harness.snapshot(Doc, BG)) as SubscriptionState | undefined)?.runs ?? {};
 			for (const [task, tracked] of Object.entries(runs)) {
 				if (!tracked.unsettled || stopped) continue;
 				const observed = await observe({ seq: tracked.seq, at: tracked.since, host, kind: "task-changed", task }, tracked);
 				await harness.commit(async (tx) => {
-					const d = await tx.doc(Subscriptions);
+					const d = await tx.doc(Doc);
 					const t = d.runs[task];
 					if (t === undefined || t.seq !== tracked.seq) return;
 					const { unsettled: _unsettled, ...rest } = t;
@@ -297,7 +315,7 @@ export function createSubscriptions(options: {
 		/** Tell June of the news waiting for the watch's batch, when it is due; in shadow mode, write what it would tell. */
 		const flush = async (at: number) => {
 			if (!options.watch.enabled) return;
-			const doc = (await harness.snapshot(Subscriptions, BG)) as SubscriptionState | undefined;
+			const doc = (await harness.snapshot(Doc, BG)) as SubscriptionState | undefined;
 			const pending = Object.values(doc?.pending ?? {});
 			// With the night hold on, news reaches June at any hour and only her messages wait for the morning.
 			if (pending.length === 0 || (!within(new Date(at), options.window) && !holdsNights(root.id)) || at - (doc?.notified ?? 0) < options.watch.gapMinutes * 60_000) return;
@@ -318,7 +336,7 @@ export function createSubscriptions(options: {
 				const lines: ParityRecord[] = [];
 				let told = 0;
 				await root.commit(async (tx) => {
-					const d = await tx.doc(Subscriptions);
+					const d = await tx.doc(Doc);
 					lines.length = 0;
 					told = 0;
 					const current = group.filter((p) => d.pending[p.task]?.log === p.log && d.pending[p.task]?.seq === p.seq);

@@ -56,6 +56,37 @@ test("status uses the explicit SSH destination with malformed or missing local t
 	assert.match(invalid.stderr, /topology\.hosts must map/);
 });
 
+test("a daemon-bound command says it runs on the daemon's host only to a terminal, and local commands never reach SSH", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const bin = join(tmp.dir, "bin");
+	await mkdir(bin);
+	const called = join(tmp.dir, "ssh-called");
+	await writeFile(join(bin, "ssh"), `#!/bin/sh\necho "$@" >> ${JSON.stringify(called)}\nprintf '{"ok":true}\\n'\n`, { mode: 0o700 });
+	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, JUNE_LOCAL: "0", JUNE_CONFIG_DIR: tmp.dir, JUNE_STATE_DIR: tmp.dir, JUNE_DATA_DIR: tmp.dir,
+		JUNE_SOCKET: join(tmp.dir, "none.sock"), JUNE_DAEMON_HOST: "fixture-remote", JUNE_RUNTIME_DIR: join(tmp.dir, "run") };
+	const june = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { env, encoding: "utf8" });
+	// Piped, as the dispatcher and scripts call it: the output is exactly the remote command's.
+	const piped = june("status", "--json");
+	assert.equal(piped.status, 0, piped.stderr);
+	assert.equal(piped.stdout, '{"ok":true}\n');
+	assert.equal(piped.stderr, "");
+	const help = june("help");
+	assert.match(help.stdout, /On a host without the daemon, june, june ask, june status, [^\n]*\nthe daemon's host over SSH, and say so on a terminal; every other command runs on this host\. --help never contacts anything\./);
+	// Local commands run here, whatever the daemon's host.
+	assert.equal(june("run-log", "--json").status, 0);
+	assert.equal(june("status", "--help").status, 0);
+	const { existsSync, readFileSync } = await import("node:fs");
+	assert.equal(readFileSync(called, "utf8").trim().split("\n").length, 1, "only the one daemon-bound call went over SSH");
+	// At a terminal, it says so on stderr, and never with --json.
+	const script = spawnSync("script", ["--version"], { encoding: "utf8" });
+	if (script.status !== 0) return t.diagnostic("no script(1) for a terminal; the terminal note is untested here");
+	const tty = (...args: string[]) => spawnSync("script", ["-qec", [process.execPath, "--disable-warning=ExperimentalWarning", cli, ...args].map((a) => `'${a}'`).join(" "), "/dev/null"], { env, encoding: "utf8" });
+	assert.match(tty("status").stdout, /^june status: on fixture-remote, over SSH\r?\n/);
+	assert.doesNotMatch(tty("status", "--json").stdout, /over SSH/);
+	assert.ok(existsSync(called));
+});
+
 test("desktop and Node validate the same daemon origins", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

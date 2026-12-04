@@ -11,6 +11,7 @@ import type { Devices } from "./devices.ts";
 import { highlight } from "./highlight.ts";
 import { pdfPage, pdfPages } from "./inbox.ts";
 import { FEATURES, type Reply } from "./protocol.ts";
+import type { RunnerConnection, RunnerSocket } from "./runners.ts";
 import { type TerminalSocket, type TerminalStream, TOO_MANY } from "./terminal.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -43,6 +44,8 @@ export type RemoteOptions = {
 	readonly quota?: (refresh: boolean) => Promise<unknown[]>;
 	/** A terminal stream at /terminal (src/terminal.ts), after its hello; none without it. */
 	readonly terminal?: (hello: Record<string, unknown>, device: string, socket: TerminalSocket) => TerminalStream;
+	/** A runner host's connection at /runner (src/runners.ts), after its hello; undefined when it was refused. None without it. */
+	readonly runner?: (hello: Record<string, unknown>, device: string, socket: RunnerSocket) => RunnerConnection | undefined;
 	/** Tests shorten these. */
 	readonly helloMs?: number;
 	readonly pingMs?: number;
@@ -58,7 +61,7 @@ export type Remote = {
 	close(): Promise<void>;
 };
 
-type Entry = { device?: string; terminal?: boolean; alive: boolean; shut(code: number, reason: string, frame?: Reply): void };
+type Entry = { device?: string; terminal?: boolean; runner?: boolean; alive: boolean; shut(code: number, reason: string, frame?: Reply): void };
 
 /** Terminal streams one device may hold at once. */
 const MAX_TERMINALS = 4;
@@ -253,7 +256,10 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 		let device: string | undefined;
 		let session: Session | undefined;
 		// A terminal stream (src/terminal.ts) says hello the same way, then carries binary frames.
-		const terminal = (request?.url ?? "").split("?")[0] === "/terminal";
+		const path = (request?.url ?? "").split("?")[0];
+		const terminal = path === "/terminal";
+		// A runner host's channel says hello the same way, naming its host (src/runners.ts).
+		const runner = path === "/runner";
 		let shut = false;
 		// A frame given goes before the close, which ws sends after it. Terminal streams get none: they cache nothing.
 		const end = (code: number, reason: string, frame?: Reply) => {
@@ -262,7 +268,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 			clearTimeout(hello);
 			open.delete(ws);
 			session?.close();
-			if (frame !== undefined && !terminal && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
+			if (frame !== undefined && !terminal && !runner && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
 			ws.close(code, reason);
 		};
 		const entry: Entry = { alive: true, shut: end };
@@ -333,6 +339,29 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 					});
 					session = { handle: () => {}, close: () => stream.close() };
 					streams.set(ws, stream);
+					return;
+				}
+				if (runner) {
+					if (options.runner === undefined) return end(4404, "no runner channel");
+					device = entry.device = name;
+					entry.runner = true;
+					const pongs: (() => void)[] = [];
+					ws.on("pong", () => pongs.splice(0).forEach((f) => f()));
+					const link = options.runner(request as Record<string, unknown>, name, {
+						send: (value) => send(value as Reply),
+						end,
+						ping: (ms) => new Promise<boolean>((resolve) => {
+							if (shut || ws.readyState !== WebSocket.OPEN) return resolve(false);
+							const timer = setTimeout(() => resolve(false), ms);
+							pongs.push(() => {
+								clearTimeout(timer);
+								resolve(true);
+							});
+							ws.ping();
+						}),
+					});
+					if (link === undefined) return;
+					session = { handle: (value) => link.message(value), close: () => link.close() };
 					return;
 				}
 				device = entry.device = name;

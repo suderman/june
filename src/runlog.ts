@@ -133,3 +133,66 @@ export function readRunLog(file: string, after: number, limit = 200): RunLogPage
 		db.close();
 	}
 }
+
+/** Where the daemon keeps its copy of another host's run log, as that host's runner carries it (src/runners.ts). */
+export const mirrorFile = (state: string, host: string): string => join(state, "runlogs", `${host}.sqlite`);
+
+/** The mirrored log's ID and its highest sequence number; seq 0 and no log while nothing has come. */
+export function mirrorPosition(file: string): { log?: string; seq: number } {
+	const page = readRunLog(file, Number.MAX_SAFE_INTEGER, 1);
+	return page === undefined ? { seq: 0 } : { log: page.log, seq: page.last };
+}
+
+/**
+ * Keep EVENTS of log LOG under their own sequence numbers in the mirror FILE, so the host, log and sequence that name
+ * an event on its own host name it here too. An event already there is left as it was, so a page sent again after a
+ * reconnect changes nothing. Another log ID means the host started a new log: the mirror starts again with it. Every
+ * event must be HOST's own. Returns the highest sequence number now kept.
+ */
+export function mirrorRunEvents(file: string, host: string, log: string, events: readonly RunEvent[]): number {
+	if (!/^[0-9a-f-]{36}$/.test(log)) throw new Error(`not a run log ID: ${log}`);
+	for (const event of events) {
+		if (event.host !== host) throw new Error(`a run event from ${host} names ${event.host}`);
+		if (!RUN_EVENTS.includes(event.kind)) throw new Error(`not a run event: ${event.kind}`);
+		if (!TASK_ID.test(event.task)) throw new Error(`not a task ID: ${event.task}`);
+		if (!Number.isSafeInteger(event.seq) || event.seq < 1 || !Number.isFinite(event.at)) throw new Error("a run event needs its sequence number and time");
+	}
+	mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
+	const umask = process.umask(0o077);
+	let db: DatabaseSync;
+	try {
+		db = open(file);
+	} finally {
+		process.umask(umask);
+	}
+	try {
+		if ((db.prepare("PRAGMA journal_mode").get() as { journal_mode?: string }).journal_mode?.toLowerCase() !== "wal") db.exec("PRAGMA journal_mode = WAL;");
+		db.exec("BEGIN IMMEDIATE");
+		try {
+			db.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+				CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, host TEXT NOT NULL,
+					kind TEXT NOT NULL, task TEXT NOT NULL, run TEXT, data TEXT NOT NULL DEFAULT '{}');`);
+			const kept = logId(db);
+			if (kept !== log) {
+				db.exec("DELETE FROM events");
+				db.prepare("INSERT INTO meta (key, value) VALUES ('log', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(log);
+			}
+			const insert = db.prepare("INSERT OR IGNORE INTO events (seq, at, host, kind, task, run, data) VALUES (?, ?, ?, ?, ?, ?, ?)");
+			for (const event of events) {
+				const data: Record<string, unknown> = {};
+				for (const key of DATA_KEYS) if (event[key] !== undefined && event[key] !== "") data[key] = event[key];
+				insert.run(event.seq, event.at, event.host, event.kind, event.task, event.run || null, JSON.stringify(data));
+			}
+			const newest = events.reduce((max, e) => Math.max(max, e.at), 0);
+			if (newest > 0) db.prepare("DELETE FROM events WHERE at < ?").run(newest - KEEP_MS);
+			const last = Number((db.prepare("SELECT max(seq) AS seq FROM events").get() as { seq: number | null }).seq ?? 0);
+			db.exec("COMMIT");
+			return last;
+		} catch (error) {
+			db.exec("ROLLBACK");
+			throw error;
+		}
+	} finally {
+		db.close();
+	}
+}

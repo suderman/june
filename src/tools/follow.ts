@@ -46,6 +46,8 @@ export type FollowSubscriptions = {
 	host: string;
 	/** The shadow-mode parity record. */
 	parity?: string;
+	/** Another host whose run log reaches the subscriptions over the runner channel, so its parity lines count. */
+	carried?: (host: string) => boolean;
 };
 
 /** Org ID → follow task, so a task is followed once however often it is queued or replayed. */
@@ -301,7 +303,7 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				}, context);
 				// Covered: the follow saw the dispatcher launch the task, so the run log should have the change too.
 				if (admitted && runNews !== undefined && mode === "shadow" && subscriptions?.parity)
-					appendParity(subscriptions.parity, { path: "legacy", via: "follow", host: task.input.host, task: task.input.id, signal: runNews, seenAt: now, requestId: notice!.requestId, subscribed, covered: launched });
+					appendParity(subscriptions.parity, { path: "legacy", via: "follow", host: task.input.host, task: task.input.id, signal: runNews, seenAt: now, requestId: notice!.requestId, subscribed: subscribed || (subscriptions.carried?.(task.input.host) ?? false), covered: launched });
 			},
 		},
 		abort: (_task, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),

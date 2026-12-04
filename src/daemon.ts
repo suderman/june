@@ -1,7 +1,7 @@
 // The June daemon: the one process that owns the Durable database. It runs the harness and a Unix socket that clients
 // attach to, folding the conversation into display items for each of them.
 import { isClientSource, isJuneInputText, isPrivateSource, sourceName, sourceNames } from "../shared/sources.ts";
-import { chmodSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, sep } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
@@ -47,9 +47,10 @@ import { createOpenExtension, createOpenPass, summary as openSummary } from "./o
 import { holdNights } from "./notify.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
-import { createSubscriptions, markSubscriptionsOff } from "./subscriptions.ts";
+import { createSubscriptions, markSubscriptionsOff, subscriptionsDoc } from "./subscriptions.ts";
+import { createRunnerHub } from "./runners.ts";
 import { parityFile } from "./run-news.ts";
-import { runLogFile } from "./runlog.ts";
+import { mirrorFile, runLogFile } from "./runlog.ts";
 import { type DeviceInfo, readLines, type Reply, type Request, type Status, writeLine } from "./protocol.ts";
 import { Devices } from "./devices.ts";
 import { type Remote, type Session, startRemote } from "./remote.ts";
@@ -131,6 +132,8 @@ export type DaemonOptions = {
 	readonly watchClock?: { now: () => Date; tickMs: number; home: string; run: Run };
 	/** Tests set the run-log subscriptions' clock and loop speed. */
 	readonly subscriptionsClock?: { now: () => Date; tickMs: number };
+	/** Tests shorten the runner channel's quota pushes and command ping. */
+	readonly runnerTiming?: { quotaEveryMs?: number; pingMs?: number };
 };
 
 export type Daemon = {
@@ -165,6 +168,11 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			log,
 		});
 		const taskCommands = new TaskCommands(undefined, orgWorker, [`JUNE_CONFIG_DIR=${paths.config}`, `ORG_EDIT_PROTECTED=${protectedOf(config.org).join(":")}`]);
+		const quotaOf = (refresh: boolean) => hostQuotas(`${paths.config}/config.json`, paths.data, paths.state, { maxAge: 600, force: refresh });
+		// The other dispatch hosts' runners dial in here (src/runners.ts): the owners of their own tasks' commands, their
+		// run logs and their quota snapshots.
+		const remoteRunners = config.dispatch.hosts.filter((h) => h !== config.herdr.host);
+		const runners = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, ...options.runnerTiming }) : undefined;
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),
 			createCodingExtension(),
@@ -172,7 +180,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands),
 			createHerdrExtension(config, herdr),
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onDeployed: () => void boards?.agents(0).catch(() => {}) }),
-			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands)] : []),
+			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners)] : []),
 		];
 		const situation = createSituation({ config: config.situation, env: { ...(options.env ?? process.env), ...options.secrets }, log });
 		const prompt = createPromptExtension(config, paths, situation);
@@ -327,8 +335,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 
 		// Run-log subscriptions on this host's own run log (Migration Step 5); off unless the config says otherwise.
 		const subscriptionMode = config.subscriptions?.mode ?? "off";
-		const subscriptionSettings = { mode: subscriptionMode, host: config.herdr.host, parity: parityFile(paths.state) };
-		if (subscriptionMode === "off") await markSubscriptionsOff(harness);
+		// Another runner host's log counts as read once its runner has carried any of it here, for the parity record.
+		const subscriptionSettings = { mode: subscriptionMode, host: config.herdr.host, parity: parityFile(paths.state), carried: (h: string) => h !== config.herdr.host && remoteRunners.includes(h) && existsSync(mirrorFile(paths.state, h)) };
+		if (subscriptionMode === "off") for (const h of [config.herdr.host, ...remoteRunners]) await markSubscriptionsOff(harness, subscriptionsDoc(h, config.herdr.host));
 		const stopSubscriptions =
 			subscriptionMode !== "off" && config.dispatch.hosts.length > 0
 				? createSubscriptions({
@@ -343,6 +352,24 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						...options.subscriptionsClock,
 					}).start(harness, root)
 				: undefined;
+		// Each other runner host's log, from the mirror its runner fills, under the same mode and with its own state.
+		const stopRemoteSubscriptions =
+			subscriptionMode !== "off"
+				? remoteRunners.map((h) =>
+						createSubscriptions({
+							mode: subscriptionMode,
+							host: h,
+							file: mirrorFile(paths.state, h),
+							doc: subscriptionsDoc(h, config.herdr.host),
+							org,
+							watch: config.watch,
+							window: { start: config.rhythm.wake, end: config.rhythm.quiet },
+							parity: subscriptionSettings.parity,
+							log,
+							...options.subscriptionsClock,
+						}).start(harness, root),
+					)
+				: [];
 		const watchRun = options.watchClock?.run ?? runProcess;
 		const stopWatch =
 			config.watch.enabled && config.dispatch.hosts.length > 0
@@ -384,6 +411,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				tools: resolvedAgent.tools.map((tool) => tool.name),
 				source: dirname(import.meta.dirname),
 				...(config.remote ? { remote: { port: remote?.port ?? config.remote.port, connections: [...(remote?.connections().values() ?? [])].reduce((a, b) => a + b, 0), ...(remoteError ? { error: remoteError } : {}) } } : {}),
+				...(runners ? { runners: runners.status() } : {}),
 			};
 		};
 
@@ -415,7 +443,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The listener is a convenience beside the socket: a port already taken is logged and shown in status, not fatal.
 		if (config.remote) {
 			try {
-				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), native: (host) => herdr.native(host) }), quota: (refresh) => hostQuotas(`${paths.config}/config.json`, paths.data, paths.state, { maxAge: 600, force: refresh }), ...options.remoteTiming });
+				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), native: (host) => herdr.native(host) }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
 			} catch (error) {
 				remoteError = (error as Error).message;
 				log.error("remote_listen_failed", { port: config.remote.port, error: remoteError });
@@ -434,6 +462,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				const closed = new Promise<void>((resolve) => server.close(() => resolve()));
 				for (const socket of clients) socket.destroy();
 				await closed;
+				runners?.close();
 				await remote?.close();
 				stopPatter?.();
 				await expressions?.stop();
@@ -452,6 +481,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				await ntfyView?.stop();
 				await stopWatch?.();
 				await stopSubscriptions?.();
+				for (const stop of stopRemoteSubscriptions) await stop();
 				stopInbox();
 				stopImages();
 				immich?.watch.stop();

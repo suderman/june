@@ -9,7 +9,8 @@ import { defineExtension } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxProvider, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { Config } from "../src/config.ts";
 import { compareParity, type ParityRecord, parityFile, readParity, RunNews, Subscriptions, tell } from "../src/run-news.ts";
-import { appendRunEvent, readRunLog, type RunEventDraft, runLogFile } from "../src/runlog.ts";
+import { appendRunEvent, mirrorFile, mirrorRunEvents, readRunLog, type RunEvent, type RunEventDraft, runLogFile } from "../src/runlog.ts";
+import { subscriptionsDoc } from "../src/subscriptions.ts";
 import { createFollowTask, follow, type FollowSubscriptions } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
@@ -114,7 +115,7 @@ const notYet = (): Config["rhythm"] => {
 };
 
 /** A daemon with the run-log subscriptions in MODE and a follow task that shares news with them. */
-async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; deferMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> }; beforeOpen?: (fixture: { file: string; log: string }) => void; rhythm?: Config["rhythm"] } = {}) {
+async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" | "on", options: { watch?: Partial<Config["watch"]>; followMs?: number; launchMs?: number; deferMs?: number; watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> }; beforeOpen?: (fixture: { file: string; log: string }) => void; rhythm?: Config["rhythm"]; hosts?: string[] } = {}) {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
@@ -135,7 +136,7 @@ async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" 
 	};
 	faux.setResponses(Array.from({ length: 40 }, () => answer));
 	const config: Partial<Config> & { subscriptions: { mode: "off" | "shadow" | "on" }; rhythm: Config["rhythm"] } = {
-		dispatch: { hosts: ["kit"] },
+		dispatch: { hosts: options.hosts ?? ["kit"] },
 		subscriptions: { mode },
 		watch: { enabled: false, gapMinutes: 0, ...options.watch },
 		rhythm: options.rhythm ?? ALL_DAY,
@@ -709,4 +710,40 @@ test("learned runs take their state from Org, not from an ignored late event, so
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /«Reviewed» \(work\.org\) you queued is now EVAL/);
 	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:EVAL`]!.via, "subscription");
+});
+
+test("cog's run log, carried into the daemon's mirror, is told under cog's own host and log, once across a re-sent page and a restart", async (t) => {
+	const s = await subscribed(t, "on", { hosts: ["kit", "cog"], watch: { enabled: true, gapMinutes: 0 } });
+	const cogHeading = (state: string, title: string, id: string) =>
+		`* ${state} ${title} :cog:\n:PROPERTIES:\n:ID: ${id}\n:HOST: cog\n:END:\n** Sessions\n- [[herdr:cog/pi:${SESSION}@t1][worker]]\n`;
+	const mirror = mirrorFile(s.tmp.paths.state, "cog");
+	const LOG = "0f1e2d3c-4b5a-4968-8776-655443322110";
+	const events: RunEvent[] = [];
+	const carry = (draft: Omit<RunEvent, "seq" | "host" | "at">) => {
+		const event = { ...draft, host: "cog", seq: events.length + 1, at: Date.now() } as RunEvent;
+		events.push(event);
+		mirrorRunEvents(mirror, "cog", LOG, [event]);
+		return event;
+	};
+	const cogDoc = async () => (await s.daemon.harness.snapshot(subscriptionsDoc("cog", "kit"), BG)) as { cursor?: number; log?: string } | undefined;
+	replace(s.file, cogHeading("PROG", "Sand the deck", "task-ffff-0001"));
+	// What was in cog's log before the daemon first read it is learned, not told.
+	carry({ kind: "launched", task: "task-old0-0009", run: "warm", title: "Warm up" });
+	await until(async () => ((await cogDoc())?.cursor ?? 0) >= 1, 8000);
+	const started = Date.now();
+	carry({ kind: "launched", task: "task-ffff-0001", run: "c1", started, title: "Sand the deck" });
+	replace(s.file, cogHeading("HOLD", "Sand the deck", "task-ffff-0001"));
+	const last = carry({ kind: "finished", task: "task-ffff-0001", run: "c1", started, outcome: "hold" });
+	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
+	assert.match(s.heard.at(-1)!, /^\[watch\] [^\n]*\n- «Sand the deck» \(work\.org\) on cog is on HOLD/);
+	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told;
+	assert.equal(told["task-ffff-0001:HOLD"]!.requestId, `runs:cog:${LOG}:${last.seq}`, "the request ID names cog, its log and its sequence number");
+	assert.equal((await cogDoc())!.log, LOG);
+	assert.equal((await s.doc())?.log, undefined, "kit's own subscription state never read cog's log");
+	// A reconnect sends the same page again, and the daemon restarts: nothing is told twice.
+	mirrorRunEvents(mirror, "cog", LOG, events);
+	await s.restart();
+	await new Promise((r) => setTimeout(r, 400));
+	assert.equal((await s.inputs("watch")).length, 1);
+	assert.equal((await s.inputs()).length, 1);
 });

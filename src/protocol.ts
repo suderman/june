@@ -132,6 +132,8 @@ export type Status = {
 	source: string;
 	/** The WebSocket listener, when a port is configured; `error` when it could not listen. */
 	remote?: { port: number; connections: number; error?: string };
+	/** Runner hosts connected over the runner channel (src/runners.ts), with what each supports and how far its run log has come. */
+	runners?: { host: string; since: string; capabilities: string[]; version?: string; runLog?: { log?: string; seq: number } }[];
 };
 
 export type Reply =

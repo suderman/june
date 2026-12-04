@@ -15,6 +15,12 @@ import { Client, DaemonUnavailable, parseCommand, type Reply, type Status } from
 import type { Agenda, AgendaEntry, Agents } from "./board.ts";
 import { runProcess } from "./tools/herdr.ts";
 
+/** Commands that run on the daemon's host, over SSH from a host without a daemon; every other command runs here. */
+const DAEMON_BOUND = ["tui", "ask", "status", "agenda", "tasks", "transcript", "device", "usage"];
+const DAEMON_BOUND_AGENTS = ["record", "leaderboard", "stats", "history"];
+/** A runner's live quota snapshot is trusted this long: two of the daemon's pushes, past its own ten-minute reuse. */
+const RUNNER_QUOTA_MS = 12 * 60_000;
+
 const USAGE = `usage:
   june                    open the terminal client
   june ask [--json] TEXT  send one message and print the answer ("-" or no text reads stdin)
@@ -93,7 +99,10 @@ const USAGE = `usage:
                           JUNE_HOST_DISPATCH names org-dispatch, its pass each minute in place of the timer
   june host status [--json]
                           whether a runner owns this host, its dispatcher passes and the last one's result
-  june telegram           run the Telegram bridge, a client of the daemon`;
+  june telegram           run the Telegram bridge, a client of the daemon
+
+On a host without the daemon, ${DAEMON_BOUND.map((c) => (c === "tui" ? "june" : `june ${c}`)).join(", ")} and june agents ${DAEMON_BOUND_AGENTS.join("|")} run on
+the daemon's host over SSH, and say so on a terminal; every other command runs on this host. --help never contacts anything.`;
 
 /** USAGE's entries for COMMAND, each with its continuation lines; the whole text when none names it. */
 export function usageFor(command: string): string {
@@ -123,13 +132,14 @@ async function main(argv: string[]): Promise<number> {
 	// A run's start and end go in this host's own run log before anything is sent to the daemon host's history.
 	const forwarded = command === "agents" && args[0] === "record" && args.includes("--forwarded");
 	if (command === "agents" && args[0] === "record" && !forwarded) await recordRunEvent(p, args.slice(1));
-	if (
-		["tui", "ask", "status", "agenda", "tasks", "transcript", "device", "usage"].includes(command) ||
-		(command === "agents" && ["record", "leaderboard", "stats", "history"].includes(args[0] ?? ""))
-	) {
+	if (DAEMON_BOUND.includes(command) || (command === "agents" && DAEMON_BOUND_AGENTS.includes(args[0] ?? ""))) {
 		const remote = remoteHost(p, "ssh");
-		// The receiving host leaves its own run log alone; an older one ignores the flag.
-		if (remote !== undefined) return overSsh(remote.target, command, command === "agents" && args[0] === "record" && !forwarded ? [...argv, "--forwarded"] : argv);
+		if (remote !== undefined) {
+			// Said on stderr and only to a person at a terminal, so machine output and the dispatcher's calls stay as they were.
+			if (!json && command !== "tui" && process.stderr.isTTY) console.error(`june ${command === "agents" ? `agents ${args[0]}` : command}: on ${remote.host}, over SSH`);
+			// The receiving host leaves its own run log alone; an older one ignores the flag.
+			return overSsh(remote.target, command, command === "agents" && args[0] === "record" && !forwarded ? [...argv, "--forwarded"] : argv);
+		}
 	}
 	switch (command) {
 		case "tui": {
@@ -305,6 +315,9 @@ async function host(args: string[], json: boolean): Promise<number> {
 			console.log(`host runner pid ${s.pid} since ${s.startedAt}, socket ${s.socket}`);
 			console.log(s.dispatch ? `dispatcher: ${s.passes} passes, ${s.skipped} skipped${s.running ? `, one running since ${s.running.startedAt}` : ""}` : "dispatcher: not run here");
 			if (s.last) console.log(`last pass ${s.last.startedAt} to ${s.last.endedAt}, exit ${s.last.exit ?? s.last.signal}${s.last.timedOut ? " (timed out)" : ""}`);
+			const r = s.runner as import("./runner-link.ts").RunnerLinkStatus | undefined;
+			if (r) console.log(r.connected ? `runner channel: connected to ${r.url} since ${r.since}${r.runLog ? `, run log carried to ${r.runLog.acked}` : ""}${r.quotaAt ? `, quota from ${new Date(r.quotaAt).toISOString()}` : ", no quota snapshot yet"}` : `runner channel: not connected to ${r.url}${r.lastError ? ` (${r.lastError})` : ""}`);
+			else console.log("runner channel: none (the daemon runs here, or none is configured)");
 		}
 		return 0;
 	}
@@ -320,14 +333,17 @@ async function host(args: string[], json: boolean): Promise<number> {
 	mkdirSync(p.runtime, { recursive: true, mode: 0o700 });
 	const dispatcher = process.env.JUNE_HOST_DISPATCH;
 	const engine = new OrgWorker({ log, env: { JUNE_CONFIG_DIR: p.config, ORG_EDIT_PROTECTED: expect.protected } });
+	const link: { current?: import("./runner-link.ts").RunnerLink } = {};
 	let runner;
 	try {
-		runner = await startHost({ socket, engine, expect, log, ...(dispatcher ? { dispatch: { argv: [dispatcher, "run"] } } : {}) });
+		runner = await startHost({ socket, engine, expect, log, link, ...(dispatcher ? { dispatch: { argv: [dispatcher, "run"] } } : {}) });
 	} catch (error) {
 		engine.stop();
 		console.error(error instanceof Error ? error.message : String(error));
 		return error instanceof HostOwned ? 75 : 1;
 	}
+	// Only once this runner owns the host, so a second one never takes over the first's channel.
+	link.current = await startLink(p, engine, expect, log);
 	let lost = false;
 	await Promise.race([
 		new Promise<void>((resolve) => {
@@ -338,8 +354,61 @@ async function host(args: string[], json: boolean): Promise<number> {
 			lost = true;
 		}),
 	]);
+	await link.current?.close();
 	await runner.close();
 	return lost ? 1 : 0;
+}
+
+/**
+ * The runner channel (Migration Step 6, src/runner-link.ts) from this host to the daemon's, when the daemon runs on
+ * another host: this device's token (JUNE_RUNNER_TOKEN_FILE, else the desktop client's), its run log and quota file,
+ * and the four commands for this host's own tasks, run with this runner's Org engine. JUNE_RUNNER_LINK=off leaves it out.
+ */
+async function startLink(p: ReturnType<typeof paths>, engine: import("./org-worker.ts").OrgEngine, expect: { configDir: string; protected: string }, log: ReturnType<typeof createLogger>) {
+	if (process.env.JUNE_RUNNER_LINK === "off") return undefined;
+	let topology: ReturnType<typeof topologyOf>;
+	try {
+		topology = topologyOf(readConfigFile(p).topology);
+	} catch (error) {
+		log.warn("runner_link_unconfigured", { error: (error as Error).message });
+		return undefined;
+	}
+	const daemonAt = daemonHost(process.env, topology);
+	const here = shortHostname();
+	if (daemonAt === undefined || daemonAt === here) return undefined;
+	const { ownerCommands, runnerUrl, startRunnerLink } = await import("./runner-link.ts");
+	let commands: import("./runner-link.ts").OwnerCommands | undefined;
+	let host = here;
+	try {
+		const config = loadConfig(p);
+		host = config.herdr.host;
+		if (config.dispatch.hosts.includes(host)) {
+			const [{ Dispatch }, { Org }, { TaskCommands }, { runProcess }] = await Promise.all([import("./tools/dispatch.ts"), import("./tools/org.ts"), import("./task-commands.ts"), import("./tools/herdr.ts")]);
+			(await import("./user.ts")).setUser(config.user.name);
+			const org = new Org(config.org.root, undefined, config.topology?.zone);
+			const dispatch = new Dispatch(org, config, runProcess, new TaskCommands(runProcess, engine, [`JUNE_CONFIG_DIR=${expect.configDir}`, `ORG_EDIT_PROTECTED=${expect.protected}`]));
+			const { Herdr } = await import("./tools/herdr.ts");
+			const herdr = new Herdr(config.herdr);
+			commands = ownerCommands({
+				dispatch: { stop: (r) => dispatch.stop(r), reassign: (r) => dispatch.reassign(r), reschedule: (r) => dispatch.reschedule(r), removeDependencies: (r) => dispatch.removeDependencies(r, herdr) },
+				read: (file, heading) => org.read(file, heading),
+				host,
+				defaultHost: config.dispatch.host ?? config.dispatch.hosts[0]!,
+			});
+		}
+	} catch (error) {
+		// Without a whole config the channel still carries the run log and quota; commands are refused as unsupported.
+		log.warn("runner_commands_unavailable", { error: (error as Error).message.slice(0, 200) });
+	}
+	return startRunnerLink({
+		url: runnerUrl(daemonAt, topology.daemonUrl),
+		tokenFile: process.env.JUNE_RUNNER_TOKEN_FILE || process.env.JUNE_DESKTOP_TOKEN_FILE || `${homedir()}/.local/state/june-desktop/token`,
+		host,
+		log,
+		runLog: (await import("./runlog.ts")).runLogFile(p.state),
+		quotaFile: `${p.state}/quota.json`,
+		...(commands ? { commands } : {}),
+	});
 }
 
 async function connect(socket: string): Promise<Client | undefined> {
@@ -882,6 +951,19 @@ async function daemonQuotas(remote: NonNullable<ReturnType<typeof remoteHost>>, 
 }
 
 /**
+ * The quota this host's runner keeps from the runner channel (src/runner-link.ts): live while its last snapshot is
+ * recent or was just refreshed, otherwise its rows marked stale; undefined without a runner or a channel.
+ */
+async function runnerQuotas(p: ReturnType<typeof paths>, fresh: boolean): Promise<{ live: boolean; quotas: import("./accounts.ts").Quota[] } | undefined> {
+	const { hostRequest, hostSocket } = await import("./host.ts");
+	const reply = await hostRequest(hostSocket(p), { op: fresh ? "quota-refresh" : "quota" }, fresh ? 35_000 : 5_000).catch(() => undefined);
+	const quota = reply?.ok ? (reply.quota as { live?: boolean; at?: number; quotas?: import("./accounts.ts").Quota[] } | undefined) : undefined;
+	if (!Array.isArray(quota?.quotas)) return undefined;
+	const live = fresh || (quota.live === true && typeof quota.at === "number" && Date.now() - quota.at < RUNNER_QUOTA_MS);
+	return { live, quotas: live ? quota.quotas : quota.quotas.map((q) => ({ ...q, stale: true, error: q.error ?? "the runner's quota snapshot is old" })) };
+}
+
+/**
  * Every account's quota. Only the daemon's host reads providers, through one shared, rate-limit-aware reader
  * (accounts.ts sharedQuotas) that the daemon keeps fresh; a caller there reads providers itself only when the
  * daemon's copy is ten minutes old, or for --refresh. A worker host never reads them: it asks the daemon host's
@@ -891,6 +973,9 @@ async function currentQuotas(a: typeof import("./accounts.ts"), config: import("
 	const file = `${p.state}/quota.json`;
 	const remote = remoteHost(p, "quota");
 	if (!remote) return a.sharedQuotas(config, people(p, a.parseAccountsOrg), file, { maxAge: 600, force: fresh });
+	// The host runner's channel first: the daemon's last pushed snapshot, or with --refresh a fresh one asked for.
+	const runner = await runnerQuotas(p, fresh);
+	if (runner?.live) return runner.quotas;
 	const saved = fresh ? undefined : a.cached(file, 120);
 	if (saved) return saved;
 	const quotas = await daemonQuotas(remote, fresh);
@@ -898,6 +983,8 @@ async function currentQuotas(a: typeof import("./accounts.ts"), config: import("
 		a.save(file, quotas);
 		return quotas;
 	}
+	// Before the runner's first live snapshot: its saved rows, each marked stale.
+	if (runner) return runner.quotas;
 	const last = a.savedQuotas(file)?.quotas ?? [];
 	return last.map((q) => ({ ...q, stale: true, error: q.error ?? `${remote.host} did not answer for its quota` }));
 }

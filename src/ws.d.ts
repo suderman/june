@@ -7,7 +7,8 @@ declare module "ws" {
 
 	export class WebSocket extends EventEmitter {
 		static readonly OPEN: 1;
-		constructor(address: string, options?: { maxPayload?: number; headers?: Record<string, string>; autoPong?: boolean });
+		static readonly CLOSED: 3;
+		constructor(address: string, options?: { maxPayload?: number; headers?: Record<string, string>; autoPong?: boolean; handshakeTimeout?: number });
 		readonly readyState: 0 | 1 | 2 | 3;
 		readonly bufferedAmount: number;
 		send(data: string | Buffer, callback?: (error?: Error) => void): void;

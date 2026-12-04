@@ -1,0 +1,358 @@
+// The runner channel (Migration Step 6), the runner's side: `june host` on a runner host that is not the daemon's dials
+// out to the daemon at wss://…/runner with this device's token, names its host and what it can do, and keeps the
+// connection while it runs, reconnecting after sleep or a dropped network. See src/runners.ts for the daemon's side.
+//
+// Over it the runner answers the daemon's commands for its own tasks (OwnerCommands below, the same checks and org-edit
+// commands June runs for her own host's tasks), carries its run log page by page from where the daemon's mirror ends,
+// and keeps the quota snapshots the daemon pushes, asking for a fresh one on demand.
+import { readFileSync } from "node:fs";
+import { WebSocket } from "ws";
+import { type Quota, save, savedQuotas } from "./accounts.ts";
+import { readRunLog } from "./runlog.ts";
+import { RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type RunnerOp } from "./runners.ts";
+import type { Logger } from "./runtime.ts";
+
+/** One of the four commands, run by this host's own checks; resolves with what the local tool would have returned. */
+export type OwnerCommands = (op: RunnerOp, request: Record<string, unknown>) => Promise<unknown>;
+
+export type RunnerLinkOptions = {
+	/** The daemon's runner URL, wss://june.HOST/runner. */
+	url: string;
+	/** The file holding this device's token. */
+	tokenFile: string;
+	/** This host, which must be the device's own name. */
+	host: string;
+	log: Logger;
+	/** This host's run log, carried to the daemon; none without it. */
+	runLog?: string;
+	/** Where quota snapshots are kept, the file `june accounts` reads on a worker host; none without it. */
+	quotaFile?: string;
+	/** The four commands; without them the runner says it supports none. */
+	commands?: OwnerCommands;
+	version?: string;
+	/** Tests shorten these. */
+	retryMs?: readonly number[];
+	runLogMs?: number;
+	helloMs?: number;
+};
+
+export type RunnerLinkStatus = {
+	url: string;
+	connected: boolean;
+	since?: string;
+	attempts: number;
+	lastError?: string;
+	runLog?: { log?: string; acked: number };
+	/** When the last live quota snapshot came; absent before the first, while the saved file is used marked stale. */
+	quotaAt?: number;
+};
+
+export type RunnerLink = {
+	status(): RunnerLinkStatus;
+	/** The quota to use here: the last live snapshot, or until one comes the saved file with every row marked stale. */
+	quota(): { live: boolean; at?: number; quotas: Quota[] };
+	/** Ask the daemon for a fresh snapshot; rejects when the channel is down or the daemon cannot read quota. */
+	refreshQuota(timeoutMs?: number): Promise<{ at: number; quotas: Quota[] }>;
+	close(): Promise<void>;
+};
+
+const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000];
+
+export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
+	const { log, host } = options;
+	const retry = options.retryMs ?? RETRY_MS;
+	const state: RunnerLinkStatus = { url: options.url, connected: false, attempts: 0 };
+	let ws: WebSocket | undefined;
+	let closing = false;
+	let timer: NodeJS.Timeout | undefined;
+	let carry: NodeJS.Timeout | undefined;
+	let live: { at: number; quotas: Quota[] } | undefined;
+	let staleLogged = false;
+	const refreshes = new Map<string, { resolve(v: { at: number; quotas: Quota[] }): void; reject(e: Error): void }>();
+	// The run log's position on the daemon's side, and whether a page is on its way.
+	let mirror: { log?: string; seq: number } | undefined;
+	let inFlight = false;
+	// A page the daemon refused is sent again only after a pause, not on every tick.
+	let pausedUntil = 0;
+	const capabilities = RUNNER_CAPABILITIES.filter((c) => (RUNNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+
+	const sendPage = () => {
+		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;
+		let page;
+		try {
+			page = readRunLog(options.runLog, 0, 1);
+			if (page === undefined) return;
+			// Another log here than the daemon keeps: send this one from its start.
+			page = readRunLog(options.runLog, page.log === mirror.log ? mirror.seq : 0, 200);
+		} catch (error) {
+			log.warn("runner_run_log_unreadable", { error: (error as Error).message });
+			return;
+		}
+		if (page === undefined || (page.log === mirror.log && page.events.length === 0)) return;
+		// Only this host's own events: a forwarded copy of another host's is not this runner's to carry.
+		const events = page.events.filter((e) => e.host === host);
+		inFlight = true;
+		ws.send(JSON.stringify({ type: "run-log", log: page.log, events, last: page.last, ...(events.length === 0 ? { through: page.events.at(-1)?.seq ?? 0 } : {}) }));
+		pending = { log: page.log, through: page.events.at(-1)?.seq ?? mirror.seq };
+	};
+	let pending: { log: string; through: number } | undefined;
+
+	const onMessage = (data: unknown) => {
+		let value: Record<string, unknown>;
+		try {
+			value = JSON.parse(String(data));
+		} catch {
+			return;
+		}
+		if (value.type === "welcome") {
+			state.connected = true;
+			state.since = new Date().toISOString();
+			state.attempts = 0;
+			delete state.lastError;
+			const position = value.runLog as { log?: unknown; seq?: unknown } | undefined;
+			mirror = { ...(typeof position?.log === "string" ? { log: position.log } : {}), seq: typeof position?.seq === "number" ? position.seq : 0 };
+			state.runLog = { ...(mirror.log ? { log: mirror.log } : {}), acked: mirror.seq };
+			log.info("runner_link_connected", { url: options.url, runLog: mirror.seq });
+			sendPage();
+		} else if (value.type === "run-log-ack") {
+			inFlight = false;
+			if (typeof value.log === "string" && typeof value.seq === "number" && pending) {
+				// A page of other hosts' events only moves the position past them.
+				mirror = { log: value.log, seq: Math.max(value.seq, pending.log === value.log ? pending.through : 0) };
+				state.runLog = { log: value.log, acked: mirror.seq };
+			} else if (typeof value.error === "string") {
+				log.warn("runner_run_log_refused", { error: value.error });
+				pausedUntil = Date.now() + 60_000;
+			}
+			pending = undefined;
+			if (value.error === undefined) sendPage();
+		} else if (value.type === "quota") {
+			const waiting = typeof value.id === "string" ? refreshes.get(value.id) : undefined;
+			if (typeof value.id === "string") refreshes.delete(value.id);
+			if (!Array.isArray(value.quotas) || typeof value.at !== "number") {
+				waiting?.reject(new Error(typeof value.error === "string" ? value.error : "no quota in the daemon's answer"));
+				return;
+			}
+			live = { at: value.at, quotas: value.quotas as Quota[] };
+			state.quotaAt = live.at;
+			if (options.quotaFile) {
+				try {
+					save(options.quotaFile, live.quotas, live.at);
+				} catch (error) {
+					log.warn("runner_quota_unsaved", { error: (error as Error).message });
+				}
+			}
+			waiting?.resolve(live);
+		} else if (value.type === "command" && typeof value.id === "string") void command(value.id, value.op, value.request);
+	};
+
+	const command = async (id: string, op: unknown, request: unknown) => {
+		const answer = (body: Record<string, unknown>) => {
+			if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
+		};
+		if (options.commands === undefined || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
+			return answer({ ok: false, error: `not a runner command: ${String(op)}` });
+		log.info("runner_command_received", { op, id });
+		try {
+			const result = await options.commands(op as RunnerOp, request as Record<string, unknown>);
+			log.info("runner_command_done", { op, id });
+			answer({ ok: true, result });
+		} catch (error) {
+			log.warn("runner_command_refused", { op, id, error: (error as Error).message.slice(0, 300) });
+			answer({ ok: false, error: (error as Error).message });
+		}
+	};
+
+	const connect = () => {
+		if (closing) return;
+		let token: string;
+		try {
+			token = readFileSync(options.tokenFile, "utf8").trim();
+		} catch (error) {
+			state.lastError = `no device token at ${options.tokenFile}`;
+			if (state.attempts === 0) log.warn("runner_link_no_token", { file: options.tokenFile, error: (error as Error).message });
+			// A missing token waits for pairing, at the slowest pace.
+			state.attempts = Math.max(state.attempts + 1, retry.length);
+			return later();
+		}
+		state.attempts++;
+		const socket = new WebSocket(options.url, { handshakeTimeout: 15_000 });
+		ws = socket;
+		const hello = setTimeout(() => socket.terminate(), options.helloMs ?? 20_000);
+		socket.on("open", () => socket.send(JSON.stringify({ op: "hello", protocol: 1, runnerProtocol: RUNNER_PROTOCOL, token, requestId: "runner", runner: { host, capabilities, ...(options.version ? { version: options.version } : {}) } })));
+		let welcomed = false;
+		socket.on("message", (data) => {
+			if (!welcomed) {
+				let first: { type?: unknown } | undefined;
+				try {
+					first = JSON.parse(String(data));
+				} catch {}
+				// An older daemon takes /runner for an ordinary client and says hello as one: it has no runner channel.
+				if (first?.type !== "welcome") {
+					clearTimeout(hello);
+					state.lastError = first?.type === "hello" ? "the daemon has no runner channel (an older June)" : `unexpected first frame ${String(first?.type)}`;
+					log.warn("runner_link_unsupported", { url: options.url, error: state.lastError });
+					state.attempts = Math.max(state.attempts, retry.length);
+					socket.close(1000);
+					return;
+				}
+				welcomed = true;
+				clearTimeout(hello);
+			}
+			onMessage(data);
+		});
+		socket.on("error", (error) => {
+			state.lastError = error.message;
+		});
+		socket.on("close", (code, reason) => {
+			clearTimeout(hello);
+			const was = state.connected;
+			state.connected = false;
+			mirror = undefined;
+			inFlight = false;
+			pending = undefined;
+			for (const [, waiting] of refreshes) waiting.reject(new Error("the runner channel closed"));
+			refreshes.clear();
+			if (ws === socket) ws = undefined;
+			if (code !== 1000 || reason.length) state.lastError = `closed ${code}${reason.length ? ` ${reason.toString()}` : ""}`;
+			if (was) log.info("runner_link_closed", { code, reason: reason.toString() });
+			// A refused identity or token will not fix itself quickly; keep trying at the slowest pace.
+			if (code === 4401 || code === 4403) state.attempts = Math.max(state.attempts, retry.length);
+			later();
+		});
+	};
+
+	const later = () => {
+		if (closing) return;
+		const wait = retry[Math.min(state.attempts, retry.length - 1)]!;
+		timer = setTimeout(connect, wait);
+	};
+
+	carry = setInterval(sendPage, options.runLogMs ?? 2_000);
+	connect();
+
+	return {
+		status: () => ({ ...state, ...(state.runLog ? { runLog: { ...state.runLog } } : {}) }),
+		quota() {
+			if (live) return { live: true, at: live.at, quotas: live.quotas };
+			const saved = options.quotaFile ? savedQuotas(options.quotaFile) : undefined;
+			if (!staleLogged) {
+				staleLogged = true;
+				log.info("runner_quota_saved", { rows: saved?.quotas.length ?? 0, ...(saved ? { at: saved.at } : {}), reason: "no live snapshot from the daemon yet" });
+			}
+			return {
+				live: false,
+				...(saved ? { at: saved.at } : {}),
+				quotas: (saved?.quotas ?? []).map((q) => ({ ...q, stale: true, error: q.error ?? "no live quota snapshot from the daemon yet" })),
+			};
+		},
+		refreshQuota(timeoutMs = 30_000) {
+			if (!ws || ws.readyState !== WebSocket.OPEN || !state.connected) return Promise.reject(new Error("the runner channel is not connected"));
+			const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+			const socket = ws;
+			return new Promise((resolve, reject) => {
+				const t = setTimeout(() => {
+					refreshes.delete(id);
+					reject(new Error(`the daemon gave no fresh quota within ${timeoutMs / 1000} s`));
+				}, timeoutMs);
+				refreshes.set(id, {
+					resolve: (v) => {
+						clearTimeout(t);
+						resolve(v);
+					},
+					reject: (e) => {
+						clearTimeout(t);
+						reject(e);
+					},
+				});
+				socket.send(JSON.stringify({ type: "quota-refresh", id }));
+			});
+		},
+		async close() {
+			closing = true;
+			if (timer) clearTimeout(timer);
+			if (carry) clearInterval(carry);
+			const socket = ws;
+			if (socket && socket.readyState !== WebSocket.CLOSED) {
+				const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+				socket.close(1000, "runner stopping");
+				const cut = setTimeout(() => socket.terminate(), 2_000);
+				await closed;
+				clearTimeout(cut);
+			}
+		},
+	};
+}
+
+/** The daemon's runner URL: JUNE_DAEMON_URL, else topology.daemonUrl, else wss://june.HOST/, with /runner. */
+export function runnerUrl(daemonHost: string, daemonUrl?: string, env: NodeJS.ProcessEnv = process.env): string {
+	const base = (env.JUNE_DAEMON_URL?.trim() || daemonUrl || `wss://june.${daemonHost}/`).replace(/^http/, "ws").replace(/\/+$/, "");
+	return `${base}/runner`;
+}
+
+/** The request fields each command takes, beside file, heading, revision, note and key. */
+const FIELDS: Record<RunnerOp, readonly string[]> = {
+	"stop-task": [],
+	"reassign-task": ["agents"],
+	"reschedule-task": ["scheduled"],
+	"remove-dependencies": ["expected", "remove"],
+};
+
+/** What the owner's side needs of June's dispatch tools (src/tools/dispatch.ts Dispatch). */
+export type OwnerDispatch = {
+	stop(request: { file: string; heading: string; revision: string; note: string; key: string }): Promise<unknown>;
+	reassign(request: { file: string; heading: string; revision: string; note: string; key: string; agents: readonly string[] }): Promise<unknown>;
+	reschedule(request: { file: string; heading: string; revision: string; note: string; key: string; scheduled: string }): Promise<unknown>;
+	removeDependencies(request: { file: string; heading: string; revision: string; note: string; key: string; expected: "TODO" | "EVAL" | "HOLD" | "AUTO"; remove: readonly string[] }): Promise<unknown>;
+};
+
+/**
+ * The four commands on the owning host: each request is checked field by field, the task must say in this host's own
+ * copy of Org that it runs here, and then the same Dispatch method runs that June's tool runs for a task on her own
+ * host, with every check it makes (exact session, revision, state, locks, live agents) and the same request key, so a
+ * replay is recognised by org-edit.
+ */
+export function ownerCommands(options: { dispatch: OwnerDispatch; read(file: string, heading: string): Promise<{ text: string }>; host: string; defaultHost: string }): OwnerCommands {
+	const text = (value: unknown, name: string, max = 4000) => {
+		if (typeof value !== "string" || value.trim() === "" || value.length > max || value.includes("\0")) throw new Error(`${name} must be a non-empty string`);
+		return value;
+	};
+	const list = (value: unknown, name: string) => {
+		if (!Array.isArray(value) || value.length === 0 || value.length > 20) throw new Error(`${name} must be a non-empty list`);
+		return value.map((v, i) => text(v, `${name}[${i}]`, 200));
+	};
+	return async (op, request) => {
+		if (!Object.hasOwn(FIELDS, op)) throw new Error(`not a runner command: ${String(op)}`);
+		const allowed = new Set(["file", "heading", "revision", "note", "key", ...FIELDS[op]]);
+		for (const key of Object.keys(request)) if (!allowed.has(key)) throw new Error(`${op} takes no field ${key}`);
+		const base = {
+			file: text(request.file, "file", 1000),
+			heading: text(request.heading, "heading", 200),
+			revision: text(request.revision, "revision", 64),
+			note: text(request.note, "note"),
+			key: text(request.key, "key", 300),
+		};
+		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(base.heading)) throw new Error("heading must be id:UUID of the existing task");
+		// Only a task this host's own copy says runs here is this host's to change; a copy that says otherwise, or a task
+		// it cannot find, cannot prove it, and nothing is changed.
+		const task = await options.read(base.file, base.heading).catch((error: Error) => {
+			throw new Error(`${options.host} cannot read the task in its own copy of Org (${error.message}); nothing was changed`);
+		});
+		const owner = /^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? options.defaultHost;
+		if (owner !== options.host)
+			throw new Error(`${options.host}'s copy of the task says it runs on ${owner}, so ${options.host} cannot prove it owns it; nothing was changed. Its copy may not have synced yet`);
+		switch (op) {
+			case "stop-task":
+				return options.dispatch.stop(base);
+			case "reassign-task":
+				return options.dispatch.reassign({ ...base, agents: list(request.agents, "agents") });
+			case "reschedule-task":
+				return options.dispatch.reschedule({ ...base, scheduled: text(request.scheduled, "scheduled", 40) });
+			case "remove-dependencies": {
+				const expected = request.expected;
+				if (expected !== "TODO" && expected !== "EVAL" && expected !== "HOLD" && expected !== "AUTO") throw new Error("expected must be TODO, EVAL, HOLD or AUTO");
+				return options.dispatch.removeDependencies({ ...base, expected, remove: list(request.remove, "remove") });
+			}
+		}
+	};
+}
