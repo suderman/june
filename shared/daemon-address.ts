@@ -6,6 +6,9 @@ type DaemonAddress = { daemonHost?: string; daemonUrl?: string };
 // Qt rejects malformed DNS labels that the WHATWG parser tolerates.
 const hostLabel = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
 
+/** The host in an SSH destination such as jon@kit, as the daemon's listener is named for it: june.kit. */
+export const hostOfDestination = (destination: string) => destination.replace(/^[^@]*@/, "");
+
 export function daemonAddressOf(raw: unknown): DaemonAddress {
 	if (raw === undefined) return {};
 	if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("topology must be an object");
@@ -26,7 +29,8 @@ export function daemonAddressOf(raw: unknown): DaemonAddress {
 if (import.meta.main) {
 	try {
 		const address = daemonAddressOf(JSON.parse(readFileSync(process.argv[2]!, "utf8")).topology);
-		const host = process.env.JUNE_DAEMON_HOST || address.daemonHost;
+		const destination = process.env.JUNE_DAEMON_HOST || address.daemonHost;
+		const host = destination && hostOfDestination(destination);
 		console.log(address.daemonUrl ?? (host ? `wss://june.${host}/` : ""));
 	} catch (error) {
 		console.error("june-desktop:", error instanceof SyntaxError ? "config.json is not valid JSON" : (error as Error).message);

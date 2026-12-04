@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { WebSocket } from "ws";
 import { type Quota, save, savedQuotas } from "./accounts.ts";
+import { hostOfDestination } from "../shared/daemon-address.ts";
 import { readRunLog } from "./runlog.ts";
 import { RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type RunnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
@@ -284,9 +285,9 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	};
 }
 
-/** The daemon's runner URL: JUNE_DAEMON_URL, else topology.daemonUrl, else wss://june.HOST/, with /runner. */
+/** The daemon's runner URL: JUNE_DAEMON_URL, else topology.daemonUrl, else wss://june.HOST/ (HOST without an SSH user), with /runner. */
 export function runnerUrl(daemonHost: string, daemonUrl?: string, env: NodeJS.ProcessEnv = process.env): string {
-	const base = (env.JUNE_DAEMON_URL?.trim() || daemonUrl || `wss://june.${daemonHost}/`).replace(/^http/, "ws").replace(/\/+$/, "");
+	const base = (env.JUNE_DAEMON_URL?.trim() || daemonUrl || `wss://june.${hostOfDestination(daemonHost)}/`).replace(/^http/, "ws").replace(/\/+$/, "");
 	return `${base}/runner`;
 }
 

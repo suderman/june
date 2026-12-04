@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { createLogger } from "./runtime.ts";
 import { daemonHost, loadConfig, paths, protectedInFile, readConfigFile, readEnvFiles, shortHostname, topologyOf } from "./config.ts";
+import { hostOfDestination } from "../shared/daemon-address.ts";
 import { startDaemon } from "./daemon.ts";
 import { parseSince, renderHistory } from "./history.ts";
 import { formatSize } from "./inbox.ts";
@@ -233,10 +234,11 @@ function remoteHost(p: ReturnType<typeof paths>, transport: "ssh" | "quota") {
 	const explicit = daemonHost();
 	// An explicit SSH destination works without any local runtime settings.
 	if (transport === "ssh" && explicit)
-		return explicit === shortHostname() ? undefined : { host: explicit, target: explicit, url: undefined };
+		return hostOfDestination(explicit) === shortHostname() ? undefined : { host: hostOfDestination(explicit), target: explicit, url: undefined };
 	const raw = readConfigFile(p);
 	const topology = topologyOf(raw.topology);
-	const host = explicit ?? topology.daemonHost;
+	// An SSH destination such as jon@kit names the host kit, whose listener is june.kit.
+	const host = explicit === undefined ? topology.daemonHost : hostOfDestination(explicit);
 	if (host === undefined || host === shortHostname()) return undefined;
 	const target = explicit ?? topology.hosts?.[host]?.ssh ?? host;
 	return { host, target, url: topology.daemonUrl };
@@ -375,7 +377,7 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 	}
 	const daemonAt = daemonHost(process.env, topology);
 	const here = shortHostname();
-	if (daemonAt === undefined || daemonAt === here) return undefined;
+	if (daemonAt === undefined || hostOfDestination(daemonAt) === here) return undefined;
 	const { ownerCommands, runnerUrl, startRunnerLink } = await import("./runner-link.ts");
 	let commands: import("./runner-link.ts").OwnerCommands | undefined;
 	let host = here;

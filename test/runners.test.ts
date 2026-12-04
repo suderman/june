@@ -13,7 +13,7 @@ import { savedQuotas, save } from "../src/accounts.ts";
 import { Devices } from "../src/devices.ts";
 import { hostRequest, startHost } from "../src/host.ts";
 import { startRemote } from "../src/remote.ts";
-import { ownerCommands, startRunnerLink } from "../src/runner-link.ts";
+import { ownerCommands, runnerUrl, startRunnerLink } from "../src/runner-link.ts";
 import { createRunnerHub, NOT_A_RUNNER, RunnerLost, RunnerUnavailable } from "../src/runners.ts";
 import { appendRunEvent, mirrorFile, mirrorRunEvents, readRunLog, runLogFile } from "../src/runlog.ts";
 import type { Logger } from "../src/runtime.ts";
@@ -478,4 +478,10 @@ test("against an older daemon, which takes /runner for an ordinary client, the r
 	await new Promise((r) => setTimeout(r, 200));
 	assert.equal(link.status().connected, false);
 	assert.deepEqual(seen, ["hello"], "nothing but the hello, and no retry storm");
+});
+
+test("the runner dials the daemon by host name when the daemon host is an SSH destination", () => {
+	assert.equal(runnerUrl("kit", undefined, {}), "wss://june.kit/runner");
+	assert.equal(runnerUrl("jon@kit", undefined, {}), "wss://june.kit/runner", "a user in the destination is not part of the listener's name");
+	assert.equal(runnerUrl("jon@kit", "wss://june.example.net/", {}), "wss://june.example.net/runner", "topology.daemonUrl still wins");
 });
