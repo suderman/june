@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, panelOf, panels, previewKind, readInput, status, stepDay, noteText } from "../desktop/strip.mjs";
+import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, panelOf, panels, previewKind, readInput, stepDay, noteText } from "../desktop/strip.mjs";
 import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
@@ -1150,25 +1150,6 @@ test("live June watches while the daemon says she follows tasks, after anything 
 	const note = panels([{ kind: "user", id: "u1", source: "app", text: "", imageCount: 1 }])[0].elements[0];
 	assert.deepEqual([note.text, note.pictures], ["", 1], "the comic draws the picture itself");
 	assert.equal(consoleLines(panels([{ kind: "user", id: "u1", source: "app", text: "look", imageCount: 1 }])[0])[0].text, "look\n+ picture", "the console says it in words");
-	const art = { title: "Generate June's standard poses and chibi stills", signal: "PROG" };
-	assert.equal(status({ running: false, background: 0 }, "kit").text, "on kit", "idle: where she is");
-	assert.equal(status({ running: false, background: 0, following: 1 }, "kit").text, "keeping an eye on 1 task", "an older daemon's count alone");
-	assert.equal(status({ running: false, background: 0, follows: [art] }, "kit").text, "keeping an eye on «Generate June's standard poses and…»", "one task, named");
-	assert.equal(status({ running: true, background: 0, follows: [art] }, "kit").text, "working on a reply · following 1 task");
-	assert.equal(status({ running: false, background: 1, follows: [art, { title: "Tidy", signal: "AUTO" }] }, "kit").text, "has a worker on it · following 2 more");
-	const stuck = { title: "Fix the bridge", signal: "blocked" };
-	assert.equal(status({ running: false, background: 0, follows: [stuck] }, "kit").text, "«Fix the bridge» needs you", "a task that waits on him is always said");
-	assert.equal(status({ running: true, background: 0, follows: [stuck, art] }, "kit").text, "working on a reply · «Fix the bridge» needs you · following 1 more");
-	assert.deepEqual(status({ running: false, background: 0, follows: [stuck, art] }, "kit").detail, [
-		{ title: "Fix the bridge", state: "its agent needs you", needsYou: true, key: "Fix the bridge|blocked" },
-		{ title: art.title, state: "in progress", needsYou: false, key: `${art.title}|PROG` },
-	]);
-	const dismissed = status({ running: false, background: 0, follows: [stuck] }, "kit", ["Fix the bridge|blocked"]);
-	assert.equal(dismissed.text, "keeping an eye on «Fix the bridge»", "dismissed, it goes calm");
-	assert.equal(dismissed.detail[0].needsYou, false);
-	assert.equal(status({ running: false, background: 0, follows: [{ title: "Fix the bridge", signal: "asks" }] }, "kit", ["Fix the bridge|blocked"]).text, "«Fix the bridge» needs you", "until its signal changes");
-	assert.equal(status({ running: false, background: 0, follows: [{ title: "Fix the bridge", signal: "HOLD" }] }, "kit").text, "keeping an eye on «Fix the bridge»", "HOLD waits on something outside, not on him");
-	assert.equal(status({ running: false, background: 0, follows: [{ title: "Fix the bridge", signal: "reviewing" }] }, "kit").detail[0].state, "in agent review");
 });
 
 test("in a stacked panel a tail leaves the top under her mouth, or there is none", () => {

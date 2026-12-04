@@ -5,6 +5,7 @@ import type { Act } from "./tools/phone.ts";
 import type { Agenda, Agents } from "./board.ts";
 import type { TaskEdit } from "./board-edit.ts";
 import type { RosterEdit } from "./roster.ts";
+import type { JunePage } from "./june-page.ts";
 import { connect, type Socket } from "node:net";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
@@ -86,6 +87,10 @@ export type Request =
 	| { op: "push"; requestId: string; endpoint: string }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
+	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
+	| { op: "june"; requestId: string }
+	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
+	| { op: "identity"; requestId: string; name: string; text?: string; revision?: string }
 	/** The user's edit of a clanker (create, update, or destroy one in clankers/). */
 	| { op: "roster"; requestId: string; edit: RosterEdit }
 	/** Start a session from the boards (src/deploy.ts): a CLANKER, or HARNESS on HOST, in DIR; a working clanker is visited. */
@@ -108,7 +113,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * (submit's clock fields), `capture` (submit's `kind`), `hidden` (the view state's hidden revision, and resets when it
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -155,6 +160,9 @@ export type Reply =
 	| { type: "agents"; requestId: string; revision: string; agents: Agents }
 	/** An edit made: what org-edit printed, and the task's key afterwards, with `from` when a rename changed it. */
 	| { type: "task"; requestId: string; key: string; from?: string; text: string }
+	| { type: "june"; requestId: string; page: JunePage }
+	/** A file's text (its end, with `truncated`, when long) and revision; `saved` after an edit. */
+	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }
 	/** A clanker edit saved in clankers/; `slug` is the saved clanker's slug for saves. */
 	| { type: "roster"; requestId: string; slug?: string }
 	/** Where a deployed session runs: its host and terminal, whether it was already running, and whether hc lists it yet. */

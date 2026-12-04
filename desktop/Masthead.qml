@@ -1,4 +1,5 @@
-// The strip's masthead: June's name, the connection or what she is doing, and a "meanwhile" card while briefs run.
+// The strip's masthead: June's name, the day on show, the connection or who is waiting on whom (june-page.mjs presence),
+// which opens June's page, and a small count of what needs the user on the Agents board, which opens it.
 import QtQuick
 import QtQuick.Controls
 import "strip.mjs" as Strip
@@ -12,13 +13,14 @@ Row {
   // or that nothing is saved on this device yet; "" keeps the plain reconnecting line.
   property string offline: ""
   property string host: ""
-  property int background: 0
-  // What she is doing in plain words, and the tasks she follows for a click (strip.mjs status).
-  property string status: ""
-  property var detail: []
-  property bool detailOpen: false
-  // A click on a task that needs the user dismisses it until its signal changes (strip.mjs status).
-  signal dismissed(string key)
+  // Who is waiting on whom, and whether she waits on the user (june-page.mjs presence).
+  property string presence: ""
+  property bool you: false
+  // The Agents board's Needs You count.
+  property int needs: 0
+  property bool pageOpen: false
+  signal togglePage()
+  signal openNeeds()
   // Do not disturb: she stays down until summoned.
   property bool quiet: false
   // The shell, for browsing June's history from the date (Browse.qml); null leaves the date out.
@@ -89,70 +91,35 @@ Row {
   Text {
     id: said
     anchors.verticalCenter: parent.verticalCenter
-    width: Math.min(implicitWidth, Math.max(0, masthead.width - x - (meanwhileBox.visible ? meanwhileBox.width + masthead.spacing : 0)))
+    width: Math.min(implicitWidth, Math.max(0, masthead.width - x - (needsBadge.visible ? needsBadge.width + masthead.spacing : 0)))
     elide: Text.ElideRight
-    text: (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.status) + (masthead.quiet ? " · do not disturb" : "") + (masthead.linked && masthead.detail.length > 0 ? (masthead.detailOpen ? "  ▴" : "  ▾") : "")
+    text: (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "") + (masthead.linked ? (masthead.pageOpen ? "  ▴" : "  ▾") : "")
     font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
-    color: masthead.linked && !masthead.detail.some(f => f.needsYou) ? Theme.muted : Theme.accent
+    color: masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
     MouseArea {
       anchors.fill: parent
-      enabled: masthead.detail.length > 0
+      anchors.margins: -4
+      enabled: masthead.linked
       cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onClicked: masthead.detailOpen = !masthead.detailOpen
-    }
-    // What she follows: each task and where it stands, a click on the line away.
-    Popup {
-      visible: masthead.detailOpen && masthead.linked && masthead.detail.length > 0
-      y: said.height + 8
-      width: Math.max(260, follows.implicitWidth + 24)
-      height: follows.implicitHeight + 16
-      horizontalPadding: 12
-      verticalPadding: 8
-      onClosed: masthead.detailOpen = false
-      background: Rectangle {
-        radius: 6
-        color: Theme.cardFill
-        border.color: Theme.cardLine
-        border.width: 1.5
-      }
-      contentItem: Column {
-        id: follows
-        spacing: 4
-        Repeater {
-          model: masthead.detail
-          delegate: Text {
-            required property var modelData
-            text: modelData.title + "  ·  " + modelData.state + (modelData.needsYou ? "   dismiss" : "")
-            font.family: Theme.caption; font.pixelSize: Theme.type.meta.size; font.weight: modelData.needsYou ? Font.Bold : Font.Normal
-            color: modelData.needsYou ? Theme.cardFail : Theme.cardInk
-            MouseArea {
-              anchors.fill: parent
-              enabled: parent.modelData.needsYou
-              cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: masthead.dismissed(parent.modelData.key)
-            }
-          }
-        }
-      }
+      onClicked: masthead.togglePage()
     }
   }
-  // Background briefs: a small inked "meanwhile" card, the comic's cutaway to work going on elsewhere.
+  // What needs the user on the Agents board, a click away.
   Rectangle {
-    id: meanwhileBox
-    visible: masthead.linked && masthead.background > 0
+    id: needsBadge
+    visible: masthead.linked && masthead.needs > 0
     anchors.verticalCenter: parent.verticalCenter
-    width: meanwhile.implicitWidth + 20
-    height: 26
-    radius: 6
-    color: Theme.cardFill
-    border.color: Theme.cardLine
-    border.width: 1.5
+    width: needsText.implicitWidth + 16
+    height: 22
+    radius: Theme.consoleLook ? 0 : 11
+    color: Theme.accent
     Text {
-      id: meanwhile
+      id: needsText
       anchors.centerIn: parent
-      text: "meanwhile, on " + masthead.host + " · " + (masthead.background === 1 ? "1 brief" : masthead.background + " briefs")
+      text: masthead.needs + " need" + (masthead.needs === 1 ? "s" : "") + " you"
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
-      color: Theme.cardBusy
+      color: Theme.paper
     }
+    MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: masthead.openNeeds() }
   }
 }

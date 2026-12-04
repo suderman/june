@@ -226,16 +226,20 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
 
     val palette = pagePalette()
     val leave = LocalLeave.current
-    var showFollows by remember { mutableStateOf(false) }
-    // Tasks Jon dismissed at the signal they had, kept on the phone: calm until the signal changes.
-    val prefs = remember { context.getSharedPreferences("status", android.content.Context.MODE_PRIVATE) }
-    var seen by remember { mutableStateOf(prefs.getStringSet("seen", emptySet())!!.toSet()) }
-    // What she is doing in plain words (strip.mjs status), the tasks she follows a tap away.
-    val said by produceState<org.json.JSONObject?>(null, decisions, link.state, link.status, seen) {
+    // June's page (JunePage.kt), opened from the status line, which says who is waiting on whom (june-page.mjs presence).
+    var pageOpen by remember { mutableStateOf(false) }
+    var pageTab by remember { mutableStateOf("now") }
+    val linked = link.status is LinkStatus.Linked
+    // Asked for while this shows: every minute, every 15 seconds while the page is open, and soon after what she is doing changes.
+    LaunchedEffect(linked, pageOpen) { while (linked) { link.fetchPage(); kotlinx.coroutines.delay(if (pageOpen) 15_000 else 60_000) } }
+    val pageKey = listOf(link.state.running, link.state.raw.optInt("background"), link.state.raw.optInt("following"), link.state.raw.optInt("queued")).joinToString("|")
+    LaunchedEffect(pageKey) { kotlinx.coroutines.delay(1_500); link.fetchPage() }
+    val presence by produceState<org.json.JSONObject?>(null, decisions, link.items, link.state, link.junePage, linked) {
         val d = decisions
-        value = if (d != null && link.status is LinkStatus.Linked) runCatching { org.json.JSONObject(d.call("strip.status", link.state.raw, link.host, org.json.JSONArray(seen.toList()))) }.getOrNull() else null
+        value = if (d != null && linked) runCatching { org.json.JSONObject(d.call("page.presence", org.json.JSONArray(link.items.map { it.raw }), link.state.raw, link.junePage ?: org.json.JSONObject.NULL)) }.getOrNull() else null
     }
-    val detail = said?.optJSONArray("detail").takeIf { link.status is LinkStatus.Linked }
+    // A row on the page that opens the Agents board puts the page away.
+    LaunchedEffect(link.requested) { if (link.requested?.first == "agents") pageOpen = false }
     // A tap on a link in June's words opens it as Links.kt allows, the sheet stepping aside for what opens.
     val links = remember(leave, link) { Links.Handler(context, leave, link::openMoment) }
     // The calendar and search, in place of the strip while open (Browse.kt).
@@ -328,7 +332,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
         ) {
-        // The status line and follow drawer: pinned across Agents, Chat and Projects, sliding out with the Agents
+        // The status line and June's page under it: pinned across Agents, Chat and Projects, sliding out with the Agents
         // board when the Terminal page comes in so the Terminal page never changes height or forces a resize.
         val statusHeader: @Composable (Modifier) -> Unit = { mod ->
             Column(mod.fillMaxWidth()) {
@@ -338,43 +342,40 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
                     )
                     Row(Modifier.fillMaxWidth().padding(top = if (header != null) 8.dp else 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val needsYou = detail != null && (0 until detail.length()).any { detail.getJSONObject(it).optBoolean("needsYou") }
+                        val you = presence?.optBoolean("you") == true
                         Text(
-                            (said?.optString("text").takeIf { link.status is LinkStatus.Linked } ?: statusLine(link)).let { if (detail != null && detail.length() > 0) it + if (showFollows) "  ▴" else "  ▾" else it },
-                            style = palette.type.meta.copy(color = if (needsYou) palette.accent else palette.muted),
+                            (presence?.optString("text")?.takeIf { linked } ?: statusLine(link)) + if (linked) (if (pageOpen) "  ▴" else "  ▾") else "",
+                            style = palette.type.meta.copy(color = if (you || !linked) palette.accent else if (pageOpen) palette.pageInk else palette.muted),
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).clickable(enabled = detail != null && detail.length() > 0) { showFollows = !showFollows },
+                            modifier = Modifier.weight(1f).heightIn(min = 40.dp).clickable(enabled = linked && ready != null) { pageOpen = !pageOpen }.padding(vertical = 10.dp),
                         )
-                        // The look, toggled as the desktop's window toggles it: a quiet word beside settings, checked when on.
+                        // What needs the user on the Agents board, a tap away.
+                        val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
+                        if (linked && needs > 0) Text(
+                            "$needs need${if (needs == 1) "s" else ""} you", style = palette.type.meta.copy(color = palette.page, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                            modifier = Modifier.padding(start = 10.dp).background(palette.accent, if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(50))
+                                .clickable { pageOpen = false; link.openAgents() }.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                // June's page, under the status line while it is open.
+                val d = ready
+                if (pageOpen && linked && d != null) JunePage(
+                    link, d, palette, pageTab, { pageTab = it },
+                    settings = {
+                        // This device's settings: the look here, and everything else on the settings screen.
                         val on = LookChoice.console
                         Text(
-                            if (on) "✓ console" else "console", style = palette.type.meta.copy(color = if (on) palette.pageInk else palette.muted),
-                            modifier = Modifier.heightIn(min = 40.dp).clickable { LookChoice.set(context, !on) }.padding(start = 12.dp, top = 11.dp, bottom = 11.dp),
+                            if (on) "✓ console look" else "console look", style = palette.type.button.copy(color = palette.pageInk),
+                            modifier = Modifier.heightIn(min = 40.dp).clickable { LookChoice.set(context, !on) }.padding(vertical = 10.dp),
                         )
-                        if (settings != null) Text("settings", style = palette.type.meta.copy(color = palette.muted), modifier = Modifier.heightIn(min = 40.dp).clickable(onClick = settings).padding(start = 14.dp, top = 11.dp, bottom = 11.dp))
-                    }
-                }
-                // The tasks she follows, each with where it stands, under the status line while it is open.
-                val followed = detail
-                if (showFollows && followed != null && followed.length() > 0) {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(palette.field, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (i in 0 until followed.length()) {
-                            val f = followed.getJSONObject(i)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(f.optString("title") + "  ·  " + f.optString("state"), fontSize = 13.sp, color = if (f.optBoolean("needsYou")) palette.accent else palette.pageInk, fontWeight = if (f.optBoolean("needsYou")) androidx.compose.ui.text.font.FontWeight.Bold else null, modifier = Modifier.weight(1f))
-                                if (f.optBoolean("needsYou")) Text(
-                                    "dismiss", fontSize = 12.sp, color = palette.muted,
-                                    modifier = Modifier.clickable {
-                                        // Keep only keys of tasks still followed, so the set never grows past what shows.
-                                        val live = (0 until followed.length()).map { followed.getJSONObject(it).optString("key") }.toSet()
-                                        seen = (seen.intersect(live) + f.optString("key"))
-                                        prefs.edit().putStringSet("seen", seen).apply()
-                                    }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
-                                )
-                            }
-                        }
-                    }
-                }
+                        if (settings != null) Text(
+                            "all settings ›", style = palette.type.button.copy(color = palette.pageInk),
+                            modifier = Modifier.heightIn(min = 40.dp).clickable { pageOpen = false; settings() }.padding(vertical = 10.dp),
+                        )
+                    },
+                    modifier = Modifier.padding(bottom = 8.dp).heightIn(max = 480.dp),
+                )
             }
         }
         if (!boards) statusHeader(Modifier)

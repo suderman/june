@@ -51,6 +51,15 @@ Item {
     snapToSection(target, r.openMap);
     tabCycle = r.nextCycle;
   }
+  // A request from June's page (shell.qml openAgents): a task's page, or with no task the activity, Needs You first.
+  property var request: null
+  onRequestChanged: {
+    if (!request) return;
+    dismissSheet();
+    mode = "activity";
+    if (request.task !== "") show(request.task, "");
+    else flick.contentY = 0;
+  }
   // hosts, clankers (cards and editor), or activity (needs, workers, queued, recent).
   property string mode: "activity"
   // The host whose page is open, or "".

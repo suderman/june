@@ -156,6 +156,12 @@ class Link(private val context: Context) {
         wantBoards()
     }
 
+    /** The Agents board's activity, Needs You first, or with KEY that task's page there (June's page, JunePage.kt). */
+    fun openAgents(key: String = "") {
+        requested = "agents" to key
+        wantBoards()
+    }
+
     /** A rename that moved a task without an ID to a new key: (old key, new key), so its page follows. */
     var taskMoved: Pair<String, String> by mutableStateOf("" to "")
         private set
@@ -274,6 +280,34 @@ class Link(private val context: Context) {
         deployBusy = true
         deployNotice = ""
     }
+
+    /**
+     * June's page (desktop/june-page.mjs): what she does behind the scenes and her identity files, from the daemon's
+     * `june` reply. The conversation asks for it while it shows (JunePage.kt); a daemon without it never answers.
+     */
+    var junePage: JSONObject? by mutableStateOf(null)
+    private var pageSupported = false
+    fun fetchPage() {
+        if (pageSupported && status is LinkStatus.Linked) send(JSONObject().put("op", "june"))
+    }
+
+    /** One identity file open on the page: name, text, revision, truncated, and while busy or after a save, why. */
+    var identity: JSONObject by mutableStateOf(JSONObject())
+    private var identityPendingId = ""
+    fun openIdentity(name: String) {
+        val id = requestId()
+        identity = JSONObject().put("name", name).put("busy", true)
+        if (send(JSONObject().put("op", "identity").put("name", name), id)) identityPendingId = id
+        else identity = JSONObject(identity.toString()).put("busy", false).put("notice", "not connected")
+    }
+    fun saveIdentity(text: String) {
+        val id = requestId()
+        val request = JSONObject().put("op", "identity").put("name", identity.optString("name")).put("text", text).put("revision", identity.optString("revision"))
+        if (!send(request, id)) { identity = JSONObject(identity.toString()).put("notice", "not connected"); return }
+        identityPendingId = id
+        identity = JSONObject(identity.toString()).put("busy", true).put("notice", "")
+    }
+    fun closeIdentity() { identity = JSONObject(); identityPendingId = "" }
 
     /** Save or destroy a clanker in clankers/ through the daemon's `roster` op. */
     fun editRoster(edit: JSONObject) {
@@ -664,6 +698,7 @@ class Link(private val context: Context) {
                             hello = reply
                             val features = reply.optJSONArray("features") ?: JSONArray()
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
+                            pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             ReadCache.accept(start)
                             checking = true
                             // Delivery still starts at hello. The read view waits for the hidden revision on attach.
@@ -792,6 +827,13 @@ class Link(private val context: Context) {
                             }
                             fetchBoards(agenda = false, agents = true)
                         }
+                        "june" -> junePage = reply.optJSONObject("page")
+                        "identity" -> if (reply.optString("requestId") == identityPendingId && identityPendingId.isNotEmpty()) {
+                            identityPendingId = ""
+                            identity = JSONObject().put("name", reply.optString("name")).put("text", reply.optString("text")).put("revision", reply.optString("revision"))
+                                .put("truncated", reply.optBoolean("truncated")).put("notice", if (reply.optBoolean("saved")) "saved" else "")
+                            if (reply.optBoolean("saved")) fetchPage()
+                        }
                         "agents" -> {
                             agents = reply.optJSONObject("agents")
                             agentsRevision = reply.optString("revision")
@@ -809,6 +851,9 @@ class Link(private val context: Context) {
                                 deployPendingId = ""
                                 deployBusy = false
                                 deployNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == identityPendingId) {
+                                identityPendingId = ""
+                                identity = JSONObject(identity.toString()).put("busy", false).put("notice", reply.optString("message"))
                             } else if (reqId.isNotEmpty() && reqId == rosterPendingId) {
                                 rosterPendingId = ""
                                 rosterDeleting = false

@@ -180,7 +180,7 @@ FloatingWindow {
       else strip.stepExchange(res.delta);
       return;
     }
-    if (res.action === "tradeSize") { win.settingsOpen = !win.settingsOpen; return; }
+    if (res.action === "tradeSize") { const open = !(win.shell.pageOpen && win.shell.pageTab === "settings"); win.shell.pageTab = "settings"; win.shell.pageOpen = open; return; }
     if (res.action === "toggleBottomTop") {
       if (win.activeColumn === "chat") strip.toggleBottomTop();
       else if (win.activeColumn === "agents") activeAgentsBoard().toggleBottomTop();
@@ -286,63 +286,56 @@ FloatingWindow {
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
 
-    Row {
-      id: topControls
-      anchors.top: parent.top
-      anchors.right: parent.right
-      anchors.margins: 16
-      height: 30
-      spacing: 10
-      z: 6
-
-      Pill {
-        anchors.verticalCenter: parent.verticalCenter
-        text: "console"
-        on: win.shell.look === "console"
-        onClicked: win.shell.look = win.shell.look === "console" ? "comic" : "console"
-      }
-      Text {
-        anchors.verticalCenter: parent.verticalCenter
-        text: win.settingsOpen ? "settings ▴" : "settings"
-        font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
-        color: win.settingsOpen ? Theme.pageInk : Theme.muted
-        MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: win.settingsOpen = !win.settingsOpen }
-      }
-    }
-
     Masthead {
       id: masthead
       anchors.top: parent.top
       anchors.left: parent.left
-      anchors.right: topControls.left
+      anchors.right: parent.right
       anchors.leftMargin: 16
       anchors.topMargin: 16
-      anchors.rightMargin: 8
+      anchors.rightMargin: 16
       linked: win.shell.linked
       refusals: win.shell.refusals
       offline: win.shell.offlineLine
       host: win.shell.host
-      background: win.shell.view.state.background ?? 0
-      status: win.shell.status.text
-      detail: win.shell.status.detail
-      onDismissed: (key) => win.shell.dismiss(key)
+      presence: win.shell.presence.text
+      you: win.shell.presence.you
+      needs: win.shell.needsCount
+      pageOpen: win.shell.pageOpen
+      onTogglePage: win.shell.pageOpen = !win.shell.pageOpen
+      onOpenNeeds: win.shell.openAgents("")
       quiet: win.shell.quiet
       browser: win.shell
       showDays: win.layout.columns || win.tab === "chat"
     }
 
-    // This device's toggles: tucked under settings (like Android), gone when the desktop client restarts.
-    Flow {
-      id: toggles
-      visible: win.settingsOpen
+    // Where the boards start, under the masthead.
+    Item { id: toggles; anchors.top: masthead.bottom; height: 0 }
+
+    // June's page, hanging from the status line over the strip and boards (JunePage.qml).
+    JunePage {
+      visible: win.shell.pageOpen && win.shell.linked
+      z: 20
+      shell: win.shell
+      settings: deviceSettings
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
-      anchors.topMargin: visible ? 10 : 0
-      height: visible ? implicitHeight : 0
+      anchors.margins: 16
+      anchors.topMargin: 10
+      height: Math.min(560, column.height * 0.72)
+    }
+
+    // This device's toggles, as the page's settings tab: gone when the desktop client restarts.
+    Component {
+      id: deviceSettings
+    Flow {
       spacing: 8
+      Pill {
+        text: "console"
+        on: win.shell.look === "console"
+        onClicked: win.shell.look = win.shell.look === "console" ? "comic" : "console"
+      }
 
       Pill {
         text: "do not disturb"
@@ -369,7 +362,7 @@ FloatingWindow {
       Slider {
         id: hour
         visible: win.shell.lightHour >= 0 && !Theme.consoleLook
-        width: Math.min(220, toggles.width)
+        width: 220
         height: 30
         from: 0
         to: 24
@@ -397,6 +390,7 @@ FloatingWindow {
         }
       }
     }
+    }
 
     AgentsBoard {
       id: narrowAgents
@@ -411,6 +405,7 @@ FloatingWindow {
       anchors.topMargin: 10
       anchors.bottomMargin: 8
       view: win.shell.agentsView
+      request: win.shell.agentsRequest
     onSeen: key => win.shell.markSeen(key)
     notice: win.shell.taskNotice
     rosterNotice: win.shell.rosterNotice
@@ -579,6 +574,7 @@ FloatingWindow {
     anchors.rightMargin: win.layout.gap - 16
     width: win.layout.side
     view: win.shell.agentsView
+      request: win.shell.agentsRequest
     onSeen: key => win.shell.markSeen(key)
     notice: win.shell.taskNotice
     rosterNotice: win.shell.rosterNotice

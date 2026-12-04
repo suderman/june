@@ -19,6 +19,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "strip.mjs" as Strip
+import "june-page.mjs" as JunePage
 import "compose.mjs" as Compose
 import "live.mjs" as Live
 import "scenery.mjs" as Scenery
@@ -483,13 +484,52 @@ ShellRoot {
     if (searchDone) return;
     if (!send({ op: "search", requestId: searchId, query: words, limit: 50 })) { searchDone = true; say("search needs a connection"); }
   }
-  // The masthead's plain phrase and the tasks she follows.
-  // Tasks the user dismissed at their signal, for this run of the desktop client.
-  property var seen: []
-  readonly property var status: Strip.status(view.state, host, seen)
-  function dismiss(key) {
-    const live = (view.state.follows ?? []).map(f => Strip.followKey(f));
-    seen = seen.filter(k => live.includes(k)).concat([key]);
+  // June's page (june-page.mjs): what she does behind the scenes and her identity files, from the daemon's `june`
+  // reply, asked for at each hello, every minute (every 15 seconds while the page is open), and soon after what she is
+  // doing changes. The status line says who is waiting on whom; the page opens from it.
+  property var junePage: null
+  property real pageNow: Date.now()
+  property bool pageOpen: false
+  property string pageTab: "now"
+  readonly property var presence: JunePage.presence(view.items, view.state, junePage)
+  readonly property var pageTabs: JunePage.tabs(view.items, view.state, junePage, pageNow)
+  readonly property int needsCount: JunePage.needsCount(agentsBoard)
+  function fetchPage() {
+    pageNow = Date.now();
+    if (linked && (features ?? []).indexOf("june-page") >= 0) send({ op: "june", requestId: rid() });
+  }
+  Timer { interval: root.pageOpen ? 15000 : 60000; running: root.linked; repeat: true; onTriggered: root.fetchPage() }
+  readonly property string pageKey: [view.state.running, view.state.background ?? 0, view.state.following ?? 0, view.state.queued ?? 0].join("|")
+  onPageKeyChanged: pageSoon.restart()
+  onPageOpenChanged: if (pageOpen) fetchPage()
+  Timer { id: pageSoon; interval: 1500; onTriggered: root.fetchPage() }
+  // One identity file open on the page: its text and revision, an edit on its way, and what the last save said.
+  property var identity: ({ name: "", text: "", revision: "", truncated: false, busy: false, notice: "" })
+  property string identityPendingId: ""
+  function openIdentity(name) {
+    const id = rid();
+    identity = { name: name, text: "", revision: "", truncated: false, busy: true, notice: "" };
+    if (send({ op: "identity", requestId: id, name: name })) identityPendingId = id;
+    else identity = Object.assign({}, identity, { busy: false, notice: "needs a connection" });
+  }
+  function saveIdentity(text) {
+    const id = rid();
+    if (!send({ op: "identity", requestId: id, name: identity.name, text: text, revision: identity.revision })) {
+      identity = Object.assign({}, identity, { notice: "needs a connection" });
+      return;
+    }
+    identityPendingId = id;
+    identity = Object.assign({}, identity, { busy: true, notice: "" });
+  }
+  function closeIdentity() { identity = { name: "", text: "", revision: "", truncated: false, busy: false, notice: "" }; identityPendingId = ""; }
+  // A row on the page opens a task on the Agents board, or the Needs You list; the boards act on AGENTSREQUEST.
+  property var agentsRequest: null
+  function openAgents(task) {
+    agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
+    windowTab = "agents";
+    overlayTab = "agents";
+    pageOpen = false;
+    wantBoards();
   }
 
   // June's poses from every avatar set, the first set winning a shared name. The wrapper names the local sets, a
@@ -1016,6 +1056,24 @@ ShellRoot {
       agentsFetching = false;
       if (boardsWanted) fetchBoards(true, true);
       else if (liveEnabled) wantBoards();
+      // The status line needs the page: what she waits on the user for is in it.
+      fetchPage();
+      return;
+    }
+    if (reply.type === "june") {
+      junePage = reply.page;
+      pageNow = Date.now();
+      return;
+    }
+    if (reply.type === "identity" && reply.requestId === identityPendingId) {
+      identityPendingId = "";
+      identity = { name: reply.name, text: reply.text, revision: reply.revision, truncated: reply.truncated === true, busy: false, notice: reply.saved ? "saved" : "" };
+      if (reply.saved) fetchPage();
+      return;
+    }
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === identityPendingId) {
+      identityPendingId = "";
+      identity = Object.assign({}, identity, { busy: false, notice: reply.message });
       return;
     }
     if (reply.type === "agenda") {
@@ -1556,13 +1614,28 @@ ShellRoot {
             refusals: root.refusals
             offline: root.offlineLine
             host: root.host
-            background: root.view.state.background ?? 0
-            status: root.status.text
-            detail: root.status.detail
-            onDismissed: (key) => root.dismiss(key)
+            presence: root.presence.text
+            you: root.presence.you
+            needs: root.needsCount
+            pageOpen: root.pageOpen
+            onTogglePage: root.pageOpen = !root.pageOpen
+            onOpenNeeds: root.openAgents("")
             quiet: root.quiet
             browser: root
             showDays: boardsPaper.fits || root.overlayTab === "chat"
+          }
+
+          // June's page, hanging from the status line over the strip (JunePage.qml).
+          JunePage {
+            visible: root.pageOpen && root.linked
+            z: 20
+            shell: root
+            anchors.top: masthead.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 16
+            anchors.topMargin: 10
+            height: Math.min(560, parent.height * 0.6)
           }
 
           AgentsBoard {
@@ -1576,6 +1649,7 @@ ShellRoot {
             anchors.margins: 16
             anchors.bottomMargin: 8
             view: root.agentsView
+      request: root.agentsRequest
             onSeen: key => root.markSeen(key)
             notice: root.taskNotice
             rosterNotice: root.rosterNotice
@@ -1757,6 +1831,7 @@ ShellRoot {
           width: boardsPaper.layout.side
           height: parent.height
           view: root.agentsView
+      request: root.agentsRequest
     onSeen: key => root.markSeen(key)
     notice: root.taskNotice
     rosterNotice: root.rosterNotice

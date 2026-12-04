@@ -320,6 +320,13 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
     OnReset(reset) { page = "" }
     // A rename moves a task without an ID to a new key; its page follows.
     LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
+    // June's page asked for a task she follows (Link.openAgents): its page, when the board has it.
+    LaunchedEffect(link.requested) {
+        link.requested?.takeIf { it.first == "agents" && it.second.isNotEmpty() }?.let { (_, key) ->
+            page = if (link.task(key) != null) key else ""
+            link.requested = null
+        }
+    }
     // A row with a task opens its page; one without opens where it can.
     val show: (String, String) -> Unit = { task, target ->
         if (task.isNotEmpty() && link.task(task) != null) {

@@ -44,6 +44,8 @@ import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
 import { createLooseEnds } from "./loose.ts";
 import { createOpenExtension, createOpenPass, summary as openSummary } from "./open.ts";
+import { briefs as pageBriefs, followDetails, identityFiles, type JunePage, promised, readIdentity, saveIdentity, schedule as pageSchedule } from "./june-page.ts";
+import { within } from "./heartbeat.ts";
 import { holdNights } from "./notify.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
@@ -433,7 +435,17 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const appViews = { count: 0 };
 		const immichServer = immichFrom({ ...(options.env ?? process.env), ...options.secrets });
 		const immich = immichServer && { server: immichServer, watch: watchImmich(immichServer, { file: `${paths.state}/immich.json`, warn: (error) => log.warn("immich_status_failed", { error: error.message }) }) };
-		const scope: Scope = { wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		// June's page (src/june-page.ts): her work behind the scenes and her identity files, read when a client asks.
+		const page: PageSource = {
+			files: () => identityFiles(prompt.files(), expandHome(config.org.people)),
+			gather: async () => {
+				const now = new Date();
+				const [briefs, following] = await harness.commit(async (tx) => [await pageBriefs(tx), await followDetails(tx)] as const, BG);
+				const waking = within(now, { start: config.rhythm.wake, end: config.rhythm.quiet });
+				return { at: now.getTime(), briefs, promised: promised(prompt.files().openFile, config.open, waking), following, schedule: pageSchedule(config, paths.state, now), files: page.files().map(({ path: _, ...f }) => f) };
+			},
+		};
+		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -509,7 +521,9 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 	});
 }
 
-type Scope = CommandScope & { wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">;
+/** June's page for the clients: what she gathers, and her identity files with where each lives. */
+type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
+type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
 	edited: Map<string, Promise<void>>;
 	/** June's data directory, holding clankers/. */
@@ -699,6 +713,18 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// The boards show it working soon after, rather than at the next look.
 				void scope.boards.agents(0).catch(() => {});
 				return send({ type: "deploy", requestId: request.requestId, ...done });
+			}
+			case "june": {
+				if (!scope.page) throw new Error("June's page is not available here");
+				return send({ type: "june", requestId: request.requestId, page: await scope.page.gather() });
+			}
+			case "identity": {
+				const file = scope.page?.files().find((f) => f.name === request.name);
+				if (!file) throw new Error(`no identity file called ${String(request.name)}`);
+				if (request.text === undefined) return send({ type: "identity", requestId: request.requestId, name: file.name, ...readIdentity(file) });
+				saveIdentity(file, request.text, String(request.revision ?? ""));
+				scope.log.info("identity_edit", { name: file.name, chars: request.text.length, device: device ?? "socket" });
+				return send({ type: "identity", requestId: request.requestId, name: file.name, saved: true, ...readIdentity(file) });
 			}
 			case "roster": {
 				if (!request.edit || typeof request.edit.action !== "string") throw new Error("roster needs an edit");
