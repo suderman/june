@@ -124,10 +124,11 @@ test("a task in a project folder gives the clanker that project's notes and its 
 	await mkdir(project, { recursive: true });
 	await writeFile(join(project, "portal.org"), "#+TITLE: Portal\n");
 	await writeFile(join(tmp.dir, "work", "studio", "northwind.org"), "#+TITLE: Northwind\n");
+	await writeFile(join(tmp.dir, "work", "studio", "studio.org"), "#+TITLE: Studio\n");
 	const card = { name: "Nit", slug: "nit", host: "kit", harness: "codex" as const, instructions: "Checks work.", dir, problems: [] };
 	await writeFile(join(dir, "MEMORY.org"), "#+TITLE: Nit's memory\n\n- Run long checks in the background.\n\n* General\n- Read the diff before testing.\n\n* portal\n- Portal's staging needs the VPN.\n\n* other\n- Other's cache is slow.\n");
 	assert.deepEqual(projectOf(join(project, "checkout.org")), { dir: project, slug: "portal", notes: join(project, "notes.org") }, "a feature file belongs to its folder's project");
-	assert.equal(projectOf(join(tmp.dir, "work", "studio", "northwind.org")), undefined, "a client file belongs to no project");
+	assert.equal(projectOf(join(tmp.dir, "work", "studio", "northwind.org")), undefined, "a client file belongs to no project, though its domain holds a same-named file");
 	const memory = memoryFor(await readFile(join(dir, "MEMORY.org"), "utf8"), "portal");
 	assert.ok(memory.includes("background") && memory.includes("Read the diff") && memory.includes("staging needs the VPN") && !memory.includes("Other's cache"), memory);
 	assert.ok(!memoryFor(await readFile(join(dir, "MEMORY.org"), "utf8")).includes("VPN"), "a project heading stays out of other launches");

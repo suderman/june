@@ -129,14 +129,24 @@ export const MEMORY_CHARS = 8000;
 /** How much of a project's notes.org goes into a clanker's instructions: the start, where the notes are organized. */
 export const NOTES_CHARS = 8000;
 
+const holdsSameNamedOrg = (dir: string) => existsSync(join(dir, `${basename(dir)}.org`));
+
 /**
  * The project a task file belongs to: its own folder when that folder holds a same-named Org file, as a project folder
- * holds <project>.org beside its feature files. Its notes.org is what anyone working on the project has learned.
+ * holds <project>.org beside its feature files, and no folder in it is a project too, as a domain's projects are. Its
+ * notes.org is what anyone working on the project has learned.
  */
 export function projectOf(file: string): { dir: string; slug: string; notes: string } | undefined {
 	const dir = dirname(resolve(expandHome(file)));
-	const slug = basename(dir);
-	return existsSync(join(dir, `${slug}.org`)) ? { dir, slug, notes: join(dir, "notes.org") } : undefined;
+	if (!holdsSameNamedOrg(dir)) return undefined;
+	let children: string[] = [];
+	try {
+		children = readdirSync(dir, { withFileTypes: true })
+			.filter((e) => e.isDirectory())
+			.map((e) => join(dir, e.name));
+	} catch {}
+	if (children.some(holdsSameNamedOrg)) return undefined;
+	return { dir, slug: basename(dir), notes: join(dir, "notes.org") };
 }
 
 const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
