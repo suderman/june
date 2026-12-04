@@ -4,7 +4,7 @@ import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { Dispatch, taskBody } from "../src/tools/dispatch.ts";
+import { Dispatch, taskBody, hostFor } from "../src/tools/dispatch.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { OrgWrites } from "../src/tools/write.ts";
@@ -1474,4 +1474,16 @@ esac
 	assert.match(later, /^:AGENT: *pi$/m);
 	assert.equal((await f.dispatch.stop({ ...stopping, revision })).state, "AUTO", "old stop replay never parks a new run");
 	assert.equal(await readFile(f.project, "utf8"), later);
+});
+
+test("a queued task runs on its clanker's host when none of its candidates works on the host asked for", () => {
+	const card = (slug: string, host: string) => ({ name: slug, slug, host, harness: "claude" as const, instructions: "", problems: [] });
+	const roster = [card("tally", "bot"), card("pax", "kit"), card("cid", "cog")];
+	const hosts = ["kit", "cog", "bot"];
+	assert.equal(hostFor("kit", ["tally"], roster, hosts), "bot", "the owner works on bot");
+	assert.equal(hostFor("kit", ["tally", "pax"], roster, hosts), "kit", "pax can take it on kit");
+	assert.equal(hostFor("kit", ["tally", "pi"], roster, hosts), "kit", "a plain harness runs anywhere");
+	assert.equal(hostFor("kit", ["cid", "tally"], roster, hosts), "cog", "the first clanker's host");
+	assert.equal(hostFor("kit", [], roster, hosts), "kit");
+	assert.equal(hostFor("kit", ["tally"], roster, ["kit", "cog"]), "kit", "never a host June may not queue for");
 });

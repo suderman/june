@@ -1191,7 +1191,8 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
 
 (defun org-dispatch--task ()
   "Describe the entry at point."
-  (let* ((host (org-dispatch--resolve "HOST" org-dispatch-hosts (org-dispatch--default-host)))
+  (let* ((host (org-dispatch--resolve "HOST" org-dispatch-hosts
+                                      (or (org-dispatch--owner-host) (org-dispatch--default-host))))
          (named (org-dispatch--roster-names))
          ;; A roster task's harness is known once June picks its agent.
          (agent (if named (list :value nil)
@@ -1295,6 +1296,20 @@ a list of alists with slug, host and owns (full paths).")
                                           (alist-get 'owns owner))
                             (alist-get 'slug owner)))
                         org-dispatch--owners)))))
+
+(defun org-dispatch--owner-host ()
+  "The host of the first roster agent that owns the entry at point's file,
+when its owners choose its agent: no AGENT, AGENTS or agent tag names one.
+A dispatcher starts only the agents on its own host, so an unassigned task
+in an owned file runs where its owner works."
+  (unless (or (org-entry-get nil "AGENTS") (org-entry-get nil "AGENT")
+              (seq-intersection (org-get-tags nil t) org-dispatch-agents)
+              (seq-intersection org-file-tags org-dispatch-agents))
+    (let* ((slug (car (org-dispatch--owners buffer-file-name)))
+           (owner (and slug (seq-find (lambda (o) (equal (alist-get 'slug o) slug))
+                                      org-dispatch--owners)))
+           (host (alist-get 'host owner)))
+      (and (stringp host) (member host org-dispatch-hosts) host))))
 
 (defun org-dispatch--roster-names ()
   "The roster agents the entry at point asks for, in order, or nil.

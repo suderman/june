@@ -1269,6 +1269,35 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (delete-directory owned t)
       (delete-file (expand-file-name "elsewhere.org" org-dispatch-root)))))
 
+(ert-deftest an-unassigned-task-in-an-owned-file-runs-on-its-owners-host ()
+  ;; A dispatcher starts only the agents on its own host, so a task with no HOST
+  ;; whose owner works elsewhere goes there; a drawer or an agent keeps its own.
+  (let* ((bin (make-temp-file "june-bin" t))
+         (org-dispatch-june (expand-file-name "june" bin))
+         (owned (expand-file-name "ledger" org-dispatch-root))
+         (org-dispatch--owners 'unread)
+         (write (lambda (name n drawer)
+                  (let ((file (expand-file-name name owned))
+                        (id (format "00000000-0000-0000-0000-00000000021%d" n)))
+                    (make-directory owned t)
+                    (with-temp-file file
+                      (insert (format "* AUTO Owned task %d\n:PROPERTIES:\n:ID: %s\n%s:END:\n" n id drawer)))
+                    (org-dispatch--edit file id #'org-dispatch--task)))))
+    (with-temp-file org-dispatch-june
+      (insert "#!/bin/sh\n"
+              "[ \"$1 $2\" = 'agents owners' ] && echo '[{\"slug\":\"tally\",\"host\":\"cog\",\"owns\":[\"" owned "\"]}]'\n"))
+    (set-file-modes org-dispatch-june #o755)
+    (unwind-protect
+        (let ((bare (funcall write "bare.org" 1 ""))
+              (pinned (funcall write "pinned.org" 2 ":HOST: kit\n"))
+              (named (funcall write "named.org" 3 ":AGENT: pi\n")))
+          (should (equal (plist-get bare :host) "cog"))
+          (should (equal (plist-get bare :roster) '("tally")))
+          (should (equal (plist-get pinned :host) "kit"))
+          (should (equal (plist-get named :host) (org-dispatch--default-host))))
+      (delete-directory bin t)
+      (delete-directory owned t))))
+
 (ert-deftest closed-claude-sessions-in-the-shared-store-resume-on-any-account ()
   ;; June's account folders share ~/.claude/projects, so the account-picking
   ;; launcher resumes a closed session there instead of restarting it.

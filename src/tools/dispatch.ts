@@ -104,6 +104,17 @@ function checkAgent(agent: string | undefined, agents: readonly string[]): void 
 /** One date and an optional start time, without a range, repeater, or warning, which a one-off queued task has no use for. */
 const START = /^<\d{4}-\d{2}-\d{2} [A-Za-z]{2,3}(?: \d{2}:\d{2})?>$/;
 
+/**
+ * The host a task can run on: HOST when one of its candidates works there or is a plain harness, which runs on any
+ * host; otherwise the first clanker's own host, since each dispatcher starts only the clankers on its machine.
+ */
+export function hostFor(host: string, names: readonly string[], roster: readonly Card[], hosts: readonly string[]): string {
+	const cards = names.map((name) => findCard(roster, name));
+	if (!cards.length || cards.some((card) => !card?.host || card.host === host)) return host;
+	const first = cards[0]!.host!;
+	return hosts.includes(first) ? first : host;
+}
+
 export function checkRequest(request: QueueRequest, dispatch: Config["dispatch"], roster: readonly Card[] = []): void {
 	const { hosts } = dispatch;
 	if (!hosts.includes(request.host)) throw new Error(`June may queue only for ${hosts.join(", ")}; ${request.host} has no dispatcher she may use`);
@@ -339,14 +350,17 @@ export class Dispatch {
 		const path = await this.#target(request.file);
 		// Naming no agent gives the task to the clankers that own its file, as the dispatcher would.
 		const owners = request.agent || request.agents?.length ? [] : ownersOf(roster, path).map((c) => c.slug);
-		const { file: _, key, ...spec } = request;
+		const names = request.agents?.length ? request.agents : request.agent ? [request.agent] : owners;
+		const host = hostFor(request.host, names, roster, this.#config.dispatch.hosts);
+		const { file: _, key, ...rest } = request;
+		const spec = { ...rest, host };
 		const result = await this.#commands.author<{ written: boolean; id: string; heading: string; scheduled?: string }>(
 			"queue-task", path, JSON.stringify({
 				...spec, request: key, defaultAgent: this.#config.dispatch.agent ?? "pi",
 				...(owners.length ? { ownerAgents: owners } : {}),
 			}),
 		);
-		return { file: this.#org.rel(path), ...result };
+		return { file: this.#org.rel(path), ...result, ...(host !== request.host ? { host, movedFrom: request.host } : {}) };
 	}
 
 	/**
@@ -379,12 +393,13 @@ export class Dispatch {
 			}
 			const path = await this.#target(task.file);
 			const owners = task.agent || task.agents?.length ? [] : ownersOf(rosterCards(this.#config), path).map((c) => c.slug);
+			const names = task.agents?.length ? task.agents : task.agent ? [task.agent] : owners;
 			tasks.push({
 				key: task.key,
 				file: this.#org.rel(path),
 				title: task.title,
 				body: task.body.trim(),
-				host,
+				host: hostFor(host, names, rosterCards(this.#config), this.#config.dispatch.hosts),
 				...(task.agents?.length ? { agents: [...task.agents] } : owners.length ? { agents: owners } : { agent: task.agent ?? defaultAgent }),
 				...(task.depends?.length ? { depends: [...task.depends] } : {}),
 				...(task.dir ? { dir: task.dir } : {}),
@@ -747,18 +762,21 @@ export function createDispatchExtension(
 	/** Write the task, follow it once whether this call wrote it or a replay found it, and start this host's dispatcher. */
 	const queueAndFollow = async (request: QueueRequest, followIt: (input: FollowInput) => Promise<unknown>): Promise<string> => {
 		const result = await dispatch.queue(request);
-		if (result.id !== undefined) await followIt({ id: result.id, title: request.title, host: request.host, queuedAt: Date.now() });
+		// The queue may move the task to its clanker's host; follow and start the dispatcher where it will run.
+		const host = result.host ?? request.host;
+		if (result.id !== undefined) await followIt({ id: result.id, title: request.title, host, queuedAt: Date.now() });
 		// The dispatcher launches headings June wrote without settling, so start it now instead of waiting a minute.
 		// A scheduled task would only be skipped now; the dispatcher's timer launches it when its time comes.
 		let started = "";
 		if (result.scheduled)
 			started = ` It is SCHEDULED for ${result.scheduled}, Org time: the dispatcher holds it until then and its timer launches it within about a minute after.`;
-		else if (result.written && request.host === config.herdr.host)
+		else if (result.written && host === config.herdr.host)
 			started = await dispatch.kick().then(
 				() => " The dispatcher was started and launches it now.",
 				(error: Error) => ` Starting the dispatcher failed (${error.message}); its timer runs within a minute.`,
 			);
-		const note = `You are following this task and will get [follow] messages when it fails to launch, blocks, holds, or finishes.${started} Tell the user you will report back.`;
+		const moved = result.movedFrom ? ` It runs on ${host}, not ${result.movedFrom}: none of its clankers works on ${result.movedFrom}. ` : "";
+		const note = `${moved}You are following this task and will get [follow] messages when it fails to launch, blocks, holds, or finishes.${started} Tell the user you will report back.`;
 		return `${JSON.stringify(result, null, 1)}\n${note}`;
 	};
 	const improve = config.dispatch.improve;
