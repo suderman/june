@@ -745,6 +745,23 @@ test("a queued task is paused, then resumed with live-content approval and its s
 	await assert.rejects(f.dispatch.pause({ ...pause, key: "inst:pause3", revision: "0".repeat(64) }), /revision changed/);
 });
 
+test("a legacy task's Scope update lets a dated TODO be armed with live-content approval", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	// The shape org_add_task writes: prose under the heading, no Scope section.
+	await writeFile(f.project, "* TODO Take down the campaign\nSCHEDULED: <2099-01-03 Sat 23:59>\n:PROPERTIES:\n:ID: resume123\n:END:\nConfirm the live actions before unattended changes.\n");
+	const resume = { file: request.file, heading: "id:resume123", expected: "TODO" as const, host: "kit", note: "Alex approved the scheduled takedown.", key: "inst:legacy2", liveContent };
+	await assert.rejects(f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr), /one non-empty Scope section/);
+	f.run(["org-edit", "update-task", f.project, "id:resume123", JSON.stringify({ revision: await f.revision(), request: "inst:legacy1", note: "Alex approved the takedown.", scope: "Take down the campaign at the scheduled time." })]);
+	const scoped = await readFile(f.project, "utf8");
+	assert.match(scoped, /^:END:\n\*\* Scope\nTake down the campaign at the scheduled time\.\n\n\*\* Dialog\n- June .*Confirm the live actions/m);
+	await f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr);
+	const auto = await readFile(f.project, "utf8");
+	assert.match(auto, /^\* AUTO Take down the campaign\nSCHEDULED: <2099-01-03 Sat 23:59>/);
+	assert.deepEqual(JSON.parse(/^:LIVE_CONTENT: +(.+)$/m.exec(auto)![1]!), liveContent);
+	assert.match(auto, /^:LIVE_CONTENT_SCOPE: +[0-9a-f]{64}$/m);
+});
+
 test("scoped live-content approval crosses real resume and prompt rendering without granting deploy", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
 	t.after(f.cleanup);

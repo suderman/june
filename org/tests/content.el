@@ -81,12 +81,46 @@
       (insert "* TODO Old task\nSCHEDULED: <2026-11-23 Mon>\nOld historical prose.\n\n** Dialog\n- Jon: Keep this.\n"))
     (test-content-update (test-content-revision) :title "Verify access" :scope "Approved. Verify access next.")
     (let ((after (test-content-read)))
-      (should (string-search ":END:\nApproved. Verify access next.\n\n** Dialog" after))
+      (should (string-search ":END:\n** Scope\nApproved. Verify access next.\n\n** Dialog" after))
       (should-not (string-search "\nOld historical prose.\n" after))
       (should (string-search "Old historical prose." after))
       (should (string-search "- Jon: Keep this." after))
       (should (string-search "SCHEDULED: <2026-11-23 Mon>" after))
-      (should (string-search ":ID:" after)))))
+      (should (string-search ":ID:" after))
+      ;; The new section is what a live-content approval binds to.
+      (org-edit--at test-content-file "Verify access"
+        (lambda () (should (stringp (org-dispatch--approval-scope "live-content")))) t))))
+
+(defun test-content-count (regexp text)
+  (with-temp-buffer (insert text) (goto-char (point-min)) (how-many regexp)))
+
+(ert-deftest content-adds-scope-to-bare-and-nested-legacy-tasks ()
+  (test-with-content
+    ;; A task with no body, followed by a sibling.
+    (with-temp-file test-content-file
+      (insert "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:END:\n* TODO Neighbor\nUntouched.\n"))
+    (test-content-update (test-content-revision) :scope "New scope.")
+    (let ((after (test-content-read)))
+      (should (string-prefix-p "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:JUNE_TASK_EDIT: " after))
+      (should (string-search "\n:END:\n** Scope\nNew scope.\n\n** Dialog\n- June [" after))
+      (should (string-suffix-p "\n\n* TODO Neighbor\nUntouched.\n" after)))
+    ;; A later edit replaces that section instead of adding another.
+    (let ((test-content-key "fixture:again"))
+      (test-content-update (test-content-revision) :scope "Approved again."))
+    (let ((again (test-content-read)))
+      (should (= 1 (test-content-count "^\\*\\* Scope$" again)))
+      (should (string-search "** Scope\nApproved again.\n\n** Dialog" again))
+      (should (string-search "New scope." again)))
+    ;; A task nested under a plain heading, last in the file.
+    (with-temp-file test-content-file
+      (insert "* Life\n** TODO Old task\nSCHEDULED: <2027-01-03 Sun 23:59>\nLegacy prose.\n"))
+    (test-content-update (test-content-revision) :scope "Nested scope.")
+    (let ((after (test-content-read)))
+      (should (string-search "SCHEDULED: <2027-01-03 Sun 23:59>\n:PROPERTIES:\n" after))
+      (should (string-search ":END:\n*** Scope\nNested scope.\n\n*** Dialog\n- June [" after))
+      (should (string-search "Legacy prose." after))
+      (org-edit--at test-content-file "Life / Old task"
+        (lambda () (should (stringp (org-dispatch--approval-scope "live-content")))) t))))
 
 (ert-deftest content-refuses-conflicts-and-protected-files ()
   (test-with-content

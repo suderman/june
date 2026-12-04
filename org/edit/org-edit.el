@@ -728,19 +728,27 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
                    (while (re-search-forward (format "^%s Scope[ \t]*$" (regexp-quote stars)) end t)
                      (cl-incf sections))))
                (when (> sections 1) (error "multiple Scope sections; reconcile them first"))
-               (let ((section (org-dispatch--section-bounds "Scope")))
+               (let ((section (org-dispatch--section-bounds "Scope"))
+                     (stars (org-dispatch--section-stars)))
                  (save-excursion
-                   (if section
-                       (progn (goto-char (car section)) (forward-line 1))
-                     ;; Legacy manual tasks keep their scope directly under the
-                     ;; task. Preserve metadata and all child sections.
-                     (org-end-of-meta-data t))
                    (let ((end (if section (cdr section)
                                 (save-excursion (outline-next-heading) (point)))))
+                     (if section
+                         (progn (goto-char (car section)) (forward-line 1))
+                       ;; Legacy manual tasks keep their scope directly under the
+                       ;; task. Replace that prose with a direct Scope section
+                       ;; ahead of the child sections, so approvals can bind to it.
+                       ;; Preserve metadata and all child sections. With no body,
+                       ;; the metadata ends at the next heading.
+                       (org-end-of-meta-data t)
+                       (goto-char (min (point) end)))
                      (setq old-scope (buffer-substring-no-properties (point) end))
                      (when (string-match-p "^\\*+[ \t]\\|^[ \t]*:[[:alnum:]_@#%]+:[ \t]*$\\|^[ \t]*\\(?:SCHEDULED\\|DEADLINE\\|CLOSED\\):\\|^[ \t]*#\\+" old-scope)
                        (error "Scope contains structure; reconcile it before replacing prose"))
                      (delete-region (point) end)
+                     (unless section
+                       (unless (bolp) (insert "\n"))
+                       (insert stars " Scope\n"))
                      (insert scope "\n" (if (eobp) "" "\n"))))))
              (goto-char start)
              (when title (org-edit-headline title))
