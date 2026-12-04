@@ -200,7 +200,7 @@ test("each harness signs in through its own wrapper, by device code where it can
 	assert.deepEqual(loginCommand(claude2!, "b@x"), ["claude2", "auth", "login", "--claudeai", "--email", "b@x"]);
 	assert.deepEqual(loginCommand(codex3!), ["codex3", "login", "--device-auth"]);
 	assert.deepEqual(loginCommand(pi1!), ["pi1", "auth", "login", "openai-codex", "--no-browser"]);
-	assert.deepEqual(loginCommand(opencode2!), ["opencode2", "auth", "login", "-p", "openai", "-m", "ChatGPT Pro/Plus (headless)"]);
+	assert.deepEqual(loginCommand(opencode2!), ["opencode2", "auth", "login", "openai", "--method", "chatgpt-headless", "--standalone"]);
 	assert.deepEqual(loginCommand(agy1!), ["agy1"]);
 });
 

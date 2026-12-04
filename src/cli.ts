@@ -916,7 +916,8 @@ async function accountsLogin(a: typeof import("./accounts.ts"), config: import("
 		const command = a.loginCommand(slot, slot.expected);
 		const run = spawnSync(command[0]!, command.slice(1), { stdio: "inherit" });
 		const now = (await a.status(config, who)).find((r) => r.name === slot.name)!;
-		if (run.status !== 0 && !now.loggedIn) {
+		// OpenCode exits 0 when its login fails, so only the account's own state says whether it signed in.
+		if (!now.loggedIn) {
 			console.log(`${slot.name}: not signed in.`);
 			failed++;
 		} else if (now.problems.length) {

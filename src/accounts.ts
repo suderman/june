@@ -409,7 +409,9 @@ export function loginCommand(slot: Slot, expected?: string): string[] {
 		case "pi":
 			return [slot.name, "auth", "login", "openai-codex", "--no-browser"];
 		case "opencode":
-			return [slot.name, "auth", "login", "-p", "openai", "-m", "ChatGPT Pro/Plus (headless)"];
+			// OpenCode 2 runs logins through a shared background service unless told not to; --standalone keeps this one in
+			// the account folder its wrapper names.
+			return [slot.name, "auth", "login", "openai", "--method", "chatgpt-headless", "--standalone"];
 		case "agy":
 			return [slot.name];
 	}
