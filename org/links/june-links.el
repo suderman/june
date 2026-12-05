@@ -32,10 +32,11 @@
   :type 'string
   :group 'june-links)
 
-(defcustom june-frame-name "June"
+(defcustom june-frame-name "June Emacs"
   "Name of the frame June's links open in, which is also its window title.
-A window manager can place that frame by its title.  Nil opens links in
-the selected frame instead."
+A window manager can place that frame by its title, which June's desktop
+client focuses; it differs from June's own window, titled June.  Nil
+opens links in the selected frame instead."
   :type '(choice (string :tag "Frame name") (const :tag "Selected frame" nil))
   :group 'june-links)
 
@@ -64,9 +65,12 @@ A number is a line; anything else goes to `org-link-search'."
 (defun june--frame ()
   "June's frame, made the first time a link opens on a graphical display.
 Without one, or with `june-frame-name' nil, the selected frame."
-  (or (and june-frame-name
-           (seq-find (lambda (frame) (frame-parameter frame 'june))
-                     (frame-list)))
+  (or (when-let* ((name june-frame-name)
+                  (frame (seq-find (lambda (frame) (frame-parameter frame 'june))
+                                   (frame-list))))
+        (unless (equal (frame-parameter frame 'name) name)
+          (set-frame-parameter frame 'name name))
+        frame)
       (let ((shown (if (display-graphic-p)
                        (selected-frame)
                      (seq-find #'display-graphic-p (frame-list)))))
@@ -146,8 +150,19 @@ an indirect buffer, so the file shown in other frames is not narrowed."
       (june--tab (replace-regexp-in-string "\\.org\\(<\\|\\'\\)" "\\1"
                                            (buffer-name buffer))))
     (june--show buffer search)
+    (when (and (featurep 'android) (frame-parameter frame 'june))
+      (june--android-raise frame))
     (select-frame-set-input-focus frame)
     nil))
+
+(defun june--android-raise (frame)
+  "Bring June's FRAME to the front on Android.
+Raising a frame does nothing there, and the link's intent brings forward
+Emacs's first window instead.  Unmapping FRAME ends its activity, and
+mapping it again starts a new one in a task of its own, which Android
+puts in front."
+  (make-frame-invisible frame t)
+  (make-frame-visible frame))
 
 (defun june--forget-frame (frame)
   "Kill the indirect buffers June made when her FRAME closes.

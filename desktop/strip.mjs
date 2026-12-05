@@ -185,19 +185,30 @@ export function momentOf(url) {
  * The call that opens a file link in Emacs at its search: june-open in org/links/june-links.el takes the path and
  * search as strings, so they are quoted as Lisp strings (JSON's escapes are Lisp's) and never read as code, and the
  * form goes to the script as $1, never into its text. -r evaluates it in a graphical frame, made if there is none;
- * june-open then shows the link in June's own frame, titled "June". Emacs cannot take focus from June on Hyprland,
- * which would only mark it urgent, so Hyprland is asked to focus that frame, showing the special workspace it lives on.
+ * june-open then shows the link in June's own frame, titled "June Emacs". Emacs cannot take focus from June on
+ * Hyprland, which would only mark it urgent, so Hyprland brings that frame to the workspace in view, focuses it and
+ * centres it. An older Hyprland without Lua only focuses it.
  */
 export function emacsCall(url) {
 	const [path, ...rest] = url.slice("file:".length).split("::");
 	const script = [
 		'emacsclient -r -n --eval "$1" >/dev/null || exit',
 		"command -v hyprctl >/dev/null || exit 0",
-		"hyprctl dispatch 'hl.dsp.focus({ window = \"title:^June$\" })' >/dev/null 2>&1 || hyprctl dispatch focuswindow 'title:^June$' >/dev/null 2>&1",
+		`hyprctl eval '${HYPR_SHOW_EMACS}' >/dev/null 2>&1 || hyprctl dispatch focuswindow 'title:^June Emacs$' >/dev/null 2>&1`,
 		"exit 0",
 	].join("\n");
 	return ["sh", "-c", script, "june-open", `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`];
 }
+
+/** Hyprland Lua that moves June's Emacs frame to the workspace in view, focuses it and centres it. No single quotes. */
+const HYPR_SHOW_EMACS = [
+	"(function()",
+	'local w = "title:^June Emacs$"',
+	"hl.dispatch(hl.dsp.window.move({ workspace = tostring(hl.get_active_workspace().id), window = w, follow = false }))",
+	"hl.dispatch(hl.dsp.focus({ window = w }))",
+	'local a = hl.get_active_window(); if a and a.title == "June Emacs" then hl.dispatch(hl.dsp.window.center()) end',
+	"end)()",
+].join(" ");
 
 // Org's emphasis, as src/org.ts reads it: a marker after a space or opening punctuation, no space just inside, and
 // closing punctuation after, so /home/alex/ stays a path and snake_case_name a name.

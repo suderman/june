@@ -119,10 +119,32 @@
             (june-open "~/org/project.org" "*First")
             (june-open "~/org/project.org" "*Last")
             (should (= 1 (length made)))
-            (should (equal (alist-get 'name (car made)) "June"))
+            (should (equal (alist-get 'name (car made)) "June Emacs"))
             (should (equal tabs '("project" "project"))))
         (set-frame-parameter frame 'june nil)
         (set-frame-parameter frame 'june-fresh nil)))))
+
+;; Raising a frame does nothing on Android, so June's frame is unmapped and mapped again.
+(ert-deftest june-links-android-brings-the-frame-forward ()
+  (let ((frame (selected-frame)) (featurep (symbol-function 'featurep)) calls)
+    (cl-letf (((symbol-function 'featurep)
+               (lambda (feature &optional subfeature)
+                 (or (eq feature 'android) (funcall featurep feature subfeature))))
+              ((symbol-function 'june--tab) #'ignore)
+              ((symbol-function 'make-frame-invisible) (lambda (f &rest _) (push (list 'hide f) calls)))
+              ((symbol-function 'make-frame-visible) (lambda (f) (push (list 'show f) calls))))
+      (unwind-protect
+          (test-with-june-project
+            (june-open "~/org/project.org" "*First")
+            (should-not calls)
+            (set-frame-parameter frame 'june t)
+            (set-frame-parameter frame 'name "June")
+            (let ((june-frame-name "June Emacs"))
+              (june-open "~/org/project.org" "*First"))
+            (should (equal (nreverse calls) (list (list 'hide frame) (list 'show frame))))
+            (should (equal (frame-parameter frame 'name) "June Emacs")))
+        (set-frame-parameter frame 'june nil)
+        (set-frame-parameter frame 'name nil)))))
 
 (ert-deftest june-links-protocol-decodes-path-and-search ()
   (let (opened)
