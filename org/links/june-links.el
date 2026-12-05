@@ -165,6 +165,21 @@ shows it again with its tabs.  On Android, open June's app as it was."
       (android-browse-url "june://back")
     (make-frame-invisible nil t)))
 
+(defvar-keymap june-back-mode-map
+  :doc "Back, the phone's back gesture, goes back to June from her frame.
+Anywhere else, and in the minibuffer, it does what it otherwise does."
+  "<XF86Back>" `(menu-item "" june-leave
+                           :filter ,(lambda (command)
+                                      (and (june-frame-p) (not (minibufferp))
+                                           command))))
+
+(define-minor-mode june-back-mode
+  "Let Back in June's frame go back to June, as `june-leave' does.
+On Android, Back is the phone's back gesture, which needs no keyboard.
+June turns it on there when she first opens a link."
+  :global t
+  :group 'june-links)
+
 (defvar june--replacing nil
   "Non-nil while a new June frame replaces the old one on Android.")
 
@@ -195,6 +210,7 @@ an indirect buffer, so the file shown in other frames is not narrowed."
         (progn
           (setf (alist-get name june--tabs nil 'remove #'equal) nil)
           (setq june--tabs (append june--tabs (list (cons name buffer))))
+          (june-back-mode)
           (run-at-time june-android-delay nil #'june--android-show name))
       (let ((frame (june--frame)))
         ;; `june-leave' hides it.

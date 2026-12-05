@@ -145,6 +145,7 @@
                   (progn
                     (june-open "~/org/project.org" "*First")
                     (should (equal timers `((,june-android-delay "project"))))
+                    (should june-back-mode)
                     (should (equal (car june--tabs) (cons "project" (get-buffer "project.org [June]"))))
                     (cl-letf (((symbol-function 'find-file-noselect) (lambda (_) other)))
                       (june-open "~/org/other.org" ""))
@@ -158,7 +159,8 @@
                     (should (looking-at-p "\\* Last"))
                     (should (equal deleted (list frame))))
                 (kill-buffer other))))
-        (set-frame-parameter frame 'june nil)))))
+        (set-frame-parameter frame 'june nil)
+        (june-back-mode -1)))))
 
 (ert-deftest june-links-leave-hides-the-frame-or-opens-june ()
   (let ((featurep (symbol-function 'featurep)) android calls)
@@ -171,6 +173,17 @@
       (setq android t)
       (june-leave)
       (should (equal (nreverse calls) '((hide nil t) (url "june://back")))))))
+
+(ert-deftest june-links-back-goes-to-june-only-in-her-frame ()
+  (let ((frame (selected-frame)))
+    (unwind-protect
+        (progn
+          (june-back-mode)
+          (should (eq (key-binding [XF86Back]) 'previous-buffer))
+          (set-frame-parameter frame 'june t)
+          (should (eq (key-binding [XF86Back]) 'june-leave)))
+      (set-frame-parameter frame 'june nil)
+      (june-back-mode -1))))
 
 (ert-deftest june-links-show-a-hidden-frame-again ()
   (let (shown)
