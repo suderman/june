@@ -91,7 +91,7 @@ private fun BandLink(glyph: Glyph, name: String, onClick: () -> Unit) {
 internal fun TaskDocket(
     d: JSONObject?, gone: Boolean, colours: Colours,
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
-    actions: DocketActions, readOnly: Boolean, modifier: Modifier = Modifier,
+    actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit, modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -101,7 +101,6 @@ internal fun TaskDocket(
     var picking by remember(key) { mutableStateOf("") }
     var renaming by remember(key) { mutableStateOf(false) }
     var title by remember(key) { mutableStateOf("") }
-    var reply by remember(key) { mutableStateOf("") }
     if (!readOnly && picking.isNotEmpty() && d != null) {
         val field = if (picking == "deadline") "deadline" else "scheduled"
         WhenDialogs(
@@ -206,14 +205,14 @@ internal fun TaskDocket(
         // reply first when there is one. None leads: a question can be settled by any of them.
         if (editable) item {
             Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MemoField(reply, { reply = it }, if (asked != null) "Answer in Dialog" else "Reply in Dialog")
+                MemoField(reply, onReply, if (asked != null) "Answer in Dialog" else "Reply in Dialog")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val send = { then: String ->
                         if (reply.isNotBlank()) {
                             val change = JSONObject().put("action", "reply").put("text", reply)
                             if (then.isNotEmpty()) change.put(then, true)
                             actions.edit(key, change, null)
-                            reply = ""
+                            onReply("")
                         }
                     }
                     PressTab("Reply", { send("") })

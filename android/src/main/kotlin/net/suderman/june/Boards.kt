@@ -229,6 +229,9 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     // Edits go to the task's key now, which the dispatcher may have changed since the page opened.
     val k = d?.optString("key")?.ifEmpty { key } ?: key
     val (noticeKey, noticeText) = link.taskNotice
+    // The reply being written belongs to the page, not to the board's copy of the task, so it outlasts a trip to another
+    // app, a reconnect, and Android ending the process meanwhile.
+    var reply by rememberSaveable(key) { mutableStateOf("") }
     TaskDocket(
         d = d, gone = link.task(key) == null, colours = colours,
         agents = dispatch?.optJSONArray("agents").strings().ifEmpty { listOf("pi", "claude") },
@@ -236,6 +239,7 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
         hosts = dispatch?.optJSONArray("hosts").strings(), defaultHost = dispatch?.optString("host") ?: "",
         notice = if (noticeKey == key || noticeKey == k) noticeText else "", canUndo = link.taskUndo != null,
         readOnly = link.status !is LinkStatus.Linked,
+        reply = reply, onReply = { reply = it },
         actions = DocketActions(
             edit = { _, change, undo -> link.editTask(k, change, undo) },
             undo = { link.taskUndo?.let { link.editTask(k, it) } },

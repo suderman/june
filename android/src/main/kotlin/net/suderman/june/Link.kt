@@ -509,8 +509,8 @@ class Link(private val context: Context) {
         keepPictures = pictureStamp != null
     }
 
-    private fun clearHistory() {
-        presentation++
+    private fun clearHistory(discard: Boolean = true) {
+        if (discard) presentation++
         items = emptyList()
         state = ViewState()
         lastActivity = ""
@@ -545,7 +545,11 @@ class Link(private val context: Context) {
         if (active) return
         active = true
         ReadCache.listen(boundaryChanged)
-        ticket = ReadCache.stamp(context)
+        // Back from another app, the boards keep what they had open (a task's sheet, a half-written reply); only a
+        // pairing or cache boundary crossed while away discards them, as boundaryChanged does while open.
+        val current = ReadCache.stamp(context)
+        if (current != ticket) presentation++
+        ticket = current
         restore()
         watchNetwork()
         connect()
@@ -599,7 +603,7 @@ class Link(private val context: Context) {
         requestedPast = past?.date ?: requestedPast
         disconnect()
         ReadCache.flush(context)
-        clearHistory()
+        clearHistory(discard = false)
         avatarPath = null
         agenda = null
         agents = null
