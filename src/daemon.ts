@@ -442,7 +442,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				const now = new Date();
 				const [briefs, following] = await harness.commit(async (tx) => [await pageBriefs(tx), await followDetails(tx)] as const, BG);
 				const waking = within(now, { start: config.rhythm.wake, end: config.rhythm.quiet });
-				return { at: now.getTime(), briefs, promised: promised(prompt.files().openFile, config.open, waking), following, schedule: pageSchedule(config, paths.state, now), files: page.files().map(({ path: _, ...f }) => f) };
+				const open = promised(prompt.files().openFile, config.open, waking);
+				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
 		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };

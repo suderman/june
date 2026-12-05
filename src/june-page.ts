@@ -130,8 +130,11 @@ function daily(state: string, file: string, at: string, quiet: string, now: Date
 	return now.getTime();
 }
 
-/** What she does on her own clock and when it is next due, from her config and the receipts in her state directory. */
-export function schedule(config: Config, state: string, now: Date): PageScheduled[] {
+/**
+ * What she does on her own clock and when it is next due, from her config and the receipts in her state directory, and
+ * for the pass over her open items, from PROMISED (each item's next look).
+ */
+export function schedule(config: Config, state: string, now: Date, promised: readonly PagePromise[] = []): PageScheduled[] {
 	const { rhythm } = config;
 	const out: PageScheduled[] = [];
 	const waking = within(now, { start: rhythm.wake, end: rhythm.quiet });
@@ -139,7 +142,16 @@ export function schedule(config: Config, state: string, now: Date): PageSchedule
 		const last = Number(receipt(state, "heartbeat.json").at ?? 0);
 		const next = Math.max(last + config.heartbeat.everyMinutes * 60_000, now.getTime());
 		const at = within(new Date(next), { start: rhythm.wake, end: rhythm.quiet }) ? next : nextClock(rhythm.wake, new Date(next));
-		out.push({ name: "check-in", at, note: `a private look at the moment every ${config.heartbeat.everyMinutes} minutes while you are up; she speaks only when something is worth it` });
+		out.push({ name: "heartbeat", at, note: `a private look at the moment, with HEARTBEAT.org, every ${config.heartbeat.everyMinutes} minutes while you are up; she speaks only when something is worth it` });
+	}
+	if (config.open.enabled) {
+		const next = promised.filter((p) => p.lookAt !== undefined).sort((a, b) => a.lookAt! - b.lookAt!)[0];
+		const every = `hers every ${config.open.everyMinutes} minutes, those waiting outside every ${config.open.outsideHours} hours`;
+		out.push(
+			next
+				? { name: "open items", at: Math.max(next.lookAt!, now.getTime()), note: `her pass over OPEN.org, ${every}; next «${next.title}»` }
+				: { name: "open items", note: `her pass over OPEN.org, ${every}; nothing is due a look` },
+		);
 	}
 	if (config.looseEnds.enabled) out.push({ name: "loose ends", at: daily(state, "loose-ends.json", config.looseEnds.at, rhythm.quiet, now), note: "an evening read of the day for anything left hanging before it closes" });
 	if (config.reflection.enabled) out.push({ name: "reflection", at: nextClock(rhythm.sleep, now), note: "tonight's journal, memory and mood, once you have been quiet a while" });
@@ -164,7 +176,7 @@ export function identityFiles(files: PromptFiles, people: string): Identity[] {
 	const list: [string, string | undefined, string, boolean, string][] = [
 		["soul", files.soulFile, "SOUL", true, "who she is: her character, voice and values, in every prompt"],
 		["memory", files.memoryFile, "MEMORY", true, "what is true about your life that she must never get wrong, in every prompt"],
-		["heartbeat", files.heartbeatFile, "HEARTBEAT", true, "her standing instructions for each check-in"],
+		["heartbeat", files.heartbeatFile, "HEARTBEAT", true, "her standing instructions for each heartbeat"],
 		["people", people, "PEOPLE", true, "your rolodex, which she keeps"],
 		["self", files.selfFile, "SELF", false, "her own account of who she has become, revised each month"],
 		["mood", files.moodFile, "MOOD", false, "how she woke up feeling, from last night's reflection"],

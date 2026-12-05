@@ -12,7 +12,7 @@ const page = {
 		{ id: "b", title: "Find the warranty", waiting: "user", next: "Look up the serial", question: "Which fridge?", asked: now - 2 * 3600000, opened: now - 86400000, updated: now, tried: 0 },
 	],
 	following: [{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "PROG", queuedAt: now - 3600000, since: now - 30 * 60000 }],
-	schedule: [{ name: "check-in", at: now + 30 * 60000, note: "a private look" }],
+	schedule: [{ name: "heartbeat", at: now + 30 * 60000, note: "a private look" }],
 	files: [{ name: "soul", label: "SOUL", note: "who she is", editable: true, size: 10, changed: now - 86400000 }, { name: "mood", label: "MOOD", note: "how she feels", editable: false }],
 };
 

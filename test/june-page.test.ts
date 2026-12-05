@@ -43,14 +43,16 @@ test("her schedule comes from config and the receipts, soonest first", async (t)
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const now = new Date(2026, 11, 4, 14, 0);
+	const at = (h: number, m: number, day = 4) => new Date(2026, 11, day, h, m).getTime();
 	writeFileSync(join(tmp.dir, "heartbeat.json"), JSON.stringify({ at: new Date(2026, 11, 4, 13, 30).getTime() }));
 	writeFileSync(join(tmp.dir, "loose-ends.json"), JSON.stringify({ day: "2026-12-03" }));
 	const base = testConfig(tmp.dir);
 	const config = { ...base, rhythm: { wake: "05:00", quiet: "22:00", sleep: "01:00" }, heartbeat: { ...base.heartbeat, enabled: true, everyMinutes: 60 }, looseEnds: { enabled: true, at: "20:30" }, open: { ...base.open, enabled: true }, conflicts: { enabled: false, at: "00:30" }, reflection: { ...base.reflection, enabled: true } };
-	const rows = schedule(config, tmp.dir, now);
-	const at = (h: number, m: number, day = 4) => new Date(2026, 11, day, h, m).getTime();
+	const open = [{ id: "a", title: "Find the warranty", waiting: "june" as const, next: "n", opened: 0, updated: 0, tried: 0, lookAt: at(15, 0) }];
+	const rows = schedule(config, tmp.dir, now, open);
 	assert.deepEqual(rows.map((r) => [r.name, r.at]), [
-		["check-in", at(14, 30)],
+		["heartbeat", at(14, 30)],
+		["open items", at(15, 0)],
 		["loose ends", at(20, 30)],
 		["quiet hours", at(22, 0)],
 		["reflection", at(1, 0, 5)],
@@ -58,7 +60,9 @@ test("her schedule comes from config and the receipts, soonest first", async (t)
 	assert.equal(nextClock("05:00", new Date(2026, 11, 4, 23, 0)), at(5, 0, 5));
 	writeFileSync(join(tmp.dir, "heartbeat.json"), JSON.stringify({ at: new Date(2026, 11, 4, 21, 30).getTime() }));
 	const late = schedule(config, tmp.dir, new Date(2026, 11, 4, 21, 50));
-	assert.equal(late.find((r) => r.name === "check-in")!.at, at(5, 0, 5), "a check-in that would fall after quiet waits for the morning");
+	assert.equal(late.find((r) => r.name === "heartbeat")!.at, at(5, 0, 5), "a heartbeat that would fall after quiet waits for the morning");
+	assert.match(rows.find((r) => r.name === "open items")!.note, /next «Find the warranty»$/);
+	assert.equal(schedule(config, tmp.dir, now).find((r) => r.name === "open items")!.at, undefined, "with nothing due, no time");
 });
 
 test("promised lists her open items with when her pass looks next", async (t) => {
