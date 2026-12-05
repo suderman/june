@@ -187,6 +187,15 @@ Item {
     if (it.sectionId) { board.toggleAgendaSection(it.sectionId); return; }
     if (it.state) { board.toggleStateSection(it.state); return; }
   }
+  // The open task's neighbour on this board, as the rows list it: its page comes in from that side, and the cursor
+  // follows, so closing the docket lands on the last task seen.
+  function flipTask(delta) {
+    const i = KeyNav.flipTask(navItems, detailKey, delta, k => Board.findTask(board.agenda?.tasks, k) !== null);
+    if (i < 0) { detailPage.bump(delta); return; }
+    cursorIndex = i;
+    board.show(navItems[i].entry);
+    detailPage.flipIn(delta);
+  }
   function handleSheetKey(ev) {
     if (detailKey !== "") return detailPage.handleKey(ev);
     return false;
@@ -217,6 +226,7 @@ Item {
       anchors.fill: parent
       backLabel: ""
       id: detailPage
+      onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""
       detail: board.shownTask !== "" ? Board.taskPage(board.agenda?.tasks, board.shownTask, board.pending, board.user, board.agenda?.today ?? "", Date.now()) : null
       today: board.agenda?.today ?? ""

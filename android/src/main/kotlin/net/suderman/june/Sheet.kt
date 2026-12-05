@@ -1,6 +1,10 @@
 package net.suderman.june
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -33,10 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +58,69 @@ import kotlin.math.roundToInt
 /** How far a sheet is pulled down before letting go puts it away, and how fast a fling down does. */
 private val DismissDistance = 120.dp
 private const val DismissVelocity = 1800f
+
+/**
+ * The task a sheet flips to from CURRENT, DELTA cards on (-1 previous, 1 next), in the order its board lists them
+ * (ORDER, the task keys of its rows in open sections, "" for a row without one): null at either end. Each task is one
+ * card at its first listing, as desktop/keys.mjs flipTask has it, and one HAS cannot open is passed over.
+ */
+internal fun flipTarget(order: List<String>, current: String, delta: Int, has: (String) -> Boolean): String? {
+    val cards = LinkedHashSet<String>()
+    for (k in order) if (k.isNotEmpty() && (k == current || has(k))) cards.add(k)
+    val list = cards.toList()
+    val at = list.indexOf(current)
+    if (current.isEmpty() || at < 0) return null
+    return list.getOrNull(at + if (delta < 0) -1 else 1)
+}
+
+/** How far a card is dragged sideways before letting go flips it, and how fast a fling does. */
+private val FlipDistance = 64.dp
+private const val FlipVelocity = 1500f
+
+/**
+ * A task's page in its sheet as one card of a stack: a sideways drag moves it with the finger, and far or fast enough
+ * flips to the neighbouring task (ONFLIP, true when there was one), which comes in from the side it was pulled from;
+ * otherwise the card springs back. It takes the drag before the board's pager does, so the sections stay put while a
+ * task is open. CONTENT draws the page for KEY.
+ */
+@Composable
+internal fun FlipCards(key: String, onFlip: (Int) -> Boolean, content: @Composable (String) -> Unit) {
+    val limit = with(LocalDensity.current) { FlipDistance.toPx() }
+    var width by remember { mutableFloatStateOf(1f) }
+    var dragged by remember { mutableFloatStateOf(0f) }
+    val shift = remember { Animatable(0f) }
+    val fade = remember { Animatable(1f) }
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+            .draggable(
+                rememberDraggableState { delta -> dragged += delta * 0.6f },
+                Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    val at = dragged + shift.value
+                    dragged = 0f
+                    shift.snapTo(at)
+                    val d = when {
+                        at < -limit || velocity < -FlipVelocity -> 1
+                        at > limit || velocity > FlipVelocity -> -1
+                        else -> 0
+                    }
+                    if (d != 0 && onFlip(d)) {
+                        shift.snapTo(d * minOf(width * 0.4f, 600f))
+                        fade.snapTo(0.35f)
+                        launch { fade.animateTo(1f, tween(110)) }
+                        shift.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
+                    } else shift.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 700f))
+                },
+            )
+            .graphicsLayer {
+                val x = dragged + shift.value
+                translationX = x
+                rotationZ = x / width * 5f
+                alpha = fade.value
+            },
+    ) { content(key) }
+}
 
 /**
  * A page of detail (a task, a clanker's card, a host) risen over its board as a layer, as on the desktop's Sheet.qml.

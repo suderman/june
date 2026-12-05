@@ -337,6 +337,29 @@ export function initialNormalMode({ tab, narrow, past }) {
 	return false;
 }
 
+/**
+ * The task a docket flips to from CURRENT, DELTA cards on (-1 previous, 1 next), in the order a board lists them
+ * (ITEMS, its nav items, open sections only): the index in ITEMS of that task's first row, or -1 at either end. Each
+ * task is one card at its first listing, so one the agenda lists twice, due and scheduled the same day, comes round
+ * once; rows without a task, or whose task HAS cannot open, are passed over.
+ */
+export function flipTask(items, current, delta, has) {
+	const list = items || [];
+	const order = [];
+	const seen = {};
+	for (let i = 0; i < list.length; i++) {
+		const it = list[i];
+		const task = (it && (it.task || (it.entry && it.entry.task))) || "";
+		if (task === "" || seen[task] || (has && task !== current && !has(task))) continue;
+		seen[task] = true;
+		order.push({ task, index: i });
+	}
+	const at = order.findIndex((o) => o.task === current);
+	if (at < 0 || !current) return -1;
+	const next = order[at + (delta < 0 ? -1 : 1)];
+	return next ? next.index : -1;
+}
+
 /** Flat ordered list of keyboard-selectable items inside a TaskDetail docket. */
 export function taskDetailItems(opts) {
 	const o = opts || {};
@@ -522,7 +545,7 @@ export function helpSections(surface, column, sheet) {
 				title: "Task docket · Navigate",
 				rows: [
 					["j / k", "move item cursor"],
-					["h / l", "pick state / clanker pill"],
+					["h / l", "prev / next task (state / clanker pill on those rows)"],
 					["[ / ]", "prev / next section"],
 					["n / p / Z", "scroll / bottom ↔ top"],
 					["RET", "activate / fold entry"],

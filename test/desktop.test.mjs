@@ -1992,3 +1992,25 @@ test("Avy/Vimium hint mode labels, prefix matching, and shown/user media extract
 	assert.equal(acts[3].item.kind, "artifact");
 	assert.equal(acts[3].item.text, "echo hi");
 });
+
+test("a docket flips to the previous or next task as its board lists them, each task once", async () => {
+	const K = await import("../desktop/keys.mjs");
+	const items = [
+		{ kind: "agendaSection", key: "agsec:0" },
+		{ kind: "agenda", key: "ag:0:0", entry: { task: "id:a" } },
+		{ kind: "agenda", key: "ag:0:1", entry: { task: "" } },
+		{ kind: "agenda", key: "ag:0:2", entry: { task: "id:b" } },
+		{ kind: "agendaSection", key: "agsec:1" },
+		{ kind: "agenda", key: "ag:1:0", entry: { task: "id:a" } },
+		{ kind: "agenda", key: "ag:1:1", entry: { task: "id:gone" } },
+		{ kind: "need", key: "need:0", task: "id:c" },
+	];
+	const has = (k) => k !== "id:gone";
+	assert.equal(K.flipTask(items, "id:a", 1, has), 3, "the next task, across a calendar row");
+	assert.equal(K.flipTask(items, "id:b", 1, has), 7, "a task seen earlier and a vanished task are passed over");
+	assert.equal(K.flipTask(items, "id:c", -1, has), 3);
+	assert.equal(K.flipTask(items, "id:b", -1, has), 1, "back to a task's first row");
+	assert.equal(K.flipTask(items, "id:a", -1, has), -1, "nothing before the first");
+	assert.equal(K.flipTask(items, "id:c", 1, has), -1, "nothing after the last; agents rows carry task directly");
+	assert.equal(K.flipTask(items, "id:elsewhere", 1, has), -1, "a page opened from elsewhere has no neighbours");
+});

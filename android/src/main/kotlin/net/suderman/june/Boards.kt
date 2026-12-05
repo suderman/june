@@ -390,8 +390,16 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
             }
             item { Spacer(Modifier.height(16.dp)) }
         }
+        // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
+        val order = if (v == null) emptyList() else buildList {
+            if (sectionOpen("needs")) v.optJSONArray("needs").objects().forEach { add(it.optString("task")) }
+            for (s in listOf("working", "queued", "reviewing", "idle", "recent")) if (sectionOpen(s))
+                v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
+        }
         if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
-            if (shown.isNotEmpty()) TaskPage(link, decisions, colours, shown, Modifier.fillMaxSize())
+            if (shown.isNotEmpty()) FlipCards(shown, { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, "") } != null }) { k ->
+                TaskPage(link, decisions, colours, k, Modifier.fillMaxSize())
+            }
         }
     }
 }
@@ -738,8 +746,18 @@ private fun ProjectsBoardPage(link: Link, decisions: Decisions, section: String,
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
+    // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
+    val order = if (v == null) emptyList() else when (section) {
+        "agenda" -> v.optJSONArray("sections").objects().filter { !hasToken(closedAgenda, it.optString("id")) }
+            .flatMap { sec -> sec.optJSONArray("rows").objects().map { it.optString("task") } }
+        "tasks" -> v.optJSONArray("lists").objects().filter { hasToken(openStates, it.optString("state")) }
+            .flatMap { l -> (expandedRows[l.optString("state")] ?: l.optJSONArray("rows").objects()).map { it.optString("task") } }
+        else -> emptyList()
+    }
     if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
-        if (shown.isNotEmpty()) TaskPage(link, decisions, colours, shown, Modifier.fillMaxSize())
+        if (shown.isNotEmpty()) FlipCards(shown, { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }) { k ->
+            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize())
+        }
     }
     }
 }

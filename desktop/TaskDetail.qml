@@ -22,6 +22,60 @@ Item {
   signal edit(var change)
   signal copyText(string text)
   signal restoreFocus()
+  // h / l, the arrows, or a sideways swipe: the previous (-1) or next (1) task as its board lists them. The board
+  // answers with flipIn when it has one, else bump.
+  signal flip(int delta)
+  property int flipDir: 1
+  // The new card comes in from the side it was asked for, like the next card of a stack slid over; at either end the
+  // docket nudges and settles instead. Both only move the drawing, so a held key flips as fast as it repeats.
+  transform: [
+    Translate { id: flipShift },
+    Rotation { id: flipTurn; origin.x: page.width / 2; origin.y: page.height }
+  ]
+  function flipIn(dir) {
+    flipDir = dir;
+    bumpAnim.stop();
+    flipShift.x = dir * Math.min(page.width * 0.4, 220);
+    flipTurn.angle = dir * 3;
+    page.opacity = 0.35;
+    flipAnim.restart();
+  }
+  function bump(dir) {
+    flipDir = dir;
+    if (!flipAnim.running) bumpAnim.restart();
+  }
+  ParallelAnimation {
+    id: flipAnim
+    NumberAnimation { target: flipShift; property: "x"; to: 0; duration: 150; easing.type: Easing.OutCubic }
+    NumberAnimation { target: flipTurn; property: "angle"; to: 0; duration: 150; easing.type: Easing.OutCubic }
+    NumberAnimation { target: page; property: "opacity"; to: 1; duration: 110 }
+  }
+  ParallelAnimation {
+    id: bumpAnim
+    SequentialAnimation {
+      NumberAnimation { target: flipShift; property: "x"; to: -page.flipDir * 18; duration: 60; easing.type: Easing.OutQuad }
+      NumberAnimation { target: flipShift; property: "x"; to: 0; duration: 180; easing.type: Easing.OutBack }
+    }
+    NumberAnimation { target: flipTurn; property: "angle"; to: 0; duration: 200; easing.type: Easing.OutCubic }
+  }
+  // A sideways swipe on a touch screen: the card follows the finger, and far enough flips it.
+  DragHandler {
+    id: swipe
+    target: null
+    yAxis.enabled: false
+    acceptedDevices: PointerDevice.TouchScreen
+    grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+    onActiveTranslationChanged: if (active && !flipAnim.running) {
+      flipShift.x = activeTranslation.x * 0.6;
+      flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
+    }
+    onActiveChanged: if (!active) {
+      const dx = flipShift.x;
+      if (Math.abs(dx) > 40) page.flip(dx < 0 ? 1 : -1);
+      // Not far enough, or nothing that way: it settles back.
+      if (!flipAnim.running && !bumpAnim.running) flipAnim.restart();
+    }
+  }
   // Who a task can be handed to, and where by default: { hosts, host, agents }.
   property var dispatch: null
   // The roster's cards (board.mjs rosterView), so a task can be handed to a clanker on its own host.
@@ -262,16 +316,19 @@ Item {
       return true;
     }
     const cur = currentItem();
-    if ((t === "h" || t === "l" || k === "Left" || k === "Right") && cur) {
+    if (t === "h" || t === "l" || k === "Left" || k === "Right") {
       const d = (t === "h" || k === "Left") ? -1 : 1;
-      if (cur.kind === "moveTo" && page.moveToStates.length > 0) {
+      // On the Move to and Hand to rows they pick a stamp; anywhere else they flip to the next task.
+      if (cur && cur.kind === "moveTo" && page.moveToStates.length > 0) {
         page.stateCursor = KeyNav.stepCursor(page.moveToStates.length, page.stateCursor, d);
         return true;
       }
-      if (cur.kind === "handTo" && page.assignCandidates.length > 0) {
+      if (cur && cur.kind === "handTo" && page.assignCandidates.length > 0) {
         page.handCursor = KeyNav.stepCursor(page.assignCandidates.length, page.handCursor, d);
         return true;
       }
+      page.flip(d);
+      return true;
     }
     if (t === "[") {
       if (navItems.length > 0) cursorIndex = KeyNav.stepGroup(navItems, cursorIndex, -1);
