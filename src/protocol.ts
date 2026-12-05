@@ -87,6 +87,8 @@ export type Request =
 	| { op: "push"; requestId: string; endpoint: string }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
+	/** One task's whole heading by key, for its page (desktop/heading.mjs reads the text); read-only. */
+	| { op: "heading"; requestId: string; key: string }
 	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
 	| { op: "june"; requestId: string }
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
@@ -160,6 +162,8 @@ export type Reply =
 	| { type: "agents"; requestId: string; revision: string; agents: Agents }
 	/** An edit made: what org-edit printed, and the task's key afterwards, with `from` when a rename changed it. */
 	| { type: "task"; requestId: string; key: string; from?: string; text: string }
+	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. */
+	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; stale?: true }
 	| { type: "june"; requestId: string; page: JunePage }
 	/** A file's text (its end, with `truncated`, when long) and revision; `saved` after an edit. */
 	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }

@@ -167,6 +167,33 @@ test("a client edits a task by key, and the boards refresh at once", async (t) =
 	assert.equal(missing.type, "error");
 });
 
+test("a client reads a task's whole heading by key, with the boards' revision, and learns when it is stale", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "w.org");
+	const heading = "* EVAL Prototype a helper :research:\n:PROPERTIES:\n:ID: t1\n:AGENT: pax\n:END:\n** Scope\nOne process.\n** Dialog\n- Pax [2026-12-04 Fri 22:02]: Ready.\n";
+	await writeFile(file, `#+TITLE: Fixture\n\n${heading}* TODO Next\n`);
+	const { createHash } = await import("node:crypto");
+	const revision = createHash("sha256").update(heading.replace(/\n+$/, "")).digest("hex");
+	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { "id:t1": { file, line: 3, level: 1, title: "Prototype a helper", state: "EVAL", id: "t1", tags: ["research"], path: [], sessions: [], revision } } });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()) });
+	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const reply = await client.request({ op: "heading", requestId: randomUUID(), key: "id:t1" });
+	assert.deepEqual(reply.type === "heading" ? [reply.line, reply.text, reply.revision, reply.stale] : reply, [3, heading.trimEnd(), revision, undefined]);
+	// The file changed after the boards read it: the page shows the newer text and says the board is behind.
+	await writeFile(file, `#+TITLE: Fixture\n\n${heading}- Jon [2026-12-05 Sat 09:00]: Thanks.\n* TODO Next\n`);
+	const newer = await client.request({ op: "heading", requestId: randomUUID(), key: "id:t1" });
+	assert.ok(newer.type === "heading" && newer.stale === true && newer.text.endsWith("Thanks."));
+	assert.equal((await client.request({ op: "heading", requestId: randomUUID(), key: "id:gone" })).type, "error");
+	// Nothing was written.
+	assert.match(await readFile(file, "utf8"), /Thanks\.\n\* TODO Next\n$/);
+});
+
 test("a task's next edit waits for the agenda to be read again, so it sees what the last one wrote", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

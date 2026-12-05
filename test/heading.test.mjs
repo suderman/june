@@ -1,0 +1,230 @@
+// One Org heading read for its task page (desktop/heading.mjs), shared by the desktop client and the phone.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checkStats, dialogThread, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty } from "../desktop/heading.mjs";
+import { parseDialog as boardParseDialog } from "../src/board.ts";
+
+const DELEGATED = `* EVAL [#A] Prototype a privacy-limited research helper :research:june:
+SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
+:PROPERTIES:
+:ID:       7c41e0b2-5d1a-4f3e-9a2b-1c9d8e7f6a52
+:AGENTS:   pax
+:AGENT:    pax
+:HOST:     kit
+:JUNE_REQUEST: board:apk-43b60091
+:DISPATCH_FINISH: The helper runs against fakes.
+:RESTIC_PASSWORD_FILE: /run/secrets/x
+:MY_OWN:
+:END:
+:LOGBOOK:
+- State "EVAL"       from "PROG"       [2026-12-04 Fri 22:02]
+- State "PROG"       from "AUTO"       [2026-12-04 Fri 21:48]
+:END:
+Jon's idea: hand bounded research to an outside helper.
+See the [[https://example.com/sdk][SDK guide]].
+
+** Scope
+Build a one-process prototype.
+
+** Checklist [2/4]
+- [X] Read the SDK.
+- [X] Prototype =helper_chat.py=.
+  It keeps one process.
+- [ ] Jon: decide where it lives.
+  - [-] Nested, partly done.
+- [ ] Try it for real.
+** Findings
+*** What the SDK allows
+- Text in, text out.
+**** Still open
+Whether transcripts are kept.
+** Prototype
+#+begin_src python
+def turn(session, text):
+,* not a heading
+    return session.send(text)
+#+end_src
+| host | last good |
+|------+-----------|
+| kit  | Nov 29    |
+: fixed width
+# a comment
+#+RESULTS:
+** Sessions
+- [[herdr:cog/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@t9][pi@cog/2026-12-03T1012]]
+- [[herdr:kit/claude:8419644e-636d-490b-bec0-3c28856a68a5@t2q][claude@kit/2026-12-04T2148]]
+** Dialog
+- Jon [2026-12-03 Thu 10:05]: Can you look at the SDK?
+- Jon [2026-12-03 Thu 10:06]: Handed to gist on cog from June's board.
+- Dispatcher [2026-12-03 Thu 10:40]: pi ran out of quota (5 hour at 0%); the session continues on another account.
+- Agent [2026-12-03 Thu 11:58]: Read the SDK and its terms.
+- Jon [2026-12-04 Fri 21:47]: Handed to pax on kit from June's board.
+- June [2026-12-04 Fri 21:48]: Pax has it on kit.
+- Pax [2026-12-04 Fri 22:02]: Three things before a real trial:
+  1. Where should it live?
+- Pax [2026-12-04 Fri 22:03]: And one more.
+`;
+const ROSTER = [{ slug: "pax", name: "Pax", harness: "claude" }, { slug: "gist", name: "Gist", harness: "pi" }];
+
+test("a heading line gives its stars, keyword, priority, title and tags, and only known keywords count", () => {
+	assert.deepEqual(headingLine("** TODO [#B] Fix it :a:b:"), { level: 2, state: "TODO", priority: "B", title: "Fix it", tags: ["a", "b"] });
+	assert.deepEqual(headingLine("* Winter reading list"), { level: 1, state: "", priority: "", title: "Winter reading list", tags: [] });
+	// A word in capitals is part of the title unless the workflow knows it.
+	assert.equal(headingLine("* NOTE to self").state, "");
+	assert.equal(headingLine("* NOTE to self").title, "NOTE to self");
+	assert.equal(headingLine("- not a heading"), null);
+	assert.equal(headingLine("*bold* text"), null);
+});
+
+test("a delegated heading reads into planning, drawer, LOGBOOK, body, sections and Dialog, each once", () => {
+	const h = readHeading(DELEGATED);
+	assert.equal(h.state, "EVAL");
+	assert.equal(h.priority, "A");
+	assert.equal(h.title, "Prototype a privacy-limited research helper");
+	assert.deepEqual(h.tags, ["research", "june"]);
+	// Timestamps stay whole, repeaters and warnings included, for an editor that must not lose them.
+	assert.deepEqual(h.planning, { scheduled: "<2026-12-08 Tue 09:00 +1w>", deadline: "<2026-12-19 Sat -2d>" });
+	assert.deepEqual(h.properties.map((p) => [p.name, p.group]), [
+		["ID", "identifier"], ["AGENTS", "ticket"], ["AGENT", "ticket"], ["HOST", "ticket"], ["JUNE_REQUEST", "identifier"],
+		["DISPATCH_FINISH", "managed"], ["RESTIC_PASSWORD_FILE", "setting"], ["MY_OWN", "setting"],
+	]);
+	assert.equal(h.properties.find((p) => p.name === "MY_OWN").value, "");
+	assert.equal(h.properties.find((p) => p.name === "RESTIC_PASSWORD_FILE").secret, true);
+	assert.deepEqual(h.logbook, [{ to: "EVAL", from: "PROG", at: "[2026-12-04 Fri 22:02]" }, { to: "PROG", from: "AUTO", at: "[2026-12-04 Fri 21:48]" }]);
+	assert.deepEqual(h.body.map((b) => b.kind), ["para"]);
+	assert.equal(h.body[0].text, "Jon's idea: hand bounded research to an outside helper.\nSee the [[https://example.com/sdk][SDK guide]].");
+	// Dialog is split out; the drawer and LOGBOOK never show as body text.
+	assert.deepEqual(h.sections.map((s) => s.title), ["Scope", "Checklist [2/4]", "Findings", "Prototype", "Sessions"]);
+	assert.equal(JSON.stringify(h.sections).includes(":PROPERTIES:"), false);
+	assert.equal(h.dialog.length, 8);
+	assert.equal(h.dialog[6].text, "Three things before a real trial:\n1. Where should it live?");
+	assert.deepEqual(h.sessions.map((s) => [s.host, s.harness, s.started]), [["cog", "pi", "2026-12-03 10:12"], ["kit", "claude", "2026-12-04 21:48"]]);
+});
+
+test("Dialog reads as the boards read it, so the page and the board agree", () => {
+	const h = readHeading(DELEGATED);
+	const section = DELEGATED.slice(DELEGATED.indexOf("** Dialog\n") + "** Dialog\n".length);
+	assert.deepEqual(h.dialog, boardParseDialog(section).map((e) => ({ who: e.who, at: e.at ?? "", text: e.text })));
+	assert.deepEqual(parseDialog("- loose note\n  more"), [{ who: "", at: "", text: "loose note\nmore" }]);
+});
+
+test("nested sections keep their order and depth, with checklists, continuation lines and nested items", () => {
+	const h = readHeading(DELEGATED);
+	const checklist = h.sections[1];
+	const items = checklist.blocks[0].items;
+	assert.deepEqual(items.map((i) => [i.check, i.depth]), [[true, 0], [true, 0], [false, 0], ["partial", 1], [false, 0]]);
+	assert.equal(items[1].text, "Prototype =helper_chat.py=.\nIt keeps one process.");
+	// Each item names its line in the subtree, for a later checkbox edit.
+	assert.equal(DELEGATED.split("\n")[items[2].line], "- [ ] Jon: decide where it lives.");
+	assert.deepEqual(checkStats(checklist.blocks, checklist.children), { done: 2, all: 4 });
+	const findings = h.sections[2];
+	assert.equal(findings.children[0].title, "What the SDK allows");
+	assert.equal(findings.children[0].level, 3);
+	assert.equal(findings.children[0].children[0].title, "Still open");
+	assert.equal(findings.children[0].children[0].blocks[0].text, "Whether transcripts are kept.");
+});
+
+test("blocks: source with its language and comma escapes undone, tables, fixed width and keywords; comments are left to Emacs", () => {
+	const prototype = readHeading(DELEGATED).sections[3];
+	assert.deepEqual(prototype.blocks.map((b) => b.kind), ["src", "table", "example", "keyword"]);
+	assert.equal(prototype.blocks[0].lang, "python");
+	assert.equal(prototype.blocks[0].text, "def turn(session, text):\n* not a heading\n    return session.send(text)");
+	assert.deepEqual(prototype.blocks[1].rows, [["host", "last good"], ["kit", "Nov 29"]]);
+	assert.equal(prototype.blocks[2].text, "fixed width");
+	// An unclosed block is ordinary text, as Org reads it.
+	assert.deepEqual(readBlocks([{ text: "#+begin_src sh", n: 1 }, { text: "echo hi", n: 2 }]).map((b) => b.kind), ["para"]);
+	// Two blank lines end a list; one before another item does not.
+	const lines = (t) => t.split("\n").map((text, n) => ({ text, n }));
+	assert.equal(readBlocks(lines("- a\n\n- b")).length, 1);
+	assert.deepEqual(readBlocks(lines("- a\n\nAfter.")).map((b) => b.kind), ["list", "para"]);
+	// A custom drawer stays a drawer, not loose text.
+	assert.deepEqual(readBlocks(lines(":NOTES:\nkept\n:END:\nText")).map((b) => b.kind), ["drawer", "para"]);
+});
+
+test("a plain heading or a personal TODO without Dialog, drawer or body reads without empty parts", () => {
+	const plain = readHeading("* Winter reading list\n** Fiction\n*** Long ones\n- /The Overstory/");
+	assert.equal(plain.state, "");
+	assert.equal(plain.dialog, null);
+	assert.deepEqual(plain.properties, []);
+	assert.deepEqual(plain.body, []);
+	assert.equal(plain.sections[0].children[0].blocks[0].items[0].text, "/The Overstory/");
+	const bare = readHeading("* TODO Book the furnace\nSCHEDULED: <2026-12-09 Wed 10:00>\n");
+	assert.deepEqual(bare.planning, { scheduled: "<2026-12-09 Wed 10:00>" });
+	assert.deepEqual([bare.body, bare.sections, bare.sessions], [[], [], []]);
+	assert.equal(readHeading("no heading here"), null);
+	// A child task titled Dialog with a state is a task, not the conversation; so is a deeper Dialog.
+	assert.equal(readHeading("* TODO A\n** TODO Dialog\n").dialog, null);
+	assert.equal(readHeading("* TODO A\n** Notes\n*** Dialog\n- Jon [2026-12-01 Tue 10:00]: hi").dialog, null);
+	// An empty Dialog section is still there.
+	assert.deepEqual(readHeading("* TODO A\n** Dialog\n").dialog, []);
+});
+
+test("CRLF text and a drawer without :END: read safely", () => {
+	const h = readHeading("* TODO A\r\n:PROPERTIES:\r\n:ID: x\r\n:END:\r\nBody\r\n");
+	assert.deepEqual(h.properties.map((p) => p.value), ["x"]);
+	assert.equal(h.body[0].text, "Body");
+	const broken = readHeading("* TODO A\n:PROPERTIES:\n:ID: x\nBody");
+	assert.deepEqual(broken.properties, []);
+	assert.ok(broken.body.length > 0);
+});
+
+test("inline runs: links, bare URLs and Org's emphasis only where its markers may sit", () => {
+	assert.deepEqual(inlineRuns("See =a b= and [[id:x][the task]]."), [
+		{ kind: "text", text: "See " }, { kind: "verbatim", text: "a b" }, { kind: "text", text: " and " }, { kind: "link", text: "the task", target: "id:x" }, { kind: "text", text: "." },
+	]);
+	assert.deepEqual(inlineRuns("[[https://example.com]]"), [{ kind: "link", text: "https://example.com", target: "https://example.com" }]);
+	assert.deepEqual(inlineRuns("(https://example.com/a.)"), [{ kind: "text", text: "(" }, { kind: "link", text: "https://example.com/a", target: "https://example.com/a" }, { kind: "text", text: ".)" }]);
+	// Inside words, in paths and in arithmetic, the markers are only characters.
+	for (const s of ["x*y*z", "a/b/c", "2+2+2", "snake_case_name", "~/src/x", "* bullet"]) assert.deepEqual(inlineRuns(s), [{ kind: "text", text: s }], s);
+	assert.deepEqual(inlineRuns("*bold [[id:x][link]]*"), [{ kind: "bold", text: "bold link" }]);
+	assert.deepEqual(inlineRuns(""), []);
+});
+
+test("Dialog's writers: the user's words, board notices, the dispatcher, June, and agents named only by the entry", () => {
+	assert.deepEqual(participant({ who: "Jon", text: "hi" }, "Jon", ROSTER), { kind: "user", name: "Jon" });
+	assert.deepEqual(participant({ who: "Jon", text: "Handed to pax on kit from June's board." }, "Jon", ROSTER), { kind: "event", event: "handoff", agent: "pax", host: "kit" });
+	assert.deepEqual(participant({ who: "Jon", text: "Resumed with pi on cog from June's board." }, "Jon", ROSTER), { kind: "event", event: "resume", agent: "pi", host: "cog" });
+	assert.equal(participant({ who: "Dispatcher", text: "x" }, "Jon", ROSTER).kind, "event");
+	assert.equal(participant({ who: "June", text: "x" }, "Jon", ROSTER).kind, "june");
+	assert.deepEqual(participant({ who: "Pax", text: "x" }, "Jon", ROSTER), { kind: "agent", name: "Pax", slug: "pax", harness: "claude" });
+	assert.deepEqual(participant({ who: "Claude", text: "x" }, "Jon", ROSTER), { kind: "agent", name: "Claude", slug: "", harness: "claude" });
+	// "Agent" is never pinned on whoever is assigned now.
+	assert.deepEqual(participant({ who: "Agent", text: "x" }, "Jon", ROSTER), { kind: "agent", name: "Agent", slug: "", harness: "other" });
+	// Another person's words are not the user's.
+	assert.equal(participant({ who: "Ariel", text: "x" }, "Jon", ROSTER).kind, "agent");
+});
+
+test("the thread: day separators, notices, LOGBOOK changes at their times, and messages grouped by writer", () => {
+	const h = readHeading(DELEGATED);
+	const thread = dialogThread(h.dialog, h.logbook, "Jon", ROSTER);
+	const shape = thread.map((x) => x.kind === "day" ? `day ${x.day}` : x.kind === "event" ? `event ${x.event}` : `${x.who.kind}:${x.who.name}${x.first ? " first" : ""}${x.last ? " last" : ""}`);
+	assert.deepEqual(shape, [
+		"day 2026-12-03", "user:Jon first last", "event handoff", "event dispatcher", "agent:Agent first last",
+		"day 2026-12-04", "event handoff", "event state", "june:June first last", "event state", "agent:Pax first", "agent:Pax last",
+	]);
+	// The logged change sits at its time: PROG at 21:48 comes before June's 21:48 note, EVAL at 22:02 before Pax's 22:02.
+	assert.deepEqual(thread.filter((x) => x.event === "state").map((x) => x.to), ["PROG", "EVAL"]);
+	assert.deepEqual(dialogThread([], [], "Jon", ROSTER), []);
+	// Without timestamps, entries keep their order and no day separator is invented.
+	assert.deepEqual(dialogThread([{ who: "", at: "", text: "a" }, { who: "", at: "", text: "b" }], [], "Jon", []).map((x) => x.kind), ["message", "message"]);
+});
+
+test("the first view follows how the task was opened, and a heading without Dialog opens on Task", () => {
+	assert.equal(initialView("agenda", true, false, "dialog"), "task");
+	assert.equal(initialView("reply", true, false, ""), "dialog");
+	assert.equal(initialView("reply", false, false, ""), "task");
+	assert.equal(initialView("needs", true, true, ""), "dialog");
+	assert.equal(initialView("needs", true, false, ""), "task");
+	assert.equal(initialView("reopen", true, false, "properties"), "properties");
+	assert.equal(initialView("reopen", true, false, "bogus"), "task");
+});
+
+test("property groups and secrets by name", () => {
+	assert.equal(propertyGroup("id"), "identifier");
+	assert.equal(propertyGroup("HEADLINE_AT"), "managed");
+	assert.equal(propertyGroup("REVIEW"), "setting");
+	assert.equal(propertyGroup("REVIEW_PHASE"), "managed");
+	assert.equal(propertyGroup("DEPENDS"), "identifier");
+	assert.equal(secretProperty("API_KEY"), true);
+	assert.equal(secretProperty("KEYWORDS"), false);
+});

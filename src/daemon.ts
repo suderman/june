@@ -446,7 +446,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
-		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, org, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -524,7 +524,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">;
+type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">; org: Pick<Org, "page">;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
 	edited: Map<string, Promise<void>>;
 	/** June's data directory, holding clankers/. */
@@ -707,6 +707,14 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				for (const k of keys) scope.edited.set(k, refreshed);
 				void refreshed.finally(() => { for (const k of keys) if (scope.edited.get(k) === refreshed) scope.edited.delete(k); });
 				return;
+			}
+			case "heading": {
+				if (typeof request.key !== "string") throw new Error("heading needs a task key");
+				const { value } = await boards().agenda();
+				const task = value.tasks[request.key];
+				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
+				const { line, revision, text } = await scope.org.page(task.file, task.id ? `id:${task.id}` : task.line);
+				return send({ type: "heading", requestId: request.requestId, key: request.key, line, revision, text, ...(task.revision !== undefined && task.revision !== revision ? { stale: true as const } : {}) });
 			}
 			case "deploy": {
 				const done = await deploy(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });

@@ -137,6 +137,9 @@ export function herdrLinks(text: string) {
 
 const EXCLUDE = ["!archive.org", "!**/archive/**", "!*.sync-conflict-*", "!**/.stversions/**"];
 
+/** The longest subtree a task page reads, in characters. */
+export const PAGE_LIMIT = 400_000;
+
 export class Org {
 	readonly #root: string;
 	readonly #run: Run;
@@ -282,6 +285,19 @@ export class Org {
 			revision: createHash("sha256").update(text.replace(/\n+$/, "")).digest("hex"),
 			text: text.length > 30_000 ? `${text.slice(0, 30_000)}\n[truncated; ${end - start + 1} lines]` : text,
 		};
+	}
+
+	/**
+	 * One heading's whole subtree, for its page in the clients (desktop/heading.mjs reads it), with the same revision
+	 * org_read_task and the boards give. Not truncated, since a page parses it; a subtree past PAGE_LIMIT is refused.
+	 */
+	async page(file: string, heading: string | number) {
+		const path = await this.file(file);
+		const lines = await this.lines(path);
+		const { start, end } = subtree(lines, locate(lines, heading, file));
+		const text = lines.slice(start - 1, end).join("\n").replace(/\n+$/, "");
+		if (text.length > PAGE_LIMIT) throw new Error(`That heading is too long to show here (${end - start + 1} lines); open it in Emacs`);
+		return { line: start, revision: createHash("sha256").update(text).digest("hex"), text };
 	}
 
 	/** The heading that owns `:ID: id`, with its state and subtree; undefined when no live Org file has it. */
