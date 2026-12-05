@@ -4,7 +4,7 @@ import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { Dispatch, taskBody, hostFor } from "../src/tools/dispatch.ts";
+import { Dispatch, taskBody, hostFor, strangersIn } from "../src/tools/dispatch.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { OrgWrites } from "../src/tools/write.ts";
@@ -1486,4 +1486,48 @@ test("a queued task runs on its clanker's host when none of its candidates works
 	assert.equal(hostFor("kit", ["cid", "tally"], roster, hosts), "cog", "the first clanker's host");
 	assert.equal(hostFor("kit", [], roster, hosts), "kit");
 	assert.equal(hostFor("kit", ["tally"], roster, ["kit", "cog"]), "kit", "never a host June may not queue for");
+});
+
+test("strangersIn finds clankers a note hands the work to, unless it also names the task's own", () => {
+	const roster = [{ name: "Pax", slug: "pax", problems: [] }, { name: "Biggs", slug: "biggs", problems: [] }, { name: "Null", slug: "null", problems: [] }] as never;
+	assert.deepEqual(strangersIn("Alex asked Biggs to take over the remaining work.", roster, ["pax"]), ["Biggs"]);
+	assert.deepEqual(strangersIn("Alex asked Pax to fix Null's findings.", roster, ["pax"]), [], "naming its own agent too is a plain resume");
+	assert.deepEqual(strangersIn("Fix the null pointer; Paxton approved.", roster, ["pax"]), [], "case and word boundaries count");
+	assert.deepEqual(strangersIn("Biggs and Null both.", roster, ["claude"]), ["Biggs", "Null"]);
+});
+
+test("resume refuses a note that hands the task to another clanker without passing agent", async (t) => {
+	const f = await fixture();
+	t.after(f.cleanup);
+	const soulFile = join(f.root, "june-data", "SOUL.org");
+	for (const name of ["Pax", "Biggs"]) {
+		await mkdir(join(f.root, "june-data", "clankers", name.toLowerCase()), { recursive: true });
+		await writeFile(join(f.root, "june-data", "clankers", name.toLowerCase(), "CARD.org"), `* ${name}\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:END:\n`);
+	}
+	const dispatch = new Dispatch(new Org(f.root), { ...f.config, soulFile }, async (argv) => {
+		f.runs.push([...argv]);
+		return JSON.stringify({ id: "resume123", title: "Existing thread", host: "kit", written: true });
+	});
+	await writeFile(f.project, PROJECT.replace("* PROG Existing thread", "* EVAL Existing thread\n:PROPERTIES:\n:AGENT: pax\n:END:"));
+	const herdr = new Herdr(f.config.herdr, async () => "{}");
+	const resume = { file: request.file, heading: "Existing thread", expected: "EVAL" as const, host: "kit" };
+	const before = f.runs.length;
+	await assert.rejects(dispatch.resume({ ...resume, note: "Alex asked Biggs to take over the remaining work.", key: "inst:40" }, herdr),
+		/names Biggs, but the task runs as pax.*pass agent/);
+	assert.equal(f.runs.length, before, "nothing was written");
+	await dispatch.resume({ ...resume, agent: "biggs", note: "Alex asked Biggs to take over the remaining work.", key: "inst:41" }, herdr);
+	assert.deepEqual(f.runs.at(-1)!.slice(-4), ["--agent", "biggs", "--note", "Alex asked Biggs to take over the remaining work."]);
+	await dispatch.resume({ ...resume, note: "Alex asked Pax to finish after Biggs's review.", key: "inst:42" }, herdr);
+	assert.ok(!f.runs.at(-1)!.includes("--agent"), "a note naming the task's own clanker resumes it as before");
+});
+
+test("withdraw sends org-edit withdraw-question with the revision, request key and note", async (t) => {
+	const f = await fixture();
+	t.after(f.cleanup);
+	const revision = "a".repeat(64);
+	const result = await f.dispatch.withdraw({ file: request.file, heading: "id:resume123", revision, note: " Alex had Biggs finish it in other tasks. ", key: "inst:50" });
+	assert.equal(result.written, true);
+	assert.deepEqual(f.runs.at(-1), ["org-edit", "withdraw-question", f.project, "id:resume123", JSON.stringify({ revision, request: "inst:50", note: "Alex had Biggs finish it in other tasks." })]);
+	await assert.rejects(f.dispatch.withdraw({ file: request.file, heading: "Existing thread", revision, note: "x", key: "inst:51" }), /id:UUID/);
+	await assert.rejects(f.dispatch.withdraw({ file: request.file, heading: "id:resume123", revision, note: "two\nlines", key: "inst:52" }), /one non-empty line/);
 });

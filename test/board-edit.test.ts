@@ -35,6 +35,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await edits.apply(task({ file: "asana.org", protected: true, state: "TODO" }), { action: "state", state: "DONE" }, "r8");
 	await edits.apply(task({ state: "AUTO", revision: "c".repeat(64) }), { action: "schedule", when: "2026-11-30 09:00" }, "r9");
 	await edits.apply(task({ state: "DONE" }), { action: "state", state: "PROG", undo: true }, "r10");
+	await edits.apply(task(), { action: "reply", text: "Biggs finished it.", close: true }, "r11");
 	assert.deepEqual(calls, [
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
 		["todo", file, "id:t1", "AUTO", "--expect", "EVAL", "--request", "r2", "--host", "cog", "--agent", "claude", "--who", "Alex", "--note", "Handed to claude on cog from June's board."],
@@ -48,6 +49,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["todo", join(config.org.root, "asana.org"), "id:t1", "DONE", "--expect", "TODO", "--protected"],
 		["reschedule-task", file, "id:t1", "2026-11-30 09:00", JSON.stringify({ revision: "c".repeat(64), request: "r9", note: "Moved from June's board.", who: "Alex" })],
 		["todo", file, "id:t1", "PROG", "--expect", "DONE"],
+		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Biggs finished it." })],
+		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
 	]);
 	assert.equal(headingOf(task({ id: undefined, path: ["A", "B"] })), "A / B / Hand off");
 	const refused: [TaskEdit, Partial<Task>, RegExp][] = [
@@ -70,9 +73,11 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "state", state: "EVAL" }, { state: "TODO" }, /TODO does not go to EVAL; its next states are PROG, HOLD, DONE/],
 		[{ action: "state", state: "PROG" }, { state: "AUTO" }, /AUTO does not go to PROG/],
 		[{ action: "state", state: "PROG" }, { state: "DONE" }, /DONE does not go to PROG/, ],
+		[{ action: "reply", text: "x", close: true, resume: true }, {}, /resumes the task or closes it/],
+		[{ action: "reply", text: "x", close: true }, { state: "DONE" }, /DONE does not go to DONE/],
 	];
 	for (const [edit, extra, error] of refused) await assert.rejects(edits.apply(task(extra), edit, "r"), error);
-	assert.equal(calls.length, 12, "a refused edit runs nothing; undoing PROG to DONE goes back");
+	assert.equal(calls.length, 14, "a refused edit runs nothing; undoing PROG to DONE goes back");
 });
 
 test("a board edit reports org-edit's own words, and says when the dispatcher held the file too long", async () => {

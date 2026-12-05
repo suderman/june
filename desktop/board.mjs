@@ -369,6 +369,7 @@ export function pendingTask(task, change, user, busy) {
 		case "reply":
 			t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text: change.text, sending: true }]);
 			if (change.resume) t.state = "AUTO";
+			if (change.close) t.state = "DONE";
 			break;
 	}
 	if (t.scheduled !== task.scheduled) delete t.scheduledAt;
@@ -393,6 +394,31 @@ function withPending(board, pending, user) {
 		if (found) tasks[found.key] = applyEntry(found, pending[key], user);
 	}
 	return Object.assign({}, board, { tasks });
+}
+
+/**
+ * Who a task names to run it: its clankers, as AGENTS or a roster AGENT lists them (a harness among them is the unnamed
+ * fallback); else the harness its newest session ran, else its AGENT. The session link names only the harness, so it
+ * never stands in for a clanker the task names.
+ */
+function assignedAgents(task) {
+	const named = String(task?.agent ?? "").split(/\s+/).filter(Boolean);
+	if (named.some((n) => harnessOf(n) === "other")) return named;
+	const agent = taskAgent(task);
+	return agent ? [agent] : [];
+}
+
+/** An Org timestamp's start as local epoch ms, or NaN. */
+function stampMs(stamp) {
+	const m = /(\d{4})-(\d{2})-(\d{2})(?: \S+)?(?: (\d{1,2}):(\d{2}))?/.exec(String(stamp ?? ""));
+	return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0)).getTime() : NaN;
+}
+
+/** How long ago a question was put, in words: "12 min ago", "3 h ago", "5 days ago". */
+export function agoWords(at, now) {
+	if (!Number.isFinite(at)) return "";
+	const s = since(at, now);
+	return (/ d$/.test(s) ? s.replace(/ d$/, s === "1 d" ? " day" : " days") : s) + " ago";
 }
 
 /** The agent a task's newest Herdr link names, pi or claude, else its AGENT. */
@@ -814,9 +840,10 @@ export function taskDetail(task, user, today, now, pending) {
 	if (!task) return null;
 	task = applyEntry(task, pending, user);
 	const sessions = task.sessions ?? [];
-	const agent = taskAgent(task);
+	const agents = assignedAgents(task);
+	const agent = agents[0] ?? "";
 	const facts = [];
-	if (agent) facts.push(task.host ? `${agent} on ${task.host}` : agent);
+	if (agent) facts.push(task.host ? `${agents.join(" or ")} on ${task.host}` : agents.join(" or "));
 	if (task.scheduled) facts.push(`scheduled ${startOf(task.scheduled, today)}`);
 	if (task.deadline) facts.push(`due ${startOf(task.deadline, today)}`);
 	if (task.dependency && task.dependency.kind !== "ready") facts.push(`waits on ${task.dependency.reason ?? "a task"}`);
@@ -834,7 +861,10 @@ export function taskDetail(task, user, today, now, pending) {
 		scheduledLabel: task.scheduled ? startOf(task.scheduled, today) : "", deadlineLabel: task.deadline ? startOf(task.deadline, today) : "",
 		repeats: /[.+]\+?\d+[hdwmy]/.test(String(task.scheduled ?? "")),
 		path: (task.path ?? []).join(" / "), facts: facts.join(" · "), headline: task.headline?.text ?? "",
-		asked: task.asked !== undefined, harness: harnessOf(agent), emacs: taskLink(task),
+		asked: task.asked !== undefined, harness: harnessOf(taskAgent(task)), emacs: taskLink(task),
+		// Every clanker the task names, in order (AGENTS); `agent` is the first, which a requeue hands it to.
+		agents,
+		askedAgo: task.asked !== undefined ? agoWords(stampMs(task.asked), now ?? Date.now()) : "",
 		herdr: sessions.length ? sessions[sessions.length - 1] : null,
 		docket: docketNo(task.key),
 		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), text: e.text, blocks: dialogBlocks(e.text) })),

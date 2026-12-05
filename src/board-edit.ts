@@ -1,6 +1,6 @@
 // The user's own edits from June's boards (see "Agents and projects" in docs/interfaces.org): a task's state, its
 // assignment to a clanker (AUTO with a host and agent, optionally from a start time), a Dialog reply, optionally
-// resuming the worker with it, its SCHEDULED or DEADLINE, and its title. Each is an org-edit call, as June's own task
+// resuming the worker with it or closing the task, its SCHEDULED or DEADLINE, and its title. Each is an org-edit call, as June's own task
 // tools make them, with the state or revision the board showed, so a task changed since is refused rather than
 // overwritten. These are the user's acts, sent by their client and written in their name; June is not asked. In a
 // protected file (org.protected), which another program rebuilds, the boards only set TODO or DONE.
@@ -16,7 +16,7 @@ import { type Run, runProcess } from "./tools/herdr.ts";
 export type TaskEdit =
 	| { action: "state"; state: (typeof SETTABLE)[number]; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
 	| { action: "assign"; agent: string; host?: string; when?: string }
-	| { action: "reply"; text: string; resume?: boolean }
+	| { action: "reply"; text: string; resume?: boolean; /** Then mark it DONE, as the sheet's Done does with words in the memo. */ close?: boolean }
 	| { action: "schedule" | "deadline"; when: string }
 	| { action: "title"; title: string };
 
@@ -94,8 +94,11 @@ export class TaskEdits {
 					if (text === "" || text.length > 4000) throw new Error("A reply needs words, at most 4000 characters");
 					const agent = this.agentOf(task);
 					const host = this.hostOf(task);
+					if (edit.resume && edit.close) throw new Error("A reply either resumes the task or closes it, not both");
 					if (edit.resume) this.#assignable(task, agent, host);
+					if (edit.close && !(task.state && flows(task.state, "DONE", false))) throw new Error(`${task.state ?? "That heading"} does not go to DONE`);
 					const out = await this.#edit("reply", file, heading, JSON.stringify({ who: user, text }));
+					if (edit.close) return out + await this.#edit("todo", file, heading, "DONE", "--expect", task.state!);
 					if (!edit.resume) return out;
 					return out + await this.#assign(task, file, heading, agent, host, request, `Resumed with ${agent} on ${host} from June's board.`, user);
 				}

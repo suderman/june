@@ -41,7 +41,10 @@ Item {
   // The clankers a task can go to: valid cards on a host the dispatcher launches on.
   readonly property var clankers: (roster ?? []).filter(c => (c.problems ?? []).length === 0 && (c.host ?? "") !== ""
     && ((dispatch?.hosts ?? []).length === 0 || dispatch.hosts.includes(c.host)))
-  readonly property string agentName: clankers.find(c => c.slug === agent)?.name ?? agent
+  // Who the task names, by the clankers' own names (Pax, not pax), or the harness a nameless task ran.
+  readonly property string agentName: ((detail?.agents ?? []).length > 0 ? detail.agents : [agent])
+    .map(a => clankers.find(c => c.slug === a)?.name ?? a).join(", ")
+  readonly property bool closable: editable && (detail?.next ?? []).includes("DONE")
   // A handoff waiting for the user to confirm it: { agent, name, host, when, fixed }, or null; when "" starts as the
   // page says. A clanker's host is its own (fixed); a bare harness needs one picked.
   property var handoff: null
@@ -504,7 +507,13 @@ Item {
       }
 
       // The question first, when the task asks the user; then the rest of the Dialog, oldest first.
-      SectionRule { id: asksRule; visible: page.asked !== null; text: "ASKS YOU"; alert: true }
+      SectionRule {
+        id: asksRule
+        visible: page.asked !== null
+        // How long it has waited, so a days-old question reads as one.
+        text: "ASKS YOU" + ((page.detail?.askedAgo ?? "") !== "" ? " · " + page.detail.askedAgo.toUpperCase() : "")
+        alert: true
+      }
       Entry {
         id: askedEntry
         visible: page.asked !== null
@@ -531,29 +540,39 @@ Item {
         }
       }
 
-      // A reply in the user's name; with resume, the task goes back to its clanker with it.
+      // A reply in the user's name; with resume, the task goes back to its clanker with it; Done closes it, with the
+      // reply first when there is one. None leads: a question can be settled by any of them.
       MemoField {
         id: reply
         visible: page.editable
         selected: page.keyboardFocused && page.activeItemKey === "reply"
         onSelectedChanged: if (selected) page.ensureVisible(reply)
         placeholder: (page.asked !== null ? "Answer in Dialog" : "Reply in Dialog") + " (Ctrl+Enter sends)"
-        onSubmitted: { (page.assignable ? resumeButton : replyButton).clicked(); page.restoreFocus(); }
+        onSubmitted: { replyButton.clicked(); page.restoreFocus(); }
         onEscaped: page.restoreFocus()
       }
       Row {
         visible: page.editable
         spacing: 8
         PressTab {
+          id: replyButton
+          text: "Reply"; kind: "secondary"
+          onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text }); reply.text = ""; }
+        }
+        PressTab {
           id: resumeButton
           visible: page.assignable
-          text: "Reply and resume"; kind: "primary"
+          text: "Reply and resume"; kind: "secondary"
           onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text, resume: true }); reply.text = ""; }
         }
         PressTab {
-          id: replyButton
-          text: "Reply"; kind: page.assignable ? "secondary" : "primary"
-          onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text }); reply.text = ""; }
+          id: doneButton
+          visible: page.closable
+          text: reply.text.trim() !== "" ? "Reply and close" : "Done"; kind: "secondary"
+          onClicked: {
+            if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text, close: true }); reply.text = ""; }
+            else page.send({ action: "state", state: "DONE" });
+          }
         }
       }
 
@@ -602,13 +621,17 @@ Item {
             text: (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here; DONE may sync back."
             color: Theme.surfaceMuted
           }
-          // The roster's clankers first, each on its own host; then a bare harness, which needs one.
+          // The roster's clankers first, each on its own host; then, on a line of its own, a bare harness, which runs
+          // nameless and needs a host picked.
           FieldRow {
             id: handRow
             visible: page.assignable && page.handoff === null
             label: "Hand to"
             selected: page.keyboardFocused && page.activeItemKey === "handTo"
             onSelectedChanged: if (selected) page.ensureVisible(handRow)
+            Column {
+            width: parent.width
+            spacing: 8
             Flow {
               width: parent.width
               spacing: 5
@@ -624,6 +647,11 @@ Item {
                   onClicked: page.handoff = { agent: modelData.slug, name: modelData.name, host: modelData.host, when: "", fixed: true }
                 }
               }
+            }
+            Flow {
+              width: parent.width
+              spacing: 5
+              Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleLook ? "nameless:" : "NAMELESS"; color: Theme.surfaceMuted }
               Repeater {
                 model: page.dispatch?.agents ?? ["pi", "claude"]
                 delegate: Stamp {
@@ -636,6 +664,7 @@ Item {
                   onClicked: page.handoff = { agent: modelData, name: modelData, host: page.host !== "" ? page.host : (page.dispatch?.host ?? ""), when: "", fixed: false }
                 }
               }
+            }
             }
           }
           // Nothing is queued until the user confirms who, where and when.

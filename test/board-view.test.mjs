@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("three columns start balanced at 1296 px, grow together toward comfortable caps, and fall back to tabs below", () => {
@@ -405,4 +405,25 @@ test("a daemon's scheduled epoch wins over the desktop or phone's local clock", 
 	const edited = pendingTask(task, { action: "schedule", when: "2026-12-01" }, "Alex");
 	assert.equal(edited.scheduledAt, undefined);
 	assert.notEqual(startsAt(edited, "2026-11-07", task.scheduledAt), "now");
+});
+
+test("a page names the clanker a task names, not the harness its session ran, and says how old its question is", () => {
+	const t = task("id:pax", {
+		title: "Stage 3", state: "EVAL", host: "kit", agent: "pax", sessions: ["herdr:kit/claude:b@t2"], asked: "[2026-11-29 Sun 23:02]",
+		dialog: [{ who: "Pax", at: "[2026-11-29 Sun 23:02]", text: "Biggs or Pax?" }],
+	});
+	const now = new Date(2026, 11, 4, 21, 0).getTime();
+	const d = taskDetail(t, "Alex", "2026-12-04", now);
+	assert.deepEqual([d.agent, d.agents, d.harness], ["pax", ["pax"], "claude"], "the harness still colours its notes");
+	assert.equal(d.facts, "pax on kit");
+	assert.equal(d.askedAgo, "5 days ago");
+	assert.equal(d.ask, "0", "a clanker's signed question leads the page");
+	const fallback = taskDetail(task("id:f", { state: "TODO", agent: "bolt pi", host: "kit" }), "Alex", "2026-12-04", now);
+	assert.deepEqual([fallback.agent, fallback.agents], ["bolt", ["bolt", "pi"]]);
+	const bare = taskDetail(task("id:b", { state: "TODO", agent: "pi", sessions: ["herdr:kit/claude:c@t3"] }), "Alex", "2026-12-04", now);
+	assert.deepEqual(bare.agents, ["claude"], "a bare harness task shows what its newest session ran, as before");
+	assert.equal(taskDetail(task("id:n", { state: "EVAL" }), "Alex", "2026-12-04", now).askedAgo, "");
+	assert.equal(agoWords(now - 3 * 3600_000, now), "3 h ago");
+	assert.equal(agoWords(now - 26 * 3600_000, now), "1 day ago");
+	assert.equal(pendingTask(t, { action: "reply", text: "Moot now", close: true }).state, "DONE");
 });

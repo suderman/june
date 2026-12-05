@@ -305,6 +305,20 @@ check "leaving EVAL answers the question" bash -c "! grep -q '^:ASKED:' '$repeat
 run finish 00000000-0000-0000-0000-000000000006 ASK "Again?" >/dev/null
 run finish 00000000-0000-0000-0000-000000000006 EVAL "Done after all." >/dev/null
 check "a plain EVAL finish is ready for review, not a question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
+# A roster clanker's run signs its Dialog entries with the card's name, not "Agent".
+mkdir -p "$XDG_STATE_HOME/org-dispatch"
+printf '{"id":"00000000-0000-0000-0000-000000000006","agent":"claude","status":"running","card":"{\\"slug\\":\\"pax\\",\\"name\\":\\"Pax\\"}"}\n' >"$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"
+emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
+  (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
+run finish 00000000-0000-0000-0000-000000000006 ASK "Biggs or Pax?" >/dev/null
+check "a clanker's question is signed with its name" line "$repeat_file" '^- Pax .*: Biggs or Pax?$'
+printf '{"id":"00000000-0000-0000-0000-000000000006","agent":"claude","status":"running","card":"{\\"slug\\":\\"odd\\",\\"name\\":\\"not a name\\"}"}\n' >"$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"
+emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
+  (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
+run finish 00000000-0000-0000-0000-000000000006 ASK "Which one?" >/dev/null
+check "a name Dialog cannot read falls back to Agent" line "$repeat_file" '^- Agent .*: Which one?$'
+rm -f "$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"
+run finish 00000000-0000-0000-0000-000000000006 EVAL "Settled." >/dev/null
 
 # Prompt: the retry rule appears only when Jon allowed a retry.
 render() {

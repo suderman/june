@@ -417,6 +417,37 @@ check "a reply refuses unknown fields" has "$(run reply "$reply_file" "Hand off"
 check "refused replies write nothing" cmp -s "$reply_file" "$fixture/reply-once"
 check "a reply releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
 
+withdraw_file="$HOME/org/withdraw.org"
+cat >"$withdraw_file" <<'EOF'
+* EVAL Who does it
+:PROPERTIES:
+:ID: 22222222-2222-4333-8444-555555555555
+:AGENT: pax
+:ASKED: [2026-11-29 Sun 23:02]
+:END:
+Body.
+
+** Dialog
+- Pax [2026-11-29 Sun 23:02]: Biggs or Pax?
+* TODO After
+EOF
+withdraw_id=id:22222222-2222-4333-8444-555555555555
+withdraw_rev=$(printf '%s' "$(sed '/^\* TODO After/,$d' "$withdraw_file")" | sha256sum | cut -d' ' -f1)
+cp "$withdraw_file" "$fixture/withdraw-before"
+check "withdraw-question refuses a stale revision" has "$(run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w","note":"Biggs did it."}')" "revision changed"
+check "withdraw-question refuses a missing note" has "$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\" \"}")" "one-line note"
+check "refused withdrawals write nothing" cmp -s "$withdraw_file" "$fixture/withdraw-before"
+out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
+check "withdraw-question reports the write" has "$out" '"written":true'
+check "withdraw-question removes ASKED" lacks_line "$withdraw_file" '^:ASKED:'
+check "withdraw-question keeps EVAL and the agent" bash -c "grep -q '^\* EVAL Who does it' '$withdraw_file' && grep -q '^:AGENT: pax' '$withdraw_file'"
+check "withdraw-question records June's note in Dialog" line "$withdraw_file" '^- June \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Withdrew the question\. Jon had Biggs finish it in separate tasks\.$'
+cp "$withdraw_file" "$fixture/withdraw-once"
+out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
+check "a replayed withdrawal writes nothing" bash -c "grep -q '\"written\":false' <<<'$out' && cmp -s '$withdraw_file' '$fixture/withdraw-once'"
+check "withdraw-question refuses a task that asks nothing" has "$(run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w2","note":"x"}')" "asks nothing"
+check "withdraw-question refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w3","note":"x"}')" "not a coding worker"
+
 cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 # Existing command docstrings exceed Emacs's width limit; check code warnings.
 compile=$(emacs -Q --batch -L "$org/dispatch" -L "$fixture" -l "$fixture/org-edit.el" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" "$fixture/org-author.el" 2>&1 | grep -v '^Loading' || true)

@@ -128,7 +128,10 @@ internal fun TaskDocket(
         val renamable = !readOnly && d.optBoolean("renamable")
         val agent = d.optString("agent")
         val host = d.optString("host")
-        val agentName = clankers.firstOrNull { it.slug == agent }?.name ?: agent
+        // Who the task names, by the clankers' own names (Pax, not pax), or the harness a nameless task ran.
+        val agentName = d.optJSONArray("agents").strings().ifEmpty { listOf(agent) }
+            .joinToString(", ") { a -> clankers.firstOrNull { it.slug == a }?.name ?: a }
+        val closable = editable && "DONE" in next
         val busy = d.optBoolean("busy")
 
         // The slip: band, title and stamp, then its stub of who and when below the tear.
@@ -190,30 +193,35 @@ internal fun TaskDocket(
         val ask = d.optString("ask")
         val asked = dialog.firstOrNull { it.optString("key") == ask && ask.isNotEmpty() }
         if (asked != null) {
-            item { SectionRule("ASKS YOU", alert = true) }
+            // How long it has waited, so a days-old question reads as one.
+            val ago = d.optString("askedAgo")
+            item { SectionRule(if (ago.isEmpty()) "ASKS YOU" else "ASKS YOU · ${ago.uppercase()}", alert = true) }
             item(key = "ask|$ask") { DialogNote(asked, d.optString("harness"), colours, key, lead = true) }
         }
         val rest = dialog.filter { it !== asked }
         item { SectionRule(if (asked != null) "EARLIER IN DIALOG · ${rest.size}" else "DIALOG") }
         if (dialog.isEmpty()) item { Text("No Dialog yet.", style = t.lettering.copy(color = p.muted)) }
         for (e in rest) item(key = "dialog|" + e.optString("key")) { DialogNote(e, d.optString("harness"), colours, key) }
-        // A reply in the user's name; with resume, the task goes back to its clanker with it.
+        // A reply in the user's name; with resume, the task goes back to its clanker with it; Done closes it, with the
+        // reply first when there is one. None leads: a question can be settled by any of them.
         if (editable) item {
             Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MemoField(reply, { reply = it }, if (asked != null) "Answer in Dialog" else "Reply in Dialog")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val send = { resume: Boolean ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val send = { then: String ->
                         if (reply.isNotBlank()) {
                             val change = JSONObject().put("action", "reply").put("text", reply)
-                            if (resume) change.put("resume", true)
+                            if (then.isNotEmpty()) change.put(then, true)
                             actions.edit(key, change, null)
                             reply = ""
                         }
                     }
-                    if (assignable) {
-                        PressTab("Reply and resume", { send(true) }, kind = Press.Primary)
-                        PressTab("Reply", { send(false) })
-                    } else PressTab("Reply", { send(false) }, kind = Press.Primary)
+                    PressTab("Reply", { send("") })
+                    if (assignable) PressTab("Reply and resume", { send("resume") })
+                    if (closable) PressTab(if (reply.isBlank()) "Done" else "Reply and close", {
+                        if (reply.isBlank()) actions.edit(key, JSONObject().put("action", "state").put("state", "DONE"), JSONObject().put("action", "state").put("state", state).put("undo", true))
+                        else send("close")
+                    })
                 }
             }
         }
@@ -242,11 +250,17 @@ internal fun TaskDocket(
                         }
                     }
                     if (locked) Text("${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here; DONE may sync back.", Modifier.padding(12.dp), style = t.meta.copy(color = p.surfaceMuted))
-                    // The roster's clankers first, each on its own host; then a bare harness, which needs one.
+                    // The roster's clankers first, each on its own host; then, on a line of its own, a bare harness, which
+                    // runs nameless and needs a host picked.
                     if (assignable && held == null) FieldRow("Hand to") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (c in clankers) Stamp(c.name, colours.frame(c.harness, p), on = false, tilt = 0f) { handoff = Handoff(c.slug, c.host, "", c.name, fixed = true) }
-                            for (a in agents) Stamp(a, colours.frame(a, p), on = false, tilt = 0f) { handoff = Handoff(a, host.ifEmpty { defaultHost }, "") }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (c in clankers) Stamp(c.name, colours.frame(c.harness, p), on = false, tilt = 0f) { handoff = Handoff(c.slug, c.host, "", c.name, fixed = true) }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (p.console) "nameless:" else "NAMELESS", Modifier.padding(top = 9.dp, end = 4.dp), style = t.label.copy(color = p.surfaceMuted))
+                                for (a in agents) Stamp(a, colours.frame(a, p), on = false, tilt = 0f) { handoff = Handoff(a, host.ifEmpty { defaultHost }, "") }
+                            }
                         }
                     }
                     // Nothing is queued until the user confirms who, where and when.

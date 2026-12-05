@@ -621,6 +621,48 @@ Dialog stays append-only and last; no state, schedule or worker changes."
     (org-edit--at file heading
                   (lambda () (org-dispatch--append "Dialog" (org-dispatch--entry who text))))))
 
+;; June's withdrawal of a question the user has already settled elsewhere, or
+;; that work he directed made moot: the task stays EVAL, ready for review.
+(defun org-edit-withdraw-question ()
+  "Withdraw the question an EVAL task puts to the user: JSON with revision,
+request and note.  Removes ASKED and records the note in Dialog under the
+dispatcher lock, keeping state, ID, planning, agents and history."
+  (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "withdraw-question FILE id:UUID JSON"))
+               (spec (json-parse-string json :object-type 'plist))
+               (revision (plist-get spec :revision)) (request (plist-get spec :request))
+               (note (plist-get spec :note))
+               (create-lockfiles t) (file-precious-flag t) (result nil))
+    (cl-loop for (key _value) on spec by #'cddr do
+             (unless (memq key '(:revision :request :note))
+               (error "unknown withdraw-question field %s" key)))
+    (unless (and (string-match-p "\\`id:[[:alnum:]][[:alnum:]-]*\\'" heading)
+                 (stringp revision) (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)
+                 (stringp request) (not (string-empty-p request))
+                 (stringp note) (not (string-empty-p (string-trim note)))
+                 (not (string-match-p "[\n\r]" (concat request note))))
+      (error "withdraw-question needs id:UUID, revision SHA256, request and one-line note"))
+    (when (org-edit--worker-p) (error "only June withdraws a question, not a coding worker"))
+    (setq file (org-edit--live-file file))
+    (org-edit--at
+     file heading
+     (lambda ()
+       (let ((replay (equal request (org-entry-get nil "JUNE_WITHDRAW"))))
+         (unless replay
+           (unless (equal (org-get-todo-state) "EVAL")
+             (error "only an EVAL task's question can be withdrawn; found %s"
+                    (or (org-get-todo-state) "no state")))
+           (unless (org-entry-get nil "ASKED") (error "the task asks nothing"))
+           (unless (equal revision (secure-hash 'sha256 (encode-coding-string
+                                   (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
+             (error "task revision changed; read the whole task and Dialog again"))
+           (org-entry-delete nil "ASKED")
+           (org-entry-put nil "JUNE_WITHDRAW" request)
+           (org-dispatch--append "Dialog" (org-dispatch--entry "June"
+             (format "Withdrew the question. %s" (string-trim note)))))
+         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
+                        (written . ,(if replay :false t)))))) t)
+    (princ (concat (org-dispatch--json result) "\n"))))
+
 (defun org-edit-update-task ()
   "Update a task's title and/or Scope, keeping state, planning and history.
 SPEC is JSON with revision, request, note and optional title and scope.

@@ -494,6 +494,16 @@ usable, reason and next, or nil when june cannot say."
                      (json-parse-string (plist-get state :card) :object-type 'alist :null-object nil :false-object nil)))))
     (or (alist-get 'slug card) (plist-get state :agent) "pi")))
 
+(defun org-dispatch--state-worker-name (state)
+  "Who STATE's worker signs Dialog as: its roster card's name, else Agent.
+The name must read as a Dialog author (src/board.ts parseDialog)."
+  (let ((card (and (plist-get state :card)
+                   (ignore-errors
+                     (json-parse-string (plist-get state :card) :object-type 'alist :null-object nil :false-object nil)))))
+    (let ((name (alist-get 'name card)))
+      (if (and (stringp name) (let ((case-fold-search nil))
+                                 (string-match-p "\\`[[:upper:]][[:alnum:]_-]*\\(?: [[:upper:]][[:alnum:]_-]*\\)?\\'" name))) name "Agent"))))
+
 (defun org-dispatch--record-run (phase state &optional outcome note)
   "Best-effort record of a run start or end in June's database.
 Calls `june agents record'; never fails a pass or blocks when june is absent."
@@ -3047,7 +3057,7 @@ ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
                (cond
                 (ask nil)
                 ((equal todo "HOLD")
-                 (org-dispatch--append "Dialog" (org-dispatch--entry "Agent" note)))
+                 (org-dispatch--append "Dialog" (org-dispatch--entry (org-dispatch--state-worker-name state) note)))
                 ((and (equal todo "DONE") (plist-get task :repeat))
                  (org-dispatch--remove-section "Dialog")
                  (org-dispatch--log-run id "DONE" (plist-get task :todo) note)))
@@ -3057,7 +3067,7 @@ ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
                (org-todo todo)
                ;; A plain EVAL is ready for review; only a question asks Jon.
                (org-entry-delete nil "ASKED")
-               (when ask (org-dispatch--ask "Agent" note))
+               (when ask (org-dispatch--ask (org-dispatch--state-worker-name state) note))
                (if ask "EVAL (asked)" (org-get-todo-state))))))
     (when state
       (org-dispatch--save-state (plist-put state :status "finished"))

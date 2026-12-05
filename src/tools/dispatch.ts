@@ -101,6 +101,18 @@ function checkAgent(agent: string | undefined, agents: readonly string[]): void 
 	throw new Error(`The agent is one of ${agents.join(", ")}`);
 }
 
+/**
+ * Clankers a resume note names that do not run the task: their card names, as written, at word boundaries. A note
+ * that names only other clankers hands the work over in words while the drawer keeps the old agent, so the dispatcher
+ * would wake the wrong one (Pax on November 29, told Biggs was taking over). Empty when the note also names one of
+ * the task's own agents, or names none.
+ */
+export function strangersIn(note: string, roster: readonly Card[], current: readonly string[]): string[] {
+	const named = roster.filter((card) => new RegExp(`(?<![\\p{L}\\p{N}])${card.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u").test(note));
+	if (named.some((card) => current.includes(card.slug))) return [];
+	return named.map((card) => card.name);
+}
+
 /** One date and an optional start time, without a range, repeater, or warning, which a one-off queued task has no use for. */
 const START = /^<\d{4}-\d{2}-\d{2} [A-Za-z]{2,3}(?: \d{2}:\d{2})?>$/;
 
@@ -475,6 +487,12 @@ export class Dispatch {
 			if ((request.liveContent !== undefined || /^:LIVE_CONTENT(?:_SCOPE)?:/m.test(properties)) && !request.revision)
 				throw new Error("Live-content approval needs the fresh revision from org_read_task, including when retaining or revoking it");
 			if (request.revision && request.revision !== task.revision) throw new Error("task revision changed; read the task and Dialog again");
+			if (request.agent === undefined) {
+				const current = (/^[ \t]*:AGENTS?:[ \t]+(.+)$/m.exec(properties)?.[1] ?? "").trim().split(/\s+/).filter(Boolean);
+				const strangers = strangersIn(request.note, rosterCards(this.#config), current);
+				if (strangers.length > 0)
+					throw new Error(`Your note names ${strangers.join(" and ")}, but the task runs as ${current.join(" ") || "its default agent"}, so the dispatcher would wake that agent, not ${strangers.join(" or ")}. Nothing was written. To hand it over, pass agent with the clanker's lowercase name; to keep its own agent, pass agent: ${current[0] ?? "its harness"}.`);
+			}
 			for (const host of new Set(task.herdrSessions.map((session) => session.host))) {
 				const agents = await herdr.agents(host);
 				// A live agent without a status is unknown, which counts as active.
@@ -582,6 +600,29 @@ export class Dispatch {
 			return { ...result, file: this.#org.rel(path) };
 		} catch (cause) {
 			throw new Error("org-edit did not confirm the pause; re-read the whole task and Dialog before retrying", { cause });
+		}
+	}
+
+	/** Withdraw the question an EVAL task puts to the user, once settled elsewhere; the task stays EVAL for review. */
+	async withdraw(request: StopTaskRequest) {
+		const { file, heading, revision, key, note } = request;
+		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(heading)) throw new Error("heading must be id:UUID of the asking task");
+		if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
+		if (!note.trim() || /[\n\r]/.test(note)) throw new Error(`note must be one non-empty line saying what settled the question`);
+		const path = await this.#target(file);
+		const out = await this.#commands.edit([
+			"withdraw-question", path, heading, JSON.stringify({ revision, request: key, note: note.trim() }),
+		], 120_000).catch((error: Error) => {
+			if (/usage: org-edit todo\|schedule\|deadline|not a resident Org command/.test(error.message))
+				throw new Error(`The installed org-edit cannot withdraw questions yet and wrote nothing; ${user()} needs to pull June on this host.`);
+			throw error;
+		});
+		try {
+			const result = JSON.parse(out.trim().split("\n").at(-1)!) as { id: string; state: string | null; written: boolean };
+			if (heading !== `id:${result.id}` || typeof result.written !== "boolean") throw new Error("unexpected withdraw result");
+			return { ...result, file: this.#org.rel(path) };
+		} catch (cause) {
+			throw new Error("org-edit did not confirm the withdrawal; re-read the task before retrying", { cause });
 		}
 	}
 
@@ -1013,6 +1054,24 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 					const note = result.written
 						? "The task is at HOLD with its schedule kept; no worker was started or stopped. Now re-read it, make the change, and requeue it with org_resume_task in this same turn."
 						: "This pause was already recorded. Nothing was written on replay; re-read the task before you change or resume it.";
+					return { output: [{ type: "text", text: `${JSON.stringify(result, null, 1)}\n${note}` }] };
+				},
+			}),
+			defineTool({
+				name: "org_withdraw_question",
+				description: `When an EVAL task still asks ${user()} a question (ASKED) that is already settled, withdraw it: ${user()} answered it in conversation or elsewhere, or work ${user()} directed made it moot, such as other tasks that did the work. Read the whole task and Dialog first. It removes ASKED, records your note in Dialog in one locked save, and leaves the task EVAL, ready for review, so the boards stop counting it as a question and your follow reports it as ready. Never use it to skip a question ${user()} has not settled, and never write a reconciliation paragraph into the task instead. If the work is finished and the task is yours, close it afterwards with org_complete_task; if ${user()} wants it worked on, use org_resume_task instead, which answers the question by itself.`,
+				parameters: obj({
+					file: str({ description: "Org agenda file under ~/org" }),
+					heading: str({ description: "id:UUID of the EVAL task, from org_read_task" }),
+					revision: str({ description: "Exact revision returned by org_read_task" }),
+					note: str({ description: `One line saying what settled it, naming ${user()} rather than writing you, with links to the tasks that did the work` }),
+				}),
+				replay: "safe",
+				execute: async (args, api) => {
+					const result = await dispatch.withdraw({ ...args, key: `${instance}:${api.taskId}` });
+					const note = result.written
+						? "The question is withdrawn and the task is EVAL, ready for review. Close it with org_complete_task if it is yours and finished; otherwise tell the user in a line what is left."
+						: "This withdrawal was already recorded. Nothing was written on replay.";
 					return { output: [{ type: "text", text: `${JSON.stringify(result, null, 1)}\n${note}` }] };
 				},
 			}),
