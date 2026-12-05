@@ -62,18 +62,23 @@ A number is a line; anything else goes to `org-link-search'."
                (forward-line (1- (string-to-number search))))
       (org-link-search search))))
 
-(defun june--frame ()
+(defun june--frame (&optional new)
   "June's frame, made the first time a link opens on a graphical display.
-Without one, or with `june-frame-name' nil, the selected frame."
-  (or (when-let* ((name june-frame-name)
-                  (frame (seq-find (lambda (frame) (frame-parameter frame 'june))
-                                   (frame-list))))
-        (unless (equal (frame-parameter frame 'name) name)
-          (set-frame-parameter frame 'name name))
-        frame)
+With NEW, always a new one.  Without a graphical display, or with
+`june-frame-name' nil, the selected frame."
+  (or (unless new
+        (when-let* ((name june-frame-name)
+                    (frame (seq-find (lambda (frame) (frame-parameter frame 'june))
+                                     (frame-list))))
+          (unless (equal (frame-parameter frame 'name) name)
+            (set-frame-parameter frame 'name name))
+          frame))
       (let ((shown (if (display-graphic-p)
                        (selected-frame)
-                     (seq-find #'display-graphic-p (frame-list)))))
+                     (seq-find (lambda (frame)
+                                 (and (display-graphic-p frame)
+                                      (not (frame-parameter frame 'june))))
+                               (frame-list)))))
         (if (and june-frame-name shown)
             (with-selected-frame shown
               (let ((frame (make-frame `((name . ,june-frame-name) (june . t)))))
@@ -107,11 +112,13 @@ A fresh June frame's only tab becomes NAME."
           (setq june--indirect t)
           (current-buffer)))))
 
-(defun june--show (buffer search)
-  "Show BUFFER in the selected window at SEARCH, alone when it is a heading.
+;; The buffer to show for a link, prepared without a window, so that
+;; Android can show it in a frame made later.
+(defun june--prepare (buffer search)
+  "The buffer to show for SEARCH in BUFFER, with its point there.
 A heading narrows an indirect buffer to its subtree, showing the entry
 and its child headings as one TAB on the folded heading does.  Anything
-else shows BUFFER itself, at SEARCH."
+else is BUFFER itself, at SEARCH."
   (let ((heading (with-current-buffer buffer
                    (save-restriction
                      (widen)
@@ -121,16 +128,41 @@ else shows BUFFER itself, at SEARCH."
                             (june--heading-p)
                             (point)))))))
     (if (not heading)
-        (progn (switch-to-buffer buffer)
-               (june--search search))
-      (switch-to-buffer (june--indirect buffer))
-      (widen)
-      (goto-char heading)
-      (org-narrow-to-subtree)
-      (org-fold-hide-subtree)
-      (org-fold-show-entry)
-      (org-fold-show-children)
-      (goto-char (point-min)))))
+        (with-current-buffer buffer
+          (june--search search)
+          buffer)
+      (with-current-buffer (june--indirect buffer)
+        (widen)
+        (goto-char heading)
+        (org-narrow-to-subtree)
+        (org-fold-hide-subtree)
+        (org-fold-show-entry)
+        (org-fold-show-children)
+        (goto-char (point-min))
+        (current-buffer)))))
+
+(defun june--show (buffer)
+  "Show BUFFER in the selected window at BUFFER's point."
+  (let ((point (with-current-buffer buffer (point))))
+    (switch-to-buffer buffer)
+    (goto-char point)))
+
+(defun june--tab-name (buffer)
+  "The tab for BUFFER's file: notes.org<june> is the tab notes<june>."
+  (replace-regexp-in-string "\\.org\\(<\\|\\'\\)" "\\1" (buffer-name buffer)))
+
+(defvar june--replacing nil
+  "Non-nil while a new June frame replaces the old one on Android.")
+
+(defvar june--tabs nil
+  "The tabs of June's frame on Android, oldest first, as (NAME . BUFFER).")
+
+(defcustom june-android-delay 0.5
+  "Seconds to wait on Android before showing June's frame.
+A window started while Emacs still answers the link opens behind the
+one the link brought forward, so the frame is made after that."
+  :type 'number
+  :group 'june-links)
 
 (defun june-open (path &optional search)
   "Open PATH from a link June wrote, then find SEARCH as an Org file link does.
@@ -142,32 +174,46 @@ line number, or text; nothing in it is evaluated.
 The file opens in June's frame (see `june-frame-name') in a tab of its
 own.  A search that lands on an Org heading narrows to that heading in
 an indirect buffer, so the file shown in other frames is not narrowed."
-  (let* ((buffer (find-file-noselect (june--file path)))
-         (frame (june--frame)))
-    (select-frame frame)
-    (when (frame-parameter frame 'june)
-      ;; notes.org<june> is the tab notes<june>.
-      (june--tab (replace-regexp-in-string "\\.org\\(<\\|\\'\\)" "\\1"
-                                           (buffer-name buffer))))
-    (june--show buffer search)
-    (when (and (featurep 'android) (frame-parameter frame 'june))
-      (june--android-raise frame))
-    (select-frame-set-input-focus frame)
+  (let* ((base (find-file-noselect (june--file path)))
+         (buffer (june--prepare base search))
+         (name (june--tab-name base)))
+    (if (and (featurep 'android) june-frame-name)
+        (progn
+          (setf (alist-get name june--tabs nil 'remove #'equal) nil)
+          (setq june--tabs (append june--tabs (list (cons name buffer))))
+          (run-at-time june-android-delay nil #'june--android-show name))
+      (let ((frame (june--frame)))
+        (select-frame frame)
+        (when (frame-parameter frame 'june)
+          (june--tab name))
+        (june--show buffer)
+        (select-frame-set-input-focus frame)))
     nil))
 
-(defun june--android-raise (frame)
-  "Bring June's FRAME to the front on Android.
+(defun june--android-show (name)
+  "Show June's tabs in a new frame on Android, with the tab NAME selected.
 Raising a frame does nothing there, and the link's intent brings forward
-Emacs's first window instead.  Unmapping FRAME ends its activity, and
-mapping it again starts a new one in a task of its own, which Android
-puts in front."
-  (make-frame-invisible frame t)
-  (make-frame-visible frame))
+Emacs's first window, so an old June frame cannot be brought back.  A new
+frame starts an activity in a task of its own, which Android puts in
+front; the old frame, whose window may already have ended, is deleted."
+  (setq june--tabs (seq-filter (lambda (tab) (buffer-live-p (cdr tab))) june--tabs))
+  (let ((old (seq-filter (lambda (frame) (frame-parameter frame 'june)) (frame-list)))
+        (frame (june--frame t)))
+    (select-frame frame)
+    (dolist (tab june--tabs)
+      (june--tab (car tab))
+      (june--show (cdr tab)))
+    (june--tab name)
+    (let ((june--replacing t))
+      (dolist (frame old)
+        (when (frame-live-p frame) (delete-frame frame t))))
+    (select-frame-set-input-focus frame)))
 
 (defun june--forget-frame (frame)
   "Kill the indirect buffers June made when her FRAME closes.
 Their text is the file's, so nothing is lost."
-  (when (frame-parameter frame 'june)
+  (when (and (frame-parameter frame 'june) (not june--replacing))
+    (setq june--tabs nil)
     (dolist (buffer (buffer-list))
       (when (and (buffer-local-value 'june--indirect buffer)
                  (not (seq-some (lambda (window)

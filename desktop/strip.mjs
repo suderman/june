@@ -186,29 +186,45 @@ export function momentOf(url) {
  * search as strings, so they are quoted as Lisp strings (JSON's escapes are Lisp's) and never read as code, and the
  * form goes to the script as $1, never into its text. -r evaluates it in a graphical frame, made if there is none;
  * june-open then shows the link in June's own frame, titled "June Emacs". Emacs cannot take focus from June on
- * Hyprland, which would only mark it urgent, so Hyprland brings that frame to the workspace in view, focuses it and
- * centres it. An older Hyprland without Lua only focuses it.
+ * Hyprland, which would only mark it urgent, so once that frame is mapped Hyprland places and focuses it: exactly
+ * over June's window when the link came from it (the script's parent is June's process), else centred on the
+ * workspace in view. An older Hyprland without Lua only focuses it.
  */
 export function emacsCall(url) {
 	const [path, ...rest] = url.slice("file:".length).split("::");
 	const script = [
 		'emacsclient -r -n --eval "$1" >/dev/null || exit',
 		"command -v hyprctl >/dev/null || exit 0",
-		`hyprctl eval '${HYPR_SHOW_EMACS}' >/dev/null 2>&1 || hyprctl dispatch focuswindow 'title:^June Emacs$' >/dev/null 2>&1`,
+		"i=0; while [ $i -lt 20 ] && ! hyprctl clients 2>/dev/null | grep -q 'title: June Emacs$'; do sleep 0.1; i=$((i+1)); done",
+		`hyprctl eval '${HYPR_SHOW_EMACS[0]}'"$PPID"'${HYPR_SHOW_EMACS[1]}' >/dev/null 2>&1 || hyprctl dispatch focuswindow 'title:^June Emacs$' >/dev/null 2>&1`,
 		"exit 0",
 	].join("\n");
 	return ["sh", "-c", script, "june-open", `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`];
 }
 
-/** Hyprland Lua that moves June's Emacs frame to the workspace in view, focuses it and centres it. No single quotes. */
+/**
+ * Hyprland Lua, split around the opener's parent process id, that brings June's Emacs frame to June: onto June's
+ * window from that process, at its place and size, so the two overlap exactly, or else centred on the workspace in
+ * view; then focuses it. No single quotes.
+ */
 const HYPR_SHOW_EMACS = [
-	"(function()",
-	'local w = "title:^June Emacs$"',
-	"hl.dispatch(hl.dsp.window.move({ workspace = tostring(hl.get_active_workspace().id), window = w, follow = false }))",
-	"hl.dispatch(hl.dsp.focus({ window = w }))",
-	'local a = hl.get_active_window(); if a and a.title == "June Emacs" then hl.dispatch(hl.dsp.window.center()) end',
-	"end)()",
-].join(" ");
+	[
+		"(function(pid)",
+		'local w = "title:^June Emacs$"',
+		"local june",
+		'for _, x in ipairs(hl.get_windows()) do if x.pid == pid and x.mapped and x.title == "June" then june = x end end',
+		"local ws = june and june.workspace and june.workspace.id or hl.get_active_workspace().id",
+		"hl.dispatch(hl.dsp.window.move({ workspace = tostring(ws), window = w, follow = false }))",
+		"if june then",
+		"hl.dispatch(hl.dsp.window.resize({ x = june.size.x, y = june.size.y, window = w }))",
+		"hl.dispatch(hl.dsp.window.move({ x = june.at.x, y = june.at.y, window = w }))",
+		"end",
+		"hl.dispatch(hl.dsp.focus({ window = w }))",
+		'if not june then local a = hl.get_active_window(); if a and a.title == "June Emacs" then hl.dispatch(hl.dsp.window.center()) end end',
+		"end)(",
+	].join(" "),
+	")",
+];
 
 // Org's emphasis, as src/org.ts reads it: a marker after a space or opening punctuation, no space just inside, and
 // closing punctuation after, so /home/alex/ stays a path and snake_case_name a name.

@@ -124,27 +124,41 @@
         (set-frame-parameter frame 'june nil)
         (set-frame-parameter frame 'june-fresh nil)))))
 
-;; Raising a frame does nothing on Android, so June's frame is unmapped and mapped again.
-(ert-deftest june-links-android-brings-the-frame-forward ()
-  (let ((frame (selected-frame)) (featurep (symbol-function 'featurep)) calls)
+;; Raising a frame does nothing on Android and a window started while Emacs
+;; answers the link opens behind, so June's frame is made anew a moment later.
+(ert-deftest june-links-android-shows-a-new-frame-later ()
+  (let ((frame (selected-frame)) (featurep (symbol-function 'featurep))
+        june--tabs timers tabs deleted)
     (cl-letf (((symbol-function 'featurep)
                (lambda (feature &optional subfeature)
                  (or (eq feature 'android) (funcall featurep feature subfeature))))
-              ((symbol-function 'june--tab) #'ignore)
-              ((symbol-function 'make-frame-invisible) (lambda (f &rest _) (push (list 'hide f) calls)))
-              ((symbol-function 'make-frame-visible) (lambda (f) (push (list 'show f) calls))))
+              ((symbol-function 'run-at-time)
+               (lambda (delay _repeat fn &rest args)
+                 (when (eq fn 'june--android-show) (push (cons delay args) timers))))
+              ((symbol-function 'june--frame) (lambda (&optional new) (should new) frame))
+              ((symbol-function 'june--tab) (lambda (name) (push name tabs)))
+              ((symbol-function 'delete-frame) (lambda (f &rest _) (push f deleted))))
       (unwind-protect
           (test-with-june-project
-            (june-open "~/org/project.org" "*First")
-            (should-not calls)
-            (set-frame-parameter frame 'june t)
-            (set-frame-parameter frame 'name "June")
-            (let ((june-frame-name "June Emacs"))
-              (june-open "~/org/project.org" "*First"))
-            (should (equal (nreverse calls) (list (list 'hide frame) (list 'show frame))))
-            (should (equal (frame-parameter frame 'name) "June Emacs")))
-        (set-frame-parameter frame 'june nil)
-        (set-frame-parameter frame 'name nil)))))
+            (let ((other (generate-new-buffer "other.org")))
+              (unwind-protect
+                  (progn
+                    (june-open "~/org/project.org" "*First")
+                    (should (equal timers `((,june-android-delay "project"))))
+                    (should (equal (car june--tabs) (cons "project" (get-buffer "project.org [June]"))))
+                    (cl-letf (((symbol-function 'find-file-noselect) (lambda (_) other)))
+                      (june-open "~/org/other.org" ""))
+                    (june-open "~/org/project.org" "*Last")
+                    ;; Reopening a file moves its tab last.
+                    (should (equal (mapcar #'car june--tabs) '("other" "project")))
+                    (set-frame-parameter frame 'june t)
+                    (june--android-show "project")
+                    (should (equal (reverse tabs) '("other" "project" "project")))
+                    (should (eq (current-buffer) (get-buffer "project.org [June]")))
+                    (should (looking-at-p "\\* Last"))
+                    (should (equal deleted (list frame))))
+                (kill-buffer other))))
+        (set-frame-parameter frame 'june nil)))))
 
 (ert-deftest june-links-protocol-decodes-path-and-search ()
   (let (opened)
