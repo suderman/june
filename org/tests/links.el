@@ -160,6 +160,26 @@
                 (kill-buffer other))))
         (set-frame-parameter frame 'june nil)))))
 
+(ert-deftest june-links-leave-hides-the-frame-or-opens-june ()
+  (let ((featurep (symbol-function 'featurep)) android calls)
+    (cl-letf (((symbol-function 'featurep)
+               (lambda (feature &optional subfeature)
+                 (if (eq feature 'android) android (funcall featurep feature subfeature))))
+              ((symbol-function 'make-frame-invisible) (lambda (f force) (push (list 'hide f force) calls)))
+              ((symbol-function 'android-browse-url) (lambda (url &rest _) (push (list 'url url) calls))))
+      (june-leave)
+      (setq android t)
+      (june-leave)
+      (should (equal (nreverse calls) '((hide nil t) (url "june://back")))))))
+
+(ert-deftest june-links-show-a-hidden-frame-again ()
+  (let (shown)
+    (cl-letf (((symbol-function 'frame-visible-p) #'ignore)
+              ((symbol-function 'make-frame-visible) (lambda (f) (push f shown))))
+      (test-with-june-project
+        (june-open "~/org/project.org" "*First")
+        (should (equal shown (list (selected-frame))))))))
+
 (ert-deftest june-links-protocol-decodes-path-and-search ()
   (let (opened)
     (cl-letf (((symbol-function 'june-open)

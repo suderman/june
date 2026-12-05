@@ -195,7 +195,7 @@ export function emacsCall(url) {
 	const script = [
 		'emacsclient -r -n --eval "$1" >/dev/null || exit',
 		"command -v hyprctl >/dev/null || exit 0",
-		"i=0; while [ $i -lt 20 ] && ! hyprctl clients 2>/dev/null | grep -q 'title: June Emacs$'; do sleep 0.1; i=$((i+1)); done",
+		"i=0; while [ $i -lt 40 ] && ! hyprctl clients 2>/dev/null | grep -q 'title: June Emacs$'; do sleep 0.05; i=$((i+1)); done",
 		`hyprctl eval '${HYPR_SHOW_EMACS[0]}'"$PPID"'${HYPR_SHOW_EMACS[1]}' >/dev/null 2>&1 || hyprctl dispatch focuswindow 'title:^June Emacs$' >/dev/null 2>&1`,
 		"exit 0",
 	].join("\n");

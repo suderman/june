@@ -24,6 +24,7 @@
 (require 'tab-bar)
 
 (defvar org-protocol-protocol-alist)
+(declare-function android-browse-url "term/android-win" (url &optional send))
 
 (defgroup june-links nil "Open file links from June." :group 'org-link)
 
@@ -151,6 +152,19 @@ else is BUFFER itself, at SEARCH."
   "The tab for BUFFER's file: notes.org<june> is the tab notes<june>."
   (replace-regexp-in-string "\\.org\\(<\\|\\'\\)" "\\1" (buffer-name buffer)))
 
+(defun june-frame-p (&optional frame)
+  "Non-nil when FRAME, or the selected frame, is June's."
+  (frame-parameter frame 'june))
+
+(defun june-leave ()
+  "Go back to June from her frame.
+On the desktop, hide the frame, uncovering June's window; her next link
+shows it again with its tabs.  On Android, open June's app as it was."
+  (interactive)
+  (if (featurep 'android)
+      (android-browse-url "june://back")
+    (make-frame-invisible nil t)))
+
 (defvar june--replacing nil
   "Non-nil while a new June frame replaces the old one on Android.")
 
@@ -183,6 +197,9 @@ an indirect buffer, so the file shown in other frames is not narrowed."
           (setq june--tabs (append june--tabs (list (cons name buffer))))
           (run-at-time june-android-delay nil #'june--android-show name))
       (let ((frame (june--frame)))
+        ;; `june-leave' hides it.
+        (unless (frame-visible-p frame)
+          (make-frame-visible frame))
         (select-frame frame)
         (when (frame-parameter frame 'june)
           (june--tab name))

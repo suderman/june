@@ -89,6 +89,18 @@
             </intent-filter>
         </activity>
 
+        <!-- june://back from another app, such as Emacs leaving June's frame, brings June back as she was left
+             (BackActivity.kt). Not BROWSABLE, so a web page cannot start it. -->
+        <activity android:name=".BackActivity" android:exported="true"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="june" android:host="back" />
+            </intent-filter>
+        </activity>
+
         <!-- The share sheet's "June": shared images, files, or text go into June's chat Outbox (Outbox.kt). -->
         <activity android:name=".ChatShareActivity" android:exported="true" android:label="June"
             android:excludeFromRecents="true" android:noHistory="true"
