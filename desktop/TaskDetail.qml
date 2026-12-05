@@ -315,6 +315,8 @@ Item {
       page.back();
       return true;
     }
+    // n and p flip to the next or previous task wherever the cursor is; N, P and the page keys scroll.
+    if (t === "n" || t === "p") { page.flip(t === "n" ? 1 : -1); return true; }
     const cur = currentItem();
     if (t === "h" || t === "l" || k === "Left" || k === "Right") {
       const d = (t === "h" || k === "Left") ? -1 : 1;
@@ -350,8 +352,8 @@ Item {
       else scrollBy(-96);
       return true;
     }
-    if (t === "n" || t === "N" || k === "PageDown") { scrollBy(Math.max(160, flick.height * 0.75)); return true; }
-    if (t === "p" || t === "P" || k === "PageUp") { scrollBy(-Math.max(160, flick.height * 0.75)); return true; }
+    if (t === "N" || k === "PageDown") { scrollBy(Math.max(160, flick.height * 0.75)); return true; }
+    if (t === "P" || k === "PageUp") { scrollBy(-Math.max(160, flick.height * 0.75)); return true; }
     if (t === "Z" || (ev.shift && k === "Z")) {
       const maxY = Math.max(0, flick.contentHeight - flick.height);
       const atEnd = (navItems.length > 0 && cursorIndex >= navItems.length - 1) || flick.contentY >= maxY - 8;

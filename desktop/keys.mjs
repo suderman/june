@@ -545,9 +545,10 @@ export function helpSections(surface, column, sheet) {
 				title: "Task docket · Navigate",
 				rows: [
 					["j / k", "move item cursor"],
+					["n / p", "next / prev task"],
 					["h / l", "prev / next task (state / clanker pill on those rows)"],
 					["[ / ]", "prev / next section"],
-					["n / p / Z", "scroll / bottom ↔ top"],
+					["N / P / Z", "scroll / bottom ↔ top"],
 					["RET", "activate / fold entry"],
 					["Tab / o", "cycle / toggle Dialog"],
 					["q / Esc / Bksp", "close docket"],
