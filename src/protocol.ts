@@ -113,9 +113,10 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
 /**
  * What this daemon does beyond protocol 1, listed in its hello so a client uses each only when present: `written`
  * (submit's clock fields), `capture` (submit's `kind`), `hidden` (the view state's hidden revision, and resets when it
- * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation).
+ * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
+ * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 

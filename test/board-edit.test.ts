@@ -36,6 +36,9 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await edits.apply(task({ state: "AUTO", revision: "c".repeat(64) }), { action: "schedule", when: "2026-11-30 09:00" }, "r9");
 	await edits.apply(task({ state: "DONE" }), { action: "state", state: "PROG", undo: true }, "r10");
 	await edits.apply(task(), { action: "reply", text: "Biggs finished it.", close: true }, "r11");
+	await edits.apply(task({ state: undefined }), { action: "state", state: "TODO" }, "r12");
+	await edits.apply(task({ state: "HOLD" }), { action: "state", state: "" }, "r13");
+	await edits.apply(task({ state: "EVAL" }), { action: "checkbox", line: 6, text: "Sticks", checked: true, revision: "d".repeat(64) }, "r14");
 	assert.deepEqual(calls, [
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
 		["todo", file, "id:t1", "AUTO", "--expect", "EVAL", "--request", "r2", "--host", "cog", "--agent", "claude", "--who", "Alex", "--note", "Handed to claude on cog from June's board."],
@@ -51,11 +54,19 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["todo", file, "id:t1", "PROG", "--expect", "DONE"],
 		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Biggs finished it." })],
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
+		["todo", file, "id:t1", "TODO", "--expect", "NONE"],
+		["todo", file, "id:t1", "NONE", "--expect", "HOLD"],
+		["checkbox", file, "id:t1", JSON.stringify({ revision: "d".repeat(64), line: 6, text: "Sticks", checked: true })],
 	]);
 	assert.equal(headingOf(task({ id: undefined, path: ["A", "B"] })), "A / B / Hand off");
 	const refused: [TaskEdit, Partial<Task>, RegExp][] = [
 		[{ action: "state", state: "AUTO" as never }, {}, /assign a clanker for AUTO/],
-		[{ action: "state", state: "TODO" }, { state: undefined }, /no state/],
+		[{ action: "state", state: "PROG" }, { state: undefined }, /no state does not go to PROG; its next states are TODO, HOLD, DONE/],
+		[{ action: "state", state: "" }, { state: "PROG" }, /PROG does not go to no state/],
+		[{ action: "state", state: "" }, { state: "TODO", protected: true, file: "asana.org" }, /only TODO or DONE/],
+		[{ action: "checkbox", line: 0, text: "x", checked: true, revision: "d".repeat(64) }, {}, /A tick needs/],
+		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "stale" }, {}, /A tick needs/],
+		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "d".repeat(64) }, { protected: true, file: "asana.org" }, /only TODO or DONE/],
 		[{ action: "assign", agent: "codex" }, {}, /Agent must be one of/],
 		[{ action: "assign", agent: "pi", host: "lux" }, {}, /Host must be one of/],
 		[{ action: "assign", agent: "pi" }, { state: "PROG" }, /Only a TODO, EVAL or HOLD/],
@@ -77,7 +88,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "reply", text: "x", close: true }, { state: "DONE" }, /DONE does not go to DONE/],
 	];
 	for (const [edit, extra, error] of refused) await assert.rejects(edits.apply(task(extra), edit, "r"), error);
-	assert.equal(calls.length, 14, "a refused edit runs nothing; undoing PROG to DONE goes back");
+	assert.equal(calls.length, 17, "a refused edit runs nothing; undoing PROG to DONE goes back");
 });
 
 test("a board edit reports org-edit's own words, and says when the dispatcher held the file too long", async () => {
@@ -137,6 +148,23 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	const running = Object.values(agenda.tasks).find((t) => t.title === "Plain")!;
 	await assert.rejects(edits.apply(running, { action: "title", title: "No" }, "board:r8"), /never running work/);
 	await assert.rejects(edits.apply(exported, { action: "title", title: "Again" }, "board:r6"), /revision changed/, "a stale revision is refused");
+	// A plain heading and back, and a tick at the revision the page read (Org.page), through the real org-edit.
+	const boxed = join(root, "work", "demo", "boxes.org");
+	await writeFile(boxed, "* Reading list\nSCHEDULED: <2026-12-09 Wed>\n:PROPERTIES:\n:ID: 7d2e8e60-3333-4444-8555-666677778888\n:END:\n** Checklist [0/2]\n- [ ] One\n- [ ] Two\n* TODO After\n");
+	const reading = task({ id: "7d2e8e60-3333-4444-8555-666677778888", file: "work/demo/boxes.org", state: undefined, title: "Reading list" });
+	await edits.apply(reading, { action: "state", state: "TODO" }, "r9");
+	assert.match(await readFile(boxed, "utf8"), /^\* TODO Reading list\nSCHEDULED: <2026-12-09 Wed>$/m);
+	await edits.apply({ ...reading, state: "TODO" }, { action: "state", state: "" }, "r10");
+	assert.match(await readFile(boxed, "utf8"), /^\* Reading list\nSCHEDULED: <2026-12-09 Wed>$/m, "back to no state, planning kept");
+	const { Org } = await import("../src/tools/org.ts");
+	// A plain JavaScript module without types, shared with QML and the phone.
+	const heading = "../desktop/heading.mjs";
+	const { readHeading } = await import(heading);
+	const read = await new Org(root).page("work/demo/boxes.org", "id:7d2e8e60-3333-4444-8555-666677778888");
+	const item = readHeading(read.text).sections[0].blocks[0].items[1];
+	await edits.apply(reading, { action: "checkbox", line: item.line, text: item.text, checked: true, revision: read.revision }, "r11");
+	assert.match(await readFile(boxed, "utf8"), /^\*\* Checklist \[1\/2\]\n- \[ \] One\n- \[X\] Two$/m, "the item the page drew is ticked and its cookie counts it");
+	await assert.rejects(edits.apply(reading, { action: "checkbox", line: item.line, text: item.text, checked: false, revision: read.revision }, "r12"), /revision changed/, "a page read before the tick is refused");
 	// A protected file takes the user's TODO or DONE and nothing else; org-edit refuses any other write to it.
 	const asana = join(root, "asana.org");
 	await writeFile(asana, "* TODO Mirrored task\n:PROPERTIES:\n:ID: asana-1\n:ASANA_COMPLETED: false\n:END:\n");

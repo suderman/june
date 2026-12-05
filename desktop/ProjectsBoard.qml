@@ -27,6 +27,9 @@ Item {
   signal open(string link)
   // An edit from a task's page, and what the last one said for the task on show.
   signal edit(string key, var change)
+  // Task headings as the daemon read them, by key, for the task page's views; the page asks for one with wantHeading.
+  property var headings: ({})
+  signal wantHeading(string key)
   property var notice: ({ key: "", text: "" })
   // Who a task can be handed to, and where by default (the agents board's dispatch), and the roster's clankers.
   property var dispatch: null
@@ -239,6 +242,9 @@ Item {
       onRestoreFocus: board.restoreFocus()
       notice: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? board.notice.text : ""
       onEdit: change => board.edit(detailPage.detail?.key ?? board.shownTask, change)
+      heading: board.headings[detailPage.detail?.key ?? board.shownTask] ?? null
+      user: board.user
+      onWantHeading: key => board.wantHeading(key)
     }
   }
 

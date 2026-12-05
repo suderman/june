@@ -1,9 +1,12 @@
-// One task's page in a board column (board.mjs taskDetail) as a work-order docket, as the phone's Docket.kt draws it:
-// the slip with its project, number, title and state stamp, and below its tear who has it and when; then what the
-// task asks and its Dialog, each entry folded to a few lines; the reply on a memo pad; and last the slip's fields to
-// change. See "Restyle the phone boards as task dockets" in the June project notes for why the question comes first.
+// One task's page in a board column, as the phone's Docket.kt draws it: the ticket (board.mjs taskDetail), with the
+// state stamp at its left, its title, and below its tear who has it and when, each field the control that changes it;
+// then one of three views of the heading itself (heading.mjs taskPage of the daemon's heading reply): Task, its own
+// text and sections with checklists to tick; Dialog, the question first, the entries and the reply; and Properties,
+// its drawer grouped. h and l step the views when the cursor is in one, and flip tasks on the ticket. See "Redesign
+// June's Org task detail interface" in the June project notes.
 import QtQuick
 import "board.mjs" as Board
+import "heading.mjs" as Heading
 import "keys.mjs" as KeyNav
 
 Item {
@@ -80,6 +83,70 @@ Item {
   property var dispatch: null
   // The roster's cards (board.mjs rosterView), so a task can be handed to a clanker on its own host.
   property var roster: []
+  // The daemon's heading reply for this task ({ text, revision, line, stale } or { error }), and the user's name, for
+  // the views; the page asks again whenever the boards show the task's revision moved.
+  property var heading: null
+  property string user: ""
+  signal wantHeading(string key)
+  readonly property var org: heading && !heading.error && (heading.text ?? "") !== ""
+    ? Heading.taskPage(heading.text, user, (roster ?? []).map(c => ({ slug: c.slug, name: c.name, harness: c.harness }))) : null
+  // Task, Dialog or Properties; a task flipped back to shows the view it was left on.
+  property string view: "task"
+  property var lastViews: ({})
+  readonly property var views: ["task", "dialog", "properties"]
+  function stepView(d) {
+    const i = views.indexOf(view);
+    view = views[Math.max(0, Math.min(views.length - 1, i + d))];
+    const first = navItems.findIndex(x => x.group === "view");
+    if (first >= 0) cursorIndex = first;
+  }
+  onViewChanged: if (detail) { const v = Object.assign({}, lastViews); v[detail.key] = view; lastViews = v; }
+  readonly property bool hasDialog: org !== null ? org.dialog !== null : (detail?.dialog ?? []).length > 0
+  // The Task view's rows: the heading's text, then each section (closed ones keep their children out), and the
+  // checklist items among them, which the keyboard steps through.
+  property var closedSections: ({})
+  readonly property var taskRows: {
+    const out = [];
+    if (org === null) return out;
+    for (const b of org.body ?? []) out.push({ type: "block", depth: 0, block: b });
+    const walk = (s, depth) => {
+      out.push({ type: "head", depth: depth, section: s });
+      if (closedSections[s.key]) return;
+      for (const b of s.blocks ?? []) out.push({ type: "block", depth: depth + 1, block: b });
+      for (const c of s.children ?? []) walk(c, depth + 1);
+    };
+    for (const s of org.sections ?? []) walk(s, 0);
+    return out;
+  }
+  readonly property var checks: {
+    const out = [];
+    for (const r of taskRows) if (r.type === "block" && r.block.kind === "list") for (const it of r.block.items) if (it.check !== null) out.push(it);
+    return out;
+  }
+  readonly property var props: org?.properties ?? []
+  property var shownSecrets: ({})
+  // The ticket's change rows show while one of its fields is being changed.
+  property bool changing: false
+  // The keyboard reaches its rows only while it is open (a click on the stamp or a field, or s, A, w, W).
+  readonly property bool changeShown: changing || handoff !== null || picking !== ""
+  function tick(item) {
+    if (!item || item.check === null || locked || (heading?.revision ?? "") === "") return;
+    page.send({ action: "checkbox", line: item.line, text: item.text, checked: item.check !== true, revision: heading.revision });
+  }
+  // Org inline runs (heading.mjs inlineRuns) as styled text, links clickable.
+  function runsHtml(runs) {
+    const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+    return (runs ?? []).map(r => r.kind === "link" ? "<a href=\"" + esc(r.target) + "\">" + esc(r.text) + "</a>"
+      : r.kind === "verbatim" || r.kind === "code" ? "<tt>" + esc(r.text) + "</tt>"
+      : r.kind === "bold" ? "<b>" + esc(r.text) + "</b>" : r.kind === "italic" ? "<i>" + esc(r.text) + "</i>"
+      : r.kind === "strike" ? "<s>" + esc(r.text) + "</s>" : esc(r.text)).join("");
+  }
+  readonly property var groupWords: ({
+    ticket: ["ON THE TICKET", "Change these from the ticket above."],
+    setting: ["SETTINGS", "Ordinary metadata, edited in Emacs."],
+    identifier: ["IDENTIFIERS", "Links, replays and dependencies name the task by these; copy, don't change."],
+    managed: ["KEPT BY JUNE AND THE DISPATCHER", "Written as work runs; changing them by hand breaks their checks."],
+  })
 
   readonly property string orgState: detail?.state ?? ""
   // A file another program rebuilds (org.protected): only TODO or DONE, which the mirror may sync back.
@@ -117,6 +184,7 @@ Item {
   property var entryTabCycle: null
   readonly property var stateOptions: KeyNav.taskStateOptions(page.detail, page.locked, page.assignable, page.agent !== "" && page.host !== "")
   readonly property var moveToStates: {
+    // "" is no state: a plain heading again.
     const out = (page.detail?.next ?? []).filter(s => page.locked || s !== "AUTO").map(s => ({ state: s, isRequeue: false }));
     if (page.assignable && page.agent !== "" && page.host !== "") out.push({ state: "AUTO", isRequeue: true });
     return out;
@@ -138,14 +206,17 @@ Item {
   readonly property var asked: (detail?.dialog ?? []).find(e => (detail?.ask ?? "") !== "" && e.key === detail.ask) ?? null
   readonly property var earlier: (detail?.dialog ?? []).filter(e => e !== asked)
   readonly property var navItems: detail === null ? [] : KeyNav.taskDetailItems({
+    view: page.view,
+    datable: page.changing && page.editable,
+    viewCount: page.view === "task" ? page.checks.length : page.props.length,
     renamable: page.renamable,
     hasAsked: page.asked !== null,
     askedKey: page.asked?.key ?? "asked",
     earlierCount: page.earlier.length,
     earlierKeys: page.earlier.map((e, i) => e?.key || ("entry:" + i)),
     editable: page.editable,
-    stateCount: page.orgState !== "" ? page.moveToStates.length : 0,
-    assignable: page.orgState !== "" && page.assignable && page.handoff === null,
+    stateCount: page.changing ? page.moveToStates.length : 0,
+    assignable: page.changing && page.orgState !== "" && page.assignable && page.handoff === null,
     assignCount: page.assignCandidates.length,
   })
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
@@ -194,8 +265,15 @@ Item {
     if (detail === null || !assignable) { handoff = null; assignPick = false; }
     if (detail === null) { picking = ""; renaming = false; statePick = false; lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; return; }
     const k = detail.key ?? "";
+    // The heading, read again when the boards show it changed (an edit here, or in Emacs).
+    if (heading === null || ((detail.revision ?? "") !== "" && (heading.revision ?? "") !== detail.revision && !heading.error)) page.wantHeading(k);
     if (k !== lastDetailKey) {
       lastDetailKey = k;
+      changing = false;
+      closedSections = ({});
+      // A question opens on Dialog; anything else on Task, or on the view it was left on.
+      // (Read from the detail itself: this handler can run before the asked binding catches up.)
+      view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : "task");
       cursorIndex = 0;
       stateCursor = 0;
       handCursor = 0;
@@ -205,6 +283,7 @@ Item {
     }
   }
   function send(change) {
+    page.changing = false;
     page.picking = "";
     page.statePick = false;
     page.assignPick = false;
@@ -214,8 +293,10 @@ Item {
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
   }
+  // The ticket's change box opens under it; bring it into view once it has laid out.
   function scrollToBottom() {
-    flick.contentY = Math.max(0, flick.contentHeight - flick.height);
+    page.changing = true;
+    Qt.callLater(() => ensureVisible(changeBox));
   }
   function confirmHandoff() {
     if (page.handoff === null) return;
@@ -231,9 +312,12 @@ Item {
     if (it.kind === "title" && page.renamable && page.detail) {
       page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return;
     }
+    if (it.kind === "ticket") { page.changing = !page.changing; return; }
+    if (it.kind === "check") { tick(page.checks[it.index]); return; }
+    if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && (!pr.secret || page.shownSecrets[pr.name])) page.copyText(pr.value); return; }
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
-    if (it.kind === "reply" && page.editable) { ensureVisible(reply); reply.focusField(); return; }
+    if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return; }
     if (it.kind === "moveTo" && page.moveToStates.length > 0) {
       const m = page.moveToStates[Math.max(0, Math.min(page.moveToStates.length - 1, page.stateCursor))];
       page.send(m.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: m.state });
@@ -312,6 +396,7 @@ Item {
     }
     if (k === "Escape" || k === "Backspace" || t === "q") {
       if (page.renaming) { page.renaming = false; return true; }
+      if (page.changing) { page.changing = false; return true; }
       page.back();
       return true;
     }
@@ -329,6 +414,8 @@ Item {
         page.handCursor = KeyNav.stepCursor(page.assignCandidates.length, page.handCursor, d);
         return true;
       }
+      // Below the ticket, in a view, they step Task, Dialog and Properties; on the ticket they flip tasks.
+      if (cur && cur.group === "view") { page.stepView(d); return true; }
       page.flip(d);
       return true;
     }
@@ -362,7 +449,7 @@ Item {
       return true;
     }
     if (k === "Return" || k === "Enter") { activateCurrent(); return true; }
-    if (k === "Tab") { cycleDialogEntries(Boolean(ev.shift)); return true; }
+    if (k === "Tab" && page.view === "dialog") { cycleDialogEntries(Boolean(ev.shift)); return true; }
     if (t === "o") {
       if (cur && cur.kind === "asked") toggleSingleEntry(cur.entryKey, true);
       else if (cur && cur.kind === "entry") toggleSingleEntry(cur.entryKey, false);
@@ -370,7 +457,7 @@ Item {
       return true;
     }
     if (t === "s" && page.stateOptions.length > 0) { page.statePick = true; return true; }
-    if (t === "r" && page.editable) { ensureVisible(reply); reply.focusField(); return true; }
+    if (t === "r" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return true; }
     if (t === "w" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return true; }
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
@@ -428,18 +515,34 @@ Item {
           id: slip
           width: parent.width
           Band {
-            label: (page.detail?.project ?? "") !== "" ? page.detail.project : "Task"
-            number: page.detail?.docket ?? ""
+            label: ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + ((page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : "")
+            // The short number copies the whole ID, for links and Emacs.
+            Words {
+              anchors.verticalCenter: parent.verticalCenter
+              rightPadding: 6
+              role: "number"
+              text: (Theme.consoleLook ? "" : "№ ") + (page.detail?.docket ?? "")
+              color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
+              font.underline: (page.detail?.id ?? "") !== ""
+              MouseArea {
+                id: idHover
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: (page.detail?.id ?? "") !== ""
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.copyText(page.detail.id)
+              }
+            }
             BandLink { kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
             BandLink { kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
           }
           Item {
             width: parent.width
-            height: Math.max(heading.implicitHeight, stateStamp.height) + 18
+            height: Math.max(titleBlock.implicitHeight, stateStamp.height) + 18
             Column {
-              id: heading
-              x: 12; y: 10
-              width: parent.width - 24 - (stateStamp.visible ? stateStamp.width + 8 : 0)
+              id: titleBlock
+              x: stateStamp.x + stateStamp.width + 10; y: 10
+              width: parent.width - x - 12
               spacing: 3
               Words { visible: (page.detail?.path ?? "") !== ""; width: parent.width; role: "meta"; elide: Text.ElideRight; text: page.detail?.path ?? ""; color: Theme.surfaceMuted }
               Words {
@@ -462,15 +565,17 @@ Item {
                 }
               }
             }
+            // At the left, as Emacs keeps the keyword first, folded or not; a plain heading's offers a state.
             Stamp {
               id: stateStamp
-              visible: page.orgState !== ""
-              anchors.right: parent.right; anchors.rightMargin: 10
-              y: 10
-              text: page.orgState
-              tone: Theme.tone(page.orgState)
+              x: 10; y: 10
+              text: page.orgState !== "" ? page.orgState : (Theme.consoleLook ? "-" : "+ state")
+              tone: page.orgState !== "" ? Theme.tone(page.orgState) : Theme.muted
+              on: page.orgState !== ""
               big: true
-              tilt: -2.5
+              tilt: page.orgState !== "" ? -2.5 : 0
+              clickable: page.moveToStates.length > 0 && !page.busy
+              onClicked: { page.changing = !page.changing; Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "moveTo"); if (i >= 0) page.cursorIndex = i; }); }
             }
           }
           Column {
@@ -522,123 +627,43 @@ Item {
                 ["Scheduled", (page.detail?.scheduledLabel ?? "") !== "" ? page.detail.scheduledLabel : "—"],
                 ["Due", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : "—"],
               ]
-              delegate: Column {
+              delegate: Item {
+                id: stub
                 required property var modelData
+                required property int index
+                // Each opens what changes it: who to hand it to, or the calendar.
+                readonly property string opens: ["handTo", "schedule", "deadline"][index]
+                readonly property bool live: opens === "handTo" ? page.orgState !== "" && page.assignable && page.assignCandidates.length > 0 : page.editable
                 width: (column.width - 24 - 16) / 3
-                Words { role: "label"; text: Theme.consoleLook ? modelData[0].toLowerCase() : modelData[0].toUpperCase(); color: Theme.surfaceMuted }
-                Words { width: parent.width; role: "meta"; font.weight: Font.Bold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: modelData[1] }
+                height: stubCol.implicitHeight
+                Column {
+                  id: stubCol
+                  width: parent.width
+                  Words { role: "label"; text: (Theme.consoleLook ? stub.modelData[0].toLowerCase() : stub.modelData[0].toUpperCase()) + (stub.live && !Theme.consoleLook ? " ▾" : ""); color: Theme.surfaceMuted }
+                  Words { width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: stub.live && stubHover.containsMouse; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: stub.modelData[1] }
+                }
+                MouseArea {
+                  id: stubHover
+                  anchors.fill: parent
+                  enabled: stub.live
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: {
+                    page.changing = true;
+                    Qt.callLater(() => { page.cursorIndex = Math.max(0, page.navItems.findIndex(x => x.kind === stub.opens)); });
+                    if (stub.opens !== "handTo") page.picking = stub.opens;
+                  }
+                }
               }
             }
           }
         }
       }
-      // What else holds the task, as the facts line has it, less what the stub shows.
-      Words {
-        readonly property var extra: (page.detail?.facts ?? "").split(" · ").filter(f => f.indexOf("waits on") === 0 || f.endsWith("review"))
-        visible: extra.length > 0
-        width: parent.width
-        role: "meta"
-        wrapMode: Text.Wrap
-        text: extra.join(" · ")
-        color: Theme.muted
-      }
+      // What the ticket's stamp and fields open: where its state can go, who to hand it to, and its dates. It shows
+      // only while one of them is being changed, from a click or the keyboard.
       Item {
-        visible: page.busy || page.notice !== ""
-        width: parent.width
-        height: Math.max(noticeText.implicitHeight, undoLink.height)
-        Words {
-          id: noticeText
-          width: parent.width - (undoLink.visible ? undoLink.width + 10 : 0)
-          anchors.verticalCenter: parent.verticalCenter
-          role: "meta"
-          font.weight: Font.Bold
-          wrapMode: Text.Wrap
-          text: page.busy ? "saving…" : page.notice
-          color: page.busy || page.notice === "saved" ? Theme.muted : Theme.accent
-        }
-        PressTab {
-          id: undoLink
-          visible: !page.busy && page.undo !== null
-          anchors.right: parent.right
-          text: "undo"; kind: "quiet"; small: true
-          onClicked: page.send(page.undo)
-        }
-      }
-
-      // The question first, when the task asks the user; then the rest of the Dialog, oldest first.
-      SectionRule {
-        id: asksRule
-        visible: page.asked !== null
-        // How long it has waited, so a days-old question reads as one.
-        text: "ASKS YOU" + ((page.detail?.askedAgo ?? "") !== "" ? " · " + page.detail.askedAgo.toUpperCase() : "")
-        alert: true
-      }
-      Entry {
-        id: askedEntry
-        visible: page.asked !== null
-        entry: page.asked
-        entryKey: page.asked?.key ?? "asked"
-        width: column.width
-        lead: true
-        selected: page.keyboardFocused && page.activeItemKey === "asked"
-        onSelectedChanged: if (selected) page.ensureVisible(askedEntry)
-      }
-      SectionRule { id: dialogRule; text: page.asked !== null ? "EARLIER IN DIALOG · " + page.earlier.length : "DIALOG" }
-      Words { visible: (page.detail?.dialog ?? []).length === 0; role: "lettering"; text: "No Dialog yet."; color: Theme.muted }
-      Repeater {
-        model: page.earlier
-        delegate: Entry {
-          id: dialogEntry
-          required property var modelData
-          required property int index
-          entry: modelData
-          entryKey: modelData?.key || ("entry:" + index)
-          width: column.width
-          selected: page.keyboardFocused && page.activeItemKey === "entry:" + index
-          onSelectedChanged: if (selected) page.ensureVisible(dialogEntry)
-        }
-      }
-
-      // A reply in the user's name; with resume, the task goes back to its clanker with it; Done closes it, with the
-      // reply first when there is one. None leads: a question can be settled by any of them.
-      MemoField {
-        id: reply
-        visible: page.editable
-        selected: page.keyboardFocused && page.activeItemKey === "reply"
-        onSelectedChanged: if (selected) page.ensureVisible(reply)
-        placeholder: (page.asked !== null ? "Answer in Dialog" : "Reply in Dialog") + " (Ctrl+Enter sends)"
-        onSubmitted: { replyButton.clicked(); page.restoreFocus(); }
-        onEscaped: page.restoreFocus()
-      }
-      Row {
-        visible: page.editable
-        spacing: 8
-        PressTab {
-          id: replyButton
-          text: "Reply"; kind: "secondary"
-          onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text }); reply.text = ""; }
-        }
-        PressTab {
-          id: resumeButton
-          visible: page.assignable
-          text: "Reply and resume"; kind: "secondary"
-          onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text, resume: true }); reply.text = ""; }
-        }
-        PressTab {
-          id: doneButton
-          visible: page.closable
-          text: reply.text.trim() !== "" ? "Reply and close" : "Done"; kind: "secondary"
-          onClicked: {
-            if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text, close: true }); reply.text = ""; }
-            else page.send({ action: "state", state: "DONE" });
-          }
-        }
-      }
-
-      // The slip's fields, to change: where its state can go, who to hand it to, and its dates.
-      SectionRule { id: changeRule; visible: page.orgState !== ""; text: "CHANGE" }
-      Item {
-        visible: page.orgState !== ""
+        id: changeBox
+        visible: page.changeShown && page.moveToStates.length + (page.assignable ? 1 : 0) > 0
         width: parent.width
         height: change.implicitHeight
         Inked { anchors.fill: parent; lift: 2 }
@@ -661,8 +686,8 @@ Item {
                 delegate: Stamp {
                   required property var modelData
                   required property int index
-                  text: modelData.state
-                  tone: Theme.tone(modelData.state)
+                  text: modelData.state !== "" ? modelData.state : "no state"
+                  tone: modelData.state !== "" ? Theme.tone(modelData.state) : Theme.muted
                   on: moveRow.selected && page.stateCursor === index
                   clickable: true
                   tilt: 0
@@ -813,6 +838,307 @@ Item {
             onCleared: page.send({ action: page.picking, when: "none" })
             onCancelled: page.picking = ""
           }
+        }
+      }
+      // What else holds the task, as the facts line has it, less what the stub shows.
+      Words {
+        readonly property var extra: (page.detail?.facts ?? "").split(" · ").filter(f => f.indexOf("waits on") === 0 || f.endsWith("review"))
+        visible: extra.length > 0
+        width: parent.width
+        role: "meta"
+        wrapMode: Text.Wrap
+        text: extra.join(" · ")
+        color: Theme.muted
+      }
+      Item {
+        visible: page.busy || page.notice !== ""
+        width: parent.width
+        height: Math.max(noticeText.implicitHeight, undoLink.height)
+        Words {
+          id: noticeText
+          width: parent.width - (undoLink.visible ? undoLink.width + 10 : 0)
+          anchors.verticalCenter: parent.verticalCenter
+          role: "meta"
+          font.weight: Font.Bold
+          wrapMode: Text.Wrap
+          text: page.busy ? "saving…" : page.notice
+          color: page.busy || page.notice === "saved" ? Theme.muted : Theme.accent
+        }
+        PressTab {
+          id: undoLink
+          visible: !page.busy && page.undo !== null
+          anchors.right: parent.right
+          text: "undo"; kind: "quiet"; small: true
+          onClicked: page.send(page.undo)
+        }
+      }
+
+      // Task, Dialog and Properties: one shows at a time, under the ticket.
+      Row {
+        id: viewTabs
+        width: parent.width
+        spacing: 6
+        Repeater {
+          model: page.views
+          delegate: PressTab {
+            required property string modelData
+            small: true
+            kind: page.view === modelData ? "primary" : "quiet"
+            text: modelData === "task" ? "Task"
+              : modelData === "dialog" ? (page.hasDialog ? "Dialog " + (page.org?.dialog?.length ?? (page.detail?.dialog ?? []).length) : "Dialog +")
+              : "Properties" + (page.org !== null ? " " + page.props.length : "")
+            onClicked: page.view = modelData
+          }
+        }
+      }
+      Words {
+        visible: page.view !== "dialog" && page.org === null
+        width: parent.width
+        role: "meta"
+        wrapMode: Text.Wrap
+        text: page.heading?.error ? "Couldn't read the heading: " + page.heading.error : page.heading === null ? "Reading the heading…" : ""
+        color: Theme.muted
+      }
+      Words {
+        visible: (page.heading?.stale ?? false)
+        width: parent.width
+        role: "meta"
+        text: "Changed elsewhere; showing the newest."
+        color: Theme.muted
+      }
+
+      // Task: the heading's own text, then its sections in order and nesting, each folding; checklists tick.
+      Repeater {
+        model: page.view === "task" ? page.taskRows : []
+        delegate: Item {
+          id: row
+          required property var modelData
+          readonly property var block: modelData.block ?? null
+          width: column.width
+          height: rowCol.implicitHeight
+          Column {
+            id: rowCol
+            x: row.modelData.depth * 16
+            width: parent.width - x
+            spacing: 4
+            // A section's heading: fold mark, state, title and its checklist's progress.
+            Item {
+              visible: row.modelData.type === "head"
+              width: parent.width
+              height: visible ? 30 : 0
+              Words {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - progress.width - 8
+                role: row.modelData.depth === 0 ? "row" : "meta"
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+                text: (page.closedSections[row.modelData.section?.key] ? "▸ " : "▾ ") + ((row.modelData.section?.state ?? "") !== "" ? row.modelData.section.state + " " : "") + (row.modelData.section?.label ?? "")
+                color: Theme.pageInk
+              }
+              Words {
+                id: progress
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: (row.modelData.section?.all ?? 0) > 0
+                role: "number"
+                text: (row.modelData.section?.done ?? 0) + "/" + (row.modelData.section?.all ?? 0)
+                color: Theme.muted
+              }
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { const c = Object.assign({}, page.closedSections); c[row.modelData.section.key] = !c[row.modelData.section.key]; page.closedSections = c; }
+              }
+            }
+            Words {
+              visible: row.block !== null && row.block.kind === "para"
+              width: parent.width
+              role: "body"
+              wrapMode: Text.Wrap
+              textFormat: Text.StyledText
+              text: visible ? page.runsHtml(row.block.runs) : ""
+              color: Theme.pageInk
+              linkColor: Theme.tone("PROG")
+              onLinkActivated: link => page.open(link)
+            }
+            Repeater {
+              model: row.block !== null && row.block.kind === "list" ? row.block.items : []
+              delegate: Item {
+                id: item
+                required property var modelData
+                readonly property bool boxed: modelData.check !== null
+                readonly property bool selected: page.keyboardFocused && page.currentItem()?.kind === "check" && page.checks[page.currentItem().index] === modelData
+                width: rowCol.width
+                height: Math.max(itemText.implicitHeight, 22) + 4
+                Rectangle { visible: item.selected; anchors.fill: parent; anchors.margins: -2; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+                Words {
+                  id: mark
+                  x: item.modelData.depth * 18
+                  role: "body"
+                  font.weight: Font.Bold
+                  text: item.boxed ? (item.modelData.check === true ? "☑" : item.modelData.check === "partial" ? "◩" : "☐") : (row.block.ordered ? item.modelData.mark : "•")
+                  color: Theme.pageInk
+                }
+                Words {
+                  id: itemText
+                  x: mark.x + 26
+                  width: parent.width - x
+                  role: "body"
+                  wrapMode: Text.Wrap
+                  textFormat: Text.StyledText
+                  text: page.runsHtml(item.modelData.runs)
+                  font.strikeout: item.modelData.check === true
+                  color: item.modelData.check === true ? Theme.muted : Theme.pageInk
+                  linkColor: Theme.tone("PROG")
+                  onLinkActivated: link => page.open(link)
+                }
+                MouseArea {
+                  anchors.fill: mark
+                  anchors.margins: -6
+                  enabled: item.boxed && !page.locked
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.tick(item.modelData)
+                }
+              }
+            }
+            Rectangle {
+              visible: row.block !== null && ["src", "example", "quote", "table", "drawer", "keyword"].includes(row.block.kind)
+              width: parent.width
+              height: visible ? code.implicitHeight + 12 : 0
+              radius: 4
+              color: Qt.alpha(Theme.pageInk, 0.06)
+              Words {
+                id: code
+                x: 8; y: 6
+                width: parent.width - 16
+                role: "number"
+                wrapMode: Text.Wrap
+                text: !parent.visible ? "" : row.block.kind === "table" ? row.block.rows.map(r => r.join("  |  ")).join("\n")
+                  : row.block.kind === "drawer" ? ":" + row.block.name.toUpperCase() + ":\n" + row.block.text : row.block.text
+                color: Theme.pageInk
+              }
+            }
+          }
+        }
+      }
+      Words {
+        visible: page.view === "task" && page.org !== null && page.taskRows.length === 0
+        width: parent.width
+        role: "lettering"
+        wrapMode: Text.Wrap
+        text: "Nothing under this heading yet. Emacs is where to write it; the ticket above sets its state and dates."
+        color: Theme.muted
+      }
+
+      // Properties: the drawer as it is, grouped by what each property is for.
+      Repeater {
+        model: page.view === "properties" ? ["ticket", "setting", "identifier", "managed"].filter(g => page.props.some(x => x.group === g)) : []
+        delegate: Column {
+          id: group
+          required property string modelData
+          width: column.width
+          spacing: 4
+          SectionRule { text: page.groupWords[group.modelData][0] + " · " + page.props.filter(x => x.group === group.modelData).length }
+          Words { width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: page.groupWords[group.modelData][1]; color: Theme.muted }
+          Repeater {
+            model: page.props.filter(x => x.group === group.modelData)
+            delegate: Item {
+              id: prop
+              required property var modelData
+              readonly property bool hidden: modelData.secret && !page.shownSecrets[modelData.name]
+              readonly property bool selected: page.keyboardFocused && page.currentItem()?.kind === "prop" && page.props[page.currentItem().index] === modelData
+              width: group.width
+              height: propCol.implicitHeight + 8
+              Rectangle { visible: prop.selected; anchors.fill: parent; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+              Column {
+                id: propCol
+                x: 6; y: 4
+                width: parent.width - 12
+                Words { role: "number"; text: prop.modelData.name + (prop.hidden ? " · hidden, click to show" : propHover.containsMouse ? " · click to copy" : ""); color: Theme.muted }
+                Words {
+                  width: parent.width
+                  role: "value"
+                  wrapMode: Text.WrapAnywhere
+                  maximumLineCount: prop.selected ? 2147483647 : 3
+                  elide: Text.ElideRight
+                  text: prop.hidden ? "•".repeat(Math.min(12, prop.modelData.value.length)) : prop.modelData.value === "" ? "(empty)" : prop.modelData.value
+                  color: Theme.pageInk
+                }
+              }
+              MouseArea {
+                id: propHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  if (prop.hidden) { const m = Object.assign({}, page.shownSecrets); m[prop.modelData.name] = true; page.shownSecrets = m; }
+                  else page.copyText(prop.modelData.value);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Dialog: the question first, when the task asks the user; then the rest, oldest first.
+      SectionRule {
+        id: asksRule
+        visible: page.view === "dialog" && page.asked !== null
+        // How long it has waited, so a days-old question reads as one.
+        text: "ASKS YOU" + ((page.detail?.askedAgo ?? "") !== "" ? " · " + page.detail.askedAgo.toUpperCase() : "")
+        alert: true
+      }
+      Entry {
+        id: askedEntry
+        visible: page.view === "dialog" && page.asked !== null
+        entry: page.asked
+        entryKey: page.asked?.key ?? "asked"
+        width: column.width
+        lead: true
+        selected: page.keyboardFocused && page.activeItemKey === "asked"
+        onSelectedChanged: if (selected) page.ensureVisible(askedEntry)
+      }
+      SectionRule { id: dialogRule; visible: page.view === "dialog"; text: page.asked !== null ? "EARLIER IN DIALOG · " + page.earlier.length : "DIALOG" }
+      Words { visible: page.view === "dialog" && (page.detail?.dialog ?? []).length === 0; width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "No conversation yet. Write below to start one; Dialog is added to the heading only when you send."; color: Theme.muted }
+      Repeater {
+        model: page.view === "dialog" ? page.earlier : []
+        delegate: Entry {
+          id: dialogEntry
+          required property var modelData
+          required property int index
+          entry: modelData
+          entryKey: modelData?.key || ("entry:" + index)
+          width: column.width
+          selected: page.keyboardFocused && page.activeItemKey === "entry:" + index
+          onSelectedChanged: if (selected) page.ensureVisible(dialogEntry)
+        }
+      }
+
+      // A reply in the user's name; with resume, the task goes back to its clanker with it; Done closes it, with the
+      // reply first when there is one. None leads: a question can be settled by any of them.
+      MemoField {
+        id: reply
+        visible: page.editable && page.view === "dialog"
+        selected: page.keyboardFocused && page.activeItemKey === "reply"
+        onSelectedChanged: if (selected) page.ensureVisible(reply)
+        placeholder: (page.asked !== null ? "Answer in Dialog" : "Reply in Dialog") + " (Ctrl+Enter sends)"
+        onSubmitted: { replyButton.clicked(); page.restoreFocus(); }
+        onEscaped: page.restoreFocus()
+      }
+      Row {
+        visible: page.editable && page.view === "dialog"
+        spacing: 8
+        PressTab {
+          id: replyButton
+          text: "Send"; kind: "secondary"
+          onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text }); reply.text = ""; }
+        }
+        PressTab {
+          id: resumeButton
+          // Only where there is a conversation to hand back, to the clanker it names, and something to say.
+          visible: page.assignable && page.agent !== "" && page.hasDialog && reply.text.trim() !== ""
+          text: "Reply & resume"; kind: "secondary"
+          onClicked: if (reply.text.trim() !== "") { page.send({ action: "reply", text: reply.text, resume: true }); reply.text = ""; }
         }
       }
     }

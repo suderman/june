@@ -963,6 +963,23 @@ ShellRoot {
   // The daemon's features on this link, null before its hello; caching reads needs `hidden` and `unauthorized`, and
   // waits for this link's first view reset to reconcile the hidden revision.
   property var features: null
+  // Each open task's heading as the daemon last read it (its heading reply, or { error }), by key; asked for by the
+  // task page whenever the boards show its revision moved. An older daemon without "heading" leaves the page on
+  // what the boards carry.
+  property var headings: ({})
+  property var headingAsks: ({})
+  function fetchHeading(key) {
+    if (!linked || key === "" || (features ?? []).indexOf("heading") < 0) return;
+    if (Object.values(headingAsks).indexOf(key) >= 0) return;
+    const id = rid();
+    if (!send({ op: "heading", requestId: id, key: key })) return;
+    const next = Object.assign({}, headingAsks); next[id] = key; headingAsks = next;
+  }
+  function headingAnswered(id, value) {
+    const key = headingAsks[id];
+    const asks = Object.assign({}, headingAsks); delete asks[id]; headingAsks = asks;
+    const next = Object.assign({}, headings); next[key] = value; headings = next;
+  }
   property bool reconciled: false
   // Refused by the daemon's unauthorized frame: nothing read is shown or kept until a hello says otherwise.
   readonly property bool refused: outboxKeeper.refused
@@ -1026,6 +1043,7 @@ ShellRoot {
     if (reply.type === "hello") {
       features = Outbox.featuresOf(reply);
       reconciled = false;
+      headingAsks = ({});
       // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
       asked = ({});
       readCache.newLink();
@@ -1134,6 +1152,11 @@ ShellRoot {
       const key = pendingById(reply.requestId);
       dropPending([key]);
       taskNotice = { key: key, text: reply.message, pending: "", from: "", undo: null };
+      return;
+    }
+    if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if (reply.type === "error" && reply.requestId !== undefined && headingAsks[reply.requestId] !== undefined) {
+      headingAnswered(reply.requestId, { error: reply.message || "error" });
       return;
     }
     if (reply.type === "agents") {
@@ -1660,6 +1683,8 @@ ShellRoot {
             dispatch: root.agentsBoard?.dispatch ?? null
             pending: root.pendingEdits
             onEdit: (key, change) => root.editTask(key, change)
+            headings: root.headings
+            onWantHeading: key => root.fetchHeading(key)
             tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
             user: root.agentsBoard?.user ?? ""
             today: root.agendaBoard?.today ?? ""
@@ -1686,6 +1711,8 @@ ShellRoot {
             roster: root.rosterCards
             pending: root.pendingEdits
             onEdit: (key, change) => root.editTask(key, change)
+            headings: root.headings
+            onWantHeading: key => root.fetchHeading(key)
             user: root.agentsBoard?.user ?? ""
             agenda: root.agendaBoard
             loaded: root.agendaBoard !== null
@@ -1842,6 +1869,8 @@ ShellRoot {
     dispatch: root.agentsBoard?.dispatch ?? null
     pending: root.pendingEdits
     onEdit: (key, change) => root.editTask(key, change)
+    headings: root.headings
+    onWantHeading: key => root.fetchHeading(key)
     tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
     user: root.agentsBoard?.user ?? ""
     today: root.agendaBoard?.today ?? ""
@@ -1883,6 +1912,8 @@ ShellRoot {
     roster: root.rosterCards
     pending: root.pendingEdits
     onEdit: (key, change) => root.editTask(key, change)
+    headings: root.headings
+    onWantHeading: key => root.fetchHeading(key)
     user: root.agentsBoard?.user ?? ""
           agenda: root.agendaBoard
           loaded: root.agendaBoard !== null

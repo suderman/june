@@ -1889,6 +1889,13 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.equal(td[K.stepGroup(td, 0, 1)].key, "entry:0");
 	assert.equal(td[K.stepGroup(td, 1, 1)].key, "reply");
 	assert.equal(td[K.stepGroup(td, 4, 1)].key, "moveTo");
+	// The redesigned page: the ticket is one stop (its change rows join only while open), then the view shown.
+	const tv = (o) => K.taskDetailItems({ editable: true, stateCount: 0, assignCount: 2, ...o }).map(x => x.key);
+	assert.deepEqual(tv({ view: "task", viewCount: 2 }), ["ticket", "check:0", "check:1"]);
+	assert.deepEqual(tv({ view: "properties", viewCount: 1, renamable: true }), ["title", "prop:0"]);
+	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", earlierCount: 1, stateCount: 3, assignable: true, datable: true }), ["ticket", "moveTo", "handTo", "schedule", "deadline", "asked", "entry:0", "reply"]);
+	assert.deepEqual(tv({ view: "task", viewCount: 0 }), ["ticket", "view"]);
+	assert.equal(K.taskDetailItems({ view: "task" }).at(-1).group, "view");
 
 	// Continuous horizontal navigation across columns + visual section bars.
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "" });

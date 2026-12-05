@@ -13,6 +13,7 @@
 ;;   org-edit-reassign-task FILE id:UUID JSON (revision, request, note, agents)
 ;;   org-edit-pause-task FILE id:UUID JSON (revision, request, note): queued AUTO to HOLD
 ;;   org-edit-reply     FILE HEADING JSON (who, text): the user's Dialog reply
+;;   org-edit-checkbox  FILE HEADING JSON (revision, line, text, checked): tick one checklist item
 ;;
 ;; Task content updates use a read revision and preserve old wording in Dialog.
 ;; States and dates go through Org, so CLOSED,
@@ -238,6 +239,8 @@ written in NAME's Dialog entry, and REVIEW and DEPLOY are left as they are.
 June uses --request KEY --host HOST --note TEXT to resume a task once, --agent
 AGENT to change who runs it, and --depends \"id:A id:B\" to add prerequisites in
 the same save, so the dispatcher never sees the task AUTO without them.
+STATE NONE removes the keyword, and --expect NONE names a heading without one:
+both only between no state and the board's plain states (TODO, HOLD, DONE).
 Scoped approvals use --revision SHA256. --live-content JSON|none retains
 approval for unchanged scope. --deployment JSON authorizes one dispatch only.
 Both leave the general DEPLOY flag off.
@@ -278,6 +281,12 @@ Coding workers must not set AUTO; that permission lives in instructions."
       (unless (org-edit--user-name-p who) (error "--who needs the user's own name"))
       (unless request (error "--who goes with a resume's --request"))
       (when (org-edit--worker-p) (error "--who is the user's, not a coding worker's")))
+    (when (or (equal state "NONE") (equal expected "NONE"))
+      (when (or request host agent note depends headline revision live-content deployment who protected)
+        (error "a move to or from no state takes only --expect"))
+      (unless expected (error "a move to or from no state needs --expect"))
+      (unless (member (if (equal state "NONE") expected state) (org-dispatch-task-states "plain"))
+        (error "only %s go to or from no state" (string-join (org-dispatch-task-states "plain") ", "))))
     (when (and headline (not (member state (org-dispatch-task-states "reportable"))))
       (error "--headline is only for EVAL, DONE, or HOLD"))
     (when (and revision (not (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)))
@@ -310,8 +319,8 @@ Coding workers must not set AUTO; that permission lives in instructions."
        ;; A replay never grants AUTO a second time, even after the worker finishes.
        (let ((replay (and request (equal request (org-entry-get nil "JUNE_REQUEST")))))
          (unless replay
-           (when (and expected (not (equal expected (org-get-todo-state))))
-             (error "expected %s, found %s; read the task again" expected (org-get-todo-state)))
+           (when (and expected (not (equal expected (or (org-get-todo-state) "NONE"))))
+             (error "expected %s, found %s; read the task again" expected (or (org-get-todo-state) "no state")))
            (when (and request (or (org-entry-get nil "LIVE_CONTENT") (org-entry-get nil "LIVE_CONTENT_SCOPE"))
                       (not revision))
              (error "retaining or revoking live-content approval needs --revision from org_read_task"))
@@ -327,10 +336,10 @@ Coding workers must not set AUTO; that permission lives in instructions."
                  (when content (error "cannot combine deployment approval with live-content approval"))
                  (org-dispatch--approval-scope "scoped deployment"))))
            ;; Keywords are buffer-local, and a file may set its own.
-           (unless (member state org-todo-keywords-1)
+           (unless (or (equal state "NONE") (member state org-todo-keywords-1))
              (error "STATE is one of %s" (string-join org-todo-keywords-1 " ")))
            (when (and (org-dispatch--in-loop-p)
-                      (member state '("AUTO" "DONE")))
+                      (member state '("AUTO" "DONE" "NONE")))
              (error "task has a review contract; use org-edit review for fixes or acceptance, ask Jon to change scope"))
            (when depends (setq depends (org-edit--depends depends)))
            ;; Protect general state writes too, without treating human Herdr
@@ -376,8 +385,10 @@ Coding workers must not set AUTO; that permission lives in instructions."
                      (format "Scoped live-content approval: target %s; actions %s; limits %s. Code deployment remains forbidden."
                              (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))
                    "Scoped live-content approval revoked. Production access needs separate approval.")))))
-           (org-dispatch--headline headline state)
-           (org-todo state))
+           (if (equal state "NONE")
+               (progn (org-dispatch--headline nil nil) (org-todo 'none))
+             (org-dispatch--headline headline state)
+             (org-todo state)))
          (when request
            (setq result `((id . ,(org-entry-get nil "ID"))
                           (title . ,(org-get-heading t t t t))
@@ -620,6 +631,45 @@ Dialog stays append-only and last; no state, schedule or worker changes."
       (error "not a writable live Org file: %s" file))
     (org-edit--at file heading
                   (lambda () (org-dispatch--append "Dialog" (org-dispatch--entry who text))))))
+
+;; The user's tick from June's boards: one checklist item, found by its line in the
+;; subtree the user read, and refused when anything in the heading has changed since.
+(defun org-edit-checkbox ()
+  "Check or uncheck one checklist item in FILE HEADING: JSON with revision
+(the subtree's SHA256 as read), line (the item's line in the subtree, the
+heading line being 0), text (the item's words as read, for a second check)
+and checked (true or false).  Org updates the item's children and the
+statistics cookies above it, as a C-c C-c on the box does."
+  (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "checkbox FILE HEADING JSON"))
+               (spec (json-parse-string json :object-type 'plist :null-object nil :false-object :false))
+               (revision (plist-get spec :revision)) (line (plist-get spec :line))
+               (text (plist-get spec :text)) (checked (plist-get spec :checked))
+               (create-lockfiles t) (file-precious-flag t))
+    (cl-loop for (key _value) on spec by #'cddr do
+             (unless (memq key '(:revision :line :text :checked)) (error "unknown checkbox field %s" key)))
+    (unless (and (stringp revision) (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)
+                 (natnump line) (> line 0) (stringp text) (memq checked '(t :false)))
+      (error "checkbox needs revision SHA256, line above 0, text and checked true or false"))
+    (when (org-edit--worker-p) (error "a tick from the boards is the user's, not a coding worker's"))
+    (setq file (org-edit--live-file file))
+    (org-edit--at
+     file heading
+     (lambda ()
+       (unless (equal revision (secure-hash 'sha256 (encode-coding-string
+                               (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
+         (error "task revision changed; read the task again"))
+       (let ((end (save-excursion (org-end-of-subtree t t) (point))))
+         (forward-line line)
+         (unless (< (point) end) (error "line %d is past the heading" line)))
+       (unless (and (looking-at org-list-full-item-re) (match-string 3)
+                    (equal (car (split-string (string-trim text) "\n"))
+                           (string-trim (buffer-substring-no-properties
+                                         (match-end 0) (line-end-position)))))
+         (error "line %d is not that checklist item; read the task again" line))
+       (let ((now (equal (match-string 3) "[X]")))
+         (unless (eq now (eq checked t))
+           (org-toggle-checkbox)))) t)
+    (princ "ok\n")))
 
 ;; June's withdrawal of a question the user has already settled elsewhere, or
 ;; that work he directed made moot: the task stays EVAL, ready for review.

@@ -213,9 +213,13 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
         if (ok) Recruit(c.optString("slug"), c.optString("name").ifEmpty { c.optString("slug") }, host, c.optString("harness")) else null
     }
 
-/** One task's page (board.mjs taskDetail) as a docket, in the sheet risen over its board. */
+/**
+ * One task's page in the sheet risen over its board: board.mjs taskDetail for the ticket, and the heading itself, read
+ * whole from the daemon and shaped by desktop/heading.mjs taskPage, for its Task, Dialog and Properties views. FROM
+ * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
+ */
 @Composable
-private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier) {
+private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }) {
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
         val held = task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key)
@@ -232,14 +236,34 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     // The reply being written belongs to the page, not to the board's copy of the task, so it outlasts a trip to another
     // app, a reconnect, and Android ending the process meanwhile.
     var reply by rememberSaveable(key) { mutableStateOf("") }
+    // The heading, fetched on opening and again whenever the boards show its revision moved (an edit here or elsewhere).
+    val boardRevision = link.task(key)?.optString("revision") ?: ""
+    val fetched = link.headings[key]
+    LaunchedEffect(key, boardRevision, link.headingSupported, link.status is LinkStatus.Linked) {
+        if (fetched == null || (boardRevision.isNotEmpty() && fetched.optString("revision") != boardRevision)) link.fetchHeading(key)
+    }
+    val user = link.agents?.optString("user") ?: ""
+    val roster = link.agents?.optJSONArray("roster").objects().mapNotNull { it.optJSONObject("card") }
+    val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user) {
+        val text = fetched?.optString("text") ?: ""
+        value = if (fetched == null || fetched.has("error") || text.isEmpty()) null else runCatching {
+            JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
+        }.getOrNull()
+    }
+    val pageNote = when {
+        !link.headingSupported -> "unsupported"
+        fetched?.has("error") == true -> "error: " + fetched.optString("error")
+        else -> ""
+    }
     TaskDocket(
-        d = d, gone = link.task(key) == null, colours = colours,
+        d = d, page = page, pageNote = pageNote, gone = link.task(key) == null, colours = colours,
         agents = dispatch?.optJSONArray("agents").strings().ifEmpty { listOf("pi", "claude") },
         clankers = recruits(link.agents, dispatch?.optJSONArray("hosts").strings() ?: emptyList()),
         hosts = dispatch?.optJSONArray("hosts").strings(), defaultHost = dispatch?.optString("host") ?: "",
         notice = if (noticeKey == key || noticeKey == k) noticeText else "", canUndo = link.taskUndo != null,
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
+        from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip,
         actions = DocketActions(
             edit = { _, change, undo -> link.editTask(k, change, undo) },
             undo = { link.taskUndo?.let { link.editTask(k, it) } },
@@ -321,6 +345,7 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
     fun sectionOpen(id: String) = hasToken(openSections, id)
     fun toggleSection(id: String) { openSections = toggleToken(openSections, id) }
     var page by rememberSaveable { mutableStateOf("") }
+    var pageFrom by rememberSaveable { mutableStateOf("") }
     OnReset(reset) { page = "" }
     // A rename moves a task without an ID to a new key; its page follows.
     LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
@@ -328,6 +353,7 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
     LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "agents" && it.second.isNotEmpty() }?.let { (_, key) ->
             page = if (link.task(key) != null) key else ""
+            pageFrom = "reply"
             link.requested = null
         }
     }
@@ -335,6 +361,7 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
     val show: (String, String) -> Unit = { task, target ->
         if (task.isNotEmpty() && link.task(task) != null) {
             page = task
+            pageFrom = ""
             // Opening a page counts as seeing a task's review or question, on every device.
             if (v?.optJSONArray("needs").objects().any { it.optString("task") == task && it.optString("kind") != "blocked" }) link.markSeen(task)
         } else if (target.isNotEmpty() && target != "null") open.openUri(target)
@@ -347,7 +374,7 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
             val needs = v.optJSONArray("needs").objects()
             if (needs.isNotEmpty()) item { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
             else item { Text("Nothing needs you.", Modifier.padding(top = 6.dp), style = p.type.lettering.copy(color = p.muted)) }
-            if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), "") }) { url -> open.openUri(url) } }
+            if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }) { url -> open.openUri(url) } }
             val working = v.optJSONArray("working").objects()
             if (working.isNotEmpty()) item { SectionRule("WORKING · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
             if (sectionOpen("working") && working.isNotEmpty()) item(key = "working") {
@@ -401,8 +428,9 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
                 v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
         }
         if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
-            if (shown.isNotEmpty()) FlipCards(shown, { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, "") } != null }) { k ->
-                TaskPage(link, decisions, colours, k, Modifier.fillMaxSize())
+            val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
+            if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
+                TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip)
             }
         }
     }
@@ -759,8 +787,9 @@ private fun ProjectsBoardPage(link: Link, decisions: Decisions, section: String,
         else -> emptyList()
     }
     if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
-        if (shown.isNotEmpty()) FlipCards(shown, { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }) { k ->
-            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize())
+        val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }
+        if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
+            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip)
         }
     }
     }

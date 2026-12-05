@@ -14,15 +14,21 @@ import { findCard, readClankers } from "./roster.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskEdit =
-	| { action: "state"; state: (typeof SETTABLE)[number]; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
+	/** STATE "" takes the keyword off: only between no state and the plain states (TODO, HOLD, DONE). */
+	| { action: "state"; state: (typeof SETTABLE)[number] | ""; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
 	| { action: "assign"; agent: string; host?: string; when?: string }
 	| { action: "reply"; text: string; resume?: boolean; /** Then mark it DONE, as the sheet's Done does with words in the memo. */ close?: boolean }
 	| { action: "schedule" | "deadline"; when: string }
-	| { action: "title"; title: string };
+	| { action: "title"; title: string }
+	/** Tick or untick the checklist item on LINE of the heading as the page read it (heading line 0), at REVISION. */
+	| { action: "checkbox"; line: number; text: string; checked: boolean; revision: string };
 
 // The UI offers forward moves. Undo can also use each move in reverse.
 const FLOW: Record<string, string[]> = states.boardFlow;
-const flows = (from: string, to: string, undo: boolean) => (FLOW[from] ?? []).includes(to) || (undo && (FLOW[to] ?? []).includes(from));
+// A heading without a state takes the plain ones, and they go back to none (desktop/board.mjs nextStates).
+const PLAIN: string[] = states.plain;
+const next = (from: string) => (from === "" ? PLAIN : [...(FLOW[from] ?? []), ...(PLAIN.includes(from) ? [""] : [])]);
+const flows = (from: string, to: string, undo: boolean) => next(from).includes(to) || (undo && next(to).includes(from));
 const renamable = [...states.resumable, states.queued];
 
 /** How org-edit names a task: its ID, else its outline path. */
@@ -76,10 +82,12 @@ export class TaskEdits {
 		const text = await (async () => {
 			switch (edit.action) {
 				case "state": {
-					if (!SETTABLE.includes(edit.state)) throw new Error(`State must be one of ${SETTABLE.join(", ")}; assign a clanker for AUTO`);
-					if (!task.state) throw new Error("That heading has no state to change");
-					if (!task.protected && !flows(task.state, edit.state, edit.undo === true)) throw new Error(`${task.state} does not go to ${edit.state}; its next states are ${(FLOW[task.state] ?? []).filter((s) => s !== "AUTO").join(", ")}`);
-					return this.#edit("todo", file, heading, edit.state, "--expect", task.state, ...(task.protected ? ["--protected"] : []));
+					if (edit.state !== "" && !SETTABLE.includes(edit.state)) throw new Error(`State must be one of ${SETTABLE.join(", ")} or none; assign a clanker for AUTO`);
+					const from = task.state ?? "";
+					if (task.protected && (from === "" || edit.state === "")) throw new Error(`${task.file} is rebuilt by another program; only TODO or DONE can be set there`);
+					const name = (s: string) => s || "no state";
+					if (!task.protected && !flows(from, edit.state, edit.undo === true)) throw new Error(`${name(from)} does not go to ${name(edit.state)}; its next states are ${next(from).filter((s) => s !== "AUTO").map(name).join(", ")}`);
+					return this.#edit("todo", file, heading, edit.state || "NONE", "--expect", from || "NONE", ...(task.protected ? ["--protected"] : []));
 				}
 				case "assign": {
 					const host = edit.host ?? this.hostOf(task);
@@ -123,6 +131,12 @@ export class TaskEdits {
 						return this.#edit("reschedule-task", file, heading, when, JSON.stringify({ revision: task.revision, request, note: "Moved from June's board.", who: user }));
 					}
 					return this.#edit(edit.action, file, heading, this.#when(when));
+				}
+				case "checkbox": {
+					const { line, text, checked, revision } = edit;
+					if (!Number.isSafeInteger(line) || line < 1 || typeof text !== "string" || typeof checked !== "boolean" || !/^[0-9a-f]{64}$/.test(String(revision)))
+						throw new Error("A tick needs the item's line, its words, checked or not, and the page's revision");
+					return this.#edit("checkbox", file, heading, JSON.stringify({ revision, line, text, checked }));
 				}
 				default:
 					throw new Error(`Unknown edit ${(edit as { action?: unknown }).action}`);

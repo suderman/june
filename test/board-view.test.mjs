@@ -292,14 +292,16 @@ test("the boards show the week of an agenda that carries a fortnight, for the ph
 
 test("a task's page offers the states its state flows to, and a protected file's only TODO and DONE", async () => {
 	const { nextStates } = await import("../desktop/board.mjs");
-	assert.deepEqual(nextStates("TODO"), ["AUTO", "PROG", "HOLD", "DONE"]);
+	// "" is no state: TODO, HOLD and DONE go back to none, and a plain heading takes them.
+	assert.deepEqual(nextStates("TODO"), ["AUTO", "PROG", "HOLD", "DONE", ""]);
 	assert.deepEqual(nextStates("PROG"), ["TODO", "EVAL", "HOLD", "DONE"]);
 	assert.deepEqual(nextStates("EVAL"), ["TODO", "PROG", "AUTO", "HOLD", "DONE"]);
 	assert.deepEqual(nextStates("AUTO"), ["TODO", "HOLD", "DONE"]);
-	assert.deepEqual(nextStates("HOLD"), ["TODO", "PROG", "AUTO", "DONE"]);
-	assert.deepEqual(nextStates("DONE"), ["TODO"]);
-	assert.deepEqual([nextStates("TODO", true), nextStates("DONE", true), nextStates("")], [["DONE"], ["TODO"], []]);
-	assert.deepEqual(taskDetail(task("id:x", { state: "HOLD" }), "Alex", "2026-11-21").next, ["TODO", "PROG", "AUTO", "DONE"]);
+	assert.deepEqual(nextStates("HOLD"), ["TODO", "PROG", "AUTO", "DONE", ""]);
+	assert.deepEqual(nextStates("DONE"), ["TODO", ""]);
+	assert.deepEqual([nextStates("TODO", true), nextStates("DONE", true), nextStates("", true), nextStates("")], [["DONE"], ["TODO"], [], ["TODO", "HOLD", "DONE"]]);
+	assert.deepEqual(taskDetail(task("id:x", { state: "HOLD" }), "Alex", "2026-11-21").next, ["TODO", "PROG", "AUTO", "DONE", ""]);
+	assert.equal(taskDetail(task("id:4f2a9c00-1111", { id: "4f2a9c00-1111" }), "Alex", "2026-11-21").id, "4f2a9c00-1111", "the page has the full ID the short number copies");
 });
 
 test("clanker card words: resets, loadouts, docket numbers", () => {
@@ -341,6 +343,8 @@ test("an edit's undo returns the task to how the board showed it, a queued task 
 	assert.equal(undoOf({ action: "state", state: "TODO" }, task("x", { state: "AUTO" })), null, "a queued task with no clanker named has none to return to");
 	assert.deepEqual(undoOf({ action: "assign", agent: "bolt", host: "kit" }, task("x", { state: "TODO" })), { action: "state", state: "TODO", undo: true });
 	assert.equal(undoOf({ action: "reply", text: "x" }, task("x", { state: "TODO" })), null);
+	assert.deepEqual(undoOf({ action: "state", state: "TODO" }, task("x", { state: undefined })), { action: "state", state: "", undo: true }, "a plain heading's new state goes back to none");
+	assert.deepEqual(undoOf({ action: "state", state: "" }, task("x", { state: "HOLD" })), { action: "state", state: "HOLD", undo: true });
 });
 
 test("a quota that could not be read says so, rather than reading as empty", () => {

@@ -199,9 +199,13 @@ export const FLOW = TASK_STATES.boardFlow;
 
 const RENAMABLE = ["", ...TASK_STATES.resumable, TASK_STATES.queued];
 
+/** The states a heading without one can take, which can also give theirs back ("" is no state). */
+export const PLAIN = TASK_STATES.plain;
+
 export function nextStates(state, locked) {
 	if (locked) return state === "TODO" ? ["DONE"] : state === "DONE" ? ["TODO"] : [];
-	return FLOW[state] ?? [];
+	if (!state) return PLAIN.slice();
+	return (FLOW[state] ?? []).concat(PLAIN.includes(state) ? [""] : []);
 }
 
 /** The lists under the agenda, in the order they want attention. */
@@ -820,7 +824,8 @@ export function startsAt(task, today, now) {
  */
 export function undoOf(change, task) {
 	const state = task?.state ?? "";
-	if (state === "" || !change) return null;
+	if (!change) return null;
+	if (state === "") return change.action === "state" ? { action: "state", state: "", undo: true } : null;
 	if (change.action === "state") {
 		if (state !== "AUTO") return { action: "state", state, undo: true };
 		if ((change.state === "TODO" || change.state === "HOLD") && task.agent && task.host) return { action: "assign", agent: task.agent, host: task.host };
@@ -850,7 +855,7 @@ export function taskDetail(task, user, today, now, pending) {
 	if (task.review === "agent") facts.push("agent review");
 	if (task.review === "none") facts.push("no review");
 	return {
-		key: task.key, title: task.title, state: task.state ?? "", project: task.project, file: task.file,
+		key: task.key, id: task.id ?? "", revision: task.revision ?? "", title: task.title, state: task.state ?? "", project: task.project, file: task.file,
 		protected: task.protected === true, host: task.host ?? "", agent, starts: startsAt(task, today, now),
 		next: nextStates(task.state ?? "", task.protected === true),
 		renamable: task.protected !== true && RENAMABLE.includes(task.state ?? ""),

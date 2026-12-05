@@ -176,6 +176,8 @@ export const STATE_KEY_MAP = [
 	["HOLD", "h"],
 	["DONE", "d"],
 	["CANCELLED", "c"],
+	// No state: a plain heading again.
+	["", "x"],
 ];
 
 /** Returns allowed single-key state transitions for a TaskDetail page. */
@@ -364,6 +366,26 @@ export function flipTask(items, current, delta, has) {
 export function taskDetailItems(opts) {
 	const o = opts || {};
 	const out = [];
+	// The redesigned page (VIEW set): the ticket's fields, each the control that changes it, then the one view shown.
+	if (o.view) {
+		// The ticket is always a stop, where h and l flip tasks; Return on it opens its change rows.
+		out.push(o.renamable ? { kind: "title", group: "ticket", key: "title" } : { kind: "ticket", group: "ticket", key: "ticket" });
+		if ((Number(o.stateCount) || 0) > 0) out.push({ kind: "moveTo", group: "ticket", key: "moveTo" });
+		if (o.assignable && (Number(o.assignCount) || 0) > 0) out.push({ kind: "handTo", group: "ticket", key: "handTo" });
+		if (o.datable) out.push({ kind: "schedule", group: "ticket", key: "schedule" });
+		if (o.datable) out.push({ kind: "deadline", group: "ticket", key: "deadline" });
+		if (o.view === "dialog") {
+			if (o.hasAsked) out.push({ kind: "asked", group: "view", key: "asked", entryKey: o.askedKey || "asked" });
+			const keys = Array.isArray(o.earlierKeys) ? o.earlierKeys : [];
+			for (let i = 0; i < Math.max(0, Number(o.earlierCount) || 0); i++) out.push({ kind: "entry", group: "view", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
+			if (o.editable) out.push({ kind: "reply", group: "view", key: "reply" });
+		} else {
+			const kind = o.view === "task" ? "check" : "prop";
+			for (let i = 0; i < Math.max(0, Number(o.viewCount) || 0); i++) out.push({ kind, group: "view", key: kind + ":" + i, index: i });
+		}
+		if (!out.some((x) => x.group === "view")) out.push({ kind: "view", group: "view", key: "view" });
+		return out;
+	}
 	if (o.renamable) out.push({ kind: "title", group: "slip", key: "title" });
 	if (o.hasAsked) out.push({ kind: "asked", group: "asks", key: "asked", entryKey: o.askedKey || "asked" });
 	const n = Math.max(0, Number(o.earlierCount) || 0);

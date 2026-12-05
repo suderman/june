@@ -448,6 +448,68 @@ check "a replayed withdrawal writes nothing" bash -c "grep -q '\"written\":false
 check "withdraw-question refuses a task that asks nothing" has "$(run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w2","note":"x"}')" "asks nothing"
 check "withdraw-question refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w3","note":"x"}')" "not a coding worker"
 
+# No state: a plain heading takes the board's plain states, and they go back to none, each with --expect.
+plain_file="$HOME/org/plain.org"
+cat >"$plain_file" <<'EOF'
+* Winter reading list :books:
+SCHEDULED: <2026-12-09 Wed>
+:PROPERTIES:
+:ID:       plain-1
+:END:
+Body.
+* TODO Running :kit:
+* PROG Busy
+EOF
+run todo "$plain_file" id:plain-1 TODO --expect NONE >/dev/null
+check "a plain heading takes a state with --expect NONE" line "$plain_file" '^\* TODO Winter reading list :books:$'
+check "a stale --expect NONE is refused" has "$(run todo "$plain_file" id:plain-1 HOLD --expect NONE)" "expected NONE, found TODO"
+run todo "$plain_file" id:plain-1 NONE --expect TODO >/dev/null
+check "NONE removes the keyword and keeps tags, planning and body" bash -c "grep -q '^\* Winter reading list :books:$' '$plain_file' && grep -q '^SCHEDULED: <2026-12-09 Wed>$' '$plain_file' && grep -q '^Body\.$' '$plain_file'"
+check "a move to no state needs --expect" has "$(run todo "$plain_file" Running NONE)" "needs --expect"
+check "PROG does not go to no state" has "$(run todo "$plain_file" Busy NONE --expect PROG)" "only TODO, HOLD, DONE go to or from no state"
+check "no state does not go to AUTO" has "$(run todo "$plain_file" id:plain-1 AUTO --expect NONE --request r --host kit --note x)" "takes only --expect"
+check "no state does not go to PROG" has "$(run todo "$plain_file" id:plain-1 PROG --expect NONE)" "only TODO, HOLD, DONE"
+check "refused moves leave the running heading" line "$plain_file" '^\* PROG Busy$'
+
+# Checkboxes: one item by its line in the subtree as read, refused when the heading changed since.
+box_file="$HOME/org/boxes.org"
+cat >"$box_file" <<'EOF'
+* TODO Pack the car
+:PROPERTIES:
+:ID:       boxes-1
+:END:
+** Checklist [1/3]
+- [X] Skates
+- [ ] Sticks
+- [-] Bag
+  - [X] Tape
+  - [ ] Water
+* TODO Next
+EOF
+# The heading's text without its trailing newlines (command substitution drops them), as org-edit hashes it.
+box_rev() { printf '%s' "$(awk '/^\* TODO Pack the car/{f=1} f&&/^\* TODO Next/{exit} f' "$box_file")" | sha256sum | cut -d' ' -f1; }
+rev=$(box_rev)
+run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":6,\"text\":\"Sticks\",\"checked\":true}" >/dev/null
+check "checkbox ticks the item on its line" line "$box_file" '^- \[X\] Sticks$'
+check "checkbox updates the statistics cookie" line "$box_file" '^\*\* Checklist \[2/3\]$'
+check "a stale revision is refused" has "$(run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":6,\"text\":\"Sticks\",\"checked\":false}")" "revision changed"
+rev=$(box_rev)
+check "a line that is not that item is refused" has "$(run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Sticks\",\"checked\":false}")" "not that checklist item"
+check "a line past the heading is refused" has "$(run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":40,\"text\":\"x\",\"checked\":false}")" "past the heading"
+run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":9,\"text\":\"Water\",\"checked\":true}" >/dev/null
+check "a nested tick completes its parent" bash -c "grep -q '^- \[X\] Bag$' '$box_file' && grep -q '^\*\* Checklist \[3/3\]$' '$box_file'"
+rev=$(box_rev)
+run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":false}" >/dev/null
+check "checkbox unticks" bash -c "grep -q '^- \[ \] Skates$' '$box_file' && grep -q '^\*\* Checklist \[2/3\]$' '$box_file'"
+cp "$box_file" "$fixture/boxes-once"
+rev=$(box_rev)
+run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":false}" >/dev/null
+check "a tick already made writes nothing" cmp -s "$box_file" "$fixture/boxes-once"
+check "checkbox refuses unknown fields" has "$(run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":true,\"state\":\"DONE\"}")" "unknown checkbox field"
+check "checkbox refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":true}")" "not a coding worker"
+check "checkbox keeps the next heading" line "$box_file" '^\* TODO Next$'
+check "checkbox releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
+
 cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 # Existing command docstrings exceed Emacs's width limit; check code warnings.
 compile=$(emacs -Q --batch -L "$org/dispatch" -L "$fixture" -l "$fixture/org-edit.el" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" "$fixture/org-author.el" 2>&1 | grep -v '^Loading' || true)

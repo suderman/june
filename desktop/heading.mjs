@@ -416,3 +416,50 @@ export function initialView(from, hasDialog, asked, last) {
 	if (from === "reopen" && (last === "task" || last === "dialog" || last === "properties")) return last;
 	return "task";
 }
+
+/** A block's text as runs to draw, and its list items' too, all through the blocks of sections and their children. */
+function withRuns(blocks) {
+	for (const b of blocks) {
+		if (b.kind === "para") b.runs = inlineRuns(b.text);
+		if (b.kind === "list") for (const item of b.items) item.runs = inlineRuns(item.text);
+		if (b.kind === "table") b.cells = b.rows.map((row) => row.map((cell) => inlineRuns(cell)));
+	}
+	return blocks;
+}
+
+function sectionRuns(section, path) {
+	section.key = path;
+	// Org's own progress cookie, [2/4] or [50%], is drawn from the items themselves.
+	section.label = section.title.replace(/[ \t]*\[(?:\d+\/\d+|\d+%)\][ \t]*/g, " ").trim();
+	withRuns(section.blocks);
+	const stats = checkStats(section.blocks, section.children);
+	section.done = stats.done;
+	section.all = stats.all;
+	section.children.forEach((child, i) => sectionRuns(child, path + "/" + i));
+	return section;
+}
+
+/**
+ * Everything a task's page draws from its heading TEXT, in one call for the phone's QuickJS: readHeading's parts with
+ * inline runs on every paragraph, list item and table cell, each section's key (its path of indexes, for keeping what
+ * is open) and checklist progress, and Dialog as dialogThread's thread with each message's text read into blocks. USER
+ * is the user's name and ROSTER the clankers [{ slug, name, harness }]. Null when TEXT is not a heading.
+ */
+export function taskPage(text, user, roster) {
+	const h = readHeading(text);
+	if (!h) return null;
+	withRuns(h.body);
+	h.sections.forEach((s, i) => sectionRuns(s, String(i)));
+	const all = checkStats(h.body, h.sections);
+	h.done = all.done;
+	h.all = all.all;
+	h.thread = h.dialog === null ? [] : dialogThread(h.dialog, h.logbook, user, roster);
+	for (const item of h.thread) {
+		if (item.kind !== "message") continue;
+		item.blocks = withRuns(readBlocks(String(item.text).split("\n").map((t, n) => ({ text: t, n }))));
+		item.words = String(item.text).split(/\s+/).filter(Boolean).length;
+		item.links = [];
+		for (const b of item.blocks) for (const r of b.runs ?? []) if (r.kind === "link") item.links.push(r);
+	}
+	return h;
+}

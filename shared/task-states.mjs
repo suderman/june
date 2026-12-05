@@ -6,6 +6,7 @@ export const TASK_STATES = {
   "reportable": ["EVAL", "DONE", "HOLD"],
   "resumable": ["TODO", "EVAL", "HOLD"],
   "protected": ["TODO", "DONE"],
+  "plain": ["TODO", "HOLD", "DONE"],
   "boardFlow": {
     "TODO": ["AUTO", "PROG", "HOLD", "DONE"],
     "PROG": ["TODO", "EVAL", "HOLD", "DONE"],

@@ -477,7 +477,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     },
     {
@@ -491,7 +492,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": true,
    "outcome": {
@@ -534,7 +536,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     },
     {
@@ -548,7 +551,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": true,
    "outcome": {
@@ -569,7 +573,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     },
     {
@@ -588,7 +593,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": true,
    "outcome": {
@@ -626,7 +632,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     },
     {
@@ -641,7 +648,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": true,
    "outcome": {
@@ -671,7 +679,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     }
    ],
@@ -681,7 +690,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": true,
    "outcome": {
@@ -721,7 +731,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     }
    ],
@@ -730,7 +741,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": false,
    "outcome": {
@@ -756,7 +768,8 @@
       "capture",
       "hidden",
       "unauthorized",
-      "june-page"
+      "june-page",
+      "heading"
      ]
     },
     {
@@ -770,7 +783,8 @@
     "capture",
     "hidden",
     "unauthorized",
-    "june-page"
+    "june-page",
+    "heading"
    ],
    "sent": true,
    "outcome": {

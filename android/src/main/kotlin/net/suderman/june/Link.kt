@@ -291,6 +291,23 @@ class Link(private val context: Context) {
         if (pageSupported && status is LinkStatus.Linked) send(JSONObject().put("op", "june"))
     }
 
+    /**
+     * Task pages' whole headings by task key, as the daemon's heading request answers (src/daemon.ts): text, revision,
+     * line and stale, or error when it could not read one. desktop/heading.mjs reads the text for the page's views.
+     */
+    var headings: Map<String, JSONObject> by mutableStateOf(emptyMap())
+        private set
+    /** Whether the daemon reads a whole heading for a page; an older one has only the boards' Dialog. */
+    var headingSupported: Boolean by mutableStateOf(false)
+        private set
+    private val headingRequests = mutableMapOf<String, String>()
+    /** Ask for the heading of the task KEY names, again whenever its page wants it fresh. */
+    fun fetchHeading(key: String) {
+        if (!headingSupported || status !is LinkStatus.Linked || key.isEmpty()) return
+        val id = requestId()
+        if (send(JSONObject().put("op", "heading").put("key", key), id)) headingRequests[id] = key
+    }
+
     /** One identity file open on the page: name, text, revision, truncated, and while busy or after a save, why. */
     var identity: JSONObject by mutableStateOf(JSONObject())
     private var identityPendingId = ""
@@ -703,6 +720,8 @@ class Link(private val context: Context) {
                             val features = reply.optJSONArray("features") ?: JSONArray()
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
+                            headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
+                            headingRequests.clear()
                             ReadCache.accept(start)
                             checking = true
                             // Delivery still starts at hello. The read view waits for the hidden revision on attach.
@@ -832,6 +851,7 @@ class Link(private val context: Context) {
                             fetchBoards(agenda = false, agents = true)
                         }
                         "june" -> junePage = reply.optJSONObject("page")
+                        "heading" -> headingRequests.remove(reply.optString("requestId"))?.let { key -> headings = headings + (key to reply) }
                         "identity" -> if (reply.optString("requestId") == identityPendingId && identityPendingId.isNotEmpty()) {
                             identityPendingId = ""
                             identity = JSONObject().put("name", reply.optString("name")).put("text", reply.optString("text")).put("revision", reply.optString("revision"))
@@ -863,6 +883,9 @@ class Link(private val context: Context) {
                                 rosterDeleting = false
                                 rosterBusy = false
                                 rosterNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId in headingRequests) {
+                                val key = headingRequests.remove(reqId)!!
+                                headings = headings + (key to JSONObject().put("error", reply.optString("message")))
                             } else {
                                 val key = pendingById(reqId)
                                 if (reqId.isNotEmpty() && key.isNotEmpty()) {
