@@ -237,14 +237,15 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     // app, a reconnect, and Android ending the process meanwhile.
     var reply by rememberSaveable(key) { mutableStateOf("") }
     // The heading, fetched on opening and again whenever the boards show its revision moved (an edit here or elsewhere).
-    val boardRevision = link.task(key)?.optString("revision") ?: ""
-    val fetched = link.headings[key]
-    LaunchedEffect(key, boardRevision, link.headingSupported, link.status is LinkStatus.Linked) {
-        if (fetched == null || (boardRevision.isNotEmpty() && fetched.optString("revision") != boardRevision)) link.fetchHeading(key)
+    // By the task's current key K: one the dispatcher gave it an ID since the page opened reads under that.
+    val boardRevision = link.task(k)?.optString("revision") ?: ""
+    val fetched = link.headings[k]
+    LaunchedEffect(k, boardRevision, link.headingSupported, link.status is LinkStatus.Linked) {
+        if (fetched == null || (boardRevision.isNotEmpty() && fetched.optString("revision") != boardRevision)) link.fetchHeading(k)
     }
     val user = link.agents?.optString("user") ?: ""
     val roster = link.agents?.optJSONArray("roster").objects().mapNotNull { it.optJSONObject("card") }
-    val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user) {
+    val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString()) {
         val text = fetched?.optString("text") ?: ""
         value = if (fetched == null || fetched.has("error") || text.isEmpty()) null else runCatching {
             JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
@@ -361,7 +362,8 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
     val show: (String, String) -> Unit = { task, target ->
         if (task.isNotEmpty() && link.task(task) != null) {
             page = task
-            pageFrom = ""
+            // A task opened before comes back on the view it was left on, as on the projects board.
+            pageFrom = if (LastViews[task] != null) "reopen" else ""
             // Opening a page counts as seeing a task's review or question, on every device.
             if (v?.optJSONArray("needs").objects().any { it.optString("task") == task && it.optString("kind") != "blocked" }) link.markSeen(task)
         } else if (target.isNotEmpty() && target != "null") open.openUri(target)

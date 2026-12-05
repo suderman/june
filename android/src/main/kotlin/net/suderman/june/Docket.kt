@@ -95,7 +95,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.abs
@@ -187,7 +191,11 @@ private fun StubField(label: String, value: String, set: Boolean, enabled: Boole
         modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "$label: ${if (set) value else "not set"}" }
             .clickable(enabled = enabled, onClick = onClick).padding(vertical = 4.dp),
     ) {
-        Text(if (p.console) label.lowercase() else label.uppercase() + if (enabled) " ▾" else "", style = p.type.label.copy(color = p.surfaceMuted))
+        // One line, shrinking at large font scales, so SCHEDULED never breaks mid-word.
+        BasicText(
+            if (p.console) label.lowercase() else label.uppercase() + if (enabled) " ▾" else "", style = p.type.label.copy(color = p.surfaceMuted), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = p.type.label.fontSize),
+        )
         Text(
             if (set) value else if (enabled) "set…" else "—",
             style = p.type.meta.copy(color = if (set) p.surfaceInk else p.surfaceMuted, fontWeight = if (set) FontWeight.Bold else FontWeight.Medium, textDecoration = if (!set && enabled) TextDecoration.Underline else null),
@@ -218,12 +226,18 @@ private class FoldScroll(val fold: Fold, val reversed: Boolean) : NestedScrollCo
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        // Dialog reads back by dragging down; past its oldest message that drag stops here, so it never reaches the
+        // sheet's pull-to-dismiss. (In Task and Properties a drag down at the top still closes the sheet.)
+        if (reversed && available.y > 0f) return available
         val back = if (reversed) -available.y else available.y
         if (back <= 0f || fold.px.floatValue <= 0f) return Offset.Zero
         val used = minOf(back, fold.px.floatValue)
         fold.px.floatValue -= used
         return Offset(0f, if (reversed) -used else used)
     }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (reversed && available.y > 0f) available else Velocity.Zero
 }
 
 /**
@@ -252,10 +266,11 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
         val restGone = minOf(f, rh.toFloat())
         val top = (f - restGone) / maxOf(1f, (bh + mh - lh).toFloat())
         val height = (bh + mh + rh - f).roundToInt().coerceAtLeast(lh)
-        // The open ticket fades out over the first part of the last stage, the folded line in over the rest; each is
-        // placed only while it shows, so the hidden one never takes a tap meant for the other.
-        val out = (1f - top / 0.6f).coerceIn(0f, 1f)
-        val into = ((top - 0.4f) / 0.6f).coerceIn(0f, 1f)
+        // The open ticket fades out over the first half of the last stage and the folded line in over the second, never
+        // both at once, so a scroll stopped midway shows one printing, not two. Each is placed only while it shows, so
+        // the hidden one never takes a tap meant for the other.
+        val out = (1f - top / 0.5f).coerceIn(0f, 1f)
+        val into = ((top - 0.5f) / 0.5f).coerceIn(0f, 1f)
         layout(constraints.maxWidth, height) {
             val shift = (-top * bh).roundToInt()
             if (out > 0f) bp.forEach { it.placeWithLayer(0, shift) { alpha = out } }
@@ -528,7 +543,11 @@ internal fun TaskDocket(
                         contentAlignment = Alignment.Center,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, style = t.button.copy(color = if (on) p.surface else p.surfaceInk), maxLines = 1)
+                            // At large font scales the label shrinks to fit rather than losing its count.
+                            BasicText(
+                                label, Modifier.weight(1f, fill = false), style = t.button.copy(color = if (on) p.surface else p.surfaceInk), maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = t.button.fontSize),
+                            )
                             if (v == "dialog" && d.optBoolean("asked")) Box(Modifier.padding(start = 6.dp).size(7.dp).background(p.accent, p.corner(4.dp)))
                         }
                     }
@@ -553,7 +572,7 @@ internal fun TaskDocket(
                     )
                     view == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit)
                     view == "dialog" -> DialogView(page, d, dialogList, colours, actions.open)
-                    else -> PropertiesView(page, propList) { name, value -> copy(context, name, value) }
+                    else -> PropertiesView(page, key, propList) { name, value -> copy(context, name, value) }
                 }
             }
             if (view == "dialog" && !readOnly && !locked) Composer(
@@ -581,6 +600,7 @@ internal fun TaskDocket(
             TextButton({
                 editor = ""
                 edit(JSONObject().put("action", "reply").put("text", reply.trim()).put("close", true), null)
+                sent = reply.trim()
                 onReply("")
             }) { Text("Send it and close") }
         },
@@ -802,7 +822,14 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         if (list.firstVisibleItemIndex <= 3 || mine) list.animateScrollToItem(0)
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        items(thread.reversed(), key = { it.optString("kind") + "|" + it.optString("key") + "|" + it.optString("at") + "|" + it.optString("day") + "|" + it.optString("to") }) { item ->
+        // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
+        val keys = HashMap<String, Int>()
+        val keyed = thread.reversed().map { item ->
+            val k = item.optString("kind") + "|" + item.optString("key")
+            val n = keys.merge(k, 1, Int::plus)!!
+            (if (n > 1) "$k#$n" else k) to item
+        }
+        items(keyed, key = { it.first }) { (_, item) ->
             when (item.optString("kind")) {
                 "day" -> DaySeparator(item.optString("day"))
                 "event" -> ThreadNotice(item)
@@ -814,7 +841,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
 
 /** The Properties view: the drawer as it is, grouped by what each property is for; planning lines first. */
 @Composable
-private fun PropertiesView(page: JSONObject?, list: LazyListState, onCopy: (String, String) -> Unit) {
+private fun PropertiesView(page: JSONObject?, owner: String, list: LazyListState, onCopy: (String, String) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
     val props = page?.optJSONArray("properties").objects()
@@ -822,7 +849,7 @@ private fun PropertiesView(page: JSONObject?, list: LazyListState, onCopy: (Stri
         val planning = page?.optJSONObject("planning")
         if (planning != null && planning.length() > 0) item(key = "planning") {
             Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(vertical = 4.dp)) {
-                for (k in planning.keys()) PropertyRow(JSONObject().put("name", k.uppercase()).put("value", planning.optString(k)).put("group", "ticket"), onCopy)
+                for (k in planning.keys()) PropertyRow(JSONObject().put("name", k.uppercase()).put("value", planning.optString(k)).put("group", "ticket"), owner, onCopy)
             }
         }
         if (props.isEmpty()) item(key = "none") { Text("This heading has no properties drawer.", Modifier.padding(8.dp), style = t.lettering.copy(color = p.muted)) }
@@ -836,7 +863,7 @@ private fun PropertiesView(page: JSONObject?, list: LazyListState, onCopy: (Stri
                     Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(vertical = 4.dp)) {
                         these.forEachIndexed { i, prop ->
                             if (i > 0) Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.5f)))
-                            PropertyRow(prop, onCopy)
+                            PropertyRow(prop, owner, onCopy)
                         }
                     }
                 }
@@ -855,7 +882,8 @@ private fun PropertiesView(page: JSONObject?, list: LazyListState, onCopy: (Stri
 private fun Composer(text: String, onText: (String) -> Unit, hasDialog: Boolean, resumable: Boolean, agent: String, host: String, asks: Boolean, busy: Boolean, onFocus: (Boolean) -> Unit, send: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
-    val ready = text.isNotBlank()
+    // One send at a time: while the last is saving, the buttons wait, and a refused one comes back to the field.
+    val ready = text.isNotBlank() && !busy
     Column(Modifier.fillMaxWidth().background(p.page).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             BasicTextField(
@@ -874,11 +902,11 @@ private fun Composer(text: String, onText: (String) -> Unit, hasDialog: Boolean,
             ) { Text(if (p.console) ">" else "➤", style = t.button.copy(color = p.surface)) }
         }
         // Resuming is offered once there is something to send with it.
-        if (resumable && hasDialog && ready) Row(verticalAlignment = Alignment.CenterVertically) {
+        // Resuming needs someone to hand it back to.
+        if (resumable && hasDialog && text.isNotBlank() && agent.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
             PressTab("Reply & resume", { send(true) }, enabled = ready, small = true)
-            Text("Sends, then hands it back to $agent on $host.", Modifier.padding(start = 10.dp).weight(1f), style = t.meta.copy(color = p.muted), maxLines = 2)
+            Text("Sends, then hands it back to $agent" + (if (host.isNotBlank()) " on $host." else "."), Modifier.padding(start = 10.dp).weight(1f), style = t.meta.copy(color = p.muted), maxLines = 2)
         }
-        if (busy) Spacer(Modifier.height(0.dp))
     }
 }
 

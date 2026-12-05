@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -346,15 +347,17 @@ internal val PropertyGroups = listOf(
 
 /** One property: its name, its value folded to three lines with a way to open it, copy, and a secret hidden. */
 @Composable
-internal fun PropertyRow(prop: JSONObject, onCopy: (String, String) -> Unit) {
+internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, String) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
     val name = prop.optString("name")
     val value = prop.optString("value")
     val secret = prop.optBoolean("secret")
-    var shown by rememberSaveable(name) { mutableStateOf(false) }
-    var open by rememberSaveable(name + "|open") { mutableStateOf(false) }
-    var more by rememberSaveable(name + "|more") { mutableStateOf(false) }
+    // Kept per task (OWNER) and property: the pages of a flip share their slots.
+    var shown by rememberSaveable(owner, name) { mutableStateOf(false) }
+    var open by rememberSaveable(owner, name, "open") { mutableStateOf(false) }
+    // Whether the folded value runs past its lines, measured again when the value changes.
+    var more by remember(owner, name, value) { mutableStateOf(false) }
     val id = prop.optString("group") == "identifier" || value.matches(Regex("[0-9a-f-]{16,}"))
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -377,7 +380,7 @@ internal fun PropertyRow(prop: JSONObject, onCopy: (String, String) -> Unit) {
             shownValue,
             style = (if (id) t.number.copy(fontWeight = FontWeight.Normal) else t.value).copy(color = if (value.isEmpty()) p.surfaceMuted else p.surfaceInk),
             maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (!open && it.hasVisualOverflow) more = true },
+            onTextLayout = { if (!open) more = it.hasVisualOverflow },
         )
         if (more) Text(
             if (open) "Show less" else "Show all", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { open = !open }.padding(vertical = 10.dp),

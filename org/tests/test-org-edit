@@ -509,6 +509,40 @@ check "checkbox refuses unknown fields" has "$(run checkbox "$box_file" id:boxes
 check "checkbox refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":true}")" "not a coding worker"
 check "checkbox keeps the next heading" line "$box_file" '^\* TODO Next$'
 check "checkbox releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
+# Null's round 1 cases: a multiline item, a description item, a parent over
+# its children, and an ORDERED list that blocks a tick.
+form_file="$HOME/org/forms.org"
+cat >"$form_file" <<'EOF'
+* TODO Forms
+:PROPERTIES:
+:ID:       forms-1
+:END:
+- [ ] Verify multiline checklist item
+  continuation line here.
+- [ ] Item :: with description
+- [-] Pack bag [1/2]
+  - [X] Tape
+  - [ ] Water
+* TODO Ordered
+:PROPERTIES:
+:ID:       forms-2
+:ORDERED:  t
+:END:
+- [ ] First
+- [ ] Second
+EOF
+form_rev() { printf '%s' "$(awk -v h="$1" '$0 ~ "^\\* TODO "h"$"{f=1;print;next} f&&/^\* /{exit} f' "$form_file")" | sha256sum | cut -d' ' -f1; }
+run checkbox "$form_file" id:forms-1 "{\"revision\":\"$(form_rev Forms)\",\"line\":4,\"text\":\"Verify multiline checklist item\\ncontinuation line here.\",\"checked\":true}" >/dev/null
+check "checkbox ticks a multiline item" line "$form_file" '^- \[X\] Verify multiline checklist item$'
+run checkbox "$form_file" id:forms-1 "{\"revision\":\"$(form_rev Forms)\",\"line\":6,\"text\":\"Item :: with description\",\"checked\":true}" >/dev/null
+check "checkbox ticks a description item" line "$form_file" '^- \[X\] Item :: with description$'
+run checkbox "$form_file" id:forms-1 "{\"revision\":\"$(form_rev Forms)\",\"line\":7,\"text\":\"Pack bag [1/2]\",\"checked\":true}" >/dev/null
+check "a parent tick checks its children" bash -c "grep -q '^- \[X\] Pack bag \[2/2\]$' '$form_file' && grep -q '^  - \[X\] Water$' '$form_file'"
+run checkbox "$form_file" id:forms-1 "{\"revision\":\"$(form_rev Forms)\",\"line\":7,\"text\":\"Pack bag [2/2]\",\"checked\":false}" >/dev/null
+check "a parent untick clears its children" bash -c "grep -q '^- \[ \] Pack bag \[0/2\]$' '$form_file' && grep -q '^  - \[ \] Tape$' '$form_file'"
+out=$(run checkbox "$form_file" id:forms-2 "{\"revision\":\"$(form_rev Ordered)\",\"line\":6,\"text\":\"Second\",\"checked\":true}")
+check "an ORDERED list's blocked tick is refused, not reported saved" has "$out" "Org kept line 6"
+check "the blocked box stays as it was" line "$form_file" '^- \[ \] Second$'
 
 cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 # Existing command docstrings exceed Emacs's width limit; check code warnings.

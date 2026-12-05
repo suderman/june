@@ -661,14 +661,34 @@ statistics cookies above it, as a C-c C-c on the box does."
        (let ((end (save-excursion (org-end-of-subtree t t) (point))))
          (forward-line line)
          (unless (< (point) end) (error "line %d is past the heading" line)))
-       (unless (and (looking-at org-list-full-item-re) (match-string 3)
-                    (equal (car (split-string (string-trim text) "\n"))
-                           (string-trim (buffer-substring-no-properties
-                                         (match-end 0) (line-end-position)))))
-         (error "line %d is not that checklist item; read the task again" line))
-       (let ((now (equal (match-string 3) "[X]")))
-         (unless (eq now (eq checked t))
-           (org-toggle-checkbox)))) t)
+       ;; The item's first line as read, taken before `looking-at' sets the match
+       ;; data; compared from just after the box, so a description item's
+       ;; "term :: " counts as part of its words.
+       (let ((first (car (split-string (string-trim text) "\n")))
+             (box (if (eq checked t) "[X]" "[ ]")))
+         (unless (and (looking-at org-list-full-item-re) (match-string 3)
+                      (equal first (string-trim (buffer-substring-no-properties
+                                                 (match-end 3) (line-end-position)))))
+           (error "line %d is not that checklist item; read the task again" line))
+         ;; As a C-c C-c over the item and its children would: every box from
+         ;; the item to its end takes the new state, then Org fixes the parents'
+         ;; boxes and the cookies.  A parent whose box follows its children
+         ;; changes with them, rather than being recomputed back.
+         (let* ((struct (org-list-struct)) (old (copy-tree struct))
+                (parents (org-list-parents-alist struct)) (prevs (org-list-prevs-alist struct))
+                (beg (line-beginning-position)) (end (org-list-get-item-end beg struct)))
+           (dolist (e (mapcar #'car struct))
+             (when (and (>= e beg) (< e end) (org-list-get-checkbox e struct))
+               (org-list-set-checkbox e struct box)))
+           (org-list-struct-fix-box struct parents prevs (org-entry-get nil "ORDERED"))
+           (org-list-struct-apply-struct struct old)
+           (org-update-checkbox-count-maybe)
+           ;; Say so when Org kept the box (an ORDERED list blocks it), rather
+           ;; than report a tick that did not happen.
+           (goto-char beg)
+           (unless (and (looking-at org-list-full-item-re) (equal (match-string 3) box))
+             (error "Org kept line %d as %s; an earlier item must be checked first"
+                    line (or (match-string 3) "it was")))))) t)
     (princ "ok\n")))
 
 ;; June's withdrawal of a question the user has already settled elsewhere, or

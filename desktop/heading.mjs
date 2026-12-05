@@ -363,7 +363,7 @@ function stampParts(stamp) {
  */
 export function dialogThread(entries, logbook, user, roster) {
 	const items = (entries ?? []).map((e, index) => ({ e, index, at: stampParts(e.at) }));
-	for (const l of logbook ?? []) items.push({ log: l, index: -1, at: stampParts(l.at) });
+	(logbook ?? []).forEach((l, index) => items.push({ log: l, index, at: stampParts(l.at) }));
 	// Entries keep their written order; a logged change goes before the first entry written after it.
 	const sorted = [];
 	const logs = items.filter((x) => x.log).sort((a, b) => (a.at?.minute ?? 0) - (b.at?.minute ?? 0));
@@ -376,14 +376,18 @@ export function dialogThread(entries, logbook, user, roster) {
 	const out = [];
 	let day = "";
 	let group = null;
+	const seen = Object.create(null);
 	for (const x of sorted) {
 		if (x.at && x.at.day !== day) {
 			day = x.at.day;
-			out.push({ kind: "day", day });
+			// Entries out of written order can come back to a day; each return is its own separator.
+			seen[day] = (seen[day] ?? 0) + 1;
+			out.push({ kind: "day", day, key: "day:" + day + (seen[day] > 1 ? "#" + seen[day] : "") });
 			group = null;
 		}
 		if (x.log) {
-			out.push({ kind: "event", event: "state", from: x.log.from, to: x.log.to, at: x.log.at });
+			// Keyed by its place in LOGBOOK: the same change twice in a minute (a move and its undo) is two notices.
+			out.push({ kind: "event", event: "state", from: x.log.from, to: x.log.to, at: x.log.at, key: "log:" + x.index });
 			group = null;
 			continue;
 		}
@@ -459,7 +463,8 @@ export function taskPage(text, user, roster) {
 		item.blocks = withRuns(readBlocks(String(item.text).split("\n").map((t, n) => ({ text: t, n }))));
 		item.words = String(item.text).split(/\s+/).filter(Boolean).length;
 		item.links = [];
-		for (const b of item.blocks) for (const r of b.runs ?? []) if (r.kind === "link") item.links.push(r);
+		const runs = (b) => (b.kind === "list" ? b.items.flatMap((i) => i.runs ?? []) : b.kind === "table" ? (b.cells ?? []).flat(2) : b.runs ?? []);
+		for (const b of item.blocks) for (const r of runs(b)) if (r.kind === "link") item.links.push(r);
 	}
 	return h;
 }

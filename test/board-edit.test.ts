@@ -222,6 +222,34 @@ test("a client reads a task's whole heading by key, with the boards' revision, a
 	assert.match(await readFile(file, "utf8"), /Thanks\.\n\* TODO Next\n$/);
 });
 
+test("a heading without an ID is read by its title, not a line that shifted since the boards read it", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "w.org");
+	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Plain task\nIts body.\n* TODO Other\n");
+	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { "w.org:3": { file, line: 3, level: 1, title: "Plain task", state: "TODO", tags: [], path: [], sessions: [] } } });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()) });
+	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const agenda = await client.request({ op: "agenda", requestId: randomUUID() });
+	const key = agenda.type === "agenda" ? Object.keys(agenda.agenda.tasks)[0]! : "";
+	assert.match(key, /Plain task/);
+	// Edited elsewhere: a new heading above puts another one on line 3 before the boards read the file again.
+	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Different secret task\n* TODO Plain task\nIts body.\n* TODO Other\n");
+	const reply = await client.request({ op: "heading", requestId: randomUUID(), key });
+	assert.deepEqual(reply.type === "heading" ? [reply.line, reply.text] : reply, [4, "* TODO Plain task\nIts body."]);
+	// Two headings by that title: the line decides only while the heading there still has it.
+	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Plain task\nIts body.\n* TODO Plain task\n");
+	const twin = await client.request({ op: "heading", requestId: randomUUID(), key });
+	assert.deepEqual(twin.type === "heading" ? [twin.line, twin.text] : twin, [3, "* TODO Plain task\nIts body."]);
+	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Other\n* TODO Plain task\n* TODO Plain task\n");
+	assert.equal((await client.request({ op: "heading", requestId: randomUUID(), key })).type, "error");
+});
+
 test("a task's next edit waits for the agenda to be read again, so it sees what the last one wrote", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

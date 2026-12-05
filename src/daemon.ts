@@ -64,7 +64,7 @@ import { createShowExtension } from "./tools/show.ts";
 import { createHerdrExtension, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { openTerminal } from "./terminal.ts";
 import { Boards } from "./board.ts";
-import { TaskEdits } from "./board-edit.ts";
+import { headingOf, TaskEdits } from "./board-edit.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
 import { TaskCommands } from "./task-commands.ts";
@@ -713,7 +713,20 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const { value } = await boards().agenda();
 				const task = value.tasks[request.key];
 				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
-				const { line, revision, text } = await scope.org.page(task.file, task.id ? `id:${task.id}` : task.line);
+				// Named as edits name it (its ID, else its outline path), so lines that shifted above an ID-less heading since
+				// the boards read it cannot point the page at another heading. Only where that path names more than one
+				// heading does its line decide, and then only if the heading there still has its title.
+				const read = async () => {
+					try {
+						return await scope.org.page(task.file, headingOf(task));
+					} catch (error) {
+						if (task.id || !/ matches \d+ headings /.test(String((error as Error).message))) throw error;
+						const at = await scope.org.page(task.file, task.line);
+						if (!at.text.split("\n", 1)[0]!.includes(task.title)) throw new Error("That heading moved; the board will catch up");
+						return at;
+					}
+				};
+				const { line, revision, text } = await read();
 				return send({ type: "heading", requestId: request.requestId, key: request.key, line, revision, text, ...(task.revision !== undefined && task.revision !== revision ? { stale: true as const } : {}) });
 			}
 			case "deploy": {

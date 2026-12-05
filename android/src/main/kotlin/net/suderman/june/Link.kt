@@ -305,7 +305,13 @@ class Link(private val context: Context) {
     fun fetchHeading(key: String) {
         if (!headingSupported || status !is LinkStatus.Linked || key.isEmpty()) return
         val id = requestId()
-        if (send(JSONObject().put("op", "heading").put("key", key), id)) headingRequests[id] = key
+        if (send(JSONObject().put("op", "heading").put("key", key), id)) { headingRequests[id] = key; latestHeading[key] = id }
+    }
+    // The newest request for each key: an older reply that lands after it (the file read before an edit) is dropped.
+    private val latestHeading = mutableMapOf<String, String>()
+    private fun headingAnswered(id: String, value: JSONObject) {
+        val key = headingRequests.remove(id) ?: return
+        if (latestHeading[key] == id) { latestHeading.remove(key); headings = headings + (key to value) }
     }
 
     /** One identity file open on the page: name, text, revision, truncated, and while busy or after a save, why. */
@@ -722,6 +728,7 @@ class Link(private val context: Context) {
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
                             headingRequests.clear()
+                            latestHeading.clear()
                             ReadCache.accept(start)
                             checking = true
                             // Delivery still starts at hello. The read view waits for the hidden revision on attach.
@@ -851,7 +858,7 @@ class Link(private val context: Context) {
                             fetchBoards(agenda = false, agents = true)
                         }
                         "june" -> junePage = reply.optJSONObject("page")
-                        "heading" -> headingRequests.remove(reply.optString("requestId"))?.let { key -> headings = headings + (key to reply) }
+                        "heading" -> headingAnswered(reply.optString("requestId"), reply)
                         "identity" -> if (reply.optString("requestId") == identityPendingId && identityPendingId.isNotEmpty()) {
                             identityPendingId = ""
                             identity = JSONObject().put("name", reply.optString("name")).put("text", reply.optString("text")).put("revision", reply.optString("revision"))
@@ -884,8 +891,7 @@ class Link(private val context: Context) {
                                 rosterBusy = false
                                 rosterNotice = reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId in headingRequests) {
-                                val key = headingRequests.remove(reqId)!!
-                                headings = headings + (key to JSONObject().put("error", reply.optString("message")))
+                                headingAnswered(reqId, JSONObject().put("error", reply.optString("message")))
                             } else {
                                 val key = pendingById(reqId)
                                 if (reqId.isNotEmpty() && key.isNotEmpty()) {
