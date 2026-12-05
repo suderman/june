@@ -68,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -648,7 +649,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .fillMaxWidth()
                             .onSizeChanged { bottomBarPx = it.height }
                             .graphicsLayer { translationX = if (terminalBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx()) }
-                            .background(palette.page),
+                            // Out to both screen edges, past the page margins, as the pages reach: otherwise the
+                            // terminal's own background shows in the margins beside its compose bar, which only the
+                            // light schemes make visible.
+                            .drawBehind {
+                                val margin = 16.dp.toPx()
+                                drawRect(palette.page, androidx.compose.ui.geometry.Offset(-margin, 0f), androidx.compose.ui.geometry.Size(size.width + 2 * margin, size.height))
+                            },
                     ) {
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
                         if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty())) {
