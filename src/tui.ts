@@ -27,7 +27,7 @@ import { orgToMarkdown } from "./org.ts";
 import { emacsCall, linkKind, momentOf } from "../desktop/strip.mjs";
 import { runProcess, type Run } from "./tools/herdr.ts";
 
-/** Use the desktop's link rules and file arguments; never pass a link through a shell. */
+/** Use the desktop's link rules and file arguments; a link is only ever an argument, never shell text. */
 export async function openTuiLink(url: string, run: Run = runProcess): Promise<void> {
 	const kind = linkKind(url);
 	if (kind === null) throw new Error("June cannot open that kind of link");

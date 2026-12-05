@@ -14,16 +14,19 @@ import { plain } from "../src/plain.ts";
 import { fold } from "../src/transcript.ts";
 import { compactingStatus, daysText, programStatus, localCommand, openTuiLink, previousDay, searchText, Transcript } from "../src/tui.ts";
 
-test("terminal clicks use desktop file routing, session jumps and web opening without a shell", async () => {
+test("terminal clicks use desktop file routing, session jumps and web opening, links only ever arguments", async () => {
 	const calls: string[][] = [];
 	const run = async (argv: readonly string[]) => { calls.push([...argv]); return ""; };
 	await openTuiLink("file:~/org/notes & plans.org::*A heading", run);
 	await openTuiLink("file:/tmp/notes.org::x) (shell-command 'bad')", run);
 	await openTuiLink("herdr:kit/pi:00000000-0000-0000-0000-000000000000@w1:p2", run);
 	await openTuiLink("https://example.com/?q=a&b=c", run);
-	assert.deepEqual(calls, [
-		["emacsclient", "-r", "-n", "--eval", '(june-open "~/org/notes & plans.org" "*A heading")'],
-		["emacsclient", "-r", "-n", "--eval", '(june-open "/tmp/notes.org" "x) (shell-command \'bad\')")'],
+	const files = calls.slice(0, 2).map((argv) => { assert.deepEqual(argv.slice(0, 2), ["sh", "-c"]); assert.ok(!argv[2].includes("notes")); return argv.slice(3); });
+	assert.deepEqual(files, [
+		["june-open", '(june-open "~/org/notes & plans.org" "*A heading")'],
+		["june-open", '(june-open "/tmp/notes.org" "x) (shell-command \'bad\')")'],
+	]);
+	assert.deepEqual(calls.slice(2), [
 		["herdr-link", "jump", "herdr:kit/pi:00000000-0000-0000-0000-000000000000@w1:p2"],
 		["xdg-open", "https://example.com/?q=a&b=c"],
 	]);

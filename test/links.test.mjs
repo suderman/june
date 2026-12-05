@@ -34,7 +34,11 @@ test("June's links become anchors, in Markdown or Org form, and anything else ke
 });
 
 test("a file link becomes an emacsclient call whose path and search are only ever Lisp strings", () => {
-	assert.deepEqual(emacsCall("file:~/org/todo.org::*Call the dentist"), ["emacsclient", "-r", "-n", "--eval", '(june-open "~/org/todo.org" "*Call the dentist")']);
+	const call = emacsCall("file:~/org/todo.org::*Call the dentist");
+	assert.deepEqual([call[0], call[1], call[3], call[4]], ["sh", "-c", "june-open", '(june-open "~/org/todo.org" "*Call the dentist")'], "the form is an argument, never script text");
+	assert.match(call[2], /^emacsclient -r -n --eval "\$1" /, "Emacs gets the form as $1");
+	assert.match(call[2], /title:\^June\$/, "then Hyprland focuses June's frame");
+	assert.ok(!call[2].includes("dentist"));
 	assert.deepEqual(emacsCall("file:~/org/notes.org").at(-1), '(june-open "~/org/notes.org" "")');
 	assert.equal(emacsCall('file:~/org/a.org::x") (shell-command "rm') .at(-1), '(june-open "~/org/a.org" "x\\") (shell-command \\"rm")', "a quote stays inside the string");
 	assert.equal(emacsCall("file:/tmp/a.org::two::colons").at(-1), '(june-open "/tmp/a.org" "two::colons")');
