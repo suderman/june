@@ -185,14 +185,18 @@ export function momentOf(url) {
  * The call that opens a file link in Emacs at its search: june-open in org/links/june-links.el takes the path and
  * search as strings, so they are quoted as Lisp strings (JSON's escapes are Lisp's) and never read as code, and the
  * form goes to the script as $1, never into its text. -r evaluates it in a graphical frame, made if there is none;
- * june-open then shows the link in June's own frame, titled "June Emacs". Emacs cannot take focus from June on
- * Hyprland, which would only mark it urgent, so once that frame is mapped Hyprland places and focuses it: exactly
- * over June's window when the link came from it (the script's parent is June's process), else centred on the
- * workspace in view. An older Hyprland without Lua only focuses it.
+ * june-open then shows the link in June's own frame, titled "June Emacs".
+ *
+ * On Hyprland the frame should cover June's window when the link came from it (the script's parent is June's
+ * process), or else sit centred on the workspace in view. A window placed after it maps is drawn at its old size
+ * while it grows, so first a rule gives the frame that place for when it maps; once it has, Hyprland moves a frame
+ * that was already shown and focuses it, since Emacs cannot take focus from June and would only be marked urgent. An
+ * older Hyprland without Lua only focuses it.
  */
 export function emacsCall(url) {
 	const [path, ...rest] = url.slice("file:".length).split("::");
 	const script = [
+		`command -v hyprctl >/dev/null && hyprctl eval '${HYPR_PLACE_EMACS[0]}'"$PPID"'${HYPR_PLACE_EMACS[1]}' >/dev/null 2>&1`,
 		'emacsclient -r -n --eval "$1" >/dev/null || exit',
 		"command -v hyprctl >/dev/null || exit 0",
 		"i=0; while [ $i -lt 40 ] && ! hyprctl clients 2>/dev/null | grep -q 'title: June Emacs$'; do sleep 0.05; i=$((i+1)); done",
@@ -202,17 +206,47 @@ export function emacsCall(url) {
 	return ["sh", "-c", script, "june-open", `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`];
 }
 
+/** Hyprland Lua that finds June's window from the process id given to the function it opens, as `june`. */
+const FIND_JUNE = [
+	"local june",
+	'for _, x in ipairs(hl.get_windows()) do if x.pid == pid and x.mapped and x.title == "June" then june = x end end',
+].join(" ");
+
 /**
- * Hyprland Lua, split around the opener's parent process id, that brings June's Emacs frame to June: onto June's
- * window from that process, at its place and size, so the two overlap exactly, or else centred on the workspace in
- * view; then focuses it. No single quotes.
+ * Hyprland Lua, split around the opener's parent process id, that sets where June's Emacs frame maps: June's window's
+ * place and size (a rule's move counts from the monitor), or centred at most of the monitor without it. No single
+ * quotes.
+ */
+const HYPR_PLACE_EMACS = [
+	[
+		"(function(pid)",
+		FIND_JUNE,
+		'local rule = { name = "june-emacs-place", match = { class = "^emacs$", title = "^June Emacs$" }, float = true }',
+		"if june then",
+		"local m = june.monitor",
+		"rule.workspace = tostring(june.workspace.id)",
+		'rule.size = math.floor(june.size.x) .. " " .. math.floor(june.size.y)',
+		'rule.move = math.floor(june.at.x - m.x) .. " " .. math.floor(june.at.y - m.y)',
+		"else",
+		'rule.size = "(monitor_w*0.6) (monitor_h*0.85)"',
+		"rule.center = true",
+		"end",
+		"hl.window_rule(rule)",
+		"end)(",
+	].join(" "),
+	")",
+];
+
+/**
+ * Hyprland Lua, split around the opener's parent process id, that brings June's Emacs frame to June once it is mapped:
+ * onto June's window, at its place and size, so the two overlap exactly, or else centred on the workspace in view; then
+ * focuses it. For a frame that just mapped under the rule this changes nothing. No single quotes.
  */
 const HYPR_SHOW_EMACS = [
 	[
 		"(function(pid)",
 		'local w = "title:^June Emacs$"',
-		"local june",
-		'for _, x in ipairs(hl.get_windows()) do if x.pid == pid and x.mapped and x.title == "June" then june = x end end',
+		FIND_JUNE,
 		"local ws = june and june.workspace and june.workspace.id or hl.get_active_workspace().id",
 		"hl.dispatch(hl.dsp.window.move({ workspace = tostring(ws), window = w, follow = false }))",
 		"if june then",
