@@ -445,6 +445,44 @@ check "a reply refuses a heading in its text" has "$(run reply "$reply_file" "Ha
 check "a reply refuses unknown fields" has "$(run reply "$reply_file" "Hand off" '{"who":"Jon","text":"x","state":"AUTO"}')" "unknown reply field"
 check "refused replies write nothing" cmp -s "$reply_file" "$fixture/reply-once"
 check "a reply releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
+# Files attached to a reply go beside the Org file under data/, in Org's ID layout, never to the heading's DIR (a
+# dispatched task's working directory), and the entry links each one relative to the file.
+attach_file="$HOME/org/attach.org"
+cat >"$attach_file" <<'EOF'
+* EVAL Worked here
+:PROPERTIES:
+:ID:       aa11bb22-3333-4444-8555-666677778888
+:DIR:      ATTACH_REPO
+:END:
+** Dialog
+- Agent [2026-11-21 Sat 09:00]: Done.
+
+* TODO No ID yet
+** Dialog
+- Agent [2026-11-21 Sat 09:00]: Hi.
+EOF
+attach_repo="$fixture/repo"; mkdir -p "$attach_repo" "$fixture/staged"
+sed -i "s|ATTACH_REPO|$attach_repo|" "$attach_file"
+printf 'png bytes' >"$fixture/staged/shot.png"; printf 'notes' >"$fixture/staged/notes [v2].txt"
+run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"See these.\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"shot.png\"},{\"path\":\"$fixture/staged/notes [v2].txt\",\"name\":\"notes [v2].txt\"}]}" >/dev/null
+attach_dir="$HOME/org/data/aa/11bb22-3333-4444-8555-666677778888"
+check "a reply copies its files to data/ beside the Org file, by the heading's ID" bash -c "cmp -s '$attach_dir/shot.png' '$fixture/staged/shot.png' && cmp -s '$attach_dir/notes [v2].txt' '$fixture/staged/notes [v2].txt'"
+check "a reply never writes attachments to the heading's DIR" bash -c "[ -z \"\$(ls -A '$attach_repo')\" ]"
+check "a reply with files keeps its words" line "$attach_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: See these\.$'
+check "a reply links each file relative to the Org file" line "$attach_file" '^  Attached: \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/shot\.png\]\[shot\.png\]\], \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/notes \\\[v2\\\]\.txt\]\[notes \[v2\]\.txt\]\]$'
+run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"shot.png\"}]}" >/dev/null
+check "a reply of files alone needs no words, and a second file of the same name is kept apart" bash -c "cmp -s '$attach_dir/shot-2.png' '$fixture/staged/shot.png' && grep -q '^- Jon \[.*\]: Attached: \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/shot-2\.png\]\[shot-2\.png\]\]$' '$attach_file'"
+run reply "$attach_file" "No ID yet" "{\"who\":\"Jon\",\"text\":\"x\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"shot.png\"}]}" >/dev/null
+check "a heading without an ID gains one for its attachments" bash -c "id=\$(awk '/^\\* TODO No ID yet/{f=1} f && /^:ID:/{print \$2; exit}' '$attach_file'); [ -n \"\$id\" ] && [ -f \"$HOME/org/data/\${id:0:2}/\${id:2}/shot.png\" ]"
+cp "$attach_file" "$fixture/attach-once"
+check "a reply refuses a file that is not there" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"x\",\"files\":[{\"path\":\"$fixture/staged/gone.png\",\"name\":\"gone.png\"}]}")" "readable file"
+check "a reply refuses a relative file path" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 '{"who":"Jon","text":"x","files":[{"path":"shot.png","name":"shot.png"}]}')" "absolute path"
+check "a reply of no words and no files is refused" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 '{"who":"Jon","text":" "}')" "needs text"
+chmod 000 "$HOME/org/data/aa/11bb22-3333-4444-8555-666677778888"
+before=$(ls "$fixture/staged")
+check "a reply whose file cannot be stored is refused" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"x\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"third.png\"}]}")" "."
+chmod 755 "$HOME/org/data/aa/11bb22-3333-4444-8555-666677778888"
+check "refused attachments write nothing to the Org file or the folder" bash -c "cmp -s '$attach_file' '$fixture/attach-once' && [ ! -e '$attach_dir/third.png' ]"
 
 withdraw_file="$HOME/org/withdraw.org"
 cat >"$withdraw_file" <<'EOF'

@@ -6,6 +6,9 @@
 // protected file (org.protected), which another program rebuilds, the boards only set TODO or DONE.
 import { SETTABLE, states } from "./task-states.ts";
 import { join } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { type FileAttachment, safeName, validateFiles } from "./inbox.ts";
 import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
 import { OrgEditError, type OrgEngine } from "./org-worker.ts";
@@ -17,7 +20,15 @@ export type TaskEdit =
 	/** STATE "" takes the keyword off: only between no state and the plain states (TODO, HOLD, DONE). */
 	| { action: "state"; state: (typeof SETTABLE)[number] | ""; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
 	| { action: "assign"; agent: string; host?: string; when?: string }
-	| { action: "reply"; text: string; resume?: boolean; /** Then mark it DONE, as the sheet's Done does with words in the memo. */ close?: boolean }
+	| {
+		action: "reply";
+		text: string;
+		resume?: boolean;
+		/** Then mark it DONE, as the sheet's Done does with words in the memo. */
+		close?: boolean;
+		/** Files and screenshots to attach to the heading and link from the reply, as a chat message carries them (base64). */
+		files?: FileAttachment[];
+	}
 	| { action: "schedule" | "deadline"; when: string }
 	| { action: "title"; title: string }
 	/** Tick or untick the checklist item on LINE of the heading as the page read it (heading line 0), at REVISION. */
@@ -99,13 +110,18 @@ export class TaskEdits {
 				}
 				case "reply": {
 					const text = String(edit.text ?? "").trim();
-					if (text === "" || text.length > 4000) throw new Error("A reply needs words, at most 4000 characters");
+					const files = edit.files ?? [];
+					// The same limits as a chat message's files: at most 10, 20 MiB each.
+					if (edit.files !== undefined) validateFiles(files);
+					if ((text === "" && files.length === 0) || text.length > 4000) throw new Error("A reply needs words or files, at most 4000 characters");
 					const agent = this.agentOf(task);
 					const host = this.hostOf(task);
 					if (edit.resume && edit.close) throw new Error("A reply either resumes the task or closes it, not both");
 					if (edit.resume) this.#assignable(task, agent, host);
 					if (edit.close && !(task.state && flows(task.state, "DONE", false))) throw new Error(`${task.state ?? "That heading"} does not go to DONE`);
-					const out = await this.#edit("reply", file, heading, JSON.stringify({ who: user, text }));
+					const out = files.length === 0
+						? await this.#edit("reply", file, heading, JSON.stringify({ who: user, text }))
+						: await this.#staged(files, (staged) => this.#edit("reply", file, heading, JSON.stringify({ who: user, text, files: staged })));
 					if (edit.close) return out + await this.#edit("todo", file, heading, "DONE", "--expect", task.state!);
 					if (!edit.resume) return out;
 					return out + await this.#assign(task, file, heading, agent, host, request, `Resumed with ${agent} on ${host} from June's board.`, user);
@@ -163,6 +179,28 @@ export class TaskEdits {
 
 	#assign(task: Task, file: string, heading: string, agent: string, host: string, request: string, note: string, user: string): Promise<string> {
 		return this.#edit("todo", file, heading, "AUTO", "--expect", task.state!, "--request", request, "--host", host, "--agent", agent, "--who", user, "--note", note);
+	}
+
+	/**
+	 * FILES written where the Org engine can read them (a private folder under June's data, else the system's temporary
+	 * one), for the length of USE alone: org-edit copies them to the heading's attachment folder, and this one goes.
+	 */
+	async #staged<T>(files: readonly FileAttachment[], use: (staged: { path: string; name: string }[]) => Promise<T>): Promise<T> {
+		const parent = this.#dataDir ? join(this.#dataDir, "attach-staging") : tmpdir();
+		await mkdir(parent, { recursive: true, mode: 0o700 });
+		const dir = await mkdtemp(join(parent, "reply-"));
+		try {
+			const staged = [];
+			for (const [i, f] of files.entries()) {
+				const name = safeName(f.name);
+				const path = join(dir, `${i}-${name}`);
+				await writeFile(path, Buffer.from(f.data, "base64"), { mode: 0o600 });
+				staged.push({ path, name });
+			}
+			return await use(staged);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	}
 
 	/** One org-edit call, waiting its turn behind a dispatcher pass rather than failing. */

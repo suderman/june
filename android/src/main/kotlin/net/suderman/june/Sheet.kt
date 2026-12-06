@@ -29,6 +29,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,16 +128,43 @@ internal fun FlipCards(key: String, onFlip: (Int) -> Boolean, content: @Composab
 }
 
 /**
- * A page of detail (a task, a clanker's card, a host) risen over its board as a layer, as on the desktop's Sheet.qml.
- * It goes away by its close button, Back, a tap on the board showing above it, or a pull down: on its handle, or on its
- * content once that is scrolled to the top. CONTENT is the page, scrolling itself; it stays drawn while the sheet
- * slides away, so callers keep what it shows until then.
+ * What a sheet's content says about where it is: ATTOP, whether a pull down from here would be past its very top (a
+ * task's docket: the view showing at its top, the ticket open). Content that sets nothing is at its top when its own
+ * scrolling leaves a pull down unused.
+ */
+internal class SheetGate {
+    var atTop: () -> Boolean = { true }
+}
+
+internal val LocalSheetGate = androidx.compose.runtime.staticCompositionLocalOf<SheetGate?> { null }
+
+/** The sheets open on one board page: while there is one, the page's sub-navbar gives its room to the sheet. */
+internal class SheetCover {
+    val open = androidx.compose.runtime.mutableStateListOf<Any>()
+}
+
+internal val LocalSheetCover = androidx.compose.runtime.staticCompositionLocalOf<SheetCover?> { null }
+
+/**
+ * A page of detail (a task, a clanker's card, a host) risen over its board as a layer, as on the desktop's Sheet.qml,
+ * over the board's sub-navbar too. It goes away by its close button, Back, a tap on the board showing above it, or a
+ * pull down: on its handle, or anywhere on it when the gesture starts with its content already at the very top. A
+ * gesture that scrolls the content back to its top stops there. CONTENT is the page, scrolling itself; it stays drawn
+ * while the sheet slides away, so callers keep what it shows until then.
  */
 @Composable
 internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     androidx.activity.compose.BackHandler(enabled = open, onBack = onDismiss)
     val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
+    val cover = LocalSheetCover.current
+    val token = remember { Any() }
+    androidx.compose.runtime.DisposableEffect(cover, open) {
+        if (open && cover != null && token !in cover.open) cover.open.add(token)
+        if (!open) cover?.open?.remove(token)
+        onDispose { cover?.open?.remove(token) }
+    }
+    val gate = remember { SheetGate() }
     Box(Modifier.fillMaxSize()) {
         if (scrim > 0.01f) Box(
             Modifier.fillMaxSize().background(p.pageInk.copy(alpha = scrim))
@@ -147,6 +178,9 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
             val scope = rememberCoroutineScope()
             val limit = with(LocalDensity.current) { DismissDistance.toPx() }
             var pulled by remember { mutableFloatStateOf(0f) }
+            // Decided once a gesture, at its first scroll: whether it may pull the sheet. Null until then.
+            var armed by remember { mutableStateOf<Boolean?>(null) }
+            var topAtDown by remember { mutableStateOf(true) }
             // Let go: far or fast enough puts the sheet away, else it springs back.
             val release: (Float) -> Unit = { velocity ->
                 if (pulled > limit || (pulled > 0f && velocity > DismissVelocity)) onDismiss()
@@ -163,7 +197,9 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
                     }
 
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        if (available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+                        if (source != NestedScrollSource.UserInput) return Offset.Zero
+                        if (armed == null && (consumed.y != 0f || available.y != 0f)) armed = topAtDown && consumed.y == 0f && available.y > 0f
+                        if (available.y <= 0f || armed != true) return Offset.Zero
                         pulled += available.y
                         return Offset(0f, available.y)
                     }
@@ -186,6 +222,14 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
                         val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                         layout(constraints.maxWidth, placeable.height) { placeable.place(-px, 0) }
                     }
+                    // Each touch starts a gesture: where the content is now decides whether it can pull.
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            armed = null
+                            topAtDown = gate.atTop()
+                        }
+                    }
                     .nestedScroll(pull)
                     .background(p.page, shape).border(edge, p.pageInk, shape)
                     // Taps on the sheet stay on it, not the board behind.
@@ -202,7 +246,9 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
                     if (!p.console) Box(Modifier.align(Alignment.Center).size(width = 40.dp, height = 4.dp).background(p.muted.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
                     PressTab("close", onDismiss, Modifier.align(Alignment.CenterEnd).padding(end = BoardMargin - 4.dp), kind = Press.Quiet, small = true)
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = BoardMargin)) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = BoardMargin)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetGate provides gate) { content() }
+                }
             }
         }
     }
@@ -213,7 +259,9 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
  * navigation stays at the bottom: each section's name, the showing one filled. POSITION is the pager's place among the
  * sections (1.5 is halfway from the second to the third), so the fill follows a swipe. BADGES counts by section, as
  * the tab bar counts what needs the user. A tap on a section goes there; on the one showing, it resets it. FIT shrinks
- * a name that would not fit its cell, as large font scales do to "properties 24", and keeps its badge inside the cell.
+ * the names, all to one size, when one would not fit its cell, as large font scales do to "properties 24", and keeps
+ * each badge inside its cell. The size is worked out from the cells as they are now, every time, so leaving a page and
+ * coming back can never leave the names at different sizes.
  */
 @Composable
 fun SectionBar(
@@ -234,8 +282,23 @@ fun SectionBar(
     } else {
         modifier.fillMaxWidth().height(46.dp).padding(4.dp)
     }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(barModifier) {
         val cell = maxWidth / labels.size
+        val style = p.type.button
+        val size = if (!fit) style.fontSize else with(density) {
+            // The room a name has: its cell, less the padding and any badge with its gap.
+            val scale = labels.indices.minOf { i ->
+                val name = if (p.console) "[${labels[i]}]" else labels[i]
+                val n = badges[i] ?: 0
+                val badge = if (n > 0) measurer.measure("$n", style.copy(fontSize = 10.sp)).size.width + (14.dp).toPx() else 0f
+                val room = (cell - 8.dp).toPx() - badge
+                val wide = measurer.measure(name, style, maxLines = 1, softWrap = false).size.width.toFloat()
+                if (wide <= 0f) 1f else (room / wide).coerceAtMost(1f)
+            }
+            (style.fontSize.value * scale).coerceAtLeast(9f).sp
+        }
         // The fill, sliding with the pager.
         Box(
             Modifier.offset { IntOffset((cell * position.coerceIn(0f, (labels.size - 1).toFloat())).roundToPx(), 0) }
@@ -258,11 +321,7 @@ fun SectionBar(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
                     ) {
                         val name = if (p.console && under > 0.5f) "[$label]" else label
-                        if (fit) androidx.compose.foundation.text.BasicText(
-                            name, Modifier.weight(1f, fill = false), style = p.type.button.copy(color = ink), maxLines = 1,
-                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = p.type.button.fontSize),
-                        )
-                        else androidx.compose.material3.Text(name, style = p.type.button.copy(color = ink), maxLines = 1)
+                        androidx.compose.material3.Text(name, if (fit) Modifier.weight(1f, fill = false) else Modifier, style = style.copy(color = ink, fontSize = size), maxLines = 1, softWrap = false)
                         // What needs the user, after the name, as the tab bar counts it.
                         val n = badges[i] ?: 0
                         if (n > 0) androidx.compose.material3.Text(

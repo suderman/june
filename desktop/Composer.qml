@@ -2,7 +2,8 @@
 // `send(text, followUp)` returns whether the words went (or were dropped as empty); the balloon clears only then.
 // Pictures and files ride along (attach.mjs): Ctrl+V or Shift+Insert attaches a screenshot or copied files, else pastes
 // words; + picks
-// files; what is attached shows above the words, each removed with a click.
+// files; what is attached shows above the words, each removed with a click. As a task's reply (`memo`), Enter adds a
+// line and Ctrl+Enter sends, as the reply pad did, and Ctrl+C copies.
 import QtQuick
 import QtQuick.Controls
 
@@ -34,6 +35,12 @@ Rectangle {
   property var escAction: null
   // True when the host window is in NORMAL mode: dims caret/border and shows a compact NORMAL badge.
   property bool normalMode: false
+  // A task's reply in Dialog (TaskDetail.qml): its own placeholder, Ctrl+Enter to send, the keyboard's selection marked
+  // on its edge, and + only where files can be read (CANATTACH).
+  property bool memo: false
+  property string placeholder: Theme.consoleLook ? "› message june" : "to june…"
+  property bool selected: false
+  property bool canAttach: true
   signal enteredInsert()
 
   function clear() { input.clear(); }
@@ -62,8 +69,10 @@ Rectangle {
   height: words + shelf
   radius: Theme.consoleLook ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   color: Theme.surface
-  border.color: !normalMode && input.activeFocus ? Theme.accent : Theme.rule
-  border.width: !normalMode && input.activeFocus ? 1.5 : 1
+  // Its text field has the keys; a reply's page keeps the composer in view while it grows.
+  readonly property bool fieldFocused: input.activeFocus
+  border.color: selected || (!normalMode && input.activeFocus) ? Theme.accent : Theme.rule
+  border.width: selected ? 2.5 : !normalMode && input.activeFocus ? 1.5 : 1
   clip: true
 
   // Attached pictures as thumbnails and files by name, above the words.
@@ -111,6 +120,7 @@ Rectangle {
   // Attach files from a picker: the phone's 36-pixel button at the bar's last line.
   Item {
     id: plus
+    visible: composer.canAttach
     x: 5
     width: 36; height: 36
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
@@ -124,13 +134,13 @@ Rectangle {
 
   ScrollView {
     anchors.fill: parent
-    anchors.leftMargin: 5 + 36 + 6
+    anchors.leftMargin: composer.canAttach ? 5 + 36 + 6 : 18
     anchors.rightMargin: composer.normalMode ? 78 : 18
     anchors.topMargin: 12 + composer.shelf
     anchors.bottomMargin: 12
     TextArea {
       id: input
-      placeholderText: Theme.consoleLook ? "› message june" : "to june…"
+      placeholderText: composer.placeholder
       wrapMode: TextEdit.Wrap
       padding: 0
       font.family: Theme.lettering
@@ -143,7 +153,7 @@ Rectangle {
       Keys.onPressed: event => {
         if (event.key === Qt.Key_Tab && composer.tabAction) { composer.tabAction(); event.accepted = true; return; }
         if (event.key === Qt.Key_Escape && composer.escAction) { composer.escAction(); event.accepted = true; return; }
-        if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier) && input.selectedText === "") {
+        if (!composer.memo && event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier) && input.selectedText === "") {
           composer.stop();
           event.accepted = true;
           return;
@@ -155,6 +165,12 @@ Rectangle {
           return;
         }
         if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return;
+        if (composer.memo) {
+          if (!(event.modifiers & Qt.ControlModifier)) return;
+          if (composer.send(input.text, false)) input.clear();
+          event.accepted = true;
+          return;
+        }
         if (event.modifiers & Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
         if (composer.send(input.text, Boolean(event.modifiers & Qt.ShiftModifier))) input.clear();
         event.accepted = true;

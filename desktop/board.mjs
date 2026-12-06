@@ -438,11 +438,15 @@ export function pendingTask(task, change, user, busy) {
 			break;
 		}
 		case "title": t.title = change.title; break;
-		case "reply":
-			t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text: change.text, sending: true }]);
+		case "reply": {
+			// Its files as org-edit lists them, by name: the desktop's own, or the phone's names alone (its files are held aside).
+			const names = (change.files ?? []).map((f) => f.name).concat(change.fileNames ?? []);
+			const text = [change.text, names.length > 0 ? `Attached: ${names.join(", ")}` : ""].filter((x) => x).join("\n");
+			t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text, sending: true }]);
 			if (change.resume) t.state = "AUTO";
 			if (change.close) t.state = "DONE";
 			break;
+		}
 	}
 	if (t.scheduled !== task.scheduled) delete t.scheduledAt;
 	return t;

@@ -58,3 +58,18 @@ export function payload(outbox) {
 		files: outbox.filter((a) => a.kind === "file").map((a) => ({ name: a.name, mimeType: a.mimeType || "application/octet-stream", data: a.data })),
 	};
 }
+
+/** The most files one task reply carries: org-edit takes ten, pictures and files together. */
+export const MAX_REPLY_FILES = 10;
+
+/** `adding` let into a task reply's `files`, within `admit`'s limits and ten together: the files, and why any were left out. */
+export function admitReply(files, adding) {
+	const { outbox, refused } = admit(files, adding);
+	const over = outbox.slice(MAX_REPLY_FILES).map((a) => `${a.name}: at most ${MAX_REPLY_FILES} files a reply`);
+	return { outbox: outbox.slice(0, MAX_REPLY_FILES), refused: refused.concat(over) };
+}
+
+/** A task reply's files as board-edit takes them (src/board-edit.ts): name, type and base64, pictures as their JPEG. */
+export function replyPayload(files) {
+	return files.map((a) => ({ name: a.name, mimeType: a.mimeType || "application/octet-stream", data: a.data }));
+}

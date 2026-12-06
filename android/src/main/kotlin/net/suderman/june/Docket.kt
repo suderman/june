@@ -66,6 +66,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -111,7 +118,7 @@ import kotlin.math.roundToInt
 /*
  * One task's page (board.mjs taskDetail for the boards' facts, desktop/heading.mjs taskPage for the heading itself):
  * the ticket, where every field it shows is the control that changes it; the Task, Dialog and Properties views of the
- * same heading below it, one at a time, each keeping its place; and in Dialog, the reply composer. The ticket folds
+ * same heading below it, side by side as pages, each keeping its place; and in Dialog, the reply composer. The ticket folds
  * into one line as a view scrolls away from where it starts, at the scroll's own pace, and unfolds as it comes back.
  * See "Redesign June's Org task detail interface" and "Implement June's Org task detail redesign" in the June project.
  */
@@ -215,33 +222,40 @@ internal class Fold(val px: MutableFloatState) {
 }
 
 /**
- * Scrolling a view folds the ticket at the scroll's pace: moving away from where the view starts folds it before the
- * view moves, and coming back unfolds it once the view is back at its start. Dialog starts at its newest message, at
- * the bottom (REVERSED). It stops where the scroll stops, as paper would.
+ * Scrolling a view folds the ticket at the scroll's pace: moving away from the view's top folds it before the view
+ * moves, and coming back unfolds it once the view is back at its top. Every view, Dialog too, starts at its top. It
+ * stops where the scroll stops, as paper would.
  */
-private class FoldScroll(val fold: Fold, val reversed: Boolean) : NestedScrollConnection {
+private class FoldScroll(val fold: Fold) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        val away = if (reversed) available.y else -available.y
+        val away = -available.y
         if (away <= 0f || fold.px.floatValue >= fold.range) return Offset.Zero
         val used = minOf(away, fold.range - fold.px.floatValue)
         fold.px.floatValue += used
-        return Offset(0f, if (reversed) used else -used)
+        return Offset(0f, -used)
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        // Dialog reads back by dragging down; past its oldest message that drag stops here, so it never reaches the
-        // sheet's pull-to-dismiss. (In Task and Properties a drag down at the top still closes the sheet.)
-        if (reversed && available.y > 0f) return available
-        val back = if (reversed) -available.y else available.y
+        val back = available.y
         if (back <= 0f || fold.px.floatValue <= 0f) return Offset.Zero
         val used = minOf(back, fold.px.floatValue)
         fold.px.floatValue -= used
-        return Offset(0f, if (reversed) -used else used)
+        return Offset(0f, used)
     }
-
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-        if (reversed && available.y > 0f) available else Velocity.Zero
 }
+
+/**
+ * Whether Dialog, opened on VIEW from FROM, goes to its newest message: for an agent's reply (a notification, June's
+ * follow) or a question in "needs you". Opened by hand, or returned to, it starts at its top.
+ */
+internal fun dialogAtNewest(from: String, view: String): Boolean = view == "dialog" && (from == "reply" || from == "needs")
+
+/** A reply on its way: its words and files, put back in the composer if it is refused. */
+private class Sent(val text: String, val files: List<Attachment>)
+
+/** A picture read for a reply is JPEG, whatever the picker called it: its name says so, so Org links open it right. */
+internal fun replyFileName(name: String, mimeType: String): String =
+    if (mimeType == "image/jpeg" && !name.lowercase().let { it.endsWith(".jpg") || it.endsWith(".jpeg") }) name.substringBeforeLast('.', name) + ".jpg" else name
 
 /**
  * The ticket, folding: BAND, MAIN (stamp and title), REST (headline, tear and stub) and the folded LINE are measured
@@ -329,26 +343,52 @@ internal fun TaskDocket(
         .joinToString(", ") { a -> clankers.firstOrNull { it.slug == a }?.name ?: a }
     val boardDialog = d.optJSONArray("dialog").objects()
     val hasDialog = page?.let { it.opt("dialog") != JSONObject.NULL && it.has("dialog") } ?: boardDialog.isNotEmpty()
-    var view by rememberSaveable(key) { mutableStateOf(firstView(from, hasDialog, d.optBoolean("asked"), LastViews[key])) }
-    LaunchedEffect(key, view) { LastViews[key] = view }
+    val views = listOf("task", "dialog", "properties")
+    val opening = remember(key) { firstView(from, hasDialog, d.optBoolean("asked"), LastViews[key]) }
+    // Each view keeps its own place.
+    val taskList = rememberSaveable(key, saver = LazyListState.Saver) { LazyListState() }
+    val dialogList = rememberSaveable(key + "|dialog", saver = LazyListState.Saver) { LazyListState() }
+    val propList = rememberSaveable(key + "|props", saver = LazyListState.Saver) { LazyListState() }
+    val lists = listOf(taskList, dialogList, propList)
+    // The three views side by side, as the boards' sections are: a sideways drag brings the next one in beside this one
+    // under the finger, and letting go settles on the nearer (or the one it was flung toward), or back if it was not far.
+    val pager = androidx.compose.runtime.key(key) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
+    val view = views[pager.currentPage]
+    LaunchedEffect(key, pager.settledPage) { LastViews[key] = views[pager.settledPage] }
     val fold = remember(key) { Fold(mutableFloatStateOf(0f)) }
     val scope = rememberCoroutineScope()
-    val views = listOf("task", "dialog", "properties")
-    val step: (Int) -> Unit = { dir -> view = views[(views.indexOf(view) + dir).coerceIn(0, views.size - 1)] }
-    // A sideways swipe under the ticket, or anywhere once it is folded, steps through the views; on the open ticket it
-    // flips to the next task (FlipCards), as before.
-    val viewDrag = remember { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
+    // Going to the view already showing takes it back to its top, as the boards' sections do.
+    val go: (Int) -> Unit = { i ->
+        val to = i.coerceIn(0, views.size - 1)
+        scope.launch { if (to == pager.settledPage && to == pager.targetPage) lists[to].animateScrollToItem(0) else pager.animateScrollToPage(to) }
+    }
+    val step: (Int) -> Unit = { dir -> go(pager.targetPage + dir) }
+    // A sideways drag on the views' bar, or on the folded ticket, moves the views as a drag on them does; on the open
+    // ticket it flips to the next task (FlipCards), as before.
     val viewSwipe = Modifier.draggable(
-        rememberDraggableState { delta -> viewDrag.floatValue += delta },
+        rememberDraggableState { delta -> pager.dispatchRawDelta(-delta) },
         Orientation.Horizontal,
         onDragStopped = { velocity ->
-            val far = with(density) { 64.dp.toPx() }
-            val dx = viewDrag.floatValue
-            viewDrag.floatValue = 0f
-            if (dx < -far || velocity < -1500f) step(1) else if (dx > far || velocity > 1500f) step(-1)
+            val at = pager.currentPage + pager.currentPageOffsetFraction
+            val to = when {
+                velocity < -1000f -> kotlin.math.ceil(at)
+                velocity > 1000f -> kotlin.math.floor(at)
+                else -> kotlin.math.round(at)
+            }
+            pager.animateScrollToPage(to.toInt().coerceIn(0, views.size - 1))
         },
     )
+    val atTop = { l: LazyListState -> l.firstVisibleItemIndex == 0 && l.firstVisibleItemScrollOffset == 0 }
+    // The sheet puts itself away on a pull down only when the view showing was already at its very top, ticket open.
+    // A flip composes the next task's page before the last one leaves, so each page clears only its own answer.
+    val gate = LocalSheetGate.current
+    val here: () -> Boolean = remember(key) { { atTop(lists[pager.currentPage]) && fold.px.floatValue <= 0.5f } }
+    androidx.compose.runtime.DisposableEffect(gate, here) {
+        gate?.atTop = here
+        onDispose { if (gate?.atTop === here) gate.atTop = { true } }
+    }
+    // Opened for an agent's reply or a question, Dialog starts at the newest message; opened by hand, at its top.
+    var toNewest by rememberSaveable(key + "|newest") { mutableStateOf(dialogAtNewest(from, opening)) }
     // Keys: h and l (or the arrows) step views when the reading area has focus or the ticket is folded, else flip tasks.
     var contentFocused by remember { mutableStateOf(false) }
     // While a text field has focus, keys are its words, never navigation.
@@ -356,13 +396,37 @@ internal fun TaskDocket(
     // Writing a reply with the keyboard up folds the ticket, so the conversation keeps the room it needs on a phone;
     // scrolling back to the newest message unfolds it as usual.
     var composing by remember { mutableStateOf(false) }
-    // A reply that was refused comes back to the composer, so the words are not lost.
-    var sent by remember(key) { mutableStateOf("") }
-    LaunchedEffect(notice, sent) {
-        if (sent.isNotEmpty() && notice.isNotEmpty() && notice != "saved") {
-            if (reply.isBlank()) onReply(sent)
-            sent = ""
-        } else if (notice == "saved") sent = ""
+    // Files and screenshots waiting to go with the reply, kept with the page while the app runs.
+    val pending = remember(key) { androidx.compose.runtime.mutableStateListOf<Attachment>() }
+    // The pickers answer after a trip to another app, while the link is closed and the composer not drawn, so they
+    // belong to the page, which outlasts the trip. Pickers need an activity; the assistant's sheet has none.
+    val canAttach = androidx.activity.compose.LocalActivityResultRegistryOwner.current != null
+    val picks = remember(key) { ReplyPicks(context, pending) }
+    val photos = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(ReplyFiles)) { picks.take(it) } else null
+    val documents = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { picks.take(it) } else null
+    // A reply that was refused comes back to the composer, words and files, so nothing is lost.
+    var sending by remember(key) { mutableStateOf<Sent?>(null) }
+    LaunchedEffect(notice, sending) {
+        val s = sending ?: return@LaunchedEffect
+        if (notice.isNotEmpty() && notice != "saved") {
+            if (reply.isBlank()) onReply(s.text)
+            if (pending.isEmpty()) pending.addAll(s.files)
+            sending = null
+        } else if (notice == "saved") sending = null
+    }
+    val replyChange: (Boolean) -> JSONObject = { resume ->
+        val change = JSONObject().put("action", "reply").put("text", reply.trim())
+        if (pending.isNotEmpty()) change.put("files", org.json.JSONArray().apply {
+            for (f in pending) put(JSONObject().put("name", replyFileName(f.name, f.mimeType)).put("mimeType", f.mimeType).put("data", f.data))
+        })
+        if (resume) change.put("resume", true)
+        change
+    }
+    val sendReply: (JSONObject) -> Unit = { change ->
+        actions.edit(key, change, null)
+        sending = Sent(reply.trim(), pending.toList())
+        onReply("")
+        pending.clear()
     }
     val keyboard = WindowInsets.isImeVisible
     LaunchedEffect(composing && keyboard) {
@@ -407,6 +471,34 @@ internal fun TaskDocket(
                 TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null)
             }
             val ticketSwipe = if (fold.folded) viewSwipe else Modifier
+            // A drag up or down on the ticket scrolls the view showing, through the same chain its own scrolling takes:
+            // folding first, then the view, and at the very top a pull that puts the sheet away (DetailSheet decides).
+            val ticketDispatch = remember { androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher() }
+            val ticketScroll = Modifier.nestedScroll(remember { object : NestedScrollConnection {} }, ticketDispatch).draggable(
+                rememberDraggableState { dy ->
+                    val src = NestedScrollSource.UserInput
+                    val pre = ticketDispatch.dispatchPreScroll(Offset(0f, dy), src).y
+                    var left = dy - pre
+                    val list = lists[pager.currentPage]
+                    if (left < 0f) {
+                        val f = minOf(-left, (fold.range - fold.px.floatValue).coerceAtLeast(0f))
+                        fold.px.floatValue += f
+                        left += f
+                        if (left < 0f) left += list.dispatchRawDelta(-left)
+                    } else if (left > 0f) {
+                        left += list.dispatchRawDelta(-left)
+                        val u = minOf(left, fold.px.floatValue)
+                        fold.px.floatValue -= u
+                        left -= u
+                    }
+                    ticketDispatch.dispatchPostScroll(Offset(0f, dy - pre - left), Offset(0f, left), src)
+                },
+                Orientation.Vertical,
+                onDragStopped = { v ->
+                    val used = ticketDispatch.dispatchPreFling(Velocity(0f, v))
+                    ticketDispatch.dispatchPostFling(used, Velocity(0f, v) - used)
+                },
+            )
             FoldingTicket(
                 fold,
                 band = {
@@ -470,7 +562,11 @@ internal fun TaskDocket(
                         StateStamp(state, small = true, enabled = !readOnly && !busy) { editor = "state" }
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Unfold the ticket" }
-                                .clickable { scope.launch { Animatable(fold.px.floatValue).animateTo(0f, tween(220, easing = FastOutSlowInEasing)) { fold.px.floatValue = value } } }
+                                // Unfolds, and takes the view showing back to its top.
+                                .clickable {
+                                    scope.launch { Animatable(fold.px.floatValue).animateTo(0f, tween(220, easing = FastOutSlowInEasing)) { fold.px.floatValue = value } }
+                                    scope.launch { lists[pager.currentPage].animateScrollToItem(0) }
+                                }
                                 .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -481,7 +577,7 @@ internal fun TaskDocket(
                         links()
                     }
                 },
-                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp).fillMaxWidth().inked(lift = 3.dp).then(ticketSwipe),
+                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp).fillMaxWidth().inked(lift = 3.dp).then(ticketSwipe).then(ticketScroll),
             )
             // The state selector, beside the stamp: the current state marked, the moves from it, and a handoff for AUTO.
             Box(Modifier.padding(start = 12.dp)) {
@@ -496,7 +592,7 @@ internal fun TaskDocket(
                             for (s in next) when (s) {
                                 "AUTO" -> if (assignable) Stamp("AUTO…", p.tone("AUTO"), on = false, tilt = 0f) { editor = "assign" }
                                 "" -> Stamp("NO STATE", p.muted, on = false, tilt = 0f) { setState("") }
-                                "DONE" -> Stamp("DONE", p.tone("DONE"), on = false, tilt = 0f) { if (reply.isNotBlank() && hasDialog) editor = "done" else setState("DONE") }
+                                "DONE" -> Stamp("DONE", p.tone("DONE"), on = false, tilt = 0f) { if ((reply.isNotBlank() || pending.isNotEmpty()) && hasDialog) editor = "done" else setState("DONE") }
                                 else -> Stamp(s, p.tone(s), on = false, tilt = 0f) { setState(s) }
                             }
                         }
@@ -537,61 +633,39 @@ internal fun TaskDocket(
                     else -> if (propCount != null) "properties $propCount" else "properties"
                 }
             }
-            val at by androidx.compose.animation.core.animateFloatAsState(views.indexOf(view).toFloat(), tween(260, easing = FastOutSlowInEasing), label = "view")
+            // The fill follows the views as they move, under the finger too.
+            val at = pager.currentPage + pager.currentPageOffsetFraction
             SectionBar(
                 labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
                 modifier = Modifier.padding(horizontal = 12.dp).then(viewSwipe), fit = true,
-            ) { i -> view = views[i] }
+            ) { i -> go(i) }
 
-            // The selected view alone, scrolling under the ticket, each keeping its own place.
-            val taskList = rememberSaveable(key, saver = LazyListState.Saver) { LazyListState() }
-            val dialogList = rememberSaveable(key + "|dialog", saver = LazyListState.Saver) { LazyListState() }
-            val propList = rememberSaveable(key + "|props", saver = LazyListState.Saver) { LazyListState() }
-            // Dialog's thread reads up from the newest at the bottom; an empty one is a plain page from the top, so it
-            // folds as Task and Properties do. (Empty as DialogView finds it: no thread and no boards' copy.)
-            val emptyDialog = page?.optJSONArray("thread").objects().isEmpty() && d.optJSONArray("dialog").objects().isEmpty()
-            val reversed = view == "dialog" && !emptyDialog
-            val scroll = remember(fold, reversed) { FoldScroll(fold, reversed) }
+            val scroll = remember(fold) { FoldScroll(fold) }
             val composer: (@Composable () -> Unit)? = if (readOnly || locked) null else ({
                 Composer(
-                    reply, onReply, hasDialog, assignable, agentName.ifEmpty { agent }, host.ifEmpty { defaultHost },
+                    reply, onReply, pending, picks,
+                    photos?.let { { it.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                    documents?.let { { it.launch(arrayOf("*/*")) } }, hasDialog, assignable, agentName.ifEmpty { agent }, host.ifEmpty { defaultHost },
                     asks = d.optBoolean("asked"), busy = busy, onFocus = { typing = it; composing = it },
-                    send = { resume ->
-                        if (reply.isNotBlank()) {
-                            val change = JSONObject().put("action", "reply").put("text", reply.trim())
-                            if (resume) change.put("resume", true)
-                            edit(change, null)
-                            sent = reply.trim()
-                            onReply("")
-                        }
-                    },
+                    send = { resume -> if (reply.isNotBlank() || pending.isNotEmpty()) sendReply(replyChange(resume)) },
                 )
             })
-            Box(
-                Modifier.weight(1f).fillMaxWidth().then(viewSwipe).nestedScroll(scroll)
-                    .onFocusChanged { contentFocused = it.hasFocus }
-                    .graphicsLayer { translationX = viewDrag.floatValue * 0.35f },
-            ) {
-                androidx.compose.animation.AnimatedContent(
-                    view, Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        val dir = if (views.indexOf(targetState) > views.indexOf(initialState)) 1 else -1
-                        val move = tween<androidx.compose.ui.unit.IntOffset>(260, easing = FastOutSlowInEasing)
-                        (androidx.compose.animation.slideInHorizontally(move) { it * dir / 3 } + androidx.compose.animation.fadeIn(tween(220))) togetherWith
-                            (androidx.compose.animation.slideOutHorizontally(move) { -it * dir / 3 } + androidx.compose.animation.fadeOut(tween(160)))
-                    },
-                    label = "views",
-                ) { shown ->
+            Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    pager, Modifier.fillMaxSize().nestedScroll(scroll), beyondViewportPageCount = 1, key = { views[it] },
+                ) { i ->
+                    val shown = views[i]
                     when {
                         page == null && pageNote != "unsupported" && shown != "dialog" -> Text(
                             if (pageNote.startsWith("error")) "Couldn't read the heading: ${pageNote.removePrefix("error: ")}" else "Reading the heading…",
-                            Modifier.padding(20.dp), style = t.meta.copy(color = p.muted),
+                            Modifier.fillMaxSize().padding(20.dp), style = t.meta.copy(color = p.muted),
                         )
                         shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit)
-                        shown == "dialog" -> DialogView(page, d, dialogList, colours, actions.open, composer)
+                        shown == "dialog" -> DialogView(page, d, dialogList, colours, actions.open, composer, toNewest && (page != null || pageNote == "unsupported")) { toNewest = false }
                         else -> PropertiesView(page, key, propList) { name, value -> copy(context, name, value) }
                     }
                 }
+                ToEnd(lists[pager.currentPage], fold, Modifier.align(Alignment.BottomEnd))
             }
         }
     }
@@ -604,9 +678,7 @@ internal fun TaskDocket(
         confirmButton = {
             TextButton({
                 editor = ""
-                edit(JSONObject().put("action", "reply").put("text", reply.trim()).put("close", true), null)
-                sent = reply.trim()
-                onReply("")
+                sendReply(replyChange(false).put("close", true))
             }) { Text("Send it and close") }
         },
         dismissButton = { TextButton({ setState("DONE") }) { Text("Close, keep the draft") } },
@@ -802,11 +874,11 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
 }
 
 /**
- * The Dialog view: the thread, newest at the bottom where it opens, read back by scrolling up; the question the task
- * asks marked. Without the heading's text (an older June), the boards' Dialog entries stand in, without notices.
+ * The Dialog view: the thread from its top, oldest first, the composer after the newest; opened for an agent's reply
+ * or a question (TONEWEST), at the newest, saying so once there (ARRIVED). The question the task asks is marked. Without the heading's text (an older June), the boards' Dialog entries stand in, without notices.
  */
 @Composable
-private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, composer: (@Composable () -> Unit)?) {
+private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, composer: (@Composable () -> Unit)?, toNewest: Boolean, arrived: () -> Unit) {
     val p = LocalPalette.current
     val thread = page?.optJSONArray("thread").objects().ifEmpty {
         // The boards' copy: the same entries without notices or grouping.
@@ -830,22 +902,34 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     }
     // The question the task asks: the newest agent message when it is at EVAL with ASKED.
     val asks = if (d.optBoolean("asked")) thread.lastOrNull { it.optString("kind") == "message" && it.optJSONObject("who")?.optString("kind") == "agent" } else null
-    // A new message (a reply sent here, or one written elsewhere) comes into view when the reader is at the newest.
-    // So does the user's own reply, wherever they had scrolled.
-    LaunchedEffect(thread.size) {
-        val mine = thread.lastOrNull { it.optString("kind") == "message" }?.optJSONObject("who")?.optString("kind") == "user"
-        if (list.firstVisibleItemIndex <= 3 || mine) list.animateScrollToItem(0)
+    // Read from the top, oldest first, as the Task view is; the composer follows the newest message. The end: the last
+    // item, the composer when there is one.
+    val end = thread.size - (if (composer != null) 0 else 1)
+    // Opened for an agent's reply or a question, it goes to the newest once, at once.
+    LaunchedEffect(toNewest) {
+        if (toNewest) {
+            list.scrollToItem(end)
+            arrived()
+        }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+    // A new message (a reply sent here, or one written elsewhere) comes into view when the reader is near the newest,
+    // and so does the user's own reply, wherever they had scrolled. Opening the view is not a new message.
+    var seen by remember { mutableStateOf(thread.size) }
+    LaunchedEffect(thread.size) {
+        if (thread.size <= seen) { seen = thread.size; return@LaunchedEffect }
+        seen = thread.size
+        val mine = thread.lastOrNull { it.optString("kind") == "message" }?.optJSONObject("who")?.optString("kind") == "user"
+        val near = (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4
+        if (near || mine) list.animateScrollToItem(end)
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
         val keys = HashMap<String, Int>()
-        val keyed = thread.reversed().map { item ->
+        val keyed = thread.map { item ->
             val k = item.optString("kind") + "|" + item.optString("key")
             val n = keys.merge(k, 1, Int::plus)!!
             (if (n > 1) "$k#$n" else k) to item
         }
-        // The reply composer at the newest end, reached by scrolling like the messages above it.
-        if (composer != null) item(key = "composer") { composer() }
         items(keyed, key = { it.first }) { (_, item) ->
             when (item.optString("kind")) {
                 "day" -> DaySeparator(item.optString("day"))
@@ -853,6 +937,8 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                 else -> ThreadMessage(item, colours, item === asks, open)
             }
         }
+        // The reply composer after the newest message, reached by scrolling like the messages above it.
+        if (composer != null) item(key = "composer") { composer() }
     }
 }
 
@@ -895,39 +981,142 @@ private fun PropertiesView(page: JSONObject?, owner: String, list: LazyListState
 }
 
 /**
- * The reply composer, at the end of Dialog's scroll after the newest message: a pad that grows to six lines, Send for a reply that runs
- * nothing, and "Reply & resume" when the task can go back to its clanker, which says what it will do. The draft is the
- * page's, kept across views. A tap sends once: the draft clears as it goes.
+ * The reply composer, after Dialog's newest message: the same bar as To June's and the terminals', its words growing to
+ * six lines, with files and screenshots to go with them (PENDING), kept on the page until sent. The bar's arrow sends a
+ * reply that runs nothing; "Reply & resume" sends and hands the task back to its clanker, saying so. One send at a
+ * time: the draft and files clear as it goes, the arrow waits while it saves, and a refused one comes back.
  */
 @Composable
-private fun Composer(text: String, onText: (String) -> Unit, hasDialog: Boolean, resumable: Boolean, agent: String, host: String, asks: Boolean, busy: Boolean, onFocus: (Boolean) -> Unit, send: (Boolean) -> Unit) {
+private fun Composer(
+    text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
+    picks: ReplyPicks, photos: (() -> Unit)?, documents: (() -> Unit)?,
+    hasDialog: Boolean, resumable: Boolean, agent: String, host: String, asks: Boolean, busy: Boolean, onFocus: (Boolean) -> Unit, send: (Boolean) -> Unit,
+) {
     val p = LocalPalette.current
     val t = p.type
-    // One send at a time: while the last is saving, the buttons wait, and a refused one comes back to the field.
-    val ready = text.isNotBlank() && !busy
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+    LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
+    // Files still being read hold the reply back, so none is left behind.
+    val ready = (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            BasicTextField(
-                text, onText, Modifier.weight(1f).heightIn(min = 48.dp, max = 152.dp).onFocusChanged { onFocus(it.isFocused) }, textStyle = t.body.copy(color = p.surfaceInk), cursorBrush = SolidColor(p.surfaceInk),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth().inked(p.corner(8.dp), lift = 0.dp, width = 1.75.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
-                        if (text.isEmpty()) Text(if (asks) "Answer $agent" else if (hasDialog) "Reply in Dialog" else "Start the conversation", style = t.body.copy(color = p.surfaceMuted))
-                        inner()
-                    }
-                },
-            )
-            Box(
-                Modifier.padding(start = 8.dp).size(48.dp).background(if (ready) p.surfaceInk else p.rule, p.corner(24.dp))
-                    .semantics { role = Role.Button; contentDescription = "Send without resuming" }.clickable(enabled = ready) { send(false) },
-                contentAlignment = Alignment.Center,
-            ) { Text(if (p.console) ">" else "➤", style = t.button.copy(color = p.surface)) }
+        if (pending.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (item in pending.toList()) Row(
+                Modifier.heightIn(min = 44.dp).background(p.field, RoundedCornerShape(8.dp))
+                    .semantics { role = Role.Button; contentDescription = "Remove ${item.name}" }.clickable { pending.remove(item) }.padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val thumb = item.thumb
+                if (thumb != null) {
+                    val image = remember(item) { thumb.asImageBitmap() }
+                    androidx.compose.foundation.Image(image, null, Modifier.size(44.dp).clip(RoundedCornerShape(3.dp)))
+                } else Text(item.name, Modifier.widthIn(max = 160.dp), style = t.meta.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("✕", style = t.meta.copy(color = p.muted))
+            }
         }
-        // Resuming is offered once there is something to send with it.
-        // Resuming needs someone to hand it back to.
-        if (resumable && hasDialog && text.isNotBlank() && agent.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-            PressTab("Reply & resume", { send(true) }, enabled = ready, small = true)
+        if (picks.reading > 0) Text("Reading…", style = t.meta.copy(color = p.muted))
+        if (picks.note.isNotEmpty()) Text("Not attached: ${picks.note}", style = t.meta.copy(color = p.accent))
+        ComposeBar(
+            value = field,
+            onValueChange = { field = it; onText(it.text) },
+            placeholder = if (asks) "answer ${agent.lowercase()}..." else if (hasDialog) "reply in dialog..." else "start the conversation...",
+            palette = p,
+            canSend = ready,
+            onSend = { if (ready) { picks.note = ""; send(false) } },
+            onRecentImage = { picks.recent() },
+            onFocusChange = onFocus,
+            attach = photos != null,
+        ) { dismiss ->
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
+                dismiss()
+                photos?.invoke()
+            })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); documents?.invoke() })
+        }
+        // Resuming is offered once there is something to send with it, and someone to hand it back to.
+        if (resumable && hasDialog && (text.isNotBlank() || pending.isNotEmpty()) && agent.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+            PressTab("Reply & resume", { if (ready) { picks.note = ""; send(true) } }, enabled = ready, small = true)
             Text("Sends, then hands it back to $agent" + (if (host.isNotBlank()) " on $host." else "."), Modifier.padding(start = 10.dp).weight(1f), style = t.meta.copy(color = p.muted), maxLines = 2)
         }
+    }
+}
+
+/** The most files one reply carries (org-edit's limit). */
+private const val ReplyFiles = 10
+
+/** A reply's files on their way in from a picker or the gallery: how many are still being read, and what was not attached. */
+private class ReplyPicks(private val context: android.content.Context, private val pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>) {
+    var reading by mutableStateOf(0)
+    var note by mutableStateOf("")
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun take(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        reading++
+        val pictures = pending.count { it.picture }
+        val files = pending.size - pictures
+        val base64 = pending.sumOf { it.data.length.toLong() }
+        Thread {
+            val (added, refused) = Outbox.read(context, uris, pictures, files, base64)
+            main.post {
+                reading--
+                // org-edit takes at most ten a reply, pictures and files together.
+                val room = (ReplyFiles - pending.size).coerceAtLeast(0)
+                pending.addAll(added.take(room))
+                note = (refused + added.drop(room).map { "${it.name}: at most $ReplyFiles files a reply" }).joinToString("; ")
+            }
+        }.start()
+    }
+
+    fun recent() {
+        val next = RecentGallery.nextImage(context, pending.mapNotNull { it.mediaId }.toSet())
+        if (next == null) note = "no more recent images"
+        else if (pending.size >= ReplyFiles) note = "at most $ReplyFiles files a reply"
+        else {
+            reading++
+            Thread {
+                val item = runCatching { Outbox.picture(context, next.uri, "recent-${next.id}.jpg", mediaId = next.id) }.getOrNull()
+                main.post {
+                    reading--
+                    if (item == null) note = "recent image could not be read" else { note = ""; pending.add(item) }
+                }
+            }.start()
+        }
+    }
+}
+
+/**
+ * The way down, while the ticket is folded and the view showing has more below: the chat's round arrow. A tap goes to
+ * the end; hidden on a view short enough to need none, and at its end.
+ */
+@Composable
+private fun ToEnd(list: LazyListState, fold: Fold, modifier: Modifier) {
+    val p = LocalPalette.current
+    // Both read every time, so either changing asks again: the fold's range is not state, and a short-circuit on it
+    // would leave this watching nothing.
+    // Only with a real way still to go: once the end is all but in view it would sit over the reply's send button.
+    val near = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val wanted by remember(list, fold, near) {
+        derivedStateOf {
+            val px = fold.px.floatValue
+            val more = list.canScrollForward
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            val left = if (last != null && last.index == info.totalItemsCount - 1) last.offset + last.size - info.viewportEndOffset else Int.MAX_VALUE
+            px > 0f && more && left > near && fold.folded
+        }
+    }
+    val scope = rememberCoroutineScope()
+    androidx.compose.animation.AnimatedVisibility(wanted, modifier.padding(end = 14.dp, bottom = 12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        val shape = if (p.console) RoundedCornerShape(4.dp) else androidx.compose.foundation.shape.CircleShape
+        Box(
+            Modifier.size(44.dp).background(p.surface, shape).border(1.dp, p.rule, shape)
+                .semantics { role = Role.Button; contentDescription = "To the end" }
+                .clickable { scope.launch { val last = (list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0); if (last - list.firstVisibleItemIndex > 12) list.scrollToItem(last) else list.animateScrollToItem(last) } },
+            contentAlignment = Alignment.Center,
+        ) { Text("▼", style = p.type.meta.copy(color = p.surfaceInk)) }
     }
 }
 

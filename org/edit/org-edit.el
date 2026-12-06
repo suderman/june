@@ -609,19 +609,55 @@ keep Dialog append-only, and never change prose or launch a worker here."
      t)
     (princ (concat (org-dispatch--json result) "\n"))))
 
-;; Jon's reply from June's boards: one Dialog entry in his name, nothing else.
+;; Jon's reply from June's boards: one Dialog entry in his name, nothing else, with
+;; any files he attached copied beside the Org file and linked from that entry.
+(defvar org-attach-id-dir)
+(declare-function org-attach-dir-from-id "org-attach" (id &optional existing))
+
+(defun org-edit--attach-dir (id)
+  "The folder for files attached to the heading with ID: Org's own ID layout
+under data/ beside the Org file, so they stay in its project folder. Neither
+the user's `org-attach-id-dir' nor an inherited DIR property is used: a
+dispatched task's DIR is its working directory, often a repository."
+  (require 'org-attach)
+  (let ((org-attach-id-dir "data/"))
+    (expand-file-name (org-attach-dir-from-id id))))
+
+(defun org-edit--unique-file (dir name)
+  "A path in DIR for NAME that names no existing file: NAME, else NAME-2.EXT..."
+  (let* ((base (file-name-nondirectory name))
+         (stem (file-name-sans-extension base)) (ext (file-name-extension base t))
+         (path (expand-file-name base dir)) (n 1))
+    (while (file-exists-p path)
+      (setq n (1+ n) path (expand-file-name (format "%s-%d%s" stem n ext) dir)))
+    path))
+
+(defvar org-edit--attached nil
+  "Files this reply copied so far, removed again if the reply is not saved.")
+
 (defun org-edit-reply ()
-  "Append the user's reply to FILE HEADING's Dialog: JSON with who and text.
-Dialog stays append-only and last; no state, schedule or worker changes."
+  "Append the user's reply to FILE HEADING's Dialog: JSON with who, text and
+optionally files, a list of {path, name} the daemon staged. Each file is copied
+to the heading's attachment folder (`org-edit--attach-dir'), the heading gains
+an ID when it has none, and the entry links each file relative to FILE. Text
+may then be empty. Dialog stays append-only and last; no state, schedule or
+worker changes."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "reply FILE HEADING JSON"))
-               (spec (json-parse-string json :object-type 'plist :null-object nil :false-object :false))
-               (who (plist-get spec :who)) (text (plist-get spec :text))
+               (spec (json-parse-string json :object-type 'plist :array-type 'list :null-object nil :false-object :false))
+               (who (plist-get spec :who)) (text (plist-get spec :text)) (files (plist-get spec :files))
                (create-lockfiles t) (file-precious-flag t))
     (cl-loop for (key _value) on spec by #'cddr do
-             (unless (memq key '(:who :text)) (error "unknown reply field %s" key)))
+             (unless (memq key '(:who :text :files)) (error "unknown reply field %s" key)))
     (unless (org-edit--user-name-p who)
       (error "reply needs who, the user's own name"))
-    (unless (and (stringp text) (not (string-empty-p (string-trim text)))
+    (unless (and (listp files) (<= (length files) 10)
+                 (cl-every (lambda (f) (and (stringp (plist-get f :path)) (file-name-absolute-p (plist-get f :path))
+                                            (file-regular-p (plist-get f :path))
+                                            (stringp (plist-get f :name))
+                                            (not (string-empty-p (file-name-nondirectory (plist-get f :name))))))
+                           files))
+      (error "reply files need an absolute path to a readable file and a name each, at most 10"))
+    (unless (and (stringp text) (or files (not (string-empty-p (string-trim text))))
                  (not (string-match-p "\r" text)) (not (string-match-p "^\\*+[ \t]" text)))
       (error "reply needs text, without headings"))
     (when (org-edit--worker-p) (error "a reply is the user's, not a coding worker's"))
@@ -629,8 +665,34 @@ Dialog stays append-only and last; no state, schedule or worker changes."
     (when (or (member (file-name-nondirectory file) '("asana.org" "archive.org"))
               (string-match-p "/archive/\\|\\.sync-conflict-" file))
       (error "not a writable live Org file: %s" file))
-    (org-edit--at file heading
-                  (lambda () (org-dispatch--append "Dialog" (org-dispatch--entry who text))))))
+    (let ((org-edit--attached nil) (saved nil))
+      (unwind-protect
+          (progn
+            (org-edit--at
+             file heading
+             (lambda ()
+               (let ((links
+                      (when files
+                        (let ((dir (org-edit--attach-dir (org-id-get-create))))
+                          (make-directory dir t)
+                          (mapcar (lambda (f)
+                                    (let ((to (org-edit--unique-file dir (plist-get f :name))))
+                                      (copy-file (plist-get f :path) to nil t)
+                                      (push to org-edit--attached)
+                                      (org-link-make-string
+                                       (concat "file:" (file-relative-name to (file-name-directory file)))
+                                       (file-name-nondirectory to))))
+                                  files)))))
+                 (org-dispatch--append
+                  "Dialog"
+                  (org-dispatch--entry
+                   who (string-join (delq nil (list (unless (string-empty-p (string-trim text)) (string-trim text))
+                                                    (when links (concat "Attached: " (string-join links ", ")))))
+                                    "\n"))))))
+            (setq saved t))
+        ;; A refused or unsaved reply leaves no files behind.
+        (unless saved
+          (dolist (f org-edit--attached) (ignore-errors (delete-file f))))))))
 
 ;; The user's tick from June's boards: one checklist item, found by its line in the
 ;; subtree the user read, and refused when anything in the heading has changed since.

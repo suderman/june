@@ -250,6 +250,11 @@ test("an edit on its way shows as made, and the page takes no other until it lan
 	const replied = taskDetail(t, "Alex", "2026-11-21", 0, { change: { action: "reply", text: "On it", resume: true } });
 	assert.deepEqual([replied.state, replied.busy, replied.dialog[0].who, replied.dialog[0].at], ["AUTO", true, "Alex", "sending…"]);
 	assert.equal(taskDetail(t, "Alex", "2026-11-21", 0).busy, false);
+	// A reply's files show by name, as org-edit lists them: the desktop's own files, or the phone's names alone.
+	const withFiles = taskDetail(t, "Alex", "2026-11-21", 0, { change: { action: "reply", text: "See these", files: [{ name: "shot.jpg", mimeType: "image/jpeg", data: "AAAA" }] } });
+	assert.equal(withFiles.dialog[0].text, "See these\nAttached: shot.jpg");
+	const filesOnly = taskDetail(t, "Alex", "2026-11-21", 0, { change: { action: "reply", text: "", filesRef: "files:x", fileNames: ["a.pdf", "b.txt"] } });
+	assert.equal(filesOnly.dialog[0].text, "Attached: a.pdf, b.txt");
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [{ task: "id:p", type: "deadline", date: "2026-11-20" }], days: [{ date: "2026-11-21", entries: [] }], tasks: { "id:p": t }, counts: {}, projects: [] };
 	assert.equal(agendaView(agenda, { "id:p": { change: { action: "state", state: "DONE" } } }).sections[0].rows[0].state, "DONE");
 	assert.equal(agenda.tasks["id:p"].state, "TODO", "the board itself is left as the daemon sent it");

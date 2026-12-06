@@ -5,6 +5,9 @@
 // its drawer grouped. h and l step the views when the cursor is in one, and flip tasks on the ticket. See "Redesign
 // June's Org task detail interface" in the June project notes.
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import "attach.mjs" as Attach
 import "board.mjs" as Board
 import "heading.mjs" as Heading
 import "keys.mjs" as KeyNav
@@ -61,18 +64,42 @@ Item {
     }
     NumberAnimation { target: flipTurn; property: "angle"; to: 0; duration: 200; easing.type: Easing.OutCubic }
   }
-  // A sideways swipe on a touch screen: the card follows the finger, and far enough flips it.
+  // A sideways swipe on a touch screen. On the ticket the card follows the finger, and far enough flips it; under the
+  // tabs the view follows it instead, and far enough steps to the next view, else settles back, as on the phone.
+  property bool swipingViews: false
   DragHandler {
     id: swipe
     target: null
     yAxis.enabled: false
     acceptedDevices: PointerDevice.TouchScreen
     grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-    onActiveTranslationChanged: if (active && !flipAnim.running) {
-      flipShift.x = activeTranslation.x * 0.6;
-      flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
+    onActiveTranslationChanged: if (active) {
+      if (page.swipingViews) {
+        const i = page.views.indexOf(page.view);
+        // At either end the view gives only a little.
+        const x = activeTranslation.x;
+        viewShift.x = (x > 0 && i === 0) || (x < 0 && i === page.views.length - 1) ? x * 0.2 : x * 0.85;
+        column.opacity = 1 - Math.min(0.6, Math.abs(viewShift.x) / Math.max(1, page.width));
+      } else if (!flipAnim.running) {
+        flipShift.x = activeTranslation.x * 0.6;
+        flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
+      }
     }
-    onActiveChanged: if (!active) {
+    onActiveChanged: {
+      if (active) { page.swipingViews = header.visible && centroid.pressPosition.y > header.y + header.height; return; }
+      if (page.swipingViews) {
+        page.swipingViews = false;
+        const dx = viewShift.x;
+        const i = page.views.indexOf(page.view);
+        const to = dx < -40 ? i + 1 : dx > 40 ? i - 1 : i;
+        if (to !== i && to >= 0 && to < page.views.length) {
+          // The next view comes in from the side the finger pulled from, where the last one left.
+          page.slideAt = to; page.view = page.views[to];
+          viewSlide.from = dx < 0 ? 48 : -48;
+          viewSlideAnim.restart();
+        } else viewBackAnim.restart();
+        return;
+      }
       const dx = flipShift.x;
       if (Math.abs(dx) > 40) page.flip(dx < 0 ? 1 : -1);
       // Not far enough, or nothing that way: it settles back.
@@ -118,9 +145,19 @@ Item {
     NumberAnimation { id: viewSlide; target: viewShift; property: "x"; to: 0; duration: 260; easing.type: Easing.OutCubic }
     NumberAnimation { target: column; property: "opacity"; from: 0.35; to: 1; duration: 220; easing.type: Easing.OutCubic }
   }
+  // A view swipe let go too soon: the view settles back where it was.
+  ParallelAnimation {
+    id: viewBackAnim
+    NumberAnimation { target: viewShift; property: "x"; to: 0; duration: 200; easing.type: Easing.OutCubic }
+    NumberAnimation { target: column; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+  }
   // Each task's views keep their own place: the ticket and the view tabs stay put above, and the view under them
   // scrolls back to where it was left (key|view, recorded as it scrolls).
   property var scrollMemo: ({})
+  // Whether the board's sheet shows the page; the boards keep a closed task's page, so closing forgets the places, and
+  // the next open starts each view at its top, as a fresh page on the phone does.
+  property bool opened: true
+  onOpenedChanged: { scrollMemo = ({}); scrollSlot = ""; if (opened) showScroll(); }
   property string scrollSlot: ""
   property bool restoringScroll: false
   property real scrollWanted: -1
@@ -339,19 +376,42 @@ Item {
   // Unsent replies, each kept with its task; and the last reply sent, put back if the edit is refused.
   property var drafts: ({})
   property var sent: null
+  // Files and screenshots for the reply, kept by the shell with this task (shell.qml replyAttach); null in a window
+  // that cannot read them, which then offers none.
+  property var attach: null
+  readonly property var replyFiles: attach && detail ? (attach.byKey[detail.key ?? ""] ?? []) : []
+  readonly property bool replyReading: attach !== null && detail !== null && attach.reading === (detail.key ?? "")
+  readonly property string replyNote: attach && detail && attach.note.key === (detail.key ?? "") ? attach.note.text : ""
+  readonly property bool canReply: (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading
   function sendReply(resume) {
     const text = reply.text;
-    if (text.trim() === "" || !detail) return;
-    page.sent = { key: detail.key ?? "", text: text };
-    const c = { action: "reply", text: text };
+    if (!canReply || !detail) return;
+    const key = detail.key ?? "";
+    const files = replyFiles;
+    page.sent = { key: key, text: text, files: files };
+    const c = { action: "reply", text: text.trim() === "" ? "" : text };
+    if (files.length > 0) c.files = Attach.replyPayload(files);
     if (resume) c.resume = true;
     page.send(c);
     reply.text = "";
+    if (attach) attach.set(key, []);
   }
   onNoticeChanged: {
     if (sent === null || (detail?.key ?? "") !== sent.key || notice === "") return;
-    if (notice !== "saved" && reply.text.trim() === "") reply.text = sent.text;
+    if (notice !== "saved") {
+      if (reply.text.trim() === "") reply.text = sent.text;
+      if (attach && replyFiles.length === 0 && sent.files.length > 0) attach.set(sent.key, sent.files);
+    }
     sent = null;
+  }
+  function pathsOf(urls) { return Array.from(urls).map(u => decodeURIComponent(String(u).replace(/^file:\/\//, ""))).filter(p => p.startsWith("/")); }
+  // A picker for the reply's +, inside the window the page is in: a window of its own could open under the boards' layer.
+  FileDialog {
+    id: replyPicker
+    title: "Attach to the reply"
+    fileMode: FileDialog.OpenFiles
+    popupType: Popup.Item
+    onAccepted: if (page.attach && page.detail) page.attach.read(page.detail.key ?? "", page.pathsOf(selectedFiles))
   }
   onDetailChanged: {
     if (detail === null || !assignable) { handoff = null; assignPick = false; }
@@ -359,7 +419,8 @@ Item {
       headingTried = "";
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
-      picking = ""; renaming = false; statePick = false; lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; return;
+      // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
+      picking = ""; renaming = false; statePick = false; lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -1180,7 +1241,7 @@ Item {
               Column {
                 id: propCol
                 x: 6; y: 4
-                width: parent.width - 12
+                width: parent.width - 12 - (copyIcon.visible ? copyIcon.width + 4 : 0)
                 Words { role: "number"; text: prop.modelData.name + (prop.hidden ? " · hidden, click to show" : propHover.containsMouse ? " · click to copy" : ""); color: Theme.muted }
                 Words {
                   id: propValue
@@ -1207,11 +1268,41 @@ Item {
                   else page.copyText(prop.modelData.value);
                 }
               }
+              // Copy, as two overlapping outlined sheets, as on the phone: the same value and gating as a click on the row.
+              Item {
+                id: copyIcon
+                objectName: "taskDetailCopy"
+                visible: !prop.hidden && prop.modelData.value !== ""
+                anchors.right: parent.right; anchors.rightMargin: 2
+                y: 0
+                width: 30; height: 30
+                Accessible.role: Accessible.Button
+                Accessible.name: "Copy " + prop.modelData.name
+                Rectangle {
+                  x: 7; y: 6; width: 11; height: 13
+                  radius: Theme.consoleLook ? 0 : 2
+                  color: "transparent"
+                  border.color: copyHover.containsMouse ? Theme.pageInk : Theme.muted; border.width: 1.5
+                }
+                Rectangle {
+                  x: 12; y: 11; width: 11; height: 13
+                  radius: Theme.consoleLook ? 0 : 2
+                  color: Theme.surface
+                  border.color: copyHover.containsMouse ? Theme.pageInk : Theme.muted; border.width: 1.5
+                }
+                MouseArea {
+                  id: copyHover
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.copyText(prop.modelData.value)
+                }
+              }
               // A long value opens and folds by its own control; a click anywhere else still copies it.
               Words {
                 id: propMore
                 visible: !prop.hidden && !prop.selected && (propProbe.truncated || (page.openProps[prop.openKey] ?? false))
-                anchors.right: parent.right; anchors.rightMargin: 6
+                anchors.right: copyIcon.visible ? copyIcon.left : parent.right; anchors.rightMargin: copyIcon.visible ? 2 : 6
                 y: 4
                 role: "label"
                 text: prop.opened ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
@@ -1263,32 +1354,81 @@ Item {
 
       // A reply in the user's name; with resume, the task goes back to its clanker with it; Done closes it, with the
       // reply first when there is one. None leads: a question can be settled by any of them.
-      MemoField {
+      Composer {
         id: reply
         objectName: "taskDetailReply"
         visible: page.editable && page.view === "dialog"
+        width: column.width
+        // The To June bar, as a reply: Ctrl+Enter sends, Enter adds a line; + and Ctrl+V add files and screenshots.
+        memo: true
+        canAttach: page.attach !== null
         selected: page.keyboardFocused && page.activeItemKey === "reply"
         onSelectedChanged: if (selected) page.ensureVisible(reply)
-        placeholder: (page.asked !== null ? "Answer in Dialog" : "Reply in Dialog") + " (Ctrl+Enter sends)"
-        onSubmitted: { replyButton.clicked(); page.restoreFocus(); }
-        onEscaped: page.restoreFocus()
+        // A file, a screenshot or another line makes it taller; the field stays in view while it is being written.
+        onHeightChanged: if (selected || fieldFocused) Qt.callLater(() => { page.ensureVisible(replyActions); page.ensureVisible(reply); })
+        placeholder: (page.asked !== null ? "answer in dialog" : page.hasDialog ? "reply in dialog" : "start the conversation") + (Theme.consoleLook ? "" : "…") + " (ctrl+enter sends)"
+        attachments: page.replyFiles
+        unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
+        paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
+        pick: () => replyPicker.open()
+        send: (text, followUp) => { page.sendReply(false); page.restoreFocus(); return false; }
+        escAction: () => page.restoreFocus()
+        function focusField() { focusInput(); }
+      }
+      Words {
+        visible: page.editable && page.view === "dialog" && (page.replyReading || page.replyNote !== "")
+        width: column.width
+        wrapMode: Text.Wrap
+        role: "meta"
+        text: page.replyReading ? "reading…" : page.replyNote
+        color: page.replyReading ? Theme.muted : Theme.accent
       }
       Row {
+        id: replyActions
         visible: page.editable && page.view === "dialog"
         spacing: 8
         PressTab {
           id: replyButton
           text: "Send"; kind: "secondary"
+          enabled: page.canReply
           onClicked: page.sendReply(false)
         }
         PressTab {
           id: resumeButton
           // Only where there is a conversation to hand back, to the clanker it names, and something to say.
-          visible: page.assignable && page.agent !== "" && page.hasDialog && reply.text.trim() !== ""
+          visible: page.assignable && page.agent !== "" && page.hasDialog && (reply.text.trim() !== "" || page.replyFiles.length > 0)
+          enabled: page.canReply
           text: "Reply & resume"; kind: "secondary"
           onClicked: page.sendReply(true)
         }
       }
+    }
+  }
+
+  // The way down while the view is scrolled from its top and has more below, as the phone shows it once its ticket
+  // folds: a round arrow to the end. Z does the same from the keyboard.
+  Rectangle {
+    id: toEnd
+    objectName: "taskDetailToEnd"
+    // Only with a real way still to go: near the end it would sit over the reply's field.
+    readonly property bool wanted: page.detail !== null && flick.contentY > 8 && flick.contentY < flick.contentHeight - flick.height - 72
+    visible: opacity > 0
+    opacity: wanted ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: Qt.styleHints.accessibility.motionPreference === 1 ? 0 : 140 } }
+    anchors.right: flick.right; anchors.rightMargin: 14
+    anchors.bottom: flick.bottom; anchors.bottomMargin: 12
+    width: 40; height: 40
+    radius: Theme.consoleLook ? 4 : 20
+    color: Theme.surface
+    border.color: Theme.rule; border.width: 1
+    Accessible.role: Accessible.Button
+    Accessible.name: "To the end"
+    Words { anchors.centerIn: parent; role: "meta"; text: "▼"; color: Theme.surfaceInk }
+    MouseArea {
+      anchors.fill: parent
+      enabled: toEnd.wanted
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { page.settleScroll(); flick.contentY = Math.max(0, flick.contentHeight - flick.height); }
     }
   }
 

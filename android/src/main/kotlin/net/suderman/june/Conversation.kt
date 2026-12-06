@@ -605,14 +605,20 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val agentsWeight = minOf(if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - terminalWeight)
             val chatWeight = (1f - kotlin.math.abs(pos - chatPos)).coerceIn(0f, 1f)
             val projectsWeight = if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f
-            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f)
+            // A board page's open sheet (a task, a card, a host) takes its sub-navbar's room: the bar slides away under it
+            // and the page reaches down to the tab bar, which stays.
+            val covers = remember { HashMap<Int, SheetCover>() }
+            val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() } }
+            val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).open.isNotEmpty()) 1f else 0f, label = "cover")
+            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             androidx.activity.compose.BackHandler(enabled = board < 0) { pages.launch { pager.animateScrollToPage(lastBoard) } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().then(edgeToEdge), beyondViewportPageCount = 1) { page ->
                     val inset = Modifier.fillMaxSize().padding(top = headerDp, bottom = barDp, start = 16.dp, end = 16.dp)
                     // The boards span their page, keeping the margins inside, so a sheet over them reaches both edges.
-                    val boardArea = Modifier.fillMaxSize().padding(top = headerDp, bottom = barDp)
+                    val full = with(density) { bottomBarPx.toDp() }
+                    val boardArea = Modifier.fillMaxSize().padding(top = headerDp, bottom = if (page == pager.currentPage) full * (1f - covered) else barDp)
                     when (page - first) {
                         -1 -> {
                             // The terminal asked for, else the last one shown, else the first agent the board lists.
@@ -628,8 +634,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
                             }
                         }
-                        in AgentsSections.indices -> androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset) }
-                        in projectPages -> androidx.compose.runtime.key(link.presentation) { ProjectsBoard(link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset) }
+                        in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
+                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset) }
+                        }
+                        in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
+                            androidx.compose.runtime.key(link.presentation) { ProjectsBoard(link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset) }
+                        }
                         else -> stripPage(inset)
                     }
                 }
@@ -648,7 +658,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .onSizeChanged { bottomBarPx = it.height }
-                            .graphicsLayer { translationX = if (terminalBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx()) }
+                            .graphicsLayer {
+                                translationX = if (terminalBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx())
+                                translationY = covered * size.height
+                                alpha = 1f - covered
+                            }
                             // Out to both screen edges, past the page margins, as the pages reach: otherwise the
                             // terminal's own background shows in the margins beside its compose bar, which only the
                             // light schemes make visible.

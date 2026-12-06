@@ -177,10 +177,20 @@ class Link(private val context: Context) {
         private set
     private var agentsFetching = false
 
+    /**
+     * A reply's files, by the reference its pending edit carries instead (FILESREF): the outbox is copied on each change
+     * and handed to board.mjs on every board, so it holds only their names (FILENAMES). Dropped once no edit names them.
+     */
+    private val heldFiles = HashMap<String, JSONArray>()
+
     private fun changePending(change: (JSONObject) -> Unit) {
         val next = JSONObject(pending.toString())
         change(next)
         pending = next
+        if (heldFiles.isNotEmpty()) {
+            val text = next.toString()
+            heldFiles.keys.retainAll { text.contains(it) }
+        }
         if (next.length() > 0 && !ticking) {
             ticking = true
             main.postDelayed(::tick, 1_000)
@@ -209,8 +219,9 @@ class Link(private val context: Context) {
     }
 
     /** The user's edit of a task (src/board-edit.ts TaskEdit), by its key; UNDO is the edit that would put it back. */
-    fun editTask(key: String, edit: JSONObject, undo: JSONObject? = null) {
+    fun editTask(key: String, given: JSONObject, undo: JSONObject? = null) {
         if (status !is LinkStatus.Linked) return notice(key, "needs a connection")
+        val edit = holdFiles(given)
         val held = pending.optJSONObject(key)
         if (held != null && !held.optBoolean("done")) {
             changePending { it.put(key, JSONObject(held.toString()).put("queue", enqueue(held.optJSONArray("queue"), edit))) }
@@ -222,9 +233,26 @@ class Link(private val context: Context) {
         sendEdit(key, edit, applied, JSONArray(), undo)
     }
 
+    /** EDIT with any files kept aside in HELDFILES, named instead by a reference and their names. */
+    private fun holdFiles(edit: JSONObject): JSONObject {
+        val files = edit.optJSONArray("files") ?: return edit
+        val ref = "files:" + java.util.UUID.randomUUID()
+        heldFiles[ref] = files
+        val names = JSONArray().apply { for (i in 0 until files.length()) put(files.optJSONObject(i)?.optString("name") ?: "") }
+        return JSONObject(edit.toString()).apply { remove("files"); put("filesRef", ref); put("fileNames", names) }
+    }
+
+    /** The edit as the daemon takes it, its files put back; null when they are no longer held. */
+    private fun wireEdit(edit: JSONObject): JSONObject? {
+        val ref = edit.optString("filesRef").ifEmpty { return edit }
+        val files = heldFiles[ref] ?: return null
+        return JSONObject(edit.toString()).apply { remove("filesRef"); remove("fileNames"); put("files", files) }
+    }
+
     private fun sendEdit(key: String, edit: JSONObject, applied: JSONArray, queue: JSONArray, undo: JSONObject?) {
         val id = requestId()
-        if (!send(JSONObject().put("op", "task").put("key", key).put("edit", edit), id)) {
+        val wire = wireEdit(edit)
+        if (wire == null || !send(JSONObject().put("op", "task").put("key", key).put("edit", wire), id)) {
             changePending { it.remove(key) }
             return notice(key, "not connected")
         }
@@ -256,7 +284,8 @@ class Link(private val context: Context) {
     /** Once a second while edits are on their way: give up on one unanswered for 30 s, settle a save after 6 s, and
      * let "saved" fade after 5. */
     private fun tickPending(now: Long = System.currentTimeMillis()) {
-        val lost = editKeys().filter { pending.optJSONObject(it)?.let { e -> !e.optBoolean("done") && now - e.optLong("at") > 30_000 } == true }
+        // Files take longer to go and be saved: two minutes, not 30 s.
+        val lost = editKeys().filter { pending.optJSONObject(it)?.let { e -> !e.optBoolean("done") && now - e.optLong("at") > (if (e.optJSONObject("change")?.has("filesRef") == true) 120_000 else 30_000) } == true }
         val settled = editKeys().filter { pending.optJSONObject(it)?.let { e -> e.optBoolean("done") && now - e.optLong("at") > 6_000 } == true }
         if (lost.isNotEmpty()) notice(lost.first(), "June didn't answer; this is what the board says")
         if (lost.isNotEmpty() || settled.isNotEmpty()) changePending { p -> (lost + settled).forEach { p.remove(it) } }

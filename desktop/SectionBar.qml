@@ -11,6 +11,10 @@ Rectangle {
 
   readonly property int at: Math.max(0, sections.findIndex(s => s.id === current))
   readonly property real cell: (width - 8) / Math.max(1, sections.length)
+  // The names' one size, as a share of the button size: smaller, for all of them alike, when one would not fit its
+  // cell (a narrow window, large text). Each cell says how much of its name fits (ROOMS, by index).
+  property var rooms: []
+  readonly property real fit: Math.max(9 / Theme.type.button.size, Math.min(1, ...rooms.filter(r => r > 0)))
 
   // The compose bar's height, fill and line, so the bottom bars line up across the columns as on the phone.
   implicitHeight: Theme.barHeight
@@ -39,19 +43,28 @@ Rectangle {
         required property var modelData
         required property int index
         readonly property bool on: index === bar.at
+        // The share of the name that fits beside its badge, measured at full size.
+        readonly property real room: (bar.cell - 12 - (badge.visible ? badge.width + 4 : 0)) / Math.max(1, probe.implicitWidth)
+        onRoomChanged: { const r = bar.rooms.slice(0, bar.sections.length); r[index] = room; bar.rooms = r; }
+        Component.onCompleted: roomChanged()
+        Component.onDestruction: { const r = bar.rooms.slice(); r[index] = 0; bar.rooms = r; }
+        Words { id: probe; visible: false; role: "button"; text: name.text }
         width: bar.cell
         height: bar.height - 8
         Row {
           anchors.centerIn: parent
           spacing: 4
           Words {
+            id: name
             anchors.verticalCenter: parent.verticalCenter
             role: "button"
+            font.pixelSize: Math.round(spec.size * bar.fit)
             text: Theme.consoleLook && cellItem.on ? "[" + cellItem.modelData.label + "]" : cellItem.modelData.label
             color: cellItem.on ? Theme.paper : (hover.hovered ? Theme.pageInk : Theme.muted)
           }
           // What needs the user, after the name, as the tab bar counts it.
           Rectangle {
+            id: badge
             visible: (cellItem.modelData.badge ?? 0) > 0
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8

@@ -228,7 +228,11 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
         }.getOrNull()
     }
     val open = LocalUriHandler.current
-    val d = detail
+    // A trip to another app (a file picker, a link) closes the link and empties the boards. The page keeps the copy it
+    // had meanwhile, read-only, and until its detail is worked out again on return, so it keeps its view, its place and
+    // a picker's answer; only both boards back without the task take it away.
+    val kept = remember(key) { arrayOfNulls<JSONObject>(1) }
+    val d = detail?.also { kept[0] = it } ?: kept[0].takeIf { link.agents == null || link.agenda == null || link.task(key) != null }
     val dispatch = link.agents?.optJSONObject("dispatch")
     // Edits go to the task's key now, which the dispatcher may have changed since the page opened.
     val k = d?.optString("key")?.ifEmpty { key } ?: key

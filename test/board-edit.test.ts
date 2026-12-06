@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxProvider } from "@earendil-works/pi-ai";
@@ -71,6 +71,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "assign", agent: "pi", host: "lux" }, {}, /Host must be one of/],
 		[{ action: "assign", agent: "pi" }, { state: "PROG" }, /Only a TODO, EVAL or HOLD/],
 		[{ action: "reply", text: "  " }, {}, /needs words/],
+		[{ action: "reply", text: "x", files: [{ name: "a.png", mimeType: "image/png", data: "not base64!" }] }, {}, /not valid base64/],
+		[{ action: "reply", text: "x", files: Array.from({ length: 11 }, (_, i) => ({ name: `${i}.txt`, mimeType: "text/plain", data: "eA==" })) }, {}, /at most 10 files/],
 		[{ action: "deadline", when: "fri\nSCHEDULED: <x>" }, {}, /Give a date/],
 		[{ action: "nope" } as never, {}, /Unknown edit/],
 		[{ action: "title", title: "two\nlines" }, { revision: "a".repeat(64) }, /one line/],
@@ -174,6 +176,40 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", asana, "id:asana-1", "TODO"], 60_000), /rebuilt by another program/, "without --protected, org-edit refuses");
 	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", asana, "id:asana-1", "HOLD", "--protected"], 60_000), /only TODO or DONE/);
 	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", file, "id:6c1d7d5f-2222-4333-8444-555566667777", "DONE", "--protected"], 60_000), /not a protected file/);
+});
+
+test("through this checkout's org-edit, a reply's files go to the heading's folder beside its Org file and are linked, never to its DIR", { skip: !hasEmacs }, async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const root = join(tmp.dir, "org");
+	const repo = join(tmp.dir, "repo");
+	await mkdir(join(root, "work", "demo"), { recursive: true });
+	await mkdir(join(tmp.dir, "run"));
+	await mkdir(repo);
+	const file = join(root, "work", "demo", "demo.org");
+	await writeFile(file, `* EVAL Hand off\n:PROPERTIES:\n:ID: 5b0c6c4e-1111-4222-8333-444455556666\n:HOST: kit\n:AGENT: pi\n:DIR: ${repo}\n:END:\n** Dialog\n- Agent [2026-11-18 Wed 15:40]: Look?\n`);
+	const env = { ...process.env, HC_TERMINAL_ID: undefined, HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_ROOT: join(root, "work"), ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" };
+	const run = (argv: readonly string[], timeoutMs: number) => runProcess(["env", "-u", "HC_TERMINAL_ID", "-u", "CLAUDECODE", "-u", "PI_SESSION_ID", ...Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`), ...argv], timeoutMs);
+	const config = testConfig(tmp.dir, { org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } });
+	const data = join(tmp.dir, "data");
+	const edits = new TaskEdits(config, run, undefined, data);
+	const handOff = task({ id: "5b0c6c4e-1111-4222-8333-444455556666", file: "work/demo/demo.org", host: "kit", agent: "pi" });
+	const shot = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+	await edits.apply(handOff, { action: "reply", text: "This one.", files: [{ name: "../screen shot.png", mimeType: "image/png", data: shot.toString("base64") }] }, "board:a1");
+	const folder = join(root, "work", "demo", "data", "5b", "0c6c4e-1111-4222-8333-444455556666");
+	assert.deepEqual(await readFile(join(folder, "screen shot.png")), shot, "the file's bytes, under its safe name, in the heading's folder");
+	const text = await readFile(file, "utf8");
+	assert.match(text, /^- Alex \[.+\]: This one\.\n {2}Attached: \[\[file:data\/5b\/0c6c4e-1111-4222-8333-444455556666\/screen shot\.png\]\[screen shot\.png\]\]$/m);
+	assert.match(text, /^\* EVAL Hand off/m, "a plain reply leaves the state");
+	assert.deepEqual(await readdir(repo), [], "nothing goes to the heading's DIR");
+	assert.deepEqual(await readdir(join(data, "attach-staging")), [], "the staged copy is gone");
+	// Refused (a stale state for a resume here): no file, no entry, and nothing staged is left.
+	const before = await readFile(file, "utf8");
+	await assert.rejects(edits.apply({ ...handOff, state: "PROG" }, { action: "reply", text: "x", resume: true, files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a2"), /Only a TODO, EVAL or HOLD/);
+	await assert.rejects(edits.apply({ ...handOff, file: "work/demo/gone.org" }, { action: "reply", text: "x", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a3"));
+	assert.equal(await readFile(file, "utf8"), before);
+	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"]);
+	assert.deepEqual(await readdir(join(data, "attach-staging")), []);
 });
 
 test("a client edits a task by key, and the boards refresh at once", async (t) => {

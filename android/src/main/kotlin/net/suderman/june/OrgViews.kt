@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -131,12 +133,15 @@ private fun ListItem(item: JSONObject, mark: String, ink: Color, muted: Color, l
         role = Role.Checkbox
         stateDescription = if (checked) "checked" else if (partial) "partly done" else "not checked"
     }.clickable { onTick(Tick(item.optInt("line"), words, !checked)) } else Modifier
-    Row(Modifier.fillMaxWidth().padding(start = (18 * depth).dp).heightIn(min = if (boxed) 44.dp else 0.dp).then(tap), verticalAlignment = if (boxed) Alignment.CenterVertically else Alignment.Top) {
-        if (boxed) CheckBox(checked, partial, ink, Modifier.padding(end = 10.dp))
+    // A checkbox sits on the first line of its words, however many lines they wrap to: both centred on that line.
+    val line = with(LocalDensity.current) { (if (style.lineHeight.isSpecified) style.lineHeight else style.fontSize * 1.3f).toDp() }
+    val box = 22.dp
+    Row(Modifier.fillMaxWidth().padding(start = (18 * depth).dp).heightIn(min = if (boxed) 44.dp else 0.dp).then(tap), verticalAlignment = Alignment.Top) {
+        if (boxed) CheckBox(checked, partial, ink, Modifier.padding(top = 4.dp + maxOf(0.dp, (line - box) / 2), end = 10.dp))
         else Text(mark, Modifier.width(if (mark.length > 2) 30.dp else 20.dp), style = style.copy(color = muted, fontWeight = FontWeight.Bold))
         Text(
             runsText(item.optJSONArray("runs"), ink, link, code) { open(it) },
-            Modifier.weight(1f).padding(vertical = if (boxed) 4.dp else 0.dp),
+            Modifier.weight(1f).padding(top = if (boxed) 4.dp + maxOf(0.dp, (box - line) / 2) else 0.dp, bottom = if (boxed) 4.dp else 0.dp),
             style = style.copy(color = if (checked) muted else ink, textDecoration = if (checked) TextDecoration.LineThrough else null),
         )
     }
@@ -372,10 +377,7 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
                 if (shown) "hide" else "show", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { revealed = if (shown) null else Reveals.mark(owner, name, value) }.padding(horizontal = 10.dp, vertical = 12.dp),
                 style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
             )
-            if (value.isNotEmpty() && (!secret || shown)) Text(
-                "copy", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button; contentDescription = "Copy $name" }.clickable { onCopy(name, value) }.padding(horizontal = 10.dp, vertical = 12.dp),
-                style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
-            )
+            if (value.isNotEmpty() && (!secret || shown)) CopyIcon(name, p.surfaceInk) { onCopy(name, value) }
         }
         // A planning stamp shows in words (LABEL), with its Org text below; copying takes the Org text.
         val label = prop.optString("label").takeIf { it.isNotEmpty() && it != value && !secret }
@@ -395,6 +397,27 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
             if (open) "Show less" else "Show all", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { open = !open }.padding(vertical = 10.dp),
             style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
         )
+    }
+}
+
+/** Copy, as two overlapping outlined sheets: a 40 dp target named for what it copies (NAME). */
+@Composable
+internal fun CopyIcon(name: String, ink: Color, onCopy: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Copy $name" }.clickable(onClick = onCopy),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(18.dp).drawBehind {
+            val w = 1.6.dp.toPx()
+            val r = CornerRadius(if (p.console) 0f else 2.5.dp.toPx())
+            val sheet = androidx.compose.ui.geometry.Size(size.width * 0.66f, size.height * 0.72f)
+            // The sheet behind, up and left, drawn only where the front one does not cover it.
+            drawRoundRect(ink, Offset.Zero, sheet, r, style = Stroke(w))
+            val front = Offset(size.width - sheet.width, size.height - sheet.height)
+            drawRoundRect(p.surface, front, sheet, r)
+            drawRoundRect(ink, front, sheet, r, style = Stroke(w))
+        })
     }
 }
 

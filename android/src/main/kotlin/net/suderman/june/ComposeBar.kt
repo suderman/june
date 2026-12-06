@@ -88,6 +88,7 @@ fun ComposeBar(
     fieldModifier: Modifier = Modifier,
     framed: Boolean = true,
     onFocusChange: ((Boolean) -> Unit)? = null,
+    attach: Boolean = true,
     attachMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -128,7 +129,8 @@ fun ComposeBar(
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Box {
+        // ATTACH false: words only, without the attach and recent-image buttons.
+        if (attach) Box {
             Box(
                 Modifier.size(36.dp).clickable { menuOpen = true },
                 contentAlignment = Alignment.Center,
@@ -137,7 +139,7 @@ fun ComposeBar(
                 attachMenu { menuOpen = false }
             }
         }
-        Box(
+        if (attach) Box(
             Modifier.size(36.dp).clickable {
                 if (RecentGallery.hasPermission(context) || RecentGallery.nextImage(context, emptySet()) != null) {
                     onRecentImage()

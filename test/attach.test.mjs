@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { admit, MAX_PICTURE_BASE64, parse, payload, readCommand } from "../desktop/attach.mjs";
+import { admit, admitReply, MAX_PICTURE_BASE64, MAX_REPLY_FILES, parse, payload, readCommand, replyPayload } from "../desktop/attach.mjs";
 
 const run = promisify(execFile);
 const script = new URL("../desktop/attach.sh", import.meta.url).pathname;
@@ -46,4 +46,18 @@ test("the outbox keeps to the daemon's limits, and sends pictures as images and 
 		images: [{ type: "image", data: "AAAA", mimeType: "image/jpeg" }],
 		files: [{ name: "a.pdf", mimeType: "application/pdf", data: "AAAA" }],
 	});
+});
+
+test("a task reply takes ten files at most, pictures and files together, and sends name, type and data", () => {
+	const item = (kind, i) => ({ kind, name: `${kind}-${i}`, mimeType: kind === "picture" ? "image/jpeg" : "text/plain", size: 1, data: "eA==", key: `${kind}${i}` });
+	const six = Array.from({ length: 6 }, (_, i) => item("picture", i));
+	const added = admitReply(six, Array.from({ length: 6 }, (_, i) => item("file", i)));
+	assert.equal(added.outbox.length, MAX_REPLY_FILES);
+	assert.deepEqual(added.outbox.map((a) => a.name).slice(-4), ["file-0", "file-1", "file-2", "file-3"]);
+	assert.deepEqual(added.refused, ["file-4: at most 10 files a reply", "file-5: at most 10 files a reply"]);
+	assert.deepEqual(admitReply(added.outbox, [item("file", 9)]).refused, ["file-9: at most 10 files a reply"]);
+	assert.deepEqual(replyPayload([item("picture", 0), { ...item("file", 1), mimeType: "" }]), [
+		{ name: "picture-0", mimeType: "image/jpeg", data: "eA==" },
+		{ name: "file-1", mimeType: "application/octet-stream", data: "eA==" },
+	]);
 });
