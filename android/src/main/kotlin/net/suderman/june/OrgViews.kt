@@ -353,8 +353,10 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
     val name = prop.optString("name")
     val value = prop.optString("value")
     val secret = prop.optBoolean("secret")
-    // Kept per task (OWNER) and property: the pages of a flip share their slots.
-    var shown by rememberSaveable(owner, name) { mutableStateOf(false) }
+    // A reveal is for one task (OWNER), property and value: the pages of a flip share their slots, and a new value under
+    // the same name starts hidden again and needs its own tap, even if it changes back.
+    var revealed by rememberSaveable(owner, name, value) { mutableStateOf<String?>(null) }
+    val shown = secret && Reveals.shows(revealed, owner, name, value)
     var open by rememberSaveable(owner, name, "open") { mutableStateOf(false) }
     // Whether the folded value runs past its lines, measured again when the value changes.
     var more by remember(owner, name, value) { mutableStateOf(false) }
@@ -363,7 +365,7 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), style = t.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (secret) Text(
-                if (shown) "hide" else "show", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { shown = !shown }.padding(horizontal = 10.dp, vertical = 12.dp),
+                if (shown) "hide" else "show", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { revealed = if (shown) null else Reveals.mark(owner, name, value) }.padding(horizontal = 10.dp, vertical = 12.dp),
                 style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
             )
             if (value.isNotEmpty() && (!secret || shown)) Text(
