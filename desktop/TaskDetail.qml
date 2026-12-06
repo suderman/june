@@ -375,6 +375,8 @@ Item {
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
       // (Read from the detail itself: this handler can run before the asked binding catches up.)
       view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : "task");
+      // The view it opens on is where the first switch slides from, even when it is the view the last task showed.
+      slideKey = k; slideAt = views.indexOf(view);
       cursorIndex = 0;
       stateCursor = 0;
       handCursor = 0;
@@ -995,6 +997,7 @@ Item {
           WhenPicker {
             id: datePicker
             visible: page.picking === "schedule" || page.picking === "deadline"
+            slot: page.picking + "|" + (page.detail?.key ?? "")
             x: 10
             width: parent.width - 20
             title: page.picking === "schedule" ? (page.detail?.repeats ? "Scheduled, keeping its repeat" : "Scheduled") : "Deadline"

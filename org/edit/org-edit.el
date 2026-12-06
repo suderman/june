@@ -1072,10 +1072,83 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
                       (error "use reschedule-task to change a queued AUTO start"))
                     (if (equal (downcase when) "none")
                         (org-add-planning-info nil nil (intern (downcase keyword)))
-                      ;; A string keeps the time and cookies. Not org-entry-put: in Org 9.8
-                      ;; it writes DEADLINE after the next heading when this one has no body.
-                      (funcall (if (equal keyword "SCHEDULED") #'org-schedule #'org-deadline)
-                               nil (org-edit--stamp when)))))))
+                      ;; org-entry-get reads only the first day of a <...>--<...> range; a new date would drop the rest.
+                      (save-excursion
+                        (org-back-to-heading t)
+                        (forward-line 1)
+                        (when (and (looking-at-p org-planning-line-re)
+                                   (re-search-forward (concat (regexp-quote keyword) ": *<[^>\n]*>--<") (line-end-position) t))
+                          (error "%s is a range of days, which a new date would drop; change it in Emacs" keyword)))
+                      (let ((stamp (org-edit--kept-stamp (org-edit--stamp when) (org-entry-get nil keyword))))
+                        ;; A string keeps the time and cookies. Not org-entry-put: in Org 9.8
+                        ;; it writes DEADLINE after the next heading when this one has no body.
+                        (funcall (if (equal keyword "SCHEDULED") #'org-schedule #'org-deadline) nil stamp)
+                        (org-edit--settle-planning keyword stamp)))))))
+
+(defun org-edit--stamp-parts (stamp)
+  "STAMP's date, time, range end and cookies, as (DATE TIME END COOKIES OTHER).
+A habit's repeater, such as .+1d/3d, is a cookie; OTHER holds any word past the
+weekday that is none of these."
+  (let ((words (split-string (string-trim stamp "[<[]" "[]>]")))
+        date time end cookies other)
+    (setq date (pop words))
+    (when (and words (string-match-p "\\`[[:alpha:]]+\\.?\\'" (car words))) (pop words))
+    (dolist (word words)
+      (cond ((string-match org-edit--time-re word)
+             (setq time (match-string 1 word) end (match-string 2 word)))
+            ((or (string-match-p org-edit--cookie-re word)
+                 (string-match-p "\\`[.+]?\\+[0-9]+[hdwmy]/[0-9]+[hdwmy]\\'" word))
+             (push word cookies))
+            (t (push word other))))
+    (list date time end (nreverse cookies) (nreverse other))))
+
+(defun org-edit--minutes (clock)
+  (+ (* 60 (string-to-number clock)) (string-to-number (substring clock (1+ (string-search ":" clock))))))
+
+(defun org-edit--kept-stamp (stamp old)
+  "STAMP, keeping what OLD, the stamp it replaces, had that STAMP does not say.
+A STAMP without cookies keeps OLD's repeater, warning and delay cookies, as Org
+keeps a repeater, but all of them, --2d too. A start time without an end keeps
+OLD's range length, so a day or a start moves and 09:00-10:30 stays 90 minutes;
+a range that would run past midnight is refused. A STAMP without a time stays
+without one, as a date alone means."
+  (if (not old)
+      stamp
+    (pcase-let ((`(,date ,time ,end ,cookies) (org-edit--stamp-parts stamp))
+                (`(,_ ,old-time ,old-end ,old-cookies ,other) (org-edit--stamp-parts old)))
+      ;; Something this cannot carry over, such as a date range, is refused rather than dropped.
+      (when other
+        (error "%s holds %s, which a new date would drop; change it in Emacs" old (string-join other " ")))
+      (when (and time (not end) old-time old-end)
+        (let ((at (+ (org-edit--minutes time) (- (org-edit--minutes old-end) (org-edit--minutes old-time)))))
+          (unless (< 0 at (* 24 60))
+            (error "%s keeping the length of %s would end past midnight; give the range, such as %s-23:59" time
+                   (concat old-time "-" old-end) time))
+          (setq end (format "%02d:%02d" (/ at 60) (% at 60)))))
+      (unless cookies (setq cookies old-cookies))
+      (format "<%s %s%s%s%s>" date (format-time-string "%a" (org-time-string-to-time date))
+              (if time (concat " " time) "")
+              (if end (concat "-" end) "")
+              (mapconcat (lambda (c) (concat " " c)) cookies "")))))
+
+(defun org-edit--settle-planning (keyword stamp)
+  "Make KEYWORD's planning stamp read STAMP exactly, or fail.
+Org 9.8 keeps only a repeater and one single-dash cookie after it, so it drops
+the --2d in <... +1w --2d>; this writes the rest back on the planning line."
+  (let ((written (org-entry-get nil keyword)))
+    (unless (equal written stamp)
+      (save-excursion
+        (org-back-to-heading t)
+        (forward-line 1)
+        (when (and written (looking-at-p org-planning-line-re)
+                   (re-search-forward (concat (regexp-quote keyword) ": *\\(" (regexp-quote written) "\\)")
+                                      (line-end-position) t))
+          (replace-match stamp t t nil 1)))
+      (unless (equal (org-entry-get nil keyword) stamp)
+        (let ((got (org-entry-get nil keyword)))
+          ;; Unsaved: the buffer is dropped without writing the file.
+          (set-buffer-modified-p nil)
+          (error "Org wrote %s %s, not %s; the file is unchanged" keyword got stamp))))))
 
 (defun org-edit-schedule ()
   (org-edit--planning "SCHEDULED" "schedule FILE HEADING WHEN|none"))

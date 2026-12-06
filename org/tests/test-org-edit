@@ -303,6 +303,30 @@ run deadline "$bare" "Pickup / Leave" "2026-10-28 15:25" >/dev/null
 check "a heading with no body gets its own deadline" has "$(sed -n 3p "$bare")" '^DEADLINE: <2026-10-28 Wed 15:25>$'
 check "and the next heading none" has "$(tail -n 1 "$bare")" '^\* Next$'
 
+kept="$HOME/org/kept.org"
+printf '%s\n' '* TODO Range' 'SCHEDULED: <2026-12-08 Tue 09:00-10:30 +1y -2d> DEADLINE: <2026-12-15 Tue 09:00-10:30 -3d>' \
+  '* TODO First' 'SCHEDULED: <2026-12-08 Tue +1w --2d>' '* TODO Day' 'SCHEDULED: <2026-12-08 Tue>' \
+  '* TODO Late' 'SCHEDULED: <2026-12-08 Tue 20:00-23:00>' '* TODO Habit' 'SCHEDULED: <2026-12-08 Tue .+1d/3d>' \
+  '* TODO Span' 'SCHEDULED: <2026-12-08 Tue>--<2026-12-10 Thu>' >"$kept"
+run schedule "$kept" Range "2026-12-09 09:00" >/dev/null
+check "a new day keeps the range, repeater and delay" line "$kept" '^SCHEDULED: <2026-12-09 Wed 09:00-10:30 +1y -2d> DEADLINE: <2026-12-15 Tue 09:00-10:30 -3d>$'
+run deadline "$kept" Range "2026-12-16 09:00" >/dev/null
+check "a new due day keeps its range and warning" line "$kept" 'DEADLINE: <2026-12-16 Wed 09:00-10:30 -3d>'
+run schedule "$kept" Range "2026-12-09 14:00" >/dev/null
+check "a new start keeps the range's length" line "$kept" 'SCHEDULED: <2026-12-09 Wed 14:00-15:30 +1y -2d>'
+run schedule "$kept" First "2026-12-09" >/dev/null
+check "a first-repeat delay after a repeater is kept, which Org 9.8 drops" line "$kept" '^SCHEDULED: <2026-12-09 Wed +1w --2d>$'
+run schedule "$kept" First "2026-12-10 +1w --3d" >/dev/null
+check "and one given is written as given" line "$kept" '^SCHEDULED: <2026-12-10 Thu +1w --3d>$'
+run schedule "$kept" Day "2026-12-09" >/dev/null
+check "a day without a time gains none" line "$kept" '^SCHEDULED: <2026-12-09 Wed>$'
+check "a range moved past midnight is refused" has "$(run schedule "$kept" Late "2026-12-08 22:00")" 'would end past midnight'
+check "and left as it was" line "$kept" '^SCHEDULED: <2026-12-08 Tue 20:00-23:00>$'
+run schedule "$kept" Habit "2026-12-09" >/dev/null
+check "a habit's repeater is kept" line "$kept" '^SCHEDULED: <2026-12-09 Wed [.][+]1d/3d>$'
+check "a range of days is refused, not cut to its first day" has "$(run schedule "$kept" Span "2026-12-09")" 'range of days'
+check "and left whole" line "$kept" '^SCHEDULED: <2026-12-08 Tue>--<2026-12-10 Thu>$'
+
 check "date prints a timestamp" has "$(run date '2026-11-03 9:00-10:30 +1w')" '^<2026-11-03 Tue 09:00-10:30 +1w>$'
 check "date takes a relative day" has "$(run date '+0d')" "^<$(TZ="$date_zone" date +'%Y-%m-%d %a')>$"
 check "date refuses words Org would read as today" has "$(run date 'next tuesday')" 'not a date'

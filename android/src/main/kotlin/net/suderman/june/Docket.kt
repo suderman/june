@@ -540,14 +540,17 @@ internal fun TaskDocket(
             val at by androidx.compose.animation.core.animateFloatAsState(views.indexOf(view).toFloat(), tween(260, easing = FastOutSlowInEasing), label = "view")
             SectionBar(
                 labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
-                modifier = Modifier.padding(horizontal = 12.dp).then(viewSwipe),
+                modifier = Modifier.padding(horizontal = 12.dp).then(viewSwipe), fit = true,
             ) { i -> view = views[i] }
 
             // The selected view alone, scrolling under the ticket, each keeping its own place.
             val taskList = rememberSaveable(key, saver = LazyListState.Saver) { LazyListState() }
             val dialogList = rememberSaveable(key + "|dialog", saver = LazyListState.Saver) { LazyListState() }
             val propList = rememberSaveable(key + "|props", saver = LazyListState.Saver) { LazyListState() }
-            val reversed = view == "dialog"
+            // Dialog's thread reads up from the newest at the bottom; an empty one is a plain page from the top, so it
+            // folds as Task and Properties do. (Empty as DialogView finds it: no thread and no boards' copy.)
+            val emptyDialog = page?.optJSONArray("thread").objects().isEmpty() && d.optJSONArray("dialog").objects().isEmpty()
+            val reversed = view == "dialog" && !emptyDialog
             val scroll = remember(fold, reversed) { FoldScroll(fold, reversed) }
             val composer: (@Composable () -> Unit)? = if (readOnly || locked) null else ({
                 Composer(
@@ -928,8 +931,10 @@ private fun Composer(text: String, onText: (String) -> Unit, hasDialog: Boolean,
     }
 }
 
-/** A date, then a time (or none), for a task's SCHEDULED, DEADLINE or a handoff's start: "YYYY-MM-DD" or
- * "YYYY-MM-DD HH:MM", which org-edit reads. START is board.mjs pickerStart's { date, time }. */
+/** A date, and a time only when asked for, for a task's SCHEDULED, DEADLINE or a handoff's start: "YYYY-MM-DD" or
+ * "YYYY-MM-DD HH:MM", which org-edit reads. START is board.mjs pickerStart's { date, time }. Set on the date sends the
+ * day with START's time, or none when it has none, so a new day adds no time; org-edit keeps the stamp's range end
+ * and cookies. Time… goes on to pick a time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WhenDialogs(title: String, start: JSONObject, canClear: Boolean, onPicked: (String) -> Unit, onClear: () -> Unit, onDismiss: () -> Unit) {
@@ -940,7 +945,13 @@ internal fun WhenDialogs(title: String, start: JSONObject, canClear: Boolean, on
     if (chosen == null) {
         DatePickerDialog(
             onDismissRequest = onDismiss,
-            confirmButton = { TextButton({ dateState.selectedDateMillis?.let { date = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString() } }) { Text("Next") } },
+            confirmButton = {
+                val picked = { dateState.selectedDateMillis?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString() } }
+                Row {
+                    TextButton({ picked()?.let { date = it } }) { Text("Time…") }
+                    TextButton({ picked()?.let { day -> onPicked(start.optString("time").let { if (it.isEmpty()) day else "$day $it" }) } }) { Text("Set") }
+                }
+            },
             dismissButton = {
                 Row {
                     if (canClear) TextButton(onClear) { Text("Clear") }

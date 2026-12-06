@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkStats, dialogThread, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
-import { stampLabel, taskDetail } from "../desktop/board.mjs";
+import { keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
 const DELEGATED = `* EVAL [#A] Prototype a privacy-limited research helper :research:june:
 SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
@@ -265,4 +265,36 @@ test("planning stamps read as words, keeping times, ranges, repeats and warnings
 	assert.equal(detail.deadlineLabel, "Dec 19 · warns 2 days ahead");
 	assert.deepEqual(detail.scheduled, { date: "2026-12-08", time: "09:00" });
 	assert.equal(detail.repeats, true);
+});
+
+test("a scheduled -N or --N is a delay before the agenda shows it, a deadline's a warning", () => {
+	const today = "2026-12-07";
+	assert.equal(stampLabel("<2026-12-08 Tue 09:00-10:30 +1y -2d>", today, "scheduled"), "tomorrow 09:00–10:30 · every year · shows 2 days later");
+	assert.equal(stampLabel("<2026-12-08 Tue +1w --2d>", today, "scheduled"), "tomorrow · every week · shows 2 days later, first time only");
+	// Without a repeat there is only a first time.
+	assert.equal(stampLabel("<2026-12-08 Tue --2d>", today, "scheduled"), "tomorrow · shows 2 days later");
+	assert.equal(stampLabel("<2026-12-19 Sat -2d>", today, "deadline"), "Dec 19 · warns 2 days ahead");
+	const text = "* TODO Both\nSCHEDULED: <2026-12-08 Tue +1w --2d> DEADLINE: <2026-12-19 Sat -2d>\n";
+	assert.deepEqual(taskPage(text, "Jon", ROSTER, today).planningLabels, { scheduled: "tomorrow · every week · shows 2 days later, first time only", deadline: "Dec 19 · warns 2 days ahead" });
+	const detail = taskDetail({ key: "k", title: "T", project: "p", file: "f.org", scheduled: "<2026-12-08 Tue 09:00-10:30 +1y -2d>", deadline: "<2026-12-19 Sat -2d>" }, "Jon", today, Date.parse("2026-12-07T12:00:00Z"));
+	assert.equal(detail.scheduledLabel, "tomorrow 09:00–10:30 · every year · shows 2 days later");
+	assert.equal(detail.deadlineLabel, "Dec 19 · warns 2 days ahead");
+});
+
+test("a picked day keeps the stamp's range, repeater and cookies while the edit is on its way, as org-edit writes it", () => {
+	// The same cases as org/tests/test-org-edit's kept.org.
+	assert.equal(keptStamp("<2026-12-08 Tue 09:00-10:30 +1y -2d>", "2026-12-09 09:00"), "<2026-12-09 Wed 09:00-10:30 +1y -2d>");
+	assert.equal(keptStamp("<2026-12-15 Tue 09:00-10:30 -3d>", "2026-12-16 09:00"), "<2026-12-16 Wed 09:00-10:30 -3d>");
+	assert.equal(keptStamp("<2026-12-09 Wed 09:00-10:30 +1y -2d>", "2026-12-09 14:00"), "<2026-12-09 Wed 14:00-15:30 +1y -2d>");
+	assert.equal(keptStamp("<2026-12-08 Tue +1w --2d>", "2026-12-09"), "<2026-12-09 Wed +1w --2d>");
+	assert.equal(keptStamp("<2026-12-08 Tue>", "2026-12-09"), "<2026-12-09 Wed>");
+	assert.equal(keptStamp("<2026-12-08 Tue .+1d/3d>", "2026-12-09"), "<2026-12-09 Wed .+1d/3d>");
+	assert.equal(keptStamp("<2026-12-08 Tue 20:00-23:00>", "2026-12-08 22:00"), undefined);
+	assert.equal(keptStamp("<2026-12-08 Tue>--<2026-12-10 Thu>", "2026-12-09"), undefined);
+	assert.equal(keptStamp(undefined, "2026-12-09 9:00"), "<2026-12-09 Wed 09:00>");
+	const task = { key: "k", title: "T", scheduled: "<2026-12-08 Tue +1w --2d>", deadline: "<2026-12-15 Tue 09:00-10:30 -3d>" };
+	assert.equal(pendingTask(task, { action: "schedule", when: "2026-12-09" }).scheduled, "<2026-12-09 Wed +1w --2d>");
+	assert.equal(pendingTask(task, { action: "deadline", when: "2026-12-16 09:00" }).deadline, "<2026-12-16 Wed 09:00-10:30 -3d>");
+	// A move org-edit refuses shows the stamp as it is until the refusal comes back.
+	assert.equal(pendingTask({ key: "k", scheduled: "<2026-12-08 Tue 20:00-23:00>" }, { action: "schedule", when: "2026-12-08 22:00" }).scheduled, "<2026-12-08 Tue 20:00-23:00>");
 });

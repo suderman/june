@@ -222,7 +222,8 @@ test("an edit on its way shows as made, and the page takes no other until it lan
 	const t = task("id:p", { title: "Party", state: "TODO", scheduled: "<2026-11-22 Sun 15:00 ++1w>", dialog: [] });
 	assert.equal(pendingTask(t, { action: "state", state: "DONE" }).state, "DONE");
 	const handed = pendingTask(t, { action: "assign", agent: "pi", host: "cog", when: "2026-11-23 09:00" });
-	assert.deepEqual([handed.state, handed.agent, handed.host, handed.scheduled], ["AUTO", "pi", "cog", "<2026-11-23 Mon 09:00>"]);
+	// The start keeps the stamp's repeater, as org-edit schedule writes it.
+	assert.deepEqual([handed.state, handed.agent, handed.host, handed.scheduled], ["AUTO", "pi", "cog", "<2026-11-23 Mon 09:00 ++1w>"]);
 	assert.equal(pendingTask(t, { action: "deadline", when: "none" }).deadline, undefined);
 	const replied = taskDetail(t, "Alex", "2026-11-21", 0, { change: { action: "reply", text: "On it", resume: true } });
 	assert.deepEqual([replied.state, replied.busy, replied.dialog[0].who, replied.dialog[0].at], ["AUTO", true, "Alex", "sending…"]);

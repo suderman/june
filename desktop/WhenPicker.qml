@@ -18,17 +18,34 @@ Rectangle {
   signal cleared()
   signal cancelled()
 
-  property string date: start.date !== "" ? start.date : today
-  property string time: start.time
-  property int year: Number(date.slice(0, 4))
-  property int month: Number(date.slice(5, 7))
+  // Which date of which task the picker is for; a new one starts it again even while it stays open.
+  property string slot: ""
+  // What is picked so far. Set from `start` on each opening and each new slot, never bound to it: keys and clicks
+  // assign these, and a binding they broke would leave the last picking's day and time for the next one.
+  property string date: ""
+  property string time: ""
+  property int year: 2000
+  property int month: 1
   // Which section owns h/l and j/k: "date" (calendar) or "time" (presets & ±15m/±1h), toggled with Tab.
   property string focusArea: "date"
   readonly property var shown: Board.monthDays(year, month, today)
   readonly property var presets: ["09:00", "12:00", "13:00", "17:00"]
   readonly property var timeChoices: ["", "09:00", "12:00", "13:00", "17:00"]
 
-  onVisibleChanged: if (visible) focusArea = "date"
+  // The day and time the last reset set, to tell whether anything has been picked since.
+  property var resetTo: ({ date: "", time: "" })
+  function reset() {
+    focusArea = "date";
+    time = start?.time ?? "";
+    setDate(start?.date || today);
+    resetTo = { date: date, time: time };
+  }
+  onVisibleChanged: if (visible) reset()
+  onSlotChanged: if (visible) reset()
+  // A new slot can arrive before or after its start; a start that changes before anything is picked starts again
+  // from it, while one that changes mid-pick (a board refresh) leaves the picking alone.
+  onStartChanged: if (visible && date === resetTo.date && time === resetTo.time) reset()
+  Component.onCompleted: reset()
   function setDate(iso) {
     if (!iso) return;
     date = iso;

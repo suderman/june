@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -211,7 +212,8 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
  * A board's sections as a sub-navbar in the compose bar's place, so a page without one keeps the same height and its
  * navigation stays at the bottom: each section's name, the showing one filled. POSITION is the pager's place among the
  * sections (1.5 is halfway from the second to the third), so the fill follows a swipe. BADGES counts by section, as
- * the tab bar counts what needs the user. A tap on a section goes there; on the one showing, it resets it.
+ * the tab bar counts what needs the user. A tap on a section goes there; on the one showing, it resets it. FIT shrinks
+ * a name that would not fit its cell, as large font scales do to "properties 24", and keeps its badge inside the cell.
  */
 @Composable
 fun SectionBar(
@@ -221,6 +223,7 @@ fun SectionBar(
     badges: Map<Int, Int> = emptyMap(),
     modifier: Modifier = Modifier,
     framed: Boolean = true,
+    fit: Boolean = false,
     onPick: (Int) -> Unit,
 ) {
     val p = palette
@@ -250,8 +253,16 @@ fun SectionBar(
                         .sectionTab(label, under > 0.5f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
-                        androidx.compose.material3.Text(if (p.console && under > 0.5f) "[$label]" else label, style = p.type.button.copy(color = ink), maxLines = 1)
+                    androidx.compose.foundation.layout.Row(
+                        (if (fit) Modifier.padding(horizontal = 4.dp) else Modifier),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                    ) {
+                        val name = if (p.console && under > 0.5f) "[$label]" else label
+                        if (fit) androidx.compose.foundation.text.BasicText(
+                            name, Modifier.weight(1f, fill = false), style = p.type.button.copy(color = ink), maxLines = 1,
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = p.type.button.fontSize),
+                        )
+                        else androidx.compose.material3.Text(name, style = p.type.button.copy(color = ink), maxLines = 1)
                         // What needs the user, after the name, as the tab bar counts it.
                         val n = badges[i] ?: 0
                         if (n > 0) androidx.compose.material3.Text(

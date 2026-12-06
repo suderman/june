@@ -456,7 +456,7 @@ export function taskPage(text, user, roster, today) {
 	if (!h) return null;
 	// Each planning stamp in words beside its Org text, which copying and editing keep using.
 	h.planningLabels = {};
-	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today) || h.planning[k];
+	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today, k) || h.planning[k];
 	withRuns(h.body);
 	h.sections.forEach((s, i) => sectionRuns(s, String(i)));
 	const all = checkStats(h.body, h.sections);

@@ -250,11 +250,13 @@ export function startOf(stamp, today) {
 const STAMP_UNITS = { h: "hour", d: "day", w: "week", m: "month", y: "year" };
 
 /**
- * An Org timestamp in words for a page: its day as dayWord names it, its time or time range, its repeat and its
- * warning, such as "tomorrow 09:00–10:30 · every week" or "Dec 12 · every 2 days after done · warns 3 days ahead";
- * "" when STAMP holds no date. Only words: the stored text, and what an edit writes, stay as Org has them.
+ * An Org timestamp in words for a page: its day as dayWord names it, its time or time range, its repeat, and its
+ * -N or --N cookie, which KIND ("scheduled", "deadline") reads: on a deadline a warning ("warns 3 days ahead"), on a
+ * scheduled date a delay before the agenda shows it ("shows 2 days later"), where -- delays only the first of a
+ * repeating date. Such as "tomorrow 09:00–10:30 · every week" or "Dec 12 · every 2 days after done · warns 3 days
+ * ahead"; "" when STAMP holds no date. Only words: the stored text, and what an edit writes, stay as Org has them.
  */
-export function stampLabel(stamp, today) {
+export function stampLabel(stamp, today, kind) {
 	const text = String(stamp ?? "");
 	const date = /(\d{4}-\d{2}-\d{2})/.exec(text);
 	if (!date) return "";
@@ -267,8 +269,12 @@ export function stampLabel(stamp, today) {
 		const every = `every ${n === 1 ? STAMP_UNITS[repeat[3]] : `${n} ${STAMP_UNITS[repeat[3]]}s`}`;
 		parts.push(repeat[1] === ".+" ? `${every} after done` : repeat[1] === "++" ? `${every}, missed ones skipped` : every);
 	}
-	const warn = /\s--?(\d+)([hdwmy])(?=[\s>\]]|$)/.exec(text);
-	if (warn) parts.push(`warns ${warn[1]} ${STAMP_UNITS[warn[2]]}${warn[1] === "1" ? "" : "s"} ahead`);
+	const cookie = /\s(--?)(\d+)([hdwmy])(?=[\s>\]]|$)/.exec(text);
+	if (cookie) {
+		const span = `${cookie[2]} ${STAMP_UNITS[cookie[3]]}${cookie[2] === "1" ? "" : "s"}`;
+		if (kind !== "scheduled") parts.push(`warns ${span} ahead`);
+		else parts.push(`shows ${span} later${cookie[1] === "--" && repeat ? ", first time only" : ""}`);
+	}
 	return parts.join(" · ");
 }
 
@@ -296,6 +302,33 @@ export function stampOf(when) {
 	const m = /^(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))?$/.exec(String(when ?? ""));
 	if (!m) return undefined;
 	return `<${m[1]} ${calendar(m[1]).weekday}${m[2] ? ` ${m[2].padStart(5, "0")}` : ""}>`;
+}
+
+/**
+ * The stamp an edit of OLD to the picker's WHEN ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM") writes, as org-edit
+ * org-edit--kept-stamp keeps it: OLD's repeater, warning and delay cookies, and with a start time OLD's range length;
+ * a date alone stays without a time. Undefined when WHEN is no such date, OLD is a range of days, or the range would
+ * run past midnight, which org-edit refuses.
+ */
+export function keptStamp(old, when) {
+	const stamp = stampOf(when);
+	if (!stamp || !old) return stamp;
+	if (/>--</.test(old)) return undefined;
+	const parts = (s) => {
+		const m = /\s(\d{1,2}:\d{2})(?:-(\d{1,2}:\d{2}))?(?=[\s>\]]|$)/.exec(s);
+		const cookies = [], re = /\s((?:[.+]?\+|--?)\d+[hdwmy](?:\/\d+[hdwmy])?)(?=[\s>\]]|$)/g;
+		for (let c = re.exec(s); c !== null; c = re.exec(s)) cookies.push(c[1]);
+		return { time: m?.[1], end: m?.[2], cookies };
+	};
+	const now = parts(stamp), was = parts(String(old));
+	let end = "";
+	if (now.time && was.time && was.end) {
+		const min = (c) => Number(c.split(":")[0]) * 60 + Number(c.split(":")[1]);
+		const at = min(now.time) + min(was.end) - min(was.time);
+		if (at <= 0 || at >= 24 * 60) return undefined;
+		end = `-${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+	}
+	return stamp.slice(0, -1) + end + was.cookies.map((c) => " " + c).join("") + ">";
 }
 
 /** A timestamp's date and time for a picker to start from: { date, time }, or today with no time. */
@@ -385,13 +418,13 @@ export function pendingTask(task, change, user, busy) {
 			t.state = "AUTO";
 			t.agent = change.agent;
 			if (change.host) t.host = change.host;
-			if (change.when) t.scheduled = stampOf(change.when) ?? t.scheduled;
+			if (change.when) t.scheduled = keptStamp(t.scheduled, change.when) ?? t.scheduled;
 			break;
 		case "schedule":
 		case "deadline": {
 			const field = change.action === "schedule" ? "scheduled" : "deadline";
 			if (change.when === "none") delete t[field];
-			else t[field] = stampOf(change.when) ?? t[field];
+			else t[field] = keptStamp(t[field], change.when) ?? t[field];
 			break;
 		}
 		case "title": t.title = change.title; break;
@@ -888,7 +921,7 @@ export function taskDetail(task, user, today, now, pending) {
 		busy: task.pending === true,
 		scheduled: pickerStart(task.scheduled, today), deadline: pickerStart(task.deadline, today),
 		hasScheduled: Boolean(task.scheduled), hasDeadline: Boolean(task.deadline),
-		scheduledLabel: stampLabel(task.scheduled, today), deadlineLabel: stampLabel(task.deadline, today),
+		scheduledLabel: stampLabel(task.scheduled, today, "scheduled"), deadlineLabel: stampLabel(task.deadline, today, "deadline"),
 		repeats: /[.+]\+?\d+[hdwmy]/.test(String(task.scheduled ?? "")),
 		path: (task.path ?? []).join(" / "), facts: facts.join(" · "), headline: task.headline?.text ?? "",
 		asked: task.asked !== undefined, harness: harnessOf(taskAgent(task)), emacs: taskLink(task),
