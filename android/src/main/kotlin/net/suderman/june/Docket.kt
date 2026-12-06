@@ -53,6 +53,9 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -416,7 +419,7 @@ internal fun TaskDocket(
                                     if (id.isNotEmpty()) copy(context, "ID", id)
                                     else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
                                 }.padding(horizontal = 8.dp, vertical = 14.dp),
-                            style = t.number.copy(color = p.surfaceMuted, textDecoration = if (id.isNotEmpty()) TextDecoration.Underline else null),
+                            style = t.number.copy(color = p.surfaceMuted),
                         )
                         links()
                     }
@@ -523,36 +526,22 @@ internal fun TaskDocket(
                 if (!busy && text == "saved" && canUndo) Text("undo", style = t.button.copy(color = p.pageInk, textDecoration = TextDecoration.Underline), modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = actions.undo).padding(horizontal = 8.dp, vertical = 14.dp))
             }
 
-            // The views of the heading, side by side as tabs.
+            // The views of the heading in the boards' sections bar (SectionBar), as the lower selectors draw theirs: lowercase
+            // names with their counts, the fill sliding to the one showing, and a question waiting marked on dialog.
             val dialogCount = page?.optJSONArray("dialog")?.length() ?: boardDialog.size
             val propCount = page?.optJSONArray("properties")?.length()
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().inked(p.corner(24.dp), lift = 2.dp).padding(4.dp).then(viewSwipe),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (v in views) {
-                    val on = v == view
-                    val label = when (v) {
-                        "task" -> "Task"
-                        "dialog" -> if (hasDialog) "Dialog $dialogCount" else "Dialog +"
-                        else -> if (propCount != null) "Properties $propCount" else "Properties"
-                    }
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).background(if (on) p.surfaceInk else p.surface, p.corner(20.dp))
-                            .semantics { role = Role.Tab; selected = on }.clickable { view = v },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // At large font scales the label shrinks to fit rather than losing its count.
-                            BasicText(
-                                label, Modifier.weight(1f, fill = false), style = t.button.copy(color = if (on) p.surface else p.surfaceInk), maxLines = 1,
-                                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = t.button.fontSize),
-                            )
-                            if (v == "dialog" && d.optBoolean("asked")) Box(Modifier.padding(start = 6.dp).size(7.dp).background(p.accent, p.corner(4.dp)))
-                        }
-                    }
+            val labels = views.map { v ->
+                when (v) {
+                    "task" -> "task"
+                    "dialog" -> if (hasDialog) "dialog $dialogCount" else "dialog"
+                    else -> if (propCount != null) "properties $propCount" else "properties"
                 }
             }
+            val at by androidx.compose.animation.core.animateFloatAsState(views.indexOf(view).toFloat(), tween(260, easing = FastOutSlowInEasing), label = "view")
+            SectionBar(
+                labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
+                modifier = Modifier.padding(horizontal = 12.dp).then(viewSwipe),
+            ) { i -> view = views[i] }
 
             // The selected view alone, scrolling under the ticket, each keeping its own place.
             val taskList = rememberSaveable(key, saver = LazyListState.Saver) { LazyListState() }
@@ -560,34 +549,47 @@ internal fun TaskDocket(
             val propList = rememberSaveable(key + "|props", saver = LazyListState.Saver) { LazyListState() }
             val reversed = view == "dialog"
             val scroll = remember(fold, reversed) { FoldScroll(fold, reversed) }
+            val composer: (@Composable () -> Unit)? = if (readOnly || locked) null else ({
+                Composer(
+                    reply, onReply, hasDialog, assignable, agentName.ifEmpty { agent }, host.ifEmpty { defaultHost },
+                    asks = d.optBoolean("asked"), busy = busy, onFocus = { typing = it; composing = it },
+                    send = { resume ->
+                        if (reply.isNotBlank()) {
+                            val change = JSONObject().put("action", "reply").put("text", reply.trim())
+                            if (resume) change.put("resume", true)
+                            edit(change, null)
+                            sent = reply.trim()
+                            onReply("")
+                        }
+                    },
+                )
+            })
             Box(
                 Modifier.weight(1f).fillMaxWidth().then(viewSwipe).nestedScroll(scroll)
                     .onFocusChanged { contentFocused = it.hasFocus }
                     .graphicsLayer { translationX = viewDrag.floatValue * 0.35f },
             ) {
-                when {
-                    page == null && pageNote != "unsupported" && view != "dialog" -> Text(
-                        if (pageNote.startsWith("error")) "Couldn't read the heading: ${pageNote.removePrefix("error: ")}" else "Reading the heading…",
-                        Modifier.padding(20.dp), style = t.meta.copy(color = p.muted),
-                    )
-                    view == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit)
-                    view == "dialog" -> DialogView(page, d, dialogList, colours, actions.open)
-                    else -> PropertiesView(page, key, propList) { name, value -> copy(context, name, value) }
+                androidx.compose.animation.AnimatedContent(
+                    view, Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val dir = if (views.indexOf(targetState) > views.indexOf(initialState)) 1 else -1
+                        val move = tween<androidx.compose.ui.unit.IntOffset>(260, easing = FastOutSlowInEasing)
+                        (androidx.compose.animation.slideInHorizontally(move) { it * dir / 3 } + androidx.compose.animation.fadeIn(tween(220))) togetherWith
+                            (androidx.compose.animation.slideOutHorizontally(move) { -it * dir / 3 } + androidx.compose.animation.fadeOut(tween(160)))
+                    },
+                    label = "views",
+                ) { shown ->
+                    when {
+                        page == null && pageNote != "unsupported" && shown != "dialog" -> Text(
+                            if (pageNote.startsWith("error")) "Couldn't read the heading: ${pageNote.removePrefix("error: ")}" else "Reading the heading…",
+                            Modifier.padding(20.dp), style = t.meta.copy(color = p.muted),
+                        )
+                        shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit)
+                        shown == "dialog" -> DialogView(page, d, dialogList, colours, actions.open, composer)
+                        else -> PropertiesView(page, key, propList) { name, value -> copy(context, name, value) }
+                    }
                 }
             }
-            if (view == "dialog" && !readOnly && !locked) Composer(
-                reply, onReply, hasDialog, assignable, agentName.ifEmpty { agent }, host.ifEmpty { defaultHost },
-                asks = d.optBoolean("asked"), busy = busy, onFocus = { typing = it; composing = it },
-                send = { resume ->
-                    if (reply.isNotBlank()) {
-                        val change = JSONObject().put("action", "reply").put("text", reply.trim())
-                        if (resume) change.put("resume", true)
-                        edit(change, null)
-                        sent = reply.trim()
-                        onReply("")
-                    }
-                },
-            )
         }
     }
 
@@ -766,7 +768,14 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
             }
         }
         if (planning != null && planning.length() > 0) item(key = "planning") {
-            Text(planning.keys().asSequence().joinToString("   ") { "${it.uppercase()}: ${planning.optString(it)}" }, Modifier.padding(top = 12.dp), style = t.number.copy(color = p.muted, fontWeight = FontWeight.Normal))
+            // In words (heading.mjs planningLabels); the Org text is in Properties.
+            val words = page.optJSONObject("planningLabels")
+            Column(Modifier.padding(top = 12.dp)) {
+                for (k in planning.keys()) Text(
+                    "${PlanningNames[k] ?: k} ${words?.optString(k)?.ifEmpty { null } ?: planning.optString(k)}",
+                    style = t.meta.copy(color = p.muted),
+                )
+            }
         }
         item(key = "foot") { ViewFoot() }
     }
@@ -794,7 +803,7 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
  * asks marked. Without the heading's text (an older June), the boards' Dialog entries stand in, without notices.
  */
 @Composable
-private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit) {
+private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, composer: (@Composable () -> Unit)?) {
     val p = LocalPalette.current
     val thread = page?.optJSONArray("thread").objects().ifEmpty {
         // The boards' copy: the same entries without notices or grouping.
@@ -807,9 +816,12 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         }
     }
     if (thread.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (p.console) "-- no dialog --" else "No conversation yet", style = p.type.title.copy(color = p.pageInk))
-            Text("Write below to start one. Dialog is added to the heading only when you send.", Modifier.padding(top = 8.dp), style = p.type.body.copy(color = p.muted))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (p.console) "-- no dialog --" else "No conversation yet", style = p.type.title.copy(color = p.pageInk))
+                Text((if (composer != null) "Write below to start one. " else "") + "Dialog is added to the heading only when you send.", Modifier.padding(top = 8.dp), style = p.type.body.copy(color = p.muted))
+            }
+            composer?.invoke()
         }
         return
     }
@@ -829,6 +841,8 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
             val n = keys.merge(k, 1, Int::plus)!!
             (if (n > 1) "$k#$n" else k) to item
         }
+        // The reply composer at the newest end, reached by scrolling like the messages above it.
+        if (composer != null) item(key = "composer") { composer() }
         items(keyed, key = { it.first }) { (_, item) ->
             when (item.optString("kind")) {
                 "day" -> DaySeparator(item.optString("day"))
@@ -838,6 +852,9 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         }
     }
 }
+
+/** Planning keywords as the Task view words them. */
+private val PlanningNames = mapOf("scheduled" to "Scheduled", "deadline" to "Due", "closed" to "Closed")
 
 /** The Properties view: the drawer as it is, grouped by what each property is for; planning lines first. */
 @Composable
@@ -849,7 +866,8 @@ private fun PropertiesView(page: JSONObject?, owner: String, list: LazyListState
         val planning = page?.optJSONObject("planning")
         if (planning != null && planning.length() > 0) item(key = "planning") {
             Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(vertical = 4.dp)) {
-                for (k in planning.keys()) PropertyRow(JSONObject().put("name", k.uppercase()).put("value", planning.optString(k)).put("group", "ticket"), owner, onCopy)
+                val words = page.optJSONObject("planningLabels")
+                for (k in planning.keys()) PropertyRow(JSONObject().put("name", k.uppercase()).put("value", planning.optString(k)).put("label", words?.optString(k) ?: "").put("group", "ticket"), owner, onCopy)
             }
         }
         if (props.isEmpty()) item(key = "none") { Text("This heading has no properties drawer.", Modifier.padding(8.dp), style = t.lettering.copy(color = p.muted)) }
@@ -874,7 +892,7 @@ private fun PropertiesView(page: JSONObject?, owner: String, list: LazyListState
 }
 
 /**
- * The reply composer, below Dialog whatever its length: a pad that grows to six lines, Send for a reply that runs
+ * The reply composer, at the end of Dialog's scroll after the newest message: a pad that grows to six lines, Send for a reply that runs
  * nothing, and "Reply & resume" when the task can go back to its clanker, which says what it will do. The draft is the
  * page's, kept across views. A tap sends once: the draft clears as it goes.
  */
@@ -884,7 +902,7 @@ private fun Composer(text: String, onText: (String) -> Unit, hasDialog: Boolean,
     val t = p.type
     // One send at a time: while the last is saving, the buttons wait, and a refused one comes back to the field.
     val ready = text.isNotBlank() && !busy
-    Column(Modifier.fillMaxWidth().background(p.page).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             BasicTextField(
                 text, onText, Modifier.weight(1f).heightIn(min = 48.dp, max = 152.dp).onFocusChanged { onFocus(it.isFocused) }, textStyle = t.body.copy(color = p.surfaceInk), cursorBrush = SolidColor(p.surfaceInk),

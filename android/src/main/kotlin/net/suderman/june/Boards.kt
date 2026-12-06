@@ -245,10 +245,10 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     }
     val user = link.agents?.optString("user") ?: ""
     val roster = link.agents?.optJSONArray("roster").objects().mapNotNull { it.optJSONObject("card") }
-    val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString()) {
+    val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
         val text = fetched?.optString("text") ?: ""
         value = if (fetched == null || fetched.has("error") || text.isEmpty()) null else runCatching {
-            JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
+            JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "")).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
         }.getOrNull()
     }
     val pageNote = when {

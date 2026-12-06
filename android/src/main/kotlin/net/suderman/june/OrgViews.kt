@@ -371,10 +371,12 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
                 style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
             )
         }
+        // A planning stamp shows in words (LABEL), with its Org text below; copying takes the Org text.
+        val label = prop.optString("label").takeIf { it.isNotEmpty() && it != value && !secret }
         val shownValue = when {
             value.isEmpty() -> "(empty)"
             secret && !shown -> "•".repeat(minOf(12, value.length))
-            else -> value
+            else -> label ?: value
         }
         Text(
             shownValue,
@@ -382,6 +384,7 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
             maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!open) more = it.hasVisualOverflow },
         )
+        if (label != null) Text(value, Modifier.padding(top = 2.dp), style = t.number.copy(color = p.surfaceMuted, fontWeight = FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (more) Text(
             if (open) "Show less" else "Show all", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { open = !open }.padding(vertical = 10.dp),
             style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),

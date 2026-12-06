@@ -416,6 +416,8 @@ FloatingWindow {
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
+    headings: win.shell.headings
+    onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
     user: win.shell.agentsBoard?.user ?? ""
     today: win.shell.agendaBoard?.today ?? ""
@@ -442,6 +444,8 @@ FloatingWindow {
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
+    headings: win.shell.headings
+    onWantHeading: key => win.shell.fetchHeading(key)
     user: win.shell.agentsBoard?.user ?? ""
       agenda: win.shell.agendaBoard
       loaded: win.shell.agendaBoard !== null
@@ -585,6 +589,8 @@ FloatingWindow {
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
+    headings: win.shell.headings
+    onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
     user: win.shell.agentsBoard?.user ?? ""
     today: win.shell.agendaBoard?.today ?? ""
@@ -611,6 +617,8 @@ FloatingWindow {
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
+    headings: win.shell.headings
+    onWantHeading: key => win.shell.fetchHeading(key)
     user: win.shell.agentsBoard?.user ?? ""
     agenda: win.shell.agendaBoard
     loaded: win.shell.agendaBoard !== null

@@ -2021,3 +2021,25 @@ test("a docket flips to the previous or next task as its board lists them, each 
 	assert.equal(K.flipTask(items, "id:c", 1, has), -1, "nothing after the last; agents rows carry task directly");
 	assert.equal(K.flipTask(items, "id:elsewhere", 1, has), -1, "a page opened from elsewhere has no neighbours");
 });
+
+test("every task board, in the overlay and the ordinary window alike, reads headings through the shell", async () => {
+	for (const file of ["../desktop/shell.qml", "../desktop/StripWindow.qml"]) {
+		const qml = await readFile(new URL(file, import.meta.url), "utf8");
+		// Each board's own block, by counting its braces.
+		const boards = [];
+		for (const m of qml.matchAll(/\b(?:AgentsBoard|ProjectsBoard) \{/g)) {
+			let depth = 0, end = m.index;
+			for (let i = m.index; i < qml.length; i++) {
+				if (qml[i] === "{") depth++;
+				else if (qml[i] === "}" && --depth === 0) { end = i + 1; break; }
+			}
+			boards.push(qml.slice(m.index, end));
+		}
+		assert.ok(boards.length >= 4, `${file} has its four boards`);
+		for (const b of boards) {
+			const name = /id: (\w+)/.exec(b)?.[1];
+			assert.match(b, /headings: (?:root|win\.shell)\.headings\n/, `${file} ${name} passes the headings`);
+			assert.match(b, /onWantHeading: key => (?:root|win\.shell)\.fetchHeading\(key\)/, `${file} ${name} asks for a heading`);
+		}
+	}
+});

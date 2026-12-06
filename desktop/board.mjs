@@ -247,6 +247,31 @@ export function startOf(stamp, today) {
 	return m[2] ? `${day} ${m[2]}` : day;
 }
 
+const STAMP_UNITS = { h: "hour", d: "day", w: "week", m: "month", y: "year" };
+
+/**
+ * An Org timestamp in words for a page: its day as dayWord names it, its time or time range, its repeat and its
+ * warning, such as "tomorrow 09:00–10:30 · every week" or "Dec 12 · every 2 days after done · warns 3 days ahead";
+ * "" when STAMP holds no date. Only words: the stored text, and what an edit writes, stay as Org has them.
+ */
+export function stampLabel(stamp, today) {
+	const text = String(stamp ?? "");
+	const date = /(\d{4}-\d{2}-\d{2})/.exec(text);
+	if (!date) return "";
+	const parts = [];
+	const time = /\s(\d{1,2}:\d{2})(?:-(\d{1,2}:\d{2}))?(?=[\s>\]]|$)/.exec(text);
+	parts.push(dayWord(date[1], today) + (time ? ` ${time[1]}${time[2] ? `–${time[2]}` : ""}` : ""));
+	const repeat = /\s(\.\+|\+\+|\+)(\d+)([hdwmy])/.exec(text);
+	if (repeat) {
+		const n = Number(repeat[2]);
+		const every = `every ${n === 1 ? STAMP_UNITS[repeat[3]] : `${n} ${STAMP_UNITS[repeat[3]]}s`}`;
+		parts.push(repeat[1] === ".+" ? `${every} after done` : repeat[1] === "++" ? `${every}, missed ones skipped` : every);
+	}
+	const warn = /\s--?(\d+)([hdwmy])(?=[\s>\]]|$)/.exec(text);
+	if (warn) parts.push(`warns ${warn[1]} ${STAMP_UNITS[warn[2]]}${warn[1] === "1" ? "" : "s"} ahead`);
+	return parts.join(" · ");
+}
+
 /** Whole days from TODAY to DATE, both YYYY-MM-DD. */
 function daysBetween(today, date) {
 	const at = (d) => { const [y, m, n] = String(d).split("-").map(Number); return Date.UTC(y, m - 1, n); };
@@ -863,7 +888,7 @@ export function taskDetail(task, user, today, now, pending) {
 		busy: task.pending === true,
 		scheduled: pickerStart(task.scheduled, today), deadline: pickerStart(task.deadline, today),
 		hasScheduled: Boolean(task.scheduled), hasDeadline: Boolean(task.deadline),
-		scheduledLabel: task.scheduled ? startOf(task.scheduled, today) : "", deadlineLabel: task.deadline ? startOf(task.deadline, today) : "",
+		scheduledLabel: stampLabel(task.scheduled, today), deadlineLabel: stampLabel(task.deadline, today),
 		repeats: /[.+]\+?\d+[hdwmy]/.test(String(task.scheduled ?? "")),
 		path: (task.path ?? []).join(" / "), facts: facts.join(" · "), headline: task.headline?.text ?? "",
 		asked: task.asked !== undefined, harness: harnessOf(taskAgent(task)), emacs: taskLink(task),

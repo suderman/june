@@ -90,7 +90,7 @@ Item {
   signal wantHeading(string key)
   readonly property var rosterCards: (roster ?? []).map(c => ({ slug: c.slug, name: c.name, harness: c.harness }))
   readonly property var org: heading && !heading.error && (heading.text ?? "") !== ""
-    ? Heading.taskPage(heading.text, user, rosterCards) : null
+    ? Heading.taskPage(heading.text, user, rosterCards, today) : null
   // Task, Dialog or Properties; a task flipped back to shows the view it was left on.
   property string view: "task"
   property var lastViews: ({})
@@ -101,7 +101,23 @@ Item {
     const first = navItems.findIndex(x => x.group === "view");
     if (first >= 0) cursorIndex = first;
   }
-  onViewChanged: if (detail) { const v = Object.assign({}, lastViews); v[detail.key] = view; lastViews = v; showScroll(); }
+  onViewChanged: if (detail) {
+    const v = Object.assign({}, lastViews); v[detail.key] = view; lastViews = v; showScroll();
+    // Within one task the view slides in from the side it lies on; another task's first view comes with its flip.
+    const at = views.indexOf(view);
+    if (detail.key === slideKey && at !== slideAt && Qt.styleHints.accessibility.motionPreference !== 1) {
+      viewSlide.from = (at > slideAt ? 1 : -1) * 48;
+      viewSlideAnim.restart();
+    }
+    slideKey = detail.key; slideAt = at;
+  }
+  property string slideKey: ""
+  property int slideAt: 0
+  ParallelAnimation {
+    id: viewSlideAnim
+    NumberAnimation { id: viewSlide; target: viewShift; property: "x"; to: 0; duration: 260; easing.type: Easing.OutCubic }
+    NumberAnimation { target: column; property: "opacity"; from: 0.35; to: 1; duration: 220; easing.type: Easing.OutCubic }
+  }
   // Each task's views keep their own place: the ticket and the view tabs stay put above, and the view under them
   // scrolls back to where it was left (key|view, recorded as it scrolls).
   property var scrollMemo: ({})
@@ -151,6 +167,7 @@ Item {
     return out;
   }
   readonly property var props: org === null ? [] : Object.keys(org.planning ?? {}).map(k => ({ name: k.toUpperCase(), value: org.planning[k], group: "ticket", secret: false }))
+    .map(x => Object.assign(x, { label: org.planningLabels?.[x.name.toLowerCase()] ?? "" }))
     .concat(org.properties ?? [])
   // Long values opened with the mouse (the keyboard opens the selected one), by task and name.
   property var openProps: ({})
@@ -315,6 +332,10 @@ Item {
     page.wantHeading(detail.key ?? "");
   }
   onHeadingChanged: Qt.callLater(ensureHeading)
+  // A failed read is asked again on request, and on each visit: the boards keep a closed task's page, so showing it
+  // again is a visit even when its task did not change.
+  function retryHeading() { headingTried = ""; ensureHeading(); }
+  onVisibleChanged: if (visible && (heading?.error ?? "") !== "") Qt.callLater(retryHeading)
   // Unsent replies, each kept with its task; and the last reply sent, put back if the edit is refused.
   property var drafts: ({})
   property var sent: null
@@ -598,7 +619,6 @@ Item {
             role: "number"
             text: (Theme.consoleLook ? "" : "№ ") + (page.detail?.docket ?? "")
             color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
-            font.underline: (page.detail?.id ?? "") !== ""
             MouseArea {
               id: idHover
               anchors.fill: parent
@@ -767,23 +787,19 @@ Item {
       }
     }
 
-    // Task, Dialog and Properties: one shows at a time, under the ticket.
-    Row {
+    // Task, Dialog and Properties: one shows at a time, under the ticket, picked in the boards' own sections bar with
+    // its lowercase names and counts, and a question waiting marked on dialog.
+    SectionBar {
       id: viewTabs
+      objectName: "taskDetailViews"
       width: parent.width
-      spacing: 6
-      Repeater {
-        model: page.views
-        delegate: PressTab {
-          required property string modelData
-          small: true
-          kind: page.view === modelData ? "primary" : "quiet"
-          text: modelData === "task" ? "Task"
-            : modelData === "dialog" ? (page.hasDialog ? "Dialog " + (page.org?.dialog?.length ?? (page.detail?.dialog ?? []).length) : "Dialog +")
-            : "Properties" + (page.org !== null ? " " + (page.org.properties ?? []).length : "")
-          onClicked: page.view = modelData
-        }
-      }
+      sections: [
+        { id: "task", label: "task" },
+        { id: "dialog", label: page.hasDialog ? "dialog " + (page.org?.dialog?.length ?? (page.detail?.dialog ?? []).length) : "dialog", badge: page.asked !== null ? 1 : 0 },
+        { id: "properties", label: "properties" + (page.org !== null ? " " + (page.org.properties ?? []).length : "") },
+      ]
+      current: page.view
+      onPicked: id => page.view = id
     }
   }
 
@@ -804,9 +820,11 @@ Item {
 
     Column {
       id: column
+      objectName: "taskDetailColumn"
       width: parent.width - 4
       spacing: 10
       visible: page.detail !== null
+      transform: Translate { id: viewShift }
 
       // What the ticket's stamp and fields open: where its state can go, who to hand it to, and its dates. It shows
       // only while one of them is being changed, from a click or the keyboard.
@@ -997,6 +1015,12 @@ Item {
         text: page.heading?.error ? "Couldn't read the heading: " + page.heading.error : page.heading === null ? "Reading the heading…" : ""
         color: Theme.muted
       }
+      PressTab {
+        objectName: "taskDetailRetry"
+        visible: page.view !== "dialog" && page.org === null && (page.heading?.error ?? "") !== ""
+        text: "try again"; kind: "quiet"; small: true
+        onClicked: page.retryHeading()
+      }
       Words {
         visible: (page.heading?.stale ?? false)
         width: parent.width
@@ -1162,9 +1186,11 @@ Item {
                   wrapMode: Text.WrapAnywhere
                   maximumLineCount: prop.opened ? 2147483647 : 3
                   elide: Text.ElideRight
-                  text: prop.hidden ? "•".repeat(Math.min(12, prop.modelData.value.length)) : prop.modelData.value === "" ? "(empty)" : prop.modelData.value
+                  text: prop.hidden ? "•".repeat(Math.min(12, prop.modelData.value.length)) : prop.modelData.value === "" ? "(empty)" : (prop.modelData.label || prop.modelData.value)
                   color: Theme.pageInk
                 }
+                // A planning stamp shows in words above; its Org text, which a click copies, stays beneath.
+                Words { visible: !prop.hidden && (prop.modelData.label ?? "") !== "" && prop.modelData.label !== prop.modelData.value; width: parent.width; role: "number"; elide: Text.ElideRight; text: prop.modelData.value; color: Theme.muted }
                 // The same value measured folded, so "more" shows only where there is more.
                 Words { id: propProbe; visible: false; width: parent.width; role: "value"; wrapMode: Text.WrapAnywhere; maximumLineCount: 3; text: propValue.text }
               }

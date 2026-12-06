@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkStats, dialogThread, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
+import { stampLabel, taskDetail } from "../desktop/board.mjs";
 
 const DELEGATED = `* EVAL [#A] Prototype a privacy-limited research helper :research:june:
 SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
@@ -242,4 +243,26 @@ test("property groups and secrets by name", () => {
 	assert.equal(propertyGroup("DEPENDS"), "identifier");
 	assert.equal(secretProperty("API_KEY"), true);
 	assert.equal(secretProperty("KEYWORDS"), false);
+});
+
+test("planning stamps read as words, keeping times, ranges, repeats and warnings, while the Org text stays as it is", () => {
+	const today = "2026-12-05";
+	assert.equal(stampLabel("<2026-12-05 Sat>", today), "today");
+	assert.equal(stampLabel("<2026-12-06 Sun 09:00-10:30 +1w>", today), "tomorrow 09:00–10:30 · every week");
+	assert.equal(stampLabel("<2026-12-12 Sat .+2d -3d>", today), "Dec 12 · every 2 days after done · warns 3 days ahead");
+	assert.equal(stampLabel("<2027-01-04 Mon ++1m>", today), "Jan 4 2027 · every month, missed ones skipped");
+	assert.equal(stampLabel("[2026-12-04 Fri 14:03]", today), "yesterday 14:03");
+	assert.equal(stampLabel("<2026-12-09 Wed 8:15 +1y --1d>", today), "Wed 8:15 · every year · warns 1 day ahead");
+	for (const none of ["", "soon", undefined, null]) assert.equal(stampLabel(none, today), "");
+	const page = taskPage(DELEGATED, "Jon", ROSTER, "2026-12-07");
+	assert.deepEqual(page.planning, { scheduled: "<2026-12-08 Tue 09:00 +1w>", deadline: "<2026-12-19 Sat -2d>" });
+	assert.deepEqual(page.planningLabels, { scheduled: "tomorrow 09:00 · every week", deadline: "Dec 19 · warns 2 days ahead" });
+	// Without the boards' day the date still reads, by its weekday.
+	assert.equal(taskPage(DELEGATED, "Jon", ROSTER).planningLabels.scheduled, "Tue 09:00 · every week");
+	// The ticket's stubs carry the same words; the picker keeps the stored date, time and repeat flag.
+	const detail = taskDetail({ key: "k", title: "T", project: "p", file: "f.org", scheduled: "<2026-12-08 Tue 09:00 +1w>", deadline: "<2026-12-19 Sat -2d>" }, "Jon", today, Date.parse("2026-12-05T12:00:00Z"));
+	assert.equal(detail.scheduledLabel, "Tue 09:00 · every week");
+	assert.equal(detail.deadlineLabel, "Dec 19 · warns 2 days ahead");
+	assert.deepEqual(detail.scheduled, { date: "2026-12-08", time: "09:00" });
+	assert.equal(detail.repeats, true);
 });

@@ -5,6 +5,7 @@
 // (src/tools/org.ts read), with the revision the boards carry, so a page knows when its copy is stale.
 
 import { TASK_STATES } from "./shared/task-states.mjs";
+import { stampLabel } from "./board.mjs";
 
 const KEYWORDS = TASK_STATES.open.concat(TASK_STATES.closed);
 const HEAD = /^(\*+)[ \t]+(.*?)[ \t]*$/;
@@ -446,12 +447,16 @@ function sectionRuns(section, path) {
 /**
  * Everything a task's page draws from its heading TEXT, in one call for the phone's QuickJS: readHeading's parts with
  * inline runs on every paragraph, list item and table cell, each section's key (its path of indexes, for keeping what
- * is open) and checklist progress, and Dialog as dialogThread's thread with each message's text read into blocks. USER
- * is the user's name and ROSTER the clankers [{ slug, name, harness }]. Null when TEXT is not a heading.
+ * is open) and checklist progress, Dialog as dialogThread's thread with each message's text read into blocks, and
+ * planningLabels, each planning stamp in words relative to TODAY (YYYY-MM-DD). USER is the user's name and ROSTER the
+ * clankers [{ slug, name, harness }]. Null when TEXT is not a heading.
  */
-export function taskPage(text, user, roster) {
+export function taskPage(text, user, roster, today) {
 	const h = readHeading(text);
 	if (!h) return null;
+	// Each planning stamp in words beside its Org text, which copying and editing keep using.
+	h.planningLabels = {};
+	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today) || h.planning[k];
 	withRuns(h.body);
 	h.sections.forEach((s, i) => sectionRuns(s, String(i)));
 	const all = checkStats(h.body, h.sections);
