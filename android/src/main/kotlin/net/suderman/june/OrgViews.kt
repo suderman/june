@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -357,6 +358,9 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
     // the same name starts hidden again and needs its own tap, even if it changes back.
     var revealed by rememberSaveable(owner, name, value) { mutableStateOf<String?>(null) }
     val shown = secret && Reveals.shows(revealed, owner, name, value)
+    // A mark restored from saved state may be for a value this row no longer holds; once that value is drawn hidden,
+    // drop the mark, so a later return to the earlier value stays hidden too.
+    if (revealed != null && !Reveals.shows(revealed, owner, name, value)) SideEffect { revealed = null }
     var open by rememberSaveable(owner, name, "open") { mutableStateOf(false) }
     // Whether the folded value runs past its lines, measured again when the value changes.
     var more by remember(owner, name, value) { mutableStateOf(false) }
