@@ -442,7 +442,8 @@ export function pendingTask(task, change, user, busy) {
 			// Its files as org-edit lists them, by name: the desktop's own, or the phone's names alone (its files are held aside).
 			const names = (change.files ?? []).map((f) => f.name).concat(change.fileNames ?? []);
 			const text = [change.text, names.length > 0 ? `Attached: ${names.join(", ")}` : ""].filter((x) => x).join("\n");
-			t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text, sending: true }]);
+			// Landed: the boards already read the heading with it (landedEntry), so it is not drawn a second time.
+			if (!change.landed) t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text, sending: true }]);
 			if (change.resume) t.state = "AUTO";
 			if (change.close) t.state = "DONE";
 			break;
@@ -458,9 +459,27 @@ export function taskPage(tasks, key, pending, user, today, now) {
 	const found = findTask(tasks, key);
 	const t = found ?? movedTask(tasks, key, pending);
 	if (!t) return null;
-	const detail = taskDetail(t, user, today, now, pending ? (pending[t.key] ?? pending[key]) : undefined);
+	const detail = taskDetail(t, user, today, now, landedEntry(t, key, pending ? (pending[t.key] ?? pending[key]) : undefined));
 	// The key it had, so the open page keeps its own state (view, place, draft, files) across the move.
-	return found ? detail : Object.assign(detail, { movedFrom: pending[key].from });
+	if (!found) return Object.assign(detail, { movedFrom: pending[key].from });
+	// Or the boards read the ID a reply on its way gave it before its answer came: the same move, found the other way.
+	return found.key !== key && replying(pending?.[key]) ? Object.assign(detail, { movedFrom: key }) : detail;
+}
+
+/** ENTRY, the pending edit the page for KEY draws over TASK, with its reply marked landed when the boards read the
+ * heading after that reply was saved: under the ID the save gave it, found by the key the page had (its answer still
+ * on its way), or under the key the answer moved it to (FROM). Its Dialog then has the reply, which is not drawn again
+ * as sending. A task found by its old key alone (board.mjs movedTask) has no ID yet, so the reply still shows. */
+export function landedEntry(task, key, entry) {
+	if (!entry || entry.change?.action !== "reply" || !task?.id) return entry;
+	if (task.key === key && (entry.from ?? "") === "") return entry;
+	return Object.assign({}, entry, { change: Object.assign({}, entry.change, { landed: true }) });
+}
+
+/** Whether a pending edit, { change, queue }, has a reply on its way, which can give a heading its ID (its files). The
+ * dispatcher's claim gives one too, but that opens the page afresh, as before. */
+export function replying(entry) {
+	return entry?.done !== true && [entry?.change].concat(entry?.queue ?? []).some((c) => c?.action === "reply");
 }
 
 /**

@@ -3,6 +3,8 @@ package net.suderman.june
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 
 class DocketTest {
@@ -51,5 +53,31 @@ class DocketTest {
         assertEquals("work/a.org::*Loose", PageSlots.of("id:new-2"))
         PageSlots.moved("id:same", "id:same")
         assertEquals("id:same", PageSlots.of("id:same"))
+    }
+
+    @Test fun onlyAReplyOnItsWayMovesThePageWhenTheBoardsReadItsNewIdFirst() {
+        val reply = JSONObject().put("action", "reply").put("text", "x")
+        val state = JSONObject().put("action", "state").put("state", "PROG")
+        assertTrue(replying(JSONObject().put("change", reply).put("queue", JSONArray()).put("done", false)))
+        assertTrue(replying(JSONObject().put("change", state).put("queue", JSONArray().put(reply)).put("done", false)))
+        // Answered (it moved with its answer), another edit, or none (a dispatcher's claim): the page opens afresh.
+        assertFalse(replying(JSONObject().put("change", reply).put("done", true)))
+        assertFalse(replying(JSONObject().put("change", state).put("queue", JSONArray()).put("done", false)))
+        assertFalse(replying(null))
+    }
+
+    @Test fun aReplyTheBoardsAlreadyReadIsNotDrawnTwice() {
+        val entry = JSONObject().put("change", JSONObject().put("action", "reply").put("text", "x")).put("done", false)
+        val outline = "work/a.org::*A"
+        val withId = JSONObject().put("key", "id:1").put("id", "1")
+        val landed = { t: JSONObject?, k: String, e: JSONObject? -> landedEntry(t, k, e)?.optJSONObject("change")?.optBoolean("landed") == true }
+        // Read under its new ID before the answer, or after the answer moved it there.
+        assertTrue(landed(withId, outline, entry))
+        assertTrue(landed(withId, "id:1", JSONObject(entry.toString()).put("done", true).put("from", outline)))
+        // A heading that had its ID, or one found by its old key alone (no ID yet): the reply still shows as sending.
+        assertFalse(landed(withId, "id:1", entry))
+        assertFalse(landed(JSONObject().put("key", "id:1"), "id:1", JSONObject(entry.toString()).put("from", outline)))
+        assertFalse(landed(withId, outline, JSONObject().put("change", JSONObject().put("action", "state"))))
+        assertEquals(null, landedEntry(withId, outline, null))
     }
 }

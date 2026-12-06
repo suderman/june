@@ -28,7 +28,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 	const file = join(config.org.root, "work/demo/demo.org");
 	await edits.apply(task(), { action: "state", state: "DONE" }, "r1");
 	await edits.apply(task(), { action: "assign", agent: "claude", host: "cog" }, "r2");
-	await edits.apply(task({ sessions: ["herdr:kit/claude:abc@t1"] }), { action: "reply", text: " Always kit. ", resume: true }, "r3");
+	await edits.apply(task({ sessions: ["herdr:kit/claude:abc@t1"] }), { action: "reply", text: " Always kit. ", resume: true, expect: "EVAL" }, "r3");
 	await edits.apply(task({ id: undefined, path: ["Parent"] }), { action: "schedule", when: "fri 9:00" }, "r4");
 	assert.deepEqual(await edits.apply(task({ revision: "a".repeat(64) }), { action: "title", title: " Hand it off " }, "r5"), { text: "ok\n", key: "id:t1" });
 	assert.deepEqual(await edits.apply(task({ id: undefined, path: ["P"], revision: "b".repeat(64) }), { action: "title", title: "New" }, "r6"), { text: "ok\n", key: "work/demo/demo.org::*P/New" }, "a rename moves an outline key");
@@ -36,7 +36,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await edits.apply(task({ file: "asana.org", protected: true, state: "TODO" }), { action: "state", state: "DONE" }, "r8");
 	await edits.apply(task({ state: "AUTO", revision: "c".repeat(64) }), { action: "schedule", when: "2026-11-30 09:00" }, "r9");
 	await edits.apply(task({ state: "DONE" }), { action: "state", state: "PROG", undo: true }, "r10");
-	await edits.apply(task(), { action: "reply", text: "Biggs finished it.", close: true }, "r11");
+	await edits.apply(task(), { action: "reply", text: "Biggs finished it.", close: true, expect: "EVAL" }, "r11");
 	await edits.apply(task({ state: undefined }), { action: "state", state: "TODO" }, "r12");
 	await edits.apply(task({ state: "HOLD" }), { action: "state", state: "" }, "r13");
 	await edits.apply(task({ state: "EVAL" }), { action: "checkbox", line: 6, text: "Sticks", checked: true, revision: "d".repeat(64) }, "r14");
@@ -81,14 +81,20 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "state", state: "HOLD" }, { protected: true, file: "asana.org" }, /only TODO or DONE/],
 		[{ action: "reply", text: "Hi" }, { protected: true, file: "asana.org" }, /only TODO or DONE/],
 		[{ action: "assign", agent: "pi", when: "x".repeat(61) }, {}, /Give a date/],
-		[{ action: "reply", text: "Back to you", resume: true }, { state: "PROG" }, /Only a TODO, EVAL or HOLD/],
+		[{ action: "reply", text: "Back to you", resume: true, expect: "PROG" }, { state: "PROG" }, /Only a TODO, EVAL or HOLD/],
+		// Resume and close only from the state the page showed: none given, or not the state the board now has.
+		[{ action: "reply", text: "Back to you", resume: true }, {}, /Reply & resume needs the state the page showed/],
+		[{ action: "reply", text: "Done here", close: true, expect: "" }, {}, /Reply & close needs the state the page showed/],
+		[{ action: "reply", text: "Back to you", resume: true, expect: "EVAL" }, { state: "HOLD" }, /expected EVAL, found HOLD; read the task again/],
+		[{ action: "reply", text: "Done here", close: true, expect: "EVAL" }, { state: "HOLD" }, /expected EVAL, found HOLD; read the task again/],
+		[{ action: "reply", text: "Back to you", resume: true, expect: "NONE" }, {}, /expected NONE, found EVAL/],
 		[{ action: "schedule", when: "fri 9:00" }, { state: "AUTO", revision: "c".repeat(64) }, /Pick a date and time/],
 		[{ action: "schedule", when: "2026-11-30" }, { state: "AUTO", id: undefined }, /once the board has its ID/],
 		[{ action: "state", state: "EVAL" }, { state: "TODO" }, /TODO does not go to EVAL; its next states are PROG, HOLD, DONE/],
 		[{ action: "state", state: "PROG" }, { state: "AUTO" }, /AUTO does not go to PROG/],
 		[{ action: "state", state: "PROG" }, { state: "DONE" }, /DONE does not go to PROG/, ],
 		[{ action: "reply", text: "x", close: true, resume: true }, {}, /resumes the task or closes it/],
-		[{ action: "reply", text: "x", close: true }, { state: "DONE" }, /DONE does not go to DONE/],
+		[{ action: "reply", text: "x", close: true, expect: "DONE" }, { state: "DONE" }, /DONE does not go to DONE/],
 	];
 	for (const [edit, extra, error] of refused) await assert.rejects(edits.apply(task(extra), edit, "r"), error);
 	assert.equal(calls.length, 17, "a refused edit runs nothing; undoing PROG to DONE goes back");
@@ -117,21 +123,21 @@ test("a reply that saved but could not resume or close says so, and a heading's 
 		if (args[0] === "todo") throw Object.assign(new Error("env ...: Command failed"), { exitCode: 255, stderr: "expected EVAL, found HOLD; read the task again\n" });
 		return "* EVAL Hand off\n";
 	});
-	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Back to you", resume: true }, "r1"), { text: "* EVAL Hand off\n", key: "id:t1", warning: "Reply saved, but not resumed: expected EVAL, found HOLD; read the task again" });
-	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Done here", close: true }, "r2"), { text: "* EVAL Hand off\n", key: "id:t1", warning: "Reply saved, but not closed: expected EVAL, found HOLD; read the task again" });
+	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Back to you", resume: true, expect: "EVAL" }, "r1"), { text: "* EVAL Hand off\n", key: "id:t1", warning: "Reply saved, but not resumed: expected EVAL, found HOLD; read the task again" });
+	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Done here", close: true, expect: "EVAL" }, "r2"), { text: "* EVAL Hand off\n", key: "id:t1", warning: "Reply saved, but not closed: expected EVAL, found HOLD; read the task again" });
 	assert.equal(calls.length, 4, "each reply is written once, its state change tried once");
 	// Refused before the reply is written: an error, as any refusal, with nothing saved.
 	const refused = new TaskEdits(config, async () => { throw Object.assign(new Error("env ...: Command failed"), { exitCode: 255, stderr: "expected EVAL, found HOLD; read the task again\n" }); });
-	await assert.rejects(refused.apply(task(), { action: "reply", text: "Back to you", resume: true }, "r3"), /expected EVAL, found HOLD/);
+	await assert.rejects(refused.apply(task(), { action: "reply", text: "Back to you", resume: true, expect: "EVAL" }, "r3"), /expected EVAL, found HOLD/);
 	// A heading without an ID gains one from its files (org-edit prints it), or from a resume (its JSON).
 	const printed: string[] = [];
 	const ids = new TaskEdits(config, async (argv) => { const args = argv.slice(5); printed.push(args[2]!); return args[0] === "reply" ? "* EVAL Hand off\nid:9f0e-new\n" : `{"id":"9f0e-new","title":"Hand off","host":"kit","depends":[],"written":true}\n`; });
 	const bare = task({ id: undefined, key: "work/demo/demo.org::*Hand off" });
 	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }] }, "r4")).key, "id:9f0e-new");
-	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }], resume: true }, "r5")).key, "id:9f0e-new");
+	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }], resume: true, expect: "EVAL" }, "r5")).key, "id:9f0e-new");
 	assert.deepEqual(printed.slice(1), ["Hand off", "id:9f0e-new"], "the resume after it names the heading by its new ID");
 	const resumedOnly = new TaskEdits(config, async (argv) => argv[5] === "reply" ? "* EVAL Hand off\n" : `{"id":"7a7a","title":"Hand off","host":"kit","depends":[],"written":true}\n`);
-	assert.equal((await resumedOnly.apply(bare, { action: "reply", text: "x", resume: true }, "r6")).key, "id:7a7a");
+	assert.equal((await resumedOnly.apply(bare, { action: "reply", text: "x", resume: true, expect: "EVAL" }, "r6")).key, "id:7a7a");
 	assert.equal((await resumedOnly.apply(task(), { action: "reply", text: "x" }, "r7")).key, "id:t1", "a heading with an ID keeps its key");
 	await tmp.cleanup();
 });
@@ -153,7 +159,7 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	const config = testConfig(tmp.dir, { org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] } });
 	const edits = new TaskEdits(config, run);
 	const handOff = task({ id: "5b0c6c4e-1111-4222-8333-444455556666", file: "work/demo/demo.org", host: "kit", agent: "pi" });
-	await edits.apply(handOff, { action: "reply", text: "Always kit.\nCog only launches what kit hands it.", resume: true }, "board:r1");
+	await edits.apply(handOff, { action: "reply", text: "Always kit.\nCog only launches what kit hands it.", resume: true, expect: "EVAL" }, "board:r1");
 	let text = await readFile(file, "utf8");
 	assert.match(text, /^\* AUTO Hand off/m, "reply and resume sets AUTO");
 	assert.match(text, /^- Alex \[.+\]: Always kit\.\n {2}Cog only launches what kit hands it\.$/m);
@@ -236,7 +242,7 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	assert.deepEqual(await readdir(join(data, "attach-staging")), [], "the staged copy is gone");
 	// Refused (a stale state for a resume here): no file, no entry, and nothing staged is left.
 	const before = await readFile(file, "utf8");
-	await assert.rejects(edits.apply({ ...handOff, state: "PROG" }, { action: "reply", text: "x", resume: true, files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a2"), /Only a TODO, EVAL or HOLD/);
+	await assert.rejects(edits.apply({ ...handOff, state: "PROG" }, { action: "reply", text: "x", resume: true, expect: "PROG", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a2"), /Only a TODO, EVAL or HOLD/);
 	await assert.rejects(edits.apply({ ...handOff, file: "work/demo/gone.org" }, { action: "reply", text: "x", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a3"));
 	assert.equal(await readFile(file, "utf8"), before);
 	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"]);
@@ -244,9 +250,17 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	// Reply & resume to a task that went to HOLD after the board read it EVAL: refused before the reply is written.
 	await writeFile(file, before.replace("* EVAL Hand off", "* HOLD Hand off"));
 	const held = await readFile(file, "utf8");
-	await assert.rejects(edits.apply(handOff, { action: "reply", text: "Go on.", resume: true, files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a4"), /expected EVAL, found HOLD/);
+	await assert.rejects(edits.apply(handOff, { action: "reply", text: "Go on.", resume: true, expect: "EVAL", files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a4"), /expected EVAL, found HOLD/);
 	assert.equal(await readFile(file, "utf8"), held, "no entry");
 	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"], "no file");
+	// The board already read it HOLD while the page still showed EVAL (the page is the one pressed): refused the same.
+	for (const edit of [{ resume: true }, { close: true }]) {
+		await assert.rejects(edits.apply({ ...handOff, state: "HOLD" }, { action: "reply", text: "Go on.", expect: "EVAL", ...edit, files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a4b"), /expected EVAL, found HOLD/);
+		await assert.rejects(edits.apply({ ...handOff, state: "HOLD" }, { action: "reply", text: "Go on.", ...edit, files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a4c"), /needs the state the page showed/);
+	}
+	assert.equal(await readFile(file, "utf8"), held, "still no entry");
+	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"], "still no file");
+	assert.deepEqual(await readdir(join(data, "attach-staging")), [], "nothing staged");
 	await writeFile(file, before);
 	// Moved to HOLD in the moment between the reply and its resume: the reply stays, once, and the answer says so.
 	const racing = new TaskEdits(config, async (argv, ms) => {
@@ -254,7 +268,7 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 		if (argv.includes("reply")) await writeFile(file, (await readFile(file, "utf8")).replace("* EVAL Hand off", "* HOLD Hand off"));
 		return out;
 	}, undefined, data);
-	const raced = await racing.apply(handOff, { action: "reply", text: "Go on.", resume: true, files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a5");
+	const raced = await racing.apply(handOff, { action: "reply", text: "Go on.", resume: true, expect: "EVAL", files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a5");
 	assert.match(raced.warning ?? "", /^Reply saved, but not resumed: expected EVAL, found HOLD/);
 	const after = await readFile(file, "utf8");
 	assert.equal(after.match(/Go on\./g)?.length, 1, "one entry");
@@ -286,7 +300,7 @@ test("a client edits a task by key, and the boards refresh at once", async (t) =
 	assert.deepEqual(applied, [["id:t1", { action: "state", state: "PROG" }, true]]);
 	await until(async () => exports >= 2, 10_000);
 	// A reply saved without its resume, to a heading that gained an ID: the answer says both.
-	const saved = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "reply", text: "x", resume: true } });
+	const saved = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "reply", text: "x", resume: true, expect: "EVAL" } });
 	assert.deepEqual(saved.type === "task" ? [saved.key, saved.from, saved.warning] : saved, ["id:t9", "id:t1", "Reply saved, but not resumed: expected EVAL, found HOLD"]);
 	const missing = await client.request({ op: "task", requestId: randomUUID(), key: "id:gone", edit: { action: "state", state: "DONE" } });
 	assert.equal(missing.type, "error");

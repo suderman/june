@@ -151,6 +151,25 @@ internal object PageSlots {
     fun of(key: String): String = slots[key] ?: key
 }
 
+/** As board.mjs replying: whether a pending edit ({ change, queue, done }) has a reply on its way, which can give a
+ * heading its ID. The dispatcher's claim gives one too, but that opens the page afresh, as before. */
+internal fun replying(entry: JSONObject?): Boolean {
+    if (entry == null || entry.optBoolean("done")) return false
+    val queue = entry.optJSONArray("queue")
+    return entry.optJSONObject("change")?.optString("action") == "reply" ||
+        (0 until (queue?.length() ?: 0)).any { queue!!.optJSONObject(it)?.optString("action") == "reply" }
+}
+
+/** As board.mjs landedEntry: ENTRY, the pending edit the page for KEY draws over TASK, with its reply marked landed when
+ * the boards read the heading after it was saved (under the ID the save gave it, found by the old key or under the key
+ * the answer moved it to), so its Dialog does not show the reply twice. */
+internal fun landedEntry(task: JSONObject?, key: String, entry: JSONObject?): JSONObject? {
+    val change = entry?.optJSONObject("change") ?: return entry
+    if (change.optString("action") != "reply" || task?.optString("id").isNullOrEmpty()) return entry
+    if (task!!.optString("key") == key && entry.optString("from").isEmpty()) return entry
+    return JSONObject(entry.toString()).put("change", JSONObject(change.toString()).put("landed", true))
+}
+
 /**
  * Which view a task's page opens on, as desktop/heading.mjs initialView: Dialog for an agent's reply (a notification,
  * June's follow) or a question in "needs you", Task otherwise; a heading without Dialog always opens on Task. A flip
@@ -427,12 +446,14 @@ internal fun TaskDocket(
             sending = null
         } else if (replySaved(notice)) sending = null
     }
+    // Resume and close go only from the state this page shows; the daemon checks it before it saves anything.
+    val guarded: (JSONObject) -> JSONObject = { it.put("expect", state.ifEmpty { "NONE" }) }
     val replyChange: (Boolean) -> JSONObject = { resume ->
         val change = JSONObject().put("action", "reply").put("text", reply.trim())
         if (pending.isNotEmpty()) change.put("files", org.json.JSONArray().apply {
             for (f in pending) put(JSONObject().put("name", replyFileName(f.name, f.mimeType)).put("mimeType", f.mimeType).put("data", f.data))
         })
-        if (resume) change.put("resume", true)
+        if (resume) guarded(change.put("resume", true))
         change
     }
     val sendReply: (JSONObject) -> Unit = { change ->
@@ -691,7 +712,7 @@ internal fun TaskDocket(
         confirmButton = {
             TextButton({
                 editor = ""
-                sendReply(replyChange(false).put("close", true))
+                sendReply(guarded(replyChange(false).put("close", true)))
             }) { Text("Send it and close") }
         },
         dismissButton = { TextButton({ setState("DONE") }) { Text("Close, keep the draft") } },

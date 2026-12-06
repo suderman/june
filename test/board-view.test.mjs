@@ -472,3 +472,33 @@ test("a task an edit just gave an ID is found by the key it had and named by the
 	assert.equal(movedTask(tasks, "id:new", { "id:new": { from: "id:new" } }), null);
 	assert.equal(tasks["work/demo/demo.org::*Loose end"].key, "work/demo/demo.org::*Loose end", "the board's own copy is untouched");
 });
+
+test("the boards may read a reply's new ID before its answer comes; the page moves the same way", async () => {
+	const { taskPage, replying } = await import("../desktop/board.mjs");
+	const outline = "work/demo/demo.org::*Loose end";
+	// The refreshed board already names the heading by its ID; the page still asks by the outline it opened under.
+	// Its Dialog holds the reply: the save that gave the ID wrote it.
+	const tasks = { "id:new": { key: "id:new", id: "new", file: "work/demo/demo.org", path: [], title: "Loose end", state: "TODO", tags: [], sessions: [], dialog: [{ who: "Jon", at: "2026-12-06 Sun 13:00", text: "x\nAttached: [[file:data/a.txt][a.txt]]" }] } };
+	const sending = { [outline]: { change: { action: "reply", text: "x", files: [{ name: "a.txt" }] }, queue: [], done: false } };
+	const page = taskPage(tasks, outline, sending, "Jon", "2026-12-06", Date.now());
+	assert.deepEqual([page.key, page.movedFrom], ["id:new", outline], "the same page, moved from the key it opened under");
+	assert.equal(page.busy, true, "its answer is still on its way");
+	assert.deepEqual(page.dialog.map((e) => e.at), ["Dec 6 13:00"], "the reply the boards read, once, not again as sending");
+	// The answer moves the edit to the new key with FROM: still drawn once until it settles.
+	const answered = { "id:new": { change: sending[outline].change, queue: [], done: true, from: outline } };
+	assert.deepEqual(taskPage(tasks, "id:new", answered, "Jon", "2026-12-06", Date.now()).dialog.length, 1, "answered, still once");
+	// The answer first: the boards have the heading only by its outline, without the reply yet, so it shows as sending.
+	const before = { [outline]: Object.assign({}, tasks["id:new"], { key: outline, id: undefined, dialog: [] }) };
+	const early = taskPage(before, "id:new", answered, "Jon", "2026-12-06", Date.now());
+	assert.deepEqual([early.key, early.dialog.map((e) => e.at)], ["id:new", ["sending…"]], "not yet on the boards: drawn as sending");
+	// A heading that had its ID all along: its reply on its way shows as sending, as before.
+	const own = { "id:new": { change: { action: "reply", text: "y" }, queue: [], done: false } };
+	assert.deepEqual(taskPage(tasks, "id:new", own, "Jon", "2026-12-06", Date.now()).dialog.map((e) => e.at), ["Dec 6 13:00", "sending…"]);
+	const queued = { [outline]: { change: { action: "state", state: "PROG" }, queue: [{ action: "reply", text: "x" }], done: false } };
+	assert.equal(taskPage(tasks, outline, queued, "Jon", "2026-12-06", Date.now()).movedFrom, outline, "a reply queued behind another edit counts");
+	// Without a reply on its way (a dispatcher's claim gave the ID), it opens afresh, as before.
+	assert.equal(taskPage(tasks, outline, {}, "Jon", "2026-12-06", Date.now()).movedFrom, undefined);
+	assert.equal(taskPage(tasks, outline, { [outline]: { change: { action: "state", state: "PROG" }, done: false } }, "Jon", "2026-12-06", Date.now()).movedFrom, undefined);
+	assert.equal(taskPage(tasks, "id:new", sending, "Jon", "2026-12-06", Date.now()).movedFrom, undefined, "asked by its own key: no move");
+	assert.equal(replying({ change: { action: "reply" }, done: true }), false, "an answered reply moved with its answer");
+});

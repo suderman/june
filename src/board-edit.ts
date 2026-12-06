@@ -26,6 +26,9 @@ export type TaskEdit =
 		resume?: boolean;
 		/** Then mark it DONE, as the sheet's Done does with words in the memo. */
 		close?: boolean;
+		/** With RESUME or CLOSE, required: the state the page showed when it was pressed ("NONE" for none). Anything else
+		 * is refused before the reply is saved, so the step is taken only on the state the user saw. */
+		expect?: string;
 		/** Files and screenshots to attach to the heading and link from the reply, as a chat message carries them (base64). */
 		files?: FileAttachment[];
 	}
@@ -119,11 +122,15 @@ export class TaskEdits {
 					const agent = this.agentOf(task);
 					const host = this.hostOf(task);
 					if (edit.resume && edit.close) throw new Error("A reply either resumes the task or closes it, not both");
+					// The page's state, not this board's: the board may have moved on before the page saw it.
+					const shown = edit.resume || edit.close ? edit.expect : undefined;
+					if ((edit.resume || edit.close) && (typeof shown !== "string" || shown === "")) throw new Error(`Reply & ${edit.close ? "close" : "resume"} needs the state the page showed; read the task again`);
+					if (shown !== undefined && shown !== (task.state ?? "NONE")) throw new Error(`expected ${shown}, found ${task.state ?? "NONE"}; read the task again`);
 					if (edit.resume) this.#assignable(task, agent, host);
 					if (edit.close && !(task.state && flows(task.state, "DONE", false))) throw new Error(`${task.state ?? "That heading"} does not go to DONE`);
 					// A reply that goes on to resume or close is refused, before anything is written, by the state check the
 					// next write makes, so a task changed since the board read it keeps no reply to be sent twice.
-					const expect = edit.resume || edit.close ? { expect: task.state ?? "NONE" } : {};
+					const expect = shown !== undefined ? { expect: shown } : {};
 					const out = files.length === 0
 						? await this.#edit("reply", file, heading, JSON.stringify({ who: user, text, ...expect }))
 						: await this.#staged(files, (staged) => this.#edit("reply", file, heading, JSON.stringify({ who: user, text, files: staged, ...expect })));

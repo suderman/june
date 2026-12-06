@@ -193,7 +193,15 @@ private fun minute(): Long {
 private fun Link.task(key: String): JSONObject? = boardTask(key) ?: editedTask(key)
 
 private fun Link.boardTask(key: String): JSONObject? =
-    agents?.optJSONObject("tasks")?.optJSONObject(key) ?: agenda?.optJSONObject("tasks")?.optJSONObject(key) ?: movedTask(key)
+    agents?.optJSONObject("tasks")?.optJSONObject(key) ?: agenda?.optJSONObject("tasks")?.optJSONObject(key) ?: movedTask(key)?.also { t ->
+        // Read under the ID a reply on its way gave it, before the reply's answer came: the open page moves to that key
+        // now, as the answer would move it (Link.kt), so its view, place, draft and files stay.
+        val now = t.optString("key")
+        if (now.isNotEmpty() && now != key && replying(pending.optJSONObject(key))) {
+            PageSlots.moved(key, now)
+            LastViews[key]?.let { LastViews[now] = it }
+        }
+    }
 
 /** As board.mjs movedTask: a task an edit just gave a new key (an ID), found by the key it had until the boards read
  * it again, and named by the new one, so its page stays open and the next edit goes to that key. */
@@ -231,7 +239,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
 private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }) {
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
-        val held = task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key)
+        val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
         value = if (task == null) null else runCatching {
             JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held))
         }.getOrNull()

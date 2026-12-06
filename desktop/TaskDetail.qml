@@ -222,14 +222,13 @@ Item {
     if (!item || item.check === null || locked || (heading?.revision ?? "") === "") return;
     page.send({ action: "checkbox", line: item.line, text: item.text, checked: item.check !== true, revision: heading.revision });
   }
-  // A Dialog entry's line as it reads: its links by their names, clickable, a link relative to the heading's file
-  // starting from that file's folder (heading.mjs fromHeadingFile); and the same as plain words, for a folded entry.
+  // A Dialog entry's line as it reads, folded or open: its links by their names, clickable, a link relative to the
+  // heading's file starting from that file's folder (heading.mjs fromHeadingFile).
   function entryRuns(text) {
     const dir = heading?.dir ?? "";
     return Heading.inlineRuns(text).map(r => r.kind === "link" ? Object.assign({}, r, { target: Heading.fromHeadingFile(r.target, dir) }) : r);
   }
   function entryHtml(text) { return runsHtml(entryRuns(text)); }
-  function entryWords(text) { return entryRuns(text).map(r => r.text).join(""); }
   // Org inline runs (heading.mjs inlineRuns) as styled text, links clickable.
   function runsHtml(runs) {
     const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br>");
@@ -401,7 +400,8 @@ Item {
     page.sent = { key: key, text: text, files: files };
     const c = { action: "reply", text: text.trim() === "" ? "" : text };
     if (files.length > 0) c.files = Attach.replyPayload(files);
-    if (resume) c.resume = true;
+    // The state this page shows, which the daemon checks before it saves anything (board-edit.ts).
+    if (resume) { c.resume = true; c.expect = page.orgState || "NONE"; }
     page.send(c);
     reply.text = "";
     if (attach) attach.set(key, []);
@@ -1375,7 +1375,11 @@ Item {
           entryKey: modelData?.key || ("entry:" + index)
           width: column.width
           selected: page.keyboardFocused && page.activeItemKey === "entry:" + index
-          onSelectedChanged: if (selected) page.ensureVisible(dialogEntry)
+          // A refresh rebuilds the entries (a reply landing, its new ID); a rebuilt one under the cursor has no place
+          // yet, so it leaves the scroll where the reader had it. Only the cursor moving brings an entry into view.
+          property bool laidOut: false
+          Component.onCompleted: Qt.callLater(() => { dialogEntry.laidOut = true; })
+          onSelectedChanged: if (selected && laidOut) page.ensureVisible(dialogEntry)
         }
       }
 
@@ -1632,13 +1636,20 @@ Item {
         radius: e.kind === "june" ? 12 : 3
         color: Qt.alpha(Theme.accent, 0.08)
       }
+      // Under the words, so a click on a link (Text takes only those) opens it and any other click opens or folds the entry.
+      MouseArea {
+        anchors.fill: parent
+        enabled: e.more
+        cursorShape: Qt.PointingHandCursor
+        onClicked: e.toggle()
+      }
       Column {
         id: inner
         x: 12; y: 9
         width: box.width - 24
         spacing: 2
         Words { id: who; role: "label"; font.letterSpacing: Theme.type.number.spacing; text: (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + (Theme.consoleLook ? ":" : ""); color: e.mine && !Theme.neon && !Theme.consoleLook ? Theme.noteInk : Theme.surfaceMuted }
-        // Folded: one run of text, its points marked inline.
+        // Folded: one run of text, its points marked inline, its links (an Attached file) clickable as when open.
         Words {
           id: folded
           visible: !e.open
@@ -1647,11 +1658,15 @@ Item {
           wrapMode: Text.Wrap
           maximumLineCount: 4
           elide: Text.ElideRight
-          text: page.entryWords((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? ""))
+          textFormat: Text.StyledText
+          text: page.entryHtml((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? ""))
           color: e.noteInk
+          linkColor: Theme.tone("PROG")
+          onLinkActivated: link => page.open(link)
+          HoverHandler { enabled: folded.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
         }
         // The same text, always measured folded, so "more" and "less" show only where there is more.
-        Words { id: foldedProbe; visible: false; width: e.cap - 24; role: e.role; wrapMode: Text.Wrap; maximumLineCount: 4; text: folded.text }
+        Words { id: foldedProbe; visible: false; width: e.cap - 24; role: e.role; wrapMode: Text.Wrap; maximumLineCount: 4; textFormat: Text.StyledText; text: folded.text }
         Repeater {
           model: e.open ? ((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks : [{ kind: "para", mark: "", text: e.entry?.text ?? "" }]) : []
           delegate: Item {
@@ -1659,7 +1674,10 @@ Item {
             width: inner.width
             height: words.implicitHeight + 3
             Words { visible: modelData.kind === "item"; role: e.role; font.weight: Font.Bold; text: modelData.mark; color: e.noteInk }
-            Words { id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.open(link) }
+            Words {
+              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.open(link)
+              HoverHandler { enabled: words.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
+            }
           }
         }
         Words {
@@ -1669,12 +1687,6 @@ Item {
           text: e.open ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
           color: e.lead ? Theme.accent : Theme.surfaceMuted
         }
-      }
-      MouseArea {
-        anchors.fill: parent
-        enabled: e.more
-        cursorShape: Qt.PointingHandCursor
-        onClicked: e.toggle()
       }
       // A paper clip over an agent's note.
       Canvas {
