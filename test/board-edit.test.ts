@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -230,7 +230,9 @@ test("a heading without an ID is read by its title, not a line that shifted sinc
 	await mkdir(root, { recursive: true });
 	const file = join(root, "w.org");
 	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Plain task\nIts body.\n* TODO Other\n");
-	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { "w.org:3": { file, line: 3, level: 1, title: "Plain task", state: "TODO", tags: [], path: [], sessions: [] } } });
+	// The boards read it as written here, with the revision the agenda export gives (its subtree's SHA-256).
+	const revision = createHash("sha256").update("* TODO Plain task\nIts body.").digest("hex");
+	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { "w.org:3": { file, line: 3, level: 1, title: "Plain task", state: "TODO", revision, tags: [], path: [], sessions: [] } } });
 	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()) });
 	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards });
 	const client = await Client.open(tmp.paths.socket);
@@ -242,11 +244,40 @@ test("a heading without an ID is read by its title, not a line that shifted sinc
 	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Different secret task\n* TODO Plain task\nIts body.\n* TODO Other\n");
 	const reply = await client.request({ op: "heading", requestId: randomUUID(), key });
 	assert.deepEqual(reply.type === "heading" ? [reply.line, reply.text] : reply, [4, "* TODO Plain task\nIts body."]);
-	// Two headings by that title: the line decides only while the heading there still has it.
+	// Two headings by that title: the one at the boards' line is read only while it is exactly what they read.
 	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Plain task\nIts body.\n* TODO Plain task\n");
 	const twin = await client.request({ op: "heading", requestId: randomUUID(), key });
 	assert.deepEqual(twin.type === "heading" ? [twin.line, twin.text] : twin, [3, "* TODO Plain task\nIts body."]);
-	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Other\n* TODO Plain task\n* TODO Plain task\n");
+	// Anything else at that line is refused, never sent under this task's key: another heading there, one whose title
+	// merely contains this one's, or this very heading edited since (it cannot be told from its twin).
+	for (const text of [
+		"* TODO Other\n* TODO Plain task\n* TODO Plain task\n",
+		"* TODO Plain task two\nAnother task's private body.\n* TODO Plain task\nIts body.\n* TODO Plain task\n",
+		"* TODO Plain task\nIts body, edited.\n* TODO Plain task\n",
+		"* TODO Plain task\n* TODO Plain task\nIts body.\n",
+	]) {
+		await writeFile(file, `#+TITLE: Fixture\n\n${text}`);
+		const reply = await client.request({ op: "heading", requestId: randomUUID(), key });
+		assert.equal(reply.type, "error", `refused for ${JSON.stringify(text)}: ${JSON.stringify(reply)}`);
+		assert.equal("text" in reply, false);
+	}
+});
+
+test("an ID-less heading that shares its title is refused when the boards gave no revision to tell it by", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "w.org");
+	await writeFile(file, "#+TITLE: Fixture\n\n* TODO Plain task\nIts body.\n* TODO Plain task\n");
+	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { "w.org:3": { file, line: 3, level: 1, title: "Plain task", state: "TODO", tags: [], path: [], sessions: [] } } });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()) });
+	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const agenda = await client.request({ op: "agenda", requestId: randomUUID() });
+	const key = agenda.type === "agenda" ? Object.keys(agenda.agenda.tasks)[0]! : "";
 	assert.equal((await client.request({ op: "heading", requestId: randomUUID(), key })).type, "error");
 });
 

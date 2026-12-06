@@ -154,7 +154,12 @@ Item {
     .concat(org.properties ?? [])
   // Long values opened with the mouse (the keyboard opens the selected one), by task and name.
   property var openProps: ({})
+  // Secrets shown on request, each by task and name with the value that was shown: another task's property of the
+  // same name, or this one's once its value changes, is hidden again.
   property var shownSecrets: ({})
+  function secretSlot(pr) { return (detail?.key ?? "") + "\n" + pr.name; }
+  function secretShown(pr) { return !pr.secret || shownSecrets[secretSlot(pr)] === pr.value; }
+  function showSecret(pr) { const m = Object.assign({}, shownSecrets); m[secretSlot(pr)] = pr.value; shownSecrets = m; }
   // The ticket's change rows show while one of its fields is being changed.
   property bool changing: false
   // The keyboard reaches its rows only while it is open (a click on the stamp or a field, or s, A, w, W).
@@ -390,7 +395,7 @@ Item {
     }
     if (it.kind === "ticket") { page.changing = !page.changing; return; }
     if (it.kind === "check") { tick(page.checks[it.index]); return; }
-    if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && (!pr.secret || page.shownSecrets[pr.name])) page.copyText(pr.value); return; }
+    if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && page.secretShown(pr)) page.copyText(pr.value); return; }
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
     if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return; }
@@ -1138,7 +1143,7 @@ Item {
             delegate: Item {
               id: prop
               required property var modelData
-              readonly property bool hidden: modelData.secret && !page.shownSecrets[modelData.name]
+              readonly property bool hidden: !page.secretShown(modelData)
               readonly property bool selected: page.keyboardFocused && page.currentItem()?.kind === "prop" && page.props[page.currentItem().index] === modelData
               readonly property string openKey: (page.detail?.key ?? "") + "|" + modelData.name
               readonly property bool opened: selected || (page.openProps[openKey] ?? false)
@@ -1169,7 +1174,7 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                  if (prop.hidden) { const m = Object.assign({}, page.shownSecrets); m[prop.modelData.name] = true; page.shownSecrets = m; }
+                  if (prop.hidden) page.showSecret(prop.modelData);
                   else page.copyText(prop.modelData.value);
                 }
               }

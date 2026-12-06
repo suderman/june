@@ -714,15 +714,16 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const task = value.tasks[request.key];
 				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
 				// Named as edits name it (its ID, else its outline path), so lines that shifted above an ID-less heading since
-				// the boards read it cannot point the page at another heading. Only where that path names more than one
-				// heading does its line decide, and then only if the heading there still has its title.
+				// the boards read it cannot point the page at another heading. Where that path names more than one heading,
+				// only the one at the boards' line with exactly the text they read (its revision) is this task; anything else,
+				// another heading or this one edited since, is refused until the boards read the file again.
 				const read = async () => {
 					try {
 						return await scope.org.page(task.file, headingOf(task));
 					} catch (error) {
 						if (task.id || !/ matches \d+ headings /.test(String((error as Error).message))) throw error;
-						const at = await scope.org.page(task.file, task.line);
-						if (!at.text.split("\n", 1)[0]!.includes(task.title)) throw new Error("That heading moved; the board will catch up");
+						const at = await scope.org.page(task.file, task.line).catch(() => undefined);
+						if (at === undefined || task.revision === undefined || at.revision !== task.revision) throw new Error("Another heading has this title and this one changed since the boards read it; the board will catch up");
 						return at;
 					}
 				};
