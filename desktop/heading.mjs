@@ -463,8 +463,13 @@ export function taskPage(text, user, roster) {
 		item.blocks = withRuns(readBlocks(String(item.text).split("\n").map((t, n) => ({ text: t, n }))));
 		item.words = String(item.text).split(/\s+/).filter(Boolean).length;
 		item.links = [];
-		const runs = (b) => (b.kind === "list" ? b.items.flatMap((i) => i.runs ?? []) : b.kind === "table" ? (b.cells ?? []).flat(2) : b.runs ?? []);
-		for (const b of item.blocks) for (const r of runs(b)) if (r.kind === "link") item.links.push(r);
+		// Paragraphs, list items and table cells alike (plain loops: the desktop's engine lacks flat and flatMap).
+		const take = (runs) => { for (const r of runs ?? []) if (r.kind === "link") item.links.push(r); };
+		for (const b of item.blocks) {
+			if (b.kind === "list") for (const i of b.items) take(i.runs);
+			else if (b.kind === "table") for (const row of b.cells ?? []) for (const cell of row) take(cell);
+			else take(b.runs);
+		}
 	}
 	return h;
 }

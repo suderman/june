@@ -1,7 +1,7 @@
 // One Org heading read for its task page (desktop/heading.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkStats, dialogThread, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty } from "../desktop/heading.mjs";
+import { checkStats, dialogThread, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
 
 const DELEGATED = `* EVAL [#A] Prototype a privacy-limited research helper :research:june:
@@ -207,6 +207,21 @@ test("the thread: day separators, notices, LOGBOOK changes at their times, and m
 	assert.deepEqual(dialogThread([], [], "Jon", ROSTER), []);
 	// Without timestamps, entries keep their order and no day separator is invented.
 	assert.deepEqual(dialogThread([{ who: "", at: "", text: "a" }, { who: "", at: "", text: "b" }], [], "Jon", []).map((x) => x.kind), ["message", "message"]);
+});
+
+test("every thread item has its own key, even the same change twice in a minute or a day come back to", () => {
+	const logbook = [{ from: "TODO", to: "PROG", at: "[2026-12-05 Sat 09:00]" }, { from: "PROG", to: "TODO", at: "[2026-12-05 Sat 09:00]" }, { from: "TODO", to: "PROG", at: "[2026-12-05 Sat 09:00]" }];
+	const entries = [{ who: "Jon", at: "[2026-12-05 Sat 10:00]", text: "a" }, { who: "Pax", at: "[2026-12-04 Fri 10:00]", text: "b" }, { who: "Jon", at: "[2026-12-05 Sat 11:00]", text: "c" }];
+	const keys = dialogThread(entries, logbook, "Jon", ROSTER).map((x) => x.kind + "|" + x.key);
+	assert.equal(new Set(keys).size, keys.length, keys.join(" "));
+	assert.ok(keys.includes("day|day:2026-12-05#2"), keys.join(" "));
+});
+
+test("a Dialog message's links are found in its lists and tables as well as its paragraphs", () => {
+	const text = "* TODO T\n** Dialog\n- Pax [2026-12-05 Sat 10:00]: Done:\n  - [[file:~/a.org][the notes]]\n  - [[herdr:kit/claude:abc@t1][the session]]\n\n  | see | [[https://example.com][site]] |\n";
+	const page = taskPage(text, "Jon", ROSTER);
+	const message = page.thread.find((x) => x.kind === "message");
+	assert.deepEqual(message.links.map((l) => l.target), ["file:~/a.org", "herdr:kit/claude:abc@t1", "https://example.com"]);
 });
 
 test("the first view follows how the task was opened, and a heading without Dialog opens on Task", () => {

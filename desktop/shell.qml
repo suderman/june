@@ -968,17 +968,24 @@ ShellRoot {
   // what the boards carry.
   property var headings: ({})
   property var headingAsks: ({})
+  // Keys asked for while a read of them was already out (an edit landed meanwhile), read once more when it answers;
+  // and keys asked for before this link's hello, or lost with the last link, asked for once the hello comes.
+  property var headingAgain: ({})
+  property var headingWaiting: ({})
   function fetchHeading(key) {
-    if (!linked || key === "" || (features ?? []).indexOf("heading") < 0) return;
-    if (Object.values(headingAsks).indexOf(key) >= 0) return;
+    if (key === "") return;
+    if (!linked || features === null) { headingWaiting[key] = true; return; }
+    if ((features ?? []).indexOf("heading") < 0) return;
+    if (Object.values(headingAsks).indexOf(key) >= 0) { headingAgain[key] = true; return; }
     const id = rid();
-    if (!send({ op: "heading", requestId: id, key: key })) return;
+    if (!send({ op: "heading", requestId: id, key: key })) { headingWaiting[key] = true; return; }
     const next = Object.assign({}, headingAsks); next[id] = key; headingAsks = next;
   }
   function headingAnswered(id, value) {
     const key = headingAsks[id];
     const asks = Object.assign({}, headingAsks); delete asks[id]; headingAsks = asks;
     const next = Object.assign({}, headings); next[key] = value; headings = next;
+    if (headingAgain[key]) { delete headingAgain[key]; fetchHeading(key); }
   }
   property bool reconciled: false
   // Refused by the daemon's unauthorized frame: nothing read is shown or kept until a hello says otherwise.
@@ -1043,7 +1050,12 @@ ShellRoot {
     if (reply.type === "hello") {
       features = Outbox.featuresOf(reply);
       reconciled = false;
+      // Reads the last link never answered, and those asked for before this one, go out again on this one.
+      const unread = Object.values(headingAsks).concat(Object.keys(headingWaiting));
       headingAsks = ({});
+      headingAgain = ({});
+      headingWaiting = ({});
+      for (const k of unread) if (Object.values(headingAsks).indexOf(k) < 0) fetchHeading(k);
       // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
       asked = ({});
       readCache.newLink();
