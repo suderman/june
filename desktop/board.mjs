@@ -239,12 +239,22 @@ export function since(at, now) {
 	return `${Math.round(s / 86400)} d`;
 }
 
+/**
+ * An Org timestamp's first day and start time: { date, y, month, day, time } with time "H:MM" or "HH:MM" as written,
+ * or "" when it has none; null when STAMP holds no date. The weekday is optional and never holds a digit, so in
+ * <2026-12-08 09:00-10:30 +1y> the time is read as the time, not taken for the weekday.
+ */
+export function stampStart(stamp) {
+	const m = /(\d{4})-(\d{2})-(\d{2})(?: [^\s\d>\]]+)?(?: (\d{1,2}:\d{2}))?/.exec(String(stamp ?? ""));
+	return m ? { date: `${m[1]}-${m[2]}-${m[3]}`, y: Number(m[1]), month: Number(m[2]), day: Number(m[3]), time: m[4] ?? "" } : null;
+}
+
 /** "Sat 04:30", or "today 04:30", for an Org timestamp's start. */
 export function startOf(stamp, today) {
-	const m = /(\d{4}-\d{2}-\d{2})(?: \S+)?(?: (\d{1,2}:\d{2}))?/.exec(String(stamp ?? ""));
-	if (!m) return "";
-	const day = dayWord(m[1], today);
-	return m[2] ? `${day} ${m[2]}` : day;
+	const s = stampStart(stamp);
+	if (!s) return "";
+	const day = dayWord(s.date, today);
+	return s.time ? `${day} ${s.time}` : day;
 }
 
 const STAMP_UNITS = { h: "hour", d: "day", w: "week", m: "month", y: "year" };
@@ -333,8 +343,8 @@ export function keptStamp(old, when) {
 
 /** A timestamp's date and time for a picker to start from: { date, time }, or today with no time. */
 export function pickerStart(stamp, today) {
-	const m = /(\d{4}-\d{2}-\d{2})(?: \S+)?(?: (\d{1,2}:\d{2}))?/.exec(String(stamp ?? ""));
-	return m ? { date: m[1], time: m[2] ? m[2].padStart(5, "0") : "" } : { date: today, time: "" };
+	const s = stampStart(stamp);
+	return s ? { date: s.date, time: s.time.padStart(s.time ? 5 : 0, "0") } : { date: today, time: "" };
 }
 
 /** A month's days for a picker, as weeks of seven from Sunday: { date, day, inMonth, past, today }. */
@@ -472,8 +482,9 @@ function assignedAgents(task) {
 
 /** An Org timestamp's start as local epoch ms, or NaN. */
 function stampMs(stamp) {
-	const m = /(\d{4})-(\d{2})-(\d{2})(?: \S+)?(?: (\d{1,2}):(\d{2}))?/.exec(String(stamp ?? ""));
-	return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0)).getTime() : NaN;
+	const s = stampStart(stamp);
+	const [h, min] = (s?.time || "0:0").split(":").map(Number);
+	return s ? new Date(s.y, s.month - 1, s.day, h, min).getTime() : NaN;
 }
 
 /** How long ago a question was put, in words: "12 min ago", "3 h ago", "5 days ago". */
@@ -836,9 +847,9 @@ export function dialogKind(who, user) {
 
 /** An Org timestamp, "[2026-11-18 Wed 15:40]", as "Nov 18 15:40". */
 export function stampShort(stamp) {
-	const m = /(\d{4})-(\d{2})-(\d{2})(?: \S+)?(?: (\d{1,2}:\d{2}))?/.exec(String(stamp ?? ""));
-	if (!m) return "";
-	return `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}${m[4] ? " " + m[4] : ""}`;
+	const s = stampStart(stamp);
+	if (!s) return "";
+	return `${MONTHS[s.month - 1]} ${s.day}${s.time ? " " + s.time : ""}`;
 }
 
 /**
@@ -869,9 +880,9 @@ export function startsAt(task, today, now) {
 	now = now ?? Date.now();
 	if (typeof task?.scheduledAt === "number")
 		return task.scheduledAt > now ? startOf(task.scheduled, today) : "now";
-	const m = /(\d{4}-\d{2}-\d{2})(?: \S+)?(?: (\d{1,2}:\d{2}))?/.exec(String(task?.scheduled ?? ""));
-	if (!m) return "now";
-	const at = `${m[1]} ${(m[2] ?? "00:00").padStart(5, "0")}`;
+	const s = stampStart(task?.scheduled);
+	if (!s) return "now";
+	const at = `${s.date} ${(s.time || "00:00").padStart(5, "0")}`;
 	return at > localStamp(now) ? startOf(task.scheduled, today) : "now";
 }
 

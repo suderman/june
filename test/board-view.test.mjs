@@ -218,6 +218,28 @@ test("a picker starts from a task's date, offers quick days, and writes what org
 	assert.equal(stampOf("fri"), undefined);
 });
 
+test("a weekday-free stamp's time or range is read as its time, not taken for the weekday", () => {
+	// Org accepts a stamp with no weekday; its time must reach the picker, the start words and a day-only edit.
+	const today = "2026-12-07";
+	assert.deepEqual(pickerStart("<2026-12-08 09:00-10:30 +1y -2d>", today), { date: "2026-12-08", time: "09:00" });
+	assert.deepEqual(pickerStart("<2026-12-15 09:00-10:30 -3d>", today), { date: "2026-12-15", time: "09:00" });
+	assert.deepEqual(pickerStart("<2026-12-08 9:00>", today), { date: "2026-12-08", time: "09:00" });
+	assert.deepEqual(pickerStart("<2026-12-08 +1w --2d>", today), { date: "2026-12-08", time: "" }, "a cookie is not a time");
+	assert.deepEqual(pickerStart("<2026-12-08>", today), { date: "2026-12-08", time: "" });
+	assert.deepEqual(pickerStart("<2026-12-08 Tue 09:00-10:30>", today), { date: "2026-12-08", time: "09:00" }, "with a weekday as before");
+	assert.equal(startOf("<2026-12-08 09:00-10:30 +1y -2d>", today), "tomorrow 09:00");
+	assert.equal(stampShort("<2026-12-15 09:00-10:30 -3d>"), "Dec 15 09:00");
+	assert.equal(startsAt({ scheduled: "<2026-12-08 09:00>" }, today, Date.parse("2026-12-01T00:00:00Z")), "tomorrow 09:00");
+	assert.equal(startsAt({ scheduled: "<2026-12-08 09:00>" }, today, Date.parse("2026-12-10T00:00:00Z")), "now");
+	const task = { key: "k", title: "T", scheduled: "<2026-12-08 09:00-10:30 +1y -2d>", deadline: "<2026-12-15 09:00-10:30 -3d>" };
+	const d = taskDetail(task, "Jon", today, 0);
+	assert.deepEqual([d.scheduled, d.deadline], [{ date: "2026-12-08", time: "09:00" }, { date: "2026-12-15", time: "09:00" }]);
+	// A day-only edit sends the stored time with the new day, and the page shows what org-edit keeps.
+	const when = `2026-12-09 ${d.scheduled.time}`;
+	assert.equal(pendingTask(task, { action: "schedule", when }).scheduled, "<2026-12-09 Wed 09:00-10:30 +1y -2d>");
+	assert.equal(pendingTask(task, { action: "deadline", when: `2026-12-16 ${d.deadline.time}` }).deadline, "<2026-12-16 Wed 09:00-10:30 -3d>");
+});
+
 test("an edit on its way shows as made, and the page takes no other until it lands", () => {
 	const t = task("id:p", { title: "Party", state: "TODO", scheduled: "<2026-11-22 Sun 15:00 ++1w>", dialog: [] });
 	assert.equal(pendingTask(t, { action: "state", state: "DONE" }).state, "DONE");

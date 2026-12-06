@@ -1112,6 +1112,23 @@ test("reschedule changes only the queued start and records the correction; repla
 	assert.match(await readFile(f.project, "utf8"), /Rescheduled from no scheduled start to <2036-11-21 Fri>/);
 });
 
+test("a weekday-free queued start keeps its time when a picker moves only its day, under the same guards", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	// Org reads <2036-11-20 23:38> as a start at 23:38; the picker starts from that time, not from no time.
+	await writeFile(f.project, scheduledTask().replace("SCHEDULED: <2036-11-20 Thu 23:38>", "SCHEDULED: <2036-11-20 23:38>"));
+	// A plain JavaScript module without types, shared with QML and the phone.
+	const board = "../desktop/board.mjs";
+	const { pickerStart } = await import(board);
+	const start = pickerStart("<2036-11-20 23:38>", "2036-11-01");
+	assert.deepEqual(start, { date: "2036-11-20", time: "23:38" });
+	const revision = await f.revision();
+	const moved = await f.dispatch.reschedule({ ...reschedule, revision, scheduled: `2036-11-21 ${start.time}` });
+	assert.equal(moved.scheduled, "<2036-11-21 Fri 23:38>");
+	assert.match(await readFile(f.project, "utf8"), /Rescheduled from <2036-11-20 23:38> to <2036-11-21 Fri 23:38>/);
+	await assert.rejects(f.dispatch.reschedule({ ...reschedule, revision, key: "inst:reschedule2", scheduled: "2036-11-22 23:38" }), /revision changed/);
+});
+
 test("reschedule refuses unsafe states and dates without writing, even when a claim wins the race", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
 	t.after(f.cleanup);

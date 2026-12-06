@@ -307,7 +307,8 @@ kept="$HOME/org/kept.org"
 printf '%s\n' '* TODO Range' 'SCHEDULED: <2026-12-08 Tue 09:00-10:30 +1y -2d> DEADLINE: <2026-12-15 Tue 09:00-10:30 -3d>' \
   '* TODO First' 'SCHEDULED: <2026-12-08 Tue +1w --2d>' '* TODO Day' 'SCHEDULED: <2026-12-08 Tue>' \
   '* TODO Late' 'SCHEDULED: <2026-12-08 Tue 20:00-23:00>' '* TODO Habit' 'SCHEDULED: <2026-12-08 Tue .+1d/3d>' \
-  '* TODO Span' 'SCHEDULED: <2026-12-08 Tue>--<2026-12-10 Thu>' >"$kept"
+  '* TODO Span' 'SCHEDULED: <2026-12-08 Tue>--<2026-12-10 Thu>' \
+  '* TODO Bare' 'SCHEDULED: <2026-12-08 09:00-10:30 +1y -2d> DEADLINE: <2026-12-15 9:00 -3d>' >"$kept"
 run schedule "$kept" Range "2026-12-09 09:00" >/dev/null
 check "a new day keeps the range, repeater and delay" line "$kept" '^SCHEDULED: <2026-12-09 Wed 09:00-10:30 +1y -2d> DEADLINE: <2026-12-15 Tue 09:00-10:30 -3d>$'
 run deadline "$kept" Range "2026-12-16 09:00" >/dev/null
@@ -326,6 +327,10 @@ run schedule "$kept" Habit "2026-12-09" >/dev/null
 check "a habit's repeater is kept" line "$kept" '^SCHEDULED: <2026-12-09 Wed [.][+]1d/3d>$'
 check "a range of days is refused, not cut to its first day" has "$(run schedule "$kept" Span "2026-12-09")" 'range of days'
 check "and left whole" line "$kept" '^SCHEDULED: <2026-12-08 Tue>--<2026-12-10 Thu>$'
+run schedule "$kept" Bare "2026-12-09 09:00" >/dev/null
+check "a weekday-free range keeps its end, repeater and delay" line "$kept" 'SCHEDULED: <2026-12-09 Wed 09:00-10:30 [+]1y -2d>'
+run deadline "$kept" Bare "2026-12-16 09:00" >/dev/null
+check "a weekday-free single time keeps its warning" line "$kept" 'DEADLINE: <2026-12-16 Wed 09:00 -3d>'
 
 check "date prints a timestamp" has "$(run date '2026-11-03 9:00-10:30 +1w')" '^<2026-11-03 Tue 09:00-10:30 +1w>$'
 check "date takes a relative day" has "$(run date '+0d')" "^<$(TZ="$date_zone" date +'%Y-%m-%d %a')>$"
