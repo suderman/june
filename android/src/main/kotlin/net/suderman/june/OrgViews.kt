@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -353,8 +354,13 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
     val name = prop.optString("name")
     val value = prop.optString("value")
     val secret = prop.optBoolean("secret")
-    // Kept per task (OWNER) and property: the pages of a flip share their slots.
-    var shown by rememberSaveable(owner, name) { mutableStateOf(false) }
+    // A reveal is for one task (OWNER), property and value: the pages of a flip share their slots, and a new value under
+    // the same name starts hidden again and needs its own tap, even if it changes back.
+    var revealed by rememberSaveable(owner, name, value) { mutableStateOf<String?>(null) }
+    val shown = secret && Reveals.shows(revealed, owner, name, value)
+    // A mark restored from saved state may be for a value this row no longer holds; once that value is drawn hidden,
+    // drop the mark, so a later return to the earlier value stays hidden too.
+    if (revealed != null && !Reveals.shows(revealed, owner, name, value)) SideEffect { revealed = null }
     var open by rememberSaveable(owner, name, "open") { mutableStateOf(false) }
     // Whether the folded value runs past its lines, measured again when the value changes.
     var more by remember(owner, name, value) { mutableStateOf(false) }
@@ -363,7 +369,7 @@ internal fun PropertyRow(prop: JSONObject, owner: String, onCopy: (String, Strin
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), style = t.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (secret) Text(
-                if (shown) "hide" else "show", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { shown = !shown }.padding(horizontal = 10.dp, vertical = 12.dp),
+                if (shown) "hide" else "show", Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable { revealed = if (shown) null else Reveals.mark(owner, name, value) }.padding(horizontal = 10.dp, vertical = 12.dp),
                 style = t.label.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
             )
             if (value.isNotEmpty() && (!secret || shown)) Text(
