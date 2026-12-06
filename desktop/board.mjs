@@ -453,11 +453,26 @@ export function pendingTask(task, change, user, busy) {
 }
 
 /** The page for the task a board names by KEY, with the user's edit on its way: what TaskDetail and the phone's
- * TaskPage draw. PENDING is { [key]: { change, done } }. */
+ * TaskPage draw. PENDING is { [key]: { change, done, from } }. */
 export function taskPage(tasks, key, pending, user, today, now) {
-	const t = findTask(tasks, key);
+	const found = findTask(tasks, key);
+	const t = found ?? movedTask(tasks, key, pending);
 	if (!t) return null;
-	return taskDetail(t, user, today, now, pending ? (pending[t.key] ?? pending[key]) : undefined);
+	const detail = taskDetail(t, user, today, now, pending ? (pending[t.key] ?? pending[key]) : undefined);
+	// The key it had, so the open page keeps its own state (view, place, draft, files) across the move.
+	return found ? detail : Object.assign(detail, { movedFrom: pending[key].from });
+}
+
+/**
+ * The task an edit just gave a new KEY (an ID for a heading without one; the daemon's answer names the key it had,
+ * kept as the pending edit's `from`), found by that old key until the boards read it again, and named by the new
+ * one, so the page stays open and the next edit goes where the daemon will look for it.
+ */
+export function movedTask(tasks, key, pending) {
+	const from = pending?.[key]?.from;
+	if (!from || from === key) return null;
+	const t = findTask(tasks, from);
+	return t ? Object.assign({}, t, { key }) : null;
 }
 
 /** A board's tasks with the user's pending edits, { [key]: { change } }, shown as made. */

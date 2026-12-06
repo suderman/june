@@ -117,7 +117,7 @@ Item {
   signal wantHeading(string key)
   readonly property var rosterCards: (roster ?? []).map(c => ({ slug: c.slug, name: c.name, harness: c.harness }))
   readonly property var org: heading && !heading.error && (heading.text ?? "") !== ""
-    ? Heading.taskPage(heading.text, user, rosterCards, today) : null
+    ? Heading.taskPage(heading.text, user, rosterCards, today, heading.dir ?? "") : null
   // Task, Dialog or Properties; a task flipped back to shows the view it was left on.
   property string view: "task"
   property var lastViews: ({})
@@ -222,6 +222,14 @@ Item {
     if (!item || item.check === null || locked || (heading?.revision ?? "") === "") return;
     page.send({ action: "checkbox", line: item.line, text: item.text, checked: item.check !== true, revision: heading.revision });
   }
+  // A Dialog entry's line as it reads: its links by their names, clickable, a link relative to the heading's file
+  // starting from that file's folder (heading.mjs fromHeadingFile); and the same as plain words, for a folded entry.
+  function entryRuns(text) {
+    const dir = heading?.dir ?? "";
+    return Heading.inlineRuns(text).map(r => r.kind === "link" ? Object.assign({}, r, { target: Heading.fromHeadingFile(r.target, dir) }) : r);
+  }
+  function entryHtml(text) { return runsHtml(entryRuns(text)); }
+  function entryWords(text) { return entryRuns(text).map(r => r.text).join(""); }
   // Org inline runs (heading.mjs inlineRuns) as styled text, links clickable.
   function runsHtml(runs) {
     const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br>");
@@ -382,7 +390,9 @@ Item {
   readonly property var replyFiles: attach && detail ? (attach.byKey[detail.key ?? ""] ?? []) : []
   readonly property bool replyReading: attach !== null && detail !== null && attach.reading === (detail.key ?? "")
   readonly property string replyNote: attach && detail && attach.note.key === (detail.key ?? "") ? attach.note.text : ""
-  readonly property bool canReply: (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading
+  // One reply at a time: while an edit of this task is on its way, the next waits, so a refusal brings back the one
+  // that was refused and nothing sent after it is lost.
+  readonly property bool canReply: (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy
   function sendReply(resume) {
     const text = reply.text;
     if (!canReply || !detail) return;
@@ -396,11 +406,15 @@ Item {
     reply.text = "";
     if (attach) attach.set(key, []);
   }
+  // Saved, or saved without the resume or close that was asked for (board-edit.ts warning): either way it is written.
+  function replySaved(text) { return text === "saved" || String(text).startsWith("Reply saved"); }
   onNoticeChanged: {
     if (sent === null || (detail?.key ?? "") !== sent.key || notice === "") return;
-    if (notice !== "saved") {
+    // Refused: what was sent comes back ahead of anything written or attached since, so neither is lost.
+    if (!replySaved(notice)) {
       if (reply.text.trim() === "") reply.text = sent.text;
-      if (attach && replyFiles.length === 0 && sent.files.length > 0) attach.set(sent.key, sent.files);
+      else if (sent.text.trim() !== "" && reply.text !== sent.text) reply.text = sent.text + "\n\n" + reply.text;
+      if (attach && sent.files.length > 0) attach.set(sent.key, sent.files.concat(replyFiles.filter(f => !sent.files.some(g => g === f || (g.key !== undefined && g.key === f.key)))));
     }
     sent = null;
   }
@@ -424,6 +438,19 @@ Item {
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
+    // The same task under a new key (an edit gave it an ID; board.mjs movedTask): the page stays as it is, its draft,
+    // files, views and places moving with it.
+    if (k !== lastDetailKey && lastDetailKey !== "" && (detail.movedFrom ?? "") === lastDetailKey) {
+      const was = lastDetailKey;
+      if (attach && (attach.byKey[was] ?? []).length > 0) { const files = attach.byKey[was]; attach.set(k, files.concat((attach.byKey[k] ?? []).filter(f => files.indexOf(f) < 0))); attach.set(was, []); }
+      const views = Object.assign({}, lastViews); if (views[was] !== undefined) views[k] = views[was]; lastViews = views;
+      const memo = Object.assign({}, scrollMemo); for (const v of page.views) if (memo[was + "|" + v] !== undefined) memo[k + "|" + v] = memo[was + "|" + v]; scrollMemo = memo;
+      if (scrollSlot === was + "|" + view) scrollSlot = k + "|" + view;
+      if (sent !== null && sent.key === was) sent = Object.assign({}, sent, { key: k });
+      slideKey = k;
+      lastDetailKey = k;
+      return;
+    }
     if (k !== lastDetailKey) {
       // Each visit may read a failed heading once more.
       headingTried = "";
@@ -1366,7 +1393,7 @@ Item {
         onSelectedChanged: if (selected) page.ensureVisible(reply)
         // A file, a screenshot or another line makes it taller; the field stays in view while it is being written.
         onHeightChanged: if (selected || fieldFocused) Qt.callLater(() => { page.ensureVisible(replyActions); page.ensureVisible(reply); })
-        placeholder: (page.asked !== null ? "answer in dialog" : page.hasDialog ? "reply in dialog" : "start the conversation") + (Theme.consoleLook ? "" : "…") + " (ctrl+enter sends)"
+        placeholder: (page.asked !== null ? "answer in dialog" : page.hasDialog ? "reply in dialog" : "start the conversation") + (Theme.consoleLook ? "" : "…") + (page.attach !== null ? " (ctrl+enter sends, ctrl+o adds files)" : " (ctrl+enter sends)")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
@@ -1410,13 +1437,14 @@ Item {
   Rectangle {
     id: toEnd
     objectName: "taskDetailToEnd"
-    // Only with a real way still to go: near the end it would sit over the reply's field.
-    readonly property bool wanted: page.detail !== null && flick.contentY > 8 && flick.contentY < flick.contentHeight - flick.height - 72
+    // Until the very end; where the reply and its buttons have come into view, it rides above them, not over them.
+    readonly property bool wanted: page.detail !== null && flick.contentY > 8 && flick.contentY < flick.contentHeight - flick.height - 1
+    readonly property real lift: reply.visible ? Math.max(0, Math.min(flick.height - 64, flick.contentY + flick.height - reply.y)) : 0
     visible: opacity > 0
     opacity: wanted ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Qt.styleHints.accessibility.motionPreference === 1 ? 0 : 140 } }
     anchors.right: flick.right; anchors.rightMargin: 14
-    anchors.bottom: flick.bottom; anchors.bottomMargin: 12
+    anchors.bottom: flick.bottom; anchors.bottomMargin: 12 + lift
     width: 40; height: 40
     radius: Theme.consoleLook ? 4 : 20
     color: Theme.surface
@@ -1619,7 +1647,7 @@ Item {
           wrapMode: Text.Wrap
           maximumLineCount: 4
           elide: Text.ElideRight
-          text: (e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? "")
+          text: page.entryWords((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? ""))
           color: e.noteInk
         }
         // The same text, always measured folded, so "more" and "less" show only where there is more.
@@ -1631,7 +1659,7 @@ Item {
             width: inner.width
             height: words.implicitHeight + 3
             Words { visible: modelData.kind === "item"; role: e.role; font.weight: Font.Bold; text: modelData.mark; color: e.noteInk }
-            Words { id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; text: modelData.text; color: e.noteInk }
+            Words { id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.open(link) }
           }
         }
         Words {

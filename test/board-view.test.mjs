@@ -459,3 +459,16 @@ test("a page names the clanker a task names, not the harness its session ran, an
 	assert.equal(agoWords(now - 26 * 3600_000, now), "1 day ago");
 	assert.equal(pendingTask(t, { action: "reply", text: "Moot now", close: true }).state, "DONE");
 });
+
+test("a task an edit just gave an ID is found by the key it had and named by the new one, until the boards read it again", async () => {
+	const { movedTask, taskPage } = await import("../desktop/board.mjs");
+	const tasks = { "work/demo/demo.org::*Loose end": { key: "work/demo/demo.org::*Loose end", file: "work/demo/demo.org", path: [], title: "Loose end", state: "TODO", tags: [], sessions: [] } };
+	const pending = { "id:new": { change: { action: "reply", text: "x" }, done: true, from: "work/demo/demo.org::*Loose end" } };
+	assert.equal(movedTask(tasks, "id:new", pending).key, "id:new");
+	const moved = taskPage(tasks, "id:new", pending, "Jon", "2026-12-06", Date.now());
+	assert.deepEqual([moved.key, moved.movedFrom], ["id:new", "work/demo/demo.org::*Loose end"], "the page stays open under the new key, knowing the one it had");
+	assert.equal(taskPage(tasks, "work/demo/demo.org::*Loose end", pending, "Jon", "2026-12-06", Date.now()).movedFrom, undefined, "found by its own key: no move");
+	assert.equal(taskPage(tasks, "id:new", {}, "Jon", "2026-12-06", Date.now()), null, "without the edit's note it is not guessed");
+	assert.equal(movedTask(tasks, "id:new", { "id:new": { from: "id:new" } }), null);
+	assert.equal(tasks["work/demo/demo.org::*Loose end"].key, "work/demo/demo.org::*Loose end", "the board's own copy is untouched");
+});

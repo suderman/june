@@ -3,7 +3,8 @@
 import { isClientSource, isJuneInputText, isPrivateSource, sourceName, sourceNames } from "../shared/sources.ts";
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
-import { dirname, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
+import { homedir } from "node:os";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG, withAbortSignal } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
@@ -446,7 +447,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
-		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, org, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, org, orgRoot: config.org.root, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -525,6 +526,8 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
 type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">; org: Pick<Org, "page">;
+	/** The Org root the boards' task files are relative to. */
+	orgRoot?: string;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
 	edited: Map<string, Promise<void>>;
 	/** June's data directory, holding clankers/. */
@@ -699,9 +702,9 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const task = value.tasks[request.key];
 				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
 				scope.log.info("board_edit", { key: request.key, action: request.edit.action, device: device ?? "socket" });
-				const { text, key } = await scope.edits.apply(task, request.edit, `board:${request.requestId}`);
+				const { text, key, warning } = await scope.edits.apply(task, request.edit, `board:${request.requestId}`);
 				// Answered once org-edit has saved; the boards follow a few seconds later, and clients show the edit until then.
-				send({ type: "task", requestId: request.requestId, key, ...(key !== request.key ? { from: request.key } : {}), text: text.trim() });
+				send({ type: "task", requestId: request.requestId, key, ...(key !== request.key ? { from: request.key } : {}), text: text.trim(), ...(warning !== undefined ? { warning } : {}) });
 				const refreshed = scope.boards.refresh();
 				const keys = [...new Set([request.key, key])];
 				for (const k of keys) scope.edited.set(k, refreshed);
@@ -710,6 +713,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			}
 			case "heading": {
 				if (typeof request.key !== "string") throw new Error("heading needs a task key");
+				// Right after an edit, as the next edit does: a key that edit gave the task (an ID) is on the boards only then.
+				await scope.edited.get(request.key);
 				const { value } = await boards().agenda();
 				const task = value.tasks[request.key];
 				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
@@ -728,7 +733,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 					}
 				};
 				const { line, revision, text } = await read();
-				return send({ type: "heading", requestId: request.requestId, key: request.key, line, revision, text, ...(task.revision !== undefined && task.revision !== revision ? { stale: true as const } : {}) });
+				const dir = scope.orgRoot === undefined ? "" : fromHome(dirname(join(scope.orgRoot, task.file)));
+				return send({ type: "heading", requestId: request.requestId, key: request.key, line, revision, text, dir, ...(task.revision !== undefined && task.revision !== revision ? { stale: true as const } : {}) });
 			}
 			case "deploy": {
 				const done = await deploy(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });
@@ -1186,4 +1192,9 @@ function statSafe(file: string): { size: number } | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** PATH from ~ when it is under the home folder, as links in Org are written; else as it is. */
+export function fromHome(path: string, home = homedir()): string {
+	return path === home ? "~" : path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
 }

@@ -1,7 +1,7 @@
 // One Org heading read for its task page (desktop/heading.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkStats, dialogThread, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty, taskPage } from "../desktop/heading.mjs";
+import { checkStats, dialogThread, fromHeadingFile, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
 import { keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
@@ -297,4 +297,18 @@ test("a picked day keeps the stamp's range, repeater and cookies while the edit 
 	assert.equal(pendingTask(task, { action: "deadline", when: "2026-12-16 09:00" }).deadline, "<2026-12-16 Wed 09:00-10:30 -3d>");
 	// A move org-edit refuses shows the stamp as it is until the refusal comes back.
 	assert.equal(pendingTask({ key: "k", scheduled: "<2026-12-08 Tue 20:00-23:00>" }, { action: "schedule", when: "2026-12-08 22:00" }).scheduled, "<2026-12-08 Tue 20:00-23:00>");
+});
+
+test("a relative file: link starts from its heading's Org file folder, so a reply's attachment opens on both clients", () => {
+	const dir = "~/org/work/demo";
+	assert.equal(fromHeadingFile("file:data/11/1/a b.png", dir), "file:~/org/work/demo/data/11/1/a b.png");
+	assert.equal(fromHeadingFile("file:./notes.txt", dir), "file:~/org/work/demo/notes.txt");
+	assert.equal(fromHeadingFile("file:../b.org", dir), "file:~/org/work/b.org");
+	assert.equal(fromHeadingFile("file:../../../../x", "~/a"), "file:~/../../../x", "never above ~ by popping it; the rest stays for the opener to refuse");
+	for (const kept of ["file:/etc/hosts", "file:~/org/x.org", "https://x.y/data/a", "id:abc", "file:"]) assert.equal(fromHeadingFile(kept, dir), kept);
+	assert.equal(fromHeadingFile("file:data/a", ""), "file:data/a", "with no folder it is left as written");
+	const text = "* EVAL Hand off\nSee [[file:notes/a.txt][a]].\n** Scope\nAlso [[file:../b.org][b]].\n** Dialog\n- Jon [2026-12-06 Sun 10:00]: Here.\n  Attached: [[file:data/11/1/a b.png][a b.png]]\n";
+	const targets = (page) => JSON.stringify(page).match(/"target":"[^"]*"/g);
+	assert.deepEqual(targets(taskPage(text, "Jon", [], "2026-12-06", dir)), ['"target":"file:~/org/work/demo/notes/a.txt"', '"target":"file:~/org/work/b.org"', '"target":"file:~/org/work/demo/data/11/1/a b.png"', '"target":"file:~/org/work/demo/data/11/1/a b.png"']);
+	assert.deepEqual(targets(taskPage(text, "Jon", [], "2026-12-06")), ['"target":"file:notes/a.txt"', '"target":"file:../b.org"', '"target":"file:data/11/1/a b.png"', '"target":"file:data/11/1/a b.png"'], "the Org text itself is unchanged");
 });

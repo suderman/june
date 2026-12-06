@@ -8,6 +8,7 @@ import { fauxProvider } from "@earendil-works/pi-ai";
 import { Boards, loadAgenda, type Task } from "../src/board.ts";
 import { headingOf, type TaskEdit, TaskEdits } from "../src/board-edit.ts";
 import { Client } from "../src/protocol.ts";
+import { fromHome } from "../src/daemon.ts";
 import { createLogger } from "../src/runtime.ts";
 import { Herdr, runProcess } from "../src/tools/herdr.ts";
 import { openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
@@ -42,7 +43,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 	assert.deepEqual(calls, [
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
 		["todo", file, "id:t1", "AUTO", "--expect", "EVAL", "--request", "r2", "--host", "cog", "--agent", "claude", "--who", "Alex", "--note", "Handed to claude on cog from June's board."],
-		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Always kit." })],
+		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Always kit.", expect: "EVAL" })],
 		["todo", file, "id:t1", "AUTO", "--expect", "EVAL", "--request", "r3", "--host", "kit", "--agent", "claude", "--who", "Alex", "--note", "Resumed with claude on kit from June's board."],
 		["schedule", file, "Parent / Hand off", "fri 9:00"],
 		["update-task", file, "id:t1", JSON.stringify({ revision: "a".repeat(64), request: "r5", note: "Alex renamed it from June's board.", title: "Hand it off" })],
@@ -52,7 +53,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["todo", join(config.org.root, "asana.org"), "id:t1", "DONE", "--expect", "TODO", "--protected"],
 		["reschedule-task", file, "id:t1", "2026-11-30 09:00", JSON.stringify({ revision: "c".repeat(64), request: "r9", note: "Moved from June's board.", who: "Alex" })],
 		["todo", file, "id:t1", "PROG", "--expect", "DONE"],
-		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Biggs finished it." })],
+		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Biggs finished it.", expect: "EVAL" })],
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
 		["todo", file, "id:t1", "TODO", "--expect", "NONE"],
 		["todo", file, "id:t1", "NONE", "--expect", "HOLD"],
@@ -102,6 +103,36 @@ test("a board edit reports org-edit's own words, and says when the dispatcher he
 	await assert.rejects(silent.apply(task(), { action: "state", state: "DONE" }, "r"), /without saying why/);
 	const refuses = new TaskEdits(config, async () => { throw Object.assign(new Error("env ...: long command"), { exitCode: 255, stderr: "Loading x\nexpected EVAL, found AUTO; read the task again\n" }); });
 	await assert.rejects(refuses.apply(task(), { action: "state", state: "DONE" }, "r"), (e: Error) => e.message === "expected EVAL, found AUTO; read the task again");
+	await tmp.cleanup();
+});
+
+test("a reply that saved but could not resume or close says so, and a heading's new ID becomes its key", async () => {
+	const tmp = await tempDir();
+	const config = testConfig(tmp.dir, { dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } });
+	const calls: string[][] = [];
+	// The reply saves; the state change after it finds the task moved meanwhile.
+	const edits = new TaskEdits(config, async (argv) => {
+		const args = argv.slice(5);
+		calls.push(args);
+		if (args[0] === "todo") throw Object.assign(new Error("env ...: Command failed"), { exitCode: 255, stderr: "expected EVAL, found HOLD; read the task again\n" });
+		return "* EVAL Hand off\n";
+	});
+	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Back to you", resume: true }, "r1"), { text: "* EVAL Hand off\n", key: "id:t1", warning: "Reply saved, but not resumed: expected EVAL, found HOLD; read the task again" });
+	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Done here", close: true }, "r2"), { text: "* EVAL Hand off\n", key: "id:t1", warning: "Reply saved, but not closed: expected EVAL, found HOLD; read the task again" });
+	assert.equal(calls.length, 4, "each reply is written once, its state change tried once");
+	// Refused before the reply is written: an error, as any refusal, with nothing saved.
+	const refused = new TaskEdits(config, async () => { throw Object.assign(new Error("env ...: Command failed"), { exitCode: 255, stderr: "expected EVAL, found HOLD; read the task again\n" }); });
+	await assert.rejects(refused.apply(task(), { action: "reply", text: "Back to you", resume: true }, "r3"), /expected EVAL, found HOLD/);
+	// A heading without an ID gains one from its files (org-edit prints it), or from a resume (its JSON).
+	const printed: string[] = [];
+	const ids = new TaskEdits(config, async (argv) => { const args = argv.slice(5); printed.push(args[2]!); return args[0] === "reply" ? "* EVAL Hand off\nid:9f0e-new\n" : `{"id":"9f0e-new","title":"Hand off","host":"kit","depends":[],"written":true}\n`; });
+	const bare = task({ id: undefined, key: "work/demo/demo.org::*Hand off" });
+	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }] }, "r4")).key, "id:9f0e-new");
+	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }], resume: true }, "r5")).key, "id:9f0e-new");
+	assert.deepEqual(printed.slice(1), ["Hand off", "id:9f0e-new"], "the resume after it names the heading by its new ID");
+	const resumedOnly = new TaskEdits(config, async (argv) => argv[5] === "reply" ? "* EVAL Hand off\n" : `{"id":"7a7a","title":"Hand off","host":"kit","depends":[],"written":true}\n`);
+	assert.equal((await resumedOnly.apply(bare, { action: "reply", text: "x", resume: true }, "r6")).key, "id:7a7a");
+	assert.equal((await resumedOnly.apply(task(), { action: "reply", text: "x" }, "r7")).key, "id:t1", "a heading with an ID keeps its key");
 	await tmp.cleanup();
 });
 
@@ -210,6 +241,33 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	assert.equal(await readFile(file, "utf8"), before);
 	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"]);
 	assert.deepEqual(await readdir(join(data, "attach-staging")), []);
+	// Reply & resume to a task that went to HOLD after the board read it EVAL: refused before the reply is written.
+	await writeFile(file, before.replace("* EVAL Hand off", "* HOLD Hand off"));
+	const held = await readFile(file, "utf8");
+	await assert.rejects(edits.apply(handOff, { action: "reply", text: "Go on.", resume: true, files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a4"), /expected EVAL, found HOLD/);
+	assert.equal(await readFile(file, "utf8"), held, "no entry");
+	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"], "no file");
+	await writeFile(file, before);
+	// Moved to HOLD in the moment between the reply and its resume: the reply stays, once, and the answer says so.
+	const racing = new TaskEdits(config, async (argv, ms) => {
+		const out = await run(argv, ms);
+		if (argv.includes("reply")) await writeFile(file, (await readFile(file, "utf8")).replace("* EVAL Hand off", "* HOLD Hand off"));
+		return out;
+	}, undefined, data);
+	const raced = await racing.apply(handOff, { action: "reply", text: "Go on.", resume: true, files: [{ name: "go.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a5");
+	assert.match(raced.warning ?? "", /^Reply saved, but not resumed: expected EVAL, found HOLD/);
+	const after = await readFile(file, "utf8");
+	assert.equal(after.match(/Go on\./g)?.length, 1, "one entry");
+	assert.match(after, /^\* HOLD Hand off/m, "not resumed");
+	assert.deepEqual((await readdir(folder)).sort(), ["go.txt", "screen shot.png"], "one file");
+	assert.deepEqual(await readdir(join(data, "attach-staging")), []);
+	// A heading without an ID gets one for its files, and the answer's key is that ID's.
+	await writeFile(file, `${after}* TODO Loose end\n`);
+	const loose = task({ id: undefined, key: "work/demo/demo.org::*Loose end", title: "Loose end", state: "TODO", file: "work/demo/demo.org" });
+	const done = await edits.apply(loose, { action: "reply", text: "", files: [{ name: "note.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a6");
+	const id = /^\* TODO Loose end\n:PROPERTIES:\n:ID: +(\S+)$/m.exec(await readFile(file, "utf8"))?.[1];
+	assert.ok(id, "it has an ID now");
+	assert.equal(done.key, `id:${id}`);
 });
 
 test("a client edits a task by key, and the boards refresh at once", async (t) => {
@@ -220,15 +278,25 @@ test("a client edits a task by key, and the boards refresh at once", async (t) =
 	let exports = 0;
 	const boards = new Boards({ config: { ...config, org: { ...config.org, root: join(tmp.dir, "org") } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => { exports++; return JSON.stringify(raw); } });
 	const applied: unknown[] = [];
-	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards, edits: { apply: async (task, edit, request) => { applied.push([task.key, edit, request.startsWith("board:")]); return { text: "* PROG Hand off\n", key: task.key }; } } });
+	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards, edits: { apply: async (task, edit, request) => { applied.push([task.key, edit, request.startsWith("board:")]); return edit.action === "reply" ? { text: "* EVAL Hand off\nid:t9\n", key: "id:t9", warning: "Reply saved, but not resumed: expected EVAL, found HOLD" } : { text: "* PROG Hand off\n", key: task.key }; } } });
 	const client = await Client.open(tmp.paths.socket);
 	t.after(() => client.close());
 	const reply = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "state", state: "PROG" } });
 	assert.deepEqual(reply.type === "task" ? [reply.key, reply.text] : reply, ["id:t1", "* PROG Hand off"]);
 	assert.deepEqual(applied, [["id:t1", { action: "state", state: "PROG" }, true]]);
 	await until(async () => exports >= 2, 10_000);
+	// A reply saved without its resume, to a heading that gained an ID: the answer says both.
+	const saved = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "reply", text: "x", resume: true } });
+	assert.deepEqual(saved.type === "task" ? [saved.key, saved.from, saved.warning] : saved, ["id:t9", "id:t1", "Reply saved, but not resumed: expected EVAL, found HOLD"]);
 	const missing = await client.request({ op: "task", requestId: randomUUID(), key: "id:gone", edit: { action: "state", state: "DONE" } });
 	assert.equal(missing.type, "error");
+});
+
+test("a folder under the home folder is written from ~", () => {
+	assert.equal(fromHome("/home/a/org/work", "/home/a"), "~/org/work");
+	assert.equal(fromHome("/home/a", "/home/a"), "~");
+	assert.equal(fromHome("/home/ab/org", "/home/a"), "/home/ab/org");
+	assert.equal(fromHome("/srv/org", "/home/a"), "/srv/org");
 });
 
 test("a client reads a task's whole heading by key, with the boards' revision, and learns when it is stale", async (t) => {
@@ -249,6 +317,8 @@ test("a client reads a task's whole heading by key, with the boards' revision, a
 	t.after(() => client.close());
 	const reply = await client.request({ op: "heading", requestId: randomUUID(), key: "id:t1" });
 	assert.deepEqual(reply.type === "heading" ? [reply.line, reply.text, reply.revision, reply.stale] : reply, [3, heading.trimEnd(), revision, undefined]);
+	// Where its relative file: links start: its Org file's folder, from ~ when under the home folder.
+	assert.equal(reply.type === "heading" ? reply.dir : "", fromHome(root));
 	// The file changed after the boards read it: the page shows the newer text and says the board is behind.
 	await writeFile(file, `#+TITLE: Fixture\n\n${heading}- Jon [2026-12-05 Sat 09:00]: Thanks.\n* TODO Next\n`);
 	const newer = await client.request({ op: "heading", requestId: randomUUID(), key: "id:t1" });
@@ -256,6 +326,28 @@ test("a client reads a task's whole heading by key, with the boards' revision, a
 	assert.equal((await client.request({ op: "heading", requestId: randomUUID(), key: "id:gone" })).type, "error");
 	// Nothing was written.
 	assert.match(await readFile(file, "utf8"), /Thanks\.\n\* TODO Next\n$/);
+});
+
+test("a heading read right after an edit gave its task a new key waits for the boards to have it", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "w.org");
+	await writeFile(file, "* TODO Loose end\nBody.\n");
+	let id: string | undefined;
+	const raw = () => ({ today: "2026-12-06", days: [{ date: "2026-12-06", entries: [] }], tasks: { [id ? `id:${id}` : "w.org::*Loose end"]: { file, line: 1, level: 1, title: "Loose end", state: "TODO", ...(id ? { id } : {}), tags: [], path: [], sessions: [] } } });
+	// The export after the edit takes a while, as a real one does.
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => { if (id) await new Promise((r) => setTimeout(r, 400)); return JSON.stringify(raw()); } });
+	const edits = { apply: async () => { id = "5e1f-new"; await writeFile(file, `* TODO Loose end\n:PROPERTIES:\n:ID: ${id}\n:END:\nBody.\n** Dialog\n- Jon [2026-12-06 Sun 12:00]: x\n  Attached: [[file:data/5e/1f-new/a.txt][a.txt]]\n`); return { text: "* TODO Loose end\nid:5e1f-new\n", key: `id:${id}` }; } };
+	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards, edits });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const answer = await client.request({ op: "task", requestId: randomUUID(), key: "w.org::*Loose end", edit: { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }] } });
+	assert.deepEqual(answer.type === "task" ? [answer.key, answer.from] : answer, ["id:5e1f-new", "w.org::*Loose end"]);
+	const read = await client.request({ op: "heading", requestId: randomUUID(), key: "id:5e1f-new" });
+	assert.ok(read.type === "heading" && read.text.includes("Attached: [[file:data/5e/1f-new/a.txt]"), JSON.stringify(read));
 });
 
 test("a heading without an ID is read by its title, not a line that shifted since the boards read it", async (t) => {

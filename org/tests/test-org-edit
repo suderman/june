@@ -483,6 +483,15 @@ before=$(ls "$fixture/staged")
 check "a reply whose file cannot be stored is refused" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"x\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"third.png\"}]}")" "."
 chmod 755 "$HOME/org/data/aa/11bb22-3333-4444-8555-666677778888"
 check "refused attachments write nothing to the Org file or the folder" bash -c "cmp -s '$attach_file' '$fixture/attach-once' && [ ! -e '$attach_dir/third.png' ]"
+# A reply that goes on to resume or close names the state it expects, and is refused, before anything is written, when
+# the heading has moved since.
+check "a reply expecting another state is refused" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"Go on.\",\"expect\":\"HOLD\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"late.png\"}]}")" "expected HOLD, found "
+check "a reply refused for its state writes nothing, files included" bash -c "cmp -s '$attach_file' '$fixture/attach-once' && [ ! -e '$attach_dir/late.png' ]"
+check "a reply refuses an expect that is not a state" has "$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 '{"who":"Jon","text":"x","expect":"eval; x"}')" "expect is a state"
+attach_state=$(awk '/^:ID: +aa11bb22-3333-4444-8555-666677778888/{print s; exit} /^\*/{s=$2}' "$attach_file")
+out=$(run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"Still here.\",\"expect\":\"$attach_state\"}")
+check "a reply expecting the state it finds is written" line "$attach_file" '^- Jon \[.*\]: Still here\.$'
+check "a reply prints the heading's ID" has "$out" "^id:aa11bb22-3333-4444-8555-666677778888$"
 
 withdraw_file="$HOME/org/withdraw.org"
 cat >"$withdraw_file" <<'EOF'

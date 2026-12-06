@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -138,6 +139,16 @@ internal object LastViews {
     private val views = mutableMapOf<String, String>()
     operator fun get(key: String): String? = views[key]
     operator fun set(key: String, view: String) { views[key] = view }
+}
+
+/**
+ * What a page keeps for itself (its view, its places, a draft and its files) goes by the key it opened under, so an
+ * edit that gives the task a new key (an ID, from the daemon's answer; Link records the move) leaves the page as it was.
+ */
+internal object PageSlots {
+    private val slots = mutableMapOf<String, String>()
+    fun moved(from: String, to: String) { if (from != to) slots[to] = slots[from] ?: from }
+    fun of(key: String): String = slots[key] ?: key
 }
 
 /**
@@ -329,6 +340,8 @@ internal fun TaskDocket(
         return
     }
     val key = d.optString("key")
+    // The page's own state, by the key it opened under (PageSlots); edits go to KEY.
+    val slot = PageSlots.of(key)
     val state = d.optString("state")
     val locked = d.optBoolean("protected")
     val next = d.optJSONArray("next").strings()
@@ -344,18 +357,18 @@ internal fun TaskDocket(
     val boardDialog = d.optJSONArray("dialog").objects()
     val hasDialog = page?.let { it.opt("dialog") != JSONObject.NULL && it.has("dialog") } ?: boardDialog.isNotEmpty()
     val views = listOf("task", "dialog", "properties")
-    val opening = remember(key) { firstView(from, hasDialog, d.optBoolean("asked"), LastViews[key]) }
+    val opening = remember(slot) { firstView(from, hasDialog, d.optBoolean("asked"), LastViews[key]) }
     // Each view keeps its own place.
-    val taskList = rememberSaveable(key, saver = LazyListState.Saver) { LazyListState() }
-    val dialogList = rememberSaveable(key + "|dialog", saver = LazyListState.Saver) { LazyListState() }
-    val propList = rememberSaveable(key + "|props", saver = LazyListState.Saver) { LazyListState() }
+    val taskList = rememberSaveable(slot, saver = LazyListState.Saver) { LazyListState() }
+    val dialogList = rememberSaveable(slot + "|dialog", saver = LazyListState.Saver) { LazyListState() }
+    val propList = rememberSaveable(slot + "|props", saver = LazyListState.Saver) { LazyListState() }
     val lists = listOf(taskList, dialogList, propList)
     // The three views side by side, as the boards' sections are: a sideways drag brings the next one in beside this one
     // under the finger, and letting go settles on the nearer (or the one it was flung toward), or back if it was not far.
-    val pager = androidx.compose.runtime.key(key) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
+    val pager = androidx.compose.runtime.key(slot) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
     val view = views[pager.currentPage]
     LaunchedEffect(key, pager.settledPage) { LastViews[key] = views[pager.settledPage] }
-    val fold = remember(key) { Fold(mutableFloatStateOf(0f)) }
+    val fold = remember(slot) { Fold(mutableFloatStateOf(0f)) }
     val scope = rememberCoroutineScope()
     // Going to the view already showing takes it back to its top, as the boards' sections do.
     val go: (Int) -> Unit = { i ->
@@ -382,13 +395,13 @@ internal fun TaskDocket(
     // The sheet puts itself away on a pull down only when the view showing was already at its very top, ticket open.
     // A flip composes the next task's page before the last one leaves, so each page clears only its own answer.
     val gate = LocalSheetGate.current
-    val here: () -> Boolean = remember(key) { { atTop(lists[pager.currentPage]) && fold.px.floatValue <= 0.5f } }
+    val here: () -> Boolean = remember(slot) { { atTop(lists[pager.currentPage]) && fold.px.floatValue <= 0.5f } }
     androidx.compose.runtime.DisposableEffect(gate, here) {
         gate?.atTop = here
         onDispose { if (gate?.atTop === here) gate.atTop = { true } }
     }
     // Opened for an agent's reply or a question, Dialog starts at the newest message; opened by hand, at its top.
-    var toNewest by rememberSaveable(key + "|newest") { mutableStateOf(dialogAtNewest(from, opening)) }
+    var toNewest by rememberSaveable(slot + "|newest") { mutableStateOf(dialogAtNewest(from, opening)) }
     // Keys: h and l (or the arrows) step views when the reading area has focus or the ticket is folded, else flip tasks.
     var contentFocused by remember { mutableStateOf(false) }
     // While a text field has focus, keys are its words, never navigation.
@@ -397,22 +410,22 @@ internal fun TaskDocket(
     // scrolling back to the newest message unfolds it as usual.
     var composing by remember { mutableStateOf(false) }
     // Files and screenshots waiting to go with the reply, kept with the page while the app runs.
-    val pending = remember(key) { androidx.compose.runtime.mutableStateListOf<Attachment>() }
+    val pending = remember(slot) { androidx.compose.runtime.mutableStateListOf<Attachment>() }
     // The pickers answer after a trip to another app, while the link is closed and the composer not drawn, so they
     // belong to the page, which outlasts the trip. Pickers need an activity; the assistant's sheet has none.
     val canAttach = androidx.activity.compose.LocalActivityResultRegistryOwner.current != null
-    val picks = remember(key) { ReplyPicks(context, pending) }
+    val picks = remember(slot) { ReplyPicks(context, pending) }
     val photos = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(ReplyFiles)) { picks.take(it) } else null
     val documents = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { picks.take(it) } else null
     // A reply that was refused comes back to the composer, words and files, so nothing is lost.
-    var sending by remember(key) { mutableStateOf<Sent?>(null) }
+    var sending by remember(slot) { mutableStateOf<Sent?>(null) }
     LaunchedEffect(notice, sending) {
         val s = sending ?: return@LaunchedEffect
-        if (notice.isNotEmpty() && notice != "saved") {
+        if (notice.isNotEmpty() && !replySaved(notice)) {
             if (reply.isBlank()) onReply(s.text)
             if (pending.isEmpty()) pending.addAll(s.files)
             sending = null
-        } else if (notice == "saved") sending = null
+        } else if (replySaved(notice)) sending = null
     }
     val replyChange: (Boolean) -> JSONObject = { resume ->
         val change = JSONObject().put("action", "reply").put("text", reply.trim())
@@ -438,10 +451,10 @@ internal fun TaskDocket(
     LaunchedEffect(key) { runCatching { focus.requestFocus() } }
 
     // Which editor is open: "state", "assign", "schedule", "deadline", "handoff", "sessions", "done", or "".
-    var editor by remember(key) { mutableStateOf("") }
-    var handoff by remember(key) { mutableStateOf<Handoff?>(null) }
-    var renaming by remember(key) { mutableStateOf(false) }
-    var title by remember(key) { mutableStateOf("") }
+    var editor by remember(slot) { mutableStateOf("") }
+    var handoff by remember(slot) { mutableStateOf<Handoff?>(null) }
+    var renaming by remember(slot) { mutableStateOf(false) }
+    var title by remember(slot) { mutableStateOf("") }
     val edit: (JSONObject, JSONObject?) -> Unit = { change, undo -> actions.edit(key, change, undo) }
     val stateUndo = JSONObject().put("action", "state").put("state", state).put("undo", true)
     val setState: (String) -> Unit = { s ->
@@ -789,7 +802,7 @@ private fun AssignSheet(
 private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
-    var closed by rememberSaveable(key + "|closed") { mutableStateOf("") }
+    var closed by rememberSaveable(PageSlots.of(key) + "|closed") { mutableStateOf("") }
     val isOpen = { k: String -> k !in closed.split(',') }
     val toggle = { k: String -> closed = if (isOpen(k)) "$closed,$k" else closed.split(',').filter { it != k && it.isNotEmpty() }.joinToString(",") }
     val tick: ((Tick) -> Unit)? = if (readOnly || revision.isEmpty()) null else { x ->
@@ -1095,21 +1108,12 @@ private class ReplyPicks(private val context: android.content.Context, private v
 private fun ToEnd(list: LazyListState, fold: Fold, modifier: Modifier) {
     val p = LocalPalette.current
     // Both read every time, so either changing asks again: the fold's range is not state, and a short-circuit on it
-    // would leave this watching nothing.
-    // Only with a real way still to go: once the end is all but in view it would sit over the reply's send button.
-    val near = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
-    val wanted by remember(list, fold, near) {
-        derivedStateOf {
-            val px = fold.px.floatValue
-            val more = list.canScrollForward
-            val info = list.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()
-            val left = if (last != null && last.index == info.totalItemsCount - 1) last.offset + last.size - info.viewportEndOffset else Int.MAX_VALUE
-            px > 0f && more && left > near && fold.folded
-        }
-    }
+    // would leave this watching nothing. Shown until the very end.
+    val wanted by remember(list, fold) { derivedStateOf { val px = fold.px.floatValue; val more = list.canScrollForward; px > 0f && more && fold.folded } }
     val scope = rememberCoroutineScope()
-    androidx.compose.animation.AnimatedVisibility(wanted, modifier.padding(end = 14.dp, bottom = 12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+    // Where Dialog's reply has come into view, the arrow rides above it, not over its send button (toEndLift).
+    val lifted = Modifier.offset { androidx.compose.ui.unit.IntOffset(0, -toEndLift(list.layoutInfo, 64.dp.roundToPx())) }
+    androidx.compose.animation.AnimatedVisibility(wanted, modifier.then(lifted).padding(end = 14.dp, bottom = 12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
         val shape = if (p.console) RoundedCornerShape(4.dp) else androidx.compose.foundation.shape.CircleShape
         Box(
             Modifier.size(44.dp).background(p.surface, shape).border(1.dp, p.rule, shape)
@@ -1119,6 +1123,17 @@ private fun ToEnd(list: LazyListState, fold: Fold, modifier: Modifier) {
         ) { Text("▼", style = p.type.meta.copy(color = p.surfaceInk)) }
     }
 }
+
+/** How far up the way down sits: the part of the reply composer (the list's "composer" item) in view, at most the
+ * viewport less ROOM; nothing while it is out of view or on a view without one. */
+internal fun toEndLift(info: androidx.compose.foundation.lazy.LazyListLayoutInfo, room: Int): Int =
+    info.visibleItemsInfo.lastOrNull().let { toEndLift(it?.key, it?.offset ?: 0, info.viewportStartOffset, info.viewportEndOffset, room) }
+
+internal fun toEndLift(lastKey: Any?, lastOffset: Int, start: Int, end: Int, room: Int): Int =
+    if (lastKey != "composer") 0 else (end - lastOffset).coerceIn(0, (end - start - room).coerceAtLeast(0))
+
+/** Saved, or saved without the resume or close it asked for (board-edit.ts warning): either way the reply is written. */
+internal fun replySaved(notice: String): Boolean = notice == "saved" || notice.startsWith("Reply saved")
 
 /** A date, and a time only when asked for, for a task's SCHEDULED, DEADLINE or a handoff's start: "YYYY-MM-DD" or
  * "YYYY-MM-DD HH:MM", which org-edit reads. START is board.mjs pickerStart's { date, time }. Set on the date sends the

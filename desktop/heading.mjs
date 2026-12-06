@@ -423,24 +423,50 @@ export function initialView(from, hasDialog, asked, last) {
 }
 
 /** A block's text as runs to draw, and its list items' too, all through the blocks of sections and their children. */
-function withRuns(blocks) {
+/**
+ * A link TARGET as the heading's file would follow it: a file: link relative to that file (file:data/..., file:./x,
+ * file:../x) starts from DIR, the Org file's folder (the heading read's `dir`), so it opens as any other file link
+ * does. Other links, absolute file links, and any link without a DIR are left as they are.
+ */
+export function fromHeadingFile(target, dir) {
+	const t = String(target ?? "");
+	const d = String(dir ?? "").replace(/\/+$/, "");
+	if (d === "" || !t.startsWith("file:")) return t;
+	const path = t.slice("file:".length);
+	if (path === "" || path.startsWith("/") || path.startsWith("~")) return t;
+	const parts = d.split("/");
+	let rest = path;
+	for (;;) {
+		if (rest.startsWith("./")) rest = rest.slice(2);
+		else if (rest.startsWith("../") && parts.length > 1 && parts[parts.length - 1] !== "~" && parts[parts.length - 1] !== "") { parts.pop(); rest = rest.slice(3); }
+		else break;
+	}
+	return "file:" + parts.join("/") + "/" + rest;
+}
+
+function withRuns(blocks, dir) {
+	const runs = (text) => {
+		const r = inlineRuns(text);
+		if (dir) for (const run of r) if (run.kind === "link") run.target = fromHeadingFile(run.target, dir);
+		return r;
+	};
 	for (const b of blocks) {
-		if (b.kind === "para") b.runs = inlineRuns(b.text);
-		if (b.kind === "list") for (const item of b.items) item.runs = inlineRuns(item.text);
-		if (b.kind === "table") b.cells = b.rows.map((row) => row.map((cell) => inlineRuns(cell)));
+		if (b.kind === "para") b.runs = runs(b.text);
+		if (b.kind === "list") for (const item of b.items) item.runs = runs(item.text);
+		if (b.kind === "table") b.cells = b.rows.map((row) => row.map((cell) => runs(cell)));
 	}
 	return blocks;
 }
 
-function sectionRuns(section, path) {
+function sectionRuns(section, path, dir) {
 	section.key = path;
 	// Org's own progress cookie, [2/4] or [50%], is drawn from the items themselves.
 	section.label = section.title.replace(/[ \t]*\[(?:\d+\/\d+|\d+%)\][ \t]*/g, " ").trim();
-	withRuns(section.blocks);
+	withRuns(section.blocks, dir);
 	const stats = checkStats(section.blocks, section.children);
 	section.done = stats.done;
 	section.all = stats.all;
-	section.children.forEach((child, i) => sectionRuns(child, path + "/" + i));
+	section.children.forEach((child, i) => sectionRuns(child, path + "/" + i, dir));
 	return section;
 }
 
@@ -449,23 +475,24 @@ function sectionRuns(section, path) {
  * inline runs on every paragraph, list item and table cell, each section's key (its path of indexes, for keeping what
  * is open) and checklist progress, Dialog as dialogThread's thread with each message's text read into blocks, and
  * planningLabels, each planning stamp in words relative to TODAY (YYYY-MM-DD). USER is the user's name and ROSTER the
- * clankers [{ slug, name, harness }]. Null when TEXT is not a heading.
+ * clankers [{ slug, name, harness }]. DIR, the heading's Org file's folder, is where its relative file: links start
+ * (fromHeadingFile). Null when TEXT is not a heading.
  */
-export function taskPage(text, user, roster, today) {
+export function taskPage(text, user, roster, today, dir) {
 	const h = readHeading(text);
 	if (!h) return null;
 	// Each planning stamp in words beside its Org text, which copying and editing keep using.
 	h.planningLabels = {};
 	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today, k) || h.planning[k];
-	withRuns(h.body);
-	h.sections.forEach((s, i) => sectionRuns(s, String(i)));
+	withRuns(h.body, dir);
+	h.sections.forEach((s, i) => sectionRuns(s, String(i), dir));
 	const all = checkStats(h.body, h.sections);
 	h.done = all.done;
 	h.all = all.all;
 	h.thread = h.dialog === null ? [] : dialogThread(h.dialog, h.logbook, user, roster);
 	for (const item of h.thread) {
 		if (item.kind !== "message") continue;
-		item.blocks = withRuns(readBlocks(String(item.text).split("\n").map((t, n) => ({ text: t, n }))));
+		item.blocks = withRuns(readBlocks(String(item.text).split("\n").map((t, n) => ({ text: t, n }))), dir);
 		item.words = String(item.text).split(/\s+/).filter(Boolean).length;
 		item.links = [];
 		// Paragraphs, list items and table cells alike (plain loops: the desktop's engine lacks flat and flatMap).

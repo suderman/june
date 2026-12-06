@@ -1167,13 +1167,18 @@ ShellRoot {
       // What was tapped meanwhile goes next, against what this one wrote.
       if (rest.length > 0) {
         sendEdit(reply.key, rest[0], (held.applied ?? []).concat([held.change]), rest.slice(1), held.undo);
-        if (reply.from) taskNotice = Object.assign({}, taskNotice, { from: reply.from });
+        if (reply.from) {
+          // Until the boards carry the new key, the task is found by the one it had (board.mjs taskPage).
+          if (pendingEdits[reply.key]) { const moved = Object.assign({}, pendingEdits); moved[reply.key] = Object.assign({}, moved[reply.key], { from: reply.from }); setPending(moved); }
+          taskNotice = Object.assign({}, taskNotice, { from: reply.from });
+        }
         return;
       }
-      next[reply.key] = Object.assign({}, held, { queue: [], done: true, at: Date.now() });
+      next[reply.key] = Object.assign({}, held, { queue: [], done: true, at: Date.now() }, reply.from ? { from: reply.from } : {});
       setPending(Object.assign({}, next));
-      taskNotice = { key: reply.key, from: reply.from ?? "", text: "saved", pending: "", undo: held.undo };
-      noticeFade.restart();
+      // A reply saved without the resume or close it asked for says so, and stays until the next edit.
+      taskNotice = { key: reply.key, from: reply.from ?? "", text: reply.warning || "saved", pending: "", undo: reply.warning ? null : held.undo };
+      if (!reply.warning) noticeFade.restart();
       return;
     }
     if (reply.type === "deploy" && reply.requestId === deployPendingId) {

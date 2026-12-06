@@ -1,7 +1,7 @@
 // The user's balloon: Enter steers, Shift+Enter queues, Alt+Enter adds a line, Ctrl+C with nothing selected stops June.
 // `send(text, followUp)` returns whether the words went (or were dropped as empty); the balloon clears only then.
 // Pictures and files ride along (attach.mjs): Ctrl+V or Shift+Insert attaches a screenshot or copied files, else pastes
-// words; + picks
+// words; + (or Ctrl+O in the words; Shift+Tab there reaches the +, which Return or Space opens) picks
 // files; what is attached shows above the words, each removed with a click. As a task's reply (`memo`), Enter adds a
 // line and Ctrl+Enter sends, as the reply pad did, and Ctrl+C copies.
 import QtQuick
@@ -117,17 +117,35 @@ Rectangle {
     }
   }
 
-  // Attach files from a picker: the phone's 36-pixel button at the bar's last line.
+  // Attach files from a picker: the phone's 36-pixel button at the bar's last line. A named button for screen readers,
+  // reached by Shift+Tab from the words (Tab or Shift+Tab goes back), opened by Return or Space as well as a click.
   Item {
     id: plus
+    objectName: "composerAttach"
     visible: composer.canAttach
     x: 5
     width: 36; height: 36
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+    activeFocusOnTab: visible
+    Accessible.role: Accessible.Button
+    Accessible.name: "Attach files"
+    Accessible.description: "Pick files to send with this, or press Ctrl+O while writing"
+    Accessible.onPressAction: composer.pick()
+    Keys.onPressed: event => {
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { composer.pick(); event.accepted = true; }
+      else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) { input.forceActiveFocus(); event.accepted = true; }
+    }
+    Rectangle {
+      visible: plus.activeFocus
+      anchors.fill: parent; anchors.margins: 2
+      radius: Theme.consoleLook ? 4 : width / 2
+      color: "transparent"
+      border.color: Theme.accent; border.width: 1.5
+    }
     Text {
       anchors.centerIn: parent
       text: "+"
-      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 22; color: Theme.muted
+      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 22; color: plus.activeFocus ? Theme.accent : Theme.muted
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: composer.pick() }
   }
@@ -152,9 +170,17 @@ Rectangle {
       onActiveFocusChanged: if (activeFocus && composer.normalMode) composer.enteredInsert()
       Keys.onPressed: event => {
         if (event.key === Qt.Key_Tab && composer.tabAction) { composer.tabAction(); event.accepted = true; return; }
+        // Shift+Tab: Backtab, or Tab with Shift as some seats send it.
+        if ((event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) && plus.visible) { plus.forceActiveFocus(); event.accepted = true; return; }
         if (event.key === Qt.Key_Escape && composer.escAction) { composer.escAction(); event.accepted = true; return; }
         if (!composer.memo && event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier) && input.selectedText === "") {
           composer.stop();
+          event.accepted = true;
+          return;
+        }
+        // Ctrl+O: the + from the keyboard, where files can be attached.
+        if (event.key === Qt.Key_O && (event.modifiers & Qt.ControlModifier) && composer.canAttach) {
+          composer.pick();
           event.accepted = true;
           return;
         }

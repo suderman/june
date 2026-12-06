@@ -845,16 +845,26 @@ class Link(private val context: Context) {
                         "task" -> pendingById(reply.optString("requestId")).takeIf { it.isNotEmpty() }?.let { key ->
                             val held = pending.optJSONObject(key)!!
                             val now = reply.optString("key")
-                            reply.optString("from").takeIf { it.isNotEmpty() }?.let { taskMoved = it to now }
+                            reply.optString("from").takeIf { it.isNotEmpty() }?.let {
+                                // The open page keeps its view, place, draft and files under the new key (PageSlots).
+                                PageSlots.moved(it, now)
+                                LastViews[it]?.let { v -> LastViews[now] = v }
+                                taskMoved = it to now
+                            }
                             val rest = nextQueued(held.optJSONObject("change"), held.optJSONArray("queue"))
+                            val from = reply.optString("from")
+                            // A reply saved without the resume or close it asked for (board-edit.ts) says so, not "saved".
+                            val warning = reply.optString("warning")
                             changePending { it.remove(key) }
                             // What was tapped meanwhile goes next, against what this one wrote.
                             if (rest.isNotEmpty()) {
                                 val applied = JSONArray(held.optJSONArray("applied")?.toString() ?: "[]").put(held.optJSONObject("change"))
                                 sendEdit(now, rest.first(), applied, JSONArray(rest.drop(1)), held.optJSONObject("undo"))
+                                // Until the boards carry the new key, the task is found by the one it had (Boards.kt task).
+                                if (from.isNotEmpty()) pending.optJSONObject(now)?.let { e -> changePending { it.put(now, JSONObject(e.toString()).put("from", from)) } }
                             } else {
-                                changePending { p -> p.put(now, JSONObject(held.toString()).put("queue", JSONArray()).put("done", true).put("at", System.currentTimeMillis())) }
-                                notice(now, "saved", held.optJSONObject("undo"))
+                                changePending { p -> p.put(now, JSONObject(held.toString()).put("queue", JSONArray()).put("done", true).put("at", System.currentTimeMillis()).apply { if (from.isNotEmpty()) put("from", from) }) }
+                                if (warning.isEmpty()) notice(now, "saved", held.optJSONObject("undo")) else notice(now, warning)
                             }
                         }
                         "agenda" -> {

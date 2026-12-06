@@ -81,12 +81,14 @@ export class TaskEdits {
 	}
 
 	/** Apply EDIT to TASK; resolves with what org-edit printed and the task's key afterwards. `request` makes an AUTO
-	 * grant replayable. */
-	async apply(task: Task, edit: TaskEdit, request: string): Promise<{ text: string; key: string }> {
+	 * grant replayable. `warning` says what a reply that was saved did not go on to do (resume or close the task), so
+	 * the reply is not sent again. */
+	async apply(task: Task, edit: TaskEdit, request: string): Promise<{ text: string; key: string; warning?: string }> {
 		const file = join(this.#config.org.root, task.file);
 		const heading = headingOf(task);
 		const user = this.#config.user.name ?? "User";
 		let key = task.key;
+		let warning: string | undefined;
 		if (task.protected && !(edit.action === "state" && states.protected.includes(edit.state))) {
 			throw new Error(`${task.file} is rebuilt by another program; only TODO or DONE can be set there`);
 		}
@@ -119,12 +121,28 @@ export class TaskEdits {
 					if (edit.resume && edit.close) throw new Error("A reply either resumes the task or closes it, not both");
 					if (edit.resume) this.#assignable(task, agent, host);
 					if (edit.close && !(task.state && flows(task.state, "DONE", false))) throw new Error(`${task.state ?? "That heading"} does not go to DONE`);
+					// A reply that goes on to resume or close is refused, before anything is written, by the state check the
+					// next write makes, so a task changed since the board read it keeps no reply to be sent twice.
+					const expect = edit.resume || edit.close ? { expect: task.state ?? "NONE" } : {};
 					const out = files.length === 0
-						? await this.#edit("reply", file, heading, JSON.stringify({ who: user, text }))
-						: await this.#staged(files, (staged) => this.#edit("reply", file, heading, JSON.stringify({ who: user, text, files: staged })));
-					if (edit.close) return out + await this.#edit("todo", file, heading, "DONE", "--expect", task.state!);
-					if (!edit.resume) return out;
-					return out + await this.#assign(task, file, heading, agent, host, request, `Resumed with ${agent} on ${host} from June's board.`, user);
+						? await this.#edit("reply", file, heading, JSON.stringify({ who: user, text, ...expect }))
+						: await this.#staged(files, (staged) => this.#edit("reply", file, heading, JSON.stringify({ who: user, text, files: staged, ...expect })));
+					// Files give a heading without an ID one; it goes by that from now on.
+					const id = task.id ? undefined : /^id:(\S+)$/m.exec(out)?.[1];
+					if (id) key = `id:${id}`;
+					if (!edit.resume && !edit.close) return out;
+					// Changed in the moment between the two writes: the reply stays saved, and is said to be.
+					try {
+						if (edit.close) return out + await this.#edit("todo", file, id ? key : heading, "DONE", "--expect", task.state!);
+						const resumed = await this.#assign(task, file, id ? key : heading, agent, host, request, `Resumed with ${agent} on ${host} from June's board.`, user);
+						// A resume gives a heading without an ID one too, and prints it.
+						const given = task.id || id ? undefined : /"id":"([^"]+)"/.exec(resumed)?.[1];
+						if (given) key = `id:${given}`;
+						return out + resumed;
+					} catch (error) {
+						warning = `Reply saved, but not ${edit.close ? "closed" : "resumed"}: ${(error as Error).message}`;
+						return out;
+					}
 				}
 				case "title": {
 					const title = String(edit.title ?? "").trim();
@@ -158,7 +176,7 @@ export class TaskEdits {
 					throw new Error(`Unknown edit ${(edit as { action?: unknown }).action}`);
 			}
 		})();
-		return { text, key };
+		return warning === undefined ? { text, key } : { text, key, warning };
 	}
 
 	#when(when: string): string {

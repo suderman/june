@@ -640,14 +640,20 @@ dispatched task's DIR is its working directory, often a repository."
 optionally files, a list of {path, name} the daemon staged. Each file is copied
 to the heading's attachment folder (`org-edit--attach-dir'), the heading gains
 an ID when it has none, and the entry links each file relative to FILE. Text
-may then be empty. Dialog stays append-only and last; no state, schedule or
-worker changes."
+may then be empty. With expect, a state or NONE, the reply is refused unless
+the heading is still in it, before anything is written: a reply that goes on
+to resume or close the task checks here what that next write will. Dialog
+stays append-only and last; no state, schedule or worker changes. Prints the
+heading, then id:UUID when it has an ID."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "reply FILE HEADING JSON"))
                (spec (json-parse-string json :object-type 'plist :array-type 'list :null-object nil :false-object :false))
                (who (plist-get spec :who)) (text (plist-get spec :text)) (files (plist-get spec :files))
-               (create-lockfiles t) (file-precious-flag t))
+               (expect (plist-get spec :expect))
+               (create-lockfiles t) (file-precious-flag t) (id nil))
     (cl-loop for (key _value) on spec by #'cddr do
-             (unless (memq key '(:who :text :files)) (error "unknown reply field %s" key)))
+             (unless (memq key '(:who :text :files :expect)) (error "unknown reply field %s" key)))
+    (unless (or (null expect) (and (stringp expect) (string-match-p "\\`[A-Z]+\\'" expect)))
+      (error "reply expect is a state such as EVAL, or NONE"))
     (unless (org-edit--user-name-p who)
       (error "reply needs who, the user's own name"))
     (unless (and (listp files) (<= (length files) 10)
@@ -671,6 +677,8 @@ worker changes."
             (org-edit--at
              file heading
              (lambda ()
+               (when (and expect (not (equal expect (or (org-get-todo-state) "NONE"))))
+                 (error "expected %s, found %s; read the task again" expect (or (org-get-todo-state) "no state")))
                (let ((links
                       (when files
                         (let ((dir (org-edit--attach-dir (org-id-get-create))))
@@ -688,8 +696,11 @@ worker changes."
                   (org-dispatch--entry
                    who (string-join (delq nil (list (unless (string-empty-p (string-trim text)) (string-trim text))
                                                     (when links (concat "Attached: " (string-join links ", ")))))
-                                    "\n"))))))
-            (setq saved t))
+                                    "\n")))
+                 (setq id (org-entry-get nil "ID")))))
+            (setq saved t)
+            ;; A heading that gained its ID here is known by it from now on: the boards' key follows.
+            (when id (princ (format "id:%s\n" id))))
         ;; A refused or unsaved reply leaves no files behind.
         (unless saved
           (dolist (f org-edit--attached) (ignore-errors (delete-file f))))))))

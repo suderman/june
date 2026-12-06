@@ -161,10 +161,12 @@ export type Reply =
 	| { type: "hidden"; requestId: string; ranges: [number, number][] }
 	| { type: "agenda"; requestId: string; revision: string; agenda: Agenda }
 	| { type: "agents"; requestId: string; revision: string; agents: Agents }
-	/** An edit made: what org-edit printed, and the task's key afterwards, with `from` when a rename changed it. */
-	| { type: "task"; requestId: string; key: string; from?: string; text: string }
-	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. */
-	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; stale?: true }
+	/** An edit made: what org-edit printed, and the task's key afterwards, with `from` when a rename or a new ID changed
+	 * it; `warning` when a reply was saved but did not go on to resume or close the task. */
+	| { type: "task"; requestId: string; key: string; from?: string; text: string; warning?: string }
+	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. `dir` is
+	 * its Org file's folder, from ~ where it can be, which the heading's relative file: links start from. */
+	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; dir: string; stale?: true }
 	| { type: "june"; requestId: string; page: JunePage }
 	/** A file's text (its end, with `truncated`, when long) and revision; `saved` after an edit. */
 	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }

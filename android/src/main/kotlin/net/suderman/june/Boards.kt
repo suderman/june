@@ -190,8 +190,17 @@ private fun minute(): Long {
 }
 
 /** A task by key from either board, for its page. */
-private fun Link.task(key: String): JSONObject? =
+private fun Link.task(key: String): JSONObject? = boardTask(key) ?: editedTask(key)
+
+private fun Link.boardTask(key: String): JSONObject? =
     agents?.optJSONObject("tasks")?.optJSONObject(key) ?: agenda?.optJSONObject("tasks")?.optJSONObject(key) ?: movedTask(key)
+
+/** As board.mjs movedTask: a task an edit just gave a new key (an ID), found by the key it had until the boards read
+ * it again, and named by the new one, so its page stays open and the next edit goes to that key. */
+private fun Link.editedTask(key: String): JSONObject? {
+    val from = pending.optJSONObject(key)?.optString("from")?.takeIf { it.isNotEmpty() && it != key } ?: return null
+    return boardTask(from)?.let { JSONObject(it.toString()).put("key", key) }
+}
 
 /** The same heading under a new key, as board.mjs findTask: the dispatcher gives a task an ID when it claims it. */
 private fun Link.movedTask(key: String): JSONObject? {
@@ -231,7 +240,7 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     // A trip to another app (a file picker, a link) closes the link and empties the boards. The page keeps the copy it
     // had meanwhile, read-only, and until its detail is worked out again on return, so it keeps its view, its place and
     // a picker's answer; only both boards back without the task take it away.
-    val kept = remember(key) { arrayOfNulls<JSONObject>(1) }
+    val kept = remember(PageSlots.of(key)) { arrayOfNulls<JSONObject>(1) }
     val d = detail?.also { kept[0] = it } ?: kept[0].takeIf { link.agents == null || link.agenda == null || link.task(key) != null }
     val dispatch = link.agents?.optJSONObject("dispatch")
     // Edits go to the task's key now, which the dispatcher may have changed since the page opened.
@@ -239,7 +248,7 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     val (noticeKey, noticeText) = link.taskNotice
     // The reply being written belongs to the page, not to the board's copy of the task, so it outlasts a trip to another
     // app, a reconnect, and Android ending the process meanwhile.
-    var reply by rememberSaveable(key) { mutableStateOf("") }
+    var reply by rememberSaveable(PageSlots.of(key)) { mutableStateOf("") }
     // The heading, fetched on opening and again whenever the boards show its revision moved (an edit here or elsewhere).
     // By the task's current key K: one the dispatcher gave it an ID since the page opened reads under that.
     val boardRevision = link.task(k)?.optString("revision") ?: ""
@@ -252,7 +261,8 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
         val text = fetched?.optString("text") ?: ""
         value = if (fetched == null || fetched.has("error") || text.isEmpty()) null else runCatching {
-            JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "")).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
+            // Its relative file: links start from its Org file's folder, which the read names (heading.mjs fromHeadingFile).
+            JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "", fetched.optString("dir"))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
         }.getOrNull()
     }
     val pageNote = when {
