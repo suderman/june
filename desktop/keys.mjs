@@ -375,9 +375,19 @@ export function taskDetailItems(opts) {
 		if (o.datable) out.push({ kind: "schedule", group: "ticket", key: "schedule" });
 		if (o.datable) out.push({ kind: "deadline", group: "ticket", key: "deadline" });
 		if (o.view === "dialog") {
-			if (o.hasAsked) out.push({ kind: "asked", group: "view", key: "asked", entryKey: o.askedKey || "asked" });
+			// Each entry's file and session links (askedLinks, earlierLinks: how many each has) follow it as stops of
+			// their own, so Return opens them as a click does.
+			const links = (n, at, entryKey) => { for (let j = 0; j < Math.max(0, Number(n) || 0); j++) out.push({ kind: "link", group: "view", key: "link:" + at + ":" + j, entry: at, link: j, entryKey }); };
+			if (o.hasAsked) {
+				out.push({ kind: "asked", group: "view", key: "asked", entryKey: o.askedKey || "asked" });
+				links(o.askedLinks, "asked", o.askedKey || "asked");
+			}
 			const keys = Array.isArray(o.earlierKeys) ? o.earlierKeys : [];
-			for (let i = 0; i < Math.max(0, Number(o.earlierCount) || 0); i++) out.push({ kind: "entry", group: "view", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
+			const counts = Array.isArray(o.earlierLinks) ? o.earlierLinks : [];
+			for (let i = 0; i < Math.max(0, Number(o.earlierCount) || 0); i++) {
+				out.push({ kind: "entry", group: "view", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
+				links(counts[i], i, keys[i] || ("entry:" + i));
+			}
 			if (o.editable) out.push({ kind: "reply", group: "view", key: "reply" });
 		} else {
 			const kind = o.view === "task" ? "check" : "prop";
@@ -571,7 +581,7 @@ export function helpSections(surface, column, sheet) {
 					["h / l", "prev / next task (state / clanker pill on those rows)"],
 					["[ / ]", "prev / next section"],
 					["N / P / Z", "scroll / bottom ↔ top"],
-					["RET", "activate / fold entry"],
+					["RET", "activate / fold entry / open file"],
 					["Tab / o", "cycle / toggle Dialog"],
 					["q / Esc / Bksp", "close docket"],
 				],

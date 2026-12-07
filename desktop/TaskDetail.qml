@@ -229,6 +229,12 @@ Item {
     return Heading.inlineRuns(text).map(r => r.kind === "link" ? Object.assign({}, r, { target: Heading.fromHeadingFile(r.target, dir) }) : r);
   }
   function entryHtml(text) { return runsHtml(entryRuns(text)); }
+  // An entry's file and session links (an Attached file, a screenshot, a Herdr session), drawn under its words as
+  // buttons the keyboard cursor stops on; a notice's are left in its words.
+  function entryLinks(entry) {
+    if (!entry || entry.kind === "dispatcher" || Heading.participant(entry, user, rosterCards).kind === "event") return [];
+    return entryRuns(entry.text ?? "").filter(r => r.kind === "link" && /^(file|herdr):/.test(r.target));
+  }
   // Org inline runs (heading.mjs inlineRuns) as styled text, links clickable.
   function runsHtml(runs) {
     const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br>");
@@ -310,6 +316,8 @@ Item {
     askedKey: page.asked?.key ?? "asked",
     earlierCount: page.earlier.length,
     earlierKeys: page.earlier.map((e, i) => e?.key || ("entry:" + i)),
+    askedLinks: page.view === "dialog" ? page.entryLinks(page.asked).length : 0,
+    earlierLinks: page.view === "dialog" ? page.earlier.map(e => page.entryLinks(e).length) : [],
     editable: page.editable,
     stateCount: page.changing ? page.moveToStates.length : 0,
     assignable: page.changing && page.orgState !== "" && page.assignable && page.handoff === null,
@@ -343,7 +351,7 @@ Item {
     const leadSet = {};
     for (let i = 0; i < list.length; i++) if (list[i].lead) leadSet[list[i].id] = true;
     const it = currentItem();
-    const target = (it && (it.kind === "asked" || it.kind === "entry")) ? it.entryKey : ids[0];
+    const target = (it && (it.kind === "asked" || it.kind === "entry" || it.kind === "link")) ? it.entryKey : ids[0];
     const r = KeyNav.cycleSections(ids, openEntries, id => Boolean(leadSet[id]), target, entryTabCycle, Boolean(globalOnly));
     openEntries = r.openMap;
     entryTabCycle = r.nextCycle;
@@ -509,6 +517,7 @@ Item {
     if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && page.secretShown(pr)) page.copyText(pr.value); return; }
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
+    if (it.kind === "link") { const l = entryLinks(it.entry === "asked" ? page.asked : page.earlier[it.entry])[it.link]; if (l) page.open(l.target); return; }
     if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return; }
     if (it.kind === "moveTo" && page.moveToStates.length > 0) {
       const m = page.moveToStates[Math.max(0, Math.min(page.moveToStates.length - 1, page.stateCursor))];
@@ -645,6 +654,7 @@ Item {
     if (t === "o") {
       if (cur && cur.kind === "asked") toggleSingleEntry(cur.entryKey, true);
       else if (cur && cur.kind === "entry") toggleSingleEntry(cur.entryKey, false);
+      else if (cur && cur.kind === "link") toggleSingleEntry(cur.entryKey, cur.entry === "asked");
       else cycleDialogEntries(true);
       return true;
     }
@@ -1360,6 +1370,7 @@ Item {
         entryKey: page.asked?.key ?? "asked"
         width: column.width
         lead: true
+        linkAt: "asked"
         selected: page.keyboardFocused && page.activeItemKey === "asked"
         onSelectedChanged: if (selected) page.ensureVisible(askedEntry)
       }
@@ -1373,6 +1384,7 @@ Item {
           required property int index
           entry: modelData
           entryKey: modelData?.key || ("entry:" + index)
+          linkAt: String(index)
           width: column.width
           selected: page.keyboardFocused && page.activeItemKey === "entry:" + index
           // A refresh rebuilds the entries (a reply landing, its new ID); a rebuilt one under the cursor has no place
@@ -1551,6 +1563,9 @@ Item {
     property string entryKey: ""
     property bool lead: false
     property bool selected: false
+    // Its links' stops in the keyboard cursor: "link:" + LINKAT + ":" + each one's place (keys.mjs taskDetailItems).
+    property string linkAt: ""
+    readonly property var links: page.entryLinks(entry)
     readonly property bool open: page.entryOpen(entryKey !== "" ? entryKey : (entry?.key ?? ""), lead)
     function toggle() { page.toggleSingleEntry(entryKey !== "" ? entryKey : (entry?.key ?? ""), lead); }
     // Who signed it (heading.mjs participant): a roster clanker by name, a harness, or nobody in particular; and the
@@ -1620,7 +1635,7 @@ Item {
       visible: !e.narration
       x: e.mine ? e.width - width : e.agentNote ? 36 : 0
       y: e.agentNote ? 6 : 0
-      width: Math.min(e.cap, Math.max(who.implicitWidth, folded.implicitWidth, 60) + 24)
+      width: Math.min(e.cap, Math.max(who.implicitWidth, folded.implicitWidth, fileButtons.implicitWidth, 60) + 24)
       height: inner.implicitHeight + 18
       Inked {
         anchors.fill: parent
@@ -1677,6 +1692,55 @@ Item {
             Words {
               id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.open(link)
               HoverHandler { enabled: words.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
+            }
+          }
+        }
+        // Its files and sessions, one button each, opened by a click or by Return with the keyboard cursor on it (j
+        // and k step onto them after the entry), whether the entry is folded or open.
+        Column {
+          id: fileButtons
+          visible: e.links.length > 0
+          topPadding: 4
+          spacing: 4
+          Repeater {
+            model: e.links
+            delegate: Item {
+              id: fileButton
+              required property var modelData
+              required property int index
+              readonly property bool selected: page.keyboardFocused && page.activeItemKey === "link:" + e.linkAt + ":" + index
+              // As the entries: only the cursor moving brings it into view, never a rebuild under it.
+              property bool laidOut: false
+              Component.onCompleted: Qt.callLater(() => { fileButton.laidOut = true; })
+              onSelectedChanged: if (selected && laidOut) page.ensureVisible(fileButton)
+              width: Math.min(e.cap - 24, fileWords.implicitWidth + 20)
+              implicitWidth: fileWords.implicitWidth + 20
+              height: fileWords.implicitHeight + 10
+              Accessible.role: Accessible.Button
+              Accessible.name: "Open " + modelData.text
+              Inked {
+                anchors.fill: parent
+                radius: 4
+                edge: fileButton.selected ? Theme.accent : Theme.edge
+                filled: fileButton.selected
+                fill: Qt.alpha(Theme.accent, 0.12)
+                lift: 0
+                lineWidth: fileButton.selected ? 2.5 : 1.25
+              }
+              Words {
+                id: fileWords
+                x: 10; y: 5
+                width: parent.width - 20
+                role: "meta"
+                elide: Text.ElideMiddle
+                text: (modelData.target.startsWith("herdr:") ? (Theme.consoleLook ? "> " : "▸ ") : (Theme.consoleLook ? "# " : "▤ ")) + modelData.text
+                color: e.noteInk
+              }
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.open(fileButton.modelData.target)
+              }
             }
           }
         }

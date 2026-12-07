@@ -80,4 +80,24 @@ class DocketTest {
         assertFalse(landed(withId, outline, JSONObject().put("change", JSONObject().put("action", "state"))))
         assertEquals(null, landedEntry(withId, outline, null))
     }
+
+    @Test fun aRefusedReplyComesBackAheadOfANewerDraft() {
+        val same = { a: String, b: String -> a == b }
+        // Written and attached meanwhile: both kept, the refused one first, no file twice.
+        assertEquals("SecondDraft\n\nThirdDraft" to listOf("recent-27.jpg", "recent-28.jpg"),
+            putBack("SecondDraft", listOf("recent-27.jpg"), "ThirdDraft", listOf("recent-28.jpg"), same))
+        assertEquals("a" to listOf("x", "y"), putBack("a", listOf("x"), "a", listOf("x", "y"), same))
+        // An empty composer takes it back as it was; nothing sent leaves the newer draft alone.
+        assertEquals("a" to listOf("x"), putBack("a", listOf("x"), " ", emptyList(), same))
+        assertEquals("b" to listOf("y"), putBack("", emptyList(), "b", listOf("y"), same))
+    }
+
+    @Test fun aNewMessageScrollsIntoViewOnlyNearTheEnd() {
+        // The composer (the last of 30 items) in view: the reply that lands comes into view.
+        assertTrue(nearEnd(29, 30))
+        assertTrue(nearEnd(26, 30))
+        // Scrolled back to read: it stays there, whoever wrote the new message.
+        assertFalse(nearEnd(25, 30))
+        assertFalse(nearEnd(8, 30))
+    }
 }

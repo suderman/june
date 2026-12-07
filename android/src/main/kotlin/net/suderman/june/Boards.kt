@@ -266,8 +266,18 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
     }
     val user = link.agents?.optString("user") ?: ""
     val roster = link.agents?.optJSONArray("roster").objects().mapNotNull { it.optJSONObject("card") }
-    val page by produceState<JSONObject?>(null, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
+    // Whose heading PAGE holds: the slot of the key it was read under (K), which follows that heading to a new ID.
+    // FlipCards keeps this composable for the next task, and for a moment after a flip K is still the last task's,
+    // so the slot goes by K, never by the page's own key.
+    val readSlot = PageSlots.of(k)
+    val pageSlot = remember { arrayOf("") }
+    val page by produceState<JSONObject?>(null, readSlot, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
         val text = fetched?.optString("text") ?: ""
+        // Not read yet under the key the page just moved to (the ID a reply gave it): the copy read under the old key,
+        // the same heading, stands in until then, so Dialog keeps its entries and the reader's place instead of
+        // falling back to the boards' copy and back. Another task's page never stands in.
+        if (fetched == null && value != null && pageSlot[0] == readSlot) return@produceState
+        pageSlot[0] = readSlot
         value = if (fetched == null || fetched.has("error") || text.isEmpty()) null else runCatching {
             // Its relative file: links start from its Org file's folder, which the read names (heading.mjs fromHeadingFile).
             JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "", fetched.optString("dir"))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }

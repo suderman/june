@@ -1895,6 +1895,11 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(tv({ view: "properties", viewCount: 1, renamable: true }), ["title", "prop:0"]);
 	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", earlierCount: 1, stateCount: 3, assignable: true, datable: true }), ["ticket", "moveTo", "handTo", "schedule", "deadline", "asked", "entry:0", "reply"]);
 	assert.deepEqual(tv({ view: "task", viewCount: 0 }), ["ticket", "view"]);
+	// An entry's file and session links follow it as stops of their own, named by the entry and their place in it.
+	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", askedLinks: 1, earlierCount: 2, earlierLinks: [0, 2] }), ["ticket", "asked", "link:asked:0", "entry:0", "entry:1", "link:1:0", "link:1:1", "reply"]);
+	const linkStop = K.taskDetailItems({ view: "dialog", earlierCount: 2, earlierKeys: ["k0", "k1"], earlierLinks: [0, 2] }).find(x => x.key === "link:1:1");
+	assert.deepEqual([linkStop.kind, linkStop.group, linkStop.entry, linkStop.link, linkStop.entryKey], ["link", "view", 1, 1, "k1"]);
+	assert.deepEqual(tv({ view: "task", viewCount: 1, earlierCount: 1, earlierLinks: [3] }), ["ticket", "check:0"]);
 	assert.equal(K.taskDetailItems({ view: "task" }).at(-1).group, "view");
 
 	// Continuous horizontal navigation across columns + visual section bars.

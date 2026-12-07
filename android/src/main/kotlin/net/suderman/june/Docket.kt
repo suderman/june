@@ -283,6 +283,24 @@ internal fun dialogAtNewest(from: String, view: String): Boolean = view == "dial
 /** A reply on its way: its words and files, put back in the composer if it is refused. */
 private class Sent(val text: String, val files: List<Attachment>)
 
+/**
+ * A refused reply back in the composer, as desktop's TaskDetail does it: its words SENT ahead of the words written since
+ * (NOW), unless they are the same, and its files ahead of any added since, none twice (SAME). The composer's words and
+ * files after it.
+ */
+internal fun <F> putBack(sent: String, sentFiles: List<F>, now: String, files: List<F>, same: (F, F) -> Boolean): Pair<String, List<F>> {
+    val words = when {
+        now.isBlank() -> sent
+        sent.isBlank() || now == sent -> now
+        else -> sent + "\n\n" + now
+    }
+    return words to (sentFiles + files.filter { f -> sentFiles.none { same(it, f) } })
+}
+
+/** Whether a list whose last item in view is LASTVISIBLE of TOTAL shows the newest, or nearly: a new message there
+ * comes into view; further up, the reader keeps their place. */
+internal fun nearEnd(lastVisible: Int, total: Int): Boolean = lastVisible >= total - 4
+
 /** A picture read for a reply is JPEG, whatever the picker called it: its name says so, so Org links open it right. */
 internal fun replyFileName(name: String, mimeType: String): String =
     if (mimeType == "image/jpeg" && !name.lowercase().let { it.endsWith(".jpg") || it.endsWith(".jpeg") }) name.substringBeforeLast('.', name) + ".jpg" else name
@@ -436,13 +454,16 @@ internal fun TaskDocket(
     val picks = remember(slot) { ReplyPicks(context, pending) }
     val photos = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(ReplyFiles)) { picks.take(it) } else null
     val documents = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { picks.take(it) } else null
-    // A reply that was refused comes back to the composer, words and files, so nothing is lost.
+    // A reply that was refused comes back to the composer, words and files, ahead of anything written or attached
+    // meanwhile, so neither is lost.
     var sending by remember(slot) { mutableStateOf<Sent?>(null) }
     LaunchedEffect(notice, sending) {
         val s = sending ?: return@LaunchedEffect
         if (notice.isNotEmpty() && !replySaved(notice)) {
-            if (reply.isBlank()) onReply(s.text)
-            if (pending.isEmpty()) pending.addAll(s.files)
+            val (words, files) = putBack(s.text, s.files, reply, pending.toList()) { a, b -> a === b || (a.mediaId != null && a.mediaId == b.mediaId) }
+            if (words != reply) onReply(words)
+            if (files != pending.toList()) { pending.clear(); pending.addAll(files) }
+            if (files.size > ReplyFiles) picks.note = "at most $ReplyFiles files a reply"
             sending = null
         } else if (replySaved(notice)) sending = null
     }
@@ -946,15 +967,14 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
             arrived()
         }
     }
-    // A new message (a reply sent here, or one written elsewhere) comes into view when the reader is near the newest,
-    // and so does the user's own reply, wherever they had scrolled. Opening the view is not a new message.
+    // A new message (a reply sent here, or one written elsewhere) comes into view when the reader is near the newest.
+    // A reply is sent from the composer at the end, so it lands in view; a reader who scrolled back up meanwhile stays
+    // where they are. Opening the view is not a new message.
     var seen by remember { mutableStateOf(thread.size) }
     LaunchedEffect(thread.size) {
         if (thread.size <= seen) { seen = thread.size; return@LaunchedEffect }
         seen = thread.size
-        val mine = thread.lastOrNull { it.optString("kind") == "message" }?.optJSONObject("who")?.optString("kind") == "user"
-        val near = (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4
-        if (near || mine) list.animateScrollToItem(end)
+        if (nearEnd(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0, list.layoutInfo.totalItemsCount)) list.animateScrollToItem(end)
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
