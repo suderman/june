@@ -167,6 +167,19 @@ class Link(private val context: Context) {
         private set
 
     /**
+     * Headings a reply's answer gave an ID, new key to old, until the boards read them under it (Docket.kt
+     * stillMoved): the page finds its task by the old key meanwhile (Boards.kt editedTask). Unlike the pending edit,
+     * this does not lapse when "saved" settles or when the next edit goes, so a slow board refresh keeps the page.
+     */
+    var movedKeys: Map<String, String> by mutableStateOf(emptyMap())
+        private set
+    private fun settleMoves() {
+        val a = agents ?: return
+        val g = agenda ?: return
+        if (movedKeys.isNotEmpty()) movedKeys = stillMoved(movedKeys) { k -> a.optJSONObject("tasks")?.has(k) == true || g.optJSONObject("tasks")?.has(k) == true }
+    }
+
+    /**
      * Each task's outbox, as shell.qml pendingEdits: { key: { applied, change, queue, id, done, at, undo } } and seen,
      * the reviews opened since the last agents board. board.mjs draws it all as made. One edit goes at a time and taps
      * meanwhile queue behind it, the same kind settling on the last (board.mjs enqueue); a refusal, a dropped link or
@@ -849,6 +862,8 @@ class Link(private val context: Context) {
                                 // The open page keeps its view, place, draft and files under the new key (PageSlots).
                                 PageSlots.moved(it, now)
                                 LastViews[it]?.let { v -> LastViews[now] = v }
+                                movedKeys = movedKeys + (now to it)
+                                settleMoves()
                                 taskMoved = it to now
                             }
                             val rest = nextQueued(held.optJSONObject("change"), held.optJSONArray("queue"))
@@ -875,6 +890,7 @@ class Link(private val context: Context) {
                             val current = ticket
                             if (current != null) agenda?.let { AgendaStore.save(context, current, it, agendaRevision) }
                             settlePending()
+                            settleMoves()
                         }
                         "deploy" -> if (reply.optString("requestId") == deployPendingId && deployPendingId.isNotEmpty()) {
                             deployPendingId = ""
@@ -913,6 +929,7 @@ class Link(private val context: Context) {
                             agentsFetching = false
                             if (pending.has("seen")) changePending { it.remove("seen") }
                             settlePending()
+                            settleMoves()
                         }
                         "reply" -> notice = reply.optString("text")
                         "error" -> {

@@ -204,9 +204,10 @@ private fun Link.boardTask(key: String): JSONObject? =
     }
 
 /** As board.mjs movedTask: a task an edit just gave a new key (an ID), found by the key it had until the boards read
- * it again, and named by the new one, so its page stays open and the next edit goes to that key. */
+ * it again (Link.movedKeys, which outlasts the pending edit), and named by the new one, so its page stays open and the
+ * next edit goes to that key. */
 private fun Link.editedTask(key: String): JSONObject? {
-    val from = pending.optJSONObject(key)?.optString("from")?.takeIf { it.isNotEmpty() && it != key } ?: return null
+    val from = (pending.optJSONObject(key)?.optString("from")?.takeIf { it.isNotEmpty() } ?: movedKeys[key])?.takeIf { it != key } ?: return null
     return boardTask(from)?.let { JSONObject(it.toString()).put("key", key) }
 }
 

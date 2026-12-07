@@ -151,6 +151,14 @@ internal object PageSlots {
     fun of(key: String): String = slots[key] ?: key
 }
 
+/**
+ * The moves an answer made (a reply gave a heading its ID: new key to the key it had) that the boards have yet to read:
+ * kept while ONBOARDS finds the old key but not the new one, so the open page finds its task by the old key however
+ * long the boards take, and dropped once they show the new key, or neither (the task left the boards).
+ */
+internal fun stillMoved(moves: Map<String, String>, onBoards: (String) -> Boolean): Map<String, String> =
+    moves.filter { (now, was) -> !onBoards(now) && onBoards(was) }
+
 /** As board.mjs replying: whether a pending edit ({ change, queue, done }) has a reply on its way, which can give a
  * heading its ID. The dispatcher's claim gives one too, but that opens the page afresh, as before. */
 internal fun replying(entry: JSONObject?): Boolean {

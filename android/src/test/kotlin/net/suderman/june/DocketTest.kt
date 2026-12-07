@@ -92,6 +92,15 @@ class DocketTest {
         assertEquals("b" to listOf("y"), putBack("", emptyList(), "b", listOf("y"), same))
     }
 
+    @Test fun aMoveLastsUntilTheBoardsReadTheNewKey() {
+        val moves = mapOf("id:new" to "f.org::*Nu", "id:gone" to "f.org::*Left")
+        // The boards still carry the old key, however long after the answer: kept. The other task left them: dropped.
+        assertEquals(mapOf("id:new" to "f.org::*Nu"), stillMoved(moves) { it == "f.org::*Nu" })
+        // They read it under the new key: dropped.
+        assertEquals(emptyMap<String, String>(), stillMoved(moves) { it == "id:new" || it == "f.org::*Nu" })
+        assertEquals(emptyMap<String, String>(), stillMoved(moves) { it == "id:new" })
+    }
+
     @Test fun aNewMessageScrollsIntoViewOnlyNearTheEnd() {
         // The composer (the last of 30 items) in view: the reply that lands comes into view.
         assertTrue(nearEnd(29, 30))
