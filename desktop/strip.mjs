@@ -175,6 +175,35 @@ export function linkKind(url) {
 	return null;
 }
 
+/**
+ * A link marked to open in its external app even where June would show it herself: the task sheet's own Emacs link,
+ * which would otherwise open the sheet it is on.
+ */
+export const EXTERNAL = "external:";
+
+/**
+ * The task a file link names, as a board key, or "" when it names none the boards know: a link to an Org heading
+ * (file:~/org/FILE::*Title, or *Path/Title, or ::LINE) opens that task's sheet rather than Emacs. FILE is under ~/org, as the
+ * boards name files; the search may carry a TODO keyword, a priority or tags, which Org's own search ignores.
+ */
+export function taskKeyOfLink(url, tasks) {
+	const m = /^file:(?:~|\/home\/[^/]+|\/root)\/org\/([^:]+\.org)::(\*.+|[1-9]\d*)$/.exec(String(url ?? ""));
+	if (!m || !tasks) return "";
+	const file = m[1];
+	// FILE::LINE, as board.mjs taskLink writes a task's link: the heading on that line.
+	if (!m[2].startsWith("*")) {
+		for (const key in tasks) if (tasks[key]?.file === file && tasks[key].line === Number(m[2])) return key;
+		return "";
+	}
+	const words = m[2].slice(1).trim().replace(/\s+:[\w@#%:]+:\s*$/, "").replace(/^[A-Z]{2,}\s+/, "").replace(/^\[#[A-Z0-9]\]\s+/, "").trim();
+	for (const key in tasks) {
+		const t = tasks[key];
+		if (!t || t.file !== file || typeof t.title !== "string") continue;
+		if (words === t.title || words === (t.path ?? []).concat([t.title]).join("/")) return key;
+	}
+	return "";
+}
+
 /** The entry id a june:at/ENTRY link names, or undefined for any other link. */
 export function momentOf(url) {
 	const match = /^june:at\/([1-9]\d{0,15})$/.exec(url);

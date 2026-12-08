@@ -68,3 +68,22 @@ test("markup of no words is nothing, not an error", () => {
 	assert.equal(markup(undefined), "");
 	assert.equal(markup(null), "");
 });
+
+test("a file link to an Org heading the boards know names that task, so it opens as a sheet", async () => {
+	const { taskKeyOfLink } = await import("../desktop/strip.mjs");
+	const tasks = {
+		"id:aaaa": { file: "work/suderman/june/june.org", title: "Finish the desktop's embedded terminal", path: [] },
+		"life/home.org::*Garage/Fix the door": { file: "life/home.org", title: "Fix the door", path: ["Garage"] },
+	};
+	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::*Finish the desktop's embedded terminal", tasks), "id:aaaa");
+	assert.equal(taskKeyOfLink("file:/home/jon/org/work/suderman/june/june.org::*PROG Finish the desktop's embedded terminal :kit:", tasks), "id:aaaa", "keyword and tags ignored");
+	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Garage/Fix the door", tasks), "life/home.org::*Garage/Fix the door");
+	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Fix the door", tasks), "life/home.org::*Garage/Fix the door");
+	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Paint the fence", tasks), "", "not a task the boards know");
+	assert.equal(taskKeyOfLink("file:~/org/life/home.org", tasks), "", "a file, not a heading");
+	assert.equal(taskKeyOfLink("file:~/src/suderman/june/README.org::*Install", tasks), "", "outside ~/org");
+	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Fix the door", null), "");
+	tasks["id:aaaa"].line = 42;
+	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::42", tasks), "id:aaaa", "a line, as taskLink writes it");
+	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::43", tasks), "");
+});

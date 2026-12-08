@@ -87,12 +87,12 @@ FloatingWindow {
     if (acts.length === 0) return;
     const first = acts[0];
     if (first.kind === "artifact" || first.kind === "file") preview.show(first.item);
-    else if (first.kind === "link") win.shell.openLink(first.url);
+    else if (first.kind === "link") win.shell.openLink(first.url, true);
   }
   function activateHint(h) {
     if (!h) return;
     if (h.kind === "artifact" || h.kind === "file") preview.show(h.item);
-    else if (h.kind === "link" && h.url) win.shell.openLink(h.url);
+    else if (h.kind === "link" && h.url) win.shell.openLink(h.url, true);
     else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
   }
   function handleNormalKey(event) {
@@ -412,7 +412,7 @@ FloatingWindow {
     onRosterEdit: edit => win.shell.editRoster(edit)
       deployNotice: win.shell.deployNotice
       onDeploy: request => win.shell.deploy(request)
-      onVisit: (host, terminal) => win.shell.showSession(host, terminal)
+      onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
@@ -426,7 +426,7 @@ FloatingWindow {
       keyboardFocused: win.normalMode && win.activeColumn === "agents"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
       onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-      onOpen: link => win.shell.openLink(link)
+      onOpen: link => win.shell.openLink(link, true)
     }
     ProjectsBoard {
       id: narrowProjects
@@ -456,7 +456,7 @@ FloatingWindow {
       keyboardFocused: win.normalMode && win.activeColumn === "projects"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
       onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-      onOpen: link => win.shell.openLink(link)
+      onOpen: link => win.shell.openLink(link, true)
     }
 
     StripList {
@@ -483,7 +483,7 @@ FloatingWindow {
       attached: win.shell.attached
       onPreview: item => preview.show(item)
       onCopyText: text => Quickshell.clipboardText = text
-      onLink: url => win.shell.openLink(url)
+      onLink: url => win.shell.openLink(url, true)
       marked: win.shell.markedPanel
       keyboardFocused: win.normalMode && win.activeColumn === "chat"
       Connections { target: win.shell; function onLanded(panel) { strip.land(panel); } }
@@ -590,7 +590,7 @@ FloatingWindow {
     onRosterEdit: edit => win.shell.editRoster(edit)
       deployNotice: win.shell.deployNotice
       onDeploy: request => win.shell.deploy(request)
-      onVisit: (host, terminal) => win.shell.showSession(host, terminal)
+      onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
@@ -606,7 +606,7 @@ FloatingWindow {
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
     onLaunchTerminal: win.shell.openTerminal(true)
-    onOpen: link => win.shell.openLink(link)
+    onOpen: link => win.shell.openLink(link, true)
   }
   ProjectsBoard {
     id: wideProjects
@@ -636,7 +636,7 @@ FloatingWindow {
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
     onLaunchEditor: win.shell.openApp("editor")
-    onOpen: link => win.shell.openLink(link)
+    onOpen: link => win.shell.openLink(link, true)
   }
 
   // Subtle top focus rail indicating which wide column owns NORMAL-mode keys.
@@ -662,7 +662,8 @@ FloatingWindow {
     open: win.shell.windowTerminalOpen && win.visible
     live: win.visible
     onClose: win.shell.windowTerminalOpen = false
-    onExternal: (host, terminal) => win.shell.showSession(host, terminal)
+    onExternal: (host, terminal, link) => win.shell.openHerdr(host, terminal, link)
+    ask: win.shell.terminalAsk
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

@@ -227,11 +227,28 @@ ShellRoot {
     appLauncher.running = true;
     return true;
   }
-  // Opens a link from June's words as Strip.linkKind allows: a web page in the browser, an agent's session through
-  // herdr-link, a file in Emacs through emacsclient. Returns whether it opened, so the desktop client can step aside for what did.
-  function openLink(url) {
+  // Opens a link from June's words as Strip.linkKind allows: a web page in the browser, a file in Emacs through
+  // emacsclient. Returns whether it opened outside, so the desktop client can step aside for what did. A session link opens the embedded terminal and a link to a task its sheet, both here; Herdr and Emacs are a step
+  // further, from there. "external:" (Strip.EXTERNAL) marks a link for its app straight away, as the sheet's Emacs
+  // link is. INWINDOW: the link came from the ordinary window, which shows the terminal itself.
+  function openLink(url, inWindow) {
+    url = String(url ?? "");
+    const outside = url.startsWith(Strip.EXTERNAL);
+    if (outside) url = url.slice(Strip.EXTERNAL.length);
     const kind = Strip.linkKind(url);
     if (kind === "web") return Qt.openUrlExternally(url);
+    if (!outside && kind === "herdr" && embeddedTerminal) {
+      visitSession("", "", url, inWindow === true);
+      return false;
+    }
+    if (!outside && kind === "file") {
+      const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
+      if (key !== "") {
+        openAgents(key);
+        if (!shown && !windowShown) show();
+        return false;
+      }
+    }
     // A moment in June's history opens here, in the strip, which stays.
     if (kind === "moment") {
       openMoment(Strip.momentOf(url));
@@ -354,6 +371,22 @@ ShellRoot {
       return;
     }
     if (openApp("terminal") && !inWindow) hide();
+  }
+  // The session a link, a worker row or a deploy names, asked of both terminal overlays ({host, terminal, link, seq}).
+  property var terminalAsk: null
+  // A session in the embedded terminal: by HOST and TERMINAL, or by its herdr: LINK; Herdr itself without the module.
+  function visitSession(host, terminal, link, inWindow) {
+    if (!embeddedTerminal) { openHerdr(host, terminal, link); return; }
+    terminalAsk = { host: host ?? "", terminal: terminal ?? "", link: link ?? "", seq: (terminalAsk?.seq ?? 0) + 1 };
+    openTerminal(inWindow);
+  }
+  // The step out from the terminal: the session in the Herdr app.
+  function openHerdr(host, terminal, link) {
+    if (host && terminal) { showSession(host, terminal); return; }
+    if (!link || linker.running) return;
+    linker.command = ["herdr-link", "jump", link];
+    linker.running = true;
+    hide();
   }
   // The device token, read afresh for each terminal stream's hello.
   function terminalToken() { tokenFile.reload(); return tokenFile.text().trim(); }
@@ -553,6 +586,8 @@ ShellRoot {
   property var agentsRequest: null
   function openAgents(task) {
     agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
+    terminalOpen = false;
+    windowTerminalOpen = false;
     windowTab = "agents";
     overlayTab = "agents";
     pageOpen = false;
@@ -899,7 +934,7 @@ ShellRoot {
     perched: live.shown
     perchBottom: live.panelTopFromBottom
     showKeyBadges: live.shown && live.normalMode
-    onVisit: (host, terminal) => root.showSession(host, terminal)
+    onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
   }
 
   FileView { id: tokenFile; path: Quickshell.env("JUNE_DESKTOP_TOKEN_FILE") || ""; blockLoading: true }
@@ -1212,7 +1247,7 @@ ShellRoot {
       deployPendingId = "";
       deployNotice = { text: "", busy: false };
       fetchBoards(false, true);
-      showSession(reply.host, reply.terminal);
+      visitSession(reply.host, reply.terminal, "", windowShown && !shown);
       return;
     }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === deployPendingId) {
@@ -1657,9 +1692,9 @@ ShellRoot {
     Shortcut { sequence: "Ctrl+P"; onActivated: list.page(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
     Shortcut { sequence: "Alt+1"; onActivated: root.openTerminal() }
-    Shortcut { sequence: "Alt+2"; enabled: !boardsPaper.fits; onActivated: root.overlayTab = "agents" }
-    Shortcut { sequence: "Alt+3"; enabled: !boardsPaper.fits; onActivated: root.overlayTab = "chat" }
-    Shortcut { sequence: "Alt+4"; enabled: !boardsPaper.fits; onActivated: root.overlayTab = "projects" }
+    Shortcut { sequence: "Alt+2"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.overlayTab = "agents"; } }
+    Shortcut { sequence: "Alt+3"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.overlayTab = "chat"; } }
+    Shortcut { sequence: "Alt+4"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.overlayTab = "projects"; } }
     Shortcut { sequence: "Alt+5"; onActivated: if (root.openApp("editor")) root.hide() }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.
@@ -1766,7 +1801,7 @@ ShellRoot {
             onRosterEdit: edit => root.editRoster(edit)
             deployNotice: root.deployNotice
             onDeploy: request => root.deploy(request)
-            onVisit: (host, terminal) => root.showSession(host, terminal)
+            onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
             dispatch: root.agentsBoard?.dispatch ?? null
             pending: root.pendingEdits
             onEdit: (key, change) => root.editTask(key, change)
@@ -1863,8 +1898,11 @@ ShellRoot {
             height: 46
             tab: root.overlayTab
             needs: root.agentsView.needs.length
+            terminalOn: root.terminalOpen
             onChooseTab: name => {
-              if (root.overlayTab === name) {
+              // From the terminal, a tab only leaves it for that page.
+              if (root.terminalOpen) { root.terminalOpen = false; root.overlayTab = name; }
+              else if (root.overlayTab === name) {
                 if (name === "agents") overlayAgents.resetHome();
                 else if (name === "projects") overlayProjects.resetHome();
                 else if (name === "chat") root.backToToday();
@@ -1954,7 +1992,7 @@ ShellRoot {
     onRosterEdit: edit => root.editRoster(edit)
             deployNotice: root.deployNotice
             onDeploy: request => root.deploy(request)
-            onVisit: (host, terminal) => root.showSession(host, terminal)
+            onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
     dispatch: root.agentsBoard?.dispatch ?? null
     pending: root.pendingEdits
     onEdit: (key, change) => root.editTask(key, change)
@@ -2031,17 +2069,23 @@ ShellRoot {
       Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     }
 
-    // The Terminal tab, over everything in the panel until closed (TerminalOverlay.qml).
+    // The Terminal tab (TerminalOverlay.qml): with the boards beside the strip, over everything until closed; without
+    // them, a page in the strip above its tab bar, the composer under it.
     TerminalOverlay {
       id: terminalOverlay
+      docked: !boardsPaper.fits
+      parent: docked ? page : window.contentItem
+      z: 10
       anchors.fill: parent
+      anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin + 4 : 0
+      ask: root.terminalAsk
       url: root.url
       token: () => root.terminalToken()
       board: root.agentsBoard
       open: root.terminalOpen && root.shown
       live: root.shown
       onClose: root.terminalOpen = false
-      onExternal: (host, terminal) => root.showSession(host, terminal)
+      onExternal: (host, terminal, link) => root.openHerdr(host, terminal, link)
       onUnavailable: root.terminalUnavailable(false)
     }
 

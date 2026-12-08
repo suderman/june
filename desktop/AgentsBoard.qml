@@ -754,7 +754,16 @@ Item {
         x: 10
         width: parent.width - 20
         height: action.height
-        PressTab { id: action; anchors.right: parent.right; text: card.need.action; kind: card.urgent ? "primary" : "secondary"; small: true; onClicked: board.open(card.need.link) }
+        // Here, not in an app: a session in the embedded terminal, a task on its sheet (Herdr and Emacs are a step on).
+        PressTab {
+          id: action
+          readonly property bool session: String(card.need.link ?? "").startsWith("herdr:")
+          anchors.right: parent.right
+          text: session ? "Open terminal" : "Open task"
+          kind: card.urgent ? "primary" : "secondary"
+          small: true
+          onClicked: session ? board.open(card.need.link) : board.show(card.need.task, card.need.link)
+        }
       }
     }
   }

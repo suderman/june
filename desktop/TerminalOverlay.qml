@@ -21,9 +21,20 @@ Item {
   property bool choosing: false
   // A page among the tabs rather than over everything: no dark ground or margins, and no close, since the tabs leave it.
   property bool docked: false
+  // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
+  // does not list it yet.
+  property var ask: null
+  property bool asked: false
+  onAskChanged: {
+    if (!ask) return;
+    target = { host: ask.host ?? "", terminal: ask.terminal ?? "", link: ask.link ?? "" };
+    asked = true;
+    choosing = false;
+    Qt.callLater(focusScreen);
+  }
 
   signal close()
-  signal external(string host, string terminal)
+  signal external(string host, string terminal, string link)
   signal unavailable()
 
   readonly property var agents: Terms.terminalAgents(board)
@@ -39,8 +50,16 @@ Item {
   }
   function choose(agent) {
     target = agent.target;
+    asked = false;
     choosing = false;
     focusScreen();
+  }
+  // A session the board does not list: what its link and the attach say.
+  function sessionName() {
+    const s = pane?.stream;
+    if (s?.attachedHost && s?.attachedTerminal) return (s.agent ? s.agent[0].toUpperCase() + s.agent.slice(1) + " · " : "") + s.attachedHost + "/" + s.attachedTerminal;
+    const m = /^herdr:([^/]+)\/([a-z]+):/.exec(target?.link ?? "");
+    return m ? m[2][0].toUpperCase() + m[2].slice(1) + " · " + m[1] : "Session";
   }
   function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); }
 
@@ -48,7 +67,7 @@ Item {
   onOpenChanged: {
     if (open) console.info("terminal overlay: board", board === null ? "null" : typeof board, "workers", board?.workers?.length ?? "none", "agents", agents.length);
     choosing = false;
-    if (open && !current && agents.length > 0) target = agents[0].target;
+    if (open && !current && !asked && agents.length > 0) target = agents[0].target;
     if (open) Qt.callLater(focusScreen);
   }
 
@@ -88,7 +107,7 @@ Item {
           spacing: 8
           Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
           Text {
-            text: overlay.current ? overlay.current.name : overlay.agents.length ? "Choose an agent" : "No agent terminals"
+            text: overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
             color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -117,8 +136,10 @@ Item {
         LineButton {
           objectName: "terminalHerdr"
           label: "Open in Herdr"
-          visible: overlay.current !== null
-          onClicked: overlay.external(overlay.current.target.host, overlay.current.target.terminal)
+          visible: overlay.current !== null || (overlay.target?.link ?? "") !== ""
+          onClicked: overlay.current
+            ? overlay.external(overlay.current.target.host, overlay.current.target.terminal, overlay.current.target.link)
+            : overlay.external(overlay.pane?.stream?.attachedHost ?? "", overlay.pane?.stream?.attachedTerminal ?? "", overlay.target.link)
         }
         LineButton { objectName: "terminalClose"; label: "✕"; visible: !overlay.docked; onClicked: overlay.close() }
       }
