@@ -8,6 +8,8 @@ Item {
 
   property string tab: "chat"
   property int needs: 0
+  // The embedded terminal is the page on show (TerminalOverlay docked over the content), so its icon is the selected one.
+  property bool terminalOn: false
   signal chooseTab(string name)
   signal launch(string app)
 
@@ -37,7 +39,7 @@ Item {
       model: bar.items
       delegate: Item {
         required property var modelData
-        readonly property bool selected: Boolean(modelData.page) && bar.tab === modelData.page
+        readonly property bool selected: bar.terminalOn ? modelData.kind === "terminal" : Boolean(modelData.page) && bar.tab === modelData.page
         width: bar.width / bar.items.length
         height: bar.height
 

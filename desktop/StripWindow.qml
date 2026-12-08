@@ -247,9 +247,9 @@ FloatingWindow {
   Shortcut { sequence: "Ctrl+W"; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.shell.openTerminal(true) }
-  Shortcut { sequence: "Alt+2"; enabled: !win.layout.columns; onActivated: win.shell.windowTab = "agents" }
-  Shortcut { sequence: "Alt+3"; enabled: !win.layout.columns; onActivated: win.shell.windowTab = "chat" }
-  Shortcut { sequence: "Alt+4"; enabled: !win.layout.columns; onActivated: win.shell.windowTab = "projects" }
+  Shortcut { sequence: "Alt+2"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowTab = "agents"; } }
+  Shortcut { sequence: "Alt+3"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowTab = "chat"; } }
+  Shortcut { sequence: "Alt+4"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowTab = "projects"; } }
   Shortcut { sequence: "Alt+5"; onActivated: win.shell.openApp("editor") }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
@@ -544,8 +544,11 @@ FloatingWindow {
       anchors.bottomMargin: 6
       tab: win.tab
       needs: win.shell.agentsView.needs.length
+      terminalOn: win.shell.windowTerminalOpen
       onChooseTab: name => {
-        if (win.tab === name) {
+        // From the terminal, a tab only leaves it for that page.
+        if (win.shell.windowTerminalOpen) { win.shell.windowTerminalOpen = false; win.shell.windowTab = name; }
+        else if (win.tab === name) {
           if (name === "agents") narrowAgents.resetHome();
           else if (name === "projects") narrowProjects.resetHome();
           else if (name === "chat") win.shell.backToToday();
@@ -648,8 +651,11 @@ FloatingWindow {
   }
 
   // The Terminal tab, over the whole window until closed (TerminalOverlay.qml).
+  // In the narrow layout it is a page above the tab bar; in the wide one, which has no tab bar, it covers the window.
   TerminalOverlay {
     anchors.fill: parent
+    anchors.bottomMargin: docked ? tabBar.height + tabBar.anchors.bottomMargin + 4 : 0
+    docked: !win.layout.columns
     url: win.shell.url
     token: () => win.shell.terminalToken()
     board: win.shell.agentsBoard

@@ -19,6 +19,8 @@ Item {
   // The terminal on show, {host, terminal, link}; the board's first agent when none was chosen.
   property var target: null
   property bool choosing: false
+  // A page among the tabs rather than over everything: no dark ground or margins, and no close, since the tabs leave it.
+  property bool docked: false
 
   signal close()
   signal external(string host, string terminal)
@@ -44,21 +46,23 @@ Item {
 
   visible: open
   onOpenChanged: {
+    if (open) console.info("terminal overlay: board", board === null ? "null" : typeof board, "workers", board?.workers?.length ?? "none", "agents", agents.length);
     choosing = false;
     if (open && !current && agents.length > 0) target = agents[0].target;
     if (open) Qt.callLater(focusScreen);
   }
 
-  Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.86 }
+  Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.86; visible: !overlay.docked }
   // A click on the ground closes it; one on the terminal or its line does not.
-  MouseArea { anchors.fill: parent; onClicked: overlay.close() }
+  MouseArea { anchors.fill: parent; enabled: !overlay.docked; onClicked: overlay.close() }
 
   Rectangle {
     id: card
     objectName: "terminalCard"
     anchors.fill: parent
-    anchors.topMargin: 20; anchors.bottomMargin: 20; anchors.leftMargin: 24; anchors.rightMargin: 24
-    radius: 10
+    anchors.topMargin: overlay.docked ? 0 : 20; anchors.bottomMargin: overlay.docked ? 0 : 20
+    anchors.leftMargin: overlay.docked ? 0 : 24; anchors.rightMargin: overlay.docked ? 0 : 24
+    radius: overlay.docked ? 0 : 10
     color: "#1B1E2B"
     border.color: Qt.rgba(1, 1, 1, 0.08)
     MouseArea { anchors.fill: parent; onClicked: overlay.focusScreen() }
@@ -116,7 +120,7 @@ Item {
           visible: overlay.current !== null
           onClicked: overlay.external(overlay.current.target.host, overlay.current.target.terminal)
         }
-        LineButton { objectName: "terminalClose"; label: "✕"; onClicked: overlay.close() }
+        LineButton { objectName: "terminalClose"; label: "✕"; visible: !overlay.docked; onClicked: overlay.close() }
       }
     }
 
