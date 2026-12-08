@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -133,16 +134,29 @@ private fun ListItem(item: JSONObject, mark: String, ink: Color, muted: Color, l
         role = Role.Checkbox
         stateDescription = if (checked) "checked" else if (partial) "partly done" else "not checked"
     }.clickable { onTick(Tick(item.optInt("line"), words, !checked)) } else Modifier
-    // A checkbox sits on the first line of its words, however many lines they wrap to: both centred on that line.
-    val line = with(LocalDensity.current) { (if (style.lineHeight.isSpecified) style.lineHeight else style.fontSize * 1.3f).toDp() }
-    val box = 22.dp
+    // A checkbox's top meets the top of its words' capitals on their first line, however many lines they wrap to. The
+    // capitals are measured from the font, since Zen Kaku Gothic's sit low in its tall em: a box centred on the line
+    // stood well above the words. The first line's baseline comes from the laid-out text.
+    val density = LocalDensity.current
+    val fonts = LocalFontFamilyResolver.current
+    val capPx = remember(style.fontFamily, style.fontWeight, style.fontSize, density) {
+        val face = fonts.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal).value as? android.graphics.Typeface
+        val bounds = android.graphics.Rect()
+        android.graphics.Paint().apply { typeface = face; textSize = with(density) { style.fontSize.toPx() } }.getTextBounds("H", 0, 1, bounds)
+        bounds.height().toFloat()
+    }
+    val linePx = with(density) { (if (style.lineHeight.isSpecified) style.lineHeight else style.fontSize * 1.3f).toPx() }
+    // Until the text is laid out, a baseline where a line's usually is.
+    var baseline by remember { mutableStateOf(linePx * 0.75f) }
+    val boxTop = with(density) { maxOf(0f, baseline - capPx).toDp() }
     Row(Modifier.fillMaxWidth().padding(start = (18 * depth).dp).heightIn(min = if (boxed) 44.dp else 0.dp).then(tap), verticalAlignment = Alignment.Top) {
-        if (boxed) CheckBox(checked, partial, ink, Modifier.padding(top = 4.dp + maxOf(0.dp, (line - box) / 2), end = 10.dp))
+        if (boxed) CheckBox(checked, partial, ink, Modifier.padding(top = 5.dp + boxTop, end = 10.dp))
         else Text(mark, Modifier.width(if (mark.length > 2) 30.dp else 20.dp), style = style.copy(color = muted, fontWeight = FontWeight.Bold))
         Text(
             runsText(item.optJSONArray("runs"), ink, link, code) { open(it) },
-            Modifier.weight(1f).padding(top = if (boxed) 4.dp + maxOf(0.dp, (box - line) / 2) else 0.dp, bottom = if (boxed) 4.dp else 0.dp),
+            Modifier.weight(1f).padding(top = if (boxed) 5.dp else 0.dp, bottom = if (boxed) 4.dp else 0.dp),
             style = style.copy(color = if (checked) muted else ink, textDecoration = if (checked) TextDecoration.LineThrough else null),
+            onTextLayout = { if (boxed) baseline = it.firstBaseline },
         )
     }
 }
@@ -151,7 +165,7 @@ private fun ListItem(item: JSONObject, mark: String, ink: Color, muted: Color, l
 @Composable
 private fun CheckBox(checked: Boolean, partial: Boolean, ink: Color, modifier: Modifier) {
     val p = LocalPalette.current
-    Box(modifier.size(22.dp).drawBehind {
+    Box(modifier.size(18.dp).drawBehind {
         val w = 2.dp.toPx()
         val r = CornerRadius(if (p.console) 0f else 3.dp.toPx())
         drawRoundRect(if (checked) ink else Color.Transparent, cornerRadius = r)

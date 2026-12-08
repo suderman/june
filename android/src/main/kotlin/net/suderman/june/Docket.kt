@@ -205,12 +205,14 @@ internal fun BackLink(text: String, onClick: () -> Unit, modifier: Modifier = Mo
 @Composable
 private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: () -> Unit, onHold: (() -> Unit)? = null) {
     val p = LocalPalette.current
+    // Console's bracketed word is wider than the glyph's 48 dp square, so it widens the target rather than wrap.
     Box(
-        Modifier.size(48.dp).semantics { role = Role.Button; contentDescription = "Open in $name" }
+        (if (p.console) Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp) else Modifier.size(48.dp))
+            .semantics { role = Role.Button; contentDescription = "Open in $name" }
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onHold).graphicsLayer { alpha = if (enabled) 1f else 0.35f },
         contentAlignment = Alignment.Center,
     ) {
-        if (p.console) Text("[${name.lowercase()}]", style = p.type.number.copy(color = p.surfaceInk))
+        if (p.console) Text("[${name.lowercase()}]", Modifier.padding(horizontal = 4.dp), style = p.type.number.copy(color = p.surfaceInk), maxLines = 1, softWrap = false)
         else Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { glyph(glyph, p.surfaceInk, p.surface) } }
     }
 }

@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -165,7 +166,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
         onDispose { cover?.open?.remove(token) }
     }
     val gate = remember { SheetGate() }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         if (scrim > 0.01f) Box(
             Modifier.fillMaxSize().background(p.pageInk.copy(alpha = scrim))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = open) { onDismiss() },
@@ -215,12 +216,14 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
             val edge = 1.5.dp
             Column(
                 Modifier.fillMaxSize().padding(top = 10.dp).offset { IntOffset(0, pulled.roundToInt()) }
-                    // Wider than the page by its border, so only the top edge and its corners show a line.
+                    // Wider than the page by its border, and longer below, clipped there, so only the top edge and its
+                    // corners show a line: none along the bottom over the navbar, as a board's own bar has none.
                     .layout { measurable, constraints ->
                         val px = edge.roundToPx()
                         val w = constraints.maxWidth + 2 * px
-                        val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                        layout(constraints.maxWidth, placeable.height) { placeable.place(-px, 0) }
+                        val h = constraints.maxHeight + px
+                        val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
+                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-px, 0) }
                     }
                     // Each touch starts a gesture: where the content is now decides whether it can pull.
                     .pointerInput(Unit) {
@@ -233,7 +236,9 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
                     .nestedScroll(pull)
                     .background(p.page, shape).border(edge, p.pageInk, shape)
                     // Taps on the sheet stay on it, not the board behind.
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    // The content ends at the page's bottom, as before, above the clipped strip.
+                    .padding(bottom = edge),
             ) {
                 // The handle, and close: pulling the handle moves the sheet whatever its content's scroll.
                 Box(
