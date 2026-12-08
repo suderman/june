@@ -417,6 +417,33 @@ Item {
     // Its end into view, but never past its top: a paragraph taller than the view shows from its start.
     else if (bottom > flick.contentY + flick.height - 24) flick.contentY = Math.min(maxY, Math.min(top - 24, bottom - flick.height + 24));
   }
+  // The link buttons drawn in the view (entries' files and sessions, the Sessions list), so the to-end arrow can keep
+  // off them: each adds itself while it exists.
+  property var linkButtons: []
+  function addLinkButton(item) { linkButtons.push(item); Qt.callLater(placeToEnd); }
+  function dropLinkButton(item) { const i = linkButtons.indexOf(item); if (i >= 0) linkButtons.splice(i, 1); Qt.callLater(placeToEnd); }
+  // How far the to-end arrow rises from its place above the composer to clear any link button under it, and those
+  // stacked over that one, so it never covers one or takes its click; as low as it can be otherwise.
+  function placeToEnd() {
+    if (!toEnd || !flick) return;
+    if (!toEnd.wanted) { toEnd.clear = 0; return; }
+    const right = flick.width - toEnd.anchors.rightMargin, left = right - toEnd.width;
+    const home = flick.height - 12 - toEnd.lift;
+    let bottom = home;
+    for (let pass = 0, moved = true; moved && pass < 12; pass++) {
+      moved = false;
+      for (const b of linkButtons) {
+        if (!b || !b.visible || b.width <= 0) continue;
+        const r = b.mapToItem(flick, 0, 0, b.width, b.height);
+        if (r.y >= flick.height || r.x + r.width <= left - 4 || r.x >= right + 4) continue;
+        if (r.y >= bottom + 4 || r.y + r.height <= bottom - toEnd.height - 4) continue;
+        bottom = r.y - 6;
+        moved = true;
+      }
+    }
+    // Never off the top of the view.
+    toEnd.clear = Math.min(home - bottom, Math.max(0, home - toEnd.height - 8));
+  }
   onCursorIndexChanged: entryTabCycle = null
   // The heading, read when the page shows a task whose heading it lacks or whose revision the boards show moved (an
   // edit here, or in Emacs): asked once per revision, so a failed read waits for the next change rather than
@@ -992,9 +1019,10 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
-    onContentYChanged: if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
-    onContentHeightChanged: if (page.restoringScroll) page.applyScroll()
-    onHeightChanged: if (page.restoringScroll) page.applyScroll()
+    onContentYChanged: { if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); } page.placeToEnd(); }
+    onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
+    onHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
+    onWidthChanged: page.placeToEnd()
     onMovementStarted: page.settleScroll()
 
     Column {
@@ -1453,6 +1481,8 @@ Item {
           required property int index
           readonly property bool selected: page.keyboardFocused && page.activeItemKey === "session:" + index
           onSelectedChanged: if (selected) page.ensureVisible(sessionButton)
+          Component.onCompleted: page.addLinkButton(sessionButton)
+          Component.onDestruction: page.dropLinkButton(sessionButton)
           width: Math.min(column.width, sessionWords.implicitWidth + 20)
           height: sessionWords.implicitHeight + 10
           Accessible.role: Accessible.Button
@@ -1572,11 +1602,15 @@ Item {
     // Until the very end; where the reply and its buttons have come into view, it rides above them, not over them.
     readonly property bool wanted: page.detail !== null && flick.contentY > 8 && flick.contentY < flick.contentHeight - flick.height - 1
     readonly property real lift: reply.visible ? Math.max(0, Math.min(flick.height - 64, flick.contentY + flick.height - reply.y)) : 0
+    // Further up, over a link button under it (page.placeToEnd).
+    property real clear: 0
+    onWantedChanged: page.placeToEnd()
+    onLiftChanged: page.placeToEnd()
     visible: opacity > 0
     opacity: wanted ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Qt.styleHints.accessibility.motionPreference === 1 ? 0 : 140 } }
     anchors.right: flick.right; anchors.rightMargin: 14
-    anchors.bottom: flick.bottom; anchors.bottomMargin: 12 + lift
+    anchors.bottom: flick.bottom; anchors.bottomMargin: 12 + lift + clear
     width: 40; height: 40
     radius: Theme.consoleLook ? 4 : 20
     color: Theme.surface
@@ -1828,7 +1862,8 @@ Item {
               readonly property bool selected: page.keyboardFocused && page.activeItemKey === "link:" + e.linkAt + ":" + index
               // As the entries: only the cursor moving brings it into view, never a rebuild under it.
               property bool laidOut: false
-              Component.onCompleted: Qt.callLater(() => { fileButton.laidOut = true; })
+              Component.onCompleted: { page.addLinkButton(fileButton); Qt.callLater(() => { fileButton.laidOut = true; }); }
+              Component.onDestruction: page.dropLinkButton(fileButton)
               onSelectedChanged: if (selected && laidOut) page.ensureVisible(fileButton)
               width: Math.min(e.cap - 24, fileWords.implicitWidth + 20)
               implicitWidth: fileWords.implicitWidth + 20
