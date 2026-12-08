@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -473,8 +474,8 @@ internal fun TaskDocket(
         if (notice.isNotEmpty() && !replySaved(notice)) {
             val (words, files) = putBack(s.text, s.files, reply, pending.toList()) { a, b -> a === b || (a.mediaId != null && a.mediaId == b.mediaId) }
             if (words != reply) onReply(words)
+            // All of them, over the limit too: the composer says how many to remove, and nothing sends until then.
             if (files != pending.toList()) { pending.clear(); pending.addAll(files) }
-            if (files.size > ReplyFiles) picks.note = "at most $ReplyFiles files a reply"
             sending = null
         } else if (replySaved(notice)) sending = null
     }
@@ -489,10 +490,13 @@ internal fun TaskDocket(
         change
     }
     val sendReply: (JSONObject) -> Unit = { change ->
-        actions.edit(key, change, null)
-        sending = Sent(reply.trim(), pending.toList())
-        onReply("")
-        pending.clear()
+        // Never more files than a reply carries: the daemon would refuse it, and every way to send waits until then.
+        if (pending.size <= ReplyFiles) {
+            actions.edit(key, change, null)
+            sending = Sent(reply.trim(), pending.toList())
+            onReply("")
+            pending.clear()
+        }
     }
     val keyboard = WindowInsets.isImeVisible
     LaunchedEffect(composing && keyboard) {
@@ -746,12 +750,12 @@ internal fun TaskDocket(
     if (editor == "done") AlertDialog(
         onDismissRequest = { editor = "" },
         title = { Text("Close it with your reply?") },
-        text = { Text("Your unsent reply is still in Dialog's composer.") },
+        text = { Text("Your unsent reply is still in Dialog's composer." + tooManyFiles(pending.size).let { if (it.isEmpty()) "" else " $it." }) },
         confirmButton = {
             TextButton({
                 editor = ""
                 sendReply(guarded(replyChange(false).put("close", true)))
-            }) { Text("Send it and close") }
+            }, enabled = pending.size <= ReplyFiles) { Text("Send it and close") }
         },
         dismissButton = { TextButton({ setState("DONE") }) { Text("Close, keep the draft") } },
     )
@@ -1079,8 +1083,9 @@ private fun Composer(
     val t = p.type
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
     LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
-    // Files still being read hold the reply back, so none is left behind.
-    val ready = (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0
+    // Files still being read hold the reply back, so none is left behind; more than one reply carries, until removed.
+    val over = tooManyFiles(pending.size)
+    val ready = (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0 && over.isEmpty()
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (pending.isNotEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1101,6 +1106,7 @@ private fun Composer(
         }
         if (picks.reading > 0) Text("Reading…", style = t.meta.copy(color = p.muted))
         if (picks.note.isNotEmpty()) Text("Not attached: ${picks.note}", style = t.meta.copy(color = p.accent))
+        if (over.isNotEmpty()) Text(over, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, style = t.meta.copy(color = p.accent))
         ComposeBar(
             value = field,
             onValueChange = { field = it; onText(it.text) },
@@ -1127,7 +1133,16 @@ private fun Composer(
 }
 
 /** The most files one reply carries (org-edit's limit). */
-private const val ReplyFiles = 10
+internal const val ReplyFiles = 10
+
+/**
+ * What a reply with COUNT files says while it has more than one reply carries, as a refused reply put back with a newer
+ * draft's files can: how many to remove before it can go. Empty when it can go.
+ */
+internal fun tooManyFiles(count: Int): String {
+    val over = count - ReplyFiles
+    return if (over <= 0) "" else "$count files: remove $over to send, at most $ReplyFiles a reply"
+}
 
 /** A reply's files on their way in from a picker or the gallery: how many are still being read, and what was not attached. */
 private class ReplyPicks(private val context: android.content.Context, private val pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>) {

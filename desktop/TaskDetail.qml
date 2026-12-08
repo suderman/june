@@ -473,9 +473,11 @@ Item {
   readonly property var replyFiles: attach && detail ? (attach.byKey[detail.key ?? ""] ?? []) : []
   readonly property bool replyReading: attach !== null && detail !== null && attach.reading === (detail.key ?? "")
   readonly property string replyNote: attach && detail && attach.note.key === (detail.key ?? "") ? attach.note.text : ""
+  // More files than a reply carries, as a refused reply put back with a newer draft's can have: how many to remove.
+  readonly property string replyOver: Attach.tooManyReplyFiles(replyFiles.length)
   // One reply at a time: while an edit of this task is on its way, the next waits, so a refusal brings back the one
   // that was refused and nothing sent after it is lost.
-  readonly property bool canReply: (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy
+  readonly property bool canReply: (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy && replyOver === ""
   function sendReply(resume) {
     const text = reply.text;
     if (!canReply || !detail) return;
@@ -1565,11 +1567,11 @@ Item {
         function focusField() { focusInput(); }
       }
       Words {
-        visible: page.editable && page.view === "dialog" && (page.replyReading || page.replyNote !== "")
+        visible: page.editable && page.view === "dialog" && (page.replyReading || page.replyNote !== "" || page.replyOver !== "")
         width: column.width
         wrapMode: Text.Wrap
         role: "meta"
-        text: page.replyReading ? "reading…" : page.replyNote
+        text: page.replyReading ? "reading…" : [page.replyNote, page.replyOver].filter(t => t !== "").join("; ")
         color: page.replyReading ? Theme.muted : Theme.accent
       }
       Row {

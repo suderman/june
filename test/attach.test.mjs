@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { admit, admitReply, MAX_PICTURE_BASE64, MAX_REPLY_FILES, parse, payload, readCommand, replyPayload } from "../desktop/attach.mjs";
+import { admit, admitReply, MAX_PICTURE_BASE64, MAX_REPLY_FILES, parse, payload, readCommand, replyPayload, tooManyReplyFiles } from "../desktop/attach.mjs";
 
 const run = promisify(execFile);
 const script = new URL("../desktop/attach.sh", import.meta.url).pathname;
@@ -60,4 +60,11 @@ test("a task reply takes ten files at most, pictures and files together, and sen
 		{ name: "picture-0", mimeType: "image/jpeg", data: "eA==" },
 		{ name: "file-1", mimeType: "application/octet-stream", data: "eA==" },
 	]);
+});
+
+test("a reply put back over ten files says how many to remove, and nothing at ten or fewer", () => {
+	assert.equal(tooManyReplyFiles(12), "12 files: remove 2 to send, at most 10 a reply");
+	assert.equal(tooManyReplyFiles(11), "11 files: remove 1 to send, at most 10 a reply");
+	assert.equal(tooManyReplyFiles(MAX_REPLY_FILES), "");
+	assert.equal(tooManyReplyFiles(0), "");
 });

@@ -92,6 +92,17 @@ class DocketTest {
         assertEquals("b" to listOf("y"), putBack("", emptyList(), "b", listOf("y"), same))
     }
 
+    @Test fun aReplyOverTheFileLimitSaysHowManyToRemove() {
+        // A refused six-file reply put back with a newer six-file draft: all twelve kept, two to remove before it goes.
+        val twelve = putBack("first", (1..6).map { "a$it" }, "second", (1..6).map { "b$it" }) { a, b -> a == b }.second
+        assertEquals(12, twelve.size)
+        assertEquals("12 files: remove 2 to send, at most 10 a reply", tooManyFiles(twelve.size))
+        assertEquals("11 files: remove 1 to send, at most 10 a reply", tooManyFiles(11))
+        // At the limit or under it, nothing to say, and it can go.
+        assertEquals("", tooManyFiles(ReplyFiles))
+        assertEquals("", tooManyFiles(0))
+    }
+
     @Test fun aMoveLastsUntilTheBoardsReadTheNewKey() {
         val moves = mapOf("id:new" to "f.org::*Nu", "id:gone" to "f.org::*Left")
         // The boards still carry the old key, however long after the answer: kept. The other task left them: dropped.

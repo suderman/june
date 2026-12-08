@@ -69,6 +69,15 @@ export function admitReply(files, adding) {
 	return { outbox: outbox.slice(0, MAX_REPLY_FILES), refused: refused.concat(over) };
 }
 
+/**
+ * What a reply with COUNT files says while it has more than one reply carries, as a refused reply put back with a newer
+ * draft's files can: how many to remove before it can go. Empty when it can go (Docket.kt tooManyFiles on the phone).
+ */
+export function tooManyReplyFiles(count) {
+	const over = count - MAX_REPLY_FILES;
+	return over <= 0 ? "" : `${count} files: remove ${over} to send, at most ${MAX_REPLY_FILES} a reply`;
+}
+
 /** A task reply's files as board-edit takes them (src/board-edit.ts): name, type and base64, pictures as their JPEG. */
 export function replyPayload(files) {
 	return files.map((a) => ({ name: a.name, mimeType: a.mimeType || "application/octet-stream", data: a.data }));
