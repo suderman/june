@@ -1,8 +1,9 @@
 // One task's page in a board column, as the phone's Docket.kt draws it: the ticket (board.mjs taskDetail), with the
 // state stamp at its left, its title, and below its tear who has it and when, each field the control that changes it;
 // then one of three views of the heading itself (heading.mjs taskPage of the daemon's heading reply): Task, its own
-// text and sections with checklists to tick; Dialog, the question first, the entries and the reply; and Properties,
-// its drawer grouped. h and l step the views when the cursor is in one, and flip tasks on the ticket. See "Redesign
+// text and sections with checklists to tick; Sessions, the heading's agent sessions, then its Dialog with the question
+// first, the entries and the reply; and Properties,
+// its drawer grouped. h and l step the views wherever the cursor is; n and p flip tasks. See "Redesign
 // June's Org task detail interface" in the June project notes.
 import QtQuick
 import QtQuick.Controls
@@ -65,7 +66,7 @@ Item {
     NumberAnimation { target: flipTurn; property: "angle"; to: 0; duration: 200; easing.type: Easing.OutCubic }
   }
   // A sideways swipe on a touch screen. On the ticket the card follows the finger, and far enough flips it; under the
-  // tabs the view follows it instead, and far enough steps to the next view, else settles back, as on the phone.
+  // ticket the view follows it instead, and far enough steps to the next view, else settles back, as on the phone.
   property bool swipingViews: false
   DragHandler {
     id: swipe
@@ -125,6 +126,7 @@ Item {
   function stepView(d) {
     const i = views.indexOf(view);
     view = views[Math.max(0, Math.min(views.length - 1, i + d))];
+    // The cursor goes into the new view, so j and k work in it at once.
     const first = navItems.findIndex(x => x.group === "view");
     if (first >= 0) cursorIndex = first;
   }
@@ -198,6 +200,18 @@ Item {
     for (const s of org.sections ?? []) walk(s, 0);
     return out;
   }
+  // The Task view's stops for j and k, in reading order: each section's heading, each paragraph or block, and each
+  // list item on its own, so a checkbox is one: { at, row } or { at, row, n, item }, AT and N the row's and the item's
+  // places (a Repeater hands its delegates copies, so they match by place, not by object).
+  readonly property var taskStops: {
+    const out = [];
+    taskRows.forEach((r, at) => {
+      if (r.type === "block" && r.block.kind === "list") r.block.items.forEach((it, n) => out.push({ at, row: r, n, item: it }));
+      else out.push({ at, row: r });
+    });
+    return out;
+  }
+  readonly property var currentStop: { const it = currentItem(); return it && it.kind === "row" ? (taskStops[it.index] ?? null) : null; }
   readonly property var checks: {
     const out = [];
     for (const r of taskRows) if (r.type === "block" && r.block.kind === "list") for (const it of r.block.items) if (it.check !== null) out.push(it);
@@ -206,6 +220,9 @@ Item {
   readonly property var props: org === null ? [] : Object.keys(org.planning ?? {}).map(k => ({ name: k.toUpperCase(), value: org.planning[k], group: "ticket", secret: false }))
     .map(x => Object.assign(x, { label: org.planningLabels?.[x.name.toLowerCase()] ?? "" }))
     .concat(org.properties ?? [])
+    // In the order the view shows them, group by group, so j and k walk down the page.
+    .map((x, i) => ({ x, i })).sort((a, b) => (page.propGroups.indexOf(a.x.group) - page.propGroups.indexOf(b.x.group)) || (a.i - b.i)).map(e => e.x)
+  readonly property var propGroups: ["ticket", "setting", "identifier", "managed"]
   // Long values opened with the mouse (the keyboard opens the selected one), by task and name.
   property var openProps: ({})
   // Secrets shown on request, each by task and name with the value that was shown: another task's property of the
@@ -310,8 +327,11 @@ Item {
   readonly property var navItems: detail === null ? [] : KeyNav.taskDetailItems({
     view: page.view,
     datable: page.changing && page.editable,
-    viewCount: page.view === "task" ? page.checks.length : page.props.length,
+    viewCount: page.view === "task" ? page.taskStops.length : page.props.length,
     renamable: page.renamable,
+    band: page.bandStops,
+    stubs: page.stubStops,
+    sessionCount: page.view === "dialog" ? (page.org?.sessionLinks ?? []).length : 0,
     hasAsked: page.asked !== null,
     askedKey: page.asked?.key ?? "asked",
     earlierCount: page.earlier.length,
@@ -323,6 +343,34 @@ Item {
     assignable: page.changing && page.orgState !== "" && page.assignable && page.handoff === null,
     assignCount: page.assignCandidates.length,
   })
+  // The ticket's clickable parts that are there now, as keyboard stops (keys.mjs taskDetailItems).
+  readonly property var bandStops: detail === null ? [] : [
+    (detail.id ?? "") !== "" ? "id" : "",
+    (detail.emacs ?? "") !== "" && detail.emacs !== "null" ? "emacs" : "",
+    (detail.herdr ?? "") !== "" && detail.herdr !== "null" ? "herdr" : "",
+  ].filter(x => x !== "")
+  readonly property var stubStops: [
+    page.orgState !== "" && page.assignable && page.assignCandidates.length > 0 ? "handTo" : "",
+    page.editable ? "schedule" : "",
+    page.editable ? "deadline" : "",
+  ].filter(x => x !== "")
+  // Folds or opens a section where the reader is: the rows are drawn again, and the view would otherwise jump to its
+  // top while they are; the place is put back once they are laid out, and the cursor's row kept in view.
+  function toggleSection(key) {
+    const y = flick.contentY;
+    const c = Object.assign({}, closedSections); c[key] = !c[key]; closedSections = c;
+    flick.contentY = y;
+    Qt.callLater(() => {
+      flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height));
+      const at = navItems.findIndex(x => x.kind === "row" && taskStops[x.index]?.row.type === "head" && taskStops[x.index].row.section.key === key);
+      if (at >= 0 && currentItem()?.kind === "row") cursorIndex = at;
+    });
+  }
+  function openStub(opens) {
+    page.changing = true;
+    Qt.callLater(() => { page.cursorIndex = Math.max(0, page.navItems.findIndex(x => x.kind === opens)); });
+    if (opens !== "handTo") page.picking = opens;
+  }
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
   function currentItem() {
     if (navItems.length === 0) return null;
@@ -366,7 +414,8 @@ Item {
     const bottom = top + item.height;
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     if (top < flick.contentY + 24) flick.contentY = Math.max(0, top - 24);
-    else if (bottom > flick.contentY + flick.height - 24) flick.contentY = Math.min(maxY, bottom - flick.height + 24);
+    // Its end into view, but never past its top: a paragraph taller than the view shows from its start.
+    else if (bottom > flick.contentY + flick.height - 24) flick.contentY = Math.min(maxY, Math.min(top - 24, bottom - flick.height + 24));
   }
   onCursorIndexChanged: entryTabCycle = null
   // The heading, read when the page shows a task whose heading it lacks or whose revision the boards show moved (an
@@ -474,6 +523,8 @@ Item {
       // The view it opens on is where the first switch slides from, even when it is the view the last task showed.
       slideKey = k; slideAt = views.indexOf(view);
       cursorIndex = 0;
+      // On the state stamp, once this task's stops are known (the band's links come before it).
+      Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "ticket"); if (i >= 0) page.cursorIndex = i; });
       stateCursor = 0;
       handCursor = 0;
       openEntries = ({});
@@ -513,7 +564,20 @@ Item {
       page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return;
     }
     if (it.kind === "ticket") { page.changing = !page.changing; return; }
-    if (it.kind === "check") { tick(page.checks[it.index]); return; }
+    if (it.kind === "band") {
+      if (it.name === "id") page.copyText(page.detail.id);
+      else page.open(it.name === "emacs" ? page.detail.emacs : page.detail.herdr);
+      return;
+    }
+    if (it.kind === "stub") { openStub(it.opens); return; }
+    if (it.kind === "session") { const l = (page.org?.sessionLinks ?? [])[it.index]; if (l) page.open(l.target); return; }
+    // On a heading Return folds or opens its section; on a checkbox, ticks it.
+    if (it.kind === "row") {
+      const st = page.taskStops[it.index];
+      if (st && st.item && st.item.check !== null) tick(st.item);
+      else if (st && st.row.type === "head") toggleSection(st.row.section.key);
+      return;
+    }
     if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && page.secretShown(pr)) page.copyText(pr.value); return; }
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
@@ -606,7 +670,8 @@ Item {
     const cur = currentItem();
     if (t === "h" || t === "l" || k === "Left" || k === "Right") {
       const d = (t === "h" || k === "Left") ? -1 : 1;
-      // On the Move to and Hand to rows they pick a stamp; anywhere else they flip to the next task.
+      // On the Move to and Hand to rows they pick a stamp; anywhere else on the page, the ticket included, they step
+      // Task, Sessions and Properties. Only n and p flip to another task, so neither key means two things.
       if (cur && cur.kind === "moveTo" && page.moveToStates.length > 0) {
         page.stateCursor = KeyNav.stepCursor(page.moveToStates.length, page.stateCursor, d);
         return true;
@@ -615,9 +680,7 @@ Item {
         page.handCursor = KeyNav.stepCursor(page.assignCandidates.length, page.handCursor, d);
         return true;
       }
-      // Below the ticket, in a view, they step Task, Dialog and Properties; on the ticket they flip tasks.
-      if (cur && cur.group === "view") { page.stepView(d); return true; }
-      page.flip(d);
+      page.stepView(d);
       return true;
     }
     if (t === "[") {
@@ -630,13 +693,17 @@ Item {
       else scrollBy(160);
       return true;
     }
+    // j and k step the cursor, and the view scrolls to it; where there is no stop to step to (a view without any,
+    // or past the last), they scroll the view itself, and k goes back up to the ticket only from the view's top.
     if (t === "j" || k === "Down") {
-      if (navItems.length > 0) cursorIndex = KeyNav.stepCursor(navItems.length, cursorIndex, 1);
+      if (navItems.length > 0 && cursorIndex < navItems.length - 1 && cur?.kind !== "view") cursorIndex = KeyNav.stepCursor(navItems.length, cursorIndex, 1);
       else scrollBy(96);
       return true;
     }
     if (t === "k" || k === "Up") {
-      if (navItems.length > 0) cursorIndex = KeyNav.stepCursor(navItems.length, cursorIndex, -1);
+      const firstStop = navItems.findIndex(x => x.group === "view");
+      if ((cur?.kind === "view" || cursorIndex === firstStop) && flick.contentY > 0) scrollBy(-96);
+      else if (navItems.length > 0) cursorIndex = KeyNav.stepCursor(navItems.length, cursorIndex, -1);
       else scrollBy(-96);
       return true;
     }
@@ -692,7 +759,7 @@ Item {
     Words { width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "That task is no longer on the boards."; color: Theme.muted }
   }
 
-  // The ticket and the view tabs stay put; the change box and the view scroll under them.
+  // The ticket stays put; the change box and the view scroll under it, down to the view tabs.
   Column {
     id: header
     objectName: "taskDetailHeader"
@@ -719,6 +786,7 @@ Item {
             role: "number"
             text: (Theme.consoleLook ? "" : "№ ") + (page.detail?.docket ?? "")
             color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
+            StopMark { anchors.fill: parent; anchors.margins: -3; z: -1; shown: page.keyboardFocused && page.activeItemKey === "band:id" }
             MouseArea {
               id: idHover
               anchors.fill: parent
@@ -760,6 +828,7 @@ Item {
               }
             }
           }
+          StopMark { x: stateStamp.x - 4; y: stateStamp.y - 4; width: stateStamp.width + 8; height: stateStamp.height + 8; shown: page.keyboardFocused && page.activeItemKey === "ticket" }
           // At the left, as Emacs keeps the keyword first, folded or not; a plain heading's offers a state.
           Stamp {
             id: stateStamp
@@ -831,6 +900,7 @@ Item {
               readonly property bool live: opens === "handTo" ? page.orgState !== "" && page.assignable && page.assignCandidates.length > 0 : page.editable
               width: (header.width - 24 - 16) / 3
               height: stubCol.implicitHeight
+              StopMark { anchors.fill: parent; anchors.margins: -4; shown: page.keyboardFocused && page.activeItemKey === "stub:" + stub.opens }
               Column {
                 id: stubCol
                 width: parent.width
@@ -843,11 +913,7 @@ Item {
                 enabled: stub.live
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                  page.changing = true;
-                  Qt.callLater(() => { page.cursorIndex = Math.max(0, page.navItems.findIndex(x => x.kind === stub.opens)); });
-                  if (stub.opens !== "handTo") page.picking = stub.opens;
-                }
+                onClicked: page.openStub(stub.opens)
               }
             }
           }
@@ -886,21 +952,34 @@ Item {
         onClicked: page.send(page.undo)
       }
     }
+  }
 
-    // Task, Dialog and Properties: one shows at a time, under the ticket, picked in the boards' own sections bar with
-    // its lowercase names and counts, and a question waiting marked on dialog.
-    SectionBar {
-      id: viewTabs
-      objectName: "taskDetailViews"
-      width: parent.width
-      sections: [
-        { id: "task", label: "task" },
-        { id: "dialog", label: page.hasDialog ? "dialog " + (page.org?.dialog?.length ?? (page.detail?.dialog ?? []).length) : "dialog", badge: page.asked !== null ? 1 : 0 },
-        { id: "properties", label: "properties" + (page.org !== null ? " " + (page.org.properties ?? []).length : "") },
-      ]
-      current: page.view
-      onPicked: id => page.view = id
-    }
+  // Task, Sessions (the heading's agent sessions and its Dialog) and Properties: one shows at a time, picked in the
+  // boards' own sections bar with its lowercase names and counts, and a question waiting marked on sessions. It sits at
+  // the bottom, where the board's own bar is until the sheet covers it (BARINSET lines the two up; its EDGE is how far
+  // past the right the sheet's own edge is), as on the phone.
+  property var barInset: ({ left: 0, right: 0, bottom: 0, edge: 0 })
+  // Behind the bar, page from one edge of the sheet to the other, so the sheet's side lines end with the view and the
+  // bar sits clear of them, as the board's does.
+  Rectangle {
+    visible: viewTabs.visible
+    z: 1
+    color: Theme.paper
+    anchors { left: parent.left; right: parent.right; top: viewTabs.top; bottom: viewTabs.bottom; leftMargin: page.barInset.left; rightMargin: page.barInset.edge ?? page.barInset.right; topMargin: -8 }
+  }
+  SectionBar {
+    z: 1
+    id: viewTabs
+    objectName: "taskDetailViews"
+    visible: page.detail !== null
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: page.barInset.left; rightMargin: page.barInset.right; bottomMargin: page.barInset.bottom }
+    sections: [
+      { id: "task", label: "task" },
+      { id: "dialog", label: (page.org?.sessionLinks ?? []).length > 0 ? "sessions " + page.org.sessionLinks.length : "sessions", badge: page.asked !== null ? 1 : 0 },
+      { id: "properties", label: "properties" + (page.org !== null ? " " + (page.org.properties ?? []).length : "") },
+    ]
+    current: page.view
+    onPicked: id => page.view = id
   }
 
   Flickable {
@@ -908,7 +987,7 @@ Item {
     objectName: "taskDetailScroll"
     anchors.fill: parent
     anchors.topMargin: header.visible ? header.height + 10 : 0
-    anchors.bottomMargin: keyPromptBar.visible ? keyPromptBar.height + 6 : 0
+    anchors.bottomMargin: (viewTabs.visible ? viewTabs.height - page.barInset.bottom + 8 : 0) + (keyPromptBar.visible ? keyPromptBar.height + 6 : 0)
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -1137,8 +1216,13 @@ Item {
           id: row
           required property var modelData
           readonly property var block: modelData.block ?? null
+          // The cursor on this heading or block (a list's items are stops of their own).
+          required property int index
+          readonly property bool selected: page.keyboardFocused && page.currentStop !== null && page.currentStop.at === index && page.currentStop.item === undefined
+          onSelectedChanged: if (selected) page.ensureVisible(row)
           width: column.width
           height: rowCol.implicitHeight
+          Rectangle { visible: row.selected; x: rowCol.x - 4; y: -2; width: rowCol.width + 8; height: parent.height + 4; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
           Column {
             id: rowCol
             x: row.modelData.depth * 16
@@ -1170,7 +1254,7 @@ Item {
               MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { const c = Object.assign({}, page.closedSections); c[row.modelData.section.key] = !c[row.modelData.section.key]; page.closedSections = c; }
+                onClicked: page.toggleSection(row.modelData.section.key)
               }
             }
             Words {
@@ -1190,7 +1274,9 @@ Item {
                 id: item
                 required property var modelData
                 readonly property bool boxed: modelData.check !== null
-                readonly property bool selected: page.keyboardFocused && page.currentItem()?.kind === "check" && page.checks[page.currentItem().index] === modelData
+                required property int index
+                readonly property bool selected: page.keyboardFocused && page.currentStop !== null && page.currentStop.at === row.index && page.currentStop.n === index
+                onSelectedChanged: if (selected) page.ensureVisible(item)
                 width: rowCol.width
                 height: Math.max(itemText.implicitHeight, 22) + 4
                 Rectangle { visible: item.selected; anchors.fill: parent; anchors.margins: -2; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
@@ -1255,7 +1341,7 @@ Item {
 
       // Properties: the drawer as it is, grouped by what each property is for.
       Repeater {
-        model: page.view === "properties" ? ["ticket", "setting", "identifier", "managed"].filter(g => page.props.some(x => x.group === g)) : []
+        model: page.view === "properties" ? page.propGroups.filter(g => page.props.some(x => x.group === g)) : []
         delegate: Column {
           id: group
           required property string modelData
@@ -1269,7 +1355,9 @@ Item {
               id: prop
               required property var modelData
               readonly property bool hidden: !page.secretShown(modelData)
-              readonly property bool selected: page.keyboardFocused && page.currentItem()?.kind === "prop" && page.props[page.currentItem().index] === modelData
+              // By name: the Repeater's rows are copies, never the same object as page.props holds.
+              readonly property bool selected: page.keyboardFocused && page.currentItem()?.kind === "prop" && page.props[page.currentItem().index]?.name === modelData.name
+              onSelectedChanged: if (selected) page.ensureVisible(prop)
               readonly property string openKey: (page.detail?.key ?? "") + "|" + modelData.name
               readonly property bool opened: selected || (page.openProps[openKey] ?? false)
               width: group.width
@@ -1352,6 +1440,34 @@ Item {
               }
             }
           }
+        }
+      }
+
+      // Sessions: the heading's own Sessions section (heading.mjs taskPage takes it out of Task), one button each.
+      SectionRule { visible: page.view === "dialog" && (page.org?.sessionLinks ?? []).length > 0; text: "SESSIONS · " + (page.org?.sessionLinks ?? []).length }
+      Repeater {
+        model: page.view === "dialog" ? (page.org?.sessionLinks ?? []) : []
+        delegate: Item {
+          id: sessionButton
+          required property var modelData
+          required property int index
+          readonly property bool selected: page.keyboardFocused && page.activeItemKey === "session:" + index
+          onSelectedChanged: if (selected) page.ensureVisible(sessionButton)
+          width: Math.min(column.width, sessionWords.implicitWidth + 20)
+          height: sessionWords.implicitHeight + 10
+          Accessible.role: Accessible.Button
+          Accessible.name: "Open " + modelData.text
+          Inked { anchors.fill: parent; radius: 4; edge: sessionButton.selected || sessionArea.containsMouse ? Theme.accent : Theme.edge; filled: sessionButton.selected; fill: Qt.alpha(Theme.accent, 0.12); lift: 0; lineWidth: sessionButton.selected ? 2.5 : 1.25 }
+          Words {
+            id: sessionWords
+            x: 10; y: 5
+            width: parent.width - 20
+            role: "meta"
+            elide: Text.ElideMiddle
+            text: (sessionButton.modelData.target.startsWith("herdr:") ? (Theme.consoleLook ? "> " : "▸ ") : (Theme.consoleLook ? "# " : "▤ ")) + sessionButton.modelData.text
+            color: Theme.pageInk
+          }
+          MouseArea { id: sessionArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.open(sessionButton.modelData.target) }
         }
       }
 
@@ -1480,7 +1596,7 @@ Item {
   Rectangle {
     id: keyPromptBar
     visible: page.statePick || page.assignPick || (page.handoff !== null && page.picking === "")
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
+    anchors { left: parent.left; right: parent.right; bottom: viewTabs.visible ? viewTabs.top : parent.bottom; rightMargin: 4; bottomMargin: viewTabs.visible ? 6 : 0 }
     height: promptFlow.implicitHeight + 14
     radius: 6
     color: Theme.cardFill
@@ -1549,6 +1665,7 @@ Item {
     width: Theme.consoleLook ? label.implicitWidth + 6 : 26
     height: 26
     Rectangle { anchors.fill: parent; radius: 5; visible: linkHover.containsMouse; color: Qt.alpha(Theme.surfaceInk, 0.1) }
+    StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "band:" + bandLink.name }
     TabIcon { visible: !Theme.consoleLook; anchors.centerIn: parent; width: 18; height: 18; kind: bandLink.kind; ink: Theme.surfaceInk; paper: Theme.surface }
     Words { id: label; visible: Theme.consoleLook; anchors.centerIn: parent; role: "number"; text: "[" + bandLink.name + "]" }
     MouseArea { id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.open(bandLink.link) }

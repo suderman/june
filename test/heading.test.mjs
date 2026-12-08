@@ -259,6 +259,16 @@ test("planning stamps read as words, keeping times, ranges, repeats and warnings
 	assert.deepEqual(page.planningLabels, { scheduled: "tomorrow 09:00 · every week", deadline: "Dec 19 · warns 2 days ahead" });
 	// Without the boards' day the date still reads, by its weekday.
 	assert.equal(taskPage(DELEGATED, "Jon", ROSTER).planningLabels.scheduled, "Tue 09:00 · every week");
+	// Sessions goes to the sessions view with Dialog; the Task view keeps the other sections, keyed as before.
+	assert.deepEqual(page.sections.map((s) => s.title), ["Scope", "Checklist [2/4]", "Findings", "Prototype"]);
+	assert.deepEqual(page.sections.map((s) => s.key), ["0", "1", "2", "3"]);
+	assert.equal(page.sessionSection.title, "Sessions");
+	assert.deepEqual(page.sessionLinks.map((l) => [l.text, l.target]), [["pi@cog/2026-12-03T1012", "herdr:cog/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@t9"], ["claude@kit/2026-12-04T2148", "herdr:kit/claude:8419644e-636d-490b-bec0-3c28856a68a5@t2q"]]);
+	// Only the heading's own Sessions, without a state; a deeper or TODO one stays a section.
+	const kept = taskPage("* TODO A\n** TODO Sessions\n** Notes\n*** Sessions\n- [[herdr:kit/pi:x][pi@kit/2026-12-07T1000]]\n", "Jon", ROSTER);
+	assert.equal(kept.sessionSection, null);
+	assert.deepEqual(kept.sessionLinks, []);
+	assert.deepEqual(kept.sections.map((s) => s.title), ["Sessions", "Notes"]);
 	// The ticket's stubs carry the same words; the picker keeps the stored date, time and repeat flag.
 	const detail = taskDetail({ key: "k", title: "T", project: "p", file: "f.org", scheduled: "<2026-12-08 Tue 09:00 +1w>", deadline: "<2026-12-19 Sat -2d>" }, "Jon", today, Date.parse("2026-12-05T12:00:00Z"));
 	assert.equal(detail.scheduledLabel, "Tue 09:00 · every week");

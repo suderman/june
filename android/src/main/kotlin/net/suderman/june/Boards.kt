@@ -233,7 +233,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
 
 /**
  * One task's page in the sheet risen over its board: board.mjs taskDetail for the ticket, and the heading itself, read
- * whole from the daemon and shaped by desktop/heading.mjs taskPage, for its Task, Dialog and Properties views. FROM
+ * whole from the daemon and shaped by desktop/heading.mjs taskPage, for its Task, Sessions and Properties views. FROM
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable

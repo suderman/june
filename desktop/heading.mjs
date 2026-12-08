@@ -458,6 +458,18 @@ function withRuns(blocks, dir) {
 	return blocks;
 }
 
+/** The links in BLOCKS, in order: paragraphs, list items and table cells alike (plain loops: the desktop's engine lacks flat and flatMap). */
+function blockLinks(blocks) {
+	const links = [];
+	const take = (runs) => { for (const r of runs ?? []) if (r.kind === "link") links.push(r); };
+	for (const b of blocks ?? []) {
+		if (b.kind === "list") for (const i of b.items) take(i.runs);
+		else if (b.kind === "table") for (const row of b.cells ?? []) for (const cell of row) take(cell);
+		else take(b.runs);
+	}
+	return links;
+}
+
 function sectionRuns(section, path, dir) {
 	section.key = path;
 	// Org's own progress cookie, [2/4] or [50%], is drawn from the items themselves.
@@ -485,6 +497,11 @@ export function taskPage(text, user, roster, today, dir) {
 	h.planningLabels = {};
 	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today, k) || h.planning[k];
 	withRuns(h.body, dir);
+	// The direct child Sessions (with no state) belongs with Dialog in the sessions view, not among the Task view's
+	// sections: sessionSection, drawn as Org, and sessionLinks, its links ({ kind: "link", text, target }) in order.
+	const at = h.sections.findIndex((s) => s.level === h.level + 1 && s.title === "Sessions" && !s.state);
+	h.sessionSection = at >= 0 ? sectionRuns(h.sections.splice(at, 1)[0], "sessions", dir) : null;
+	h.sessionLinks = h.sessionSection ? blockLinks(h.sessionSection.blocks) : [];
 	h.sections.forEach((s, i) => sectionRuns(s, String(i), dir));
 	const all = checkStats(h.body, h.sections);
 	h.done = all.done;
@@ -494,14 +511,7 @@ export function taskPage(text, user, roster, today, dir) {
 		if (item.kind !== "message") continue;
 		item.blocks = withRuns(readBlocks(String(item.text).split("\n").map((t, n) => ({ text: t, n }))), dir);
 		item.words = String(item.text).split(/\s+/).filter(Boolean).length;
-		item.links = [];
-		// Paragraphs, list items and table cells alike (plain loops: the desktop's engine lacks flat and flatMap).
-		const take = (runs) => { for (const r of runs ?? []) if (r.kind === "link") item.links.push(r); };
-		for (const b of item.blocks) {
-			if (b.kind === "list") for (const i of b.items) take(i.runs);
-			else if (b.kind === "table") for (const row of b.cells ?? []) for (const cell of row) take(cell);
-			else take(b.runs);
-		}
+		item.links = blockLinks(item.blocks);
 	}
 	return h;
 }

@@ -368,13 +368,21 @@ export function taskDetailItems(opts) {
 	const out = [];
 	// The redesigned page (VIEW set): the ticket's fields, each the control that changes it, then the one view shown.
 	if (o.view) {
-		// The ticket is always a stop, where h and l flip tasks; Return on it opens its change rows.
-		out.push(o.renamable ? { kind: "title", group: "ticket", key: "title" } : { kind: "ticket", group: "ticket", key: "ticket" });
+		// Everything on the ticket that a click works is a stop too, in reading order, and Return does what the click
+		// does: the band's links (BAND: "id", "emacs", "herdr" as shown), the state stamp, which is always one and opens
+		// the change rows, the title when it can be renamed, and the stub's fields (STUBS: "handTo", "schedule",
+		// "deadline" as they can be changed).
+		for (const name of Array.isArray(o.band) ? o.band : []) out.push({ kind: "band", name, group: "ticket", key: "band:" + name });
+		out.push({ kind: "ticket", group: "ticket", key: "ticket" });
+		if (o.renamable) out.push({ kind: "title", group: "ticket", key: "title" });
+		for (const opens of Array.isArray(o.stubs) ? o.stubs : []) out.push({ kind: "stub", opens, group: "ticket", key: "stub:" + opens });
 		if ((Number(o.stateCount) || 0) > 0) out.push({ kind: "moveTo", group: "ticket", key: "moveTo" });
 		if (o.assignable && (Number(o.assignCount) || 0) > 0) out.push({ kind: "handTo", group: "ticket", key: "handTo" });
 		if (o.datable) out.push({ kind: "schedule", group: "ticket", key: "schedule" });
 		if (o.datable) out.push({ kind: "deadline", group: "ticket", key: "deadline" });
 		if (o.view === "dialog") {
+			// The heading's sessions first, as the view shows them; Return opens one.
+			for (let i = 0; i < Math.max(0, Number(o.sessionCount) || 0); i++) out.push({ kind: "session", group: "view", key: "session:" + i, index: i });
 			// Each entry's file and session links (askedLinks, earlierLinks: how many each has) follow it as stops of
 			// their own, so Return opens them as a click does.
 			const links = (n, at, entryKey) => { for (let j = 0; j < Math.max(0, Number(n) || 0); j++) out.push({ kind: "link", group: "view", key: "link:" + at + ":" + j, entry: at, link: j, entryKey }); };
@@ -390,7 +398,9 @@ export function taskDetailItems(opts) {
 			}
 			if (o.editable) out.push({ kind: "reply", group: "view", key: "reply" });
 		} else {
-			const kind = o.view === "task" ? "check" : "prop";
+			// Task: every row it shows (a section's heading, a paragraph or block, a list item), so the cursor walks the
+			// whole text; Properties: each property.
+			const kind = o.view === "task" ? "row" : "prop";
 			for (let i = 0; i < Math.max(0, Number(o.viewCount) || 0); i++) out.push({ kind, group: "view", key: kind + ":" + i, index: i });
 		}
 		if (!out.some((x) => x.group === "view")) out.push({ kind: "view", group: "view", key: "view" });

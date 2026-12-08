@@ -613,8 +613,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             androidx.activity.compose.BackHandler(enabled = board < 0) { pages.launch { pager.animateScrollToPage(lastBoard) } }
+            // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
+            // sheet leaves over at its last view would otherwise carry on into the next board. Putting the sheet away
+            // shows the board again, and its swipes with it.
+            val sheetOpen = coverOf(pager.currentPage).open.isNotEmpty()
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().then(edgeToEdge), beyondViewportPageCount = 1) { page ->
+                androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().then(edgeToEdge), beyondViewportPageCount = 1, userScrollEnabled = !sheetOpen) { page ->
                     val inset = Modifier.fillMaxSize().padding(top = headerDp, bottom = barDp, start = 16.dp, end = 16.dp)
                     // The boards span their page, keeping the margins inside, so a sheet over them reaches both edges.
                     val full = with(density) { bottomBarPx.toDp() }

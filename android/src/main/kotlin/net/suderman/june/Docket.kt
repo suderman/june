@@ -118,8 +118,9 @@ import kotlin.math.roundToInt
 
 /*
  * One task's page (board.mjs taskDetail for the boards' facts, desktop/heading.mjs taskPage for the heading itself):
- * the ticket, where every field it shows is the control that changes it; the Task, Dialog and Properties views of the
- * same heading below it, side by side as pages, each keeping its place; and in Dialog, the reply composer. The ticket folds
+ * the ticket, where every field it shows is the control that changes it; the Task, Sessions (its agent sessions and
+ * Dialog) and Properties views of the same heading below it, side by side as pages, each keeping its place, picked in
+ * the bar at the bottom; and in Sessions, after Dialog, the reply composer. The ticket folds
  * into one line as a view scrolls away from where it starts, at the scroll's own pace, and unfolds as it comes back.
  * See "Redesign June's Org task detail interface" and "Implement June's Org task detail redesign" in the June project.
  */
@@ -685,24 +686,6 @@ internal fun TaskDocket(
                 if (!busy && text == "saved" && canUndo) Text("undo", style = t.button.copy(color = p.pageInk, textDecoration = TextDecoration.Underline), modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = actions.undo).padding(horizontal = 8.dp, vertical = 14.dp))
             }
 
-            // The views of the heading in the boards' sections bar (SectionBar), as the lower selectors draw theirs: lowercase
-            // names with their counts, the fill sliding to the one showing, and a question waiting marked on dialog.
-            val dialogCount = page?.optJSONArray("dialog")?.length() ?: boardDialog.size
-            val propCount = page?.optJSONArray("properties")?.length()
-            val labels = views.map { v ->
-                when (v) {
-                    "task" -> "task"
-                    "dialog" -> if (hasDialog) "dialog $dialogCount" else "dialog"
-                    else -> if (propCount != null) "properties $propCount" else "properties"
-                }
-            }
-            // The fill follows the views as they move, under the finger too.
-            val at = pager.currentPage + pager.currentPageOffsetFraction
-            SectionBar(
-                labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
-                modifier = Modifier.padding(horizontal = 12.dp).then(viewSwipe), fit = true,
-            ) { i -> go(i) }
-
             val scroll = remember(fold) { FoldScroll(fold) }
             val composer: (@Composable () -> Unit)? = if (readOnly || locked) null else ({
                 Composer(
@@ -729,6 +712,30 @@ internal fun TaskDocket(
                     }
                 }
                 ToEnd(lists[pager.currentPage], fold, Modifier.align(Alignment.BottomEnd))
+            }
+
+            // The views of the heading in the boards' sections bar (SectionBar), at the bottom where the board's own
+            // sub-navbar was before the sheet covered it, drawn as that one is: lowercase names with their counts, the
+            // fill sliding to the one showing, and a question waiting marked on sessions. The second view holds the
+            // heading's agent sessions and its Dialog, so it is named for the sessions, which most tasks have. It gives
+            // its room to the keyboard while a reply or the title is being written, as the boards' bar does.
+            if (!(typing && keyboard)) {
+                val sessionCount = page?.optJSONArray("sessionLinks")?.length() ?: 0
+                val propCount = page?.optJSONArray("properties")?.length()
+                val labels = views.map { v ->
+                    when (v) {
+                        "task" -> "task"
+                        "dialog" -> if (sessionCount > 0) "sessions $sessionCount" else "sessions"
+                        else -> if (propCount != null) "properties $propCount" else "properties"
+                    }
+                }
+                // The fill follows the views as they move, under the finger too.
+                val at = pager.currentPage + pager.currentPageOffsetFraction
+                // In by the sheet's border only, so the bar lines up with the boards' sub-navbar.
+                SectionBar(
+                    labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
+                    modifier = Modifier.padding(horizontal = 1.5.dp).then(viewSwipe), fit = true,
+                ) { i -> go(i) }
             }
         }
     }
@@ -937,7 +944,7 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
 }
 
 /**
- * The Dialog view: the thread from its top, oldest first, the composer after the newest; opened for an agent's reply
+ * The sessions view: the heading's Sessions section, then its Dialog thread from its top, oldest first, the composer after the newest; opened for an agent's reply
  * or a question (TONEWEST), at the newest, saying so once there (ARRIVED). The question the task asks is marked. Without the heading's text (an older June), the boards' Dialog entries stand in, without notices.
  */
 @Composable
@@ -953,8 +960,19 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                 .put("words", e.optString("text").split(Regex("\\s+")).size).also { if (i < 0) it.remove("x") }
         }
     }
+    // The heading's own Sessions section, above its Dialog (heading.mjs taskPage takes it out of the Task view).
+    val sessions = page?.optJSONObject("sessionSection")
+    val sessionsHead: @Composable () -> Unit = {
+        if (sessions != null) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            val n = page?.optJSONArray("sessionLinks")?.length() ?: 0
+            Text(if (p.console) "sessions:" else "SESSIONS" + if (n > 0) " · $n" else "", Modifier.padding(vertical = 6.dp), style = p.type.label.copy(color = p.muted))
+            SessionList(sessions, open)
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.5.dp).background(p.rule))
+        }
+    }
     if (thread.isEmpty()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            sessionsHead()
             Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (p.console) "-- no dialog --" else "No conversation yet", style = p.type.title.copy(color = p.pageInk))
                 Text((if (composer != null) "Write below to start one. " else "") + "Dialog is added to the heading only when you send.", Modifier.padding(top = 8.dp), style = p.type.body.copy(color = p.muted))
@@ -967,7 +985,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val asks = if (d.optBoolean("asked")) thread.lastOrNull { it.optString("kind") == "message" && it.optJSONObject("who")?.optString("kind") == "agent" } else null
     // Read from the top, oldest first, as the Task view is; the composer follows the newest message. The end: the last
     // item, the composer when there is one.
-    val end = thread.size - (if (composer != null) 0 else 1)
+    val end = thread.size + (if (sessions != null) 1 else 0) - (if (composer != null) 0 else 1)
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
     LaunchedEffect(toNewest) {
         if (toNewest) {
@@ -987,6 +1005,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
         val keys = HashMap<String, Int>()
+        if (sessions != null) item(key = "sessions") { sessionsHead() }
         val keyed = thread.map { item ->
             val k = item.optString("kind") + "|" + item.optString("key")
             val n = keys.merge(k, 1, Int::plus)!!

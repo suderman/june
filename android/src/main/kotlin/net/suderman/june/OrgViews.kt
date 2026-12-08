@@ -60,7 +60,7 @@ import org.json.JSONObject
 
 /*
  * The three views of a task's page, drawn from desktop/heading.mjs taskPage (one Org heading read whole): Task, the
- * heading's own content in its order and nesting; Dialog, its conversation as a thread; Properties, its drawer as an
+ * heading's own content in its order and nesting; Sessions, its agent sessions and its Dialog as a thread; Properties, its drawer as an
  * inspector. Org stays the record: the only edit here is a checklist tick, which goes through org-edit's checkbox
  * command at the revision the page read. See "Redesign June's Org task detail interface" in the June project notes.
  */

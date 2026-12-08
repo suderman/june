@@ -281,13 +281,16 @@ Item {
 
   Sheet {
     id: taskSheet
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: sections.top; bottomMargin: 8 }
+    // Over the sections bar too, as on the phone: while a sheet is open, putting it away is the way back to the board.
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
     z: 2
     open: board.detailKey !== ""
     onDismissed: board.detailKey = ""
     TaskDetail {
       anchors.fill: parent
       backLabel: ""
+      // Its view tabs where the board's sections bar is, under the sheet (Sheet.qml's body margins, undone).
+      barInset: ({ left: -10, right: -4, bottom: -4, edge: -8 })
       id: detailPage
       onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""
@@ -312,7 +315,8 @@ Item {
 
   Sheet {
     id: clankerSheet
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: sections.top; bottomMargin: 8 }
+    // Over the sections bar too, as on the phone: while a sheet is open, putting it away is the way back to the board.
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
     z: 2
     open: board.rosterSlug !== "" || board.rosterNew
     onDismissed: { board.rosterSlug = ""; board.rosterNew = false; }
@@ -347,7 +351,8 @@ Item {
 
   Sheet {
     id: hostSheet
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: sections.top; bottomMargin: 8 }
+    // Over the sections bar too, as on the phone: while a sheet is open, putting it away is the way back to the board.
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
     z: 2
     open: board.hostKey !== ""
     onDismissed: board.hostKey = ""
@@ -379,6 +384,8 @@ Item {
   SectionBar {
     id: sections
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
+    // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it, and a tap there is theirs alone.
+    enabled: !(taskSheet.open || clankerSheet.open || hostSheet.open)
     sections: [
       { id: "hosts", label: "hosts" },
       { id: "clankers", label: (board.view.roster ?? []).length > 0 ? "clankers " + board.view.roster.length : "clankers" },
