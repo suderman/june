@@ -3,12 +3,15 @@
 #include "terminal.h"
 
 #include <QClipboard>
+#include <QFile>
+#include <QFileInfo>
 #include <QFontMetricsF>
 #include <QGlyphRun>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMutexLocker>
 #include <QPainter>
+#include <QStyleHints>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -254,6 +257,9 @@ void TerminalScreen::create() {
 
 void TerminalScreen::destroy() {
   QMutexLocker lock(&m_lock);
+  ghostty_tracked_grid_ref_free(m_anchor);
+  m_anchor = nullptr;
+  m_hasSelection = false;
   ghostty_mouse_event_free(m_wheel);
   ghostty_mouse_encoder_free(m_mouse);
   ghostty_key_event_free(m_key);
@@ -274,8 +280,10 @@ void TerminalScreen::destroy() {
 }
 
 void TerminalScreen::reset() {
+  const bool had = m_hasSelection;
   destroy();
   create();
+  if (had) emit selectionChanged();
   if (!m_title.isEmpty()) {
     m_title.clear();
     emit titleChanged();
@@ -360,6 +368,101 @@ QString TerminalScreen::text() {
   return out;
 }
 
+static GhosttyPoint ViewportPoint(QPoint cell) {
+  GhosttyPoint p{};
+  p.tag = GHOSTTY_POINT_TAG_VIEWPORT;
+  p.value.coordinate.x = uint16_t(cell.x());
+  p.value.coordinate.y = uint32_t(cell.y());
+  return p;
+}
+
+QPoint TerminalScreen::cellAt(QPointF at) const {
+  return QPoint(std::clamp(int(at.x() / m_cw), 0, std::max(0, m_cols - 1)), std::clamp(int(at.y() / m_ch), 0, std::max(0, m_rows - 1)));
+}
+
+QVariantMap TerminalScreen::readFile(const QUrl& url) {
+  const QFileInfo info(url.toLocalFile());
+  QVariantMap out{{QStringLiteral("name"), info.fileName().isEmpty() ? url.fileName() : info.fileName()}};
+  // The daemon takes 8 MB of base64 (src/terminal.ts MAX_PUT): 6 MB of file.
+  constexpr qint64 most = 6 * 1024 * 1024;
+  if (!url.isLocalFile() || !info.isFile()) out[QStringLiteral("error")] = QStringLiteral("not a file");
+  else if (info.size() > most) out[QStringLiteral("error")] = QStringLiteral("files go up to 6 MB");
+  else {
+    QFile f(info.filePath());
+    if (!f.open(QIODevice::ReadOnly)) out[QStringLiteral("error")] = f.errorString();
+    else out[QStringLiteral("data")] = QString::fromLatin1(f.readAll().toBase64());
+  }
+  return out;
+}
+
+QString TerminalScreen::selectedText() {
+  QMutexLocker lock(&m_lock);
+  if (m_term == nullptr) return {};
+  GhosttySelection sel{};
+  if (ghostty_terminal_get(m_term, GHOSTTY_TERMINAL_DATA_SELECTION, &sel) != GHOSTTY_SUCCESS) return {};
+  GhosttyFormatter f = nullptr;
+  if (ghostty_formatter_terminal_new(nullptr, &f, m_term) != GHOSTTY_SUCCESS) return {};
+  bool yes = true;
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &yes);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &yes);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &sel);
+  uint8_t* buf = nullptr;
+  size_t len = 0;
+  QString out;
+  if (ghostty_formatter_format_alloc(f, nullptr, &buf, &len) == GHOSTTY_SUCCESS && buf != nullptr) {
+    out = QString::fromUtf8(reinterpret_cast<const char*>(buf), qsizetype(len));
+    ghostty_free(nullptr, buf, len);
+  }
+  ghostty_formatter_free(f);
+  return out;
+}
+
+void TerminalScreen::clearSelection() {
+  {
+    QMutexLocker lock(&m_lock);
+    if (m_term != nullptr) ghostty_terminal_set(m_term, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+  }
+  selected(false);
+  update();
+}
+
+// ANY: whether there is a selection now. A new one is offered as the primary selection, as terminals do.
+void TerminalScreen::selected(bool any) {
+  if (any) {
+    const QString text = selectedText();
+    if (!text.isEmpty() && QGuiApplication::clipboard()->supportsSelection()) QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
+  }
+  if (any == m_hasSelection) return;
+  m_hasSelection = any;
+  emit selectionChanged();
+}
+
+// The word (or with LINE, the line) under CELL, as Ghostty bounds them.
+void TerminalScreen::selectAround(QPoint cell, bool line) {
+  bool ok = false;
+  {
+    QMutexLocker lock(&m_lock);
+    GhosttyGridRef ref{};
+    if (m_term == nullptr || ghostty_terminal_grid_ref(m_term, ViewportPoint(cell), &ref) != GHOSTTY_SUCCESS) return;
+    GhosttySelection sel{};
+    GhosttyResult r;
+    if (line) {
+      GhosttyTerminalSelectLineOptions o = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectLineOptions);
+      o.ref = ref;
+      r = ghostty_terminal_select_line(m_term, &o, &sel);
+    } else {
+      GhosttyTerminalSelectWordOptions o = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectWordOptions);
+      o.ref = ref;
+      r = ghostty_terminal_select_word(m_term, &o, &sel);
+    }
+    ok = r == GHOSTTY_SUCCESS && ghostty_terminal_set(m_term, GHOSTTY_TERMINAL_OPT_SELECTION, &sel) == GHOSTTY_SUCCESS;
+    ghostty_tracked_grid_ref_free(m_anchor);
+    m_anchor = nullptr;
+  }
+  if (ok) selected(true);
+  update();
+}
+
 // June's own shortcuts (Alt+1 to 5 and the like) would take keys a program in the terminal needs; while the terminal
 // has focus, every key but the clipboard's goes to it.
 bool TerminalScreen::event(QEvent* event) {
@@ -384,7 +487,9 @@ void TerminalScreen::keyPressEvent(QKeyEvent* event) {
       return;
     }
     if (event->key() == Qt::Key_C) {
-      QGuiApplication::clipboard()->setText(text());
+      // The selection, else the whole screen and its history.
+      const QString chosen = m_hasSelection ? selectedText() : QString();
+      QGuiApplication::clipboard()->setText(chosen.isEmpty() ? text() : chosen);
       event->accept();
       return;
     }
@@ -395,6 +500,8 @@ void TerminalScreen::keyPressEvent(QKeyEvent* event) {
     event->accept();
     return;
   }
+  // Typing puts a selection away, as in Ghostty; a modifier alone does not.
+  if (m_hasSelection && !IsModifier(event->key())) clearSelection();
   key(event, event->isAutoRepeat() ? GHOSTTY_KEY_ACTION_REPEAT : GHOSTTY_KEY_ACTION_PRESS);
 }
 
@@ -516,8 +623,77 @@ void TerminalScreen::wheelEvent(QWheelEvent* event) {
 
 void TerminalScreen::mousePressEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
-  if (event->button() == Qt::MiddleButton) paste(QGuiApplication::clipboard()->text(QClipboard::Selection));
   event->accept();
+  if (event->button() == Qt::MiddleButton) {
+    paste(QGuiApplication::clipboard()->text(QClipboard::Selection));
+    return;
+  }
+  if (event->button() != Qt::LeftButton) return;
+  const QPoint cell = cellAt(event->position());
+  const bool third = m_doubleAt.isValid() && m_doubleAt.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval() && cell == m_pressCell;
+  m_doubleAt.invalidate();
+  if (third) {
+    selectAround(cell, true);
+    return;
+  }
+  if (m_hasSelection) clearSelection();
+  m_pressCell = cell;
+  QMutexLocker lock(&m_lock);
+  ghostty_tracked_grid_ref_free(m_anchor);
+  m_anchor = nullptr;
+  if (m_term != nullptr) ghostty_terminal_grid_ref_track(m_term, ViewportPoint(cell), &m_anchor);
+}
+
+// A drag selects from where it started; past the top or bottom it scrolls the history (not a full-screen program's).
+// Alt makes it a block.
+void TerminalScreen::mouseMoveEvent(QMouseEvent* event) {
+  event->accept();
+  if (!(event->buttons() & Qt::LeftButton) || m_anchor == nullptr) return;
+  const QPointF at = event->position();
+  const QPoint cell = cellAt(at);
+  bool ok = false;
+  {
+    QMutexLocker lock(&m_lock);
+    if (m_term == nullptr) return;
+    const int edge = at.y() < 0 ? -1 : at.y() >= m_rows * m_ch ? 1 : 0;
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    ghostty_terminal_get(m_term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    if (edge != 0 && screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY) {
+      GhosttyTerminalScrollViewport sv{};
+      sv.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
+      sv.value.delta = edge;
+      ghostty_terminal_scroll_viewport(m_term, sv);
+    }
+    if (!m_hasSelection && edge == 0 && cell == m_pressCell) return;
+    GhosttyGridRef start{}, end{};
+    if (ghostty_tracked_grid_ref_snapshot(m_anchor, &start) == GHOSTTY_SUCCESS && ghostty_terminal_grid_ref(m_term, ViewportPoint(cell), &end) == GHOSTTY_SUCCESS) {
+      GhosttySelection sel{};
+      sel.start = start;
+      sel.end = end;
+      sel.rectangle = (event->modifiers() & Qt::AltModifier) != 0;
+      ok = ghostty_terminal_set(m_term, GHOSTTY_TERMINAL_OPT_SELECTION, &sel) == GHOSTTY_SUCCESS;
+    }
+  }
+  if (ok && !m_hasSelection) {
+    m_hasSelection = true;
+    emit selectionChanged();
+  }
+  noteScroll();
+  update();
+}
+
+void TerminalScreen::mouseReleaseEvent(QMouseEvent* event) {
+  event->accept();
+  if (event->button() == Qt::LeftButton && m_anchor != nullptr && m_hasSelection) selected(true);
+}
+
+void TerminalScreen::mouseDoubleClickEvent(QMouseEvent* event) {
+  forceActiveFocus(Qt::MouseFocusReason);
+  event->accept();
+  if (event->button() != Qt::LeftButton) return;
+  m_pressCell = cellAt(event->position());
+  selectAround(m_pressCell, false);
+  m_doubleAt.start();
 }
 
 void TerminalScreen::focusInEvent(QFocusEvent* event) {

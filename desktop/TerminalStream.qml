@@ -103,8 +103,23 @@ QtObject {
     socket.sendTextMessage(JSON.stringify(message));
   }
 
+  // Files sent with put, by id, each waiting on DONE(path, error).
+  property var puts: ({})
+  property int nextPut: 1
+  // A file to lie beside the terminal on its machine (herdr-core's terminal.put); DONE hears where it landed or why not.
+  function put(name, data, done) {
+    if (!attached || socket.status !== WebSocket.Open) { done("", "not attached"); return; }
+    const id = "p" + nextPut++;
+    puts[id] = done;
+    text({ op: "put", id: id, name: name, data: data });
+  }
+
   function received(m) {
-    if (m.type === "attached") {
+    if (m.type === "put") {
+      const done = puts[m.id];
+      delete puts[m.id];
+      if (done) done(m.path ?? "", m.path ? "" : (m.error || "not sent"));
+    } else if (m.type === "attached") {
       automatic = m.automaticInput === true;
       attached = true;
       backoff = 1000;
@@ -126,6 +141,9 @@ QtObject {
   // The socket went away: say why, and try again when it is worth it.
   function lost(error) {
     attached = false;
+    const waiting = puts;
+    puts = ({});
+    for (const id in waiting) waiting[id]("", "connection lost");
     const e = ending;
     ending = null;
     if (!running) return;

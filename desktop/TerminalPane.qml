@@ -72,6 +72,61 @@ Item {
     terminal: pane.terminal
   }
 
+  // Files dropped on the terminal go to its machine (stream.put); each landed path is pasted, quoted when it needs it,
+  // with a space after, as the phone does (TerminalView.kt pastePath).
+  property int sending: 0
+  property string note: ""
+  function pastePath(path) {
+    const plain = /^[A-Za-z0-9\/._+~@-]+$/.test(path);
+    screen.paste(plain ? path : "'" + path.replace(/'/g, "'\\''") + "'");
+    screen.press(Qt.Key_Space, 0, " ");
+  }
+  // An older module, before readFile: drops wait for the desktop's next update.
+  readonly property bool canDrop: typeof screen.readFile === "function"
+  function dropFiles(urls) {
+    for (const url of urls) {
+      const file = screen.readFile(url);
+      if (file.error) { note = file.name + ": " + file.error; noteFade.restart(); continue; }
+      sending++;
+      note = "sending " + file.name + "…";
+      stream.put(file.name, file.data, (path, error) => {
+        sending--;
+        if (path) { pastePath(path); if (sending === 0) note = ""; }
+        else { note = file.name + ": " + error; noteFade.restart(); }
+      });
+    }
+    screen.forceActiveFocus();
+  }
+  Timer { id: noteFade; interval: 5000; onTriggered: if (pane.sending === 0) pane.note = "" }
+  DropArea {
+    id: drop
+    anchors.fill: parent
+    keys: ["text/uri-list"]
+    onEntered: d => { d.accepted = d.hasUrls && stream.attached && pane.canDrop; }
+    onDropped: d => { if (d.hasUrls) { d.acceptProposedAction(); pane.dropFiles(d.urls); } }
+  }
+  Rectangle {
+    objectName: "terminalDropHint"
+    anchors.fill: parent
+    visible: drop.containsDrag
+    color: "transparent"
+    border.color: pane.colors.cursor
+    border.width: 2
+    radius: 6
+  }
+  Rectangle {
+    objectName: "terminalNote"
+    visible: pane.note !== ""
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 14
+    width: noteText.implicitWidth + 24
+    height: noteText.implicitHeight + 12
+    radius: height / 2
+    color: Qt.rgba(0, 0, 0, 0.55)
+    Text { id: noteText; anchors.centerIn: parent; color: pane.colors.fg; font.family: "CommitMono"; font.pixelSize: 13; text: pane.note }
+  }
+
   // While it connects, or once it has ended: why, over the screen.
   Rectangle {
     objectName: "terminalStatus"

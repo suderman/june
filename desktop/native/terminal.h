@@ -6,10 +6,13 @@
 
 #include <QByteArray>
 #include <QColor>
+#include <QElapsedTimer>
 #include <QFont>
 #include <QMutex>
 #include <QQuickPaintedItem>
 #include <QRawFont>
+#include <QUrl>
+#include <QVariantMap>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
@@ -36,6 +39,8 @@ class TerminalScreen : public QQuickPaintedItem {
   // Lines of history above the screen, and how far the view is scrolled back into them (0 at the bottom).
   Q_PROPERTY(bool scrolledBack READ scrolledBack NOTIFY scrolled)
   Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+  // Text selected on the grid: drag, double-click for a word, triple for a line. It goes to the primary selection.
+  Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
  public:
   explicit TerminalScreen(QQuickItem* parent = nullptr);
@@ -51,6 +56,7 @@ class TerminalScreen : public QQuickPaintedItem {
   int cellHeight() const;
   bool scrolledBack() const { return m_scrolledBack; }
   QString title() const { return m_title; }
+  bool hasSelection() const { return m_hasSelection; }
 
   // A fresh emulator at the current size and colours, as each new attach needs: herdr-core sends a full first paint.
   Q_INVOKABLE void reset();
@@ -60,6 +66,11 @@ class TerminalScreen : public QQuickPaintedItem {
   Q_INVOKABLE void paste(const QString& text);
   // The screen and its history as plain text, soft-wrapped lines joined.
   Q_INVOKABLE QString text();
+  // The selected text, soft-wrapped lines joined; "" with none.
+  Q_INVOKABLE QString selectedText();
+  Q_INVOKABLE void clearSelection();
+  // A dropped local file for the stream's put: {name, data (base64)}, or {name, error}. Up to 6 MB, put's limit.
+  Q_INVOKABLE QVariantMap readFile(const QUrl& url);
   // Back to the bottom of the history.
   Q_INVOKABLE void scrollToBottom();
   // Press a key as the keyboard would: Qt's key and modifiers, with the text it types.
@@ -74,6 +85,7 @@ class TerminalScreen : public QQuickPaintedItem {
   void colorsChanged();
   void scrolled();
   void titleChanged();
+  void selectionChanged();
 
  protected:
   void geometryChange(const QRectF& now, const QRectF& before) override;
@@ -81,6 +93,9 @@ class TerminalScreen : public QQuickPaintedItem {
   void keyReleaseEvent(QKeyEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
+  void mouseDoubleClickEvent(QMouseEvent* event) override;
   void focusInEvent(QFocusEvent* event) override;
   void focusOutEvent(QFocusEvent* event) override;
   bool event(QEvent* event) override;
@@ -94,6 +109,9 @@ class TerminalScreen : public QQuickPaintedItem {
   QByteArray wheel(int rows, int col, int row);
   void noteScroll();
   void raw(int face, QRawFont* out);
+  QPoint cellAt(QPointF at) const;
+  void selectAround(QPoint cell, bool line);
+  void selected(bool any);
 
   QMutex m_lock;
   GhosttyTerminal m_term = nullptr;
@@ -105,6 +123,12 @@ class TerminalScreen : public QQuickPaintedItem {
   GhosttyMouseEncoder m_mouse = nullptr;
   GhosttyMouseEvent m_wheel = nullptr;
   QByteArray m_replies;
+  // Where a drag started, kept by the emulator through output and scrolling.
+  GhosttyTrackedGridRef m_anchor = nullptr;
+  QPoint m_pressCell;
+  bool m_hasSelection = false;
+  // Since the last double-click, for a third click to take the line.
+  QElapsedTimer m_doubleAt;
 
   QFont m_font;
   // Regular, bold, italic, bold italic: for placing ASCII glyphs at exact cells.
