@@ -349,7 +349,11 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
 internal class Pictures(val attachments: Attachments?, val open: (List<Previewing>, Int) -> Unit)
 
 /** What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "text", "file"), at `path` under the hello's `attached`. */
-data class Previewing(val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null)
+data class Previewing(
+    val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null,
+    // The user's own message (a long note's Show all), drawn as their note in the strip with this palette's colours.
+    val note: Look.Palette? = null,
+)
 
 /** Everything a note's message brought, every picture (not only the three drawn) then every file, as the preview steps through them. */
 private fun brought(item: JSONObject, el: JSONObject): List<Previewing> {
@@ -426,6 +430,18 @@ private fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?
             val inner = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val still = Modifier.clickable(inner, null) {}
             when {
+                // The user's message as their note: its fill, line, ink and type, as tall as its words or the screen.
+                shown.note != null -> {
+                    val note = shown.note
+                    Row(
+                        still.fillMaxWidth().background(note.noteFill, RoundedCornerShape(14.dp)).border(2.dp, note.noteLine, RoundedCornerShape(14.dp))
+                            .padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    ) {
+                        Text("›", style = noteMarker.copy(color = note.noteLine))
+                        Spacer(Modifier.width(8.dp))
+                        androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(color = note.noteInk)) }
+                    }
+                }
                 picture != null -> androidx.compose.foundation.Image(picture, shown.name, still.then(if (shown.kind == "pdf") Modifier.background(Color.White) else Modifier), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                 shown.kind in setOf("text", "artifact") && lit != null -> Box(still.fillMaxSize().background(Look.cardFill, RoundedCornerShape(6.dp)).padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(codeText(lit!!), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Look.cardInk), softWrap = false) }
@@ -1274,7 +1290,7 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             if (!e.capped) Text(said, style = noteBody.copy(color = palette.noteInk), modifier = at)
             else {
                 val open = LocalArtifactPreview.current
-                val showAll = { open(Previewing("artifact", "", "Your message", said, null)) }
+                val showAll = { open(Previewing("artifact", "", "Your message", said, null, note = palette)) }
                 var lines by remember(said) { mutableStateOf(0) }
                 Box(at.height(NOTE_CAP.dp).clipToBounds()) {
                     Text(said, style = noteBody.copy(color = palette.noteInk), onTextLayout = { lines = it.lineCount })

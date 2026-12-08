@@ -14,6 +14,9 @@ Item {
   property var set: []
   property int at: 0
   readonly property bool stepping: set.length > 1
+  // The user's own message (a long note's Show all): drawn as their note in the strip, in its colours and type, sized to
+  // its words, not as a page of code.
+  readonly property bool note: open && what.note === true
   readonly property bool open: what !== null
   readonly property string kind: open ? (what.kind ?? "picture") : ""
   // A PDF's pages: how many (-1 while asking), and the one shown, from 1.
@@ -120,13 +123,25 @@ Item {
     Rectangle {
       objectName: "words"
       anchors.centerIn: parent
-      width: Math.min(parent.width, 820); height: parent.height
+      width: Math.min(parent.width, preview.note ? 720 : 820)
+      height: preview.note ? Math.min(parent.height, text.height + 38) : parent.height
       visible: (preview.kind === "text" && preview.words !== "") || preview.kind === "artifact"
-      color: preview.lit ? Theme.cardFill : "#fbf8f1"; radius: 6
+      color: preview.note ? Theme.noteFill : preview.lit ? Theme.cardFill : "#fbf8f1"
+      radius: preview.note ? 14 : 6
+      border.color: preview.note ? Theme.noteLine : "transparent"; border.width: preview.note ? 2 : 0
       MouseArea { anchors.fill: parent }
+      Text {
+        id: noteMarker
+        visible: preview.note
+        x: 18; y: 18
+        text: "›"
+        font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 16
+        color: Theme.noteLine
+      }
       Flickable {
         id: wordsFlick
         anchors.fill: parent; anchors.margins: 18
+        anchors.leftMargin: preview.note ? 18 + noteMarker.implicitWidth + 8 : 18
         clip: true
         contentWidth: width; contentHeight: text.height
         boundsBehavior: Flickable.StopAtBounds
@@ -138,7 +153,9 @@ Item {
           wrapMode: TextEdit.Wrap
           textFormat: preview.lit ? TextEdit.RichText : TextEdit.PlainText
           text: preview.lit ? Code.html(preview.lit) : preview.words
-          font.family: "monospace"; font.pixelSize: 14; color: preview.lit ? Theme.cardInk : Theme.ink
+          font.family: preview.note ? Theme.caption : "monospace"; font.pixelSize: preview.note ? 16 : 14
+          font.weight: preview.note ? Font.Medium : Font.Normal
+          color: preview.note ? Theme.noteInk : preview.lit ? Theme.cardInk : Theme.ink
           selectionColor: Theme.highlight
         }
       }

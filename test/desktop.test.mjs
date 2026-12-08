@@ -1735,7 +1735,7 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	// A long pasted note, which the panel shows only the start of, offers all of it; a short one offers nothing.
 	const wall = Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n");
 	const long = panelActions({ id: "p2", elements: [{ kind: "user", text: wall }] }, "");
-	assert.deepEqual(long.map((a) => [a.kind, a.label, a.item.text]), [["artifact", "your message", wall]]);
+	assert.deepEqual(long.map((a) => [a.kind, a.label, a.item.text, a.item.note]), [["artifact", "your message", wall, true]]);
 	assert.deepEqual(panelActions({ id: "p3", elements: [{ kind: "user", text: "short" }] }, ""), []);
 	assert.ok(LEADER_HINTS.length >= 6 && helpSections("mini", "chat").length === 2 && helpSections("window", "chat").length === 2);
 });

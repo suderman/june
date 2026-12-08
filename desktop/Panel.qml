@@ -611,7 +611,7 @@ Item {
       }
       readonly property real w: Math.ceil(Math.min(Math.max(marker.implicitWidth + 8 + (said || (pictures === 0 && files.length === 0) ? body.width : 0) + photos, files.length > 0 ? cardW : 0, label !== "" ? writtenNatural.implicitWidth + 2 : 0) + 28, panel.m.textWidth))
       readonly property real h: Math.ceil(Math.max(wordsH, marker.height, pictures > 0 ? 78 : 0) + 20 + labelSpace + (files.length > 0 ? files.length * 32 : 0))
-      function showAll() { panel.preview({ kind: "artifact", name: "Your message", text: body.text, lines: null }); }
+      function showAll() { panel.preview({ kind: "artifact", name: "Your message", text: body.text, lines: null, note: true }); }
       width: w
       height: h
       radius: 14

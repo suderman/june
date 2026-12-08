@@ -243,6 +243,7 @@ Item {
       tryVerify(() => root.previewed !== null);
       compare(root.previewed.kind, "artifact");
       compare(root.previewed.text, root.wall, "the whole message, as written");
+      verify(root.previewed.note === true, "drawn as the user's note, not a page of code");
       // A short note: as before, all of it, nothing to open.
       root.previewed = null;
       comicView.json = root.note("Two lines\\nof words.");
