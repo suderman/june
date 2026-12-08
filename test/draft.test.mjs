@@ -20,6 +20,9 @@ function helper(env, args, input = "") {
 		const child = execFile("bash", [script, ...args], { env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) =>
 			resolve({ code: error ? error.code : 0, stdout, stderr }),
 		);
+		// A run refused before it reads its input (a bad key) may exit before the input is written: its exit code is the
+		// answer, not the broken pipe.
+		child.stdin.on("error", () => {});
 		child.stdin.end(input);
 	});
 }
