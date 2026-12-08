@@ -4,7 +4,11 @@
 
 #include <QClipboard>
 #include <QFile>
+#include <QBuffer>
+#include <QDateTime>
 #include <QFileInfo>
+#include <QImage>
+#include <QMimeData>
 #include <QFontMetricsF>
 #include <QGlyphRun>
 #include <QGuiApplication>
@@ -395,6 +399,64 @@ QVariantMap TerminalScreen::readFile(const QUrl& url) {
   return out;
 }
 
+QVariantList TerminalScreen::clipboardFiles() {
+  QVariantList out;
+  const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+  if (md == nullptr) return out;
+  if (md->hasUrls()) {
+    for (const QUrl& url : md->urls())
+      if (url.isLocalFile()) out.append(readFile(url));
+    if (!out.isEmpty()) return out;
+  }
+  // A screenshot tool copies PNG bytes; any other image is made one. Past put's 6 MB it goes as a JPEG.
+  QByteArray bytes;
+  QString kind = QStringLiteral("png");
+  if (md->hasFormat(QStringLiteral("image/png"))) bytes = md->data(QStringLiteral("image/png"));
+  if (bytes.isEmpty()) {
+    QImage image;
+    if (md->hasImage()) image = qvariant_cast<QImage>(md->imageData());
+    for (const QString& f : md->formats())
+      if (image.isNull() && f.startsWith(QStringLiteral("image/"))) image = QImage::fromData(md->data(f));
+    if (!image.isNull()) {
+      QBuffer b(&bytes);
+      b.open(QIODevice::WriteOnly);
+      image.save(&b, "PNG");
+    }
+  }
+  if (bytes.isEmpty()) return out;
+  constexpr qsizetype most = 6 * 1024 * 1024;
+  if (bytes.size() > most) {
+    const QImage image = QImage::fromData(bytes);
+    QByteArray jpeg;
+    QBuffer b(&jpeg);
+    b.open(QIODevice::WriteOnly);
+    if (!image.isNull() && image.save(&b, "JPEG", 88)) {
+      bytes = jpeg;
+      kind = QStringLiteral("jpg");
+    }
+  }
+  const QString name = QStringLiteral("clipboard-%1.%2").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")), kind);
+  QVariantMap file{{QStringLiteral("name"), name}};
+  if (bytes.size() > most) file[QStringLiteral("error")] = QStringLiteral("files go up to 6 MB");
+  else file[QStringLiteral("data")] = QString::fromLatin1(bytes.toBase64());
+  out.append(file);
+  return out;
+}
+
+// The selection, else the whole screen and its history.
+void TerminalScreen::copy() {
+  const QString chosen = m_hasSelection ? selectedText() : QString();
+  QGuiApplication::clipboard()->setText(chosen.isEmpty() ? text() : chosen);
+}
+
+// Files on the clipboard go to the pane to send; false when it holds none.
+bool TerminalScreen::pasteFiles() {
+  const QVariantList files = clipboardFiles();
+  if (files.isEmpty()) return false;
+  emit filesPasted(files);
+  return true;
+}
+
 QString TerminalScreen::selectedText() {
   QMutexLocker lock(&m_lock);
   if (m_term == nullptr) return {};
@@ -464,35 +526,34 @@ void TerminalScreen::selectAround(QPoint cell, bool line) {
 }
 
 // June's own shortcuts (Alt+1 to 5 and the like) would take keys a program in the terminal needs; while the terminal
-// has focus, every key but the clipboard's goes to it.
+// has focus, every key goes to it, the clipboard's included.
 bool TerminalScreen::event(QEvent* event) {
   if (event->type() == QEvent::ShortcutOverride) {
-    auto* k = static_cast<QKeyEvent*>(event);
-    bool clipboard = (k->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == (Qt::ControlModifier | Qt::ShiftModifier) &&
-                     (k->key() == Qt::Key_C || k->key() == Qt::Key_V);
-    if (!clipboard) {
-      event->accept();
-      return true;
-    }
+    event->accept();
+    return true;
   }
   return QQuickPaintedItem::event(event);
 }
 
 void TerminalScreen::keyPressEvent(QKeyEvent* event) {
-  const auto m = event->modifiers();
-  if ((m & (Qt::ControlModifier | Qt::ShiftModifier)) == (Qt::ControlModifier | Qt::ShiftModifier)) {
-    if (event->key() == Qt::Key_V) {
-      paste(QGuiApplication::clipboard()->text());
-      event->accept();
-      return;
-    }
-    if (event->key() == Qt::Key_C) {
-      // The selection, else the whole screen and its history.
-      const QString chosen = m_hasSelection ? selectedText() : QString();
-      QGuiApplication::clipboard()->setText(chosen.isEmpty() ? text() : chosen);
-      event->accept();
-      return;
-    }
+  const auto m = event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+  const int k = event->key();
+  // The clipboard as in Jon's Herdr app: Super+C and Ctrl+Insert copy, Super+V and Shift+Insert paste (an image or
+  // copied files as files), and every other Ctrl key is the program's. Ctrl+V pastes only an image or files, and
+  // otherwise reaches the program.
+  if ((m == Qt::MetaModifier && k == Qt::Key_C) || (m == Qt::ControlModifier && k == Qt::Key_Insert)) {
+    copy();
+    event->accept();
+    return;
+  }
+  if ((m == Qt::MetaModifier && k == Qt::Key_V) || (m == Qt::ShiftModifier && k == Qt::Key_Insert)) {
+    if (!pasteFiles()) paste(QGuiApplication::clipboard()->text());
+    event->accept();
+    return;
+  }
+  if (m == Qt::ControlModifier && k == Qt::Key_V && pasteFiles()) {
+    event->accept();
+    return;
   }
   if (m == Qt::ShiftModifier && (event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown)) {
     QByteArray out = wheel(event->key() == Qt::Key_PageUp ? -std::max(1, m_rows - 1) : std::max(1, m_rows - 1), 0, 0);

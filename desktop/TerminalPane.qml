@@ -83,9 +83,16 @@ Item {
   }
   // An older module, before readFile: drops wait for the desktop's next update.
   readonly property bool canDrop: typeof screen.readFile === "function"
-  function dropFiles(urls) {
-    for (const url of urls) {
-      const file = screen.readFile(url);
+  function dropFiles(urls) { sendFiles(Array.from(urls).map(url => screen.readFile(url))); }
+  // A paste whose clipboard held a screenshot or copied files (Super+V, Shift+Insert, Ctrl+V). An older module has no
+  // such signal, so the connection tolerates its absence.
+  Connections {
+    target: screen
+    ignoreUnknownSignals: true
+    function onFilesPasted(files) { pane.sendFiles(Array.from(files)); }
+  }
+  function sendFiles(files) {
+    for (const file of files) {
       if (file.error) { note = file.name + ": " + file.error; noteFade.restart(); continue; }
       sending++;
       note = "sending " + file.name + "…";

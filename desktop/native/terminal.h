@@ -71,6 +71,9 @@ class TerminalScreen : public QQuickPaintedItem {
   Q_INVOKABLE void clearSelection();
   // A dropped local file for the stream's put: {name, data (base64)}, or {name, error}. Up to 6 MB, put's limit.
   Q_INVOKABLE QVariantMap readFile(const QUrl& url);
+  // What the clipboard holds as files: a copied image (a screenshot) or copied local files, each as readFile gives
+  // them; empty when it holds only text.
+  Q_INVOKABLE QVariantList clipboardFiles();
   // Back to the bottom of the history.
   Q_INVOKABLE void scrollToBottom();
   // Press a key as the keyboard would: Qt's key and modifiers, with the text it types.
@@ -86,6 +89,8 @@ class TerminalScreen : public QQuickPaintedItem {
   void scrolled();
   void titleChanged();
   void selectionChanged();
+  // A paste whose clipboard held files: the pane sends them with put and pastes their paths.
+  void filesPasted(const QVariantList& files);
 
  protected:
   void geometryChange(const QRectF& now, const QRectF& before) override;
@@ -112,6 +117,8 @@ class TerminalScreen : public QQuickPaintedItem {
   QPoint cellAt(QPointF at) const;
   void selectAround(QPoint cell, bool line);
   void selected(bool any);
+  void copy();
+  bool pasteFiles();
 
   QMutex m_lock;
   GhosttyTerminal m_term = nullptr;
