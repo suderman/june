@@ -246,7 +246,7 @@ FloatingWindow {
   Shortcut { sequence: "Ctrl+P"; onActivated: strip.page(-1) }
   Shortcut { sequence: "Ctrl+W"; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
-  Shortcut { sequence: "Alt+1"; onActivated: win.shell.openApp("terminal") }
+  Shortcut { sequence: "Alt+1"; onActivated: win.shell.openTerminal(true) }
   Shortcut { sequence: "Alt+2"; enabled: !win.layout.columns; onActivated: win.shell.windowTab = "agents" }
   Shortcut { sequence: "Alt+3"; enabled: !win.layout.columns; onActivated: win.shell.windowTab = "chat" }
   Shortcut { sequence: "Alt+4"; enabled: !win.layout.columns; onActivated: win.shell.windowTab = "projects" }
@@ -551,7 +551,7 @@ FloatingWindow {
           else if (name === "chat") win.shell.backToToday();
         } else win.shell.windowTab = name;
       }
-      onLaunch: app => win.shell.openApp(app)
+      onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else win.shell.openApp(app); }
     }
     // A picker for +, inside this window: a dialog needs a window to open in.
     FileDialog {
@@ -602,7 +602,7 @@ FloatingWindow {
     keyboardFocused: win.normalMode && win.activeColumn === "agents"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-    onLaunchTerminal: win.shell.openApp("terminal")
+    onLaunchTerminal: win.shell.openTerminal(true)
     onOpen: link => win.shell.openLink(link)
   }
   ProjectsBoard {
@@ -645,6 +645,19 @@ FloatingWindow {
     color: Theme.accent
     Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+  }
+
+  // The Terminal tab, over the whole window until closed (TerminalOverlay.qml).
+  TerminalOverlay {
+    anchors.fill: parent
+    url: win.shell.url
+    token: () => win.shell.terminalToken()
+    board: win.shell.agentsBoard
+    open: win.shell.windowTerminalOpen && win.visible
+    live: win.visible
+    onClose: win.shell.windowTerminalOpen = false
+    onExternal: (host, terminal) => win.shell.showSession(host, terminal)
+    onUnavailable: win.shell.terminalUnavailable(true)
   }
 
   // A picture or file a note brought, over the whole window until closed.

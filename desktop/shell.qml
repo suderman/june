@@ -44,6 +44,8 @@ ShellRoot {
   // The Terminal tab: an agent's live terminal inside June (TerminalOverlay.qml). Off for good once its native module
   // fails to load, and the Terminal icon opens Herdr as before.
   property bool terminalOpen: false
+  // The same in the windowed strip (StripWindow.qml), which has its own.
+  property bool windowTerminalOpen: false
   property bool embeddedTerminal: true
   // Full overlay modal keyboard state (INSERT ↔ NORMAL toggled by Tab).
   property bool overlayNormal: false
@@ -78,6 +80,7 @@ ShellRoot {
     else if (action === "cycleScheme") scheme = Desktop.SCHEMES[(Desktop.SCHEMES.indexOf(scheme) + 1) % Desktop.SCHEMES.length];
     else if (action === "toggleLive") liveEnabled = !liveEnabled;
     else if (action === "refresh") refresh();
+    else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(!dismissOverlay);
     else if (action === "openApp" && arg) {
       if (openApp(arg) && dismissOverlay) { hide(); hideMini(); }
     }
@@ -342,10 +345,25 @@ ShellRoot {
       if (code !== 0) console.warn("showing", showing, "failed with", code + ":", showerErrors.text.trim());
     }
   }
-  // The Terminal icon and Alt+1: the embedded terminal when this desktop has it, else the Herdr app.
-  function openTerminal() {
-    if (embeddedTerminal) { terminalOpen = true; return; }
-    if (openApp("terminal")) hide();
+  // The Terminal icon and Alt+1: the embedded terminal when this desktop has it, else the Herdr app. INWINDOW for the
+  // windowed strip's, which stays open when Herdr opens.
+  function openTerminal(inWindow) {
+    if (embeddedTerminal) {
+      if (inWindow) windowTerminalOpen = true;
+      else { terminalOpen = true; if (!shown) show(false); }
+      return;
+    }
+    if (openApp("terminal") && !inWindow) hide();
+  }
+  // The device token, read afresh for each terminal stream's hello.
+  function terminalToken() { tokenFile.reload(); return tokenFile.text().trim(); }
+  // The module could not load: Herdr from now on.
+  function terminalUnavailable(inWindow) {
+    console.warn("embedded terminal unavailable: this june-desktop has no JuneTerminal module; Terminal opens Herdr");
+    embeddedTerminal = false;
+    terminalOpen = false;
+    windowTerminalOpen = false;
+    if (openApp("terminal") && !inWindow) hide();
   }
   function showSession(host, terminal) {
     if (shower.running) {
@@ -2018,18 +2036,13 @@ ShellRoot {
       id: terminalOverlay
       anchors.fill: parent
       url: root.url
-      token: () => { tokenFile.reload(); return tokenFile.text().trim(); }
+      token: () => root.terminalToken()
       board: root.agentsBoard
       open: root.terminalOpen && root.shown
       live: root.shown
       onClose: root.terminalOpen = false
       onExternal: (host, terminal) => root.showSession(host, terminal)
-      onUnavailable: {
-        console.warn("embedded terminal unavailable: this june-desktop has no JuneTerminal module; Terminal opens Herdr");
-        root.embeddedTerminal = false;
-        root.terminalOpen = false;
-        if (root.openApp("terminal")) root.hide();
-      }
+      onUnavailable: root.terminalUnavailable(false)
     }
 
     // A picture or file a note brought, over everything in the desktop client until closed.
