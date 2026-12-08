@@ -17,7 +17,8 @@ const RANK = { working: 0, blocked: 1 };
  * last part of its directory), `title` and `changedAt`.
  */
 export function terminalAgents(board) {
-	const workers = Array.isArray(board?.workers) ? board.workers : [];
+	// A list-like, not only an Array: in the desktop the board can reach QML as a sequence that Array.isArray refuses.
+	const workers = typeof board?.workers?.length === "number" ? Array.from(board.workers) : [];
 	const agents = [];
 	for (const w of workers) {
 		if (!w || typeof w.host !== "string" || typeof w.terminal !== "string" || !w.host || !w.terminal) continue;

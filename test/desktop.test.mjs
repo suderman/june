@@ -2077,6 +2077,9 @@ test("the terminal switcher lists the board's agents as the phone does: working,
 	assert.deepEqual([agents[3].name, agents[3].detail, agents[3].folder], ["Pi", "kit/t8", "june"]);
 	assert.ok(terminalOrder("t12z") > terminalOrder("t8t") && terminalOrder("t8t") > terminalOrder("t8"));
 	assert.deepEqual(terminalAgents(null), []);
+	// As QML can hand it over: a list-like that is not an Array.
+	const listLike = { length: board.workers.length, ...Object.fromEntries(board.workers.map((w, i) => [i, w])) };
+	assert.equal(terminalAgents({ workers: listLike }).length, 4);
 	// A herdr: link finds its agent by session, even with another pane suffix; an address by host and terminal.
 	assert.ok(isTarget(agents[1], { link: "herdr:cog/claude:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa@t9" }));
 	assert.ok(isTarget(agents[3], { host: "kit", terminal: "t8" }));
