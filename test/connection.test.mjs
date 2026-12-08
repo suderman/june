@@ -209,6 +209,59 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
+test("Qt caps a long pasted note at about ten lines and shows all of it in the preview", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-note-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui"));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_note.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 600; height: 900
+  property var previewed: null
+  readonly property string wall: Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + " of a prompt pasted from somewhere else, long enough to wrap.").join("\\n")
+  function note(text) { return JSON.stringify({ id: "u", side: "left", elements: [{ kind: "user", id: "u#0", text: text, item: { id: "u", text: text, source: "gui" } }] }); }
+  Panel { id: comicView; width: 600; json: root.note(root.wall); onPreview: item => root.previewed = item }
+  TestCase {
+    name: "Note"
+    when: windowShown
+    function test_long_note() {
+      tryVerify(() => comicView.sizes.length === 1 && comicView.sizes[0].h > 0);
+      const more = findChild(comicView, "noteShowAll");
+      verify(more.visible, "a long note offers all of it");
+      verify(comicView.sizes[0].h < 300, "capped: " + comicView.sizes[0].h);
+      verify(more.text.indexOf("Show all") === 0 && more.text.indexOf("lines") > 0, more.text);
+      mouseClick(more, more.width / 2, more.height / 2);
+      tryVerify(() => root.previewed !== null);
+      compare(root.previewed.kind, "artifact");
+      compare(root.previewed.text, root.wall, "the whole message, as written");
+      // A short note: as before, all of it, nothing to open.
+      root.previewed = null;
+      comicView.json = root.note("Two lines\\nof words.");
+      tryVerify(() => comicView.sizes.length === 1 && comicView.sizes[0].h > 0 && comicView.sizes[0].h < 120);
+      verify(!findChild(comicView, "noteShowAll").visible);
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Quickshell clipboard writes preserve NBSP, CRLF and Unicode separators without a text document", { skip: !process.env.JUNE_TEST_QS, timeout: 15000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-clipboard-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));

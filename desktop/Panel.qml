@@ -590,7 +590,12 @@ Item {
       readonly property real cardW: Math.min(260, panel.m.textWidth - 28)
       // A late message's written and arrived times (the daemon's writtenLabel), under the words, as the phone has it.
       readonly property string label: item && typeof item.writtenLabel === "string" ? item.writtenLabel : ""
-      readonly property real labelTop: Math.max(body.height, marker.height, pictures > 0 ? 78 : 0) + 16
+      // A long message (a pasted prompt) shows its first ten lines or so, faded, and "Show all" under them opens the
+      // whole of it in the preview, as a code card does, so the panel keeps a reasonable size.
+      readonly property real cap: 220
+      readonly property bool long: body.height > cap + 22
+      readonly property real wordsH: long ? cap + 30 : body.height
+      readonly property real labelTop: Math.max(wordsH, marker.height, pictures > 0 ? 78 : 0) + 16
       readonly property real labelSpace: label !== "" ? writtenLine.height + 6 : 0
       readonly property real cardsTop: labelTop + labelSpace
       // Everything the message brought for the preview to step through, every picture (not only the three drawn) then
@@ -605,7 +610,8 @@ Item {
         return { kind: shown.kind, url: shown.url, name: shown.name, set: set, at: Math.min(at, set.length - 1) };
       }
       readonly property real w: Math.ceil(Math.min(Math.max(marker.implicitWidth + 8 + (said || (pictures === 0 && files.length === 0) ? body.width : 0) + photos, files.length > 0 ? cardW : 0, label !== "" ? writtenNatural.implicitWidth + 2 : 0) + 28, panel.m.textWidth))
-      readonly property real h: Math.ceil(Math.max(body.height, marker.height, pictures > 0 ? 78 : 0) + 20 + labelSpace + (files.length > 0 ? files.length * 32 : 0))
+      readonly property real h: Math.ceil(Math.max(wordsH, marker.height, pictures > 0 ? 78 : 0) + 20 + labelSpace + (files.length > 0 ? files.length * 32 : 0))
+      function showAll() { panel.preview({ kind: "artifact", name: "Your message", text: body.text, lines: null }); }
       width: w
       height: h
       radius: 14
@@ -637,21 +643,49 @@ Item {
         font.pixelSize: 12
         color: Theme.noteLine
       }
-      TextEdit {
-        id: body
+      Item {
+        id: noteWords
         x: marker.x + marker.implicitWidth + 8
         y: 10
-        width: Math.min(natural.implicitWidth + 2, panel.m.textWidth - 28 - marker.implicitWidth - 8 - noteBox.photos)
-        readOnly: true
-        selectByMouse: true
-        wrapMode: TextEdit.Wrap
-        textFormat: TextEdit.PlainText
-        text: noteBox.element ? (noteBox.element.text ?? noteBox.item.text) : ""
+        width: body.width
+        height: noteBox.long ? noteBox.cap : body.height
+        clip: noteBox.long
+        TextEdit {
+          id: body
+          width: Math.min(natural.implicitWidth + 2, panel.m.textWidth - 28 - marker.implicitWidth - 8 - noteBox.photos)
+          readOnly: true
+          selectByMouse: true
+          wrapMode: TextEdit.Wrap
+          textFormat: TextEdit.PlainText
+          text: noteBox.element ? (noteBox.element.text ?? noteBox.item.text) : ""
+          font.family: Theme.caption
+          font.weight: Font.Medium
+          font.pixelSize: 16
+          color: Theme.noteInk
+          selectionColor: Theme.highlight
+        }
+        // The cut fades into the note.
+        Rectangle {
+          visible: noteBox.long
+          anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+          height: 44
+          gradient: Gradient { GradientStop { position: 0; color: Qt.alpha(Theme.noteFill, 0) } GradientStop { position: 1; color: Theme.noteFill } }
+        }
+      }
+      Text {
+        id: noteMore
+        objectName: "noteShowAll"
+        visible: noteBox.long
+        x: noteWords.x
+        y: noteWords.y + noteWords.height + 6
+        text: "Show all · " + body.lineCount + " lines"
         font.family: Theme.caption
-        font.weight: Font.Medium
-        font.pixelSize: 16
-        color: Theme.noteInk
-        selectionColor: Theme.highlight
+        font.weight: Font.Bold
+        font.pixelSize: 14
+        color: Theme.noteLine
+        Accessible.role: Accessible.Button
+        Accessible.name: "Show all of your message"
+        MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: noteBox.showAll() }
       }
       Repeater {
         model: noteBox.pictures

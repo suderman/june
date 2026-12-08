@@ -464,6 +464,11 @@ export function panelActions(panel, attachedBase) {
 				label: name,
 			});
 		}
+		// A long note (a pasted prompt), which the panel shows only the start of: all of it, as a code card's text.
+		const said = e.kind === "user" ? String(e.text ?? (e.item && e.item.text) ?? "") : "";
+		if (said.length > 600 || said.split("\n").length > 10) {
+			out.push({ kind: "artifact", item: { kind: "artifact", name: "Your message", text: said, lines: null }, label: "your message" });
+		}
 		if (e.kind === "user" && attachedBase) {
 			const msgId = (e.item && e.item.id) || panel.id;
 			const base = attachedBase + msgId + "/";

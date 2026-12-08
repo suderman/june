@@ -721,7 +721,16 @@ private fun PanelActions(panel: JSONObject, link: Link, modifier: Modifier = Mod
 private class Measured(
     val kind: String, val w: Float, val h: Float, val element: JSONObject,
     val textW: Float = 0f, val markerW: Float = 0f, val labelTop: Float = 0f,
+    // A user's note whose words run past NOTE_CAP: they show cut, faded, with "Show all".
+    val capped: Boolean = false,
 )
+
+/**
+ * The most of a user's note's words a panel shows, about ten lines: a long message (a pasted prompt) is cut there and
+ * "Show all" opens the whole of it in the preview, as a code card does, so the panel keeps a reasonable size. As the
+ * desktop client's Panel.qml note.
+ */
+private const val NOTE_CAP = 220f
 
 private val SOURCE_ALIASES = mapOf("kitty" to "tui", "apk" to "app", "telegram" to "tgm")
 
@@ -821,7 +830,9 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             val said = body.isNotEmpty()
             val photos = if (pictures > 0) 62f + (pictures - 1) * 16f + (if (said) 12f else 0f) else 0f
             val bodyW = min(natural(body, noteBody) + 2, textWidth - 28 - marker - 8 - photos)
-            val h = max(max(height(body, noteBody, bodyW), height(AnnotatedString("›"), noteMarker, marker)), if (pictures > 0) 78f else 0f)
+            val full = height(body, noteBody, bodyW)
+            val capped = full > NOTE_CAP + 22
+            val h = max(max(if (capped) NOTE_CAP + 30 else full, height(AnnotatedString("›"), noteMarker, marker)), if (pictures > 0) 78f else 0f)
             // And for its files' cards below, a row each, as the desktop client's note keeps them.
             val files = e.optJSONArray("files")?.length() ?: 0
             val cardW = min(260f, textWidth - 28)
@@ -831,7 +842,7 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             val w = ceil(min(max(contentW, labelW) + 28, textWidth))
             val labelTop = h + 16
             val labelSpace = if (label.isEmpty()) 0f else height(label, noteLabel, w - 28) + 6
-            Measured(kind, w, ceil(h + 20 + labelSpace + files * 32), e, bodyW, marker, labelTop)
+            Measured(kind, w, ceil(h + 20 + labelSpace + files * 32), e, bodyW, marker, labelTop, capped)
         }
         "shown" -> {
             // As the desktop client's shown card: polaroids fanned across the top, document cards below, a row each.
@@ -1258,7 +1269,26 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             val item = el.getJSONObject("item")
             Box(Modifier.fillMaxSize().background(palette.noteFill, RoundedCornerShape(14.dp)).border(2.dp, palette.noteLine, RoundedCornerShape(14.dp)))
             Text(noteMarkerText(item), style = noteMarker.copy(color = palette.noteLine), modifier = Modifier.offset(14.dp, 10.dp))
-            Text(el.optString("text", item.optString("text")), style = noteBody.copy(color = palette.noteInk), modifier = Modifier.offset((14 + e.markerW + 8).dp, 10.dp).width(e.textW.dp))
+            val said = el.optString("text", item.optString("text"))
+            val at = Modifier.offset((14 + e.markerW + 8).dp, 10.dp).width(e.textW.dp)
+            if (!e.capped) Text(said, style = noteBody.copy(color = palette.noteInk), modifier = at)
+            else {
+                val open = LocalArtifactPreview.current
+                val showAll = { open(Previewing("artifact", "", "Your message", said, null)) }
+                var lines by remember(said) { mutableStateOf(0) }
+                Box(at.height(NOTE_CAP.dp).clipToBounds()) {
+                    Text(said, style = noteBody.copy(color = palette.noteInk), onTextLayout = { lines = it.lineCount })
+                    // The cut fades into the note.
+                    Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(44.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.noteFill.copy(alpha = 0f), palette.noteFill))))
+                }
+                Text(
+                    "Show all" + if (lines > 0) " · $lines lines" else "",
+                    style = noteBody.copy(color = palette.noteLine, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                    // A 48 dp target, its words just under the cut.
+                    modifier = Modifier.offset((14 + e.markerW + 8 - 8).dp, (10 + NOTE_CAP - 10).dp)
+                        .clickable(onClickLabel = "Show all of your message", onClick = showAll).padding(horizontal = 8.dp, vertical = 14.dp),
+                )
+            }
             Polaroids(item, el, min(el.optInt("pictures"), 3), e.w)
             val label = item.optString("writtenLabel")
             if (label.isNotEmpty()) {

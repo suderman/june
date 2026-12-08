@@ -1732,6 +1732,11 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.equal(panelCopyText({ elements: [{ kind: "june", text: "intro" }, { kind: "june", artifact: { text: "literal code" } }] }), "literal code");
 	const acts = panelActions(panel, "https://june.kit/att/");
 	assert.deepEqual(acts.map((a) => [a.kind, a.label]), [["file", "quote.pdf"], ["link", "the task"], ["link", "site"]]);
+	// A long pasted note, which the panel shows only the start of, offers all of it; a short one offers nothing.
+	const wall = Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n");
+	const long = panelActions({ id: "p2", elements: [{ kind: "user", text: wall }] }, "");
+	assert.deepEqual(long.map((a) => [a.kind, a.label, a.item.text]), [["artifact", "your message", wall]]);
+	assert.deepEqual(panelActions({ id: "p3", elements: [{ kind: "user", text: "short" }] }, ""), []);
 	assert.ok(LEADER_HINTS.length >= 6 && helpSections("mini", "chat").length === 2 && helpSections("window", "chat").length === 2);
 });
 
