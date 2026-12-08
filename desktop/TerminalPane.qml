@@ -1,0 +1,99 @@
+// An agent's live terminal inside June: the embedded Ghostty screen (the JuneTerminal module, desktop/native) on its
+// stream from the daemon. The only file that imports the native module, so the shell loads it through a Loader and
+// carries on without it where the june-desktop package predates it. Always dark, so programs stay readable, in the
+// phone's palettes (TerminalView.kt's TerminalColors).
+import QtQuick
+import JuneTerminal
+
+Item {
+  id: pane
+
+  // The daemon and its token, as the desktop's connection has them; TerminalOverlay sets them once loaded.
+  property string url: ""
+  property var token: null
+  property string link: ""
+  property string host: ""
+  property string terminal: ""
+  // Whether it is on show: streaming only while it is, detaching when it is not.
+  property bool live: true
+
+  readonly property alias stream: stream
+  readonly property alias screen: screen
+  readonly property string target: link !== "" ? link : host !== "" && terminal !== "" ? host + "/" + terminal : ""
+
+  readonly property var colors: Theme.neon ? {
+    fg: "#F4EEFF", bg: "#12101C", cursor: "#B48CFF", selection: "#3A2B66",
+    ansi: ["#1C1830", "#FF5C7A", "#A8F05A", "#FFC247", "#6FA8FF", "#B48CFF", "#3FE0F0", "#F4EEFF",
+           "#584E82", "#FF7591", "#B8F573", "#FFD166", "#89BDFF", "#C9A8FF", "#6BEBF7", "#FFFFFF"],
+  } : Theme.consoleLook && Theme.dark ? {
+    fg: "#D7DBE3", bg: "#121418", cursor: "#8FB4FF", selection: "#2D3B55",
+    ansi: ["#1A1D23", "#FF8F80", "#86E08F", "#FFD36B", "#8FB4FF", "#C9A8FF", "#6FD6C8", "#D7DBE3",
+           "#5C6577", "#FFA599", "#9EE8A6", "#FFDF8E", "#A8C6FF", "#D9C0FF", "#8CE3D8", "#FFFFFF"],
+  } : {
+    fg: "#E4E8F2", bg: "#1B1E2B", cursor: "#89B4FA", selection: "#3B4F7A",
+    ansi: ["#1F2433", "#F38BA8", "#A6E3A1", "#F9E2AF", "#89B4FA", "#CBA6F7", "#94E2D5", "#E4E8F2",
+           "#5B6683", "#F38BA8", "#A6E3A1", "#F9E2AF", "#89B4FA", "#CBA6F7", "#94E2D5", "#FFFFFF"],
+  }
+
+  function restart() {
+    stream.stop();
+    if (live && target !== "") stream.start(false);
+  }
+  onTargetChanged: restart()
+  onLiveChanged: restart()
+  onColorsChanged: restart()
+
+  Rectangle { anchors.fill: parent; color: pane.colors.bg; radius: 8 }
+
+  TerminalScreen {
+    id: screen
+    objectName: "terminalScreen"
+    anchors.fill: parent
+    anchors.margins: 10
+    fontFamily: "CommitMono"
+    fontSize: 14
+    foreground: pane.colors.fg
+    background: pane.colors.bg
+    cursorColor: pane.colors.cursor
+    selectionColor: pane.colors.selection
+    ansi: pane.colors.ansi
+    onActiveFocusChanged: stream.focus(activeFocus)
+    // The first size is known only once laid out; start then.
+    onGridChanged: if (cols > 0 && pane.live && pane.target !== "" && stream.state === "idle") stream.start(false)
+  }
+
+  TerminalStream {
+    id: stream
+    url: pane.url
+    token: pane.token
+    screen: screen
+    link: pane.link
+    host: pane.host
+    terminal: pane.terminal
+  }
+
+  // While it connects, or once it has ended: why, over the screen.
+  Rectangle {
+    objectName: "terminalStatus"
+    visible: stream.state === "connecting" || stream.state === "dropped" || stream.state === "closed"
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.top: parent.top
+    anchors.topMargin: 14
+    width: statusText.implicitWidth + 24
+    height: statusText.implicitHeight + 12
+    radius: height / 2
+    color: Qt.rgba(0, 0, 0, 0.55)
+    Text {
+      id: statusText
+      anchors.centerIn: parent
+      color: pane.colors.fg
+      font.family: "CommitMono"
+      font.pixelSize: 13
+      text: stream.state === "connecting" ? "connecting…"
+        : stream.state === "dropped" ? "reconnecting" + (stream.reason ? ": " + stream.reason : "…")
+        : stream.reason || "closed"
+    }
+  }
+
+  Component.onDestruction: stream.stop()
+}

@@ -1,0 +1,124 @@
+// June's desktop terminal screen: one libghostty-vt emulator (Ghostty's terminal emulation library, MIT) drawn as a
+// QML item. QML feeds it what herdr-core sends and hears `input` for what to send back: keys encoded for the program's
+// current modes (kitty or legacy), pastes, wheel scrolls, and the emulator's own replies. The phone's equivalent is
+// android/native/june_terminal_jni.cpp with TerminalView.kt; the stream itself lives in QML (desktop/TerminalStream.qml).
+#pragma once
+
+#include <QByteArray>
+#include <QColor>
+#include <QFont>
+#include <QMutex>
+#include <QQuickPaintedItem>
+#include <QRawFont>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+#include <array>
+#include <vector>
+
+#include <ghostty/vt.h>
+
+class TerminalScreen : public QQuickPaintedItem {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontChanged)
+  Q_PROPERTY(qreal fontSize READ fontSize WRITE setFontSize NOTIFY fontChanged)
+  Q_PROPERTY(QColor foreground MEMBER m_fg NOTIFY colorsChanged)
+  Q_PROPERTY(QColor background MEMBER m_bg NOTIFY colorsChanged)
+  Q_PROPERTY(QColor cursorColor MEMBER m_cursor NOTIFY colorsChanged)
+  Q_PROPERTY(QColor selectionColor MEMBER m_selection NOTIFY colorsChanged)
+  // The first of the 256 colours (the 16 ANSI ones); the rest stay Ghostty's.
+  Q_PROPERTY(QVariantList ansi MEMBER m_ansi NOTIFY colorsChanged)
+  Q_PROPERTY(int cols READ cols NOTIFY gridChanged)
+  Q_PROPERTY(int rows READ rows NOTIFY gridChanged)
+  Q_PROPERTY(int cellWidth READ cellWidth NOTIFY gridChanged)
+  Q_PROPERTY(int cellHeight READ cellHeight NOTIFY gridChanged)
+  // Lines of history above the screen, and how far the view is scrolled back into them (0 at the bottom).
+  Q_PROPERTY(bool scrolledBack READ scrolledBack NOTIFY scrolled)
+  Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+
+ public:
+  explicit TerminalScreen(QQuickItem* parent = nullptr);
+  ~TerminalScreen() override;
+
+  QString fontFamily() const { return m_font.family(); }
+  void setFontFamily(const QString& family);
+  qreal fontSize() const { return m_font.pixelSize(); }
+  void setFontSize(qreal size);
+  int cols() const { return m_cols; }
+  int rows() const { return m_rows; }
+  int cellWidth() const;
+  int cellHeight() const;
+  bool scrolledBack() const { return m_scrolledBack; }
+  QString title() const { return m_title; }
+
+  // A fresh emulator at the current size and colours, as each new attach needs: herdr-core sends a full first paint.
+  Q_INVOKABLE void reset();
+  // Program output. The emulator's own replies come back through `input` with `automatic` set.
+  Q_INVOKABLE void feed(const QByteArray& data);
+  // TEXT as a paste: control bytes made safe, bracketed when the program asked for it.
+  Q_INVOKABLE void paste(const QString& text);
+  // The screen and its history as plain text, soft-wrapped lines joined.
+  Q_INVOKABLE QString text();
+  // Back to the bottom of the history.
+  Q_INVOKABLE void scrollToBottom();
+  // Press a key as the keyboard would: Qt's key and modifiers, with the text it types.
+  Q_INVOKABLE void press(int key, int modifiers, const QString& text);
+
+  void paint(QPainter* painter) override;
+
+ signals:
+  void input(const QByteArray& bytes, bool automatic);
+  void gridChanged();
+  void fontChanged();
+  void colorsChanged();
+  void scrolled();
+  void titleChanged();
+
+ protected:
+  void geometryChange(const QRectF& now, const QRectF& before) override;
+  void keyPressEvent(QKeyEvent* event) override;
+  void keyReleaseEvent(QKeyEvent* event) override;
+  void wheelEvent(QWheelEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void focusInEvent(QFocusEvent* event) override;
+  void focusOutEvent(QFocusEvent* event) override;
+  bool event(QEvent* event) override;
+
+ private:
+  void measure();
+  void regrid();
+  void create();
+  void destroy();
+  void key(QKeyEvent* event, GhosttyKeyAction action);
+  QByteArray wheel(int rows, int col, int row);
+  void noteScroll();
+  void raw(int face, QRawFont* out);
+
+  QMutex m_lock;
+  GhosttyTerminal m_term = nullptr;
+  GhosttyRenderState m_render = nullptr;
+  GhosttyRenderStateRowIterator m_rowIt = nullptr;
+  GhosttyRenderStateRowCells m_cells = nullptr;
+  GhosttyKeyEncoder m_keys = nullptr;
+  GhosttyKeyEvent m_key = nullptr;
+  GhosttyMouseEncoder m_mouse = nullptr;
+  GhosttyMouseEvent m_wheel = nullptr;
+  QByteArray m_replies;
+
+  QFont m_font;
+  // Regular, bold, italic, bold italic: for placing ASCII glyphs at exact cells.
+  std::array<QRawFont, 4> m_faces;
+  std::array<std::array<quint32, 95>, 4> m_ascii{};
+  qreal m_cw = 8, m_ch = 16, m_ascent = 12;
+  int m_cols = 0, m_rows = 0;
+  qreal m_wheelRest = 0;
+  bool m_scrolledBack = false;
+  QString m_title;
+
+  QColor m_fg{0xE4, 0xE8, 0xF2}, m_bg{0x1B, 0x1E, 0x2B}, m_cursor{0x89, 0xB4, 0xFA}, m_selection{0x3B, 0x4F, 0x7A};
+  QVariantList m_ansi;
+
+  friend void OnTerminalWrite(GhosttyTerminal, void*, const uint8_t*, size_t);
+  friend void OnTerminalTitle(GhosttyTerminal, void*);
+};

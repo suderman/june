@@ -261,7 +261,8 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 		// A runner host's channel says hello the same way, naming its host (src/runners.ts).
 		const runner = path === "/runner";
 		let shut = false;
-		// A frame given goes before the close, which ws sends after it. Terminal streams get none: they cache nothing.
+		// A frame given goes before the close, which ws sends after it. Terminal streams get none: they cache nothing. They
+		// get the close's code and reason as a text frame instead, since the desktop's QML WebSocket cannot read a close.
 		const end = (code: number, reason: string, frame?: Reply) => {
 			if (shut) return;
 			shut = true;
@@ -269,6 +270,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 			open.delete(ws);
 			session?.close();
 			if (frame !== undefined && !terminal && !runner && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
+			if (terminal && code !== 1000 && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ended", code, reason }));
 			ws.close(code, reason);
 		};
 		const entry: Entry = { alive: true, shut: end };

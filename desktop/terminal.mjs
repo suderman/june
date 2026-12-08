@@ -1,0 +1,57 @@
+// The desktop terminal's switcher: the agents the board lists, as the phone's Terminal page offers them
+// (android/.../TerminalPage.kt agentsOf and sortAgents). Pure, so node tests it.
+
+/** Herdr numbers terminals in base 36 after a "t" (t8t, then t12z), so their text sorts out of order. */
+export function terminalOrder(terminal) {
+	const n = parseInt(String(terminal ?? "").replace(/^t/, ""), 36);
+	return Number.isNaN(n) ? -1 : n;
+}
+
+// Working and blocked first; the rest by when each last did something. "done" only means a turn ended, so an agent
+// waiting for a reply says it too, and it is no reason to sink a live session below old runs.
+const RANK = { working: 0, blocked: 1 };
+
+/**
+ * Every worker on the agents board with a host and terminal: `target` ({host, terminal, link}) to stream it, `name` (its
+ * roster name, else its harness, capitalized), `detail` (harness when named, and host/terminal), `status`, `folder` (the
+ * last part of its directory), `title` and `changedAt`.
+ */
+export function terminalAgents(board) {
+	const workers = Array.isArray(board?.workers) ? board.workers : [];
+	const agents = [];
+	for (const w of workers) {
+		if (!w || typeof w.host !== "string" || typeof w.terminal !== "string" || !w.host || !w.terminal) continue;
+		const roster = typeof w.rosterAgent === "string" ? w.rosterAgent : "";
+		const harness = typeof w.agent === "string" ? w.agent : "";
+		const name = roster || harness;
+		agents.push({
+			target: { host: w.host, terminal: w.terminal, link: typeof w.herdrLink === "string" && w.herdrLink.startsWith("herdr:") ? w.herdrLink : "" },
+			name: name ? name[0].toUpperCase() + name.slice(1) : w.terminal,
+			detail: [roster && harness ? harness : "", `${w.host}/${w.terminal}`].filter(Boolean).join(" · "),
+			status: typeof w.status === "string" ? w.status : "",
+			folder: typeof w.cwd === "string" ? w.cwd.replace(/\/+$/, "").split("/").pop() : "",
+			title: typeof w.title === "string" ? w.title : "",
+			session: typeof w.session === "string" ? w.session : "",
+			changedAt: Number(w.changedAt) || 0,
+		});
+	}
+	return agents.sort((a, b) =>
+		(RANK[a.status] ?? 2) - (RANK[b.status] ?? 2) ||
+		b.changedAt - a.changedAt ||
+		terminalOrder(b.target.terminal) - terminalOrder(a.target.terminal) ||
+		a.target.host.localeCompare(b.target.host));
+}
+
+/** Whether AGENT is the one TARGET names: by session link when it has one, else by host and terminal. */
+export function isTarget(agent, target) {
+	if (!agent || !target) return false;
+	if (target.link && (agent.target.link === target.link || (agent.session && target.link.includes(":" + agent.session)))) return true;
+	return Boolean(target.terminal) && agent.target.host === target.host && agent.target.terminal === target.terminal;
+}
+
+/** How long ago, briefly: "now", "5m", "3h", "2d"; "" when unknown. */
+export function ago(changedAt, now) {
+	if (!(changedAt > 0)) return "";
+	const s = Math.max(0, Math.floor((now - changedAt) / 1000));
+	return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+}

@@ -2058,3 +2058,29 @@ test("every task board, in the overlay and the ordinary window alike, reads head
 		}
 	}
 });
+
+test("the terminal switcher lists the board's agents as the phone does: working, blocked, then the most recently changed", async () => {
+	const { terminalAgents, isTarget, ago, terminalOrder } = await import("../desktop/terminal.mjs");
+	const board = {
+		workers: [
+			{ host: "kit", terminal: "t8", agent: "pi", status: "done", changedAt: 3000, cwd: "/home/jon/src/suderman/june/" },
+			{ host: "cog", terminal: "t2", agent: "claude", rosterAgent: "null", status: "blocked", changedAt: 1000, herdrLink: "herdr:cog/claude:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa@t2", session: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
+			{ host: "kit", terminal: "t12z", agent: "codex", status: "working", changedAt: 500 },
+			{ host: "kit", terminal: "t8t", agent: "pi", status: "done", changedAt: 3000 },
+			{ host: "", terminal: "t1", agent: "pi" },
+			{ terminal: "t3" },
+		],
+	};
+	const agents = terminalAgents(board);
+	assert.deepEqual(agents.map((a) => `${a.target.host}/${a.target.terminal}`), ["kit/t12z", "cog/t2", "kit/t8t", "kit/t8"]);
+	assert.deepEqual([agents[1].name, agents[1].detail, agents[1].target.link], ["Null", "claude · cog/t2", board.workers[1].herdrLink]);
+	assert.deepEqual([agents[3].name, agents[3].detail, agents[3].folder], ["Pi", "kit/t8", "june"]);
+	assert.ok(terminalOrder("t12z") > terminalOrder("t8t") && terminalOrder("t8t") > terminalOrder("t8"));
+	assert.deepEqual(terminalAgents(null), []);
+	// A herdr: link finds its agent by session, even with another pane suffix; an address by host and terminal.
+	assert.ok(isTarget(agents[1], { link: "herdr:cog/claude:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa@t9" }));
+	assert.ok(isTarget(agents[3], { host: "kit", terminal: "t8" }));
+	assert.ok(!isTarget(agents[3], { host: "cog", terminal: "t8" }));
+	assert.equal(ago(0, 10_000), "");
+	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5m", "2h", "2d"]);
+});

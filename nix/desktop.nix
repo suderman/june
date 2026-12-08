@@ -8,6 +8,8 @@
 # named in JUNE_DESKTOP_ART, June's data directory's avatar/ when this machine has one, or else the daemon's.
 {
   lib,
+  stdenv,
+  callPackage,
   runCommand,
   writeShellApplication,
   quickshell,
@@ -17,6 +19,8 @@
   google-fonts,
   source ? null,
 }: let
+  # The embedded terminal's QML module (terminal.nix): libghostty-vt, built for x86_64 with Zig's own binary.
+  terminal = lib.optional stdenv.hostPlatform.isx86_64 (callPackage ./terminal.nix {});
   fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew"];};
   src = lib.fileset.toSource {
     root = ../.;
@@ -43,7 +47,7 @@ in
     runtimeInputs = [quickshell systemd];
     text = ''
       # Only this Qt's modules and plugins: the desktop's Qt settings may name plugins built against another Qt.
-      export QML2_IMPORT_PATH=${qt6.qtwebsockets}/lib/qt-6/qml
+      export QML2_IMPORT_PATH=${lib.concatMapStringsSep ":" (p: "${p}/lib/qt-6/qml") ([qt6.qtwebsockets] ++ terminal)}
       # WebP, which finished avatar art is; Qt's own image formats stop at GIF, JPEG, and SVG.
       export QT_PLUGIN_PATH="${qt6.qtimageformats}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
       export QT_QUICK_CONTROLS_STYLE=Basic

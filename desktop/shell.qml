@@ -41,6 +41,10 @@ ShellRoot {
   // In a narrow window or narrow overlay, which of chat and the two boards shows: chat, agents, or projects.
   property string windowTab: "chat"
   property string overlayTab: "chat"
+  // The Terminal tab: an agent's live terminal inside June (TerminalOverlay.qml). Off for good once its native module
+  // fails to load, and the Terminal icon opens Herdr as before.
+  property bool terminalOpen: false
+  property bool embeddedTerminal: true
   // Full overlay modal keyboard state (INSERT ↔ NORMAL toggled by Tab).
   property bool overlayNormal: false
   property string overlayColumn: "chat"
@@ -337,6 +341,11 @@ ShellRoot {
     onExited: (code) => {
       if (code !== 0) console.warn("showing", showing, "failed with", code + ":", showerErrors.text.trim());
     }
+  }
+  // The Terminal icon and Alt+1: the embedded terminal when this desktop has it, else the Herdr app.
+  function openTerminal() {
+    if (embeddedTerminal) { terminalOpen = true; return; }
+    if (openApp("terminal")) hide();
   }
   function showSession(host, terminal) {
     if (shower.running) {
@@ -1629,7 +1638,7 @@ ShellRoot {
     Shortcut { sequence: "Ctrl+N"; onActivated: list.page(1) }
     Shortcut { sequence: "Ctrl+P"; onActivated: list.page(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
-    Shortcut { sequence: "Alt+1"; onActivated: if (root.openApp("terminal")) root.hide() }
+    Shortcut { sequence: "Alt+1"; onActivated: root.openTerminal() }
     Shortcut { sequence: "Alt+2"; enabled: !boardsPaper.fits; onActivated: root.overlayTab = "agents" }
     Shortcut { sequence: "Alt+3"; enabled: !boardsPaper.fits; onActivated: root.overlayTab = "chat" }
     Shortcut { sequence: "Alt+4"; enabled: !boardsPaper.fits; onActivated: root.overlayTab = "projects" }
@@ -1843,7 +1852,7 @@ ShellRoot {
                 else if (name === "chat") root.backToToday();
               } else root.overlayTab = name;
             }
-            onLaunch: app => { if (root.openApp(app)) root.hide(); }
+            onLaunch: app => { if (app === "terminal") root.openTerminal(); else if (root.openApp(app)) root.hide(); }
           }
         }
       }
@@ -1942,7 +1951,7 @@ ShellRoot {
           keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onLaunchTerminal: { if (root.openApp("terminal")) root.hide(); }
+          onLaunchTerminal: root.openTerminal()
           onOpen: link => { if (root.openLink(link)) root.hide(); }
         }
       }
@@ -2002,6 +2011,25 @@ ShellRoot {
       color: Theme.accent
       Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
       Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    }
+
+    // The Terminal tab, over everything in the panel until closed (TerminalOverlay.qml).
+    TerminalOverlay {
+      id: terminalOverlay
+      anchors.fill: parent
+      url: root.url
+      token: () => { tokenFile.reload(); return tokenFile.text().trim(); }
+      board: root.agentsBoard
+      open: root.terminalOpen && root.shown
+      live: root.shown
+      onClose: root.terminalOpen = false
+      onExternal: (host, terminal) => root.showSession(host, terminal)
+      onUnavailable: {
+        console.warn("embedded terminal unavailable: this june-desktop has no JuneTerminal module; Terminal opens Herdr");
+        root.embeddedTerminal = false;
+        root.terminalOpen = false;
+        if (root.openApp("terminal")) root.hide();
+      }
     }
 
     // A picture or file a note brought, over everything in the desktop client until closed.

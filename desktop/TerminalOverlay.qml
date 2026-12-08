@@ -1,0 +1,206 @@
+// The Terminal tab on the desktop: an agent's live terminal inside June, over everything in the panel until closed, as
+// the phone's Terminal page has it (see "Embedded terminal" in docs/interfaces.org). A line names the agent, with a
+// switcher to every agent the board lists, "Open in Herdr" to show the same session in the Herdr app, and a close.
+// Closing, or the panel hiding, only detaches; the agent keeps running. The terminal itself (TerminalPane.qml) needs the
+// JuneTerminal module from the june-desktop package; without it `unavailable` fires and the shell opens Herdr instead.
+import QtQuick
+import "terminal.mjs" as Terms
+
+Item {
+  id: overlay
+
+  property string url: ""
+  property var token: null
+  // The agents board, as the shell holds it.
+  property var board: null
+  property bool open: false
+  // Whether the panel is on screen: the stream detaches while it is not.
+  property bool live: true
+  // The terminal on show, {host, terminal, link}; the board's first agent when none was chosen.
+  property var target: null
+  property bool choosing: false
+
+  signal close()
+  signal external(string host, string terminal)
+  signal unavailable()
+
+  readonly property var agents: Terms.terminalAgents(board)
+  readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
+  readonly property var pane: paneLoader.item
+  readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
+
+  function statusDot(status) {
+    const s = pane?.stream?.state ?? "";
+    if (s === "connecting" || s === "dropped") return dots.waiting;
+    if (s === "closed") return dots.other;
+    return dots[status] ?? dots.other;
+  }
+  function choose(agent) {
+    target = agent.target;
+    choosing = false;
+    focusScreen();
+  }
+  function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); }
+
+  visible: open
+  onOpenChanged: {
+    choosing = false;
+    if (open && !current && agents.length > 0) target = agents[0].target;
+    if (open) Qt.callLater(focusScreen);
+  }
+
+  Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.86 }
+  // A click on the ground closes it; one on the terminal or its line does not.
+  MouseArea { anchors.fill: parent; onClicked: overlay.close() }
+
+  Rectangle {
+    id: card
+    objectName: "terminalCard"
+    anchors.fill: parent
+    anchors.topMargin: 20; anchors.bottomMargin: 20; anchors.leftMargin: 24; anchors.rightMargin: 24
+    radius: 10
+    color: "#1B1E2B"
+    border.color: Qt.rgba(1, 1, 1, 0.08)
+    MouseArea { anchors.fill: parent; onClicked: overlay.focusScreen() }
+
+    // The line naming the agent: the switcher, then the way out to Herdr and the close.
+    Item {
+      id: line
+      anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+      anchors.margins: 10
+      height: 34
+
+      Rectangle {
+        id: switcher
+        objectName: "terminalSwitcher"
+        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+        height: 34
+        width: Math.min(line.width - buttons.width - 16, switcherRow.implicitWidth + 24)
+        radius: 8
+        color: switcherArea.containsMouse || overlay.choosing ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+        Row {
+          id: switcherRow
+          anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
+          spacing: 8
+          Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
+          Text {
+            text: overlay.current ? overlay.current.name : overlay.agents.length ? "Choose an agent" : "No agent terminals"
+            color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Text {
+            visible: overlay.current !== null
+            text: overlay.current ? overlay.current.detail + (overlay.current.folder ? " · " + overlay.current.folder : "") : ""
+            color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 13
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+          }
+          Text { text: "▾"; color: "#8A93A5"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter; visible: overlay.agents.length > 0 }
+        }
+        MouseArea {
+          id: switcherArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: overlay.choosing = !overlay.choosing && overlay.agents.length > 0
+        }
+      }
+
+      Row {
+        id: buttons
+        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+        spacing: 8
+        LineButton {
+          objectName: "terminalHerdr"
+          label: "Open in Herdr"
+          visible: overlay.current !== null
+          onClicked: overlay.external(overlay.current.target.host, overlay.current.target.terminal)
+        }
+        LineButton { objectName: "terminalClose"; label: "✕"; onClicked: overlay.close() }
+      }
+    }
+
+    Loader {
+      id: paneLoader
+      anchors.top: line.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+      anchors.margins: 6; anchors.topMargin: 4
+      active: overlay.open
+      source: "TerminalPane.qml"
+      onStatusChanged: if (status === Loader.Error) overlay.unavailable()
+      onLoaded: {
+        item.url = Qt.binding(() => overlay.url);
+        item.token = overlay.token;
+        item.live = Qt.binding(() => overlay.open && overlay.live);
+        item.link = Qt.binding(() => overlay.target?.link ?? "");
+        item.host = Qt.binding(() => overlay.target?.host ?? "");
+        item.terminal = Qt.binding(() => overlay.target?.terminal ?? "");
+      }
+    }
+
+    // Every agent the board lists, working and blocked first.
+    Rectangle {
+      objectName: "terminalChoices"
+      visible: overlay.choosing
+      z: 10
+      anchors.top: line.bottom; anchors.left: parent.left; anchors.leftMargin: 10; anchors.topMargin: 2
+      width: Math.min(card.width - 20, 560)
+      height: Math.min(choices.contentHeight + 12, card.height - line.height - 40)
+      radius: 8
+      color: "#242838"
+      border.color: Qt.rgba(1, 1, 1, 0.12)
+      MouseArea { anchors.fill: parent }
+      ListView {
+        id: choices
+        anchors.fill: parent; anchors.margins: 6
+        clip: true
+        model: overlay.agents
+        delegate: Rectangle {
+          required property var modelData
+          required property int index
+          readonly property bool chosen: Terms.isTarget(modelData, overlay.target)
+          width: choices.width
+          height: 44
+          radius: 6
+          color: choiceArea.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : chosen ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+          Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 4.5; color: overlay.dots[modelData.status] ?? overlay.dots.other }
+          Column {
+            x: 28; anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 28 - when.width - 16
+            Text {
+              width: parent.width; elide: Text.ElideRight
+              text: modelData.name + "  " + modelData.detail + (modelData.folder ? " · " + modelData.folder : "")
+              color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13; font.bold: chosen
+            }
+            Text {
+              width: parent.width; elide: Text.ElideRight
+              visible: text !== ""
+              text: modelData.title
+              color: "#8A93A5"; font.pixelSize: 12
+            }
+          }
+          Text {
+            id: when
+            anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+            text: (modelData.status ? modelData.status : "") + (Terms.ago(modelData.changedAt, Date.now()) ? " · " + Terms.ago(modelData.changedAt, Date.now()) : "")
+            color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 12
+          }
+          MouseArea { id: choiceArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.choose(modelData) }
+        }
+      }
+    }
+  }
+
+  component LineButton: Rectangle {
+    id: button
+    property string label: ""
+    signal clicked()
+    width: text.implicitWidth + 24
+    height: 30
+    radius: 15
+    color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
+    Accessible.role: Accessible.Button
+    Accessible.name: label
+    Text { id: text; anchors.centerIn: parent; text: button.label; color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13 }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
+  }
+}

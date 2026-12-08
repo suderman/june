@@ -230,12 +230,15 @@ test("/terminal takes the same hello and token, counts streams per device, and c
 	};
 	const wrong = await open({ token: "nope", host: "kit", terminal: "t1" });
 	assert.equal(await wrong.shut, 4401);
+	// The close as a text frame too, for a client that cannot read a close (the desktop's QML WebSocket).
+	assert.deepEqual(wrong.got.map((g) => JSON.parse(String(g))), [{ type: "ended", code: 4401, reason: "unknown device" }]);
 
 	const streams: Awaited<ReturnType<typeof open>>[] = [];
 	for (const n of [1, 2, 3, 4]) streams.push(await open({ token, host: "kit", terminal: `t${n}` }));
 	await until(() => opened.length === 4);
 	const fifth = await open({ token, host: "kit", terminal: "t5" });
 	assert.equal(await fifth.shut, 4429);
+	assert.deepEqual(fifth.got.map((g) => JSON.parse(String(g))), [{ type: "ended", code: 4429, reason: "too many terminals" }]);
 
 	streams[0]!.ws.send(Buffer.from([0, 0x7a]));
 	await until(() => streams[0]!.got.some((g) => Buffer.isBuffer(g)));
