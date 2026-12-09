@@ -317,6 +317,40 @@ not influence the result. See orgTime in src/tools/org.ts."
   (unless (equal org-state "AUTO") (org-dispatch--clear-scoped-deploy)))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--consume-scoped-deploy)
 
+;;; Repeaters
+
+;; Org counts an active timestamp with a repeater anywhere in an entry as the
+;; entry's repeater: in planning lines and body text, and also in property
+;; values and drawer notes. Drawers are where June and her workers quote dates,
+;; in a headline logged in LOGBOOK or a finish note an older version left in a
+;; property, so a quoted <2026-12-08 09:00 +1y> made a one-off task repeat and
+;; advanced the quote each time it closed. While Org looks for an entry's
+;; repeater, here and in June's Emacs, a timestamp in a drawer is not one.
+;; Planning lines and body text still are, as in Jon's Emacs.
+
+(defvar org-dispatch--finding-repeater nil
+  "Non-nil while Org looks for the repeater of the entry at point.")
+
+(defun org-dispatch--find-repeater (find &rest args)
+  "Run FIND, `org-get-repeat' or `org-auto-repeat-maybe', with ARGS, so that
+timestamps in drawers are not the entry's repeater."
+  (let ((org-dispatch--finding-repeater t))
+    (apply find args)))
+
+(defun org-dispatch--repeater-timestamp-p (at &optional extended)
+  "Run AT, `org-at-timestamp-p', with EXTENDED, but answer nil for a timestamp
+in a drawer while Org looks for a repeater."
+  (let ((found (funcall at extended)))
+    (if (and found org-dispatch--finding-repeater (eq extended 'agenda)
+             (save-match-data
+               (org-element-lineage (org-element-at-point) '(drawer property-drawer) t)))
+        nil
+      found)))
+
+(advice-add 'org-get-repeat :around #'org-dispatch--find-repeater)
+(advice-add 'org-auto-repeat-maybe :around #'org-dispatch--find-repeater)
+(advice-add 'org-at-timestamp-p :around #'org-dispatch--repeater-timestamp-p)
+
 (defvar org-dispatch--pending-headline nil
   "While `org-dispatch--todo' changes state, the note its LOGBOOK entry carries.")
 

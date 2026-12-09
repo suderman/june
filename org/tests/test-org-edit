@@ -118,6 +118,37 @@ run todo "$repeat_headline" Recheck DONE --headline "Checked again. Nothing chan
 check "manual repeat keeps Org's AUTO behavior" line "$repeat_headline" '^\* AUTO Recheck$'
 check "a manual repeat's run is Org's own entry, with no report" bash -c "[[ \$(grep -c '^- State' '$repeat_headline') -eq 1 ]] && ! grep -q 'HEADLINE\\|Checked again' '$repeat_headline'"
 
+# A date quoted in a drawer is evidence, not a repeater: Org would otherwise
+# make a one-off task repeat and advance the quote each time it closes.
+quoted="$HOME/org/quoted.org"
+cat >"$quoted" <<'EOF'
+* EVAL Review the picker
+:PROPERTIES:
+:EXAMPLE:  Edits lost the time on <2026-12-08 09:00-10:30 +1y -2d>.
+:END:
+:LOGBOOK:
+- Note taken on [2026-12-06 Sun 02:00] \\
+  Also <2026-12-15 Tue 09:00 +1w>.
+:END:
+* EVAL Report a date
+* TODO Water the fern
+SCHEDULED: <2026-10-01 Thu +1w>
+:PROPERTIES:
+:EXAMPLE:  Watered on <2026-09-24 Thu +1w>.
+:END:
+* TODO Weekly call
+Every week at <2026-10-02 Fri 10:00 +1w>.
+EOF
+run todo "$quoted" "Review the picker" DONE >/dev/null
+check "a repeater quoted in a drawer does not make a one-off task repeat" bash -c "grep -q '^\* DONE Review the picker$' '$quoted' && grep -q '^CLOSED: \[' '$quoted' && ! grep -q LAST_REPEAT '$quoted'"
+check "the quoted dates are left as written" bash -c "grep -qF '<2026-12-08 09:00-10:30 +1y -2d>.' '$quoted' && grep -qF '  Also <2026-12-15 Tue 09:00 +1w>.' '$quoted'"
+for state in DONE EVAL DONE; do run todo "$quoted" "Report a date" "$state" --headline "Times were lost on <2026-12-08 09:00-10:30 +1y -2d>." >/dev/null; done
+check "a headline quoting a repeater closes its task, every time" bash -c "grep -q '^\* DONE Report a date$' '$quoted' && [[ \$(grep -cF '  Times were lost on <2026-12-08 09:00-10:30 +1y -2d>.' '$quoted') -eq 3 ]]"
+run todo "$quoted" "Water the fern" DONE >/dev/null
+check "a real repeater still repeats beside a quoted one" bash -c "grep -q '^\* TODO Water the fern$' '$quoted' && grep -qF 'SCHEDULED: <2026-10-08 Thu +1w>' '$quoted' && grep -qF 'Watered on <2026-09-24 Thu +1w>.' '$quoted'"
+run todo "$quoted" "Weekly call" DONE >/dev/null
+check "a repeater in the body text still repeats, as in Jon's Emacs" bash -c "grep -q '^\* TODO Weekly call$' '$quoted' && grep -qF '<2026-10-09 Fri 10:00 +1w>' '$quoted'"
+
 resume="$HOME/org/resume.org"
 cat >"$resume" <<'EOF'
 #+FILETAGS: :cog:
