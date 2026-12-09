@@ -3,6 +3,7 @@
 // carries on without it where the june-desktop package predates it. Always dark, so programs stay readable, in the
 // phone's palettes (TerminalView.kt's TerminalColors).
 import QtQuick
+import QtQuick.Controls
 import JuneTerminal
 
 Item {
@@ -34,6 +35,13 @@ Item {
     const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
     if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     const k = event.key;
+    if (k === Qt.Key_G) {
+      // Find, as the Herdr app's Super+G: an older module has no find, and the key goes to the program.
+      if (typeof screen.find !== "function") return false;
+      if (!finding || !findField.activeFocus) openFind();
+      else seek(event.modifiers & Qt.ShiftModifier ? -1 : 1);
+      return true;
+    }
     if (k === Qt.Key_Equal || k === Qt.Key_Plus) zoom(1);
     else if (k === Qt.Key_Minus || k === Qt.Key_Underscore) zoom(-1);
     else if (k === Qt.Key_0 || k === Qt.Key_ParenRight) zoom(0);
@@ -65,7 +73,7 @@ Item {
     stream.stop();
     if (live && target !== "") stream.start(false);
   }
-  onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; }
+  onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; if (finding) closeFind(); }
   onLiveChanged: restart()
   onColorsChanged: restart()
 
@@ -101,9 +109,68 @@ Item {
     terminal: pane.terminal
   }
 
+  // The find bar (Super+G): the match on show is the selection, scrolled into view; Enter goes older, Shift+Enter
+  // newer, Escape ends it and gives the grid the keyboard.
+  property bool finding: false
+  property var found: ({ total: 0, index: -1 })
+  function openFind() {
+    finding = true;
+    findField.selectAll();
+    findField.forceActiveFocus();
+    if (findField.text !== "") seek(0);
+  }
+  function seek(step) { found = screen.find(findField.text, step); }
+  function closeFind() {
+    if (typeof screen.find === "function") screen.find("", 0);
+    finding = false;
+    found = ({ total: 0, index: -1 });
+    screen.forceActiveFocus();
+  }
+
+  Rectangle {
+    objectName: "terminalFind"
+    visible: pane.finding
+    z: 2
+    anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 12
+    width: Math.min(parent.width - 24, 340)
+    height: 38
+    radius: 8
+    color: "#242838"
+    border.color: findField.activeFocus ? Qt.alpha(pane.colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
+    TextField {
+      id: findField
+      objectName: "terminalFindField"
+      anchors.left: parent.left; anchors.leftMargin: 12
+      anchors.right: findCount.left; anchors.rightMargin: 8
+      anchors.verticalCenter: parent.verticalCenter
+      placeholderText: "find"
+      placeholderTextColor: Qt.alpha(pane.colors.fg, 0.45)
+      color: pane.colors.fg
+      selectionColor: Qt.alpha(pane.colors.cursor, 0.45)
+      font.family: "CommitMono"; font.pixelSize: 13
+      background: null
+      padding: 0
+      onTextChanged: if (pane.finding) pane.seek(0)
+      Keys.onPressed: event => {
+        if (pane.appKey(event)) { event.accepted = true; return; }
+        if (event.key === Qt.Key_Escape) { pane.closeFind(); event.accepted = true; }
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { pane.seek(event.modifiers & Qt.ShiftModifier ? -1 : 1); event.accepted = true; }
+      }
+    }
+    Text {
+      id: findCount
+      objectName: "terminalFindCount"
+      anchors.right: parent.right; anchors.rightMargin: 12
+      anchors.verticalCenter: parent.verticalCenter
+      color: Qt.alpha(pane.colors.fg, 0.6)
+      font.family: "CommitMono"; font.pixelSize: 12
+      text: findField.text === "" ? "" : pane.found.total === 0 ? "no matches" : (pane.found.index + 1) + " of " + pane.found.total
+    }
+  }
+
   // herdr-core hears that this viewer is in use while the grid or the compose bar has the keyboard; a move between
   // the two is one change, not a blur and a focus.
-  readonly property bool engaged: screen.activeFocus || compose.fieldFocused
+  readonly property bool engaged: screen.activeFocus || compose.fieldFocused || findField.activeFocus
   onEngagedChanged: Qt.callLater(reportFocus)
   function reportFocus() { stream.focus(engaged); }
 

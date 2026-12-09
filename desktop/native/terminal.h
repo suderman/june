@@ -74,6 +74,10 @@ class TerminalScreen : public QQuickPaintedItem {
   // What the clipboard holds as files: a copied image (a screenshot) or copied local files, each as readFile gives
   // them; empty when it holds only text.
   Q_INVOKABLE QVariantList clipboardFiles();
+  // Find NEEDLE in the screen and its history (case-insensitive for ASCII letters): STEP 1 moves to the next older
+  // match, -1 to the next newer, 0 keeps the one selected (the newest for a new needle). The match becomes the
+  // selection, scrolled into view. Returns {total, index} (index 0 is the newest, -1 none); an empty needle ends it.
+  Q_INVOKABLE QVariantMap find(const QString& needle, int step);
   // Back to the bottom of the history.
   Q_INVOKABLE void scrollToBottom();
   // Press a key as the keyboard would: Qt's key and modifiers, with the text it types.
@@ -132,6 +136,8 @@ class TerminalScreen : public QQuickPaintedItem {
   QByteArray m_replies;
   // Where a drag started, kept by the emulator through output and scrolling.
   GhosttyTrackedGridRef m_anchor = nullptr;
+  // The find bar's search, made on its first use.
+  GhosttySearch m_search = nullptr;
   QPoint m_pressCell;
   bool m_hasSelection = false;
   // Since the last double-click, for a third click to take the line.

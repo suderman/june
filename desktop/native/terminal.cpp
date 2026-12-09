@@ -264,6 +264,8 @@ void TerminalScreen::destroy() {
   ghostty_tracked_grid_ref_free(m_anchor);
   m_anchor = nullptr;
   m_hasSelection = false;
+  ghostty_search_free(m_search);
+  m_search = nullptr;
   ghostty_mouse_event_free(m_wheel);
   ghostty_mouse_encoder_free(m_mouse);
   ghostty_key_event_free(m_key);
@@ -440,6 +442,47 @@ QVariantList TerminalScreen::clipboardFiles() {
   if (bytes.size() > most) file[QStringLiteral("error")] = QStringLiteral("files go up to 6 MB");
   else file[QStringLiteral("data")] = QString::fromLatin1(bytes.toBase64());
   out.append(file);
+  return out;
+}
+
+QVariantMap TerminalScreen::find(const QString& needle, int step) {
+  QVariantMap out{{QStringLiteral("total"), 0}, {QStringLiteral("index"), -1}};
+  bool chosen = false;
+  {
+    QMutexLocker lock(&m_lock);
+    if (m_term == nullptr) return out;
+    if (m_search == nullptr && ghostty_search_new(nullptr, &m_search, m_term) != GHOSTTY_SUCCESS) {
+      m_search = nullptr;
+      return out;
+    }
+    const QByteArray bytes = needle.toUtf8();
+    const GhosttyString text{reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size())};
+    // The same needle keeps its results and its place; a new one starts over.
+    ghostty_search_set(m_search, GHOSTTY_SEARCH_OPT_NEEDLE, bytes.isEmpty() ? nullptr : &text);
+    if (!bytes.isEmpty()) {
+      ghostty_search_run(m_search);
+      size_t index = 0;
+      const bool placed = ghostty_search_get(m_search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) == GHOSTTY_SUCCESS;
+      GhosttyResult r = GHOSTTY_SUCCESS;
+      if (step > 0 || !placed) r = ghostty_search_select_next(m_search);
+      else if (step < 0) r = ghostty_search_select_prev(m_search);
+      GhosttySelection match{};
+      if (r == GHOSTTY_SUCCESS && ghostty_search_get(m_search, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &match) == GHOSTTY_SUCCESS)
+        chosen = ghostty_terminal_set(m_term, GHOSTTY_TERMINAL_OPT_SELECTION, &match) == GHOSTTY_SUCCESS;
+      size_t total = 0;
+      ghostty_search_get(m_search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &total);
+      out[QStringLiteral("total")] = qulonglong(total);
+      if (chosen && ghostty_search_get(m_search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) == GHOSTTY_SUCCESS)
+        out[QStringLiteral("index")] = qulonglong(index);
+    }
+    if (!chosen) ghostty_terminal_set(m_term, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+  }
+  if (chosen != m_hasSelection) {
+    m_hasSelection = chosen;
+    emit selectionChanged();
+  }
+  noteScroll();
+  update();
   return out;
 }
 
