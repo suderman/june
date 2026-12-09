@@ -78,6 +78,9 @@ class TerminalScreen : public QQuickPaintedItem {
   // match, -1 to the next newer, 0 keeps the one selected (the newest for a new needle). The match becomes the
   // selection, scrolled into view. Returns {total, index} (index 0 is the newest, -1 none); an empty needle ends it.
   Q_INVOKABLE QVariantMap find(const QString& needle, int step);
+  // What a Ctrl+click at the cell under (X, Y) would open: the cell's OSC 8 hyperlink, else the run of text around it
+  // up to spaces and quotes (terminal.mjs linkIn finds the link in it).
+  Q_INVOKABLE QString linkAt(qreal x, qreal y);
   // Back to the bottom of the history.
   Q_INVOKABLE void scrollToBottom();
   // Press a key as the keyboard would: Qt's key and modifiers, with the text it types.
@@ -95,6 +98,8 @@ class TerminalScreen : public QQuickPaintedItem {
   void selectionChanged();
   // A paste whose clipboard held files: the pane sends them with put and pastes their paths.
   void filesPasted(const QVariantList& files);
+  // A Ctrl+click: what linkAt found there, for QML to open.
+  void linkClicked(const QString& text);
 
  protected:
   void geometryChange(const QRectF& now, const QRectF& before) override;

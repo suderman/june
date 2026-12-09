@@ -667,6 +667,7 @@ FloatingWindow {
     imageDirs: win.shell.screenshotDirs
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
+    onOpenLink: url => win.shell.openLink(url, true)
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

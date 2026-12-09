@@ -28,6 +28,7 @@ Item {
   // The grid's font size, kept by the shell; ZOOM asks it for a step (0: back to the default).
   property real fontSize: 14
   signal zoom(int step)
+  signal openLink(string url)
   // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
   property var ask: null
@@ -175,6 +176,7 @@ Item {
         item.fontSize = Qt.binding(() => overlay.fontSize);
         item.zoom.connect(step => overlay.zoom(step));
         item.stepAgent.connect(by => overlay.stepAgent(by));
+        item.openLink.connect(url => overlay.openLink(url));
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;

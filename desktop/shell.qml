@@ -2105,6 +2105,7 @@ ShellRoot {
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
+      onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       url: root.url
       token: () => root.terminalToken()
       board: root.agentsBoard

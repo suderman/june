@@ -2087,3 +2087,21 @@ test("the terminal switcher lists the board's agents as the phone does: working,
 	assert.equal(ago(0, 10_000), "");
 	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5m", "2h", "2d"]);
 });
+
+test("Ctrl+click finds the link in what it clicked", async () => {
+	const { linkIn } = await import("../desktop/terminal.mjs");
+	assert.equal(linkIn("https://example.com/a?b=1."), "https://example.com/a?b=1");
+	assert.equal(linkIn("(see https://en.wikipedia.org/wiki/Foo_(bar))"), "https://en.wikipedia.org/wiki/Foo_(bar)");
+	assert.equal(linkIn("[docs](https://example.com/docs)"), "https://example.com/docs");
+	assert.equal(linkIn("herdr:kit/claude:01a1b773-ab2d-7241-b463-6da5ad4d8827@t2q,"), "herdr:kit/claude:01a1b773-ab2d-7241-b463-6da5ad4d8827@t2q");
+	assert.equal(linkIn("june:at/42"), "june:at/42");
+	assert.equal(linkIn("/home/jon/src/suderman/june/desktop/shell.qml:232:5"), "file:/home/jon/src/suderman/june/desktop/shell.qml");
+	assert.equal(linkIn("~/org/work/suderman/june/june.org."), "file:~/org/work/suderman/june/june.org");
+	assert.equal(linkIn("`~/src/x.ts`"), "file:~/src/x.ts");
+	// A run of text ends at a space; a heading with spaces arrives whole only as an OSC 8 hyperlink.
+	assert.equal(linkIn("file:~/org/todo.org::*Call"), "file:~/org/todo.org::*Call");
+	assert.equal(linkIn("hello"), null);
+	assert.equal(linkIn("/"), null);
+	assert.equal(linkIn("ftp://x"), null);
+	assert.equal(linkIn(""), null);
+});

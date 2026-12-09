@@ -56,3 +56,31 @@ export function ago(changedAt, now) {
 	const s = Math.max(0, Math.floor((now - changedAt) / 1000));
 	return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 }
+
+/**
+ * The link in TEXT, the run of characters Ctrl+click found in the terminal (or an OSC 8 hyperlink's URI), as a link
+ * June opens (strip.mjs linkKind): a web page, a herdr: session, a june: moment, or a file, given as file: or as a
+ * path from / or ~ (a trailing :LINE or :LINE:COL is dropped). Markdown's [words](url) gives its url. Punctuation that
+ * ends a sentence, and a closing bracket the link did not open, are not part of it. Null when TEXT holds none.
+ */
+export function linkIn(text) {
+	const s = String(text ?? "").trim();
+	let m = /(?:https?:\/\/|herdr:|june:|file:)[^\s<>"'`]+/.exec(s);
+	let link = m ? m[0] : "";
+	if (!link) {
+		m = /(?:^|[\s(\[{"'`])((?:~\/|\/)[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}])/.exec(s) ?? /^((?:~\/|\/)[^\s<>"'`]+)/.exec(s);
+		if (!m || m[1] === "/" || m[1] === "~/") return null;
+		link = "file:" + m[1];
+	}
+	// Sentence punctuation, then closing brackets with no opening one inside.
+	for (;;) {
+		const before = link;
+		link = link.replace(/[.,;:!?]+$/, "");
+		for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"]]) {
+			while (link.endsWith(close) && link.split(close).length > link.split(open).length) link = link.slice(0, -1);
+		}
+		if (link === before) break;
+	}
+	if (link.startsWith("file:")) link = link.replace(/:\d+(?::\d+)?$/, "");
+	return /^(?:https?:\/\/.+|herdr:.+|june:.+|file:(?:~\/|\/).*)$/.test(link) ? link : null;
+}

@@ -486,6 +486,40 @@ QVariantMap TerminalScreen::find(const QString& needle, int step) {
   return out;
 }
 
+QString TerminalScreen::linkAt(qreal x, qreal y) {
+  QMutexLocker lock(&m_lock);
+  GhosttyGridRef ref{};
+  if (m_term == nullptr || ghostty_terminal_grid_ref(m_term, ViewportPoint(cellAt(QPointF(x, y))), &ref) != GHOSTTY_SUCCESS) return {};
+  size_t len = 0;
+  if (ghostty_grid_ref_hyperlink_uri(&ref, nullptr, 0, &len) == GHOSTTY_OUT_OF_SPACE && len > 0 && len <= 8192) {
+    QByteArray uri(qsizetype(len), Qt::Uninitialized);
+    if (ghostty_grid_ref_hyperlink_uri(&ref, reinterpret_cast<uint8_t*>(uri.data()), len, &len) == GHOSTTY_SUCCESS)
+      return QString::fromUtf8(uri.constData(), qsizetype(len));
+  }
+  // Brackets stay inside the run, since links hold them; linkIn trims the ones that only close a sentence.
+  static const uint32_t bounds[] = {' ', '\t', '"', '\'', '<', '>', '`', '|', 0x2502};
+  GhosttyTerminalSelectWordOptions o = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectWordOptions);
+  o.ref = ref;
+  o.boundary_codepoints = bounds;
+  o.boundary_codepoints_len = sizeof(bounds) / sizeof(bounds[0]);
+  GhosttySelection word{};
+  if (ghostty_terminal_select_word(m_term, &o, &word) != GHOSTTY_SUCCESS) return {};
+  GhosttyFormatter f = nullptr;
+  if (ghostty_formatter_terminal_new(nullptr, &f, m_term) != GHOSTTY_SUCCESS) return {};
+  bool yes = true;
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &yes);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &yes);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &word);
+  uint8_t* buf = nullptr;
+  QString out;
+  if (ghostty_formatter_format_alloc(f, nullptr, &buf, &len) == GHOSTTY_SUCCESS && buf != nullptr) {
+    out = QString::fromUtf8(reinterpret_cast<const char*>(buf), qsizetype(len)).remove(QLatin1Char('\n'));
+    ghostty_free(nullptr, buf, len);
+  }
+  ghostty_formatter_free(f);
+  return out;
+}
+
 // The selection, else the whole screen and its history.
 void TerminalScreen::copy() {
   const QString chosen = m_hasSelection ? selectedText() : QString();
@@ -733,6 +767,12 @@ void TerminalScreen::mousePressEvent(QMouseEvent* event) {
     return;
   }
   if (event->button() != Qt::LeftButton) return;
+  // Ctrl+click opens a link, as in Ghostty, rather than starting a selection.
+  if ((event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
+    const QString text = linkAt(event->position().x(), event->position().y());
+    if (!text.isEmpty()) emit linkClicked(text);
+    return;
+  }
   const QPoint cell = cellAt(event->position());
   const bool third = m_doubleAt.isValid() && m_doubleAt.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval() && cell == m_pressCell;
   m_doubleAt.invalidate();

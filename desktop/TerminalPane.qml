@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Controls
 import JuneTerminal
+import "terminal.mjs" as Terms
 
 Item {
   id: pane
@@ -28,6 +29,8 @@ Item {
   signal zoom(int step)
   // Super+[ and Super+]: the previous or next agent in the switcher.
   signal stepAgent(int by)
+  // A Ctrl+clicked link, for the shell to open as it opens June's own: sessions and tasks here, the rest outside.
+  signal openLink(string url)
 
   // The Super keys Jon's Herdr app gives the app rather than the program (modules/home/default/options/herdr in
   // /etc/nixos): zoom, and the previous and next tab, here the previous and next agent.
@@ -231,6 +234,7 @@ Item {
     target: screen
     ignoreUnknownSignals: true
     function onFilesPasted(files) { pane.sendFiles(Array.from(files)); }
+    function onLinkClicked(text) { const url = Terms.linkIn(text); if (url) pane.openLink(url); }
   }
   function sendFiles(files) {
     for (const file of files) {
