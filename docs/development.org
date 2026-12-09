@@ -57,7 +57,7 @@ The module sets up =programs.june=: the =june= client, =org-edit=, =herdr-link= 
     daemon.enable = true;   # on the host that runs her
     remote.enable = true;   # WebSocket on 127.0.0.1:7347, for the desktop client and the phone
     dispatch.enable = true; # on each host that runs AUTO tasks
-    daemonHost = "kit";
+    daemonHost = "bot";
     environmentFiles = ["/run/user/1000/june.env"];
   };
 }

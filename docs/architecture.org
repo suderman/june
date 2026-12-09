@@ -13,7 +13,7 @@ Last checked against the source at =e7199a3= (2026-11-30). Pi Durable is experim
 #+begin_src text
  june (terminal, ssh -t)  june telegram  june ask, status, transcript    desktop client (gui)  Android app (app)
           \                   |              /                                 \                /
-     Unix socket, one JSON object per line, folded view items     WebSocket, wss://june.kit/ through Traefik
+     Unix socket, one JSON object per line, folded view items     WebSocket, wss://june.bot/ through Traefik
                               \                                            /
               june serve: one process, owns the database, listens on 127.0.0.1 only
                                               |
@@ -32,7 +32,7 @@ Last checked against the source at =e7199a3= (2026-11-30). Pi Durable is experim
 * Vocabulary
 One word per concept. Code, tools, docs and the protocol use these words; interface copy may keep its own flavour.
 
-- *June*: the assistant. *Daemon*: =june serve=, the one process that is June, on the daemon host (kit).
+- *June*: the assistant. *Daemon*: =june serve=, the one process that is June, on the daemon host (bot).
 - *Conversation*: June's one durable root conversation in =june.sqlite=. *Context*: the part the model sees now; =/new= starts a new context in the same conversation.
 - *Input*: anything admitted to the conversation, a =june.input= entry (Telegram messages from before the bridge are untagged =pi.user= entries). *Source*: who made an input. Client sources are =cli=, =tui=, =gui=, =app=, =tgm= and =web= (=SOURCES= in =shared/sources.ts=; stored =kitty= reads as =tui=, =apk= reads as =app=, =telegram= reads as =tgm=). June's own notice sources are =work=, =follow=, =watch= and =heartbeat=. =reminder= is still named by the source checks, but nothing produces it.
 - *Surface*: a client kind a reply can alert, =gui=, =app= or =tgm= (=Surface= in =shared/sources.ts=; stored =apk= and =telegram= read as =app= and =tgm=). *Client*: a program that speaks the protocol: the terminal, the desktop client, the Android app, the Telegram bridge. *Device*: a paired WebSocket token (=june device=).
@@ -188,19 +188,19 @@ Settled on 2026-10-30. The folded view, the sources, the WebSocket listener, dev
 ** Transports
 - The Unix socket is unchanged: newline-delimited JSON, mode 0600, no handshake. The terminal client and =june= subcommands stay on it.
 - A WebSocket listener carries the same objects, one JSON object per text frame with no trailing newline. Binary frames are reserved for voice audio and refused until a voice task defines them. It is off by default.
-- Both graphical clients use the WebSocket, the desktop client on kit included, so each has one transport. If the Quickshell spike finds QtWebSockets unusable in Quickshell, the desktop client on kit falls back to Quickshell's =Socket= on the Unix socket and only that point changes.
+- Both graphical clients use the WebSocket, a desktop client on the daemon host included, so each has one transport. If the Quickshell spike finds QtWebSockets unusable in Quickshell, the desktop client on the daemon host falls back to Quickshell's =Socket= on the Unix socket and only that point changes.
 - The listener uses =ws=, already in the lock file through chord, pinned as a direct dependency rather than a second copy. Limits: 32 MiB per message (images are inline, base64), a ping every 30 seconds with the connection dropped if the next ping finds no pong, and a connection dropped when more than 8 MiB of replies are waiting to be sent, since a reconnect costs only a snapshot.
 
 ** Address: loopback behind Traefik
 The daemon listens on =127.0.0.1= only, on =programs.june.remote.port= (default 7347) when =programs.june.remote.enable= is set; the module passes it to the daemon as =JUNE_REMOTE_PORT=, and without it there is no listener. It never binds a network interface, so there is no address to wait for and nothing to validate beyond the port. A port already taken does not stop the daemon: it logs =remote_listen_failed= and =june status= shows the error, so the terminal and Telegram keep working.
 
-Clients reach it as =wss://june.kit/= through the Traefik that already runs on kit, with one line in the NixOS configuration: =services.traefik.proxy.june = "http://127.0.0.1:7347";=. That gives what the user's other private services get:
-- A certificate from the user's own CA. TLS matters here because traffic is not always inside WireGuard: on the home LAN, and on the hop from a subnet router such as hub to kit, it would otherwise be plain text.
-- The name from Blocky, which resolves =june.kit= to kit's LAN address, 10.1.0.6. NixOS hosts run Blocky themselves, and the tailnet's global nameservers point other devices, the phone included, at Blocky, so the name resolves the same at home and away.
+Clients reach it as =wss://june.bot/= through the Traefik that already runs on the daemon host, bot, with one line in the NixOS configuration: =services.traefik.proxy.june = "http://127.0.0.1:7347";=. That gives what the user's other private services get:
+- A certificate from the user's own CA. TLS matters here because traffic is not always inside WireGuard: on the home LAN, and on the hop from a subnet router such as hub to bot, it would otherwise be plain text.
+- The name from Blocky, which resolves =june.bot= to bot's LAN address, 10.1.0.10. NixOS hosts run Blocky themselves, and the tailnet's global nameservers point other devices, the phone included, at Blocky, so the name resolves the same at home and away.
 - Reachability without Tailscale on the LAN, and from anywhere through Tailscale, since kit and hub advertise 10.1.0.0/16 as a subnet route. Clients never use a 100.x address.
 - Traefik's =local= allow list (private and tailnet ranges), and no new firewall port, since Traefik already serves 443. Traefik passes the WebSocket upgrade through without extra configuration.
 
-The allow list admits every device on the LAN, so the device token is the real gate. A process on kit could also reach the loopback port directly; it still needs a token, and processes running as the user already have the Unix socket.
+The allow list admits every device on the LAN, so the device token is the real gate. A process on bot could also reach the loopback port directly; it still needs a token, and processes running as the user already have the Unix socket.
 
 Clients must trust the user's CA: the Android app includes the CA certificate in its network security config, since Android apps ignore user-installed CAs by default; Quickshell uses the system trust store, which the NixOS hosts already populate. A Traefik restart drops connections, which clients recover from as from any other drop.
 
@@ -232,6 +232,7 @@ Added on 2026-11-04. Jon gave June full access to his phone, with no hand-over (
 - The phone shows a bar across the top, "June is driving", while an action runs; a tap on it refuses every action until Jon next opens June.
 - Her sheet closes before she acts, so Jon would not see what she says. At her first action the hands' connection attaches to the view too, and for two minutes after each action her replies and patter show in a small card at the top as they stream: "done", a snag, something unexpected. It goes a few seconds after she finishes, sooner on a tap. Jon asked for it on 2026-11-04.
 - The install app adds the service to the enabled accessibility services over ADB, beside any others: Settings refuses it for an app from outside a store (restricted settings). It runs in its own process (=:hands=), because Android leaves a crashed accessibility service off until it is turned on again, and a crash in the conversation once took it down; June's sheet and her hands signal each other with broadcasts private to the app.
+- A refused token (4401) ends the hands' retries until a new pairing. Saving one, in settings or over ADB, broadcasts the address and token to them (=PAIRED=, added on 2026-12-09), since their process keeps the preferences it first read and never sees the save; they drop their link and dial again.
 
 ** Serving the pictures and files a message brought
 Added on 2026-11-04, so clients can show the pictures the user sent with a message (a phone screenshot, a terminal paste) as polaroids on the note, and open one full size. Nothing new is kept: a picture is already part of the message June received. The hello's =attached= is this device's path, =/attached/KEY/=, with the same per-device key as the avatar route; =GET= or =HEAD /attached/KEY/<message id>/<n>= answers the message's =n=th picture as the model received it, with =Cache-Control: private, max-age=31536000, immutable=, since a message never changes. Only the user's own messages (=june.input=), never one from a private source (heartbeat, watch, work, follow), never anything June or a tool made; 404 for anything else. Files a message brought live in the inbox, which expires.
@@ -374,7 +375,7 @@ Presentation is stored as display-only entries, like =june.patter=: appended at 
 Reviewed in November 2026: an audit, two revisions and three independent reviews, kept in Jon's June project record (2026-11-28 architecture audit). Nothing in this section is built unless it says so. Each step updates the contract above when it ships.
 
 ** Target shape
-- The daemon owns the conversation. One *authoring host* (kit) owns Org task text through one *Org engine*, under its lock. Each *runner host* owns its live runs: claiming its own AUTO tasks, launching, watching, =finish=, =retry= and =stop=. *Clients* own a draft, a bounded read cache and an outbox; they send only submissions.
+- The daemon owns the conversation. One *authoring host*, the daemon host (bot since 2026-12-09), owns Org task text through one *Org engine*, under its lock. Each *runner host* owns its live runs: claiming its own AUTO tasks, launching, watching, =finish=, =retry= and =stop=. *Clients* own a draft, a bounded read cache and an outbox; they send only submissions.
 - Runners dial out to the daemon over a *runner channel*; nothing listens on cog or lux. A runner never needs the conversation to decide: the daemon pushes read-only snapshots such as quota down the channel.
 - Host roles stay in the NixOS configuration, and =config.json= holds runtime facts. Terminal work stays on hc federation, and =herdr-notify= stays. June runs from her freshly pulled checkout (Jon, 2026-11-28).
 - Three kinds of offline stay apart: a sleeping runner host (cog with its lid shut), whose tasks wait until it wakes; Org written elsewhere (Emacs on another host, the phone's Org app, Syncthing), which revision checks tolerate; and a client with no route to the daemon, which has its draft, cache and outbox.
@@ -460,7 +461,7 @@ Built in source after Step 5; nothing in this step is live until both kit and co
 - Quota: the daemon pushes a snapshot on connect and every 5 minutes, and answers a runner's =quota-refresh=. The runner keeps it in =$JUNE_STATE_DIR/quota.json=. =june accounts= on that host asks the runner first (=quota=, or =quota-refresh= for =--refresh=) and takes a live snapshot under 12 minutes old. Before the first snapshot the runner answers with its saved rows, each marked stale, and logs =runner_quota_saved=; the CLI then tries GET =/quota= as before Step 6 and uses those stale rows only if that fails too.
 - =june host status= shows the channel: connected or not, how far the run log is carried, and when the last quota snapshot came. =june status --json= on kit lists connected runners with their capabilities and mirror position.
 - CLI: =june ask=, =status=, =agenda=, =tasks=, =transcript=, =device=, =usage=, the TUI and =agents record|leaderboard|stats|history= still go to the daemon's host over SSH; at a terminal and without =--json= they now say so on stderr. =june help= lists them; every other command runs on the host it is typed on, and =--help= is answered before anything is contacted.
-- Unchanged: =space.new= stays a daemon-host Herdr call, the desktop-role host today (kit); the channel cannot carry it. Terminal operations stay on hc federation. =org_pause_task= still refuses remote tasks.
+- Unchanged: =space.new= stays a daemon-host Herdr call, on bot since 2026-12-09; the channel cannot carry it. Terminal operations stay on hc federation. =org_pause_task= still refuses remote tasks.
 
 Rollout gates, none run yet:
 

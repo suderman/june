@@ -2,6 +2,8 @@
 
 June is a personal assistant: one persistent daemon on Pi Durable. You talk to her from a terminal client, a desktop client, an Android app, or Telegram. She reads Org for tasks and knowledge and herdr-core for live agent sessions. She does quick checks and small edits herself with a shell and file tools, and hands larger work to coding agents through an Org dispatcher.
 
+Her daemon runs on one always-on host. Every other host that runs agents keeps a runner, =june host=, connected to it, so she sees and steers the agents on each machine from one conversation. On Android she can also read the screen and act on the phone through an accessibility service.
+
 @@html:<img src="docs/images/june-at-her-desk.webp" alt="Illustration of June in her headset and rose blouse at a lamp-lit desk beside a rainy window." />@@
 
 * Built on
