@@ -144,6 +144,10 @@ class Link(private val context: Context) {
     /** Set when something opens a terminal; the conversation turns to the Terminal page and clears it. */
     var terminalWanted by mutableStateOf(false)
 
+    /** Bumped by q in June's terminal Emacs; the conversation goes back from the Terminal page to the board it came from. */
+    var terminalLeft by mutableStateOf(0)
+    fun leaveTerminal() { terminalLeft++ }
+
     fun openTerminal(target: TerminalTarget) {
         if (active && status !is LinkStatus.Linked) { notice = "Terminals need a connection"; return }
         terminal = target

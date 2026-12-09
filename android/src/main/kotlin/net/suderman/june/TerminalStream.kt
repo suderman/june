@@ -173,6 +173,9 @@ class TerminalStream(
                 feeder.execute {
                     if (socket !== webSocket) return@execute
                     val out = data.copyOfRange(1, data.size)
+                    val (leaving, tail) = leaveIn(markTail, out)
+                    markTail = tail
+                    if (leaving) main.post { if (socket === webSocket) onLeave?.invoke() }
                     val replies = view.feed(out)
                     if (replies.isNotEmpty()) send(replies, true)
                     webSocket.send(JSONObject().put("op", "credit").put("bytes", out.size).toString())
@@ -303,7 +306,29 @@ class TerminalStream(
 
     private fun hex(c: Int) = String.format("#%06x", c and 0xFFFFFF)
 
+    /** q in June's terminal Emacs (june-leave in org/links/june-links.el): the Terminal page goes back to the board. */
+    var onLeave: (() -> Unit)? = null
+    // The end of the last frame, in case the mark arrives split across two; the feeder thread's alone.
+    private var markTail = ByteArray(0)
+
     companion object {
         private val client by lazy { OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build() }
+
+        /**
+         * The private OSC june-leave writes, which herdr-core passes on live (an attach redraws the screen without it)
+         * and Ghostty ignores: ESC ] 6973 ; leave BEL.
+         */
+        val LEAVE = byteArrayOf(0x1b, 0x5d) + "6973;leave".toByteArray() + byteArrayOf(0x07)
+
+        /** Whether OUT, after TAIL (the end of the frame before), holds LEAVE; and the tail to keep for the next frame. */
+        fun leaveIn(tail: ByteArray, out: ByteArray): Pair<Boolean, ByteArray> {
+            val bytes = if (tail.isEmpty()) out else tail + out
+            var i = 0
+            while (i <= bytes.size - LEAVE.size) {
+                if (bytes[i] == LEAVE[0] && (1 until LEAVE.size).all { bytes[i + it] == LEAVE[it] }) return true to ByteArray(0)
+                i++
+            }
+            return false to bytes.copyOfRange(maxOf(0, bytes.size - (LEAVE.size - 1)), bytes.size)
+        }
     }
 }

@@ -268,6 +268,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The board Back returns to from the Terminal page: the last one settled on.
     var lastBoard by remember { androidx.compose.runtime.mutableIntStateOf(first) }
     LaunchedEffect(pager.settledPage) { if (pager.settledPage >= first) lastBoard = pager.settledPage }
+    // q in June's terminal Emacs: back from the Terminal page as Back goes, to the ticket it opened from. Only a q since
+    // this screen opened counts.
+    var left by remember { androidx.compose.runtime.mutableIntStateOf(link.terminalLeft) }
+    LaunchedEffect(link.terminalLeft) {
+        if (link.terminalLeft == left) return@LaunchedEffect
+        left = link.terminalLeft
+        if (pager.currentPage < first) pager.animateScrollToPage(lastBoard)
+    }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
         link.terminalWanted = false
