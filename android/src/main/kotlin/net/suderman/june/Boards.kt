@@ -94,11 +94,11 @@ private enum class Tab(val label: String, val page: Int?, val slot: Swipes.AppSl
 val TabsHeight = 58.dp
 
 @Composable
-fun Tabs(page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, onPage: (Int) -> Unit) {
+fun Tabs(page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null, onPage: (Int) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (tab in Tab.entries) {
-            val on = if (terminal) tab == Tab.Terminal else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
+            val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
                 (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + ProjectsSections.size)
             Box(
                 Modifier.weight(1f).height(52.dp)
@@ -109,12 +109,14 @@ fun Tabs(page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false
                         tab.page?.let(onPage)
                         // Terminal opens June's own terminal page when terminals open in June (Terminals.embedded), else its app.
                         if (tab == Tab.Terminal && onTerminal != null && Terminals.embedded(context)) onTerminal()
+                        // Editor opens June's terminal Emacs, on her host, when she offers it; else its app.
+                        else if (tab == Tab.Editor && onEditor != null && onEditor()) Unit
                         else tab.slot?.let { slot -> Swipes.openSlot(context, slot)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } }
                     }
                     .semantics {
                         contentDescription = tab.label
-                        role = if (tab.page != null || tab == Tab.Terminal) Role.Tab else Role.Button
-                        if (tab.page != null || tab == Tab.Terminal) selected = on
+                        role = if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) Role.Tab else Role.Button
+                        if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) selected = on
                     },
                 contentAlignment = Alignment.Center,
             ) {

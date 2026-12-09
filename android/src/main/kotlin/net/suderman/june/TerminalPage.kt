@@ -185,7 +185,7 @@ class TerminalBar {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null) {
+fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false) {
     val context = LocalContext.current
     val termColors = remember(palette.kind, palette.dark) { TerminalColors.of(palette) }
     var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting) }
@@ -202,7 +202,8 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
         }
     }
     DisposableEffect(target) {
-        Terminals.remember(context, target)
+        // The Editor page's terminal is not an agent's, for the Terminal page to come back to.
+        if (!editor) Terminals.remember(context, target)
         view.onGrid = { c, r, _, _ -> grid = c * 10_000 + r }
         view.onFontSize = { sp -> Terminals.setFontSize(context, sp) }
         view.onZooming = { sp -> zoomingSp = sp }
@@ -248,7 +249,8 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val agents = agentsOf(link)
+    // June's terminal Emacs has no agents to switch between.
+    val agents = if (editor) emptyList() else agentsOf(link)
     val here = agents.firstOrNull { it.matches(target) }
     var picking by remember { mutableStateOf(false) }
     // A long press: the terminal's text in a sheet, to select and copy with Android's own handles, or paste.
@@ -333,6 +335,7 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
             Box(Modifier.size(8.dp).background(statusColour(here?.status ?: "", state, palette), CircleShape))
             Text(
                 when {
+                    editor -> "Emacs · ${target.host}"
                     here != null -> "${here.name} · ${here.detail} · ${here.status.ifEmpty { "unknown" }}"
                     state is TerminalStream.State.Attached -> (state as TerminalStream.State.Attached).let { "${it.agent} · ${it.host}/${it.terminal}" }
                     else -> target.key.removePrefix("herdr:")
@@ -340,13 +343,13 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                 Modifier.weight(1f).padding(start = 8.dp), color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            // On June's terminal Emacs, the step out: the same task in Android Emacs.
-            val editingLink = link.editing?.takeIf { it.first == target }?.second
-            if (editingLink != null) {
-                BarIcon(EditIcon, "Open in Emacs", ink) { Links.open(context, editingLink)?.let { note = it } }
-                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+            // On June's terminal Emacs, the step out: the task it last opened in Android Emacs, else the Editor app.
+            if (editor) {
+                BarIcon(EditIcon, "Open in Emacs", ink) {
+                    (if (link.editorLink.isNotEmpty()) Links.open(context, link.editorLink) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
+                }
             }
-            Box {
+            if (!editor) Box {
                 BarIcon(SwitchIcon, "Switch pane", ink, fill = pillBg) { picking = true }
                 DropdownMenu(picking, onDismissRequest = { picking = false }) {
                     if (agents.isEmpty()) DropdownMenuItem(text = { Text("No agents listed yet") }, onClick = { picking = false })
@@ -534,7 +537,8 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                                 note = "close failed: $err"
                             } else {
                                 Terminals.drafts.remove(target.key)
-                                if (next != null) link.openTerminal(next)
+                                if (editor) { link.editorClosed(); link.leaveTerminal() }
+                                else if (next != null) link.openTerminal(next)
                                 else {
                                     Terminals.clearLast(context)
                                     link.terminal = null

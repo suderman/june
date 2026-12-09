@@ -344,24 +344,40 @@ class Link(private val context: Context) {
     var headings: Map<String, JSONObject> by mutableStateOf(emptyMap())
         private set
     /**
-     * A task's file: link in June's terminal Emacs (src/editor.ts): the daemon opens it in its editor terminal, which the
-     * Terminal page then shows. `editing` is that terminal and the link, for the page's step out to Android Emacs.
-     * Returns false when it cannot (agent terminals open outside June, or an older daemon), for Emacs to open it instead.
+     * June's terminal Emacs (src/editor.ts) on the Editor page, the pager's last, as the Terminal page is its first: the
+     * daemon keeps it on its own host, where the Org files she edits are. `editorTarget` is its terminal once the daemon
+     * names it, and `editorLink` the task it last opened, for the page's step out to Android Emacs. Without it (agent
+     * terminals open outside June, or an older daemon) the Editor tab and a ticket's Emacs link open Android Emacs.
      */
-    var editing: Pair<TerminalTarget, String>? by mutableStateOf(null)
+    var editorTarget: TerminalTarget? by mutableStateOf(null)
         private set
-    private var editSupported = false
+    var editorLink: String by mutableStateOf("")
+        private set
+    var editSupported: Boolean by mutableStateOf(false)
+        private set
+    /** Set when something shows the Editor page; the conversation turns to it and clears it. */
+    var editorWanted by mutableStateOf(false)
     private var editPendingId = ""
     private var editPendingLink = ""
+    fun editorReady(): Boolean = editSupported && Terminals.embedded(context)
+    /** Open FILELINK in June's terminal Emacs, or with "" only bring it up; false when it cannot, for Android Emacs. */
     fun editInTerminal(fileLink: String): Boolean {
-        if (!editSupported || !Terminals.embedded(context)) return false
+        if (!editorReady()) return false
         val id = requestId()
         if (!send(JSONObject().put("op", "edit").put("link", fileLink), id)) return false
         editPendingId = id
         editPendingLink = fileLink
-        notice = "Opening it in Emacs…"
+        if (fileLink.isNotEmpty()) notice = "Opening it in Emacs…"
         return true
     }
+    /** The Editor tab: the page at once when its terminal is known, and the daemon asked to bring it up (again). */
+    fun openEditor(): Boolean {
+        if (!editorReady()) return false
+        if (editorTarget != null) editorWanted = true
+        return editInTerminal("")
+    }
+    /** Its terminal was closed (Close pane): the next Editor tab starts another. */
+    fun editorClosed() { editorTarget = null }
 
     /** Whether the daemon reads a whole heading for a page; an older one has only the boards' Dialog. */
     var headingSupported: Boolean by mutableStateOf(false)
@@ -920,9 +936,10 @@ class Link(private val context: Context) {
                         "edit" -> if (reply.optString("requestId") == editPendingId && editPendingId.isNotEmpty()) {
                             editPendingId = ""
                             if (notice == "Opening it in Emacs…") notice = ""
-                            val target = TerminalTarget(reply.optString("host"), reply.optString("terminal"))
-                            editing = target to editPendingLink
-                            openTerminal(target)
+                            editorTarget = TerminalTarget(reply.optString("host"), reply.optString("terminal"))
+                            if (editPendingLink.isNotEmpty()) editorLink = editPendingLink
+                            editorWanted = true
+                            wantBoards()
                         }
                         "deploy" -> if (reply.optString("requestId") == deployPendingId && deployPendingId.isNotEmpty()) {
                             deployPendingId = ""

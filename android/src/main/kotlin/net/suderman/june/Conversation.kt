@@ -257,24 +257,35 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val projectPages = (chatPage + 1) until (chatPage + 1 + ProjectsSections.size)
     // The terminal page's compose bar, drawn in the shared bottom capsule.
     val terminalBar = remember { TerminalBar() }
-    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + sections + 1 + ProjectsSections.size }
+    // June's terminal Emacs, the Editor page: the last, right of the projects board, as its tab is (Link.editorTarget).
+    // It comes once the daemon offers it, so the pages before it keep their places.
+    val editorRel = sections + 1 + ProjectsSections.size
+    val editorOn = link.editorReady()
+    val editorBar = remember { TerminalBar() }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + editorRel + (if (link.editorReady()) 1 else 0) }
     var prevFirst by remember { androidx.compose.runtime.mutableIntStateOf(first) }
     LaunchedEffect(first) {
         val delta = first - prevFirst
         prevFirst = first
-        if (delta != 0) pager.scrollToPage((pager.currentPage + delta).coerceIn(0, first + sections + ProjectsSections.size))
+        if (delta != 0) pager.scrollToPage((pager.currentPage + delta).coerceIn(0, first + editorRel - (if (editorOn) 0 else 1)))
     }
     val board = pager.currentPage - first
     // The board Back returns to from the Terminal page: the last one settled on.
     var lastBoard by remember { androidx.compose.runtime.mutableIntStateOf(first) }
-    LaunchedEffect(pager.settledPage) { if (pager.settledPage >= first) lastBoard = pager.settledPage }
+    LaunchedEffect(pager.settledPage) { if (pager.settledPage >= first && pager.settledPage < first + editorRel) lastBoard = pager.settledPage }
     // q in June's terminal Emacs: back from the Terminal page as Back goes, to the ticket it opened from. Only a q since
     // this screen opened counts.
     var left by remember { androidx.compose.runtime.mutableIntStateOf(link.terminalLeft) }
     LaunchedEffect(link.terminalLeft) {
         if (link.terminalLeft == left) return@LaunchedEffect
         left = link.terminalLeft
-        if (pager.currentPage < first) pager.animateScrollToPage(lastBoard)
+        if (pager.currentPage < first || pager.currentPage == first + editorRel) pager.animateScrollToPage(lastBoard)
+    }
+    // The Editor tab or a ticket's Emacs link: its page.
+    LaunchedEffect(link.editorWanted, editorOn) {
+        if (!link.editorWanted || !editorOn) return@LaunchedEffect
+        link.editorWanted = false
+        pager.animateScrollToPage(first + editorRel)
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
@@ -322,6 +333,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     board, needs, palette, terminal = board < 0,
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
                     onTerminal = { if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
+                    // The Editor tab: June's terminal Emacs, right of the projects board.
+                    editor = board == editorRel,
+                    onEditor = { link.openEditor() },
                 ) { page ->
                     if (board == page) {
                         when (page) {
@@ -605,22 +619,26 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val agentsEnd = (AgentsSections.size - 1).toFloat()
             val chatPos = chatPage.toFloat()
             val projectsStart = projectPages.first.toFloat()
-            val headerReveal = if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f
+            // How far the Editor page is in view: the header and the boards' bars give way to it as to the terminal's.
+            val editorPos = if (editorOn) (pos - (editorRel - 1)).coerceIn(0f, 1f) else 0f
+            val headerReveal = minOf(if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f, 1f - editorPos)
             // The terminal's compose bar joins the shared capsule while its page is there to hand it over; otherwise the
             // capsule slides off with the boards, as it did.
             val terminalBarContent = terminalBar.content
             val terminalWeight = if (first == 1 && terminalBarContent != null) (-pos).coerceIn(0f, 1f) else 0f
+            val editorBarContent = editorBar.content
+            val editorWeight = if (editorBarContent != null) editorPos else 0f
             val agentsWeight = minOf(if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - terminalWeight)
             val chatWeight = (1f - kotlin.math.abs(pos - chatPos)).coerceIn(0f, 1f)
-            val projectsWeight = if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f
+            val projectsWeight = minOf(if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - editorPos)
             // A board page's open sheet (a task, a card, a host) takes its sub-navbar's room: the bar slides away under it
             // and the page reaches down to the tab bar, which stays.
             val covers = remember { HashMap<Int, SheetCover>() }
             val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() } }
             val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).open.isNotEmpty()) 1f else 0f, label = "cover")
-            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f) && covered < 0.999f
+            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
-            androidx.activity.compose.BackHandler(enabled = board < 0) { pages.launch { pager.animateScrollToPage(lastBoard) } }
+            androidx.activity.compose.BackHandler(enabled = board < 0 || board == editorRel) { pages.launch { pager.animateScrollToPage(lastBoard) } }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
             // sheet leaves over at its last view would otherwise carry on into the next board. Putting the sheet away
             // shows the board again, and its swipes with it.
@@ -652,6 +670,21 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) { ProjectsBoard(link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset) }
                         }
+                        editorRel -> {
+                            val target = link.editorTarget
+                            val settled = pager.settledPage == page
+                            // Settled here with no terminal yet (a swipe, or Close pane before): June starts one.
+                            LaunchedEffect(settled, target == null) { if (settled && target == null) link.editInTerminal("") }
+                            if (link.status !is LinkStatus.Linked) {
+                                Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
+                                    Text("Emacs needs a connection", color = palette.muted, fontSize = 14.sp)
+                                }
+                            } else if (target != null) androidx.compose.runtime.key(target) {
+                                TerminalPage(link, target, palette, active = settled, modifier = Modifier.fillMaxSize(), bar = editorBar, editor = true)
+                            } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
+                                Text("Starting Emacs…", color = palette.muted, fontSize = 14.sp)
+                            }
+                        }
                         else -> stripPage(inset)
                     }
                 }
@@ -671,7 +704,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .fillMaxWidth()
                             .onSizeChanged { bottomBarPx = it.height }
                             .graphicsLayer {
-                                translationX = if (terminalBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx())
+                                translationX = if (terminalBarContent != null || editorBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx())
                                 translationY = covered * size.height
                                 alpha = 1f - covered
                             }
@@ -740,6 +773,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         .graphicsLayer {
                                             translationX = (-1f - pos) * (size.width + 16.dp.toPx())
                                             alpha = kotlin.math.sqrt(terminalWeight)
+                                        },
+                                )
+                                if (editorWeight > 0.001f) editorBarContent?.invoke(
+                                    Modifier
+                                        .layout { measurable, constraints ->
+                                            val placeable = measurable.measure(constraints)
+                                            val h = (minBarPx + (placeable.height - minBarPx) * editorWeight).roundToInt().coerceAtLeast(minBarPx)
+                                            layout(placeable.width, h) { placeable.place(0, h - placeable.height) }
+                                        }
+                                        .graphicsLayer {
+                                            translationX = (editorRel - pos) * (size.width + 16.dp.toPx())
+                                            alpha = kotlin.math.sqrt(editorWeight)
                                         },
                                 )
                                 if (chatWeight > 0.001f) {
