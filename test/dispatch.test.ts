@@ -44,6 +44,7 @@ async function fixture() {
 			return out;
 		}
 		if (argv[0] === "org-edit" && argv[1] === "stop-task") return JSON.stringify({ id: "resume123", title: "Existing thread", state: "HOLD", stopped: true, replay: false });
+		if (argv[0] === "org-edit" && argv[1] === "receipt") return JSON.stringify({ written: false });
 		if (argv[0] === "org-edit" && argv[1] === "remove-dependencies") return JSON.stringify({ id: "resume123", title: "Existing thread", state: "HOLD", depends: ["id:keep"], written: true });
 		if (argv[0] === "org-edit") return JSON.stringify({ id: "resume123", title: "Existing thread", host: "kit", written: true });
 		if (argv[0] === "org-dispatch") {
@@ -595,7 +596,7 @@ test("selected removal passes a fresh revision and approval to org-edit, without
 	assert.deepEqual(f.runs, [["org-edit", "remove-dependencies", f.project, "id:resume123", "--expect", "AUTO", "--revision", task.revision, "--remove", "id:drop", "--request", removal.key, "--note", removal.note]]);
 	await writeFile(f.project, removableTask().replace("Wait for Drop.", "Wait for both prerequisites."));
 	await assert.rejects(f.dispatch.removeDependencies({ ...removal, revision: task.revision }, idleHerdr), /revision changed/);
-	assert.equal(f.runs.length, 1);
+	assert.deepEqual(f.runs.slice(1), [["org-edit", "receipt", "remove-dependencies", f.project, removal.key]], "a stale revision only asks the ledger");
 });
 
 test("removal refuses active linked workers and malformed requests before org-edit", async (t) => {
@@ -1098,7 +1099,8 @@ test("reschedule changes only the queued start and records the correction; repla
 	assert.equal(later.scheduled, "<2036-11-20 Thu 13:00>");
 	assert.equal(eligibility("<2036-11-20 Thu 11:38>"), "nil", "a delay takes effect at the old due time");
 	const delayed = await readFile(f.project, "utf8");
-	await assert.rejects(f.dispatch.reschedule(input), /revision changed/, "an older request cannot undo a newer one");
+	assert.equal((await f.dispatch.reschedule(input)).written, false, "an older request replays without undoing a newer one");
+	assert.equal(await readFile(f.project, "utf8"), delayed);
 	const progressed = delayed.replace("* AUTO ", "* PROG ");
 	await writeFile(f.project, progressed);
 	assert.equal((await f.dispatch.reschedule({ ...input, key: "inst:reschedule2", scheduled: "2036-11-20 13:00" })).written, false);
@@ -1341,7 +1343,9 @@ test("real org-edit pauses AUTO in one save, preserves other edges and history, 
 	for (const state of ["TODO", "EVAL", "HOLD", "AUTO"] as const) {
 		await writeFile(f.project, removableTask(state));
 		const rev = await f.revision();
-		const result = await f.remove({ expected: state });
+		// Each fixture is a new request: the ledger remembers every key it applied.
+		const key = `${removal.key}:${state}`;
+		const result = await f.remove({ expected: state, key });
 		assert.equal(result.state, state === "AUTO" ? "HOLD" : state);
 		assert.deepEqual(result.depends, ["id:keep"]);
 		const text = await readFile(f.project, "utf8");
@@ -1355,7 +1359,7 @@ test("real org-edit pauses AUTO in one save, preserves other edges and history, 
 		// A replay of a successful edit must not pause a subsequently resumed task or rewrite its newer Dialog.
 		const later = text.replace(/^\* (?:TODO|EVAL|HOLD) /, "* AUTO ").replace("** Dialog\n", "** Dialog\n- Jon: New instruction.\n");
 		await writeFile(f.project, later);
-		assert.equal((await f.remove({ expected: state, revision: rev })).written, false);
+		assert.equal((await f.remove({ expected: state, revision: rev, key })).written, false);
 		assert.equal(await readFile(f.project, "utf8"), later);
 	}
 	await writeFile(f.project, removableTask("AUTO", "id:drop").replace("Keep this scope.", "Keep this scope. Café 🌲."));
@@ -1381,7 +1385,7 @@ test("real removal refuses stale or unsafe tasks and repairs only explicitly sel
 		assert.equal(await readFile(f.project, "utf8"), text);
 	}
 	await writeFile(f.project, removableTask("AUTO", "id:missing id:keep"));
-	assert.deepEqual((await f.remove({ remove: ["id:missing"] })).depends, ["id:keep"]);
+	assert.deepEqual((await f.remove({ remove: ["id:missing"], key: "inst:missing" })).depends, ["id:keep"]);
 	await writeFile(f.project, removableTask());
 	await assert.rejects(f.remove({ heading: "id:gone" }), /heading/);
 	assert.equal(await readFile(f.project, "utf8"), removableTask());

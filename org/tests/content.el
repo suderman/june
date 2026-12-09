@@ -101,7 +101,7 @@
       (insert "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:END:\n* TODO Neighbor\nUntouched.\n"))
     (test-content-update (test-content-revision) :scope "New scope.")
     (let ((after (test-content-read)))
-      (should (string-prefix-p "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:JUNE_TASK_EDIT: " after))
+      (should (string-prefix-p "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:END:\n** Scope\n" after))
       (should (string-search "\n:END:\n** Scope\nNew scope.\n\n** Dialog\n- June [" after))
       (should (string-suffix-p "\n\n* TODO Neighbor\nUntouched.\n" after)))
     ;; A later edit replaces that section instead of adding another.
@@ -114,7 +114,9 @@
     ;; A task nested under a plain heading, last in the file.
     (with-temp-file test-content-file
       (insert "* Life\n** TODO Old task\nSCHEDULED: <2027-01-03 Sun 23:59>\nLegacy prose.\n"))
-    (test-content-update (test-content-revision) :scope "Nested scope.")
+    ;; A new request: its key is in the ledger now, not in the replaced file.
+    (let ((test-content-key "fixture:nested"))
+      (test-content-update (test-content-revision) :scope "Nested scope."))
     (let ((after (test-content-read)))
       (should (string-search "SCHEDULED: <2027-01-03 Sun 23:59>\n:PROPERTIES:\n" after))
       (should (string-search ":END:\n*** Scope\nNested scope.\n\n*** Dialog\n- June [" after))

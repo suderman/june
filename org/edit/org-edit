@@ -12,6 +12,7 @@ set -euo pipefail
 #   org-edit reassign-task FILE id:UUID JSON          change who runs a queued AUTO task on its dispatcher host
 #   org-edit pause-task FILE id:UUID JSON             park a queued AUTO task at HOLD on its dispatcher host
 #   org-edit withdraw-question FILE id:UUID JSON      June withdraws an EVAL task's settled question (ASKED)
+#   org-edit receipt COMMAND FILE KEY                 whether June's edit COMMAND already applied request KEY to FILE
 #   org-edit schedule FILE HEADING WHEN|none    set or remove SCHEDULED
 #   org-edit deadline FILE HEADING WHEN|none    set or remove DEADLINE
 #   org-edit date WHEN                          print the active timestamp
@@ -58,7 +59,7 @@ case ${1:-} in
     shift
     flock "${lockwait[@]}" -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -l org-review -f org-edit-review "$@"
     ;;
-  stop-task | remove-dependencies | reply | checkbox | withdraw-question)
+  stop-task | remove-dependencies | reply | checkbox | withdraw-question | receipt)
     command=$1
     shift
     # Same lock as org-dispatch run, held through read, validation and save. Never wait behind a launch.

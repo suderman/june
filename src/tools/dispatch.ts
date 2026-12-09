@@ -675,7 +675,12 @@ export class Dispatch {
 		const path = await this.#target(request.file);
 		const task = await this.#org.read(request.file, request.heading);
 		const properties = task.text.split(/\n\*+ /, 1)[0]!;
-		const replay = properties.split("\n").some((line) => line.trim() === `:JUNE_DEPENDENCY_EDIT: ${request.key}`);
+		// A replay finds the task changed by its own write. Its receipt is in this host's
+		// ledger; older versions kept the key in the drawer.
+		const replay = properties.split("\n").some((line) => line.trim() === `:JUNE_DEPENDENCY_EDIT: ${request.key}`)
+			|| (task.revision !== request.revision && await this.#commands.edit(["receipt", "remove-dependencies", path, request.key], 30_000)
+				.then((out) => (JSON.parse(out.trim().split("\n").at(-1)!) as { written: boolean }).written === true)
+				.catch(() => false));
 		if (!replay) {
 			if (task.revision !== request.revision) throw new Error("task revision changed; read the task and Dialog again");
 			for (const host of new Set(task.herdrSessions.map((session) => session.host))) {

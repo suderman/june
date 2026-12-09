@@ -156,6 +156,84 @@ June sets ORG_EDIT_PROTECTED from its org.protected config, colon-separated.")
   (and (stringp who) (string-match-p "\\`[A-Z][[:alnum:]-]*\\'" who)
        (not (member who '("Agent" "June" "Dispatcher" "Pi" "Claude")))))
 
+;;; Edit receipts
+
+;; June's edits to existing tasks keep their request keys in this host's
+;; dispatcher state, in the ledger the author commands use (org-author.el),
+;; not in the task's drawer. Each edit runs under the dispatcher lock on the
+;; task's host, where every replay of its key arrives.
+
+(declare-function org-author--receipt-file "org-author" (command path request))
+(declare-function org-author--read-receipt "org-author" (file))
+(declare-function org-author--write-receipt "org-author" (file receipt))
+(declare-function org-author--sha "org-author" (text))
+
+(defvar org-edit--receipt nil
+  "This edit's receipt while it runs: (LEDGER-FILE . PLIST).")
+
+(defun org-edit--replayed (command file request &optional fingerprint)
+  "The stored receipt when COMMAND already applied REQUEST to FILE, else nil.
+Refuses a key reused with a different FINGERPRINT, and an interrupted write the
+file no longer shows either way. Remembers where this edit's receipt goes."
+  (let* ((path (file-truename (expand-file-name file)))
+         (ledger (org-author--receipt-file command path request))
+         (receipt (org-author--read-receipt ledger))
+         (before (and (file-regular-p path) (org-author--sha (org-dispatch--file-text path)))))
+    (setq org-edit--receipt
+          (cons ledger (list :command command :file path :request request
+                             :fingerprint fingerprint :before before)))
+    (when receipt
+      (unless (equal (plist-get receipt :fingerprint) fingerprint)
+        (error "request key reused with different content"))
+      (pcase (plist-get receipt :status)
+        ("written" receipt)
+        ;; Killed between the receipt and the save: the file shows which side
+        ;; of the save it is on, unless it changed since.
+        ("writing"
+         (cond ((equal before (plist-get receipt :after))
+                (org-author--write-receipt ledger (plist-put receipt :status "written"))
+                receipt)
+               ((equal before (plist-get receipt :before)) nil)
+               (t (error "cannot tell whether request %s was written: %s changed after an interrupted write; read it again"
+                         request (abbreviate-file-name path)))))
+        (_ (error "unreadable receipt %s" ledger))))))
+
+(defun org-edit--applied (&rest details)
+  "Record this edit's receipt, with DETAILS such as :id, when the file is saved."
+  (unless org-edit--receipt (error "no receipt to record"))
+  (setcdr org-edit--receipt (append (cdr org-edit--receipt) details (list :applied t))))
+
+(defun org-edit--save ()
+  "Save the current buffer, with this edit's receipt saved as writing first and written after."
+  (let* ((ledger (car org-edit--receipt))
+         (receipt (and org-edit--receipt (plist-get (cdr org-edit--receipt) :applied)
+                       (append (cdr org-edit--receipt)
+                               (list :at (format-time-string "%FT%T%z")
+                                     :after (org-author--sha
+                                             (let ((text (buffer-string)))
+                                               (if (and require-final-newline (not (string-suffix-p "\n" text)))
+                                                   (concat text "\n") text))))))))
+    (when receipt (org-author--write-receipt ledger (append receipt '(:status "writing"))))
+    (condition-case err
+        (save-buffer)
+      ;; Refused before the save took: nothing was written, so neither was the receipt.
+      (error (when (and receipt (equal (org-author--sha (org-dispatch--file-text buffer-file-name))
+                                       (plist-get receipt :before)))
+               (ignore-errors (delete-file ledger)))
+             (signal (car err) (cdr err))))
+    (when receipt
+      (org-author--write-receipt
+       ledger (append (plist-put (copy-sequence receipt) :after
+                                 (org-author--sha (org-dispatch--file-text buffer-file-name)))
+                      '(:status "written"))))))
+
+(defun org-edit-receipt ()
+  "Print whether COMMAND already applied REQUEST to FILE, as JSON {\"written\": BOOL}."
+  (pcase-let ((`(,command ,file ,request) (org-edit--args 3 "receipt COMMAND FILE REQUEST")))
+    (let ((org-edit--receipt nil))
+      (princ (concat (org-dispatch--json `((written . ,(if (org-edit--replayed command file request) t :false))))
+                     "\n")))))
+
 (defun org-edit--at (file heading function &optional quiet)
   "Call FUNCTION at the one heading HEADING names in FILE and save.
 Print the heading unless QUIET is non-nil."
@@ -184,7 +262,7 @@ Print the heading unless QUIET is non-nil."
             (when (buffer-modified-p)
               (unless (verify-visited-file-modtime buffer)
                 (error "%s changed on disk; read it again before retrying" file))
-              (save-buffer))
+              (org-edit--save))
             (unless quiet
               (goto-char (car found))
               (org-back-to-heading t)
@@ -521,7 +599,7 @@ The wrapper holds the dispatcher's lock. Compare the whole task revision,
 keep Dialog append-only, and never change prose or launch a worker here."
   (let* ((args command-line-args-left)
          (file (pop args)) (heading (pop args))
-         expected revision refs request note result
+         expected revision refs request note result done (org-edit--receipt nil)
          ;; Cooperate with interactive Emacs and replace the file atomically.
          (create-lockfiles t) (file-precious-flag t))
     (setq command-line-args-left nil)
@@ -548,11 +626,13 @@ keep Dialog append-only, and never change prose or launch a worker here."
     (when (directory-files (file-name-directory (expand-file-name file)) nil
                            (concat "\\`" (regexp-quote (file-name-base file)) "\\.sync-conflict-.*\\.org\\'"))
       (error "resolve the file's Syncthing conflict copies first"))
+    (setq done (org-edit--replayed "remove-dependencies" file request))
     (org-edit--at
      file heading
      (lambda ()
        (let* ((id (org-entry-get nil "ID"))
-              (replay (equal request (org-entry-get nil "JUNE_DEPENDENCY_EDIT")))
+              ;; Before the ledger, the key was kept in the drawer.
+              (replay (or done (equal request (org-entry-get nil "JUNE_DEPENDENCY_EDIT"))))
               (task (org-dispatch--task))
               (old (plist-get task :depends))
               (remaining (seq-remove (lambda (ref) (member ref refs)) old)))
@@ -594,7 +674,8 @@ keep Dialog append-only, and never change prose or launch a worker here."
              (org-dispatch--validate-graph (list id) index))
            (if remaining (org-entry-put nil "DEPENDS" (string-join remaining " "))
              (org-entry-delete nil "DEPENDS"))
-           (org-entry-put nil "JUNE_DEPENDENCY_EDIT" request)
+           (org-entry-delete nil "JUNE_DEPENDENCY_EDIT")
+           (org-edit--applied :id id)
            (when (equal expected "AUTO")
              (org-todo "HOLD"))
            (org-dispatch--append "Dialog" (org-dispatch--entry
@@ -774,7 +855,8 @@ dispatcher lock, keeping state, ID, planning, agents and history."
                (spec (json-parse-string json :object-type 'plist))
                (revision (plist-get spec :revision)) (request (plist-get spec :request))
                (note (plist-get spec :note))
-               (create-lockfiles t) (file-precious-flag t) (result nil))
+               (create-lockfiles t) (file-precious-flag t) (result nil)
+               (done nil) (org-edit--receipt nil))
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:revision :request :note))
                (error "unknown withdraw-question field %s" key)))
@@ -786,10 +868,11 @@ dispatcher lock, keeping state, ID, planning, agents and history."
       (error "withdraw-question needs id:UUID, revision SHA256, request and one-line note"))
     (when (org-edit--worker-p) (error "only June withdraws a question, not a coding worker"))
     (setq file (org-edit--live-file file))
+    (setq done (org-edit--replayed "withdraw-question" file request))
     (org-edit--at
      file heading
      (lambda ()
-       (let ((replay (equal request (org-entry-get nil "JUNE_WITHDRAW"))))
+       (let ((replay (or done (equal request (org-entry-get nil "JUNE_WITHDRAW")))))
          (unless replay
            (unless (equal (org-get-todo-state) "EVAL")
              (error "only an EVAL task's question can be withdrawn; found %s"
@@ -799,7 +882,8 @@ dispatcher lock, keeping state, ID, planning, agents and history."
                                    (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
              (error "task revision changed; read the whole task and Dialog again"))
            (org-entry-delete nil "ASKED")
-           (org-entry-put nil "JUNE_WITHDRAW" request)
+           (org-entry-delete nil "JUNE_WITHDRAW")
+           (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--append "Dialog" (org-dispatch--entry "June"
              (format "Withdrew the question. %s" (string-trim note)))))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
@@ -819,7 +903,8 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
                              (list :title title :scope scope :note note))))
                (receipt (org-dispatch--json (list :request request :hash fingerprint)))
                (create-lockfiles t) (file-precious-flag t)
-               (agenda nil) (replay-selector nil) (result nil))
+               (agenda nil) (replay-selector nil) (result nil)
+               (done nil) (org-edit--receipt nil))
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:revision :request :note :title :scope))
                (error "unknown update-task field %s" key)))
@@ -853,7 +938,10 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
                            (concat "\\`" (regexp-quote (file-name-base file)) "\\.sync-conflict-.*\\.org\\'"))
       (error "resolve the file's Syncthing conflict copies first"))
     ;; A title is not a stable selector after renaming. Locate this request's
-    ;; receipt before resolving the original selector, without writing anything.
+    ;; receipt before resolving the original selector, without writing anything:
+    ;; in the ledger, else in a drawer, where it was kept before.
+    (setq done (org-edit--replayed "update-task" file request fingerprint))
+    (when done (setq replay-selector (concat "id:" (plist-get done :id))))
     (with-temp-buffer
       (insert-file-contents file)
       (org-mode)
@@ -861,13 +949,13 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
        (lambda ()
          (when-let* ((old (org-entry-get nil "JUNE_TASK_EDIT")))
            (when (equal request (plist-get (json-parse-string old :object-type 'plist) :request))
-             (when replay-selector (error "duplicate task edit receipt"))
+             (when (and replay-selector (not done)) (error "duplicate task edit receipt"))
              (unless (equal old receipt) (error "request key reused with different content"))
-             (setq replay-selector (concat "id:" (org-entry-get nil "ID"))))))))
+             (unless done (setq replay-selector (concat "id:" (org-entry-get nil "ID")))))))))
     (org-edit--at
      file (or replay-selector heading)
      (lambda ()
-       (let ((replay (equal receipt (org-entry-get nil "JUNE_TASK_EDIT"))))
+       (let ((replay (or done (equal receipt (org-entry-get nil "JUNE_TASK_EDIT")))))
          (unless replay
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                     (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
@@ -938,7 +1026,8 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
              (goto-char start)
              (when title (org-edit-headline title))
              (org-id-get-create)
-             (org-entry-put nil "JUNE_TASK_EDIT" receipt)
+             (org-entry-delete nil "JUNE_TASK_EDIT")
+             (org-edit--applied :id (org-entry-get nil "ID"))
              (org-dispatch--append "Dialog" (org-dispatch--entry "June"
                (concat note " Previous content (JSON): "
                        (org-dispatch--json (append (when title (list :title old-title))
@@ -1002,7 +1091,8 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
                (spec (json-parse-string json :object-type 'plist :array-type 'list))
                (revision (plist-get spec :revision)) (request (plist-get spec :request))
                (note (plist-get spec :note)) (agents (plist-get spec :agents))
-               (create-lockfiles t) (file-precious-flag t) (result nil))
+               (create-lockfiles t) (file-precious-flag t) (result nil)
+               (done nil) (org-edit--receipt nil))
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:revision :request :note :agents))
                (error "unknown reassign-task field %s" key)))
@@ -1019,11 +1109,12 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
       (dolist (agent agents)
         (unless (member agent known) (error "unknown agent %s" agent))))
     (setq file (org-edit--live-file file))
+    (setq done (org-edit--replayed "reassign-task" file request))
     (org-edit--at
      file heading
      (lambda ()
        (let ((old (or (org-entry-get nil "AGENTS") (org-entry-get nil "AGENT")))
-             (replay (equal request (org-entry-get nil "JUNE_REASSIGN"))))
+             (replay (or done (equal request (org-entry-get nil "JUNE_REASSIGN")))))
          (unless replay
            (org-edit--check-queued file revision "reassign")
            ;; AGENTS wins over AGENT in the dispatcher; drop AGENT so the drawer
@@ -1042,7 +1133,8 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
                (org-entry-put nil "JUNE_STOP_SESSIONS"
                  (string-join (delete-dups (append (split-string (or (org-entry-get nil "JUNE_STOP_SESSIONS") ""))
                                                    (nreverse sessions))) " "))))
-           (org-entry-put nil "JUNE_REASSIGN" request)
+           (org-entry-delete nil "JUNE_REASSIGN")
+           (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--append "Dialog" (org-dispatch--entry "June"
              (format "Reassigned from %s to %s. %s" (or old "the default agent") (string-join agents " ") note))))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
@@ -1060,7 +1152,8 @@ reason to Dialog, so June can amend the task and resume it herself."
                (spec (json-parse-string json :object-type 'plist))
                (revision (plist-get spec :revision)) (request (plist-get spec :request))
                (note (plist-get spec :note))
-               (create-lockfiles t) (file-precious-flag t) (result nil))
+               (create-lockfiles t) (file-precious-flag t) (result nil)
+               (done nil) (org-edit--receipt nil))
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:revision :request :note))
                (error "unknown pause-task field %s" key)))
@@ -1071,14 +1164,16 @@ reason to Dialog, so June can amend the task and resume it herself."
                  (not (string-match-p "[\n\r]" (concat request note))))
       (error "pause-task needs id:UUID, revision SHA256, request and one-line note"))
     (setq file (org-edit--live-file file))
+    (setq done (org-edit--replayed "pause-task" file request))
     (org-edit--at
      file heading
      (lambda ()
-       (let ((replay (equal request (org-entry-get nil "JUNE_PAUSE"))))
+       (let ((replay (or done (equal request (org-entry-get nil "JUNE_PAUSE")))))
          (unless replay
            (org-edit--check-queued file revision "pause")
            (org-todo "HOLD")
-           (org-entry-put nil "JUNE_PAUSE" request)
+           (org-entry-delete nil "JUNE_PAUSE")
+           (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--append "Dialog" (org-dispatch--entry "June"
              (format "Paused the queued task at HOLD before it started. %s Re-read Scope and Dialog before resuming." note))))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
@@ -1096,7 +1191,8 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
                (note (plist-get spec :note)) (who (plist-get spec :who))
                (date "[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}")
                (clock "\\(?:[01][0-9]\\|2[0-3]\\):[0-5][0-9]")
-               (create-lockfiles t) (file-precious-flag t) (result nil))
+               (create-lockfiles t) (file-precious-flag t) (result nil)
+               (done nil) (org-edit--receipt nil))
     (unless (and (string-match-p "\\`id:[[:alnum:]][[:alnum:]-]*\\'" heading)
                  (stringp revision) (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)
                  (stringp request) (not (string-empty-p request))
@@ -1109,13 +1205,14 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
     (unless (string-match-p (concat "\\`" date "\\(?: " clock "\\)?\\'") when)
       (error "use a future date in the Org zone as YYYY-MM-DD or YYYY-MM-DD HH:MM"))
     (setq file (org-edit--live-file file))
+    (setq done (org-edit--replayed "reschedule-task" file request))
     (org-edit--at
      file heading
      (lambda ()
        (let* ((id (org-entry-get nil "ID"))
               (state (org-get-todo-state))
               (old (org-entry-get nil "SCHEDULED"))
-              (replay (equal request (org-entry-get nil "JUNE_RESCHEDULE"))))
+              (replay (or done (equal request (org-entry-get nil "JUNE_RESCHEDULE")))))
          (unless replay
            (when (and (equal state "AUTO") old
                       (not (string-match-p (concat "\\`<" date "\\(?: [[:alpha:]]+\\)?\\(?: " clock "\\)?>\\'") old)))
@@ -1128,7 +1225,8 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
                (error "start must still be in the future in the Org zone; read again and ask for a new time"))
              (org-add-planning-info 'scheduled stamp)
              (org-back-to-heading t)
-             (org-entry-put nil "JUNE_RESCHEDULE" request)
+             (org-entry-delete nil "JUNE_RESCHEDULE")
+             (org-edit--applied :id (org-entry-get nil "ID"))
              (org-dispatch--append "Dialog" (org-dispatch--entry (or who "June")
                (format "Rescheduled from %s to %s. %s" (or old "no scheduled start") stamp note)))))
          (setq result `((id . ,id) (state . ,(or state :null)) (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))

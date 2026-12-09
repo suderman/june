@@ -532,6 +532,32 @@ check "withdraw-question records June's note in Dialog" line "$withdraw_file" '^
 cp "$withdraw_file" "$fixture/withdraw-once"
 out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
 check "a replayed withdrawal writes nothing" bash -c "grep -q '\"written\":false' <<<'$out' && cmp -s '$withdraw_file' '$fixture/withdraw-once'"
+check "withdraw-question keeps its request key out of the drawer" lacks_line "$withdraw_file" '^:JUNE_WITHDRAW:'
+check "receipt reports a written request" has "$(run receipt withdraw-question "$withdraw_file" fixture:w)" '"written":true'
+check "receipt reports an unknown request" has "$(run receipt withdraw-question "$withdraw_file" fixture:none)" '"written":false'
+# Killed after the save took but before the receipt said so: a replay finds the saved file and writes nothing.
+withdraw_receipt=$(grep -l '"request": *"fixture:w"' "$XDG_STATE_HOME"/org-dispatch/receipts/*.json)
+sed -i 's/"status": *"written"/"status":"writing"/' "$withdraw_receipt"
+out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
+check "an interrupted receipt whose save took replays as written" bash -c "grep -q '\"written\":false' <<<'$out' && cmp -s '$withdraw_file' '$fixture/withdraw-once' && grep -q '\"status\": *\"written\"' '$withdraw_receipt'"
+# Killed before the save took: the file is as it was, so a replay applies the request once.
+cp "$fixture/withdraw-before" "$withdraw_file"
+sed -i 's/"status": *"written"/"status":"writing"/' "$withdraw_receipt"
+out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
+check "an interrupted receipt whose save never took applies once" bash -c "grep -q '\"written\":true' <<<'$out' && [[ \$(grep -c 'Withdrew the question' '$withdraw_file') -eq 1 ]]"
+legacy_file="$HOME/org/legacy-withdraw.org"
+cat >"$legacy_file" <<'EOF'
+* EVAL Asked before the ledger
+:PROPERTIES:
+:ID: 33333333-2222-4333-8444-555555555555
+:ASKED: [2026-11-29 Sun 23:02]
+:JUNE_WITHDRAW: fixture:legacy
+:END:
+Body.
+EOF
+cp "$legacy_file" "$fixture/legacy-before"
+out=$(run withdraw-question "$legacy_file" id:33333333-2222-4333-8444-555555555555 '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:legacy","note":"Again."}')
+check "a request key still in a drawer from before the ledger replays" bash -c "grep -q '\"written\":false' <<<'$out' && cmp -s '$legacy_file' '$fixture/legacy-before'"
 check "withdraw-question refuses a task that asks nothing" has "$(run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w2","note":"x"}')" "asks nothing"
 check "withdraw-question refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run withdraw-question "$withdraw_file" "$withdraw_id" '{"revision":"0000000000000000000000000000000000000000000000000000000000000000","request":"fixture:w3","note":"x"}')" "not a coding worker"
 
