@@ -270,22 +270,35 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (delta != 0) pager.scrollToPage((pager.currentPage + delta).coerceIn(0, first + editorRel - (if (editorOn) 0 else 1)))
     }
     val board = pager.currentPage - first
+    // A scroll to PAGE that ends there: something else scrolling the pager (the keyboard going, which resizes the
+    // pages) cancels an animated one partway, so it goes again, and at last jumps.
+    suspend fun settleOn(page: Int) {
+        repeat(3) {
+            try { pager.animateScrollToPage(page) } catch (e: kotlinx.coroutines.CancellationException) { kotlinx.coroutines.currentCoroutineContext().let { c -> if (c[kotlinx.coroutines.Job]?.isActive == false) throw e } }
+            if (pager.currentPage == page && pager.currentPageOffsetFraction == 0f) return
+        }
+        pager.scrollToPage(page)
+    }
     // The board Back returns to from the Terminal page: the last one settled on.
     var lastBoard by remember { androidx.compose.runtime.mutableIntStateOf(first) }
     LaunchedEffect(pager.settledPage) { if (pager.settledPage >= first && pager.settledPage < first + editorRel) lastBoard = pager.settledPage }
     // q in June's terminal Emacs: back from the Terminal page as Back goes, to the ticket it opened from. Only a q since
-    // this screen opened counts.
+    // this screen opened counts. Taken in turn, not restarted: a second leave (the soft keyboard can send q twice)
+    // would otherwise cancel the first one's scroll partway and, no longer on the page, go nowhere.
     var left by remember { androidx.compose.runtime.mutableIntStateOf(link.terminalLeft) }
-    LaunchedEffect(link.terminalLeft) {
-        if (link.terminalLeft == left) return@LaunchedEffect
-        left = link.terminalLeft
-        if (pager.currentPage < first || pager.currentPage == first + editorRel) pager.animateScrollToPage(lastBoard)
+    val firstNow by androidx.compose.runtime.rememberUpdatedState(first)
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { link.terminalLeft }.collect { n ->
+            if (n == left) return@collect
+            left = n
+            if (pager.currentPage < firstNow || pager.currentPage == firstNow + editorRel) settleOn(lastBoard)
+        }
     }
     // The Editor tab or a ticket's Emacs link: its page.
     LaunchedEffect(link.editorWanted, editorOn) {
         if (!link.editorWanted || !editorOn) return@LaunchedEffect
-        link.editorWanted = false
-        pager.animateScrollToPage(first + editorRel)
+        // Cleared only once there: clearing it first changes this effect's key, which cancels the scroll it starts.
+        try { settleOn(first + editorRel) } finally { link.editorWanted = false }
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
@@ -634,11 +647,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             // A board page's open sheet (a task, a card, a host) takes its sub-navbar's room: the bar slides away under it
             // and the page reaches down to the tab bar, which stays.
             val covers = remember { HashMap<Int, SheetCover>() }
-            val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() } }
+            val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() }.also { c -> c.showing = it == pager.currentPage } }
             val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).open.isNotEmpty()) 1f else 0f, label = "cover")
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
-            androidx.activity.compose.BackHandler(enabled = board < 0 || board == editorRel) { pages.launch { pager.animateScrollToPage(lastBoard) } }
+            androidx.activity.compose.BackHandler(enabled = board < 0 || board == editorRel) { pages.launch { settleOn(lastBoard) } }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
             // sheet leaves over at its last view would otherwise carry on into the next board. Putting the sheet away
             // shows the board again, and its swipes with it.

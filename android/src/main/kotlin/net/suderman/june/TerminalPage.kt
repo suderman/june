@@ -191,7 +191,8 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
     var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting) }
     val view = remember(target) { TerminalView(context, Terminals.fontSize(context), termColors) }
     val stream = remember(target) { TerminalStream(context, target, view) { state = it } }
-    LaunchedEffect(stream) { stream.onLeave = { link.leaveTerminal() } }
+    // The keyboard goes first: its closing otherwise cuts the pager's scroll back short of the board.
+    LaunchedEffect(stream) { stream.onLeave = { view.hideKeyboard(); view.clearFocus(); link.leaveTerminal() } }
     var grid by remember(target) { mutableIntStateOf(0) }
     var zoomingSp by remember(target) { mutableStateOf<Float?>(null) }
     LaunchedEffect(termColors) {

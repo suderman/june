@@ -142,6 +142,8 @@ internal val LocalSheetGate = androidx.compose.runtime.staticCompositionLocalOf<
 /** The sheets open on one board page: while there is one, the page's sub-navbar gives its room to the sheet. */
 internal class SheetCover {
     val open = androidx.compose.runtime.mutableStateListOf<Any>()
+    /** Whether its page is the one in view: a sheet left open on a page swiped away does not take Back. */
+    var showing by mutableStateOf(true)
 }
 
 internal val LocalSheetCover = androidx.compose.runtime.staticCompositionLocalOf<SheetCover?> { null }
@@ -156,9 +158,9 @@ internal val LocalSheetCover = androidx.compose.runtime.staticCompositionLocalOf
 @Composable
 internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
-    androidx.activity.compose.BackHandler(enabled = open, onBack = onDismiss)
-    val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
     val cover = LocalSheetCover.current
+    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false, onBack = onDismiss)
+    val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
     val token = remember { Any() }
     androidx.compose.runtime.DisposableEffect(cover, open) {
         if (open && cover != null && token !in cover.open) cover.open.add(token)
