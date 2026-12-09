@@ -339,6 +339,12 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                 Modifier.weight(1f).padding(start = 8.dp), color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            // On June's terminal Emacs, the step out: the same task in Android Emacs.
+            val editingLink = link.editing?.takeIf { it.first == target }?.second
+            if (editingLink != null) {
+                BarIcon(EditIcon, "Open in Emacs", ink) { Links.open(context, editingLink)?.let { note = it } }
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+            }
             Box {
                 BarIcon(SwitchIcon, "Switch pane", ink, fill = pillBg) { picking = true }
                 DropdownMenu(picking, onDismissRequest = { picking = false }) {
@@ -677,6 +683,7 @@ private fun iconOf(name: String, path: String) = androidx.compose.ui.graphics.ve
 private val AttachIcon by lazy { iconOf("Attach", "M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z") }
 
 /** Swap arrows for switching agent terminal panes. */
+private val EditIcon by lazy { iconOf("Edit", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z") }
 private val SwitchIcon by lazy { iconOf("Switch", "M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z") }
 
 /** Outline trash can for closing (killing and removing) a pane from the copy sheet. */

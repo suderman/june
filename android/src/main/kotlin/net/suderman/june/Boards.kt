@@ -302,6 +302,7 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
             edit = { _, change, undo -> link.editTask(k, change, undo) },
             undo = { link.taskUndo?.let { link.editTask(k, it) } },
             open = { open.openUri(it) },
+            editor = { if (!link.editInTerminal(it)) open.openUri(it) },
         ),
         modifier = modifier,
     )

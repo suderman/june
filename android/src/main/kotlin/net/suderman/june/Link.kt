@@ -339,6 +339,26 @@ class Link(private val context: Context) {
      */
     var headings: Map<String, JSONObject> by mutableStateOf(emptyMap())
         private set
+    /**
+     * A task's file: link in June's terminal Emacs (src/editor.ts): the daemon opens it in its editor terminal, which the
+     * Terminal page then shows. `editing` is that terminal and the link, for the page's step out to Android Emacs.
+     * Returns false when it cannot (agent terminals open outside June, or an older daemon), for Emacs to open it instead.
+     */
+    var editing: Pair<TerminalTarget, String>? by mutableStateOf(null)
+        private set
+    private var editSupported = false
+    private var editPendingId = ""
+    private var editPendingLink = ""
+    fun editInTerminal(fileLink: String): Boolean {
+        if (!editSupported || !Terminals.embedded(context)) return false
+        val id = requestId()
+        if (!send(JSONObject().put("op", "edit").put("link", fileLink), id)) return false
+        editPendingId = id
+        editPendingLink = fileLink
+        notice = "Opening it in Emacs…"
+        return true
+    }
+
     /** Whether the daemon reads a whole heading for a page; an older one has only the boards' Dialog. */
     var headingSupported: Boolean by mutableStateOf(false)
         private set
@@ -769,6 +789,7 @@ class Link(private val context: Context) {
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
+                            editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
                             headingRequests.clear()
                             latestHeading.clear()
                             ReadCache.accept(start)
@@ -892,6 +913,13 @@ class Link(private val context: Context) {
                             settlePending()
                             settleMoves()
                         }
+                        "edit" -> if (reply.optString("requestId") == editPendingId && editPendingId.isNotEmpty()) {
+                            editPendingId = ""
+                            if (notice == "Opening it in Emacs…") notice = ""
+                            val target = TerminalTarget(reply.optString("host"), reply.optString("terminal"))
+                            editing = target to editPendingLink
+                            openTerminal(target)
+                        }
                         "deploy" -> if (reply.optString("requestId") == deployPendingId && deployPendingId.isNotEmpty()) {
                             deployPendingId = ""
                             deployBusy = false
@@ -934,7 +962,10 @@ class Link(private val context: Context) {
                         "reply" -> notice = reply.optString("text")
                         "error" -> {
                             val reqId = reply.optString("requestId")
-                            if (reqId.isNotEmpty() && reqId == deployPendingId) {
+                            if (reqId.isNotEmpty() && reqId == editPendingId) {
+                                editPendingId = ""
+                                notice = "Emacs: " + reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == deployPendingId) {
                                 deployPendingId = ""
                                 deployBusy = false
                                 deployNotice = reply.optString("message")

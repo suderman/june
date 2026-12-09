@@ -134,7 +134,8 @@ internal data class Handoff(val agent: String, val host: String, val start: Stri
 internal data class Recruit(val slug: String, val name: String, val host: String, val harness: String)
 
 /** What the page can do: edit the task (with the change that puts it back), take back the last edit, open a link. */
-internal class DocketActions(val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit)
+/** EDITOR opens the ticket's Emacs link: in June's terminal Emacs where it can, else as OPEN opens any link. */
+internal class DocketActions(val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open)
 
 /** The view a task last showed, by key, while the app runs: flipping back to a task returns to it. */
 internal object LastViews {
@@ -537,7 +538,7 @@ internal fun TaskDocket(
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             val herdr = sessions.lastOrNull()
             val links: @Composable () -> Unit = {
-                TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.open) })
+                TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) })
                 TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null)
             }
             val ticketSwipe = if (fold.folded) viewSwipe else Modifier
