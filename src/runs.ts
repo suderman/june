@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { useWal } from "./runlog.ts";
 
 export const RUN_OUTCOMES = ["running", "done", "eval", "ask", "hold", "retry", "handoff", "parked", "stopped"] as const;
 export type RunOutcome = (typeof RUN_OUTCOMES)[number];
@@ -164,9 +165,7 @@ function openWritable(dbPath: string, busyTimeoutMs = 5000): DatabaseSync {
 	mkdirSync(dirname(dbPath), { recursive: true });
 	const db = new DatabaseSync(dbPath);
 	db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.round(busyTimeoutMs))};`);
-	// Checking journal_mode before setting WAL avoids taking an EXCLUSIVE lock on every write while the daemon reads june.sqlite.
-	const mode = (db.prepare("PRAGMA journal_mode").get() as { journal_mode?: string } | undefined)?.journal_mode?.toLowerCase();
-	if (mode !== "wal") db.exec("PRAGMA journal_mode = WAL;");
+	useWal(db);
 	const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'").get();
 	if (!exists) db.exec(SCHEMA);
 	else ensureRatingColumns(db);

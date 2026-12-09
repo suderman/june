@@ -52,6 +52,22 @@ function open(file: string): DatabaseSync {
 	return db;
 }
 
+/**
+ * Put DB in WAL mode, so the daemon can read while a writer writes. Switching needs the file to itself, and SQLite
+ * answers "database is locked" at once instead of waiting out busy_timeout when another connection has it, as when
+ * several writers open a new file together. That writer is switching it or writing, and the next writer switches it,
+ * so go on: the transaction that follows waits on busy_timeout in either mode. Checking first keeps a write from
+ * taking the file to itself every time while the daemon reads.
+ */
+export function useWal(db: DatabaseSync): void {
+	if ((db.prepare("PRAGMA journal_mode").get() as { journal_mode?: string } | undefined)?.journal_mode?.toLowerCase() === "wal") return;
+	try {
+		db.exec("PRAGMA journal_mode = WAL;");
+	} catch (error) {
+		if (!/database is locked/i.test((error as Error).message)) throw error;
+	}
+}
+
 /** The log's ID, made when the log is; undefined while the file has no tables yet, as while its first writer runs. */
 function logId(db: DatabaseSync): string | undefined {
 	if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'events')").all().length < 2) return undefined;
@@ -72,7 +88,7 @@ export function appendRunEvent(file: string, draft: RunEventDraft): { log: strin
 		process.umask(umask);
 	}
 	try {
-		if ((db.prepare("PRAGMA journal_mode").get() as { journal_mode?: string }).journal_mode?.toLowerCase() !== "wal") db.exec("PRAGMA journal_mode = WAL;");
+		useWal(db);
 		db.exec("BEGIN IMMEDIATE");
 		try {
 			db.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -166,7 +182,7 @@ export function mirrorRunEvents(file: string, host: string, log: string, events:
 		process.umask(umask);
 	}
 	try {
-		if ((db.prepare("PRAGMA journal_mode").get() as { journal_mode?: string }).journal_mode?.toLowerCase() !== "wal") db.exec("PRAGMA journal_mode = WAL;");
+		useWal(db);
 		db.exec("BEGIN IMMEDIATE");
 		try {
 			db.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

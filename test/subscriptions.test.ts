@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { defineExtension } from "@earendil-works/pi-durable";
@@ -74,12 +75,18 @@ test("concurrent writers each get their own sequence number", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const env = { ...process.env, JUNE_LOCAL: "1", JUNE_STATE_DIR: tmp.paths.state, JUNE_CONFIG_DIR: tmp.dir };
-	const runs = Array.from({ length: 8 }, (_, i) => new Promise<number>((resolve) => {
-		const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, "run-log", "append", "status", "--task", `task-cccc-000${i}`, "--host", "kit", "--status", "working"], { env, stdio: "ignore" });
-		child.on("exit", (code) => resolve(code ?? 1));
+	const runs = Array.from({ length: 8 }, (_, i) => new Promise<string>((resolve) => {
+		const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, "run-log", "append", "status", "--task", `task-cccc-000${i}`, "--host", "kit", "--status", "working"], { env, stdio: ["ignore", "ignore", "pipe"] });
+		let err = "";
+		child.stderr.on("data", (chunk) => (err += chunk));
+		child.on("exit", (code, signal) => resolve(code === 0 ? "" : `exit ${code ?? signal}: ${err.trim()}`));
 	}));
-	assert.deepEqual(await Promise.all(runs), Array(8).fill(0));
+	// Each writer's error says why, as "set wal: database is locked" once did, one run in about a thousand under load.
+	assert.deepEqual((await Promise.all(runs)).filter(Boolean), []);
 	const page = readRunLog(runLogFile(tmp.paths.state), 0)!;
+	const db = new DatabaseSync(runLogFile(tmp.paths.state), { readOnly: true });
+	assert.equal((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode, "wal", "a writer still switches the log to WAL");
+	db.close();
 	assert.deepEqual(page.events.map((e) => e.seq), [1, 2, 3, 4, 5, 6, 7, 8]);
 	assert.equal(new Set(page.events.map((e) => e.task)).size, 8);
 });
