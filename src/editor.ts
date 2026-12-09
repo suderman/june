@@ -23,10 +23,14 @@ export function fileLink(link: string): { path: string; search: string } | undef
 	return { path, search: rest.join("::") };
 }
 
-/** The Lisp that opens PATH at SEARCH: both are quoted as Lisp strings (JSON's escapes are Lisp's), never read as code. */
-export function editForm(path: string, search: string, lisp = LISP): string {
+/**
+ * The Lisp that opens PATH at SEARCH, or with PATH undefined only makes sure June's frame is there: both are quoted as
+ * Lisp strings (JSON's escapes are Lisp's), never read as code. june-links.el beside the daemon is loaded first into
+ * an Emacs without its newest definition (june-leave-sequence, for q in the terminal frame).
+ */
+export function editForm(path: string | undefined, search: string, lisp = LISP): string {
 	const q = (s: string) => JSON.stringify(s);
-	return `(progn (unless (fboundp 'june-open-terminal) (load ${q(lisp)} nil t t)) (june-open-terminal ${q(path)} ${q(search)}))`;
+	return `(progn (unless (boundp 'june-leave-sequence) (load ${q(lisp)} nil t t)) (june-open-terminal ${path === undefined ? "nil" : q(path)} ${q(search)}))`;
 }
 
 /** The editor terminals on HOST, as the terminal stream finds what it may attach to. */
@@ -39,11 +43,12 @@ export type EditOptions = { run?: Run; waitMs?: number; home?: string; lisp?: st
 
 /**
  * Open LINK in the editor terminal on HOST, starting the terminal (and, through emacsclient -a '', the daemon) when
- * there is none; resolves to that terminal once its frame shows the link. A first start loads Jon's whole config, so
+ * there is none; resolves to that terminal once its frame shows the link. An empty LINK (the Editor tab) only brings
+ * the terminal up. A first start loads Jon's whole config, so
  * this waits up to WAITMS for the frame, and says what the terminal last showed if it ended instead.
  */
 export async function edit(herdr: Herdr, host: string, link: string, options: EditOptions = {}): Promise<{ host: string; terminal: string }> {
-	const file = fileLink(link);
+	const file = link === "" ? { path: undefined, search: "" } : fileLink(link);
 	if (!file) throw new Error("Only a file: link opens in Emacs");
 	const run = options.run ?? runProcess;
 	let terminal = (await editors(herdr, host))[0]?.terminal;

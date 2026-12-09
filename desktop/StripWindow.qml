@@ -247,10 +247,10 @@ FloatingWindow {
   Shortcut { sequence: "Ctrl+W"; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.shell.openTerminal(true) }
-  Shortcut { sequence: "Alt+2"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowTab = "agents"; } }
-  Shortcut { sequence: "Alt+3"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowTab = "chat"; } }
-  Shortcut { sequence: "Alt+4"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowTab = "projects"; } }
-  Shortcut { sequence: "Alt+5"; onActivated: win.shell.openApp("editor") }
+  Shortcut { sequence: "Alt+2"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = "agents"; } }
+  Shortcut { sequence: "Alt+3"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = "chat"; } }
+  Shortcut { sequence: "Alt+4"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = "projects"; } }
+  Shortcut { sequence: "Alt+5"; onActivated: win.shell.openEditor(true) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
     for (const b of [narrowAgents, narrowProjects, wideAgents, wideProjects])
@@ -545,16 +545,17 @@ FloatingWindow {
       tab: win.tab
       needs: win.shell.agentsView.needs.length
       terminalOn: win.shell.windowTerminalOpen
+      editorOn: win.shell.windowEditorOpen
       onChooseTab: name => {
         // From the terminal, a tab only leaves it for that page.
-        if (win.shell.windowTerminalOpen) { win.shell.windowTerminalOpen = false; win.shell.windowTab = name; }
+        if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
         else if (win.tab === name) {
           if (name === "agents") narrowAgents.resetHome();
           else if (name === "projects") narrowProjects.resetHome();
           else if (name === "chat") win.shell.backToToday();
         } else win.shell.windowTab = name;
       }
-      onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else win.shell.openApp(app); }
+      onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
     }
     // A picker for +, inside this window: a dialog needs a window to open in.
     FileDialog {
@@ -635,7 +636,7 @@ FloatingWindow {
     keyboardFocused: win.normalMode && win.activeColumn === "projects"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-    onLaunchEditor: win.shell.openApp("editor")
+    onLaunchEditor: win.shell.openEditor(true)
     onOpen: link => win.shell.openLink(link, true)
   }
 
@@ -668,6 +669,26 @@ FloatingWindow {
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
     onOpenLink: url => win.shell.openLink(url, true)
+    onUnavailable: win.shell.terminalUnavailable(true)
+  }
+  // The Editor tab's surface, as in the panel.
+  TerminalOverlay {
+    editor: true
+    anchors.fill: parent
+    anchors.bottomMargin: docked ? tabBar.height + tabBar.anchors.bottomMargin : 0
+    docked: !win.layout.columns
+    url: win.shell.url
+    token: () => win.shell.terminalToken()
+    open: win.shell.windowEditorOpen && win.visible
+    live: win.visible
+    onClose: win.shell.windowEditorOpen = false
+    onLeave: win.shell.windowEditorOpen = false
+    ask: win.shell.editorAsk
+    imageDirs: win.shell.screenshotDirs
+    fontSize: win.shell.terminalFontSize
+    onZoom: step => win.shell.zoomTerminal(step)
+    onOpenLink: url => win.shell.openLink(url, true)
+    onGuiEditor: win.shell.launchApp("editor")
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

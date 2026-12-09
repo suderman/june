@@ -227,6 +227,24 @@
           (when (get-buffer name) (kill-buffer name)))
         (while (> (length (tab-bar-tabs)) 1) (tab-bar-close-tab))))))
 
+(ert-deftest june-links-terminal-frame-leaves-through-the-terminal ()
+  (let ((frame (selected-frame)) sent hidden)
+    (unwind-protect
+        (cl-letf (((symbol-function 'june--terminal-frame) (lambda () frame))
+                  ((symbol-function 'send-string-to-terminal) (lambda (string &rest _) (setq sent string)))
+                  ((symbol-function 'make-frame-invisible) (lambda (&rest _) (setq hidden t))))
+          (should-not (june-frame-p))
+          ;; The Editor tab, with no link: the frame becomes June's and shows what it showed.
+          (let ((before (window-buffer (frame-selected-window frame))))
+            (should-not (june-open-terminal nil))
+            (should (eq (window-buffer (frame-selected-window frame)) before)))
+          (should (june-frame-p))
+          (june-leave)
+          (should (equal sent "\e]6973;leave\a"))
+          (should-not hidden))
+      (set-frame-parameter frame 'june-terminal nil)
+      (set-frame-parameter frame 'june-fresh nil))))
+
 (ert-deftest june-links-protocol-decodes-path-and-search ()
   (let (opened)
     (cl-letf (((symbol-function 'june-open)

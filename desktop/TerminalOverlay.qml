@@ -43,6 +43,11 @@ Item {
   }
   // A page among the tabs rather than over everything: no dark ground or margins, and no close, since the tabs leave it.
   property bool docked: false
+  // June's terminal Emacs (src/editor.ts), on the Editor tab: one terminal, no agents to switch between and no Herdr;
+  // "Open in Emacs" opens GUI Emacs, and q there (LEAVE) goes back to what was on show.
+  property bool editor: false
+  signal leave()
+  signal guiEditor()
   // What is written in each terminal's compose bar and not yet sent, by target, while June runs.
   property var drafts: ({})
   // Folders (file: URLs) whose newest image the compose bar's picture button attaches.
@@ -71,7 +76,7 @@ Item {
   signal external(string host, string terminal, string link)
   signal unavailable()
 
-  readonly property var agents: Terms.terminalAgents(board)
+  readonly property var agents: editor ? [] : Terms.terminalAgents(board)
   readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
   readonly property var pane: paneLoader.item
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
@@ -148,7 +153,7 @@ Item {
           spacing: 8
           Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
           Text {
-            text: overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
+            text: overlay.editor ? "Emacs" : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
             color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -184,13 +189,13 @@ Item {
         LineButton {
           objectName: "terminalEmacs"
           label: "Open in Emacs"
-          visible: overlay.editing !== ""
-          onClicked: overlay.openLink("external:" + overlay.editing)
+          visible: overlay.editing !== "" || overlay.editor
+          onClicked: overlay.editing !== "" ? overlay.openLink("external:" + overlay.editing) : overlay.guiEditor()
         }
         LineButton {
           objectName: "terminalHerdr"
           label: "Open in Herdr"
-          visible: overlay.current !== null || (overlay.target?.link ?? "") !== ""
+          visible: !overlay.editor && (overlay.current !== null || (overlay.target?.link ?? "") !== "")
           onClicked: overlay.current
             ? overlay.external(overlay.current.target.host, overlay.current.target.terminal, overlay.current.target.link)
             : overlay.external(overlay.pane?.stream?.attachedHost ?? "", overlay.pane?.stream?.attachedTerminal ?? "", overlay.target.link)
@@ -217,6 +222,7 @@ Item {
         item.zoom.connect(step => overlay.zoom(step));
         item.stepAgent.connect(by => overlay.stepAgent(by));
         item.openLink.connect(url => overlay.openLink(url));
+        if (item.leave) item.leave.connect(() => overlay.leave());
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;

@@ -46,6 +46,11 @@ ShellRoot {
   property bool terminalOpen: false
   // The same in the windowed strip (StripWindow.qml), which has its own.
   property bool windowTerminalOpen: false
+  // The Editor tab: June's terminal Emacs (src/editor.ts) inside June, a surface of its own beside the agents' Terminal
+  // tab, in the panel and the window. EDITORASK is its terminal ({host, terminal, edit, seq}) once the daemon names it.
+  property bool editorOpen: false
+  property bool windowEditorOpen: false
+  property var editorAsk: null
   property bool embeddedTerminal: true
   // Full overlay modal keyboard state (INSERT ↔ NORMAL toggled by Tab).
   property bool overlayNormal: false
@@ -81,6 +86,7 @@ ShellRoot {
     else if (action === "toggleLive") liveEnabled = !liveEnabled;
     else if (action === "refresh") refresh();
     else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(!dismissOverlay);
+    else if (action === "openApp" && arg === "editor" && editorReady()) openEditor(!dismissOverlay);
     else if (action === "openApp" && arg) {
       if (openApp(arg) && dismissOverlay) { hide(); hideMini(); }
     }
@@ -216,7 +222,12 @@ ShellRoot {
   Process { id: linker }
   // Focuses or launches Terminal (Herdr) or Editor (Emacs) from the icon shortcuts.
   Process { id: appLauncher }
+  // An app on the tab bar: the Editor is June's terminal Emacs where she can show it, else, as the rest, the app itself.
   function openApp(app) {
+    if (app === "editor" && editorReady()) { openEditor(false); return false; }
+    return launchApp(app);
+  }
+  function launchApp(app) {
     if (appLauncher.running) return false;
     const cmd = Desktop.appLaunchCommand(app, {
       JUNE_DESKTOP_TERMINAL: Quickshell.env("JUNE_DESKTOP_TERMINAL") || "",
@@ -367,8 +378,8 @@ ShellRoot {
   // windowed strip's, which stays open when Herdr opens.
   function openTerminal(inWindow) {
     if (embeddedTerminal) {
-      if (inWindow) windowTerminalOpen = true;
-      else { terminalOpen = true; if (!shown) show(false); }
+      if (inWindow) { windowEditorOpen = false; windowTerminalOpen = true; }
+      else { editorOpen = false; terminalOpen = true; if (!shown) show(false); }
       return;
     }
     if (openApp("terminal") && !inWindow) hide();
@@ -387,15 +398,28 @@ ShellRoot {
   property string editPendingId: ""
   property string editLink: ""
   property bool editInWindow: false
+  function editorReady() { return embeddedTerminal && features !== null && features.indexOf("edit") >= 0; }
   function editInTerminal(link, inWindow) {
-    if (!embeddedTerminal || features === null || features.indexOf("edit") < 0) return openLink(Strip.EXTERNAL + link, inWindow);
+    if (!editorReady()) return link === "" ? launchApp("editor") : openLink(Strip.EXTERNAL + link, inWindow);
     const id = rid();
     if (!send({ op: "edit", requestId: id, link: link })) { say("Emacs needs a connection to June"); return false; }
     editPendingId = id;
     editLink = link;
     editInWindow = inWindow === true;
-    say("Opening it in Emacs…");
+    if (link !== "") say("Opening it in Emacs…");
     return false;
+  }
+  // The editor surface on show, in the window (INWINDOW) or the panel, in place of the agents' terminal.
+  function showEditor(inWindow) {
+    if (inWindow) { windowTerminalOpen = false; windowEditorOpen = true; }
+    else { terminalOpen = false; editorOpen = true; if (!shown) show(false); }
+  }
+  // The Editor icon and Alt+5: the editor surface at once when its terminal is known, and the daemon asked to bring
+  // the terminal up (again, when its frame was closed).
+  function openEditor(inWindow) {
+    if (!editorReady()) { if (launchApp("editor") && !inWindow) hide(); return; }
+    if (editorAsk) showEditor(inWindow);
+    editInTerminal("", inWindow);
   }
   // The step out from the terminal: the session in the Herdr app.
   function openHerdr(host, terminal, link) {
@@ -436,6 +460,8 @@ ShellRoot {
     embeddedTerminal = false;
     terminalOpen = false;
     windowTerminalOpen = false;
+    editorOpen = false;
+    windowEditorOpen = false;
     if (openApp("terminal") && !inWindow) hide();
   }
   function showSession(host, terminal) {
@@ -628,6 +654,8 @@ ShellRoot {
     agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
     terminalOpen = false;
     windowTerminalOpen = false;
+    editorOpen = false;
+    windowEditorOpen = false;
     windowTab = "agents";
     overlayTab = "agents";
     pageOpen = false;
@@ -1286,7 +1314,10 @@ ShellRoot {
     if (reply.type === "edit" && reply.requestId === editPendingId) {
       editPendingId = "";
       toast = "";
-      visitSession(reply.host, reply.terminal, "", editInWindow, editLink);
+      // An Editor tab with no link keeps the link the frame last opened, for "Open in Emacs".
+      const same = editorAsk && editorAsk.host === reply.host && editorAsk.terminal === reply.terminal;
+      if (!same || editLink !== "") editorAsk = { host: reply.host, terminal: reply.terminal, link: "", edit: editLink !== "" ? editLink : "", seq: (editorAsk?.seq ?? 0) + 1 };
+      showEditor(editInWindow);
       return;
     }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === editPendingId) {
@@ -1743,9 +1774,9 @@ ShellRoot {
     Shortcut { sequence: "Ctrl+P"; onActivated: list.page(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
     Shortcut { sequence: "Alt+1"; onActivated: root.openTerminal() }
-    Shortcut { sequence: "Alt+2"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.overlayTab = "agents"; } }
-    Shortcut { sequence: "Alt+3"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.overlayTab = "chat"; } }
-    Shortcut { sequence: "Alt+4"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.overlayTab = "projects"; } }
+    Shortcut { sequence: "Alt+2"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = "agents"; } }
+    Shortcut { sequence: "Alt+3"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = "chat"; } }
+    Shortcut { sequence: "Alt+4"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = "projects"; } }
     Shortcut { sequence: "Alt+5"; onActivated: if (root.openApp("editor")) root.hide() }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.
@@ -1950,9 +1981,10 @@ ShellRoot {
             tab: root.overlayTab
             needs: root.agentsView.needs.length
             terminalOn: root.terminalOpen
+            editorOn: root.editorOpen
             onChooseTab: name => {
               // From the terminal, a tab only leaves it for that page.
-              if (root.terminalOpen) { root.terminalOpen = false; root.overlayTab = name; }
+              if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }
               else if (root.overlayTab === name) {
                 if (name === "agents") overlayAgents.resetHome();
                 else if (name === "projects") overlayProjects.resetHome();
@@ -2141,6 +2173,29 @@ ShellRoot {
       live: root.shown
       onClose: root.terminalOpen = false
       onExternal: (host, terminal, link) => root.openHerdr(host, terminal, link)
+      onUnavailable: root.terminalUnavailable(false)
+    }
+    // The Editor tab's surface: June's terminal Emacs; q there goes back to what was on show, often the task sheet.
+    TerminalOverlay {
+      id: editorOverlay
+      editor: true
+      docked: !boardsPaper.fits
+      parent: docked ? page : window.contentItem
+      z: 10
+      anchors.fill: parent
+      anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0
+      ask: root.editorAsk
+      imageDirs: root.screenshotDirs
+      fontSize: root.terminalFontSize
+      onZoom: step => root.zoomTerminal(step)
+      onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
+      onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
+      url: root.url
+      token: () => root.terminalToken()
+      open: root.editorOpen && root.shown
+      live: root.shown
+      onClose: root.editorOpen = false
+      onLeave: root.editorOpen = false
       onUnavailable: root.terminalUnavailable(false)
     }
 

@@ -153,17 +153,25 @@ else is BUFFER itself, at SEARCH."
   (replace-regexp-in-string "\\.org\\(<\\|\\'\\)" "\\1" (buffer-name buffer)))
 
 (defun june-frame-p (&optional frame)
-  "Non-nil when FRAME, or the selected frame, is June's."
-  (frame-parameter frame 'june))
+  "Non-nil when FRAME, or the selected frame, is June's.
+That is her GUI frame, or the terminal frame her clients show."
+  (or (frame-parameter frame 'june) (frame-parameter frame 'june-terminal)))
+
+(defconst june-leave-sequence "\e]6973;leave\a"
+  "What June's terminal frame writes to go back to June: a private OSC.
+Her desktop and phone clients watch their terminal stream for it and go
+back to the task sheet; any other terminal ignores it.")
 
 (defun june-leave ()
   "Go back to June from her frame.
 On the desktop, hide the frame, uncovering June's window; her next link
 shows it again with its tabs.  On Android, open June's app as it was."
   (interactive)
-  (if (featurep 'android)
-      (android-browse-url "june://back")
-    (make-frame-invisible nil t)))
+  (cond ((frame-parameter nil 'june-terminal)
+         (send-string-to-terminal june-leave-sequence))
+        ((featurep 'android)
+         (android-browse-url "june://back"))
+        (t (make-frame-invisible nil t))))
 
 (defvar-keymap june-back-mode-map
   :doc "Back, the phone's back gesture, goes back to June from her frame.
@@ -241,22 +249,24 @@ the newest frame on a terminal device; nil when there is none."
 (defun june-open-terminal (path &optional search)
   "Open PATH at SEARCH as `june-open' does, in June's terminal frame.
 The frame keeps a tab per file, and a heading shows narrowed in an
-indirect buffer.  Signal an error when no terminal frame is open yet, so
-June's daemon can wait for the one it started."
+indirect buffer.  With PATH nil, only make sure the frame is there, as
+June's Editor tab asks.  Signal an error when no terminal frame is open
+yet, so June's daemon can wait for the one it started."
   (let ((frame (or (june--terminal-frame)
                    (user-error "No terminal frame for June's links yet"))))
-    (let* ((base (find-file-noselect (june--file path)))
-           (buffer (june--prepare base search))
-           (name (june--tab-name base)))
-      (with-selected-frame frame
-        (unless (frame-parameter frame 'june-terminal)
-          (set-frame-parameter frame 'june-terminal t)
-          ;; Its first tab is the one the first link renames.
-          (set-frame-parameter frame 'june-fresh t))
-        (june--tab name)
-        (june--show buffer))
-      (redisplay t)
-      nil)))
+    (unless (frame-parameter frame 'june-terminal)
+      (set-frame-parameter frame 'june-terminal t)
+      ;; Its first tab is the one the first link renames.
+      (set-frame-parameter frame 'june-fresh t))
+    (when path
+      (let* ((base (find-file-noselect (june--file path)))
+             (buffer (june--prepare base search))
+             (name (june--tab-name base)))
+        (with-selected-frame frame
+          (june--tab name)
+          (june--show buffer))
+        (redisplay t)))
+    nil))
 
 (defun june--android-show (name)
   "Show June's tabs in a new frame on Android, with the tab NAME selected.

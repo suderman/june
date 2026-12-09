@@ -31,6 +31,8 @@ Item {
   signal stepAgent(int by)
   // A Ctrl+clicked link, for the shell to open as it opens June's own: sessions and tasks here, the rest outside.
   signal openLink(string url)
+  // q in June's terminal Emacs (TerminalStream.leave).
+  signal leave()
 
   // The Super keys Jon's Herdr app gives the app rather than the program (modules/home/default/options/herdr in
   // /etc/nixos): zoom, and the previous and next tab, here the previous and next agent.
@@ -110,6 +112,7 @@ Item {
     link: pane.link
     host: pane.host
     terminal: pane.terminal
+    onLeave: pane.leave()
   }
 
   // The find bar (Super+G): the match on show is the selection, scrolled into view; Enter goes older, Shift+Enter

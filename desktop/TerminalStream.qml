@@ -204,9 +204,34 @@ QtObject {
       const view = new Uint8Array(message);
       if (view.length === 0 || view[0] !== 0) return;
       const out = message.slice(1);
+      const leaving = stream.watch(view);
       stream.screen.feed(out);
       stream.text({ op: "credit", bytes: out.byteLength });
+      // After this frame is done with: leaving may close the page that holds this stream.
+      if (leaving) Qt.callLater(stream.leave);
     }
+  }
+
+  // q in June's terminal Emacs (june-leave in org/links/june-links.el) writes this private OSC, which herdr-core passes
+  // on live (an attach redraws the screen without it) and Ghostty ignores; the shell then goes back to the task sheet.
+  signal leave()
+  readonly property var leaveMark: [0x1b, 0x5d, 0x36, 0x39, 0x37, 0x33, 0x3b, 0x6c, 0x65, 0x61, 0x76, 0x65, 0x07]
+  // The end of the last frame, in case the mark arrives split across two.
+  property var markTail: []
+  // Whether the frame VIEW (its kind byte first) ends the mark.
+  function watch(view) {
+    const mark = leaveMark;
+    const bytes = markTail.length ? markTail.concat(Array.from(view.subarray(1))) : view.subarray(1);
+    let found = false;
+    for (let i = bytes.indexOf(0x1b); i >= 0 && i <= bytes.length - mark.length; i = bytes.indexOf(0x1b, i + 1)) {
+      let j = 1;
+      while (j < mark.length && bytes[i + j] === mark[j]) j++;
+      if (j === mark.length) { found = true; break; }
+    }
+    const keep = Math.min(mark.length - 1, bytes.length);
+    markTail = Array.from(bytes.slice(bytes.length - keep));
+    if (found) markTail = [];
+    return found;
   }
 
   property Timer retry: Timer {
