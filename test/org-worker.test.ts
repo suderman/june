@@ -398,7 +398,7 @@ test("receipts live in the dispatcher's state, and a killed write replays from t
 	const written = await readFile(f.file, "utf8");
 	assert.doesNotMatch(written, /JUNE_AUTHOR_|JUNE_QUEUE_HASH/);
 	assert.match(written, /^\* Meeting notes\nWho came\.$/m, "a plain heading needs no drawer");
-	assert.match(written, /^\* TODO Captured TODO\nDEADLINE: <2026-10-02 Fri>\n:PROPERTIES:\n:ID: {7}[0-9a-f-]{36}\n:JUNE_CREATED: yes\n:END:$/m);
+	assert.match(written, /^\* TODO Captured TODO\nDEADLINE: <2026-10-02 Fri>\n:PROPERTIES:\n:ID: {7}[0-9a-f-]{36}\n:END:$/m);
 	assert.equal((await stat(receipts)).mode & 0o777, 0o700);
 	assert.deepEqual((await readdir(receipts)).sort(), ["add-heading:r:heading", "add-note:r:note", "add-task:r:task", "queue-task:r:queue"]
 		.map((key) => { const [command, ...rest] = key.split(":"); return receiptFile(command!, rest.join(":")).split("/").at(-1)!; }).sort());
@@ -448,8 +448,10 @@ test("receipts live in the dispatcher's state, and a killed write replays from t
 	// A renamed TODO is still found by its ID.
 	const renamed = removed.replace("* TODO Captured TODO", "* TODO Renamed TODO");
 	await writeFile(f.file, renamed);
-	assert.deepEqual(await cli("add-task", f.file, JSON.stringify({ request: "r:task", title: "Captured TODO", deadline: "2026-10-02" })),
-		{ heading: "Renamed TODO", written: false, planning: "* TODO Renamed TODO\nDEADLINE: <2026-10-02 Fri>" });
+	const { id, ...replayed } = await cli("add-task", f.file, JSON.stringify({ request: "r:task", title: "Captured TODO", deadline: "2026-10-02" }));
+	// The replay still says the request created this TODO, so June can record it as hers.
+	assert.deepEqual(replayed, { heading: "Renamed TODO", written: false, created: true, planning: "* TODO Renamed TODO\nDEADLINE: <2026-10-02 Fri>" });
+	assert.match(String(id), /^[0-9a-f-]{36}$/);
 	assert.equal(await readFile(f.file, "utf8"), renamed);
 });
 

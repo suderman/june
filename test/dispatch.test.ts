@@ -8,6 +8,7 @@ import { Dispatch, taskBody, hostFor, strangersIn } from "../src/tools/dispatch.
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { OrgWrites } from "../src/tools/write.ts";
+import { CreatedTasks } from "../src/created.ts";
 import { orgFixture, tempDir, testConfig } from "./helpers.ts";
 
 const PROJECT = `#+TITLE: Portal
@@ -974,11 +975,17 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	const f = await removalFixture();
 	t.after(f.cleanup);
 	const org = new Org(f.root);
-	const writes = new OrgWrites(org, f.config, f.edit);
+	const database = join(f.dir, "june.sqlite");
+	const writes = new OrgWrites(org, f.config, f.edit, undefined, new CreatedTasks(database));
 	const task = { file: request.file, title: "Build review loop", body: "Alex asked for an independently reviewed change." };
 	assert.equal((await writes.addTask(task, "inst:create")).written, true);
-	assert.match((await org.read(task.file, task.title)).text, /^:JUNE_CREATED: yes$/m);
-	assert.equal((await writes.addTask(task, "inst:create")).written, false, "creation replay preserves the existing marker");
+	const id = /^:ID: +(\S+)$/m.exec((await org.read(task.file, task.title)).text)![1]!;
+	assert.ok(new CreatedTasks(database).has(id), "June remembers the TODO she created");
+	assert.doesNotMatch(await readFile(f.project, "utf8"), /JUNE_CREATED/, "and the drawer does not say so");
+	assert.equal((await writes.addTask(task, "inst:create")).written, false, "creation replay writes nothing");
+	const stopped = join(f.dir, "stopped.sqlite");
+	await new OrgWrites(org, f.config, f.edit, undefined, new CreatedTasks(stopped)).addTask(task, "inst:create");
+	assert.ok(new CreatedTasks(stopped).has(id), "a replay records it too, in case the first run stopped before June did");
 	const resume = { file: task.file, heading: task.title, expected: "TODO" as const, host: "kit", note: "Alex asked to queue this task.", key: "inst:create1" };
 	const queued = await f.dispatch.resume(resume, idleHerdr);
 	const auto = await readFile(f.project, "utf8");
@@ -987,12 +994,12 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	assert.equal(await readFile(f.project, "utf8"), auto, "resume replay changes neither provenance nor history");
 	for (let round = 0; round < 2; round++) {
 		f.run(["org-edit", "todo", f.project, `id:${queued.id}`, "EVAL", "--expect", "AUTO"]);
-		// A new Dispatch object has no creation history in memory.
-		const dispatch = new Dispatch(org, f.config, async (argv) => f.run(argv));
+		// A new Dispatch object has no creation history in memory; June's database has it.
+		const dispatch = new Dispatch(org, f.config, async (argv) => f.run(argv), undefined, undefined, new CreatedTasks(database));
 		assert.equal((await dispatch.complete(task.file, `id:${queued.id}`)).written, true);
 		const done = await readFile(f.project, "utf8");
 		assert.match(done, /^CLOSED: \[.+\]$/m);
-		assert.match(done, /^:JUNE_CREATED: +yes$/m);
+		assert.doesNotMatch(done, /JUNE_CREATED/);
 		assert.doesNotMatch(done, /Queued by June:/, "TODO authorship does not depend on a queue authorship line");
 		assert.equal((await dispatch.complete(task.file, `id:${queued.id}`)).written, false);
 		assert.equal(await readFile(f.project, "utf8"), done);
@@ -1007,8 +1014,10 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	f.run(["org-edit", "todo", f.project, "Existing thread", "HOLD", "--expect", "PROG"]);
 	await f.dispatch.resume({ ...resume, heading: "Existing thread", expected: "HOLD", key: "inst:alex" }, idleHerdr);
 	f.run(["org-edit", "todo", f.project, "Existing thread", "EVAL", "--expect", "AUTO"]);
-	await assert.rejects(f.dispatch.complete(task.file, "Existing thread"), /only tasks she created/);
-	assert.doesNotMatch((await org.read(task.file, "Existing thread")).text, /JUNE_CREATED/);
+	const mine = new Dispatch(org, f.config, async (argv) => f.run(argv), undefined, undefined, new CreatedTasks(database));
+	await assert.rejects(mine.complete(task.file, "Existing thread"), /only tasks she created/, "a reused task is not recorded as hers");
+	assert.equal((await mine.complete(task.file, `id:${queued.id}`)).written, false);
+	await assert.rejects(f.dispatch.complete(task.file, `id:${queued.id}`), /only tasks she created/, "without June's record, a TODO with no marker is not hers");
 });
 
 test("real review wrapper creates one isolated exact-hash task and refuses ordinary completion", { skip: !hasEmacs }, async (t) => {

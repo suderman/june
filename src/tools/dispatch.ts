@@ -20,6 +20,7 @@ import type { Herdr } from "./herdr.ts";
 import { type Org, parseHeading } from "./org.ts";
 import { TaskCommands } from "../task-commands.ts";
 import { User, user } from "../user.ts";
+import type { CreatedTasks } from "../created.ts";
 
 export type ReviewRequest = {
 	action: "start" | "advance" | "human";
@@ -303,14 +304,16 @@ export class Dispatch {
 
 	readonly #commands: TaskCommands;
 	readonly #runners: Pick<RunnerHub, "command"> | undefined;
+	readonly #created: CreatedTasks | undefined;
 
 	/** RUNNERS, the runner channel (src/runners.ts), takes the four commands for a task another dispatch host owns. */
-	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), runners?: Pick<RunnerHub, "command">) {
+	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), runners?: Pick<RunnerHub, "command">, created?: CreatedTasks) {
 		this.#org = org;
 		this.#config = config;
 		this.#run = run;
 		this.#commands = commands;
 		this.#runners = runners;
+		this.#created = created;
 	}
 
 	/**
@@ -741,8 +744,8 @@ export class Dispatch {
 		}
 		const id = properties.ID;
 		const queued = properties.JUNE_REQUEST || /^june-.+$/.test(properties.PLAN_REQUEST ?? "");
-		// New TODOs retain creation evidence through resume. Older queue/plan tasks carry the authorship line instead.
-		const created = properties.JUNE_CREATED === "yes" || /^Queued by June: .+$/m.test(own);
+		// June remembers the TODOs she created; older ones carry JUNE_CREATED, and queue/plan tasks the authorship line.
+		const created = (id !== undefined && this.#created?.has(id) === true) || properties.JUNE_CREATED === "yes" || /^Queued by June: .+$/m.test(own);
 		if (!id || !queued || !created)
 			throw new Error("June may close only tasks she created; creation evidence is missing (a resume request alone does not prove ownership)");
 		const state = parseHeading(task.text.split("\n")[0]!, task.line)?.state;
@@ -782,8 +785,9 @@ export function createDispatchExtension(
 	database?: string,
 	commands = new TaskCommands(run),
 	runners?: Pick<RunnerHub, "command">,
+	created?: CreatedTasks,
 ): Extension {
-	const dispatch = new Dispatch(org, config, run, commands, runners);
+	const dispatch = new Dispatch(org, config, run, commands, runners, created);
 	// The follow shares run-state news with the run-log subscriptions on this host (src/subscriptions.ts).
 	const followTask = createFollowTask(org, herdr, followOptions, {
 		mode: config.subscriptions?.mode ?? "off",

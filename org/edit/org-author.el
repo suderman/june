@@ -436,7 +436,8 @@ after it, so a rerun of a killed command can tell what happened."
               (org-author--splice
                (concat (make-string level ?*) " " (if todo "TODO " "") title
                        ;; A TODO gets an ID, as every task does; a plain heading needs no drawer.
-                       (when todo (format "\n:PROPERTIES:\n:ID:       %s\n:JUNE_CREATED: yes\n:END:" (org-id-new)))
+                       ;; That June made it is hers to remember, not the drawer's.
+                       (when todo (format "\n:PROPERTIES:\n:ID:       %s\n:END:" (org-id-new)))
                        (unless (string-empty-p body) (concat "\n" body)))
                floor))
              (setq result t))
@@ -448,11 +449,18 @@ after it, so a rerun of a killed command can tell what happened."
            (org-back-to-heading t)
            (apply #'org-author--record
                   :heading (string-join (org-edit--path) " / ")
-                  (when-let* ((id (org-entry-get nil "ID"))) (list :id id))))))
+                  (append (when-let* ((id (org-entry-get nil "ID"))) (list :id id))
+                          (when (and todo (eq result t)) (list :created t)))))))
        (if (eq result 'gone)
            `((heading . ,(plist-get recorded :heading)) (written . :false))
          (org-back-to-heading t)
          `((heading . ,(string-join (org-edit--path) " / ")) (written . ,(or result :false))
+           ;; A TODO this request created, so June can record that it is hers,
+           ;; on a replay too. Reusing an existing heading creates nothing.
+           ,@(when-let* ((id (and todo (org-entry-get nil "ID")))) `((id . ,id)))
+           ,@(when (and todo (or (eq result t) (and recorded (plist-get recorded :created))
+                                 (and replay (equal (org-entry-get nil "JUNE_CREATED") "yes"))))
+               '((created . t)))
            ,@(when (or (and scheduled (not (string-empty-p scheduled)))
                        (and deadline (not (string-empty-p deadline))))
                `((planning . ,(buffer-substring-no-properties

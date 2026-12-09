@@ -9,6 +9,7 @@ import { writable } from "./dispatch.ts";
 import { type Run, runProcess } from "./herdr.ts";
 import { locate, type Org, outline, parseHeading } from "./org.ts";
 import { user } from "../user.ts";
+import type { CreatedTasks } from "../created.ts";
 
 /** The states June may set by hand. AUTO grants an agent work, so it has its own tools. */
 type Settable = (typeof SETTABLE)[number];
@@ -39,19 +40,23 @@ export class OrgWrites {
 	readonly #org: Org;
 	readonly #config: Config;
 	readonly #commands: TaskCommands;
+	readonly #created: CreatedTasks | undefined;
 
-	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run)) {
+	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), created?: CreatedTasks) {
 		this.#org = org;
 		this.#config = config;
 		this.#commands = commands;
+		this.#created = created;
 	}
 
 	/** Write a TODO and its dates together, or add a plain heading. */
 	async addTask({ file, todo, ...spec }: NewTask, request: string = randomUUID()) {
 		const path = await writable(this.#org, this.#config, file);
-		const result = await this.#commands.author<{ heading: string; written: boolean; planning?: string }>(
+		const { id, created, ...result } = await this.#commands.author<{ heading: string; written: boolean; planning?: string; id?: string; created?: boolean }>(
 			todo === false ? "add-heading" : "add-task", path, JSON.stringify({ ...spec, request }),
 		);
+		// A TODO this request created is June's to close later. A replay records it too, in case the first run stopped here.
+		if (created && id) this.#created?.add(id, this.#org.rel(path));
 		return { file: this.#org.rel(path), ...result };
 	}
 
@@ -110,8 +115,8 @@ export class OrgWrites {
 
 const WHEN = "As org-edit takes it: a date (2026-10-30, +3d, fri, today), an optional time or range (14:00, 9:00-10:30), and optional repeater or warning cookies (+1w, .+1d, -2d)";
 
-export function createOrgWriteExtension(config: Config, org: Org, instance: string, run: Run = runProcess, commands = new TaskCommands(run)): Extension {
-	const writes = new OrgWrites(org, config, run, commands);
+export function createOrgWriteExtension(config: Config, org: Org, instance: string, run: Run = runProcess, commands = new TaskCommands(run), created?: CreatedTasks): Extension {
+	const writes = new OrgWrites(org, config, run, commands, created);
 	const json = (value: unknown) => ({ output: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] });
 	const file = str({ description: "Agenda Org file under ~/org, as org_search returns it" });
 	const heading = str({ description: 'Exact title, outline path such as "Parent / Title", or id:UUID' });

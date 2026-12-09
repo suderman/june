@@ -68,7 +68,7 @@ test("a TODO goes last under the heading it concerns, written once, with dates s
 	assert.ok(id, "a new task gets an ID as org-id writes it");
 	assert.equal(
 		written,
-		SCHOOL.replace("- Office: 555-0100\n\n", `- Office: 555-0100\n\n** TODO Leave to pick up the kids\nDEADLINE: <2026-10-30 Fri 15:25> SCHEDULED: <2026-10-30 Fri 15:00>\n:PROPERTIES:\n:ID:       ${id}\n:JUNE_CREATED: yes\n:END:\n`),
+		SCHOOL.replace("- Office: 555-0100\n\n", `- Office: 555-0100\n\n** TODO Leave to pick up the kids\nDEADLINE: <2026-10-30 Fri 15:25> SCHEDULED: <2026-10-30 Fri 15:00>\n:PROPERTIES:\n:ID:       ${id}\n:END:\n`),
 		"both dates are written with the heading",
 	);
 	assert.deepEqual(f.runs.map((argv) => argv.slice(0, 3)), [["org-edit", "add-task", f.school]]);
@@ -89,7 +89,7 @@ test("without a parent, a TODO is a first heading after the preamble, newest fir
 	await f.writes.addTask({ file: "work/home/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
 	assert.equal(
 		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, ""),
-		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:JUNE_CREATED: yes\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
+		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
 	);
 	assert.deepEqual(f.runs.map((argv) => argv.slice(0, 3)), [["org-edit", "add-task", f.garden]]);
 });

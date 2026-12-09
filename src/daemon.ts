@@ -83,6 +83,7 @@ import { createMail } from "./mail.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
 import { loadManifest, startExpressions } from "./expression.ts";
 import { TEMPLATES } from "./init.ts";
+import { CreatedTasks } from "./created.ts";
 
 export const VERSION = "0.1.0";
 /** The entries a view holds: a client starts with the newest 200, and the window drops back to 200 past 400. */
@@ -177,14 +178,16 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// run logs and their quota snapshots.
 		const remoteRunners = config.dispatch.hosts.filter((h) => h !== config.herdr.host);
 		const runners = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, ...options.runnerTiming }) : undefined;
+		// The TODOs June created, so she may close them (src/created.ts).
+		const created = new CreatedTasks(paths.database);
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),
 			createCodingExtension(),
 			createOrgExtension(config, org),
-			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands),
+			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created),
 			createHerdrExtension(config, herdr),
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onDeployed: () => void boards?.agents(0).catch(() => {}) }),
-			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners)] : []),
+			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created)] : []),
 		];
 		const situation = createSituation({ config: config.situation, env: { ...(options.env ?? process.env), ...options.secrets }, log });
 		const prompt = createPromptExtension(config, paths, situation);
