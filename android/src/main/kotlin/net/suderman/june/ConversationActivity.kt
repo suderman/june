@@ -130,7 +130,7 @@ class ConversationActivity : ComponentActivity() {
     // Checked every time the screen comes to the front, not only when it is made: Android brings back an existing one
     // over the lock screen, and one made while the phone was unlocked would otherwise show the conversation there.
     // isDeviceLocked, not isKeyguardLocked: the phone wants the user's credentials, whatever shows on screen.
-    // The widget or a reminder opened June over herself: june://task?key=KEY or june://projects.
+    // The widget or a reminder opened June over herself: june://task?key=KEY, june://projects, june://editor.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -149,7 +149,11 @@ class ConversationActivity : ComponentActivity() {
                     ?: data.getQueryParameter("host")?.let { h -> data.getQueryParameter("terminal")?.takeIf { Regex("^t[0-9a-z]{1,8}$").matches(it) }?.let { TerminalTarget(h, it) } }
                     ?: Terminals.last(this)
                 if (target != null) link.openTerminal(target)
+                // With none to name, the Terminal page itself, as its tab opens it: it finds one to show.
+                else { link.terminalWanted = true; link.wantBoards() }
             }
+            // June's terminal Emacs, the Editor page (the widget's Editor icon).
+            "editor" -> link.wantEditor()
             "agents" -> { link.requested = "agents" to ""; link.wantBoards() }
             "chat", "conversation" -> link.requested = "chat" to ""
             "projects" -> { link.requested = "projects" to ""; link.wantBoards() }

@@ -8,6 +8,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.widget.Toast
@@ -49,7 +50,12 @@ class WidgetTapActivity : Activity() {
         when {
             intent.getStringExtra("action") == "slot" -> {
                 val slot = Swipes.AppSlot.entries.find { it.key == intent.getStringExtra("slot") }
-                if (slot != null) Swipes.openSlot(this, slot)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                // With terminals in June, Editor is her Editor page, terminal Emacs, as her tab opens it (Terminal is
+                // her Terminal page through openSlot).
+                if (slot == Swipes.AppSlot.Editor && Terminals.embedded(this)) startActivity(Intent(this, ConversationActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW).setData(Uri.parse("june://editor"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                else if (slot != null) Swipes.openSlot(this, slot)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
             }
             key != null && intent.getStringExtra("action") == "state" -> startActivity(Intent(this, StatePickerActivity::class.java)
                 .putExtra("key", key).putExtra("state", intent.getStringExtra("state")).putExtra("title", intent.getStringExtra("title"))

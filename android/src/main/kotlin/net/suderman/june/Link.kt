@@ -148,8 +148,17 @@ class Link(private val context: Context) {
     var terminalLeft by mutableStateOf(0)
     fun leaveTerminal() { terminalLeft++ }
 
+    /** A terminal or the Editor page asked for while the link was (re)connecting: opened once it is linked. */
+    private var terminalOnLink: TerminalTarget? = null
+    private var editorOnLink = false
+
     fun openTerminal(target: TerminalTarget) {
-        if (active && status !is LinkStatus.Linked) { notice = "Terminals need a connection"; return }
+        // June opened from the widget or a link reconnects first; the terminal waits for that, as the Editor does.
+        if (active && status !is LinkStatus.Linked) {
+            terminalOnLink = target
+            if (status !is LinkStatus.Connecting) notice = "Terminals need a connection"
+            return
+        }
         terminal = target
         terminalWanted = true
         wantBoards()
@@ -375,6 +384,16 @@ class Link(private val context: Context) {
         if (!editorReady()) return false
         if (editorTarget != null) editorWanted = true
         return editInTerminal("")
+    }
+    /**
+     * The widget's Editor icon (june://editor): the Editor page as the tab opens it. June brought to the front is often
+     * still reconnecting (her last socket may be closing yet still called linked), so unless she has already said she
+     * has no terminal Emacs it waits for the link, and opens the chosen Editor app only when she has none.
+     */
+    fun wantEditor() {
+        if (openEditor()) return
+        if (status is LinkStatus.Linked && !editSupported) Swipes.openSlot(context, Swipes.AppSlot.Editor)
+        else editorOnLink = true
     }
     /** Its terminal was closed (Close pane): the next Editor tab starts another. */
     fun editorClosed() { editorTarget = null }
@@ -849,6 +868,11 @@ class Link(private val context: Context) {
                             if (first) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
+                                terminalOnLink?.let { terminalOnLink = null; openTerminal(it) }
+                                if (editorOnLink) {
+                                    editorOnLink = false
+                                    if (!openEditor() && !editSupported) Swipes.openSlot(context, Swipes.AppSlot.Editor)
+                                }
                                 avatarPath = greeting.optString("avatar").takeIf { it.isNotEmpty() }
                                 resetPending()
                                 pendingMoment?.let { pendingMoment = null; openMoment(it) }
