@@ -436,7 +436,7 @@ reaches 0 the agent must use `ASK` or `HOLD`.
 
 ## Asana tasks
 
-`~/org/asana.org` mirrors Jon's open Asana tasks. A sync on kit rebuilds every
+`~/org/asana.org` mirrors Jon's open Asana tasks. A sync on bot rebuilds every
 open task from Asana on each run, and marking one of its headings `DONE`
 completes that task in Asana, where clients see it.
 
