@@ -264,9 +264,11 @@ test("an event of an older run, a finish before its start, and a review's verdic
 	replace(s.file, heading("PROG", "Review me", id, ":REVIEW: agent\n"));
 	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
 	await caughtUp(s, 1);
-	await s.followIt(id, "Review me");
 	const started = Date.now();
-	s.append({ kind: "launched", task: id, run: "new", started, title: "Review me" });
+	// The subscriptions know the run before the follow's first look, or that look asks hc and hears "blocked".
+	const launched = s.append({ kind: "launched", task: id, run: "new", started, title: "Review me" });
+	await caughtUp(s, launched.seq);
+	await s.followIt(id, "Review me");
 	// A late finish of a run before this one changes nothing.
 	const stale = s.append({ kind: "finished", task: id, run: "older", started: started - 60_000, outcome: "done" });
 	await caughtUp(s, stale.seq);
@@ -536,9 +538,11 @@ test("a stop ends the run, so a later change by hand is the follow's to tell", a
 	replace(s.file, heading("PROG", "Stop me", id));
 	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
 	await caughtUp(s, 1);
-	await s.followIt(id, "Stop me");
 	const started = Date.now();
-	s.append({ kind: "launched", task: id, run: "s1", started, title: "Stop me" });
+	// The subscriptions know the run before the follow's first look, or that look asks hc and hears "blocked".
+	const launched = s.append({ kind: "launched", task: id, run: "s1", started, title: "Stop me" });
+	await caughtUp(s, launched.seq);
+	await s.followIt(id, "Stop me");
 	replace(s.file, heading("HOLD", "Stop me", id));
 	s.append({ kind: "task-changed", task: id, run: "s1", started, state: "HOLD", note: "stopped" });
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
@@ -555,10 +559,11 @@ test("a change the follow left to the subscriptions is still told after a rollba
 	replace(s.file, heading("PROG", "Roll back", id));
 	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
 	await caughtUp(s, 1);
-	await s.followIt(id, "Roll back");
 	const started = Date.now();
+	// The subscriptions know the run before the follow's first look, or that look asks hc and hears "blocked".
 	const launched = s.append({ kind: "launched", task: id, run: "r1", started, title: "Roll back" });
 	await caughtUp(s, launched.seq);
+	await s.followIt(id, "Roll back");
 	// EVAL in Org before its finish reaches the log: the follow waits for it, without moving on or ending.
 	replace(s.file, heading("EVAL", "Roll back", id));
 	await until(async () => (await followState(s)).checkpoint?.deferred?.signal === "EVAL", 8000);
@@ -581,10 +586,11 @@ test("a change the log never brings is told by the follow once its deferral runs
 	replace(s.file, heading("PROG", "No finish", id));
 	s.append({ kind: "launched", task: "task-old0-0001", run: "warm" });
 	await caughtUp(s, 1);
-	await s.followIt(id, "No finish");
 	const started = Date.now();
+	// The subscriptions know the run before the follow's first look, or that look asks hc and hears "blocked".
 	const launched = s.append({ kind: "launched", task: id, run: "n1", started, title: "No finish" });
 	await caughtUp(s, launched.seq);
+	await s.followIt(id, "No finish");
 	replace(s.file, heading("EVAL", "No finish", id));
 	await until(async () => (await followState(s)).checkpoint?.deferred?.signal === "EVAL", 8000);
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
