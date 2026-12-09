@@ -167,10 +167,15 @@ const HERDR = /^herdr:[a-z0-9-]+\/[a-z]+:[0-9a-f-]{36}(?:@[A-Za-z0-9:]+)?$/;
  * moment in June's history the client opens itself (june:at/ENTRY). Links come from the model, so only these, and only
  * ones that open or focus, never run anything.
  */
+/** id:UUID, an Org heading by its ID, as src/editor.ts idLink reads it. */
+const ID_LINK = /^id:[0-9A-Za-z][0-9A-Za-z-]{7,63}$/;
+
 export function linkKind(url) {
 	if (/^https?:\/\/[^\s<>"]+$/.test(url)) return "web";
 	if (HERDR.test(url)) return "herdr";
 	if (/^file:(~\/|\/)[^\n<>"]*$/.test(url)) return "file";
+	// An Org heading by its ID: a task's sheet when the boards know it, else Emacs.
+	if (ID_LINK.test(url)) return "id";
 	if (momentOf(url) !== undefined) return "moment";
 	return null;
 }
@@ -192,6 +197,14 @@ export const EDIT = "edit:";
  * boards name files; the search may carry a TODO keyword, a priority or tags, which Org's own search ignores.
  */
 export function taskKeyOfLink(url, tasks) {
+	// id:UUID names the task whose ID it is; the boards key such a task by it.
+	if (ID_LINK.test(String(url ?? ""))) {
+		if (!tasks) return "";
+		const id = String(url).slice(3);
+		if (tasks[`id:${id}`]) return `id:${id}`;
+		for (const key in tasks) if (tasks[key]?.id === id) return key;
+		return "";
+	}
 	const m = /^file:(?:~|\/home\/[^/]+|\/root)\/org\/([^:]+\.org)::(\*.+|[1-9]\d*)$/.exec(String(url ?? ""));
 	if (!m || !tasks) return "";
 	const file = m[1];
@@ -229,6 +242,7 @@ export function momentOf(url) {
  */
 export function emacsCall(url) {
 	const [path, ...rest] = url.slice("file:".length).split("::");
+	const open = ID_LINK.test(url) ? `(june-open-id ${JSON.stringify(url.slice(3))})` : `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`;
 	const script = [
 		`command -v hyprctl >/dev/null && hyprctl eval '${HYPR_PLACE_EMACS[0]}'"$PPID"'${HYPR_PLACE_EMACS[1]}' >/dev/null 2>&1`,
 		'emacsclient -r -n --eval "$1" >/dev/null || exit',
@@ -237,7 +251,7 @@ export function emacsCall(url) {
 		`hyprctl eval '${HYPR_SHOW_EMACS[0]}'"$PPID"'${HYPR_SHOW_EMACS[1]}' >/dev/null 2>&1 || hyprctl dispatch focuswindow 'title:^June Emacs$' >/dev/null 2>&1`,
 		"exit 0",
 	].join("\n");
-	return ["sh", "-c", script, "june-open", `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`];
+	return ["sh", "-c", script, "june-open", open];
 }
 
 /** Hyprland Lua that finds June's window from the process id given to the function it opens, as `june`. */

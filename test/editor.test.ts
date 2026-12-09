@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { edit, editForm, editors, fileLink } from "../src/editor.ts";
+import { edit, editForm, editors, fileLink, idLink } from "../src/editor.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 
 test("a file: link gives its path and search, and nothing else is one", () => {
@@ -16,7 +16,15 @@ test("a file: link gives its path and search, and nothing else is one", () => {
 
 test("the Lisp quotes the path and search as strings", () => {
 	const form = editForm('~/org/a "b".org', "*T\\ (x)", "/june/june-links.el");
-	assert.equal(form, String.raw`(progn (unless (boundp 'june-leave-sequence) (load "/june/june-links.el" nil t t)) (june-open-terminal "~/org/a \"b\".org" "*T\\ (x)"))`);
+	assert.equal(form, String.raw`(progn (unless (fboundp 'june-open-terminal-id) (load "/june/june-links.el" nil t t)) (june-open-terminal "~/org/a \"b\".org" "*T\\ (x)"))`);
+});
+
+test("an id: link opens its heading by Org ID", () => {
+	assert.equal(idLink("id:8b1a82ab-1ca7-5d45-a170-d77c27035337"), "8b1a82ab-1ca7-5d45-a170-d77c27035337");
+	assert.equal(idLink('id:8b1a82ab")(shell-command "x'), undefined);
+	assert.equal(idLink("id:short"), undefined);
+	assert.equal(idLink("file:~/a.org"), undefined);
+	assert.equal(editForm(undefined, "", "/june/june-links.el", "8b1a82ab-1ca7"), String.raw`(progn (unless (fboundp 'june-open-terminal-id) (load "/june/june-links.el" nil t t)) (june-open-terminal-id "8b1a82ab-1ca7"))`);
 });
 
 /** A fake hc on kit, and a fake emacsclient that fails until FRAMEAFTER calls. */
@@ -59,7 +67,7 @@ test("a first link starts the editor terminal, then opens once its frame is ther
 	assert.equal(f.runs.length, 1, "the next link reuses the terminal");
 	// The Editor tab: no link, only the frame.
 	await edit(f.herdr, "kit", "", { run: f.run, lisp: "/l.el" });
-	assert.equal(f.clients.at(-1)![4], `(progn (unless (boundp 'june-leave-sequence) (load "/l.el" nil t t)) (june-open-terminal nil ""))`);
+	assert.equal(f.clients.at(-1)![4], `(progn (unless (fboundp 'june-open-terminal-id) (load "/l.el" nil t t)) (june-open-terminal nil ""))`);
 	assert.equal(f.runs.length, 1);
 });
 
@@ -68,5 +76,5 @@ test("an editor that ends at once, or never shows a frame, says so", async () =>
 	await assert.rejects(edit(ended.herdr, "kit", "file:~/org/a.org", { run: ended.run, waitMs: 5_000 }), /Emacs ended at once: emacsclient: could not start the daemon/);
 	const slow = fake({ frameAfter: 99 });
 	await assert.rejects(edit(slow.herdr, "kit", "file:~/org/a.org", { run: slow.run, waitMs: 0 }), /Emacs did not open it: \*ERROR\*: No terminal frame/);
-	await assert.rejects(edit(slow.herdr, "kit", "https://example.com", { run: slow.run }), /Only a file: link/);
+	await assert.rejects(edit(slow.herdr, "kit", "https://example.com", { run: slow.run }), /Only a file: or id: link/);
 });

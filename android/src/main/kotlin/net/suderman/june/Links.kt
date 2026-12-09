@@ -21,7 +21,10 @@ object Links {
     /** file:PATH or file:PATH::SEARCH, PATH from ~ or /, as desktop/strip.mjs linkKind reads it. */
     private val FILE = Regex("""^file:(~/|/)[^\n<>"]*$""")
 
-    fun opens(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://") || HERDR.matches(url) || FILE.matches(url) || momentOf(url) != null
+    /** id:UUID, an Org heading by its ID, as desktop/strip.mjs linkKind and src/editor.ts idLink read it. */
+    private val ID = Regex("""^id:[0-9A-Za-z][0-9A-Za-z-]{7,63}$""")
+
+    fun opens(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://") || HERDR.matches(url) || FILE.matches(url) || ID.matches(url) || momentOf(url) != null
 
     /** Open `url`; returns why it could not be, or null. */
     fun open(context: Context, url: String): String? = when {
@@ -30,6 +33,7 @@ object Links {
         url.startsWith("https://") || url.startsWith("http://") -> runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.exceptionOrNull()?.let { "No app on this phone opens it" }
+        ID.matches(url) -> "June's terminal Emacs opens these, in the full screen"
         else -> "June cannot open that kind of link"
     }
 
@@ -77,9 +81,16 @@ object Links {
      * What a tap on a link in June's words does, in place of Compose's default; `leave` hides the assistant sheet. A
      * moment in June's history (june:at/ID) opens in the conversation itself, through `moment`.
      */
-    class Handler(private val context: Context, private val leave: () -> Unit, private val moment: (Long) -> Unit = {}) : UriHandler {
+    class Handler(
+        private val context: Context,
+        private val leave: () -> Unit,
+        private val moment: (Long) -> Unit = {},
+        private val file: ((String) -> Unit)? = null,
+    ) : UriHandler {
         override fun openUri(uri: String) {
             momentOf(uri)?.let { moment(it); return }
+            // A file link goes to June first (a task's sheet, else her terminal Emacs), as on the desktop.
+            if (file != null && (FILE.matches(uri) || ID.matches(uri))) { file.invoke(uri); return }
             val why = open(context, uri)
             if (why == null) leave() else Toast.makeText(context, why, Toast.LENGTH_LONG).show()
         }

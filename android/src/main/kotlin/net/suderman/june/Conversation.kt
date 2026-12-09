@@ -242,7 +242,30 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // A row on the page that opens the Agents board puts the page away.
     LaunchedEffect(link.requested) { if (link.requested?.first == "agents") pageOpen = false }
     // A tap on a link in June's words opens it as Links.kt allows, the sheet stepping aside for what opens.
-    val links = remember(leave, link) { Links.Handler(context, leave, link::openMoment) }
+    // A file link naming a task the boards know opens its sheet, as on the desktop (strip.mjs taskKeyOfLink); another
+    // file opens in June's terminal Emacs on her host; Android Emacs only when that cannot.
+    val boardsShown = remember { booleanArrayOf(false) }
+    val linkScope = androidx.compose.runtime.rememberCoroutineScope()
+    val links = remember(leave, link) {
+        Links.Handler(context, leave, link::openMoment) { url ->
+            linkScope.launch {
+                val tasks = org.json.JSONObject()
+                for (board in listOf(link.agenda, link.agents)) board?.optJSONObject("tasks")?.let { t -> t.keys().forEach { k -> tasks.put(k, t.get(k)) } }
+                val key = decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("strip.taskKeyOfLink", url, tasks) + "]").optString(0) }.getOrNull() }.orEmpty()
+                when {
+                    key.isNotEmpty() && boardsShown[0] -> link.openTask(key)
+                    key.isNotEmpty() -> {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, AgendaWidget.taskUri(key)).setClass(context, ConversationActivity::class.java)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                        leave()
+                    }
+                    // The Editor page is the full screen's; the assistant sheet has no pages to show it on.
+                    boardsShown[0] && link.editInTerminal(url) -> leave()
+                    else -> Links.open(context, url)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } ?: leave()
+                }
+            }
+        }
+    }
     // The calendar and search, in place of the strip while open (Browse.kt).
     var browsing by remember { mutableStateOf(false) }
     // The full screen's pages, side by side: the agents board's three pages on the left (hosts, clankers, then activity
@@ -334,6 +357,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     var hadBoards by remember(link.presentation) { mutableStateOf(false) }
     androidx.compose.runtime.SideEffect { if (boardsAvailable && !hadBoards) hadBoards = true }
     val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
+    boardsShown[0] = boards
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {

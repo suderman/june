@@ -227,6 +227,30 @@
           (when (get-buffer name) (kill-buffer name)))
         (while (> (length (tab-bar-tabs)) 1) (tab-bar-close-tab))))))
 
+(ert-deftest june-links-terminal-frame-opens-an-id-at-its-heading ()
+  (test-with-june-org
+    (let ((one (expand-file-name "~/org/one.org"))
+          (frame (selected-frame))
+          (tab-bar-tabs-function #'tab-bar-tabs)
+          (org-id-locations (make-hash-table :test #'equal))
+          (org-id-locations-file (make-temp-file "ids")))
+      (with-temp-file one (insert "* Alpha\nbody\n* Beta\n:PROPERTIES:\n:ID: 0b1a82ab-1ca7-5d45-a170-d77c27035337\n:END:\n"))
+      (unwind-protect
+          (progn
+            (org-id-add-location "0b1a82ab-1ca7-5d45-a170-d77c27035337" one)
+            (should (equal (june--id-place "0b1a82ab-1ca7-5d45-a170-d77c27035337") (cons (abbreviate-file-name one) "3")))
+            (should-error (june--id-place "00000000-0000-0000-0000-000000000000") :type 'user-error)
+            (cl-letf (((symbol-function 'june--terminal-frame) (lambda () frame)))
+              (june-open-terminal-id "0b1a82ab-1ca7-5d45-a170-d77c27035337")
+              (with-current-buffer "one.org [June]"
+                (should (buffer-narrowed-p))
+                (should (save-excursion (goto-char (point-min)) (looking-at-p "\\* Beta"))))))
+        (set-frame-parameter frame 'june-terminal nil)
+        (set-frame-parameter frame 'june-fresh nil)
+        (delete-file org-id-locations-file)
+        (dolist (name '("one.org [June]" "one.org"))
+          (when (get-buffer name) (kill-buffer name)))))))
+
 (ert-deftest june-links-terminal-frame-leaves-through-the-terminal ()
   (let ((frame (selected-frame)) sent hidden)
     (unwind-protect

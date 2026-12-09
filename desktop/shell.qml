@@ -253,13 +253,15 @@ ShellRoot {
       visitSession("", "", url, inWindow === true);
       return false;
     }
-    if (!outside && kind === "file") {
+    if (!outside && (kind === "file" || kind === "id")) {
       const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
       if (key !== "") {
         openAgents(key);
         if (!shown && !windowShown) show();
         return false;
       }
+      // Any other file opens in June's terminal Emacs too, on her host; GUI Emacs when that cannot (editInTerminal).
+      return editInTerminal(url, inWindow);
     }
     // A moment in June's history opens here, in the strip, which stays.
     if (kind === "moment") {

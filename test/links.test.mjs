@@ -14,6 +14,8 @@ test("only web pages and stamped herdr sessions are links a click opens", () => 
 	assert.equal(linkKind("file:~/org/work/x/x.org::*A heading"), "file");
 	assert.equal(linkKind("file:/home/jon/src/suderman/june/README.org"), "file");
 	assert.equal(linkKind("june:at/38039"), "moment");
+	assert.equal(linkKind("id:8b1a82ab-1ca7-5d45-a170-d77c27035337"), "id", "an Org heading by its ID");
+	assert.equal(linkKind('id:8b1a82ab")(x'), null);
 	assert.equal(momentOf("june:at/38039"), 38039);
 	assert.equal(momentOf("https://example.com/"), undefined);
 	for (const bad of ["june:at/0", "june:at/12x", "june:at/-3", "june:at/38039/../x", "june:conversation", "javascript:alert(1)", "file:relative.org", "file:~/org/a\nb.org", "herdr:kit/claude:not-a-session", "herdr:kit/claude:af748c8e-1d51-43b5-89c9-20cf5b7adb73;rm -rf ~", "herdr:Kit$(id)/claude:af748c8e-1d51-43b5-89c9-20cf5b7adb73", "https://a b"])
@@ -86,4 +88,11 @@ test("a file link to an Org heading the boards know names that task, so it opens
 	tasks["id:aaaa"].line = 42;
 	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::42", tasks), "id:aaaa", "a line, as taskLink writes it");
 	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::43", tasks), "");
+	tasks["id:8b1a82ab-1ca7-5d45-a170-d77c27035337"] = { file: "work/suderman/june/june.org", title: "Review round 2", id: "8b1a82ab-1ca7-5d45-a170-d77c27035337" };
+	assert.equal(taskKeyOfLink("id:8b1a82ab-1ca7-5d45-a170-d77c27035337", tasks), "id:8b1a82ab-1ca7-5d45-a170-d77c27035337", "an id: link names the task with that ID");
+	assert.equal(taskKeyOfLink("id:00000000-1ca7-5d45-a170-d77c27035337", tasks), "", "an ID the boards do not know");
+});
+
+test("an id: link becomes an emacsclient call that finds the heading by its ID", () => {
+	assert.equal(emacsCall("id:8b1a82ab-1ca7-5d45-a170-d77c27035337").at(-1), '(june-open-id "8b1a82ab-1ca7-5d45-a170-d77c27035337")');
 });

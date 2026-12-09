@@ -268,6 +268,30 @@ yet, so June's daemon can wait for the one it started."
         (redisplay t)))
     nil))
 
+(defun june--id-place (id)
+  "Where the Org heading with ID is, as (PATH . LINE) for `june-open'.
+An id: link names a heading rather than a file; Org finds it."
+  (require 'org-id)
+  (let ((marker (or (org-id-find id t)
+                    (user-error "No Org heading has ID %s" id))))
+    (prog1 (with-current-buffer (marker-buffer marker)
+             (cons (abbreviate-file-name
+                    (buffer-file-name (or (buffer-base-buffer) (current-buffer))))
+                   (save-restriction
+                     (widen)
+                     (number-to-string (line-number-at-pos marker)))))
+      (set-marker marker nil))))
+
+(defun june-open-terminal-id (id)
+  "Open the Org heading with ID in June's terminal frame, as a file link opens."
+  (let ((place (june--id-place id)))
+    (june-open-terminal (car place) (cdr place))))
+
+(defun june-open-id (id)
+  "Open the Org heading with ID in June's frame, as `june-open' opens a file link."
+  (let ((place (june--id-place id)))
+    (june-open (car place) (cdr place))))
+
 (defun june--android-show (name)
   "Show June's tabs in a new frame on Android, with the tab NAME selected.
 Raising a frame does nothing there, and the link's intent brings forward

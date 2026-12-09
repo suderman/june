@@ -23,14 +23,20 @@ export function fileLink(link: string): { path: string; search: string } | undef
 	return { path, search: rest.join("::") };
 }
 
+/** The heading an id:UUID link names, by its Org ID, or undefined for any other link. */
+export function idLink(link: string): string | undefined {
+	return /^id:([0-9A-Za-z][0-9A-Za-z-]{7,63})$/.exec(String(link ?? ""))?.[1];
+}
+
 /**
- * The Lisp that opens PATH at SEARCH, or with PATH undefined only makes sure June's frame is there: both are quoted as
- * Lisp strings (JSON's escapes are Lisp's), never read as code. june-links.el beside the daemon is loaded first into
- * an Emacs without its newest definition (june-leave-sequence, for q in the terminal frame).
+ * The Lisp that opens PATH at SEARCH, or with PATH undefined only makes sure June's frame is there, or with ID the
+ * heading that has that Org ID: all are quoted as Lisp strings (JSON's escapes are Lisp's), never read as code.
+ * june-links.el beside the daemon is loaded first into an Emacs without its newest definition (june-open-terminal-id).
  */
-export function editForm(path: string | undefined, search: string, lisp = LISP): string {
+export function editForm(path: string | undefined, search: string, lisp = LISP, id?: string): string {
 	const q = (s: string) => JSON.stringify(s);
-	return `(progn (unless (boundp 'june-leave-sequence) (load ${q(lisp)} nil t t)) (june-open-terminal ${path === undefined ? "nil" : q(path)} ${q(search)}))`;
+	const open = id !== undefined ? `(june-open-terminal-id ${q(id)})` : `(june-open-terminal ${path === undefined ? "nil" : q(path)} ${q(search)})`;
+	return `(progn (unless (fboundp 'june-open-terminal-id) (load ${q(lisp)} nil t t)) ${open})`;
 }
 
 /** The editor terminals on HOST, as the terminal stream finds what it may attach to. */
@@ -48,8 +54,9 @@ export type EditOptions = { run?: Run; waitMs?: number; home?: string; lisp?: st
  * this waits up to WAITMS for the frame, and says what the terminal last showed if it ended instead.
  */
 export async function edit(herdr: Herdr, host: string, link: string, options: EditOptions = {}): Promise<{ host: string; terminal: string }> {
-	const file = link === "" ? { path: undefined, search: "" } : fileLink(link);
-	if (!file) throw new Error("Only a file: link opens in Emacs");
+	const id = idLink(link);
+	const file = link === "" || id !== undefined ? { path: undefined, search: "" } : fileLink(link);
+	if (!file) throw new Error("Only a file: or id: link opens in Emacs");
 	const run = options.run ?? runProcess;
 	let terminal = (await editors(herdr, host))[0]?.terminal;
 	if (terminal === undefined) {
@@ -59,7 +66,7 @@ export async function edit(herdr: Herdr, host: string, link: string, options: Ed
 			labels: { [EDITOR_LABEL]: "emacs" },
 		});
 	}
-	const form = editForm(file.path, file.search, options.lisp);
+	const form = editForm(file.path, file.search, options.lisp, id);
 	const until = Date.now() + (options.waitMs ?? 45_000);
 	for (;;) {
 		let why = "";
@@ -68,6 +75,8 @@ export async function edit(herdr: Herdr, host: string, link: string, options: Ed
 			return { host, terminal };
 		} catch (error) {
 			why = String((error as Error & { stderr?: string }).stderr || (error as Error).message).trim().split("\n").pop()!.slice(0, 200);
+			// Waiting cannot find a heading Org does not know.
+			if (/No Org heading has ID/.test(why)) throw new Error(why.replace(/^\*ERROR\*:\s*/, ""));
 		}
 		const record = await herdr.terminal(host, terminal).catch(() => undefined);
 		if (record && record.state !== "live") {
