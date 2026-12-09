@@ -43,6 +43,7 @@ Keys of =config.json=, with their defaults:
   "open": { "enabled": false, "settleMinutes": 5, "everyMinutes": 60, "outsideHours": 4, "maxTries": 3 },
   "conflicts": { "enabled": false, "at": "00:30" },
   "mail": { "enabled": false, "query": "tag:inbox and tag:unread", "accounts": {} },
+  "recall": { "enabled": false, "command": "recall", "root": "~/.local/share/recall/archive", "days": 2 },
   "watch": { "enabled": false, "gapMinutes": 10 },
   "subscriptions": { "mode": "off" },
   "patter": { "openAfterSeconds": 8, "gapsSeconds": [25, 25, 25, 40, 60, 90, 120, 180] },
@@ -75,6 +76,7 @@ Keys of =config.json=, with their defaults:
 - =conflicts= enables June's nightly Syncthing check, once a day from =at= (local =HH:MM=) until =rhythm.quiet=.
 - =ntfy.url=, an ntfy topic's address such as =https://ntfy.example.com/june=, pushes each finished reply meant for the phone (one answering a phone message, or a notice routed there) to that topic while the June app does not have the conversation open; a tap opens the app on it (=june://conversation=). Off without it.
 - =mail= gives each heartbeat the new mail matching =query= in notmuch since the last look; =accounts= names each top-level maildir folder, such as ={"personal": "home"}=.
+- =recall= gives each heartbeat the conversations waiting on the user from [[https://github.com/suderman/recall][Recall]]'s =waiting= view: =command= runs as =recall waiting --json= with =--root root= and =--days days= (more than 0, at most 30), on the host that holds the archive. See "Heartbeat" in [[file:behaviour.org][behaviour.org]].
 - =watch= tells June about dispatched tasks she did not queue on =dispatch.hosts=, in waking hours (at any hour with =open= on) and at most every =gapMinutes=.
 - =subscriptions.mode= is =off= (the default), =shadow= or =on=: whether the daemon reads this host's run log for news of its dispatcher runs, in place of the follow's and the watch's polling for them. =shadow= only records what it would have told, for =june subscriptions parity=. See "Step 5 run log and subscriptions" in [[file:architecture.org][architecture.org]] before changing it.
 - =situation= feeds the =now= section: =calendars= are Org files read for today and tomorrow, =homeAssistant.people= are =person.*= entities, =homeAssistant.weather= a =weather.*= entity, polled every =pollSeconds= when =HASS_URL= and =HASS_TOKEN= are set.

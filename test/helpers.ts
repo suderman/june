@@ -61,6 +61,7 @@ export function testConfig(dir: string, extra: Partial<Config> = {}): Config {
 		open: { enabled: false, settleMinutes: 5, everyMinutes: 60, outsideHours: 4, maxTries: 3 },
 		conflicts: { enabled: false, at: "00:30" },
 		mail: { enabled: false, query: "tag:inbox and tag:unread", accounts: {} },
+		recall: { enabled: false, command: "recall", root: join(dir, "recall"), days: 2 },
 		watch: { enabled: false, gapMinutes: 10 },
 		patter: { openAfterSeconds: 8, gapsSeconds: [25] },
 		situation: { calendars: [], homeAssistant: { people: [], pollSeconds: 300 } },
@@ -109,6 +110,7 @@ export async function openTestDaemon(options: {
 	openClock?: { now: () => Date; tickMs: number };
 	conflictsClock?: { now: () => Date; tickMs: number; run?: (argv: readonly string[]) => Promise<string> };
 	mailRun?: (argv: readonly string[]) => Promise<string>;
+	recallRun?: (argv: readonly string[]) => Promise<string>;
 	watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> };
 	subscriptionsClock?: { now: () => Date; tickMs: number };
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
@@ -135,6 +137,7 @@ export async function openTestDaemon(options: {
 		...(options.openClock ? { openClock: options.openClock } : {}),
 		...(options.conflictsClock ? { conflictsClock: options.conflictsClock } : {}),
 		...(options.mailRun ? { mailRun: options.mailRun } : {}),
+		...(options.recallRun ? { recallRun: options.recallRun } : {}),
 		...(options.watchClock ? { watchClock: options.watchClock } : {}),
 		...(options.subscriptionsClock ? { subscriptionsClock: options.subscriptionsClock } : {}),
 		...(options.remoteTiming ? { remoteTiming: options.remoteTiming } : {}),

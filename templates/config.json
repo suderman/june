@@ -16,6 +16,7 @@
   "looseEnds": { "enabled": true, "at": "20:30" },
   "conflicts": { "enabled": true, "at": "00:30" },
   "mail": { "enabled": true, "query": "tag:inbox and tag:unread", "accounts": { "personal": "home", "work": "work" } },
+  "recall": { "enabled": false, "command": "recall", "root": "~/.local/share/recall/archive", "days": 2 },
   "watch": { "enabled": true, "gapMinutes": 10 },
   "situation": {
     "calendars": ["~/org/calendar/family.org", "~/org/calendar/work.org"],

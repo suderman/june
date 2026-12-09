@@ -80,6 +80,7 @@ import { createOrgExtension, Org } from "./tools/org.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
+import { createRecall } from "./recall.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
 import { loadManifest, startExpressions } from "./expression.ts";
 import { TEMPLATES } from "./init.ts";
@@ -133,6 +134,8 @@ export type DaemonOptions = {
 	readonly pushPost?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 	/** Tests answer notmuch themselves. */
 	readonly mailRun?: Run;
+	/** Tests answer `recall waiting` themselves. */
+	readonly recallRun?: Run;
 	/** Tests set the watch's clock, loop speed, home directory for local run records, and commands. */
 	readonly watchClock?: { now: () => Date; tickMs: number; home: string; run: Run };
 	/** Tests set the run-log subscriptions' clock and loop speed. */
@@ -305,6 +308,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					window: { start: config.rhythm.wake, end: config.rhythm.quiet },
 					situation,
 					...(config.mail.enabled ? { mail: createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) } : {}),
+					...(config.recall.enabled ? { recall: createRecall({ config: config.recall, log, state: paths.state, ...(options.recallRun ? { run: options.recallRun } : {}) }) } : {}),
 					...(open ? { open } : {}),
 					files: prompt.files,
 					state: paths.state,

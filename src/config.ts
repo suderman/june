@@ -139,6 +139,11 @@ export type Config = {
 	readonly conflicts: { readonly enabled: boolean; readonly at: string };
 	/** New mail for the heartbeat, from a notmuch query; accounts name each maildir folder, such as {"work": "work"}. */
 	readonly mail: { readonly enabled: boolean; readonly query: string; readonly accounts: Readonly<Record<string, string>> };
+	/**
+	 * Conversations waiting on the user for the heartbeat, from Recall's `waiting` view: `command` run with `--root` and
+	 * `--days`, on the host that holds the archive; off by default.
+	 */
+	readonly recall: { readonly enabled: boolean; readonly command: string; readonly root: string; readonly days: number };
 	/** Dispatched tasks June did not queue, on `dispatch.hosts`: news reaches her in waking hours, at most every `gapMinutes`. */
 	readonly watch: { readonly enabled: boolean; readonly gapMinutes: number };
 	/**
@@ -215,6 +220,7 @@ const DEFAULTS = {
 	open: { enabled: false, settleMinutes: 5, everyMinutes: 60, outsideHours: 4, maxTries: 3 },
 	conflicts: { enabled: false, at: "00:30" },
 	mail: { enabled: false, query: "tag:inbox and tag:unread", accounts: {} as Record<string, string> },
+	recall: { enabled: false, command: "recall", root: "~/.local/share/recall/archive", days: 2 },
 	watch: { enabled: false, gapMinutes: 10 },
 	patter: { openAfterSeconds: 8, gapsSeconds: [25, 25, 25, 40, 60, 90, 120, 180] },
 	situation: { calendars: [] as string[], homeAssistant: { people: [] as string[], pollSeconds: 300 } },
@@ -316,6 +322,7 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 		open: open({ ...DEFAULTS.open, ...raw.open }),
 		conflicts: daily("conflicts", { ...DEFAULTS.conflicts, ...raw.conflicts }),
 		mail: mail({ ...DEFAULTS.mail, ...raw.mail }),
+		recall: recall({ ...DEFAULTS.recall, ...raw.recall }),
 		watch: watch({ ...DEFAULTS.watch, ...raw.watch }),
 		...(raw.subscriptions !== undefined ? { subscriptions: subscriptions(raw.subscriptions) } : {}),
 		...(raw.ntfy !== undefined ? { ntfy: ntfy(raw.ntfy) } : {}),
@@ -439,6 +446,13 @@ function mail(given: Config["mail"]): Config["mail"] {
 	const accounts = given.accounts ?? {};
 	if (typeof accounts !== "object" || Object.values(accounts).some((v) => typeof v !== "string")) throw new Error("mail.accounts maps maildir folders to names");
 	return { enabled: given.enabled === true, query: given.query, accounts };
+}
+
+function recall(given: Config["recall"]): Config["recall"] {
+	if (typeof given.command !== "string" || given.command.trim() === "") throw new Error("recall.command must name the recall command");
+	if (typeof given.root !== "string" || given.root.trim() === "") throw new Error("recall.root must be the Recall archive's path");
+	if (!(typeof given.days === "number" && given.days > 0 && given.days <= 30)) throw new Error("recall.days must be more than 0 and at most 30");
+	return { enabled: given.enabled === true, command: given.command, root: expandHome(given.root), days: given.days };
 }
 
 function situation(given: Record<string, any>): Config["situation"] {

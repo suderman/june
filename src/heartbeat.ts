@@ -26,6 +26,8 @@ export function createHeartbeat(options: {
 	situation: { render(now?: Date): Promise<string> };
 	/** New mail since the last look, sorted; omitted, the heartbeat knows nothing of mail. */
 	mail?: { render(from: Date, to: Date): Promise<string> };
+	/** Conversations waiting on the user, from Recall; omitted, the heartbeat knows nothing of them. */
+	recall?: { render(at: Date): Promise<string> };
 	/** Her open items and what she closed since `since`, for the first look of the day; omitted, it has none. */
 	open?: { render(since: number, at: Date): string };
 	files: () => PromptFiles;
@@ -66,9 +68,10 @@ export function createHeartbeat(options: {
 				writeFileSync(receiptFile, `${JSON.stringify({ at: at.getTime(), lines })}\n`);
 				// Mail since the last look, or the last cadence on a first look, so a restart does not replay the morning.
 				const mail = options.mail ? await options.mail.render(new Date(before.at || at.getTime() - config.everyMinutes * 60_000), at) : "";
+				const recall = options.recall ? await options.recall.render(at) : "";
 				const first = before.at === 0 || new Date(before.at).toDateString() !== at.toDateString();
 				const open = first && options.open ? options.open.render(before.at || at.getTime() - 12 * 3_600_000, at) : "";
-				const content = prompt({ chatting, since: before, lines, mail, open, instructions: instructions(options.files().heartbeatFile), at });
+				const content = prompt({ chatting, since: before, lines, mail, recall, open, instructions: instructions(options.files().heartbeatFile), at });
 				// Routed like any notice, so a message that is not quiet alerts where the user last spoke.
 				const notice = { requestId: `heartbeat:${at.getTime()}`, content, source: "heartbeat", label: "heartbeat" };
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, notice), BG);
@@ -89,7 +92,7 @@ export function createHeartbeat(options: {
 	return { start, due };
 }
 
-function prompt({ chatting, since, lines, mail, open = "", instructions, at }: { chatting: boolean; since: Receipt; lines: string[]; mail: string; open?: string; instructions: string; at: Date }): string {
+function prompt({ chatting, since, lines, mail, recall = "", open = "", instructions, at }: { chatting: boolean; since: Receipt; lines: string[]; mail: string; recall?: string; open?: string; instructions: string; at: Date }): string {
 	const earlier = new Set(since.lines);
 	const changed = lines.filter((line) => !earlier.has(line));
 	const first = since.at === 0 || new Date(since.at).toDateString() !== at.toDateString();
@@ -100,6 +103,7 @@ function prompt({ chatting, since, lines, mail, open = "", instructions, at }: {
 			: `${User()} is not chatting with you right now, so a message interrupts them wherever they are. Send one only when it is worth that, and only once: you can see what you already raised.`,
 		first ? "This is your first look today." : changed.length > 0 ? `Since your last look:\n${changed.map((l) => `- ${l}`).join("\n")}` : "Nothing in your now section changed since your last look.",
 		...(mail ? [mail] : []),
+		...(recall ? [recall] : []),
 		...(open
 			? [
 					`Your open items, as your first look today finds them:\n${open}\nIn this first look, tell ${user()} in one short morning note what you moved or closed overnight, and ask the questions on your items that are waiting for them and not asked yet, together; then mark each one asked with update_open_item. Leave out what they already know, and leave the note out entirely when nothing moved and nothing waits for them.`,
