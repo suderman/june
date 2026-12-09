@@ -22,7 +22,7 @@ Rectangle {
   property alias text: input.text
   readonly property bool fieldFocused: input.activeFocus
   // The one-line height, which the terminal keeps clear; more lines grow the bar up over the grid.
-  readonly property real oneLine: 46
+  readonly property real oneLine: Theme.barHeight
 
   // WORDS to send; whether they went.
   property var send: words => false
@@ -84,7 +84,8 @@ Rectangle {
   }
 
   height: Math.min(Math.max(oneLine, input.contentHeight + 26), 6 * 20 + 26)
-  radius: 22
+  // Shaped as the chat's composer is (Composer.qml).
+  radius: Theme.consoleLook ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   color: Qt.rgba(1, 1, 1, 0.06)
   border.color: input.activeFocus ? Qt.alpha(colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
   border.width: 1
@@ -108,9 +109,9 @@ Rectangle {
     property color tint
     property bool active: true
     signal clicked()
-    width: 34; height: 34; radius: 17
+    width: 34; height: 34; radius: Theme.consoleLook ? 4 : 17
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: 6
+    anchors.bottomMargin: (Theme.barHeight - 34) / 2
     color: area.containsMouse && active ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
     Glyph { anchors.centerIn: parent; d: press.d; tint: press.tint }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked() }
@@ -145,6 +146,7 @@ Rectangle {
       placeholderText: bar.placeholder
       wrapMode: TextEdit.Wrap
       padding: 0
+      font.family: Theme.lettering
       font.pixelSize: 15
       color: bar.colors.fg
       placeholderTextColor: Qt.alpha(bar.colors.fg, 0.45)
@@ -170,8 +172,8 @@ Rectangle {
     objectName: "terminalSend"
     readonly property bool ready: bar.canSend && input.text.trim() !== ""
     anchors.right: parent.right; anchors.rightMargin: 6
-    anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-    width: 34; height: 34; radius: 17
+    anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 34) / 2
+    width: 34; height: 34; radius: Theme.consoleLook ? 4 : 17
     color: ready ? bar.colors.cursor : Qt.rgba(1, 1, 1, 0.08)
     Glyph {
       anchors.centerIn: parent

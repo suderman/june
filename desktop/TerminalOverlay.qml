@@ -159,6 +159,9 @@ Item {
       onLoaded: {
         // Before the target, which reads the draft for it.
         item.drafts = overlay.drafts;
+        // Docked, the card ends at the tab bar and the loader's 6 px margin is under it: 2 more puts the bar 8 px
+        // above the tab bar, where the chat's composer sits.
+        item.composeBottom = Qt.binding(() => overlay.docked ? 2 : 8);
         item.imageDirs = Qt.binding(() => overlay.imageDirs);
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);

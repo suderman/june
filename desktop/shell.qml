@@ -2080,7 +2080,7 @@ ShellRoot {
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin + 4 : 0
+      anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0
       ask: root.terminalAsk
       imageDirs: root.screenshotDirs
       url: root.url

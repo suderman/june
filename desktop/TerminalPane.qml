@@ -20,6 +20,8 @@ Item {
   property var drafts: null
   property string agentName: ""
   property var imageDirs: []
+  // The bar's gap to the pane's bottom: docked above a tab bar, chosen so the bar lines up with the chat's composer.
+  property real composeBottom: 8
 
   readonly property alias stream: stream
   readonly property alias screen: screen
@@ -55,7 +57,7 @@ Item {
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
-    anchors.bottomMargin: 10 + compose.oneLine + 8
+    anchors.bottomMargin: pane.composeBottom + compose.oneLine + 8
     fontFamily: "CommitMono"
     fontSize: 14
     foreground: pane.colors.fg
@@ -97,8 +99,11 @@ Item {
   TerminalCompose {
     id: compose
     objectName: "terminalCompose"
-    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-    anchors.margins: 8
+    // As wide as the chat's composer (the strip less its 16 px margins), centred as the strip is.
+    width: Math.min(parent.width - 20, Theme.stripWidth - 32)
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: pane.composeBottom
     colors: pane.colors
     placeholder: "to " + (pane.agentName || stream.agent || "agent").toLowerCase() + "…"
     canSend: stream.attached

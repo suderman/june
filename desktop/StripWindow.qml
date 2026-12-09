@@ -654,7 +654,7 @@ FloatingWindow {
   // In the narrow layout it is a page above the tab bar; in the wide one, which has no tab bar, it covers the window.
   TerminalOverlay {
     anchors.fill: parent
-    anchors.bottomMargin: docked ? tabBar.height + tabBar.anchors.bottomMargin + 4 : 0
+    anchors.bottomMargin: docked ? tabBar.height + tabBar.anchors.bottomMargin : 0
     docked: !win.layout.columns
     url: win.shell.url
     token: () => win.shell.terminalToken()
