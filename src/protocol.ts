@@ -97,6 +97,8 @@ export type Request =
 	| { op: "roster"; requestId: string; edit: RosterEdit }
 	/** Start a session from the boards (src/deploy.ts): a CLANKER, or HARNESS on HOST, in DIR; a working clanker is visited. */
 	| { op: "deploy"; requestId: string; host?: string; harness?: string; clanker?: string; dir?: string }
+	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs (src/editor.ts). */
+	| { op: "edit"; requestId: string; link: string }
 	/** Devices allowed on the WebSocket: Unix socket only. `add` answers with the new token, once. */
 	| { op: "device"; requestId: string; action: "add" | "list" | "revoke"; name?: string }
 	/** A device's offer to act on itself for June's `phone` tool, until the connection closes: WebSocket only. */
@@ -116,7 +118,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -174,6 +176,8 @@ export type Reply =
 	| { type: "roster"; requestId: string; slug?: string }
 	/** Where a deployed session runs: its host and terminal, whether it was already running, and whether hc lists it yet. */
 	| { type: "deploy"; requestId: string; host: string; terminal: string; existing?: boolean; listed: boolean }
+	/** The editor terminal showing the link, for the client to attach to. */
+	| { type: "edit"; requestId: string; host: string; terminal: string }
 	| { type: "push"; requestId: string }
 	| { type: "accepted"; requestId: string; submissionId: number }
 	| { type: "settled"; requestId: string; status: "done" | "unanswered"; text?: string; reason?: string }

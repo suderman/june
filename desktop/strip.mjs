@@ -180,6 +180,11 @@ export function linkKind(url) {
  * which would otherwise open the sheet it is on.
  */
 export const EXTERNAL = "external:";
+/**
+ * A file: link to edit in June's terminal Emacs (src/editor.ts), shown in the embedded terminal: the task sheet's Emacs
+ * link and its e key. GUI Emacs is the step out from that terminal, and what opens without it.
+ */
+export const EDIT = "edit:";
 
 /**
  * The task a file link names, as a board key, or "" when it names none the boards know: a link to an Org heading

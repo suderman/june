@@ -595,7 +595,7 @@ Item {
     if (it.kind === "ticket") { page.changing = !page.changing; return; }
     if (it.kind === "band") {
       if (it.name === "id") page.copyText(page.detail.id);
-      else page.open(it.name === "emacs" ? "external:" + page.detail.emacs : page.detail.herdr);
+      else page.open(it.name === "emacs" ? "edit:" + page.detail.emacs : page.detail.herdr);
       return;
     }
     if (it.kind === "stub") { openStub(it.opens); return; }
@@ -760,7 +760,7 @@ Item {
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
-    if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.open("external:" + page.detail.emacs); return true; }
+    if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.open("edit:" + page.detail.emacs); return true; }
     if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.open(page.detail.herdr); return true; }
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
     if (t === "c" && page.detail) {
@@ -1704,7 +1704,7 @@ Item {
     StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "band:" + bandLink.name }
     TabIcon { visible: !Theme.consoleLook; anchors.centerIn: parent; width: 18; height: 18; kind: bandLink.kind; ink: Theme.surfaceInk; paper: Theme.surface }
     Words { id: label; visible: Theme.consoleLook; anchors.centerIn: parent; role: "number"; text: "[" + bandLink.name + "]" }
-    MouseArea { id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.open((bandLink.name === "emacs" ? "external:" : "") + bandLink.link) }
+    MouseArea { id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.open((bandLink.name === "emacs" ? "edit:" : "") + bandLink.link) }
   }
 
   // A Dialog entry: the user's as a blue note on the right, an agent's as a note clipped beside its clanker (LEAD, the

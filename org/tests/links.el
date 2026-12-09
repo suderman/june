@@ -193,6 +193,40 @@
         (june-open "~/org/project.org" "*First")
         (should (equal shown (list (selected-frame))))))))
 
+(ert-deftest june-links-terminal-frame-gets-a-tab-per-file ()
+  (test-with-june-org
+    (let ((one (expand-file-name "~/org/one.org"))
+          (two (expand-file-name "~/org/two.org"))
+          (frame (selected-frame))
+          (tab-bar-tabs-function #'tab-bar-tabs))
+      (with-temp-file one (insert "* Alpha\nbody\n* Beta\n"))
+      (with-temp-file two (insert "* Gamma\n"))
+      (unwind-protect
+          (progn
+            (cl-letf (((symbol-function 'june--terminal-frame) (lambda () nil)))
+              (should-error (june-open-terminal one "*Alpha") :type 'user-error))
+            (cl-letf (((symbol-function 'june--terminal-frame) (lambda () frame)))
+              (should-not (june-open-terminal one "*Beta"))
+              (should (frame-parameter frame 'june-terminal))
+              (should (equal (alist-get 'name (tab-bar--current-tab)) "one"))
+              (should (equal (buffer-name (window-buffer (frame-selected-window frame))) "one.org [June]"))
+              (with-current-buffer "one.org [June]"
+                (should (buffer-narrowed-p))
+                (should (save-excursion (goto-char (point-min)) (looking-at-p "\\* Beta"))))
+              (june-open-terminal two)
+              (should (equal (alist-get 'name (tab-bar--current-tab)) "two"))
+              (should (equal (buffer-name (window-buffer (frame-selected-window frame))) "two.org"))
+              (june-open-terminal one "*Alpha")
+              (should (equal (alist-get 'name (tab-bar--current-tab)) "one"))
+              (should (= (length (tab-bar-tabs)) 2))
+              (with-current-buffer "one.org [June]"
+                (should (save-excursion (goto-char (point-min)) (looking-at-p "\\* Alpha"))))))
+        (set-frame-parameter frame 'june-terminal nil)
+        (set-frame-parameter frame 'june-fresh nil)
+        (dolist (name '("one.org [June]" "one.org" "two.org"))
+          (when (get-buffer name) (kill-buffer name)))
+        (while (> (length (tab-bar-tabs)) 1) (tab-bar-close-tab))))))
+
 (ert-deftest june-links-protocol-decodes-path-and-search ()
   (let (opened)
     (cl-letf (((symbol-function 'june-open)

@@ -111,6 +111,17 @@ test("only an agent the boards list can be opened, by address or by session link
 	assert.equal(await findAgent({ link: "herdr:kit/pi:../../etc" }, o), "not a session link");
 });
 
+test("June's editor terminal can be opened by address, and nothing else beside the agents", async () => {
+	const emacs: AgentSummary = { host: "kit", terminal: "t1m", agent: "emacs", status: "", cwd: "" };
+	const o = { ...options(undefined), editors: async (host: string) => (host === "kit" ? [emacs] : []) };
+	assert.equal(((await findAgent({ host: "kit", terminal: "t1m" }, o)) as AgentSummary).agent, "emacs");
+	assert.equal(((await findAgent({ host: "kit", terminal: "t7" }, o)) as AgentSummary).agent, "pi", "agents first");
+	assert.equal(await findAgent({ host: "kit", terminal: "t1" }, o), "not an agent terminal");
+	assert.equal(await findAgent({ host: "cog", terminal: "t1m" }, o), "not an agent terminal");
+	const broken = { ...options(undefined), editors: async () => { throw new Error("hc down"); } };
+	assert.equal(await findAgent({ host: "kit", terminal: "t1m" }, broken), "not an agent terminal");
+});
+
 test("a stream attaches through hc connect and maps frames both ways", async () => {
 	const core = fakeCore();
 	const c = client();

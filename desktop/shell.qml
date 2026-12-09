@@ -233,6 +233,7 @@ ShellRoot {
   // link is. INWINDOW: the link came from the ordinary window, which shows the terminal itself.
   function openLink(url, inWindow) {
     url = String(url ?? "");
+    if (url.startsWith(Strip.EDIT)) return editInTerminal(url.slice(Strip.EDIT.length), inWindow);
     const outside = url.startsWith(Strip.EXTERNAL);
     if (outside) url = url.slice(Strip.EXTERNAL.length);
     const kind = Strip.linkKind(url);
@@ -375,10 +376,26 @@ ShellRoot {
   // The session a link, a worker row or a deploy names, asked of both terminal overlays ({host, terminal, link, seq}).
   property var terminalAsk: null
   // A session in the embedded terminal: by HOST and TERMINAL, or by its herdr: LINK; Herdr itself without the module.
-  function visitSession(host, terminal, link, inWindow) {
+  function visitSession(host, terminal, link, inWindow, edit) {
     if (!embeddedTerminal) { openHerdr(host, terminal, link); return; }
-    terminalAsk = { host: host ?? "", terminal: terminal ?? "", link: link ?? "", seq: (terminalAsk?.seq ?? 0) + 1 };
+    terminalAsk = { host: host ?? "", terminal: terminal ?? "", link: link ?? "", edit: edit ?? "", seq: (terminalAsk?.seq ?? 0) + 1 };
     openTerminal(inWindow);
+  }
+  // A task's file: LINK in June's terminal Emacs (src/editor.ts): the daemon opens it in its editor terminal, which then
+  // shows here as a session does. GUI Emacs is the step out from there, and opens instead without the embedded terminal
+  // or with a June too old to offer it. A first link starts that Emacs, which takes a few seconds.
+  property string editPendingId: ""
+  property string editLink: ""
+  property bool editInWindow: false
+  function editInTerminal(link, inWindow) {
+    if (!embeddedTerminal || features === null || features.indexOf("edit") < 0) return openLink(Strip.EXTERNAL + link, inWindow);
+    const id = rid();
+    if (!send({ op: "edit", requestId: id, link: link })) { say("Emacs needs a connection to June"); return false; }
+    editPendingId = id;
+    editLink = link;
+    editInWindow = inWindow === true;
+    say("Opening it in Emacs…");
+    return false;
   }
   // The step out from the terminal: the session in the Herdr app.
   function openHerdr(host, terminal, link) {
@@ -1264,6 +1281,17 @@ ShellRoot {
       // A reply saved without the resume or close it asked for says so, and stays until the next edit.
       taskNotice = { key: reply.key, from: reply.from ?? "", text: reply.warning || "saved", pending: "", undo: reply.warning ? null : held.undo };
       if (!reply.warning) noticeFade.restart();
+      return;
+    }
+    if (reply.type === "edit" && reply.requestId === editPendingId) {
+      editPendingId = "";
+      toast = "";
+      visitSession(reply.host, reply.terminal, "", editInWindow, editLink);
+      return;
+    }
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === editPendingId) {
+      editPendingId = "";
+      say(reply.message);
       return;
     }
     if (reply.type === "deploy" && reply.requestId === deployPendingId) {

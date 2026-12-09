@@ -1,0 +1,75 @@
+// Editing a task in terminal Emacs inside June (Jon, 2026-12-08). On June's host her daemon keeps one herdr-core
+// terminal, labelled june.editor, running `emacsclient -t` on an Emacs daemon of its own (named june). It is Jon's
+// Emacs, his config, packages and ~/org, so nothing needs bringing to the clients: the desktop and the phone show that
+// terminal through the same /terminal stream as an agent's. A link then opens in its frame with june-open-terminal
+// (org/links/june-links.el), a tab per file and the heading narrowed, as June's GUI frame does. Closing the frame ends
+// the terminal; the daemon and its buffers stay, and the next link starts a terminal again.
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { type AgentSummary, type Herdr, type Run, runProcess } from "./tools/herdr.ts";
+
+export const EDITOR_LABEL = "june.editor";
+/** The Emacs daemon's name (emacsclient -s): its own, so Jon's other Emacs daemons keep their frames. */
+export const EDITOR_DAEMON = "june";
+/** june-links.el beside this daemon, loaded into an Emacs whose installed copy predates june-open-terminal. */
+const LISP = fileURLToPath(new URL("../org/links/june-links.el", import.meta.url));
+
+/** The path and search of a file: link as June writes them (file:~/org/x.org::*Heading); undefined otherwise. */
+export function fileLink(link: string): { path: string; search: string } | undefined {
+	const m = /^file:((?:~\/|\/)[^\u0000-\u001f]*)$/.exec(String(link ?? ""));
+	if (!m) return undefined;
+	const [path, ...rest] = m[1]!.split("::");
+	if (!path || /[\ud800-\udfff]/.test(m[1]!)) return undefined;
+	return { path, search: rest.join("::") };
+}
+
+/** The Lisp that opens PATH at SEARCH: both are quoted as Lisp strings (JSON's escapes are Lisp's), never read as code. */
+export function editForm(path: string, search: string, lisp = LISP): string {
+	const q = (s: string) => JSON.stringify(s);
+	return `(progn (unless (fboundp 'june-open-terminal) (load ${q(lisp)} nil t t)) (june-open-terminal ${q(path)} ${q(search)}))`;
+}
+
+/** The editor terminals on HOST, as the terminal stream finds what it may attach to. */
+export async function editors(herdr: Herdr, host: string): Promise<AgentSummary[]> {
+	const live = await herdr.labelled(host, EDITOR_LABEL, "emacs");
+	return live.map((t) => ({ host, terminal: String(t.address).replace(`${host}/`, ""), agent: "emacs", status: "", cwd: "" }));
+}
+
+export type EditOptions = { run?: Run; waitMs?: number; home?: string; lisp?: string };
+
+/**
+ * Open LINK in the editor terminal on HOST, starting the terminal (and, through emacsclient -a '', the daemon) when
+ * there is none; resolves to that terminal once its frame shows the link. A first start loads Jon's whole config, so
+ * this waits up to WAITMS for the frame, and says what the terminal last showed if it ended instead.
+ */
+export async function edit(herdr: Herdr, host: string, link: string, options: EditOptions = {}): Promise<{ host: string; terminal: string }> {
+	const file = fileLink(link);
+	if (!file) throw new Error("Only a file: link opens in Emacs");
+	const run = options.run ?? runProcess;
+	let terminal = (await editors(herdr, host))[0]?.terminal;
+	if (terminal === undefined) {
+		terminal = await herdr.start(host, ["emacsclient", "-t", "-s", EDITOR_DAEMON, "-a", ""], {
+			name: "june-emacs",
+			dir: options.home ?? homedir(),
+			labels: { [EDITOR_LABEL]: "emacs" },
+		});
+	}
+	const form = editForm(file.path, file.search, options.lisp);
+	const until = Date.now() + (options.waitMs ?? 45_000);
+	for (;;) {
+		let why = "";
+		try {
+			await run(["emacsclient", "-s", EDITOR_DAEMON, "-e", form], 15_000);
+			return { host, terminal };
+		} catch (error) {
+			why = String((error as Error & { stderr?: string }).stderr || (error as Error).message).trim().split("\n").pop()!.slice(0, 200);
+		}
+		const record = await herdr.terminal(host, terminal).catch(() => undefined);
+		if (record && record.state !== "live") {
+			const last = (await herdr.read(host, terminal, 6).catch(() => "")).trim().split("\n").slice(-3).join(" ").slice(0, 300);
+			throw new Error(`Emacs ended at once${last ? `: ${last}` : ""}`);
+		}
+		if (Date.now() >= until) throw new Error(`Emacs did not open it: ${why}`);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+	}
+}

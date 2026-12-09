@@ -23,7 +23,7 @@ Item {
   property bool confirming: false
   property bool closing: false
   // The agent on show by name, for the question.
-  readonly property string label: current ? current.name + " (" + current.detail + ")" : (target?.link ?? "").replace(/^herdr:/, "")
+  readonly property string label: current ? current.name + " (" + current.detail + ")" : target?.link ? target.link.replace(/^herdr:/, "") : sessionName()
   function closePane() {
     confirming = false;
     const s = pane?.stream;
@@ -55,9 +55,13 @@ Item {
   // does not list it yet.
   property var ask: null
   property bool asked: false
+  // The file: link June's terminal Emacs was asked to show (shell.qml editInTerminal), for "Open in Emacs", which opens
+  // it in GUI Emacs; empty on any other terminal.
+  property string editing: ""
   onAskChanged: {
     if (!ask) return;
     target = { host: ask.host ?? "", terminal: ask.terminal ?? "", link: ask.link ?? "" };
+    editing = ask.edit ?? "";
     asked = true;
     choosing = false;
     Qt.callLater(focusScreen);
@@ -81,6 +85,7 @@ Item {
   function choose(agent) {
     target = agent.target;
     asked = false;
+    editing = "";
     choosing = false;
     focusScreen();
   }
@@ -175,6 +180,12 @@ Item {
           danger: true
           visible: (overlay.pane?.stream?.attached ?? false) || overlay.closing
           onClicked: if (!overlay.closing) overlay.confirming = true
+        }
+        LineButton {
+          objectName: "terminalEmacs"
+          label: "Open in Emacs"
+          visible: overlay.editing !== ""
+          onClicked: overlay.openLink("external:" + overlay.editing)
         }
         LineButton {
           objectName: "terminalHerdr"

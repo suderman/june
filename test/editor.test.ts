@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { edit, editForm, editors, fileLink } from "../src/editor.ts";
+import { Herdr } from "../src/tools/herdr.ts";
+
+test("a file: link gives its path and search, and nothing else is one", () => {
+	assert.deepEqual(fileLink("file:~/org/work/x.org::*Fix the thing"), { path: "~/org/work/x.org", search: "*Fix the thing" });
+	assert.deepEqual(fileLink("file:/home/j/org/a.org"), { path: "/home/j/org/a.org", search: "" });
+	assert.deepEqual(fileLink("file:~/a.org::12"), { path: "~/a.org", search: "12" });
+	assert.deepEqual(fileLink("file:~/a.org::*A :: B"), { path: "~/a.org", search: "*A :: B" });
+	assert.equal(fileLink("file:org/a.org"), undefined);
+	assert.equal(fileLink('file:~/a.org\n(shell-command "x")'), undefined);
+	assert.equal(fileLink("herdr:kit/pi:x"), undefined);
+	assert.equal(fileLink("file:~/\ud800.org"), undefined);
+});
+
+test("the Lisp quotes the path and search as strings", () => {
+	const form = editForm('~/org/a "b".org', "*T\\ (x)", "/june/june-links.el");
+	assert.equal(form, String.raw`(progn (unless (fboundp 'june-open-terminal) (load "/june/june-links.el" nil t t)) (june-open-terminal "~/org/a \"b\".org" "*T\\ (x)"))`);
+});
+
+/** A fake hc on kit, and a fake emacsclient that fails until FRAMEAFTER calls. */
+function fake(options: { live?: any[]; frameAfter?: number; ends?: boolean } = {}) {
+	const live = options.live ?? [];
+	const runs: string[][] = [];
+	const clients: string[][] = [];
+	const herdr = new Herdr({ host: "kit", hosts: {}, allowPrompt: false }, async (argv) => {
+		if (argv[1] === "run") {
+			runs.push([...argv]);
+			const labels: Record<string, string> = {};
+			argv.forEach((a, i) => { if (a === "--label") { const [k, v] = argv[i + 1]!.split("="); labels[k!] = v!; } });
+			live.push({ address: "t1m", state: options.ends ? "exited" : "live", agent: "emacsclient", labels });
+			return JSON.stringify({ address: "t1m" });
+		}
+		if (argv[1] === "ls") {
+			const label = argv.indexOf("--label") >= 0 ? argv[argv.indexOf("--label") + 1]!.split("=") : undefined;
+			return JSON.stringify({ terminals: label ? live.filter((t) => t.state === "live" && t.labels?.[label[0]!] === label[1]) : live });
+		}
+		if (argv[1] === "get") return JSON.stringify(live.find((t) => t.address === argv[2]) ?? {});
+		if (argv[1] === "read") return "emacsclient: could not start the daemon\n";
+		return "";
+	});
+	const run = async (argv: readonly string[]) => {
+		clients.push([...argv]);
+		if (clients.length <= (options.frameAfter ?? 0)) throw Object.assign(new Error("emacsclient failed"), { stderr: "*ERROR*: No terminal frame for June's links yet" });
+		return "nil\n";
+	};
+	return { herdr, runs, clients, run };
+}
+
+test("a first link starts the editor terminal, then opens once its frame is there", async () => {
+	const f = fake({ frameAfter: 2 });
+	assert.deepEqual(await edit(f.herdr, "kit", "file:~/org/a.org::*Task", { run: f.run, home: "/home/j", lisp: "/l.el", waitMs: 5_000 }), { host: "kit", terminal: "t1m" });
+	assert.deepEqual(f.runs[0], ["hc", "run", "--json", "--bg", "--no-parent", "--name", "june-emacs", "--cwd", "/home/j", "--label", "june.editor=emacs", "--", "emacsclient", "-t", "-s", "june", "-a", ""]);
+	assert.equal(f.clients.length, 3);
+	assert.deepEqual(f.clients[2], ["emacsclient", "-s", "june", "-e", editForm("~/org/a.org", "*Task", "/l.el")]);
+	assert.deepEqual(await editors(f.herdr, "kit"), [{ host: "kit", terminal: "t1m", agent: "emacs", status: "", cwd: "" }]);
+	await edit(f.herdr, "kit", "file:~/org/b.org", { run: f.run, lisp: "/l.el" });
+	assert.equal(f.runs.length, 1, "the next link reuses the terminal");
+});
+
+test("an editor that ends at once, or never shows a frame, says so", async () => {
+	const ended = fake({ frameAfter: 99, ends: true });
+	await assert.rejects(edit(ended.herdr, "kit", "file:~/org/a.org", { run: ended.run, waitMs: 5_000 }), /Emacs ended at once: emacsclient: could not start the daemon/);
+	const slow = fake({ frameAfter: 99 });
+	await assert.rejects(edit(slow.herdr, "kit", "file:~/org/a.org", { run: slow.run, waitMs: 0 }), /Emacs did not open it: \*ERROR\*: No terminal frame/);
+	await assert.rejects(edit(slow.herdr, "kit", "https://example.com", { run: slow.run }), /Only a file: link/);
+});

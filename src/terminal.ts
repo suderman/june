@@ -41,6 +41,8 @@ export type TerminalOptions = {
 	readonly ssh: Record<string, string | undefined>;
 	/** The agents the boards list on HOST. */
 	readonly agents: (host: string) => Promise<AgentSummary[]>;
+	/** June's own editor terminals on HOST (src/editor.ts), which a client may attach to by host and terminal. */
+	readonly editors?: (host: string) => Promise<AgentSummary[]>;
 	/** Whether this core has HOST added as a machine. */
 	readonly native: (host: string) => Promise<boolean>;
 	/** Tests replace hc. */
@@ -67,7 +69,8 @@ export async function findAgent(hello: Record<string, unknown>, options: Termina
 	} else return "no terminal named";
 	if (host !== options.host && !(host in options.ssh) && !(await options.native(host))) return "unknown host";
 	const agents = await options.agents(host);
-	const found = agents.find((a) => (session !== undefined ? a.session === session : a.terminal === terminal));
+	const found = agents.find((a) => (session !== undefined ? a.session === session : a.terminal === terminal)) ??
+		(session === undefined ? (await options.editors?.(host).catch(() => []))?.find((a) => a.terminal === terminal) : undefined);
 	if (found === undefined) return session !== undefined ? "not running" : "not an agent terminal";
 	return found;
 }

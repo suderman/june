@@ -223,6 +223,41 @@ an indirect buffer, so the file shown in other frames is not narrowed."
         (select-frame-set-input-focus frame)))
     nil))
 
+;; June's terminal: on June's host, her daemon keeps a terminal running
+;; emacsclient -t on an Emacs daemon of its own, which her desktop and phone
+;; clients show in their embedded terminal.  Links open in that frame.
+(defun june--terminal-frame ()
+  "The terminal frame June's links open in: the one marked as hers, else
+the newest frame on a terminal device; nil when there is none."
+  (let ((frames (seq-filter (lambda (frame)
+                              (and (frame-live-p frame)
+                                   (eq (framep frame) t)
+                                   (not (equal (terminal-name (frame-terminal frame))
+                                               "initial_terminal"))))
+                            (frame-list))))
+    (or (seq-find (lambda (frame) (frame-parameter frame 'june-terminal)) frames)
+        (car frames))))
+
+(defun june-open-terminal (path &optional search)
+  "Open PATH at SEARCH as `june-open' does, in June's terminal frame.
+The frame keeps a tab per file, and a heading shows narrowed in an
+indirect buffer.  Signal an error when no terminal frame is open yet, so
+June's daemon can wait for the one it started."
+  (let ((frame (or (june--terminal-frame)
+                   (user-error "No terminal frame for June's links yet"))))
+    (let* ((base (find-file-noselect (june--file path)))
+           (buffer (june--prepare base search))
+           (name (june--tab-name base)))
+      (with-selected-frame frame
+        (unless (frame-parameter frame 'june-terminal)
+          (set-frame-parameter frame 'june-terminal t)
+          ;; Its first tab is the one the first link renames.
+          (set-frame-parameter frame 'june-fresh t))
+        (june--tab name)
+        (june--show buffer))
+      (redisplay t)
+      nil)))
+
 (defun june--android-show (name)
   "Show June's tabs in a new frame on Android, with the tab NAME selected.
 Raising a frame does nothing there, and the link's intent brings forward

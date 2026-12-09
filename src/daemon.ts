@@ -68,6 +68,7 @@ import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
+import { edit, editors } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
 import { hostSocket, PreferredEngine } from "./host.ts";
@@ -457,7 +458,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The listener is a convenience beside the socket: a port already taken is logged and shown in status, not fatal.
 		if (config.remote) {
 			try {
-				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), native: (host) => herdr.native(host) }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
+				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host) }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
 			} catch (error) {
 				remoteError = (error as Error).message;
 				log.error("remote_listen_failed", { port: config.remote.port, error: remoteError });
@@ -742,6 +743,12 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// The boards show it working soon after, rather than at the next look.
 				void scope.boards.agents(0).catch(() => {});
 				return send({ type: "deploy", requestId: request.requestId, ...done });
+			}
+			case "edit": {
+				const host = scope.boards.herdr.hosts()[0]!;
+				const done = await edit(scope.boards.herdr, host, String(request.link ?? ""));
+				scope.log.info("edit", { host, terminal: done.terminal, device: device ?? "socket" });
+				return send({ type: "edit", requestId: request.requestId, ...done });
 			}
 			case "june": {
 				if (!scope.page) throw new Error("June's page is not available here");
