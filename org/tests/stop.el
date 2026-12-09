@@ -121,6 +121,38 @@
           (should (org-entry-get nil "JUNE_STOPPED"))
           (should (string-search "Worker t-exact stopped its turn at the interrupt." (org-dispatch--subtree-text))))))))
 
+(ert-deftest stop-finds-the-run-of-a-task-that-lists-agents ()
+  ;; AGENTS names candidates, a roster agent or a harness, so the task names no single agent.
+  (dolist (agents '("claude" "gist" "pax claude"))
+    (test-with-stop
+      (test-stop-set-agents agents)
+      (setq test-stop-status "working")
+      (test-stop)
+      (should (equal (test-stop-sent "interrupt") '("interrupt" "t-exact")))
+      (should (equal (plist-get (car (org-dispatch--states)) :status) "stopped"))))
+  ;; Still only this run: another agent's or another session's run is refused.
+  (test-with-stop
+    (test-stop-set-agents "claude")
+    (let ((state (car (org-dispatch--states))))
+      (org-dispatch--save-state (plist-put (copy-sequence state) :agent "pi")))
+    (should-error (test-stop) :type 'error)
+    (should-not (test-stop-sent "interrupt")))
+  (test-with-stop
+    (test-stop-set-agents "claude")
+    (let ((state (car (org-dispatch--states))))
+      (org-dispatch--save-state (plist-put (copy-sequence state) :session "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")))
+    (should-error (test-stop) :type 'error)
+    (should-not (test-stop-sent "interrupt"))))
+
+(defun test-stop-set-agents (agents)
+  "Give the fixture task AGENTS in place of its AGENT."
+  (with-temp-buffer
+    (insert-file-contents test-stop-file)
+    (goto-char (point-min))
+    (re-search-forward "^:AGENT: claude$")
+    (replace-match (concat ":AGENTS: " agents))
+    (write-region nil nil test-stop-file)))
+
 (ert-deftest stop-kills-a-worker-that-ignores-the-interrupt ()
   (test-with-stop
     (setq test-stop-status "working" test-stop-after-interrupt "working")

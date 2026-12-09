@@ -530,8 +530,13 @@ The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
            (unless (and state (equal (plist-get state :id) id)
                         (equal (plist-get state :file) (plist-get task :file))
                         (plist-get state :session) (plist-get state :terminal)
-                        (or replay (equal (plist-get state :session) (plist-get task :session)))
-                        (equal (plist-get state :agent) (plist-get task :agent))
+                        ;; The run's own agent, and its session as the task's Sessions link names it for that
+                        ;; agent. A task listing AGENTS, as every roster task does, names no single agent.
+                        (member (plist-get state :agent) org-dispatch-launchable)
+                        (or (null (plist-get task :agent)) (equal (plist-get state :agent) (plist-get task :agent)))
+                        (or replay (equal (plist-get state :session)
+                                          (org-dispatch--session-for (plist-get task :sessions) (plist-get state :agent)
+                                                                     (plist-get task :stopped))))
                         (or (equal (plist-get state :status) "running")
                             (and (equal (plist-get state :status) "stopping")
                                  (equal (plist-get state :stop-request) request))))
