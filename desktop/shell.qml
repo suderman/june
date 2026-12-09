@@ -391,6 +391,26 @@ ShellRoot {
   // Where screenshots land (printscreen in Jon's NixOS config writes ~/media/screenshots), newest first for the
   // terminal compose bar's picture button.
   readonly property var screenshotDirs: ["media/screenshots", "Pictures/Screenshots", "Pictures"].map(d => "file://" + Quickshell.env("HOME") + "/" + d)
+  // The embedded terminal's font size: Super+= and Super+- step it, Super+0 puts it back; kept across restarts.
+  property real terminalFontSize: 14
+  FileView {
+    id: terminalPrefs
+    // No file until the first zoom; that is not an error worth a line on every reload.
+    __printErrors: false
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/terminal.json"
+    onLoaded: {
+      try {
+        const size = Number(JSON.parse(text()).fontSize);
+        if (size >= 9 && size <= 28) root.terminalFontSize = size;
+      } catch (e) {}
+    }
+  }
+  function zoomTerminal(step) {
+    const size = step === 0 ? 14 : Math.max(9, Math.min(28, terminalFontSize + step));
+    if (size === terminalFontSize) return;
+    terminalFontSize = size;
+    terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
+  }
   // The device token, read afresh for each terminal stream's hello.
   function terminalToken() { tokenFile.reload(); return tokenFile.text().trim(); }
   // The module could not load: Herdr from now on.
@@ -2083,6 +2103,8 @@ ShellRoot {
       anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0
       ask: root.terminalAsk
       imageDirs: root.screenshotDirs
+      fontSize: root.terminalFontSize
+      onZoom: step => root.zoomTerminal(step)
       url: root.url
       token: () => root.terminalToken()
       board: root.agentsBoard

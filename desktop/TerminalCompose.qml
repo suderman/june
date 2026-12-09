@@ -26,6 +26,8 @@ Rectangle {
 
   // WORDS to send; whether they went.
   property var send: words => false
+  // The terminal's own keys (zoom, switching agents), which work from the words too; whether EVENT was one.
+  property var appKey: event => false
   // Local file URLs to send to the terminal.
   signal attach(var urls)
   // A paste in the words: whether the clipboard held files, which then went to the terminal.
@@ -153,6 +155,7 @@ Rectangle {
       selectionColor: Qt.alpha(bar.colors.cursor, 0.45)
       background: null
       Keys.onPressed: event => {
+        if (bar.appKey(event)) { event.accepted = true; return; }
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
         if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {

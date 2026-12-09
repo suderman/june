@@ -25,6 +25,9 @@ Item {
   property var drafts: ({})
   // Folders (file: URLs) whose newest image the compose bar's picture button attaches.
   property var imageDirs: []
+  // The grid's font size, kept by the shell; ZOOM asks it for a step (0: back to the default).
+  property real fontSize: 14
+  signal zoom(int step)
   // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
   property var ask: null
@@ -64,6 +67,12 @@ Item {
     if (s?.attachedHost && s?.attachedTerminal) return (s.agent ? s.agent[0].toUpperCase() + s.agent.slice(1) + " · " : "") + s.attachedHost + "/" + s.attachedTerminal;
     const m = /^herdr:([^/]+)\/([a-z]+):/.exec(target?.link ?? "");
     return m ? m[2][0].toUpperCase() + m[2].slice(1) + " · " + m[1] : "Session";
+  }
+  // The agent BY places from the one on show in the switcher's order, wrapping round.
+  function stepAgent(by) {
+    if (agents.length === 0) return;
+    const at = agents.findIndex(a => Terms.isTarget(a, target));
+    choose(agents[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + agents.length) % agents.length]);
   }
   function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); }
 
@@ -163,6 +172,9 @@ Item {
         // above the tab bar, where the chat's composer sits.
         item.composeBottom = Qt.binding(() => overlay.docked ? 2 : 8);
         item.imageDirs = Qt.binding(() => overlay.imageDirs);
+        item.fontSize = Qt.binding(() => overlay.fontSize);
+        item.zoom.connect(step => overlay.zoom(step));
+        item.stepAgent.connect(by => overlay.stepAgent(by));
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;

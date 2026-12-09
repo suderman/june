@@ -665,6 +665,8 @@ FloatingWindow {
     onExternal: (host, terminal, link) => win.shell.openHerdr(host, terminal, link)
     ask: win.shell.terminalAsk
     imageDirs: win.shell.screenshotDirs
+    fontSize: win.shell.terminalFontSize
+    onZoom: step => win.shell.zoomTerminal(step)
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

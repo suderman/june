@@ -22,6 +22,26 @@ Item {
   property var imageDirs: []
   // The bar's gap to the pane's bottom: docked above a tab bar, chosen so the bar lines up with the chat's composer.
   property real composeBottom: 8
+  // The grid's font size, the shell's to keep (Super+= and Super+- ask for a step, Super+0 for the default).
+  property real fontSize: 14
+  signal zoom(int step)
+  // Super+[ and Super+]: the previous or next agent in the switcher.
+  signal stepAgent(int by)
+
+  // The Super keys Jon's Herdr app gives the app rather than the program (modules/home/default/options/herdr in
+  // /etc/nixos): zoom, and the previous and next tab, here the previous and next agent.
+  function appKey(event) {
+    const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
+    if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
+    const k = event.key;
+    if (k === Qt.Key_Equal || k === Qt.Key_Plus) zoom(1);
+    else if (k === Qt.Key_Minus || k === Qt.Key_Underscore) zoom(-1);
+    else if (k === Qt.Key_0 || k === Qt.Key_ParenRight) zoom(0);
+    else if (k === Qt.Key_BracketLeft || k === Qt.Key_BraceLeft) stepAgent(-1);
+    else if (k === Qt.Key_BracketRight || k === Qt.Key_BraceRight) stepAgent(1);
+    else return false;
+    return true;
+  }
 
   readonly property alias stream: stream
   readonly property alias screen: screen
@@ -59,7 +79,9 @@ Item {
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
     anchors.bottomMargin: pane.composeBottom + compose.oneLine + 8
     fontFamily: "CommitMono"
-    fontSize: 14
+    fontSize: pane.fontSize
+    // Before the screen encodes the key for the program.
+    Keys.onPressed: event => { if (pane.appKey(event)) event.accepted = true; }
     foreground: pane.colors.fg
     background: pane.colors.bg
     cursorColor: pane.colors.cursor
@@ -109,6 +131,7 @@ Item {
     canSend: stream.attached
     imageDirs: pane.imageDirs
     send: words => pane.sendWords(words)
+    appKey: event => pane.appKey(event)
     pasteFiles: () => {
       if (typeof screen.clipboardFiles !== "function") return false;
       const files = Array.from(screen.clipboardFiles());
