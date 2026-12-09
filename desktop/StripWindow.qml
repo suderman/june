@@ -664,6 +664,7 @@ FloatingWindow {
     onClose: win.shell.windowTerminalOpen = false
     onExternal: (host, terminal, link) => win.shell.openHerdr(host, terminal, link)
     ask: win.shell.terminalAsk
+    imageDirs: win.shell.screenshotDirs
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

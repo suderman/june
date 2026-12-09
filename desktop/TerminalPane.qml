@@ -16,6 +16,10 @@ Item {
   property string terminal: ""
   // Whether it is on show: streaming only while it is, detaching when it is not.
   property bool live: true
+  // The compose bar's: drafts by target, kept by the overlay while June runs; the agent's name; the screenshot folders.
+  property var drafts: null
+  property string agentName: ""
+  property var imageDirs: []
 
   readonly property alias stream: stream
   readonly property alias screen: screen
@@ -39,7 +43,7 @@ Item {
     stream.stop();
     if (live && target !== "") stream.start(false);
   }
-  onTargetChanged: restart()
+  onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; }
   onLiveChanged: restart()
   onColorsChanged: restart()
 
@@ -50,6 +54,8 @@ Item {
     objectName: "terminalScreen"
     anchors.fill: parent
     anchors.margins: 10
+    // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
+    anchors.bottomMargin: 10 + compose.oneLine + 8
     fontFamily: "CommitMono"
     fontSize: 14
     foreground: pane.colors.fg
@@ -57,7 +63,6 @@ Item {
     cursorColor: pane.colors.cursor
     selectionColor: pane.colors.selection
     ansi: pane.colors.ansi
-    onActiveFocusChanged: stream.focus(activeFocus)
     // The first size is known only once laid out; start then.
     onGridChanged: if (cols > 0 && pane.live && pane.target !== "" && stream.state === "idle") stream.start(false)
   }
@@ -70,6 +75,47 @@ Item {
     link: pane.link
     host: pane.host
     terminal: pane.terminal
+  }
+
+  // herdr-core hears that this viewer is in use while the grid or the compose bar has the keyboard; a move between
+  // the two is one change, not a blur and a focus.
+  readonly property bool engaged: screen.activeFocus || compose.fieldFocused
+  onEngagedChanged: Qt.callLater(reportFocus)
+  function reportFocus() { stream.focus(engaged); }
+
+  // The words as one paste, then Enter a moment later, as the phone sends them (TerminalView.kt send).
+  function sendWords(words) {
+    const t = String(words ?? "").replace(/\s+$/, "");
+    if (t === "" || !stream.attached) return false;
+    screen.paste(t);
+    enterLater.restart();
+    if (drafts) delete drafts[target];
+    return true;
+  }
+  Timer { id: enterLater; interval: 60; onTriggered: screen.press(Qt.Key_Return, 0, "\r") }
+
+  TerminalCompose {
+    id: compose
+    objectName: "terminalCompose"
+    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+    anchors.margins: 8
+    colors: pane.colors
+    placeholder: "to " + (pane.agentName || stream.agent || "agent").toLowerCase() + "…"
+    canSend: stream.attached
+    imageDirs: pane.imageDirs
+    send: words => pane.sendWords(words)
+    pasteFiles: () => {
+      if (typeof screen.clipboardFiles !== "function") return false;
+      const files = Array.from(screen.clipboardFiles());
+      if (files.length === 0) return false;
+      pane.sendFiles(files);
+      compose.focusInput();
+      return true;
+    }
+    onAttach: urls => { pane.dropFiles(urls); compose.focusInput(); }
+    onLeave: screen.forceActiveFocus()
+    onNoted: text => { pane.note = text; noteFade.restart(); }
+    onTextChanged: if (pane.drafts && pane.target !== "") pane.drafts[pane.target] = text
   }
 
   // Files dropped on the terminal go to its machine (stream.put); each landed path is pasted, quoted when it needs it,
@@ -126,7 +172,7 @@ Item {
     visible: pane.note !== ""
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: 14
+    anchors.bottomMargin: compose.height + 22
     width: noteText.implicitWidth + 24
     height: noteText.implicitHeight + 12
     radius: height / 2

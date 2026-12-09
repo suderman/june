@@ -388,6 +388,9 @@ ShellRoot {
     linker.running = true;
     hide();
   }
+  // Where screenshots land (printscreen in Jon's NixOS config writes ~/media/screenshots), newest first for the
+  // terminal compose bar's picture button.
+  readonly property var screenshotDirs: ["media/screenshots", "Pictures/Screenshots", "Pictures"].map(d => "file://" + Quickshell.env("HOME") + "/" + d)
   // The device token, read afresh for each terminal stream's hello.
   function terminalToken() { tokenFile.reload(); return tokenFile.text().trim(); }
   // The module could not load: Herdr from now on.
@@ -2079,6 +2082,7 @@ ShellRoot {
       anchors.fill: parent
       anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin + 4 : 0
       ask: root.terminalAsk
+      imageDirs: root.screenshotDirs
       url: root.url
       token: () => root.terminalToken()
       board: root.agentsBoard

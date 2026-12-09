@@ -21,6 +21,10 @@ Item {
   property bool choosing: false
   // A page among the tabs rather than over everything: no dark ground or margins, and no close, since the tabs leave it.
   property bool docked: false
+  // What is written in each terminal's compose bar and not yet sent, by target, while June runs.
+  property var drafts: ({})
+  // Folders (file: URLs) whose newest image the compose bar's picture button attaches.
+  property var imageDirs: []
   // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
   property var ask: null
@@ -153,6 +157,10 @@ Item {
       source: "TerminalPane.qml"
       onStatusChanged: if (status === Loader.Error) overlay.unavailable()
       onLoaded: {
+        // Before the target, which reads the draft for it.
+        item.drafts = overlay.drafts;
+        item.imageDirs = Qt.binding(() => overlay.imageDirs);
+        item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;
         item.live = Qt.binding(() => overlay.open && overlay.live);

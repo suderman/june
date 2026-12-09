@@ -1,0 +1,187 @@
+// The terminal's compose bar, the phone's (TerminalPage.kt with ComposeBar.kt): + picks files, the picture button
+// attaches the newest image in the screenshot folders (the next newest on each further press, until the words go), and
+// the words go to the agent as one paste and then Enter. Enter sends; Shift+Enter or Alt+Enter adds a line; Escape
+// gives the keyboard back to the terminal. Files go to the terminal at once, as the phone's do, so their paths sit
+// before the words.
+import QtQuick
+import QtQuick.Controls
+import QtQml.Models
+import QtQuick.Dialogs
+import QtQuick.Shapes
+import Qt.labs.folderlistmodel
+
+Rectangle {
+  id: bar
+
+  // The pane's palette (TerminalPane.qml colors).
+  property var colors: ({ fg: "#E4E8F2", bg: "#1B1E2B", cursor: "#89B4FA" })
+  property string placeholder: "to agent…"
+  property bool canSend: false
+  // Folders, as file: URLs, whose newest image the picture button attaches.
+  property var imageDirs: []
+  property alias text: input.text
+  readonly property bool fieldFocused: input.activeFocus
+  // The one-line height, which the terminal keeps clear; more lines grow the bar up over the grid.
+  readonly property real oneLine: 46
+
+  // WORDS to send; whether they went.
+  property var send: words => false
+  // Local file URLs to send to the terminal.
+  signal attach(var urls)
+  // A paste in the words: whether the clipboard held files, which then went to the terminal.
+  property var pasteFiles: () => false
+  signal leave()
+  signal noted(string text)
+
+  // Images attached since the last send, so each press reaches one further back.
+  property var taken: ({})
+  function clear() { input.clear(); taken = ({}); }
+  function focusInput() { input.forceActiveFocus(); }
+
+  // The newest image in the folders not yet taken this turn, as a URL; "" when none is left.
+  function nextImage() {
+    let best = "", bestAt = -1;
+    for (let d = 0; d < folders.count; d++) {
+      const m = folders.objectAt(d);
+      if (!m) continue;
+      for (let i = 0; i < Math.min(m.count, 60); i++) {
+        const url = String(m.get(i, "fileUrl"));
+        if (taken[url]) continue;
+        const at = new Date(m.get(i, "fileModified")).getTime();
+        if (at > bestAt) { best = url; bestAt = at; }
+        break;
+      }
+    }
+    return best;
+  }
+  function attachRecent() {
+    const url = nextImage();
+    if (url === "") { noted("no more recent images"); return; }
+    const t = Object.assign({}, taken);
+    t[url] = true;
+    taken = t;
+    attach([url]);
+  }
+
+  Instantiator {
+    id: folders
+    model: bar.imageDirs
+    delegate: FolderListModel {
+      required property var modelData
+      folder: modelData
+      nameFilters: ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"]
+      showDirs: false
+      sortField: FolderListModel.Time
+    }
+  }
+
+  FileDialog {
+    id: picker
+    title: "Send to the terminal"
+    fileMode: FileDialog.OpenFiles
+    popupType: Popup.Item
+    onAccepted: bar.attach(Array.from(selectedFiles))
+  }
+
+  height: Math.min(Math.max(oneLine, input.contentHeight + 26), 6 * 20 + 26)
+  radius: 22
+  color: Qt.rgba(1, 1, 1, 0.06)
+  border.color: input.activeFocus ? Qt.alpha(colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
+  border.width: 1
+
+  component Glyph: Item {
+    id: glyph
+    property string d
+    property color tint
+    width: 20; height: 20
+    Shape {
+      width: 24; height: 24
+      scale: glyph.width / 24
+      transformOrigin: Item.TopLeft
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath { fillColor: glyph.tint; strokeWidth: -1; strokeColor: "transparent"; PathSvg { path: glyph.d } }
+    }
+  }
+  component Press: Rectangle {
+    id: press
+    property string d
+    property color tint
+    property bool active: true
+    signal clicked()
+    width: 34; height: 34; radius: 17
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 6
+    color: area.containsMouse && active ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+    Glyph { anchors.centerIn: parent; d: press.d; tint: press.tint }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked() }
+  }
+
+  Press {
+    id: plus
+    objectName: "terminalAttach"
+    anchors.left: parent.left; anchors.leftMargin: 6
+    d: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
+    tint: bar.colors.fg
+    onClicked: picker.open()
+  }
+  Press {
+    id: recent
+    objectName: "terminalRecentImage"
+    anchors.left: plus.right
+    d: "M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"
+    tint: Qt.alpha(bar.colors.fg, 0.6)
+    onClicked: bar.attachRecent()
+  }
+
+  ScrollView {
+    id: scroll
+    anchors.left: recent.right; anchors.leftMargin: 6
+    anchors.right: sendButton.left; anchors.rightMargin: 6
+    anchors.top: parent.top; anchors.bottom: parent.bottom
+    anchors.topMargin: 13; anchors.bottomMargin: 13
+    TextArea {
+      id: input
+      objectName: "terminalComposeField"
+      placeholderText: bar.placeholder
+      wrapMode: TextEdit.Wrap
+      padding: 0
+      font.pixelSize: 15
+      color: bar.colors.fg
+      placeholderTextColor: Qt.alpha(bar.colors.fg, 0.45)
+      selectionColor: Qt.alpha(bar.colors.cursor, 0.45)
+      background: null
+      Keys.onPressed: event => {
+        const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
+        if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          if (mods === Qt.ShiftModifier || mods === Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
+          if (mods === 0) { if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }
+        }
+        // A screenshot or copied files on the clipboard go to the terminal; words paste here as usual.
+        const pasting = (event.key === Qt.Key_V && (mods === Qt.ControlModifier || mods === Qt.MetaModifier)) || (event.key === Qt.Key_Insert && mods === Qt.ShiftModifier);
+        if (pasting && bar.pasteFiles()) { event.accepted = true; return; }
+        if (event.key === Qt.Key_V && mods === Qt.MetaModifier) { input.paste(); event.accepted = true; }
+      }
+    }
+  }
+
+  Rectangle {
+    id: sendButton
+    objectName: "terminalSend"
+    readonly property bool ready: bar.canSend && input.text.trim() !== ""
+    anchors.right: parent.right; anchors.rightMargin: 6
+    anchors.bottom: parent.bottom; anchors.bottomMargin: 6
+    width: 34; height: 34; radius: 17
+    color: ready ? bar.colors.cursor : Qt.rgba(1, 1, 1, 0.08)
+    Glyph {
+      anchors.centerIn: parent
+      d: "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"
+      tint: sendButton.ready ? bar.colors.bg : Qt.alpha(bar.colors.fg, 0.45)
+    }
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: sendButton.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (sendButton.ready && bar.send(input.text)) bar.clear()
+    }
+  }
+}
