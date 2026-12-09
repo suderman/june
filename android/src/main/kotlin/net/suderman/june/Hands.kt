@@ -52,6 +52,23 @@ class Hands : AccessibilityService() {
             stoppedUntil = 0L
         }
     }
+    // A new pairing (settings or ADB): drop the link and any wait, and dial again with the new address and token. A
+    // 4401 ends the retries, so without this a revoked device stays without hands until the service restarts. The
+    // broadcast carries the pairing, since this process keeps the preferences it read first and never sees the save.
+    private var fresh: Pairing? = null
+    private val paired = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (!connected) return
+            val url = intent.getStringExtra("url") ?: return
+            val token = intent.getStringExtra("token") ?: return
+            fresh = Pairing(url, token)
+            main.removeCallbacks(reconnect)
+            socket?.let { socket = null; it.close(1000, "paired again") }
+            backoff = 2_000L
+            connect()
+        }
+    }
+    private val reconnect = Runnable { connect() }
     private val hideBar = Runnable { bar?.visibility = android.view.View.GONE; tidy() }
 
     override fun onServiceConnected() {
@@ -59,6 +76,7 @@ class Hands : AccessibilityService() {
         Log.i(TAG, "hands: service connected")
         connected = true
         registerReceiver(resumed, android.content.IntentFilter(RESUME), RECEIVER_NOT_EXPORTED)
+        registerReceiver(paired, android.content.IntentFilter(PAIRED), RECEIVER_NOT_EXPORTED)
         connect()
     }
 
@@ -69,6 +87,7 @@ class Hands : AccessibilityService() {
     override fun onDestroy() {
         connected = false
         runCatching { unregisterReceiver(resumed) }
+        runCatching { unregisterReceiver(paired) }
         main.removeCallbacksAndMessages(null)
         socket?.close(1000, "hands withdrawn")
         socket = null
@@ -79,7 +98,7 @@ class Hands : AccessibilityService() {
 
     private fun connect() {
         if (!connected) return
-        val pairing = Pairing.load(this) ?: return retry()
+        val pairing = fresh ?: Pairing.load(this) ?: return retry()
         socket = client.newWebSocket(Request.Builder().url(pairing.url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send(JSONObject().put("op", "hello").put("requestId", "hands-${UUID.randomUUID()}").put("token", pairing.token).put("protocol", 1).toString())
@@ -118,7 +137,7 @@ class Hands : AccessibilityService() {
                     if (webSocket !== socket) return@post
                     socket = null
                     Log.i(TAG, "hands: link ended: ${code ?: "failure"} $reason")
-                    // 4401: the token was refused; pairing again starts the app's own link, and this one with the service.
+                    // 4401: the token was refused; pairing again starts the app's own link, and this one through PAIRED.
                     if (code != 4401) retry()
                 }
             }
@@ -126,7 +145,7 @@ class Hands : AccessibilityService() {
     }
 
     private fun retry() {
-        main.postDelayed({ connect() }, backoff)
+        main.postDelayed(reconnect, backoff)
         backoff = (backoff * 2).coerceAtMost(60_000L)
     }
 
@@ -444,10 +463,13 @@ class Hands : AccessibilityService() {
         /** Broadcasts within the app, across the hands' process: June's sheet closes; her hands may act again. */
         const val DISMISS = "net.suderman.june.DISMISS"
         const val RESUME = "net.suderman.june.RESUME"
+        const val PAIRED = "net.suderman.june.PAIRED"
 
         /** While now is before this, every action is refused: Jon tapped the bar. Opening June clears it. */
         @Volatile var stoppedUntil = 0L
 
         fun resume(context: android.content.Context) = context.sendBroadcast(Intent(RESUME).setPackage(context.packageName))
+        fun paired(context: android.content.Context, pairing: Pairing) = context.sendBroadcast(
+            Intent(PAIRED).setPackage(context.packageName).putExtra("url", pairing.url).putExtra("token", pairing.token))
     }
 }

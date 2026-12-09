@@ -95,11 +95,13 @@ object Delivery {
 
     /**
      * Jon saved a pairing, in settings or over ADB: a refused outbox may go again, whether the token, the address or
-     * neither changed, and the job is set before the screen closes. A pairing still refused pauses it again.
+     * neither changed, and the job is set before the screen closes. A pairing still refused pauses it again. June's
+     * hands dial again too, since a refusal stopped them.
      */
     fun paired(context: Context) {
         val app = context.applicationContext
         handOff(app) { queue(app).resume(); true }
+        Pairing.load(app)?.let { Hands.paired(app, it) }
     }
 
     /** Reads the outbox into [entries] and redraws the widget's line. */
