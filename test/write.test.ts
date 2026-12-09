@@ -67,7 +67,7 @@ test("a TODO goes last under the heading it concerns, written once, with dates s
 	const id = /^:ID: {7}([0-9a-f-]{36})$/m.exec(written)?.[1];
 	assert.ok(id, "a new task gets an ID as org-id writes it");
 	assert.equal(
-		written.replace(/^:JUNE_AUTHOR_.*\n/gm, ""),
+		written,
 		SCHOOL.replace("- Office: 555-0100\n\n", `- Office: 555-0100\n\n** TODO Leave to pick up the kids\nDEADLINE: <2026-10-30 Fri 15:25> SCHEDULED: <2026-10-30 Fri 15:00>\n:PROPERTIES:\n:ID:       ${id}\n:JUNE_CREATED: yes\n:END:\n`),
 		"both dates are written with the heading",
 	);
@@ -88,7 +88,7 @@ test("without a parent, a TODO is a first heading after the preamble, newest fir
 	t.after(f.cleanup);
 	await f.writes.addTask({ file: "work/home/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
 	assert.equal(
-		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, "").replace(/^:JUNE_AUTHOR_.*\n/gm, ""),
+		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, ""),
 		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:JUNE_CREATED: yes\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
 	);
 	assert.deepEqual(f.runs.map((argv) => argv.slice(0, 3)), [["org-edit", "add-task", f.garden]]);
@@ -101,7 +101,7 @@ test("a plain heading has no keyword, sits where a TODO would, and is written on
 	assert.equal((await f.writes.addTask(meeting)).written, true);
 	assert.equal((await f.writes.addTask(meeting)).written, false);
 	assert.equal(
-		(await readFile(f.garden, "utf8")).replace(/^:PROPERTIES:\n(?::JUNE_AUTHOR_[^\n]+\n)+:END:\n/gm, ""),
+		await readFile(f.garden, "utf8"),
 		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* Garden planning meeting\n- [[file:2026-10-30-planning/notes.txt][Transcript]]\n\n* PROG Build the raised beds\nCedar, not pine.\n",
 	);
 });
@@ -133,7 +133,7 @@ test("a note joins the end of a heading's own text, once, and keeps the Org layo
 	await f.writes.addNote("life/school.org", "Pickup", "From Monday, doors open at 15:20.");
 	await f.writes.addNote("life/school.org", "id:trip-1", "Permission slip due Friday.");
 	assert.equal(
-		(await readFile(f.school, "utf8")).replace(/^:PROPERTIES:\n(?::JUNE_AUTHOR_[^\n]+\n)+:END:\n/gm, "").replace(/^:JUNE_AUTHOR_.*\n/gm, ""),
+		await readFile(f.school, "utf8"),
 		SCHOOL.replace("Doors open at 15:30.\n", "Doors open at 15:30.\n\nFrom Monday, doors open at 15:20.\n").replace(":END:\n", ":END:\nPermission slip due Friday.\n"),
 		"before the subheading, with no blank line after a drawer",
 	);

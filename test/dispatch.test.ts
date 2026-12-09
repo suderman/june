@@ -70,7 +70,7 @@ test("a queued task is a new first heading with its agent and host in the drawer
 	assert.equal(text.match(/^\* AUTO /gm)?.length, 1);
 	assert.match(
 		text,
-		/Repositories:\n- portal: \[\[file:~\/src\/studio\/portal\/\]\[local\]\]\n\n\* AUTO Investigate the flaky login test\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:END:\nJune queued this because Alex asked for it.\n\n\*\* Scope\nFind why login fails one run in ten.\n\n\* PROG Existing thread\n/,
+		/Repositories:\n- portal: \[\[file:~\/src\/studio\/portal\/\]\[local\]\]\n\n\* AUTO Investigate the flaky login test\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\nJune queued this because Alex asked for it.\n\n\*\* Scope\nFind why login fails one run in ten.\n\n\* PROG Existing thread\n/,
 	);
 });
 
@@ -134,7 +134,7 @@ test("a scheduled task is written with its SCHEDULED line in the one save, and a
 	assert.deepEqual([first.written, first.scheduled], [true, "<2036-01-01 Tue 06:00>"]);
 	assert.deepEqual(f.runs.filter((argv) => argv[0] !== "org-edit"), [], "queueing alone starts nothing");
 	const text = await readFile(f.project, "utf8");
-	assert.match(text, /^\* AUTO Investigate the flaky login test\nSCHEDULED: <2036-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:END:\n/m);
+	assert.match(text, /^\* AUTO Investigate the flaky login test\nSCHEDULED: <2036-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\n/m);
 	// A later resume can replace JUNE_REQUEST. The deterministic ID still finds the original creation.
 	const resumed = text.replace(":JUNE_REQUEST: inst:7", ":JUNE_REQUEST: new-resume");
 	await writeFile(f.project, resumed);
@@ -167,7 +167,7 @@ test("queue renders its scheduling and approval metadata in dispatcher layout", 
 	const f = await fixture();
 	t.after(f.cleanup);
 	const queued = await f.dispatch.queue({ ...request, body: "Body.", review: "agent", shareDir: true, agent: "claude", scheduled: "2036-01-01 06:00" });
-	assert.equal((await readFile(f.project, "utf8")).replace(/^:JUNE_QUEUE_HASH: [0-9a-f]{64}\n/m, ""), PROJECT.replace("* PROG", (
+	assert.equal(await readFile(f.project, "utf8"), PROJECT.replace("* PROG", (
 		`* AUTO ${request.title}\nSCHEDULED: <2036-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: ${queued.id}\n:AGENT: claude\n` +
 		":HOST: kit\n:JUNE_REQUEST: inst:7\n:SHARE_DIR: yes\n:REVIEW: agent\n:END:\nBody.\n\n* PROG"
 	)));
@@ -1004,7 +1004,7 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	}
 	const before = await readFile(f.project, "utf8");
 	assert.equal((await writes.addTask({ file: task.file, title: "Existing thread" })).written, false);
-	assert.equal((await readFile(f.project, "utf8")).replace(/:PROPERTIES:\n:JUNE_AUTHOR_[^\n]+\n:END:\n/g, ""), before, "only the receipt is added to a reused task");
+	assert.equal(await readFile(f.project, "utf8"), before, "a reused task is left as it was");
 	f.run(["org-edit", "todo", f.project, "Existing thread", "HOLD", "--expect", "PROG"]);
 	await f.dispatch.resume({ ...resume, heading: "Existing thread", expected: "HOLD", key: "inst:alex" }, idleHerdr);
 	f.run(["org-edit", "todo", f.project, "Existing thread", "EVAL", "--expect", "AUTO"]);

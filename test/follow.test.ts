@@ -517,7 +517,7 @@ test("june_improve writes the user's words, June's reading, and the transcript c
 	const before = Date.now();
 	assert.equal((await ask(tmp.paths.socket, "can you get that fixed?")).text, "Queued a fix.");
 	const text = await readFile(file, "utf8");
-	assert.match(text, /^\* AUTO Let June give timed updates\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: claude\n:HOST: lab\n:JUNE_REQUEST: inst:\d+\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:DIR: \/.+\n:END:\nQueued by June: /m);
+	assert.match(text, /^\* AUTO Let June give timed updates\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: claude\n:HOST: lab\n:JUNE_REQUEST: inst:\d+\n:DIR: \/.+\n:END:\nQueued by June: /m);
 	assert.match(text, /In their words: «why can't you update me every 5 minutes\?»/);
 	const since = Date.parse(/--since (\S+) --detail/.exec(text)![1]!);
 	assert.ok(Math.abs(since - (before - 20 * min)) < 5000, "the transcript starts where the exchange began");
@@ -525,7 +525,7 @@ test("june_improve writes the user's words, June's reading, and the transcript c
 
 	assert.equal((await ask(tmp.paths.socket, "give Bolt the follow-up on cog")).text, "Queued a follow-up.");
 	const queued = await readFile(file, "utf8");
-	assert.match(queued, /^\* AUTO Send a remote follow-up to Bolt\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENTS: bolt pi\n:HOST: cog\n:JUNE_REQUEST: inst:\d+\n:JUNE_QUEUE_HASH: [0-9a-f]{64}\n:END:\nQueued by June: /m);
+	assert.match(queued, /^\* AUTO Send a remote follow-up to Bolt\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENTS: bolt pi\n:HOST: cog\n:JUNE_REQUEST: inst:\d+\n:END:\nQueued by June: /m);
 	assert.equal(queued.match(/The conversation is on lab: read it there with =june transcript/g)?.length, 2, "the transcript stays on the daemon host");
 	assert.doesNotMatch(queued, /:REVIEW: no/, "review stays on");
 	assert.equal((await ask(tmp.paths.socket, "try an unknown worker")).text, "No such worker.");

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { exportArgv, loadAgenda, type Task } from "../src/board.ts";
@@ -286,9 +287,26 @@ Original queue body.
 		assert.equal(JSON.parse(await cli(command, f.file, JSON.stringify(reordered))).written, false);
 		assert.equal(await readFile(f.file, "utf8"), before);
 	}
-	const unhashed = (await readFile(f.file, "utf8")).replace(/^(:JUNE_AUTHOR_NOTE_[^:]+:) +[0-9a-f]{64}$/m, "$1 yes");
+	// A receipt an older org-edit left in the drawer still decides its request's replay.
+	const receipts = join(f.clean.XDG_STATE_HOME!, "org-dispatch", "receipts");
+	const path = await realpath(f.file);
+	const ledger = (command: string, request: string) =>
+		join(receipts, `${createHash("sha256").update([command, path, request].join("\0")).digest("hex")}.json`);
+	const legacy = { request: "legacy:note", heading: "Davy’s cake", text: "Legacy note." };
+	assert.equal(JSON.parse(await warm("add-note", f.file, JSON.stringify(legacy))).written, true);
+	const { fingerprint } = JSON.parse(await readFile(ledger("add-note", legacy.request), "utf8"));
+	await rm(ledger("add-note", legacy.request));
+	const property = `:JUNE_AUTHOR_NOTE_${createHash("sha256").update(legacy.request).digest("hex")}:`;
+	const inDrawer = (await readFile(f.file, "utf8")).replace("* TODO Davy’s cake\n", `* TODO Davy’s cake\n:PROPERTIES:\n${property} ${fingerprint}\n:END:\n`);
+	await writeFile(f.file, inDrawer.replace("Legacy note.", "Jon reworded the legacy note."));
+	for (const run of [warm, cli]) {
+		assert.equal(JSON.parse(await run("add-note", f.file, JSON.stringify(legacy))).written, false);
+		await assert.rejects(run("add-note", f.file, JSON.stringify({ ...legacy, text: "Other." })), /request key reused with different content/);
+	}
+	assert.equal(await readFile(f.file, "utf8"), inDrawer.replace("Legacy note.", "Jon reworded the legacy note."));
+	const unhashed = inDrawer.replace(`${property} ${fingerprint}`, `${property} yes`);
 	await writeFile(f.file, unhashed);
-	await assert.rejects(warm("add-note", f.file, JSON.stringify(cases[3][1])), /cannot verify request key/);
+	await assert.rejects(warm("add-note", f.file, JSON.stringify(legacy)), /cannot verify request key/);
 	assert.equal(await readFile(f.file, "utf8"), unhashed);
 });
 
@@ -355,6 +373,84 @@ test("a fingerprinted queue request replays after a claim and ordinary Org edits
 			await assert.rejects(run("queue-task", f.file, JSON.stringify({ ...spec, ...change })), /request key reused with different content/);
 		assert.equal(await readFile(f.file, "utf8"), edited);
 	}
+});
+
+test("receipts live in the dispatcher's state, and a killed write replays from the file's side of the publish", { skip: !hasEmacs }, async (t) => {
+	const f = await fixture({ ORG_DISPATCH_HOSTS: "kit", ORG_DISPATCH_JUNE: "/nonexistent" });
+	t.after(f.cleanup);
+	await mkdir(f.clean.JUNE_CONFIG_DIR!);
+	await writeFile(join(f.clean.JUNE_CONFIG_DIR!, "config.json"), JSON.stringify({ org: { root: f.root, agendaFiles: f.list } }));
+	const edit = join(import.meta.dirname, "../org/edit/org-edit");
+	const cli = async (...args: string[]) => JSON.parse((await f.run(["bash", edit, ...args], 60_000)).trimEnd().split("\n").at(-1)!);
+	const warm = async (...args: string[]) => JSON.parse((await f.worker.edit(args, 5)).trimEnd().split("\n").at(-1)!);
+	const receipts = join(f.clean.XDG_STATE_HOME!, "org-dispatch", "receipts");
+	const path = await realpath(f.file);
+	const receiptFile = (command: string, request: string) =>
+		join(receipts, `${createHash("sha256").update([command, path, request].join("\0")).digest("hex")}.json`);
+	const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+	// Nothing June keeps for a replay reaches the drawer.
+	assert.equal((await warm("queue-task", f.file, JSON.stringify({ request: "r:queue", title: "Queued work", host: "kit", body: "Body." }))).written, true);
+	assert.equal((await warm("add-task", f.file, JSON.stringify({ request: "r:task", title: "Captured TODO", deadline: "2026-10-02" }))).written, true);
+	assert.equal((await cli("add-heading", f.file, JSON.stringify({ request: "r:heading", title: "Meeting notes", body: "Who came." }))).written, true);
+	const beforeNote = await readFile(f.file, "utf8");
+	assert.equal((await cli("add-note", f.file, JSON.stringify({ request: "r:note", heading: "Plan the party", text: "Balloons." }))).written, true);
+	const written = await readFile(f.file, "utf8");
+	assert.doesNotMatch(written, /JUNE_AUTHOR_|JUNE_QUEUE_HASH/);
+	assert.match(written, /^\* Meeting notes\nWho came\.$/m, "a plain heading needs no drawer");
+	assert.match(written, /^\* TODO Captured TODO\nDEADLINE: <2026-10-02 Fri>\n:PROPERTIES:\n:ID: {7}[0-9a-f-]{36}\n:JUNE_CREATED: yes\n:END:$/m);
+	assert.equal((await stat(receipts)).mode & 0o777, 0o700);
+	assert.deepEqual((await readdir(receipts)).sort(), ["add-heading:r:heading", "add-note:r:note", "add-task:r:task", "queue-task:r:queue"]
+		.map((key) => { const [command, ...rest] = key.split(":"); return receiptFile(command!, rest.join(":")).split("/").at(-1)!; }).sort());
+	const note = JSON.parse(await readFile(receiptFile("add-note", "r:note"), "utf8"));
+	assert.equal((await stat(receiptFile("add-note", "r:note"))).mode & 0o777, 0o600);
+	assert.equal(note.status, "written");
+	assert.equal(note.before, sha(beforeNote));
+	assert.equal(note.after, sha(written));
+
+	// A note whose text is already there is recorded without touching the file.
+	const unchanged = await stat(f.file);
+	assert.equal((await warm("add-note", f.file, JSON.stringify({ request: "r:again", heading: "Plan the party", text: "Balloons." }))).written, false);
+	assert.deepEqual([(await stat(f.file)).ino, (await stat(f.file)).mtimeMs], [unchanged.ino, unchanged.mtimeMs]);
+	await assert.rejects(warm("add-note", f.file, JSON.stringify({ request: "r:again", heading: "Plan the party", text: "Other." })), /request key reused with different content/);
+
+	// Killed after the publish, before the receipt said so: the file shows the write happened.
+	await writeFile(receiptFile("add-note", "r:note"), JSON.stringify({ ...note, status: "writing" }));
+	for (const run of [warm, cli]) assert.equal((await run("add-note", f.file, JSON.stringify({ request: "r:note", heading: "Plan the party", text: "Balloons." }))).written, false);
+	assert.equal(JSON.parse(await readFile(receiptFile("add-note", "r:note"), "utf8")).status, "written");
+	assert.equal(await readFile(f.file, "utf8"), written);
+
+	// Killed before the publish: the file is still as it was, so the write happens now, once.
+	const withoutNote = written.replace("\nBalloons.\n", "\n");
+	assert.notEqual(withoutNote, written);
+	await writeFile(f.file, withoutNote);
+	await writeFile(receiptFile("add-note", "r:note"), JSON.stringify({ ...note, status: "writing", before: sha(withoutNote), after: sha(written) }));
+	assert.equal((await cli("add-note", f.file, JSON.stringify({ request: "r:note", heading: "Plan the party", text: "Balloons." }))).written, true);
+	assert.equal(await readFile(f.file, "utf8"), written);
+	assert.equal((await warm("add-note", f.file, JSON.stringify({ request: "r:note", heading: "Plan the party", text: "Balloons." }))).written, false);
+
+	// Killed, and the file changed before the rerun: neither side can be shown, so nothing is written.
+	const elsewhere = written.replace("* TODO Davy’s cake", "* TODO Davy’s cake\nJon added this.");
+	await writeFile(f.file, elsewhere);
+	await writeFile(receiptFile("add-note", "r:note"), JSON.stringify({ ...note, status: "writing", before: sha(withoutNote), after: sha(written) }));
+	for (const run of [warm, cli])
+		await assert.rejects(run("add-note", f.file, JSON.stringify({ request: "r:note", heading: "Plan the party", text: "Balloons." })), /cannot tell whether request r:note was written/);
+	assert.equal(await readFile(f.file, "utf8"), elsewhere);
+
+	// A replay after the heading was removed reports it and writes nothing again.
+	const removed = elsewhere.replace(/^\* AUTO Queued work\n(?:.*\n)*?Body\.\n\n/m, "").replace("* Meeting notes\nWho came.\n\n", "");
+	assert.doesNotMatch(removed, /Queued work|Meeting notes/);
+	await writeFile(f.file, removed);
+	assert.deepEqual(await warm("queue-task", f.file, JSON.stringify({ request: "r:queue", title: "Queued work", host: "kit", body: "Body." })),
+		{ id: JSON.parse(await readFile(receiptFile("queue-task", "r:queue"), "utf8")).id, written: false, heading: "AUTO Queued work" });
+	assert.deepEqual(await cli("add-heading", f.file, JSON.stringify({ request: "r:heading", title: "Meeting notes", body: "Who came." })), { heading: "Meeting notes", written: false });
+	assert.equal(await readFile(f.file, "utf8"), removed);
+	// A renamed TODO is still found by its ID.
+	const renamed = removed.replace("* TODO Captured TODO", "* TODO Renamed TODO");
+	await writeFile(f.file, renamed);
+	assert.deepEqual(await cli("add-task", f.file, JSON.stringify({ request: "r:task", title: "Captured TODO", deadline: "2026-10-02" })),
+		{ heading: "Renamed TODO", written: false, planning: "* TODO Renamed TODO\nDEADLINE: <2026-10-02 Fri>" });
+	assert.equal(await readFile(f.file, "utf8"), renamed);
 });
 
 test("one resident author follows changed, invalid and removed Org zones", { skip: !hasEmacs }, async (t) => {
