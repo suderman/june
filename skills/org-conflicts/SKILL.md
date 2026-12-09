@@ -11,7 +11,7 @@ description: >
 
 # Org conflicts
 
-~/org syncs between kit, cog, and Jon's phone. When two of them change a file
+~/org syncs between kit, cog, bot, and Jon's phone. When two of them change a file
 before syncing, Syncthing keeps one version as the live file and renames the
 other to a conflict copy beside it. Most copies add nothing; a few hold edits
 the live file lacks. Resolve them yourself, confidently, and keep going. Jon

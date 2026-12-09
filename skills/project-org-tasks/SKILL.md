@@ -18,7 +18,7 @@ description: >
 Keep Jon's Org project record in step with substantive work. The project file
 is the canonical planning record for a logical project or workstream. It is not
 a transcript, agent scratchpad, repository README, or substitute for source
-control. ~/org syncs between kit, cog, and Jon's phone through Syncthing.
+control. ~/org syncs between kit, cog, bot, and Jon's phone through Syncthing.
 
 ## Activation
 
@@ -153,18 +153,19 @@ another run.
 
 ### Hosts
 
-Org syncs between hosts; `org-work` does not. kit is the desktop and home of
-most work; cog is the laptop, often asleep or offline. `ssh kit` and `ssh cog`
-work in either direction for an hour after Jon unlocks his SSH key.
+Org syncs between hosts; `org-work` does not. bot is the always-on mini PC
+that runs June and most unattended work; kit is Jon's desktop, usually on;
+cog is the laptop, often asleep or offline. `ssh kit`, `ssh cog` and `ssh bot`
+work between them for an hour after Jon unlocks his SSH key.
 
 - Name the host in every runtime reference, since a bare path opens an empty
-  folder on the other machine: `[[file:~/.local/state/org-work/...][kit: <slug>]]`,
+  folder on another machine: `[[file:~/.local/state/org-work/...][kit: <slug>]]`,
   or `kit:~/.local/state/org-work/...` in verbatim text.
-- Before using a thread's runtime files, check `hostname`. If they are on the
-  other host, reach them over SSH. If the key is refused, ask Jon to unlock it
+- Before using a thread's runtime files, check `hostname`. If they are on
+  another host, reach them over SSH. If the key is refused, ask Jon to unlock it
   rather than working around it. Do not rebuild or copy a tree to continue elsewhere without saying in
   the thread which copy is current.
-- Put scheduled or long-running work on kit unless Jon says otherwise.
+- Put scheduled or long-running work on bot unless Jon says otherwise.
 
 ### Jobs that outlive the session
 
@@ -377,8 +378,8 @@ finish` moves that run's links into `:LOGBOOK:` and removes the section.
 An `AUTO` heading in one of Jon's agenda files (`org-agenda-files`) is run
 unattended by `org-dispatch` on the host its property drawer names in `:HOST:`,
 with the agent in `:AGENT:`. When either is missing, the dispatcher fills it in
-when it claims the task, as it does `:ID:`: from one host tag (`:kit:`, `:cog:`,
-`:lux:`) or agent tag (`:pi:`, `:claude:`) on the heading or in `#+FILETAGS`,
+when it claims the task, as it does `:ID:`: from one host tag (`:bot:`, `:kit:`,
+`:cog:`) or agent tag (`:pi:`, `:claude:`) on the heading or in `#+FILETAGS`,
 else from June's `dispatch.host` and `dispatch.agent` defaults. Two host or two
 agent tags hold the task until fixed; once the drawer is set, tags are only
 decoration. Both pi and Claude Code can be started. A task runs once its text has stopped changing for
