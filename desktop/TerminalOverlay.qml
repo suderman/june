@@ -19,6 +19,28 @@ Item {
   // The terminal on show, {host, terminal, link}; the board's first agent when none was chosen.
   property var target: null
   property bool choosing: false
+  // Asking before "Close pane" ends the program and removes its pane.
+  property bool confirming: false
+  property bool closing: false
+  // The agent on show by name, for the question.
+  readonly property string label: current ? current.name + " (" + current.detail + ")" : (target?.link ?? "").replace(/^herdr:/, "")
+  function closePane() {
+    confirming = false;
+    const s = pane?.stream;
+    if (!s) return;
+    closing = true;
+    pane.note = "closing pane…";
+    const key = pane.target;
+    const next = agents.find(a => !Terms.isTarget(a, target)) ?? null;
+    s.kill(error => {
+      closing = false;
+      if (error) { if (pane) pane.note = "close failed: " + error; return; }
+      delete drafts[key];
+      if (pane) pane.note = "";
+      if (next) choose(next);
+      else close();
+    });
+  }
   // A page among the tabs rather than over everything: no dark ground or margins, and no close, since the tabs leave it.
   property bool docked: false
   // What is written in each terminal's compose bar and not yet sent, by target, while June runs.
@@ -148,6 +170,13 @@ Item {
         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         LineButton {
+          objectName: "terminalClosePane"
+          label: overlay.closing ? "Closing…" : "Close pane"
+          danger: true
+          visible: (overlay.pane?.stream?.attached ?? false) || overlay.closing
+          onClicked: if (!overlay.closing) overlay.confirming = true
+        }
+        LineButton {
           objectName: "terminalHerdr"
           label: "Open in Herdr"
           visible: overlay.current !== null || (overlay.target?.link ?? "") !== ""
@@ -240,9 +269,52 @@ Item {
     }
   }
 
+  // "Close pane?", as the phone asks it: a working agent, or one on a task, is named as such.
+  Rectangle {
+    objectName: "terminalConfirm"
+    visible: overlay.confirming
+    anchors.fill: card
+    z: 20
+    color: Qt.rgba(0, 0, 0, 0.6)
+    MouseArea { anchors.fill: parent; onClicked: overlay.confirming = false }
+    Keys.onEscapePressed: overlay.confirming = false
+    onVisibleChanged: if (visible) forceActiveFocus(); else overlay.focusScreen()
+    Rectangle {
+      anchors.centerIn: parent
+      width: Math.min(parent.width - 48, 440)
+      height: question.implicitHeight + 40
+      radius: 10
+      color: "#242838"
+      border.color: Qt.rgba(1, 1, 1, 0.12)
+      MouseArea { anchors.fill: parent }
+      Column {
+        id: question
+        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20
+        spacing: 14
+        Text { text: "Close pane?"; color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 15; font.bold: true }
+        Text {
+          objectName: "terminalConfirmText"
+          width: parent.width
+          wrapMode: Text.Wrap
+          color: "#B8C0D2"; font.family: "CommitMono"; font.pixelSize: 13
+          text: overlay.current?.status === "working" || (overlay.current?.task ?? "") !== ""
+            ? overlay.label + " is " + (overlay.current.status === "working" ? "currently working" : "linked to a task") + ". Closing kills its terminal and removes the pane without changing Org task state."
+            : "End the terminal program and remove " + overlay.label + " from Herdr?"
+        }
+        Row {
+          anchors.right: parent.right
+          spacing: 8
+          LineButton { objectName: "terminalConfirmCancel"; label: "Cancel"; onClicked: overlay.confirming = false }
+          LineButton { objectName: "terminalConfirmClose"; label: "Close pane"; danger: true; onClicked: overlay.closePane() }
+        }
+      }
+    }
+  }
+
   component LineButton: Rectangle {
     id: button
     property string label: ""
+    property bool danger: false
     signal clicked()
     width: text.implicitWidth + 24
     height: 30
@@ -250,7 +322,7 @@ Item {
     color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
     Accessible.role: Accessible.Button
     Accessible.name: label
-    Text { id: text; anchors.centerIn: parent; text: button.label; color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13 }
+    Text { id: text; anchors.centerIn: parent; text: button.label; color: button.danger ? "#F38BA8" : "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13 }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
   }
 }

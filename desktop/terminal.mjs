@@ -33,6 +33,7 @@ export function terminalAgents(board) {
 			folder: typeof w.cwd === "string" ? w.cwd.replace(/\/+$/, "").split("/").pop() : "",
 			title: typeof w.title === "string" ? w.title : "",
 			session: typeof w.session === "string" ? w.session : "",
+			task: typeof w.taskKey === "string" ? w.taskKey : "",
 			changedAt: Number(w.changedAt) || 0,
 		});
 	}

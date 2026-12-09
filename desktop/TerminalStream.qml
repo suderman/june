@@ -114,8 +114,22 @@ QtObject {
     text({ op: "put", id: id, name: name, data: data });
   }
 
+  // Ending the terminal's program and removing its pane (herdr-core's terminal.kill and terminal.rm); DONE hears ""
+  // or why not. The daemon then closes the stream, which stays closed rather than trying again.
+  property var killing: null
+  function kill(done) {
+    if (!attached || socket.status !== WebSocket.Open) { done("not attached"); return; }
+    killing = done;
+    text({ op: "kill" });
+  }
+
   function received(m) {
-    if (m.type === "put") {
+    if (m.type === "killed") {
+      const done = killing;
+      killing = null;
+      if (!m.error) ending = { closed: "pane closed" };
+      if (done) done(m.error ?? "");
+    } else if (m.type === "put") {
       const done = puts[m.id];
       delete puts[m.id];
       if (done) done(m.path ?? "", m.path ? "" : (m.error || "not sent"));
@@ -144,6 +158,7 @@ QtObject {
     const waiting = puts;
     puts = ({});
     for (const id in waiting) waiting[id]("", "connection lost");
+    if (killing) { const done = killing; killing = null; done("connection lost"); }
     const e = ending;
     ending = null;
     if (!running) return;

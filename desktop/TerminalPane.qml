@@ -286,19 +286,33 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.top: parent.top
     anchors.topMargin: 14
-    width: statusText.implicitWidth + 24
     height: statusText.implicitHeight + 12
     radius: height / 2
     color: Qt.rgba(0, 0, 0, 0.55)
+    // Once it has ended, another attach (a session that was resumed, a terminal that came back).
+    width: statusRow.implicitWidth + 24
+    Row {
+      id: statusRow
+      anchors.centerIn: parent
+      spacing: 12
     Text {
       id: statusText
-      anchors.centerIn: parent
       color: pane.colors.fg
       font.family: "CommitMono"
       font.pixelSize: 13
       text: stream.state === "connecting" ? "connecting…"
         : stream.state === "dropped" ? "reconnecting" + (stream.reason ? ": " + stream.reason : "…")
         : stream.reason || "closed"
+    }
+    Text {
+      objectName: "terminalRetry"
+      visible: stream.state === "closed"
+      text: "try again"
+      color: pane.colors.cursor
+      font.family: "CommitMono"
+      font.pixelSize: 13
+      MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: pane.restart() }
+    }
     }
   }
 
