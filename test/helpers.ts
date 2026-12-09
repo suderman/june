@@ -234,3 +234,12 @@ export function hcStatus(status: string | null, calls?: string[][]) {
 		return JSON.stringify({ address: "t1", state: "live", status: status === null ? null : { state: status }, labels: {} });
 	};
 }
+
+/** A LOGBOOK with one change to STATE at epoch SECONDS in the local zone, noting LINE as its headline, as org-dispatch logs a report. */
+export function orgReport(state: string, seconds: number, line?: string, from = "PROG"): string {
+	const d = new Date(seconds * 1000);
+	const p = (n: number) => String(n).padStart(2, "0");
+	const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
+	const stamp = `[${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${day} ${p(d.getHours())}:${p(d.getMinutes())}]`;
+	return `:LOGBOOK:\n- State ${`"${state}"`.padEnd(12)} from ${`"${from}"`.padEnd(12)} ${stamp}${line ? ` \\\\\n  ${line}` : ""}\n:END:\n`;
+}

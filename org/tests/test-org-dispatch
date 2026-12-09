@@ -32,6 +32,16 @@ printf '#!/bin/sh\nexit 1\n' >"$fixture/bin/hc"
 chmod +x "$fixture/bin/hc"
 
 dispatch="$org/dispatch/org-dispatch"
+# The task's state, then its newest logged state and that entry's headline, as June reads its report.
+report() {
+  emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
+    (let ((file (org-dispatch--find \"$1\")))
+      (with-current-buffer (find-file-noselect file)
+        (org-mode)
+        (goto-char (org-find-property \"ID\" \"$1\"))
+        (let ((r (org-dispatch--report)))
+          (princ (format \"%s %s %s\" (org-get-todo-state) (plist-get r :state) (or (plist-get r :text) \"-\"))))))" 2>/dev/null
+}
 failures=0
 
 check() {
@@ -260,32 +270,32 @@ check "finish logs the run with its session" line "$repeat_file" "\[\[herdr:kit/
 check "finish keeps ORG_DISPATCH_LOG_KEEP entries" bash -c "[[ \$(grep -c '^- State \"DONE\"' '$repeat_file') -eq 2 ]]"
 check "finish archives the oldest entry" line "$ORG_DISPATCH_ROOT/archive.org" "^  First run.$"
 check "the archive names the task" line "$ORG_DISPATCH_ROOT/archive.org" "^:ARCHIVE_ID: 00000000-0000-0000-0000-000000000005$"
-check "a repeat keeps only this run's headline in its drawer" line "$repeat_file" '^:HEADLINE: *Checked again\. Nothing changed!$'
-check "a repeat binds its headline to DONE, not its next AUTO" line "$repeat_file" '^:HEADLINE_STATE: *DONE$'
-check "finish stamps the report in Unix seconds" line "$repeat_file" '^:HEADLINE_AT: *[0-9][0-9]*\.[0-9][0-9]*$'
+check "a repeat's run is its one LOGBOOK entry, with no report in its drawer" lacks "$(<"$repeat_file")" '^:\(HEADLINE[A-Z_]*\|DISPATCH_FINISH\):'
+check "a repeat logs no second entry for its headline" lacks "$(<"$repeat_file")" "Checked again"
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (with-current-buffer (find-file-noselect \"$repeat_file\")
     (goto-char (point-min))
     (org-dispatch--claim (org-dispatch--task) \"p1\" \"new-session\"))" >/dev/null 2>&1
 check "claiming the next repeat clears its headline and stamp" bash -c "! grep -q '^:HEADLINE' '$repeat_file'"
 run finish 00000000-0000-0000-0000-000000000005 DONE "Still no change." --headline "Fresh check. Still no change!" >/dev/null
-check "the next repeat replaces the headline" line "$repeat_file" '^:HEADLINE: *Fresh check\. Still no change!$'
+check "the next repeat logs its own run" bash -c "[[ \$(grep -c '^- State \"DONE\"' '$repeat_file') -eq 2 ]] && grep -q 'p1\\].* Still no change\\.$' '$repeat_file'"
 out=$(run finish 00000000-0000-0000-0000-000000000006 DONE "Done." --headline "Done, checks pass!")
 check "finish turns DONE into EVAL when Jon reviews" has "$out" "is now EVAL"
-check "finish records the worker's exact headline even when DONE becomes EVAL" line "$repeat_file" '^:HEADLINE: *Done, checks pass!$'
-check "finish leaves the note separate from the headline" line "$repeat_file" '^:DISPATCH_FINISH: *Done\.$'
-check "review coercion binds the headline to EVAL" line "$repeat_file" '^:HEADLINE_STATE: *EVAL$'
+check "finish logs the worker's exact headline as the note of its EVAL" bash -c "grep -A1 '^- State \"EVAL\" *from \"PROG\" *\[[^]]*\] \\\\\\\\$' '$repeat_file' | grep -qx '  Done, checks pass!'"
+check "finish puts the note in Dialog as the worker's word" line "$repeat_file" '^- Agent \[[^]]*\]: Done\.$'
+check "finish keeps no report in the drawer" lacks "$(<"$repeat_file")" '^:\(HEADLINE[A-Z_]*\|DISPATCH_FINISH\):'
+check "the report is the newest entry, read back" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL Done, checks pass!$'
 run finish 00000000-0000-0000-0000-000000000006 HOLD "Which copy should I keep?" --headline "I'm stuck. Which copy do I keep?" >/dev/null
-check "HOLD records a fresh headline" line "$repeat_file" "^:HEADLINE: *I'm stuck\. Which copy do I keep?$"
+check "HOLD logs a fresh headline" has "$(report 00000000-0000-0000-0000-000000000006)" "^HOLD HOLD I'm stuck\. Which copy do I keep?$"
 check "HOLD keeps its question in Dialog" line "$repeat_file" '^- Agent .*: Which copy should I keep?$'
-check "HOLD replaces the previous headline state" line "$repeat_file" '^:HEADLINE_STATE: *HOLD$'
+check "HOLD logs a second entry, keeping the first" bash -c "[[ \$(grep -c '^- State \"\(EVAL\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
 check "finish refuses a multiline headline" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline $'two\nlines')" '--headline needs one non-empty line'
 check "finish refuses an empty headline" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline '')" '--headline needs one non-empty line'
 check "finish refuses a headline it would have to trim" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline ' padded ')" '--headline needs one non-empty line'
 check "finish refuses a missing headline argument" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline)" '--headline needs one non-empty line'
 run finish 00000000-0000-0000-0000-000000000006 EVAL "Legacy finish, no headline." >/dev/null
-check "a legacy finish removes a previous headline" lacks "$(grep '^:HEADLINE:' "$repeat_file")" "I'm stuck"
-check "a legacy finish also clears the freshness binding" bash -c "! grep -Eq '^:HEADLINE_STATE: *(EVAL|HOLD)$' '$repeat_file'"
+check "a finish without a headline leaves no current report" has "$(report 00000000-0000-0000-0000-000000000006)" "^EVAL HOLD I'm stuck"
+check "a finish to another state needs no entry to end the report" bash -c "[[ \$(grep -c '^- State \"\(EVAL\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
 check "finish drops :auto:" line "$repeat_file" "^\* EVAL Reviewed one-off :kit:$"
 check "finish refuses HOLD without what it waits for" has "$(run finish 00000000-0000-0000-0000-000000000006 HOLD)" "HOLD needs what the task waits for"
 check "finish refuses ASK without a question" has "$(run finish 00000000-0000-0000-0000-000000000006 ASK)" "ASK needs the question for Jon"
@@ -298,13 +308,20 @@ check "ASK reports a question at EVAL" has "$out" "is now EVAL (asked)"
 check "ASK leaves the task at EVAL" line "$repeat_file" "^\* EVAL Reviewed one-off :kit:$"
 check "ASK keeps its question in Dialog" line "$repeat_file" '^- Agent .*: 1\. Keep the old copy?$'
 check "ASK stamps ASKED" line "$repeat_file" '^:ASKED: *\[20[0-9-]* [A-Za-z]* [0-9:]*\]$'
-check "ASK binds its headline to EVAL" line "$repeat_file" '^:HEADLINE_STATE: *EVAL$'
+check "ASK logs its headline at EVAL" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL Two copies; which do I keep?$'
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
 check "leaving EVAL answers the question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
 run finish 00000000-0000-0000-0000-000000000006 ASK "Again?" >/dev/null
 run finish 00000000-0000-0000-0000-000000000006 EVAL "Done after all." >/dev/null
 check "a plain EVAL finish is ready for review, not a question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
+check "a plain EVAL after a headlined one logs an entry that ends the old report" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL -$'
+# A resumed task the dispatcher gives up on comes back to EVAL with no headline: the last round's must not return.
+run finish 00000000-0000-0000-0000-000000000006 EVAL "Round one." --headline "Round one is ready." >/dev/null
+emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
+  (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"AUTO\") (org-todo \"PROG\") (org-todo \"EVAL\")))" >/dev/null 2>&1
+check "a give-up EVAL never brings back the last round's headline" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL -$'
+check "claims and resumes log nothing" lacks "$(<"$repeat_file")" 'State "\(AUTO\|PROG\)"'
 # A roster clanker's run signs its Dialog entries with the card's name, not "Agent".
 mkdir -p "$XDG_STATE_HOME/org-dispatch"
 printf '{"id":"00000000-0000-0000-0000-000000000006","agent":"claude","status":"running","card":"{\\"slug\\":\\"pax\\",\\"name\\":\\"Pax\\"}"}\n' >"$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"

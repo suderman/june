@@ -31,7 +31,7 @@ import { defineDoc } from "@earendil-works/pi-durable";
 import { type RunEvent, readRunLog } from "./runlog.ts";
 import type { Logger } from "./runtime.ts";
 import { decide, FOLLOW_DEFAULTS, type FollowInput, followNotice, type FollowResult, Follows, type Observation } from "./tools/follow.ts";
-import { type Org, underAgentReview } from "./tools/org.ts";
+import { minute, type Org, underAgentReview } from "./tools/org.ts";
 import { message } from "./watch.ts";
 
 type TaskInfo = NonNullable<Awaited<ReturnType<Org["byId"]>>>;
@@ -110,7 +110,7 @@ export function createSubscriptions(options: {
 		const started = tracked?.started ?? event.started;
 		const worker = task.herdrSessions.filter((s) => s.host === host).at(-1);
 		const fresh = task.headline !== undefined && task.headlineAt !== undefined && started !== undefined
-			&& task.headlineAt * 1000 >= started && task.headlineAt > (tracked?.headlineAt ?? 0)
+			&& task.headlineAt >= minute(started / 1000) && task.headlineAt > (tracked?.headlineAt ?? 0)
 			&& ["EVAL", "asks", "HOLD", "DONE"].includes(signal);
 		const seen: Observation = {
 			state: task.state, missing: false, file: task.file,

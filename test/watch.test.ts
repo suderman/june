@@ -11,10 +11,11 @@ import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { createWatch, message } from "../src/watch.ts";
 import { createLogger } from "../src/runtime.ts";
-import { openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
+import { openTestDaemon, orgReport, tempDir, testConfig, until } from "./helpers.ts";
 
+// A report is its LOGBOOK entry; one without a state or time is only a line in the body.
 const task = (state: string, title: string, id: string, report?: { line: string; state?: string; at?: number }) =>
-	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n${report ? `:HEADLINE: ${report.line}\n${report.state ? `:HEADLINE_STATE: ${report.state}\n` : ""}${report.at ? `:HEADLINE_AT: ${report.at}\n` : ""}` : ""}:END:\nBody.\n`;
+	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n:END:\n${report?.state && report.at ? orgReport(report.state, report.at, report.line) : ""}${report && !(report.state && report.at) ? `${report.line}\n` : ""}Body.\n`;
 // The watch reads Org through ripgrep, another process, which can catch a file mid-write; replace it whole instead.
 const replace = (file: string, text: string) => {
 	writeFileSync(`${file}.tmp`, text);
@@ -162,14 +163,14 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	await mkdir(records, { recursive: true });
 	const file = join(org, "work.org");
 	const ids = ["task-fresh-0001", "task-none-0002", "task-old-0003", "task-state-0004", "task-unbound-0005"];
-	const fresh = { line: "I checked it.  Docs match!", state: "EVAL", at: 101 };
-	const stale = { line: "Old run, do not quote me.", state: "EVAL", at: 50 };
-	const wrongState = { line: "Old HOLD, not DONE.", state: "HOLD", at: 101 };
+	const fresh = { line: "I checked it.  Docs match!", state: "EVAL", at: 6060 };
+	const stale = { line: "Old run, do not quote me.", state: "EVAL", at: 3000 };
+	const wrongState = { line: "Old HOLD, not DONE.", state: "HOLD", at: 6060 };
 	const unbound = { line: "No freshness data, do not quote me." };
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
 	const text = (state: string, first = fresh) => [task(state, "Fresh", ids[0]!, first), `** Sessions\n- [[herdr:kit/pi:${session}][worker]]\n`, task(state, "Legacy", ids[1]!), task(state, "Old run", ids[2]!, stale), task(state === "EVAL" ? "DONE" : state, "Old state", ids[3]!, wrongState), task(state, "Unbound", ids[4]!, unbound)].join("\n");
-	await writeFile(file, text("PROG", { ...fresh, at: 90 }));
-	for (const id of ids) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 100 }));
+	await writeFile(file, text("PROG", { ...fresh, at: 5400 }));
+	for (const id of ids) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
 	let clock = new Date(2026, 10, 5, 23).getTime();
 	const heard: string[] = [];
 	const faux = fauxProvider();
@@ -190,8 +191,8 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	assert.deepEqual((await reports())[0]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui", watch: [{ title: "Fresh", signal: "EVAL", headline: fresh.line, agent: "pi", session }] });
 
 	// Clearing and restoring an old line does not make it new on the next state change.
-	replace(file, text("PROG").replace(/^:HEADLINE(?:_STATE|_AT)?:.*\n/gm, ""));
-	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:100`]?.signal === "PROG");
+	replace(file, text("PROG").replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/gm, ""));
+	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:6000`]?.signal === "PROG");
 	replace(file, text("EVAL"));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 2 && !(await daemon.status()).busy);
@@ -199,7 +200,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	assert.deepEqual((await reports())[1]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui" });
 
 	// A new run is not allowed to inherit the old line, even if PROG was missed.
-	for (const id of ids) writeFileSync(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 200 }));
+	for (const id of ids) writeFileSync(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 12000 }));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 3 && !(await daemon.status()).busy);
 	assert.ok(!heard[2]!.includes(fresh.line));
@@ -207,8 +208,8 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 
 	// The worker may freshly author the same words on a later run.
 	replace(file, text("PROG"));
-	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:200`]?.signal === "PROG");
-	replace(file, text("EVAL", { ...fresh, at: 201 }));
+	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:12000`]?.signal === "PROG");
+	replace(file, text("EVAL", { ...fresh, at: 12060 }));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 4 && !(await daemon.status()).busy);
 	assert.ok(heard[3]!.includes(fresh.line));
@@ -228,8 +229,8 @@ test("a delayed watch report keeps its old state news but drops a headline after
 		const record = join(records, `${id}.json`);
 		const line = "This was the previous round's headline.";
 		const text = (state: string, at: number) => task(state, "Delayed", id, { line, state: "EVAL", at });
-		await writeFile(file, text("PROG", 90));
-		await writeFile(record, JSON.stringify({ id, status: "running", started: 100 }));
+		await writeFile(file, text("PROG", 5400));
+		await writeFile(record, JSON.stringify({ id, status: "running", started: 6000 }));
 		let clock = new Date(2026, 10, 5, 23).getTime();
 		const heard: string[] = [];
 		const faux = fauxProvider();
@@ -239,13 +240,13 @@ test("a delayed watch report keeps its old state news but drops a headline after
 		const ledger = join(tmp.paths.state, "watch.json");
 		await until(async () => (await readFile(ledger, "utf8").catch(() => "")).includes(id));
 		// Exercise the last read after the dispatcher removes the run record.
-		replace(file, text("EVAL", 101));
+		replace(file, text("EVAL", 6060));
 		rmSync(record);
 		await until(async () => Object.keys(JSON.parse(await readFile(ledger, "utf8")).pending).length === 1);
-		assert.deepEqual(JSON.parse(await readFile(ledger, "utf8")).pending[`kit:${id}:100`].report, { title: "Delayed", signal: "EVAL", headline: line });
-		replace(file, text(state, 101));
-		writeFileSync(record, JSON.stringify({ id, status: "running", started: 200 }));
-		await until(async () => (await readFile(ledger, "utf8")).includes(`kit:${id}:200`));
+		assert.deepEqual(JSON.parse(await readFile(ledger, "utf8")).pending[`kit:${id}:6000`].report, { title: "Delayed", signal: "EVAL", headline: line });
+		replace(file, text(state, 6060));
+		writeFileSync(record, JSON.stringify({ id, status: "running", started: 12000 }));
+		await until(async () => (await readFile(ledger, "utf8")).includes(`kit:${id}:12000`));
 		clock = new Date(2026, 10, 6, 5, 30).getTime();
 		await until(async () => heard.length === 1 && !(await daemon.status()).busy);
 		assert.match(heard[0]!, /«Delayed».*is now EVAL/);

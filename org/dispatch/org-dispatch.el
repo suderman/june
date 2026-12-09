@@ -295,6 +295,7 @@ not influence the result. See orgTime in src/tools/org.ts."
     (org-toggle-tag "auto" 'off)))
 
 (defvar org-state)
+(defvar org-last-state)
 (defun org-dispatch--leave-prog ()
   (unless (equal org-state "PROG") (org-dispatch--untag-auto)))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-prog)
@@ -315,6 +316,36 @@ not influence the result. See orgTime in src/tools/org.ts."
   ;; or review handoff cannot inherit it.
   (unless (equal org-state "AUTO") (org-dispatch--clear-scoped-deploy)))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--consume-scoped-deploy)
+
+(defvar org-dispatch--pending-headline nil
+  "While `org-dispatch--todo' changes state, the note its LOGBOOK entry carries.")
+
+;; A headline is the note of the state change it reports, logged in LOGBOOK as
+;; Org logs a repeat (`org-dispatch--todo'). The newest entry, while its state
+;; is still the heading's, is the task's report. A change without a headline
+;; is logged only to end a report it would otherwise bring back, so a task
+;; that never had one keeps the record Jon's Emacs gives it. A repeat's DONE is
+;; its run, which `org-dispatch--log-run' or Org logs.
+(defun org-dispatch--log-state ()
+  ;; Reports and finish notes were once kept in the drawer.
+  (dolist (property '("HEADLINE" "HEADLINE_STATE" "HEADLINE_AT" "DISPATCH_FINISH"))
+    (org-entry-delete nil property))
+  (when (and (member org-state (org-dispatch-task-states "reportable"))
+             (not (and (member org-state org-done-keywords) (org-get-repeat)))
+             (or org-dispatch--pending-headline
+                 (let ((report (org-dispatch--report)))
+                   (and (plist-get report :text) (equal (plist-get report :state) org-state)))))
+    (save-excursion
+      (org-back-to-heading t)
+      (goto-char (org-log-beginning t))
+      (insert (format "- State %-12s from %-12s %s%s\n"
+                      (format "\"%s\"" (substring-no-properties org-state))
+                      (if org-last-state (format "\"%s\"" (substring-no-properties org-last-state)) "")
+                      (org-dispatch--stamp)
+                      (if org-dispatch--pending-headline
+                          (concat " \\\\\n  " org-dispatch--pending-headline)
+                        ""))))))
+(add-hook 'org-after-todo-state-change-hook #'org-dispatch--log-state)
 
 (defun org-dispatch--ask (who text)
   "Put this EVAL entry to Jon: WHO's TEXT in Dialog and an ASKED stamp."
@@ -988,6 +1019,22 @@ New sections go before Dialog, which stays last."
         (unless (looking-at-p "\n") (insert "\n"))
         (when (looking-at-p "\n\\*") (insert "\n"))))))
 
+(defun org-dispatch--worker-note ()
+  "The newest Dialog entry of the entry at point not by Jon, June or the
+dispatcher: the last word of the worker, as its finish note."
+  (let ((section (org-dispatch--section-bounds "Dialog")) note)
+    (when section
+      (save-excursion
+        (goto-char (car section))
+        (while (re-search-forward "^- \\([^[\n]+?\\) \\[[^]\n]+\\]: \\(.*\\)$" (cdr section) t)
+          (unless (member (match-string 1) '("Jon" "June" "Dispatcher"))
+            (setq note (match-string 2))
+            (forward-line 1)
+            (while (looking-at "^  +\\(\\S-.*\\)$")
+              (setq note (concat note "\n" (match-string 1)))
+              (forward-line 1))))))
+    note))
+
 (defun org-dispatch--remove-section (title)
   (let ((section (org-dispatch--section-bounds title)))
     (when section (delete-region (car section) (cdr section)))))
@@ -1426,7 +1473,8 @@ TAKEN lists the roster agents given tasks earlier in this pass."
     (list :id (org-entry-get nil "ID") :file buffer-file-name
           :heading (org-get-heading t t t t) :todo (org-get-todo-state)
           :depends (split-string (or (org-entry-get nil "DEPENDS") ""))
-          :note (org-entry-get nil "DISPATCH_FINISH")
+          ;; Older tasks, and archived ones, kept the note in their drawer.
+          :note (or (org-entry-get nil "DISPATCH_FINISH") (org-dispatch--worker-note))
           :plan-hash (org-entry-get nil "PLAN_HASH")
           :outcome (when section
                      (string-trim (buffer-substring-no-properties
@@ -1942,15 +1990,37 @@ terminal from another run. Returns \"gone\", \"settled\" (it was not working),
     (error "--headline needs one non-empty line without surrounding whitespace"))
   headline)
 
-(defun org-dispatch--headline (headline signal)
-  "Bind HEADLINE to SIGNAL and this write, or clear the previous report."
-  (if headline
-      (progn
-        (org-entry-put nil "HEADLINE" headline)
-        (org-entry-put nil "HEADLINE_STATE" signal)
-        (org-entry-put nil "HEADLINE_AT" (number-to-string (float-time))))
-    (dolist (property '("HEADLINE" "HEADLINE_STATE" "HEADLINE_AT"))
-      (org-entry-delete nil property))))
+(defun org-dispatch--todo (state &optional headline)
+  "Set STATE at point, its LOGBOOK entry noting HEADLINE.
+Without HEADLINE the entry has no note, which ends the previous report."
+  (let ((org-dispatch--pending-headline headline))
+    (org-todo state)))
+
+(defun org-dispatch--report ()
+  "The report of the entry at point, as (:state :at :text): the newest state
+change in its LOGBOOK, with the time in seconds and the note's first line
+without leading links. TEXT is nil for a change logged without a note."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((limit (save-excursion (outline-next-heading) (point))))
+      (when (re-search-forward "^[ \t]*:LOGBOOK:[ \t]*$" limit t)
+        (let ((end (save-excursion (re-search-forward "^[ \t]*:END:" limit t))))
+          (when (and end (re-search-forward
+                          "^[ \t]*- State \"\\([^\"\n]+\\)\"[ \t]+from.*?\\(\\[[^]\n]+\\]\\)[ \t]*\\(\\\\\\\\\\)?[ \t]*$"
+                          end t))
+            (let ((state (match-string 1))
+                  (at (org-dispatch--stamp-time (match-string 2)))
+                  (note (and (match-beginning 3)
+                             (progn (forward-line 1)
+                                    (and (not (looking-at-p "^[ \t]*\\(?:- \\|:END:\\)"))
+                                         (looking-at "^[ \t]+\\(\\S-.*\\)$")
+                                         (match-string 1)))))
+                  text)
+              (when note
+                (setq text (string-trim (replace-regexp-in-string
+                                         "\\`\\(?:[ \t]*\\[\\[[^]]+\\]\\[[^]]+\\]\\]\\)+" "" note)))
+                (when (string-empty-p text) (setq text nil)))
+              (list :state state :at at :text text))))))))
 
 (defun org-dispatch--claim (task terminal session)
   "Mark TASK in progress and link SESSION in TERMINAL, in one edit.
@@ -1972,8 +2042,6 @@ start, nothing is linked."
        (when (plist-get task :repeat)
          (org-entry-put nil "REPEAT_TO_STATE" "AUTO")
          (org-dispatch--trim-log (plist-get task :id)))
-       (org-entry-delete nil "DISPATCH_FINISH")
-       (org-dispatch--headline nil nil)
        (org-todo "PROG")
        (org-toggle-tag "auto" 'on)
        (unless (or (null terminal) (null session)
@@ -3054,17 +3122,15 @@ ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
                               (org-entry-get nil "REVIEW_PARENT")))
                  (setq todo "EVAL"))
                (when ask (setq todo "EVAL"))
+               ;; The note is the worker's word in Dialog; a repeat's run is its LOGBOOK entry.
                (cond
                 (ask nil)
-                ((equal todo "HOLD")
-                 (org-dispatch--append "Dialog" (org-dispatch--entry (org-dispatch--state-worker-name state) note)))
                 ((and (equal todo "DONE") (plist-get task :repeat))
                  (org-dispatch--remove-section "Dialog")
-                 (org-dispatch--log-run id "DONE" (plist-get task :todo) note)))
-               (unless (string-empty-p note)
-                 (org-entry-put nil "DISPATCH_FINISH" (replace-regexp-in-string "[\n\r]+" " " note)))
-               (org-dispatch--headline headline todo)
-               (org-todo todo)
+                 (org-dispatch--log-run id "DONE" (plist-get task :todo) note))
+                ((not (string-empty-p note))
+                 (org-dispatch--append "Dialog" (org-dispatch--entry (org-dispatch--state-worker-name state) note))))
+               (org-dispatch--todo todo headline)
                ;; A plain EVAL is ready for review; only a question asks Jon.
                (org-entry-delete nil "ASKED")
                (when ask (org-dispatch--ask (org-dispatch--state-worker-name state) note))

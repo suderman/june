@@ -93,6 +93,7 @@
   "The entry at point, as an alist for JSON."
   (let* ((state (org-get-todo-state))
          (dialog (june-agenda--section "Dialog"))
+         (report (org-dispatch--report))
          (auto (equal state "AUTO"))
          (host (and auto (org-dispatch--resolve
                           "HOST" org-dispatch-hosts
@@ -140,9 +141,10 @@
       (asked . ,(org-entry-get nil "ASKED"))
       ;; The read revision org-edit's update-task checks, as June's org_read_task gives it.
       (revision . ,(org-dispatch--revision))
-      (headline . ,(org-entry-get nil "HEADLINE"))
-      (headlineState . ,(org-entry-get nil "HEADLINE_STATE"))
-      (headlineAt . ,(org-entry-get nil "HEADLINE_AT"))
+      ;; The newest logged state change and its headline (org-dispatch--report).
+      (headline . ,(plist-get report :text))
+      (headlineState . ,(and (plist-get report :text) (plist-get report :state)))
+      (headlineAt . ,(and (plist-get report :text) (plist-get report :at)))
       (sessions . ,(june-agenda--sessions))
       (dialog . ,dialog))))
 

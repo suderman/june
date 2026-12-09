@@ -20,6 +20,9 @@ function zoneOffset(ms: number, format: Intl.DateTimeFormat): number {
 	return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!) - ms;
 }
 
+/** The start of the minute holding epoch SECONDS, as an Org stamp would log it. */
+export const minute = (seconds: number): number => Math.floor(seconds / 60) * 60;
+
 /**
  * Resolve an Org stamp's start in the configured or host zone, using midnight for date-only stamps.
  * Choose the later instant at an overlap and roll forward by the size of a gap.
@@ -336,8 +339,23 @@ export class Org {
 		const report: Record<string, string> = {};
 		if (lines[at]?.trim() === ":PROPERTIES:") {
 			for (at++; at < end && lines[at]?.trim() !== ":END:"; at++) {
-				const value = /^[ \t]*:(HEADLINE(?:_STATE|_AT)?|ASKED|REVIEW|REVIEW_PARENT|REVIEW_PHASE|REVIEW_TASK|DEV_REVIEW):[ \t]+(\S(?:[^\r\n]*\S)?)[ \t]*$/i.exec(lines[at]!);
+				const value = /^[ \t]*:(ASKED|REVIEW|REVIEW_PARENT|REVIEW_PHASE|REVIEW_TASK|DEV_REVIEW):[ \t]+(\S(?:[^\r\n]*\S)?)[ \t]*$/i.exec(lines[at]!);
 				if (value) report[value[1]!.toUpperCase()] = value[2]!;
+			}
+		}
+		// The report is the newest state change logged in LOGBOOK, its note the worker's headline (org-dispatch--report).
+		let log = lines[at]?.trim() === ":END:" ? at + 1 : at;
+		let logged: { state: string; at?: number; text?: string } | undefined;
+		if (/^[ \t]*:LOGBOOK:[ \t]*$/i.test(lines[log] ?? "")) {
+			for (log++; log < end && logged === undefined && !/^[ \t]*:END:[ \t]*$/i.test(lines[log]!); log++) {
+				const entry = /^[ \t]*- State "([^"\n]+)"[ \t]+from.*?(\[[^\]\n]+\])[ \t]*(\\\\)?[ \t]*$/.exec(lines[log]!);
+				if (!entry) continue;
+				const next = lines[log + 1] ?? "";
+				const note = entry[3] && !/^[ \t]*(?:- |:END:)/i.test(next) ? /^[ \t]+(\S.*?)[ \t]*$/.exec(next)?.[1] : undefined;
+				// A repeat's run starts with its session links.
+				const text = note?.replace(/^(?:[ \t]*\[\[[^\]]+\]\[[^\]]+\]\])+/, "").trim() || undefined;
+				const time = orgTime(entry[2]!, this.#zone);
+				logged = { state: entry[1]!, ...(time !== undefined ? { at: time / 1000 } : {}), ...(text !== undefined ? { text } : {}) };
 			}
 		}
 		// REVIEW may also come from the file's #+PROPERTY, as the dispatcher reads it.
@@ -346,9 +364,9 @@ export class Org {
 		const legacy = (() => { try { return report.DEV_REVIEW ? JSON.parse(report.DEV_REVIEW) : undefined; } catch { return undefined; } })();
 		const phase = report.REVIEW_PHASE ?? (typeof legacy?.phase === "string" && legacy.phase ? legacy.phase : undefined);
 		const reviewId = report.REVIEW_TASK ?? (typeof legacy?.review === "string" && legacy.review ? legacy.review : undefined);
-		const stamp = Number(report.HEADLINE_AT);
-		const headlineAt = Number.isFinite(stamp) && stamp > 0 ? stamp : undefined;
-		const headline = headlineAt !== undefined && report.HEADLINE_STATE === heading.state ? report.HEADLINE : undefined;
+		// Org stamps have minutes, so headlineAt is the start of the minute it was logged.
+		const headlineAt = logged?.text !== undefined ? logged.at : undefined;
+		const headline = headlineAt !== undefined && logged!.state === heading.state ? logged!.text : undefined;
 		return {
 			file: this.rel(path), line: start, state: heading.state, title: heading.title, herdrSessions: herdrLinks(text),
 			...(headline !== undefined ? { headline } : {}),

@@ -333,9 +333,9 @@ Before reporting completion:
 5. Remove stale statements such as "pending commit" once the event happens, and
    record commit or pull request identifiers after success.
 
-When setting EVAL, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or Dialog says. Pass it as `--headline "your line"` on the state-changing command, which stores it in `HEADLINE` with freshness data. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
+When setting EVAL, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or Dialog says. Pass it as `--headline "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
 
-For manual work, use `org-edit todo FILE HEADING EVAL --headline "your line"`, choosing the state by the rules above. Both commands save `HEADLINE`, `HEADLINE_STATE`, and `HEADLINE_AT` with the state change. Omitting the flag clears an old report; a dispatcher claim clears it too. Do not edit these properties by hand. For a repeating dispatched task, the headline states only the result in that run's finish note instead of a new Outcome.
+For manual work, use `org-edit todo FILE HEADING EVAL --headline "your line"`, choosing the state by the rules above. Both commands log the headline with the state change. Omitting the flag ends an old report. Do not write or edit these LOGBOOK entries by hand. For a repeating dispatched task, the headline states only the result in that run's finish note instead of a new Outcome.
 
 This needs the headline-capable Org commands deployed on the working host. Until that host is updated, finish without the flag and record the limitation. Do not message a running worker to enroll it; sessions already running may finish without a headline, and June reports as usual.
 

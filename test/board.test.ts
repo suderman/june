@@ -197,8 +197,10 @@ SCHEDULED: ${stamp(1, "23:30")}
 * HOLD Waiting for Alex
 :PROPERTIES:
 :ID: 5b0c6c4e-1111-4222-8333-444455556666
-:HEADLINE: Which branch should it use?
-:HEADLINE_STATE: HOLD
+:END:
+:LOGBOOK:
+- State "HOLD"       from "PROG"       [2026-11-18 Wed 15:40] \\\\
+  Which branch should it use?
 :END:
 ** Sessions
 - [[herdr:kit/claude:${SESSION}@t9][claude@kit]]
@@ -239,7 +241,10 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.equal(hold.key, "id:5b0c6c4e-1111-4222-8333-444455556666");
 	assert.deepEqual(hold.dialog, [{ who: "Agent", at: "[2026-11-18 Wed 15:40]", text: "Which branch?\nMain or release." }]);
 	assert.deepEqual(hold.sessions, [`herdr:kit/claude:${SESSION}@t9`]);
-	assert.deepEqual(hold.headline, { text: "Which branch should it use?", state: "HOLD" });
+	// The time of its LOGBOOK entry; its zone is Emacs's, whose tzdata may differ from Node's.
+	const { at: heldAt, ...held } = hold.headline!;
+	assert.deepEqual(held, { text: "Which branch should it use?", state: "HOLD" });
+	assert.ok(Math.abs(heldAt! - new Date(2026, 10, 18, 15, 40).getTime()) <= 3_600_000);
 	assert.equal(byTitle["Today thing"]!.key, "work/demo/demo.org::*Today thing");
 	assert.equal(byTitle["Today thing"]!.line, 6);
 	assert.equal(byTitle["Today thing"]!.project, "Demo");

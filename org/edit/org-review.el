@@ -351,7 +351,6 @@ which means waiting on something outside."
            ;; No general-purpose resume or fresh scope is granted by a verdict.
            (org-entry-put nil "JUNE_REQUEST" (concat "review-fixes-" (plist-get loop :review)))
            (org-entry-put nil "DEPLOY" "no")
-           (org-dispatch--headline nil nil)
            (org-todo "AUTO")))
         ("blocked" (setq loop (plist-put loop :phase "escalated")) (org-review--escalate))
         (_ (error "invalid review verdict")))

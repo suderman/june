@@ -88,9 +88,8 @@ Checked the docs against the source. They match.
 EOF
 for state in EVAL DONE HOLD; do
   out=$(run todo "$headlines" "Manual work" "$state" --headline "I checked it.  Docs match!")
-  check "manual $state saves the state and exact headline" line "$headlines" '^:HEADLINE: *I checked it\.  Docs match!$'
-  check "manual $state binds its headline to that state" line "$headlines" "^:HEADLINE_STATE: *$state$"
-  check "manual $state stamps the report" line "$headlines" '^:HEADLINE_AT: *[0-9][0-9]*\.[0-9][0-9]*$'
+  check "manual $state logs its exact headline as the note of that state" bash -c "sed -n '/^:LOGBOOK:/{n;N;p;}' '$headlines' | tr '\n' '|' | grep -Eq '^- State \"$state\" +from \"[A-Z]+\" +\\[[^]]+\\] \\\\\\\\\\|  I checked it\\.  Docs match!\\|$'"
+  check "manual $state keeps no report in the drawer" lacks_line "$headlines" '^:HEADLINE'
   check "manual $state prints the resulting heading" has "$out" "^\* $state Manual work$"
 done
 check "manual headlines leave review policy alone" line "$headlines" '^:REVIEW: *yes$'
@@ -111,13 +110,13 @@ out=$(run todo "$headlines" "Manual work" AUTO --headline "Not a finish.")
 check "headlines cannot accompany AUTO or grant autonomy" has "$out" '--headline is only for EVAL, DONE, or HOLD'
 check "a refused headline leaves the task unchanged" test "$before" = "$(<"$headlines")"
 run todo "$headlines" "Manual work" HOLD >/dev/null
-check "a trivial same-state finish without a headline clears old report data" lacks_line "$headlines" '^:HEADLINE'
+check "a same-state finish without a headline logs a plain entry that ends the report" bash -c "sed -n '/^:LOGBOOK:/{n;p;}' '$headlines' | grep -Eq '^- State \"HOLD\" +from \"HOLD\" +\\[[^]]+\\]$'"
 
 repeat_headline="$HOME/org/repeat-headline.org"
 printf '* PROG Recheck\nSCHEDULED: <2026-10-14 Wed +1d>\n:PROPERTIES:\n:REPEAT_TO_STATE: AUTO\n:END:\n' >"$repeat_headline"
 run todo "$repeat_headline" Recheck DONE --headline "Checked again. Nothing changed!" >/dev/null
 check "manual repeat keeps Org's AUTO behavior" line "$repeat_headline" '^\* AUTO Recheck$'
-check "manual repeat binds the headline to DONE, never AUTO" line "$repeat_headline" '^:HEADLINE_STATE: *DONE$'
+check "a manual repeat's run is Org's own entry, with no report" bash -c "[[ \$(grep -c '^- State' '$repeat_headline') -eq 1 ]] && ! grep -q 'HEADLINE\\|Checked again' '$repeat_headline'"
 
 resume="$HOME/org/resume.org"
 cat >"$resume" <<'EOF'

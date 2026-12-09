@@ -15,7 +15,7 @@ import { admitNotice, holdsNights, type Notice, type WorkerHeadline } from "./no
 import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news.ts";
 import { Follows } from "./tools/follow.ts";
 import type { Herdr, Run } from "./tools/herdr.ts";
-import { type Org, underAgentReview } from "./tools/org.ts";
+import { minute, type Org, underAgentReview } from "./tools/org.ts";
 import { user } from "./user.ts";
 
 /** One run as org-dispatch records it in ~/.local/state/org-dispatch/<id>.json. */
@@ -110,9 +110,9 @@ export function createWatch(options: {
 			const status = await options.herdr.status(host, run.terminal).catch(() => undefined);
 			if (status === "blocked") signal = "blocked";
 		}
-		// A state-bound stamp must belong to this run and be newer than the last observation.
+		// A state-bound stamp must belong to this run and be newer than the last observation. Org logs it to the minute.
 		const fresh = task.headline !== undefined && task.headlineAt !== undefined && run.started !== undefined
-			&& task.headlineAt >= run.started && task.headlineAt > (last?.headlineAt ?? 0)
+			&& task.headlineAt >= minute(run.started) && task.headlineAt > (last?.headlineAt ?? 0)
 			&& ["EVAL", "asks", "HOLD", "DONE"].includes(signal);
 		const worker = task.herdrSessions.filter((session) => session.host === host).at(-1);
 		return {
@@ -228,7 +228,7 @@ export function createWatch(options: {
 					const task = await options.org.byId(id).catch(() => undefined);
 					const restarted = Object.keys(ledger.runs).some((key) => {
 						const [, taskId, started] = key.split(":");
-						return taskId === id && Number(started) > (seen.headlineAt ?? 0);
+						return taskId === id && minute(Number(started)) > (seen.headlineAt ?? 0);
 					});
 					if (!restarted && task?.headline === seen.report.headline && task?.headlineAt === seen.headlineAt && task?.state === seen.signal) return seen;
 					const { report: _report, ...plain } = seen;

@@ -14,13 +14,13 @@ import { subscriptionsDoc } from "../src/subscriptions.ts";
 import { createFollowTask, follow, type FollowSubscriptions } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
-import { hcStatus, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
+import { hcStatus, openTestDaemon, orgReport, tempDir, testConfig, until } from "./helpers.ts";
 
 const cli = join(import.meta.dirname, "..", "src", "cli.ts");
 const SESSION = "01234567-89ab-cdef-0123-456789abcdef";
 
-const heading = (state: string, title: string, id: string, extra = "") =>
-	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n${extra}:END:\n** Sessions\n- [[herdr:kit/pi:${SESSION}@t1][worker]]\n`;
+const heading = (state: string, title: string, id: string, extra = "", log = "") =>
+	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n${extra}:END:\n${log}** Sessions\n- [[herdr:kit/pi:${SESSION}@t1][worker]]\n`;
 const replace = (file: string, text: string) => {
 	writeFileSync(`${file}.tmp`, text);
 	renameSync(`${file}.tmp`, file);
@@ -192,7 +192,7 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /^\[follow\] The agent working on the task «Ship the site» \(work\.org\) you queued is blocked/);
 	s.append({ kind: "status", task: id, run: "run-a", started, status: "working" });
-	replace(s.file, heading("EVAL", "Ship the site", id, `:HEADLINE: Shipped it.\n:HEADLINE_STATE: EVAL\n:HEADLINE_AT: ${Math.ceil(Date.now() / 1000)}\n`));
+	replace(s.file, heading("EVAL", "Ship the site", id, "", orgReport("EVAL", Date.now() / 1000, "Shipped it.")));
 	const finished = s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval", note: "Shipped it." });
 	// The same finish twice, and a late worker state after it.
 	s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval" });

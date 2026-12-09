@@ -386,9 +386,8 @@ Coding workers must not set AUTO; that permission lives in instructions."
                              (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))
                    "Scoped live-content approval revoked. Production access needs separate approval.")))))
            (if (equal state "NONE")
-               (progn (org-dispatch--headline nil nil) (org-todo 'none))
-             (org-dispatch--headline headline state)
-             (org-todo state)))
+               (org-todo 'none)
+             (org-dispatch--todo state headline)))
          (when request
            (setq result `((id . ,(org-entry-get nil "ID"))
                           (title . ,(org-get-heading t t t t))
@@ -470,7 +469,6 @@ The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
                  (append (split-string (or (org-entry-get nil "JUNE_STOP_SESSIONS") ""))
                          (list (org-entry-get nil "JUNE_STOP_SESSION") (plist-get state :session))))) " "))
              (org-entry-put nil "JUNE_STOP_SESSION" (plist-get state :session))
-             (org-dispatch--headline nil "HOLD")
              (org-todo "HOLD")
              (org-dispatch--append "Dialog" (org-dispatch--entry
                "June" (concat "Stop requested; parked at HOLD before checking the worker. " note))))
@@ -595,7 +593,6 @@ keep Dialog append-only, and never change prose or launch a worker here."
              (org-entry-delete nil "DEPENDS"))
            (org-entry-put nil "JUNE_DEPENDENCY_EDIT" request)
            (when (equal expected "AUTO")
-             (org-dispatch--headline nil "HOLD")
              (org-todo "HOLD"))
            (org-dispatch--append "Dialog" (org-dispatch--entry
              "June" (format "Removed DEPENDS edges %s. %s%s Other instructions remain in force."
@@ -1077,7 +1074,6 @@ reason to Dialog, so June can amend the task and resume it herself."
        (let ((replay (equal request (org-entry-get nil "JUNE_PAUSE"))))
          (unless replay
            (org-edit--check-queued file revision "pause")
-           (org-dispatch--headline nil "HOLD")
            (org-todo "HOLD")
            (org-entry-put nil "JUNE_PAUSE" request)
            (org-dispatch--append "Dialog" (org-dispatch--entry "June"

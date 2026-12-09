@@ -9,8 +9,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { createDispatchExtension, improveBody } from "../src/tools/dispatch.ts";
 import { createFollowTask, decide, follow, FOLLOW_DEFAULTS, progressDue } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
-import { createOrgExtension, Org } from "../src/tools/org.ts";
-import { ask, openTestDaemon, orgFixture, tempDir, testConfig, until, hcStatus } from "./helpers.ts";
+import { createOrgExtension, minute, Org } from "../src/tools/org.ts";
+import { ask, openTestDaemon, orgFixture, orgReport, tempDir, testConfig, until, hcStatus } from "./helpers.ts";
 
 const input = { id: "abc12345", title: "Check docs", host: "kit", queuedAt: 0 };
 const min = 60_000;
@@ -185,7 +185,7 @@ test("follow carries only the worker's own headline, verbatim in the model input
 			const root = join(tmp.dir, "org");
 			await mkdir(root);
 			const links = agent ? `** Sessions\n- [[herdr:kit/pi:${session}@p1][old pane]]\n- [[herdr:kit/${agent}:${session}][current, no pane]]\n- [[herdr:cog/pi:${session}@p2][other host]]\n` : "";
-			await writeFile(join(root, "todo.org"), `* ${state} Check docs\nCLOSED: [2026-11-05 Thu 14:00]\n:PROPERTIES:\n${byHeading ? "" : `:ID: ${input.id}\n`}${headline ? `:HEADLINE: ${headline}\n:HEADLINE_STATE: ${state}\n:HEADLINE_AT: 101\n` : ""}:END:\n:LOGBOOK:\n- Old run\n  :HEADLINE: Not this old line.\n:END:\n\n${links}** Outcome\nThe report's evidence.\n*** Child task\n:PROPERTIES:\n:HEADLINE: Not this child's line.\n:END:\n`);
+			await writeFile(join(root, "todo.org"), `* ${state} Check docs\nCLOSED: [2026-11-05 Thu 14:00]\n:PROPERTIES:\n${byHeading ? "" : `:ID: ${input.id}\n`}:END:\n${orgReport(state, 101, headline).replace(/:END:\n$/, "")}- State "${state}"       from "PROG"       [1970-01-01 Thu 00:00] \\\\\n  Not this old line.\n:END:\n\n${links}** Outcome\nThe report's evidence.\n*** ${state} Child task\n${orgReport(state, 101, "Not this child's line.")}`);
 			const task = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked")), { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
 			const adopted = { ...input, queuedAt: Date.now(), ...(byHeading ? { file: "todo.org" } : {}) };
 			const signal = state === "PROG" ? "blocked" : state;
@@ -237,7 +237,8 @@ test("a manually started worker finishes through org-edit and June hears its exa
 	assert.match(output, /EVAL Manual check/);
 	const finished = await org.byId(id);
 	assert.equal(finished?.headline, headline);
-	assert.ok(finished!.headlineAt! >= at);
+	// Logged in LOGBOOK, to the minute.
+	assert.ok(finished!.headlineAt! >= minute(at));
 	await until(async () => heard.includes(headline) && !(await daemon.status()).busy);
 	const report = (await daemon.root.context(BG)).entries.find((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "follow")!;
 	assert.deepEqual((report.data as { follow: unknown }).follow, { title: "Manual check", signal: "EVAL", headline, agent: "claude", session });
@@ -639,8 +640,8 @@ test("resuming after EVAL and HOLD follows each new run without duplicate report
 	for (const [index, state] of ["EVAL", "HOLD", "DONE"].entries()) {
 		if (index > 0) await ask(tmp.paths.socket, "resume it");
 		const headline = ["First pass checked, ready for review.", "I need a decision on the second pass.", "Third pass fixed it, checks pass!"][index]!;
-		const current = (await readFile(file, "utf8")).replace(/^:HEADLINE(?:_STATE|_AT)?:.*\n/gm, "");
-		await replaceFile(file, current.replace("* AUTO Check docs", `* ${state} Check docs`).replace(":END:", `:HEADLINE: ${headline}\n:HEADLINE_STATE: ${state}\n:HEADLINE_AT: ${Date.now() / 1000}\n:END:`));
+		const current = (await readFile(file, "utf8")).replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/m, "");
+		await replaceFile(file, current.replace("* AUTO Check docs", `* ${state} Check docs`).replace(":END:\n", `:END:\n${orgReport(state, Date.now() / 1000, headline)}`));
 		await until(async () => (await reports()).length === index + 1 && !(await daemon.status()).busy && faux.state.callCount === (index + 1) * 3);
 		const data = (await reports()).at(-1)!.data as { text: string; follow: unknown };
 		assert.deepEqual(data.follow, { title: "Check docs", signal: state, headline });
