@@ -121,6 +121,8 @@ class TerminalScreen : public QQuickPaintedItem {
   void destroy();
   void key(QKeyEvent* event, GhosttyKeyAction action);
   QByteArray wheel(int rows, int col, int row);
+  QByteArray mouseReport(GhosttyMouseAction action, Qt::MouseButton button, Qt::KeyboardModifiers mods, QPoint cell, bool anyPressed);
+  bool reportPress(QMouseEvent* event);
   void noteScroll();
   void raw(int face, QRawFont* out);
   QPoint cellAt(QPointF at) const;
@@ -144,6 +146,9 @@ class TerminalScreen : public QQuickPaintedItem {
   // The find bar's search, made on its first use.
   GhosttySearch m_search = nullptr;
   QPoint m_pressCell;
+  // A press the program took (mouse tracking): its drag and release go to the program too, rather than selecting.
+  bool m_reporting = false;
+  QPoint m_reportCell;
   bool m_hasSelection = false;
   // Since the last double-click, for a third click to take the line.
   QElapsedTimer m_doubleAt;

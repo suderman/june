@@ -154,7 +154,7 @@ void OnTerminalTitle(GhosttyTerminal term, void* userdata) {
 TerminalScreen::TerminalScreen(QQuickItem* parent) : QQuickPaintedItem(parent) {
   setFlag(ItemAcceptsInputMethod, false);
   setFlag(ItemIsFocusScope, false);
-  setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton);
+  setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton | Qt::RightButton);
   setActiveFocusOnTab(true);
   setOpaquePainting(true);
   m_font.setFamily("monospace");
@@ -746,6 +746,51 @@ QByteArray TerminalScreen::wheel(int rows, int col, int row) {
   return out;
 }
 
+// A button or drag at CELL for a program that asked for the mouse (Emacs's xterm-mouse-mode, vim's mouse=a), encoded
+// as it asked; empty when it did not, or with Shift held, which keeps the click for selecting here, as in Ghostty.
+QByteArray TerminalScreen::mouseReport(GhosttyMouseAction action, Qt::MouseButton button, Qt::KeyboardModifiers mods, QPoint cell, bool anyPressed) {
+  QByteArray out;
+  if (mods & Qt::ShiftModifier) return out;
+  QMutexLocker lock(&m_lock);
+  if (m_term == nullptr) return out;
+  bool tracking = false;
+  ghostty_terminal_get(m_term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+  if (!tracking) return out;
+  ghostty_mouse_encoder_set_from_terminal(m_mouse, m_term);
+  GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+  size.screen_width = uint32_t(m_cols * cellWidth());
+  size.screen_height = uint32_t(m_rows * cellHeight());
+  size.cell_width = uint32_t(cellWidth());
+  size.cell_height = uint32_t(cellHeight());
+  ghostty_mouse_encoder_set(m_mouse, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+  ghostty_mouse_encoder_set(m_mouse, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &anyPressed);
+  ghostty_mouse_event_set_action(m_wheel, action);
+  const GhosttyMouseButton b = button == Qt::LeftButton ? GHOSTTY_MOUSE_BUTTON_LEFT : button == Qt::RightButton ? GHOSTTY_MOUSE_BUTTON_RIGHT
+                             : button == Qt::MiddleButton ? GHOSTTY_MOUSE_BUTTON_MIDDLE : GHOSTTY_MOUSE_BUTTON_UNKNOWN;
+  if (b == GHOSTTY_MOUSE_BUTTON_UNKNOWN) ghostty_mouse_event_clear_button(m_wheel);
+  else ghostty_mouse_event_set_button(m_wheel, b);
+  ghostty_mouse_event_set_mods(m_wheel, Mods(mods));
+  ghostty_mouse_event_set_position(m_wheel, GhosttyMousePosition{float(cell.x() * cellWidth()) + 1.0f, float(cell.y() * cellHeight()) + 1.0f});
+  uint8_t buf[64];
+  size_t written = 0;
+  if (ghostty_mouse_encoder_encode(m_mouse, m_wheel, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS)
+    out.append(reinterpret_cast<const char*>(buf), qsizetype(written));
+  return out;
+}
+
+// A press for the program, when it asked for the mouse: true when it took it.
+bool TerminalScreen::reportPress(QMouseEvent* event) {
+  const QPoint cell = cellAt(event->position());
+  const QByteArray out = mouseReport(GHOSTTY_MOUSE_ACTION_PRESS, event->button(), event->modifiers(), cell, true);
+  if (out.isEmpty()) return false;
+  m_reporting = true;
+  m_reportCell = cell;
+  m_doubleAt.invalidate();
+  if (m_hasSelection) clearSelection();
+  emit input(out, false);
+  return true;
+}
+
 void TerminalScreen::wheelEvent(QWheelEvent* event) {
   event->accept();
   // A touchpad reports pixels; a wheel reports eighths of a degree, 120 to a notch, three lines to a notch.
@@ -762,17 +807,22 @@ void TerminalScreen::wheelEvent(QWheelEvent* event) {
 void TerminalScreen::mousePressEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
   event->accept();
+  // Ctrl+click opens a link, as in Ghostty, rather than starting a selection.
+  if (event->button() == Qt::LeftButton && (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
+    const QString text = linkAt(event->position().x(), event->position().y());
+    if (!text.isEmpty()) {
+      emit linkClicked(text);
+      return;
+    }
+  }
+  // A program that asked for the mouse gets the click (Emacs toggling a fold); Shift keeps it for selecting here.
+  if (reportPress(event)) return;
+  if (event->modifiers() == Qt::ControlModifier && event->button() == Qt::LeftButton) return;
   if (event->button() == Qt::MiddleButton) {
     paste(QGuiApplication::clipboard()->text(QClipboard::Selection));
     return;
   }
   if (event->button() != Qt::LeftButton) return;
-  // Ctrl+click opens a link, as in Ghostty, rather than starting a selection.
-  if ((event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
-    const QString text = linkAt(event->position().x(), event->position().y());
-    if (!text.isEmpty()) emit linkClicked(text);
-    return;
-  }
   const QPoint cell = cellAt(event->position());
   const bool third = m_doubleAt.isValid() && m_doubleAt.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval() && cell == m_pressCell;
   m_doubleAt.invalidate();
@@ -792,6 +842,16 @@ void TerminalScreen::mousePressEvent(QMouseEvent* event) {
 // Alt makes it a block.
 void TerminalScreen::mouseMoveEvent(QMouseEvent* event) {
   event->accept();
+  if (m_reporting) {
+    const QPoint cell = cellAt(event->position());
+    if (cell == m_reportCell) return;
+    m_reportCell = cell;
+    const Qt::MouseButton held = (event->buttons() & Qt::LeftButton) ? Qt::LeftButton : (event->buttons() & Qt::MiddleButton) ? Qt::MiddleButton
+                               : (event->buttons() & Qt::RightButton) ? Qt::RightButton : Qt::NoButton;
+    const QByteArray out = mouseReport(GHOSTTY_MOUSE_ACTION_MOTION, held, event->modifiers() & ~Qt::ShiftModifier, cell, held != Qt::NoButton);
+    if (!out.isEmpty()) emit input(out, false);
+    return;
+  }
   if (!(event->buttons() & Qt::LeftButton) || m_anchor == nullptr) return;
   const QPointF at = event->position();
   const QPoint cell = cellAt(at);
@@ -828,12 +888,21 @@ void TerminalScreen::mouseMoveEvent(QMouseEvent* event) {
 
 void TerminalScreen::mouseReleaseEvent(QMouseEvent* event) {
   event->accept();
+  if (m_reporting) {
+    if (event->buttons() == Qt::NoButton) m_reporting = false;
+    const QByteArray out = mouseReport(GHOSTTY_MOUSE_ACTION_RELEASE, event->button(), event->modifiers() & ~Qt::ShiftModifier, cellAt(event->position()), event->buttons() != Qt::NoButton);
+    if (!out.isEmpty()) emit input(out, false);
+    return;
+  }
   if (event->button() == Qt::LeftButton && m_anchor != nullptr && m_hasSelection) selected(true);
 }
 
 void TerminalScreen::mouseDoubleClickEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
   event->accept();
+  // Qt follows a second press with this as well: the program has had that press.
+  if (m_reporting) return;
+  if (reportPress(event)) return;
   if (event->button() != Qt::LeftButton) return;
   m_pressCell = cellAt(event->position());
   selectAround(m_pressCell, false);
