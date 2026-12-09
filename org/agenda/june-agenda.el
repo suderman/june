@@ -130,7 +130,7 @@
       (host . ,(if auto (plist-get host :value) (org-entry-get nil "HOST")))
       (agent . ,(cond (named (string-join named " "))
                       (auto (plist-get agent :value))
-                      (t (org-entry-get nil "AGENT"))))
+                      (t (or (org-entry-get nil "AGENT") (org-entry-get nil "AGENTS")))))
       (problem . ,(and auto (or (plist-get host :problem) (plist-get agent :problem))))
       (depends . ,(org-entry-get nil "DEPENDS"))
       (dependency . ,(and auto (june-agenda--dependency index)))

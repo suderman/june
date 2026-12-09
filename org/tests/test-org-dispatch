@@ -1049,6 +1049,11 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                 (chosen (car (org-dispatch--eligible (list task) nil))))
            (should (org-dispatch--launch chosen))
            (should (equal (cadr (member "--append-system-prompt" (test-argv))) text))
+           ;; AGENTS named only Bolt, so the claim adds no AGENT repeating it.
+           (org-dispatch--edit (plist-get task :file) (plist-get task :id)
+                               (lambda ()
+                                 (should (equal (org-entry-get nil "AGENTS") "bolt"))
+                                 (should-not (org-entry-get nil "AGENT"))))
            (let ((state (seq-find (lambda (s) (equal (plist-get s :id) (plist-get task :id))) (org-dispatch--states))))
              (should (equal (alist-get 'instructions (json-parse-string (plist-get state :card) :object-type 'alist))
                             text))))

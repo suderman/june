@@ -148,8 +148,8 @@ check "resume keeps DIR" line "$resume" '^:DIR: */keep/this$'
 check "resume keeps the scope" line "$resume" '^Original scope\.$'
 check "resume keeps the question" line "$resume" '^- Agent .*Which option?'
 check "resume records Jon answer through June" line "$resume" '^- June .*Jon chose option A. Resume\.$'
-check "resume enables review" line "$resume" '^:REVIEW: *yes$'
-check "resume disables deploy" line "$resume" '^:DEPLOY: *no$'
+check "resume enables review by dropping the waiver" lacks_line "$resume" '^:REVIEW:'
+check "resume disables deploy by dropping the flag" lacks_line "$resume" '^:DEPLOY:'
 check "resume marks the request for immediate dispatch" line "$resume" '^:JUNE_REQUEST: *inst:1$'
 check "resume clears the previous report" lacks_line "$resume" '^:HEADLINE'
 run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' EVAL --headline "New pass checked, ready for review!" >/dev/null
@@ -176,6 +176,18 @@ check "resume can change the agent" line "$tasks" '^:AGENT: *claude$'
 run todo "$tasks" Plan HOLD >/dev/null
 out=$(run todo "$tasks" Plan AUTO --expect HOLD --request inst:6 --host kit --agent cobol --note 'Jon asked.')
 check "resume refuses an unknown agent" has "$out" 'unknown agent cobol'
+policy="$HOME/org/policy.org"
+cat >"$policy" <<'EOF'
+#+PROPERTY: REVIEW no
+* HOLD Waived by the file
+:PROPERTIES:
+:AGENTS:   pi
+:END:
+Scope.
+EOF
+run todo "$policy" 'Waived by the file' AUTO --expect HOLD --request inst:7 --host kit --note 'Jon asked.' >/dev/null
+check "resume writes REVIEW yes over a file's waiver" line "$policy" '^:REVIEW: *yes$'
+check "resume adds no AGENT beside AGENTS" lacks_line "$policy" '^:AGENT:'
 
 # Dependencies added while resuming, checked across agenda files and archives.
 export ORG_DISPATCH_ROOT="$HOME/org/work"

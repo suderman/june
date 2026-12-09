@@ -144,7 +144,7 @@
       (test-review-at test-review-id (lambda ()
         (should (equal (plist-get (org-dispatch--task) :session) test-review-developer))
         (should (equal (org-entry-get nil "AGENT") "pi"))
-        (should (equal (org-entry-get nil "DEPLOY") "no"))
+        (should-not (org-entry-get nil "DEPLOY"))
         (should (string-search "Original scope stays." (org-dispatch--subtree-text)))
         (should (string-search "Independent fixture findings" (org-dispatch--subtree-text)))))
       (test-review-new-commit)

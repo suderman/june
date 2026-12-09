@@ -1308,6 +1308,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
           ;; AGENT, or June's dispatch.roster. A harness name among them is an
           ;; unnamed worker on it; a task naming only its harness has none.
           :roster named
+          :agents (split-string (or (org-entry-get nil "AGENTS") ""))
           :sessions sessions
           :stopped (cons (org-entry-get nil "JUNE_STOP_SESSION")
                          (split-string (or (org-entry-get nil "JUNE_STOP_SESSIONS") "")))
@@ -1430,8 +1431,11 @@ TAKEN lists the roster agents given tasks earlier in this pass."
                               (org-dispatch--session-for (plist-get task :sessions) harness
                                                          (plist-get task :stopped))))
         (setq task (plist-put task :model (org-dispatch--model-for harness model)))
-        ;; The task now names its agent, so a resume returns to the same one.
-        (setq task (plist-put task :set (list (cons "AGENT" (or (alist-get 'slug card) harness)))))
+        ;; The task now names its agent, so a resume returns to the same one,
+        ;; unless AGENTS already names only that one.
+        (let ((chosen (or (alist-get 'slug card) harness)))
+          (unless (equal (plist-get task :agents) (list chosen))
+            (setq task (plist-put task :set (list (cons "AGENT" chosen))))))
         task)))))
 
 (defun org-dispatch--new-dialog ()

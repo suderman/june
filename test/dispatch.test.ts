@@ -770,8 +770,7 @@ test("scoped live-content approval crosses real resume and prompt rendering with
 	const resume = { file: request.file, heading: "id:resume123", expected: "HOLD" as const, host: "kit", note: "Alex approved this targeted live content edit, superseding the old manual-only gate, not a code deployment.", key: "inst:live1", liveContent };
 	await f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr);
 	const auto = await readFile(f.project, "utf8");
-	assert.match(auto, /^:DEPLOY: +no$/m);
-	assert.match(auto, /^:REVIEW: +yes$/m);
+	assert.doesNotMatch(auto, /^:(DEPLOY|REVIEW):/m, "review on and deploy off are the defaults");
 	assert.match(auto, /^SCHEDULED: <2026-11-10 Tue>$/m);
 	assert.deepEqual(JSON.parse(/^:LIVE_CONTENT: +(.+)$/m.exec(auto)![1]!), liveContent);
 	assert.match(auto, /Historical manual-only publication gate/);
@@ -880,8 +879,7 @@ test("explicit deployment approval crosses the real resume and dispatcher prompt
 	await f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr);
 	const queued = await readFile(f.project, "utf8");
 	assert.match(queued, /^\* AUTO Paired rollout$/m);
-	assert.match(queued, /^:REVIEW: +yes$/m);
-	assert.match(queued, /^:DEPLOY: +no$/m);
+	assert.doesNotMatch(queued, /^:(DEPLOY|REVIEW):/m, "the resume drops DEPLOY yes, leaving review on and deploy off");
 	assert.match(queued, /Scoped deployment approval/);
 	assert.match(queued, /Alex: Start when the second target is available/);
 	const emacs = (form: string) => execFileSync("emacs", ["-Q", "--batch", "-l", f.options.env.ORG_DISPATCH_EL, "--eval",

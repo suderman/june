@@ -353,14 +353,17 @@ Coding workers must not set AUTO; that permission lives in instructions."
              ;; The drawer decides where and how it runs; tags are left as they are.
              (if agent
                  (org-entry-put nil "AGENT" agent)
-               (unless (org-entry-get nil "AGENT")
+               (unless (or (org-entry-get nil "AGENT") (org-entry-get nil "AGENTS"))
                  (org-entry-put nil "AGENT" (org-dispatch--default "agent" "pi"))))
              (org-entry-put nil "HOST" host)
              (org-entry-put nil "JUNE_REQUEST" request)
-             ;; June's resume requires review and leaves the general deployment flag off.
+             ;; June's resume requires Jon's review and leaves the general deployment
+             ;; flag off. Both are defaults, so the drawer names them only to override
+             ;; a file's #+PROPERTY: REVIEW.
              (unless who
-               (org-entry-put nil "REVIEW" "yes")
-               (org-entry-put nil "DEPLOY" "no"))
+               (org-entry-delete nil "REVIEW")
+               (unless (eq (org-dispatch--review-mode) 'jon) (org-entry-put nil "REVIEW" "yes"))
+               (org-entry-delete nil "DEPLOY"))
              (when live-content
                (if grant
                    (progn
