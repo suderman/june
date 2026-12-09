@@ -638,12 +638,12 @@ function parseGroupModels(group: any): string[] {
 		.filter(Boolean);
 }
 
-/** Antigravity's quota summary: buckets in groups such as Gemini models, each with a remaining fraction. */
+/** Antigravity's quota summary (`agy usage --json`'s data): buckets in groups such as Gemini models, each with a remaining fraction. */
 export function googleWindows(payload: any): { windows: Window[]; groups?: QuotaGroup[] } {
 	const windows: Window[] = [];
 	const groups: QuotaGroup[] = [];
 	for (const group of payload?.groups ?? []) {
-		const title = group.displayName ?? group.display_name;
+		const title = group.displayName ?? group.display_name ?? group.name;
 		if (!title) continue;
 		const models = parseGroupModels(group);
 		if (models.length) groups.push({ name: title, models });
@@ -674,8 +674,13 @@ async function getJson(fetcher: Fetch, url: string, headers: Record<string, stri
 	return response.json();
 }
 
-/** Read one login's quota windows from its provider. */
-export async function readQuota(provider: Provider, l: Login, fetcher: Fetch = fetch as unknown as Fetch): Promise<{ windows: Window[]; groups?: QuotaGroup[]; plan?: string }> {
+/** Read one login's quota windows from its provider; Antigravity's through its own `agy usage`, run as RUN would. */
+export async function readQuota(
+	provider: Provider,
+	l: Login,
+	fetcher: Fetch = fetch as unknown as Fetch,
+	options: { run?: Run; places?: Places } = {},
+): Promise<{ windows: Window[]; groups?: QuotaGroup[]; plan?: string }> {
 	const auth = { Authorization: `Bearer ${l.token}`, "Content-Type": "application/json" };
 	switch (provider) {
 		case "openai":
@@ -691,19 +696,19 @@ export async function readQuota(provider: Provider, l: Login, fetcher: Fetch = f
 				await getJson(fetcher, "https://api.anthropic.com/api/oauth/usage", { ...auth, "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-cli/2.1.330 (external, cli)" }),
 			);
 		case "google": {
-			const headers = { ...auth, "User-Agent": "antigravity/hub/2.23.0 linux/amd64" };
-			const assist = await getJson(fetcher, "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist", headers, {
-				metadata: { ideType: "ANTIGRAVITY", platform: "PLATFORM_UNSPECIFIED", pluginType: "GEMINI" },
-			});
-			const project = typeof assist?.cloudaicompanionProject === "string" ? assist.cloudaicompanionProject : assist?.cloudaicompanionProject?.id;
-			if (!project) throw new Error("Antigravity reported no project for this login");
-			// daily-cloudcode-pa carries Antigravity's live usage; cloudcode-pa returns placeholder 100% buckets,
-			// so only fall back if daily succeeds with no windows (never on an error, which would mask depletion).
-			const primary = googleWindows(await getJson(fetcher, "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", headers, { project }));
-			if (primary.windows.length) return primary;
-			const fallback = googleWindows(await getJson(fetcher, "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", headers, { project }));
-			if (fallback.windows.length) return fallback;
-			throw new Error("usage response has no quota windows");
+			// agy usage (agy 1.5.22 and later) reports the quota agy's own /usage shows, through the account's wrapper, and
+			// renews the folder's token as any agy call does. JUNE_TRUSTED skips the wrapper's trust step: it needs no project.
+			const out = await (options.run ?? runProcess)(["env", "JUNE_TRUSTED=1", join((options.places ?? places()).bin, l.source), "usage", "--json"], 90_000);
+			let parsed: any;
+			try {
+				parsed = JSON.parse(out.slice(out.indexOf("{")));
+			} catch {
+				throw new Error("agy usage printed no JSON");
+			}
+			if (parsed?.status !== "SUCCESS") throw new Error(`agy usage: ${String(parsed?.status ?? "no status")}`);
+			const read = googleWindows(parsed?.command?.data);
+			if (!read.windows.length) throw new Error("usage response has no quota windows");
+			return read;
 		}
 	}
 }
@@ -743,19 +748,19 @@ export async function quotas(
 		for (const s of candidates) {
 			if (s.dir && !existsSync(s.dir)) continue;
 			let l = await login(s, options.run);
-			// An idle login's token lapses (Claude's after eight hours); renew it as the harness would.
-			if (l?.token && l.expires !== undefined && l.expires <= now + 300_000) {
+			// An idle login's token lapses (Claude's after eight hours); renew it as the harness would. agy usage renews its own.
+			if (l?.token && s.harness !== "agy" && l.expires !== undefined && l.expires <= now + 300_000) {
 				const renewed = await refresh(s, { ...(options.fetcher ? { fetcher: options.fetcher } : {}), now, ...(options.busy ? { busy: options.busy } : {}), ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) });
 				if (renewed === "refreshed") l = await login(s, options.run);
 			}
 			if (l?.token) found.push(l);
 		}
-		const live = found.filter((l) => l.expires === undefined || l.expires > now + 60_000).filter((l) => !email || !l.email || l.email === email);
+		const live = found.filter((l) => provider === "google" || l.expires === undefined || l.expires > now + 60_000).filter((l) => !email || !l.email || l.email === email);
 		if (!found.length) row.error = "no login on this host";
 		else if (!live.length) row.error = "every login's token here has expired or is someone else's; using the account refreshes it";
 		for (const l of live) {
 			try {
-				Object.assign(row, await readQuota(provider, l, options.fetcher), { source: l.source, fetched: Math.floor(now / 1000) });
+				Object.assign(row, await readQuota(provider, l, options.fetcher, { ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) }), { source: l.source, fetched: Math.floor(now / 1000) });
 				delete row.error;
 				break;
 			} catch (error) {

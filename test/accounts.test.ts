@@ -315,16 +315,45 @@ test("provider-reported quota groups share pools across models, fail closed on u
 	assert.equal(rank([{ slot: claude1!, quota: claudeQuota }], now, "claude-sonnet-5-5")[0]!.usable, false);
 	assert.equal(rank([{ slot: claude1!, quota: claudeQuota }], now)[0]!.usable, true);
 
-	// readQuota("google") does not fall back to cloudcode-pa's placeholder 100% when daily-cloudcode-pa fails.
-	const seen: string[] = [];
-	const failingDaily = async (url: string) => {
-		seen.push(url);
-		if (url.includes("loadCodeAssist")) return { status: 200, json: async () => ({ cloudaicompanionProject: "p1" }) };
-		if (url.includes("daily-cloudcode-pa")) return { status: 503, json: async () => ({}) };
-		return { status: 200, json: async () => ({ groups: [{ displayName: "Gemini Models", buckets: [{ remainingFraction: 1, window: "weekly" }] }] }) };
+	// readQuota("google") reads agy's own `agy usage --json` through the account's wrapper, never a Google endpoint.
+	const usage = {
+		status: "SUCCESS",
+		command: {
+			name: "usage",
+			data: {
+				groups: [
+					{
+						name: "Gemini Models",
+						description: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon",
+						buckets: [
+							{ id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.5564, reset_time: "2026-12-12T21:59:09Z" },
+							{ id: "gemini-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 1, reset_time: "2026-12-10T03:35:52Z" },
+						],
+					},
+					// An unused group's buckets reset at the epoch: no reset time, not 1970.
+					{ name: "Claude and GPT models", description: "Models within this group: Claude Opus 5.5", buckets: [{ id: "3p-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" }] },
+				],
+			},
+		},
 	};
-	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, failingDaily), /HTTP 503/);
-	assert.equal(seen.some((u) => u.startsWith("https://cloudcode-pa.googleapis.com")), false);
+	const ran: (readonly string[])[] = [];
+	const agyPlaces = places("/home/x");
+	const noFetch = async () => assert.fail("Antigravity quota is read through agy, not fetched");
+	const read = await readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async (argv) => (ran.push(argv), JSON.stringify(usage)) });
+	assert.deepEqual(ran, [["env", "JUNE_TRUSTED=1", join(agyPlaces.bin, "agy1"), "usage", "--json"]]);
+	assert.deepEqual(read, {
+		windows: [
+			{ name: "Weekly", remaining: 55.6, resetAt: Date.parse("2026-12-12T21:59:09Z") / 1000, seconds: 604800, group: "Gemini Models" },
+			{ name: "5 hour", remaining: 100, resetAt: Date.parse("2026-12-10T03:35:52Z") / 1000, seconds: 18000, group: "Gemini Models" },
+			{ name: "Weekly", remaining: 100, seconds: 604800, group: "Claude and GPT models" },
+		],
+		groups: [
+			{ name: "Gemini Models", models: ["Gemini 4 Neon", "Gemini 4 Carbon"] },
+			{ name: "Claude and GPT models", models: ["Claude Opus 5.5"] },
+		],
+	});
+	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => JSON.stringify({ status: "ERROR" }) }), /agy usage: ERROR/);
+	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => "not signed in" }), /printed no JSON/);
 
 	// Worker-host fallback fills lapsed local accounts from the daemon host when provider, number and email match.
 	const merged = mergeQuotas(
