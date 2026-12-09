@@ -19,6 +19,8 @@ internal object TerminalBridge {
     @JvmStatic external fun nativeScroll(handle: Long, delta: Int)
     /** A drag of ROWS rows at cell (COL, ROW) as a scroll wheel: bytes for the program, or empty when the local history moved. */
     @JvmStatic external fun nativeWheel(handle: Long, rows: Int, col: Int, row: Int): ByteArray
+    /** A tap at a cell as a left click, for a program that asked for the mouse; empty when it did not. */
+    @JvmStatic external fun nativeClick(handle: Long, col: Int, row: Int): ByteArray
     /** Encode a key for the program's current modes: KEY a GhosttyKey, MODS GhosttyMods, TEXT what it types. */
     @JvmStatic external fun nativeKey(handle: Long, key: Int, mods: Int, text: String?, unshifted: Int): ByteArray
     @JvmStatic external fun nativeSnapshot(handle: Long): ByteArray

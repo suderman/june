@@ -187,6 +187,40 @@ extern "C" JNIEXPORT void JNICALL Java_net_suderman_june_TerminalBridge_nativeSc
   ghostty_terminal_scroll_viewport(s->terminal, sv);
 }
 
+// A tap at cell (COL, ROW) as a left click (press and release), for a program that asked for the mouse (Emacs's
+// xterm-mouse-mode toggling a fold); empty when it did not, for the tap to be the page's.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_net_suderman_june_TerminalBridge_nativeClick(JNIEnv* env, jclass, jlong h, jint col, jint row) {
+  auto* s = From(h);
+  if (s == nullptr) return env->NewByteArray(0);
+  std::lock_guard<std::mutex> lock(s->mutex);
+  bool tracking = false;
+  ghostty_terminal_get(s->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+  if (!tracking) return env->NewByteArray(0);
+  uint16_t cols = 0, height = 0;
+  ghostty_terminal_get(s->terminal, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+  ghostty_terminal_get(s->terminal, GHOSTTY_TERMINAL_DATA_ROWS, &height);
+  ghostty_mouse_encoder_set_from_terminal(s->mouse, s->terminal);
+  GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+  size.screen_width = uint32_t(cols) * s->cell_w;
+  size.screen_height = uint32_t(height) * s->cell_h;
+  size.cell_width = s->cell_w;
+  size.cell_height = s->cell_h;
+  ghostty_mouse_encoder_set(s->mouse, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+  std::vector<uint8_t> out;
+  uint8_t buf[64];
+  size_t written = 0;
+  ghostty_mouse_event_set_button(s->wheel, GHOSTTY_MOUSE_BUTTON_LEFT);
+  ghostty_mouse_event_set_mods(s->wheel, 0);
+  ghostty_mouse_event_set_position(s->wheel, GhosttyMousePosition{float(col) * s->cell_w + 1.0f, float(row) * s->cell_h + 1.0f});
+  for (bool press : {true, false}) {
+    bool any = press;
+    ghostty_mouse_encoder_set(s->mouse, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &any);
+    ghostty_mouse_event_set_action(s->wheel, press ? GHOSTTY_MOUSE_ACTION_PRESS : GHOSTTY_MOUSE_ACTION_RELEASE);
+    if (ghostty_mouse_encoder_encode(s->mouse, s->wheel, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS) out.insert(out.end(), buf, buf + written);
+  }
+  return Bytes(env, out.data(), out.size());
+}
+
 // A drag of ROWS rows at cell (COL, ROW), negative toward older lines, as a terminal's scroll wheel: wheel events when
 // the program asked for the mouse, arrow keys in the alternate screen (which has no history), else the local history.
 // Returns the bytes to send the program, empty when the history moved here.

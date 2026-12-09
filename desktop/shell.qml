@@ -1536,6 +1536,13 @@ ShellRoot {
     property var hints: []
     property string hintTyped: ""
     function clearHints() { hints = []; hintTyped = ""; }
+    // A terminal put away (q, ✕, a tab) takes the keyboard with it as it hides: back to the mode on show, or
+    // nothing has it and neither NORMAL's keys nor typing work.
+    function keysBack() {
+      if (!root.shown) return;
+      if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
+      else composer.focusInput();
+    }
     function enterNormal() {
       root.overlayNormal = true;
       root.overlayLeader = false;
@@ -2171,6 +2178,7 @@ ShellRoot {
       board: root.agentsBoard
       open: root.terminalOpen && root.shown
       live: root.shown
+      onVisibleChanged: if (!visible) window.keysBack()
       onClose: root.terminalOpen = false
       onExternal: (host, terminal, link) => root.openHerdr(host, terminal, link)
       onUnavailable: root.terminalUnavailable(false)
@@ -2194,6 +2202,7 @@ ShellRoot {
       token: () => root.terminalToken()
       open: root.editorOpen && root.shown
       live: root.shown
+      onVisibleChanged: if (!visible) window.keysBack()
       onClose: root.editorOpen = false
       onLeave: root.editorOpen = false
       onUnavailable: root.terminalUnavailable(false)

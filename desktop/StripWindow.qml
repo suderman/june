@@ -44,6 +44,13 @@ FloatingWindow {
   readonly property string activeColumn: win.layout.columns ? focusColumn : win.tab
 
   function clearHints() { hints = []; hintTyped = ""; }
+  // A terminal put away (q, ✕, a tab) takes the keyboard with it as it hides: back to the mode on show, or
+  // nothing has it and neither NORMAL's keys nor typing work.
+  function keysBack() {
+    if (!win.visible) return;
+    if (win.normalMode) normalCatcher.forceActiveFocus();
+    else composer.focusInput();
+  }
   function enterNormal() {
     normalMode = true;
     leader = false;
@@ -662,6 +669,7 @@ FloatingWindow {
     board: win.shell.agentsBoard
     open: win.shell.windowTerminalOpen && win.visible
     live: win.visible
+    onVisibleChanged: if (!visible) win.keysBack()
     onClose: win.shell.windowTerminalOpen = false
     onExternal: (host, terminal, link) => win.shell.openHerdr(host, terminal, link)
     ask: win.shell.terminalAsk
@@ -681,6 +689,7 @@ FloatingWindow {
     token: () => win.shell.terminalToken()
     open: win.shell.windowEditorOpen && win.visible
     live: win.visible
+    onVisibleChanged: if (!visible) win.keysBack()
     onClose: win.shell.windowEditorOpen = false
     onLeave: win.shell.windowEditorOpen = false
     ask: win.shell.editorAsk

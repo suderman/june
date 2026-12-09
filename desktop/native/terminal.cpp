@@ -155,6 +155,8 @@ TerminalScreen::TerminalScreen(QQuickItem* parent) : QQuickPaintedItem(parent) {
   setFlag(ItemAcceptsInputMethod, false);
   setFlag(ItemIsFocusScope, false);
   setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton | Qt::RightButton);
+  // For a program that asks for every motion (Emacs highlighting what is under the pointer).
+  setAcceptHoverEvents(true);
   setActiveFocusOnTab(true);
   setOpaquePainting(true);
   m_font.setFamily("monospace");
@@ -907,6 +909,18 @@ void TerminalScreen::mouseDoubleClickEvent(QMouseEvent* event) {
   m_pressCell = cellAt(event->position());
   selectAround(m_pressCell, false);
   m_doubleAt.start();
+}
+
+// Motion with no button, once a cell, for a program that asked for every motion (xterm's 1003, as Emacs does to
+// highlight a TODO under the pointer); the encoder sends nothing for one that asked only for clicks or drags.
+void TerminalScreen::hoverMoveEvent(QHoverEvent* event) {
+  event->ignore();
+  if (m_reporting) return;
+  const QPoint cell = cellAt(event->position());
+  if (cell == m_hoverCell) return;
+  m_hoverCell = cell;
+  const QByteArray out = mouseReport(GHOSTTY_MOUSE_ACTION_MOTION, Qt::NoButton, event->modifiers(), cell, false);
+  if (!out.isEmpty()) emit input(out, false);
 }
 
 void TerminalScreen::focusInEvent(QFocusEvent* event) {

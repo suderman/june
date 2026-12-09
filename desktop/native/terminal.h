@@ -110,6 +110,7 @@ class TerminalScreen : public QQuickPaintedItem {
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
   void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void hoverMoveEvent(QHoverEvent* event) override;
   void focusInEvent(QFocusEvent* event) override;
   void focusOutEvent(QFocusEvent* event) override;
   bool event(QEvent* event) override;
@@ -149,6 +150,7 @@ class TerminalScreen : public QQuickPaintedItem {
   // A press the program took (mouse tracking): its drag and release go to the program too, rather than selecting.
   bool m_reporting = false;
   QPoint m_reportCell;
+  QPoint m_hoverCell{-1, -1};
   bool m_hasSelection = false;
   // Since the last double-click, for a third click to take the line.
   QElapsedTimer m_doubleAt;

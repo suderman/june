@@ -500,7 +500,14 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                         flinger.fling(0, 0, 0, vy, 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
                         postInvalidateOnAnimation()
                     }
-                } else if (!pressed) { onTap(); showKeyboard() }
+                } else if (!pressed) {
+                    // A program that asked for the mouse (Emacs toggling a fold) gets the tap as a click.
+                    val col = ((event.x - paddingLeft - offsetX) / cellWidth).toInt().coerceIn(0, maxOf(cols - 1, 0))
+                    val row = ((event.y - paddingTop) / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
+                    val click = synchronized(lock) { if (handle == 0L) ByteArray(0) else TerminalBridge.nativeClick(handle, col, row) }
+                    if (click.isNotEmpty()) onInput(click, false)
+                    onTap(); showKeyboard()
+                }
                 tracker.recycle(); velocity = null
             }
             MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); tracker.recycle(); velocity = null }
