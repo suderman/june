@@ -192,9 +192,15 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	replace(s.file, heading("PROG", "Ship the site", id));
 	const launched = s.append({ kind: "launched", task: id, run: "run-a", started, title: "Ship the site" });
 	await caughtUp(s, launched.seq);
-	// A running dispatcher run: the follow takes its worker state from the log, never from hc.
-	await new Promise((r) => setTimeout(r, 300));
-	assert.equal(s.hc.length, 0, "no hc reads for a running dispatcher run");
+	// A running dispatcher run: once the log has it, the follow takes its worker state from there, never from hc. Before
+	// then, between PROG and the launch event, as with the real dispatcher, it may still ask hc, and a check already
+	// under way may finish doing so; the checks that begin after it do not.
+	const checks = async () => ((await s.daemon.harness.inspect(BG)).tasks.find((task) => task.record.kind === "june.follow")?.record.state as { checkpoint?: { checks?: number } } | undefined)?.checkpoint?.checks ?? 0;
+	const begun = await checks();
+	await until(async () => (await checks()) >= begun + 2);
+	const asked = s.hc.length;
+	await until(async () => (await checks()) >= begun + 5);
+	assert.equal(s.hc.length, asked, "no hc reads for a running dispatcher run");
 	s.append({ kind: "status", task: id, run: "run-a", started, status: "blocked" });
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /^\[follow\] The agent working on the task «Ship the site» \(work\.org\) you queued is blocked/);
@@ -205,7 +211,10 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval" });
 	const late = s.append({ kind: "status", task: id, run: "run-a", started, status: "blocked" });
 	await caughtUp(s, late.seq);
-	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
+	// Under load this once never settled at two: say what June was told.
+	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000).catch(async () => {
+		throw new Error(`not settled at two follow notices: ${JSON.stringify({ follow: (await s.inputs("follow")).map((x) => x.data), status: await s.daemon.status(), heard: s.heard })}`);
+	});
 	const reports = await s.inputs("follow");
 	assert.match(s.heard.at(-1)!, /is now EVAL\. Read it with org_read_task[\s\S]*\nWorker headline \(pi\): Shipped it\.$/);
 	assert.deepEqual((reports[1]!.data as { follow?: unknown }).follow, { title: "Ship the site", signal: "EVAL", headline: "Shipped it.", agent: "pi", session: SESSION });
@@ -218,7 +227,9 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	await s.restart();
 	await caughtUp(s, late.seq);
 	await new Promise((r) => setTimeout(r, 300));
-	assert.equal((await s.inputs("follow")).length, 2, "a replayed event is told once");
+	// Seen once under load in a Nix check (3 told), never reproduced: say which notice came again if it does.
+	const replayed = await s.inputs("follow");
+	assert.equal(replayed.length, 2, `a replayed event is told once: ${JSON.stringify(replayed.map((e) => e.data))}`);
 	assert.equal((await s.inputs()).length, 2);
 });
 

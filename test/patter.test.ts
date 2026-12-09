@@ -230,8 +230,10 @@ test("a line still being written when the answer lands is dropped", async (t) =>
 test("once June starts writing her answer, patter holds its line", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
+	// The line comes back once the answer is showing, however long the machine takes to start it.
 	const patter = patterModel(async () => {
-		await new Promise((r) => setTimeout(r, 800));
+		await until(() => faux.state.callCount >= 2);
+		await new Promise((r) => setTimeout(r, 300));
 		return fauxAssistantMessage("Too late.");
 	});
 	// The answer streams for a couple of seconds, as a reply does on Telegram while its message fills in.

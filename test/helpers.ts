@@ -198,7 +198,9 @@ export function lines(items: readonly ViewItem[], user = "alex"): string[] {
 	);
 }
 
-export async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promise<void> {
+/** Wait for CHECK to hold. The limit only bounds a failing test, so it is generous: a loaded machine, as in a Nix check
+ * beside running workers, can take several seconds for what usually takes milliseconds. */
+export async function until(check: () => boolean | Promise<boolean>, ms = 20_000): Promise<void> {
 	const end = Date.now() + ms;
 	while (!(await check())) {
 		if (Date.now() > end) throw new Error("timed out waiting");

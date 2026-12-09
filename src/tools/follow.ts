@@ -252,6 +252,9 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				}, context);
 				if (superseded) return;
 				const agentKnown = mode === "on" && going ? (going.signal === "blocked" ? "blocked" : "working") : undefined;
+				// A change is dated from when the follow looked, not from when reading Org finished: another path may tell the
+				// next change meanwhile, and dating it later would take that telling for an earlier one and tell it again.
+				const looked = runtime.now();
 				const seen = await observeFollowed(org, herdr, task.input, agentKnown).catch((error: Error) => {
 					runtime.report(error);
 					return undefined;
@@ -275,7 +278,7 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				const launched = task.state.checkpoint.launched === true || (seen !== undefined && !seen.missing && ["PROG", "EVAL", "DONE"].includes(seen.state ?? ""));
 				const deferred = task.state.checkpoint.deferred;
 				const lastSince = task.state.checkpoint.since ?? task.input.queuedAt;
-				const since = next !== undefined && next.signal !== last ? now : lastSince;
+				const since = next !== undefined && next.signal !== last ? looked : lastSince;
 				// Wake for the next update on time rather than up to a check late.
 				const nextUpdate = (update ? now : reported) + (task.input.everyMs ?? Number.POSITIVE_INFINITY);
 				const nextDue = nextUpdate > now ? Math.min(now + options.intervalMs, nextUpdate) : now + options.intervalMs;

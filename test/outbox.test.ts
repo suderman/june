@@ -233,7 +233,8 @@ test("the daemon admits each desktop submit once, keeps its request id as ref, a
 		const again = await client.request(frame as never);
 		assert.equal(again.type === "accepted" && again.submissionId, first.get(frame.requestId), about);
 	}
-	await until(() => faux.state.callCount >= deskFrames.length);
+	// Two submits that arrive during one turn are answered together, so wait for June to be idle, not for one call each.
+	await until(async () => { const status = await daemon.status(); return !status.busy && status.queued === 0; });
 	const inputs = (await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input").map((e) => e.data as Record<string, unknown>);
 	assert.equal(inputs.length, deskFrames.length, "one input each, resends admitted nothing");
 	for (const { about, frame } of deskFrames) assert.equal(inputs.find((d) => d.ref === frame.requestId)?.source, "gui", about);
