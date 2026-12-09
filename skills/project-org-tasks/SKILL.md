@@ -184,8 +184,8 @@ what has ended and leave the rest listed.
 
 Finished subtrees move to the `archive.org` beside their Org file, and finished
 files and directories to a sibling `archive/` directory, which may hold year or
-month subdirectories or yearly Org files. A nightly job on kit archives `DONE`
-headings 14 days after their `CLOSED` date. The Agenda and Jon's phone app
+month subdirectories or yearly Org files. A nightly job on bot archives `DONE`
+headings 7 days after their `CLOSED` date. The Agenda and Jon's phone app
 ignore archives, but their history still matters.
 
 - When a task refers to earlier work, decisions, or files that are not in the
