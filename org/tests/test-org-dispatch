@@ -1784,6 +1784,9 @@ check "launch, resume, session identity, and watch for pi and Claude" \
 check "dependencies, handoffs, and recoverable plan queuing" \
   emacs -Q --batch -l "$org/dispatch/org-dispatch.el" -l "$org/tests/dependencies.el"
 
+check "stopped receipts, reused unchanged parses and the agenda cache" \
+  emacs -Q --batch -l "$org/dispatch/org-dispatch.el" -l "$org/tests/lookups.el"
+
 check "worker retirement eligibility, stability, races and reopening" \
   emacs -Q --batch -l "$org/dispatch/org-dispatch.el" -l "$org/tests/retirement.el"
 
@@ -1820,6 +1823,20 @@ rm -f "$counter"
 lockrun
 check "a run with the lock free makes its pass" test -e "$pending"
 check "a run loads Jon's Emacs config once, however many steps want the agenda files" test "$(wc -l <"$counter")" -eq 1
+# June's boards export the whole agenda whenever the cached list changes, so an unchanged list stays untouched.
+cache="$fixture/lockstate/org-dispatch/agenda-files"
+mkdir -p "$lockroot/work/two"
+printf '* TODO Second file\n' >"$lockroot/work/two/two.org"
+printf '(require (quote org))\n(setq org-agenda-files (list "%s"))\n' "$lockroot/work/one/one.org" >"$fixture/counting-init.el"
+lockrun
+check "a run publishes the agenda list it read" test "$(cat "$cache")" = "$lockroot/work/one/one.org"
+before=$(stat -c '%i %.9Y %.9Z' "$cache")
+lockrun
+check "a run leaves an unchanged agenda cache untouched" test "$(stat -c '%i %.9Y %.9Z' "$cache")" = "$before"
+printf '(require (quote org))\n(setq org-agenda-files (list "%s" "%s"))\n' "$lockroot/work/one/one.org" "$lockroot/work/two/two.org" >"$fixture/counting-init.el"
+lockrun
+check "a run publishes a changed agenda list" test "$(cat "$cache")" = "$lockroot/work/one/one.org
+$lockroot/work/two/two.org"
 
 # The source byte-compiles without warnings.
 cp "$org/dispatch/org-dispatch.el" "$fixture/org-dispatch.el"

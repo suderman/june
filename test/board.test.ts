@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdirSync, renameSync } from "node:fs";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { Boards, loadAgenda, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
+import { Boards, loadAgenda, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -249,6 +250,237 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.equal(byTitle["Today thing"]!.line, 6);
 	assert.equal(byTitle["Today thing"]!.project, "Demo");
 	assert.deepEqual(a.counts, { TODO: 3, AUTO: 1, HOLD: 1, EVAL: 1, DONE: 1 });
+});
+
+test("a file the agenda list adds is watched from then on, though the list is not written again", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const list = join(tmp.dir, "agenda-files");
+	const first = join(tmp.dir, "one", "a.org"), added = join(tmp.dir, "two", "b.org");
+	for (const file of [first, added]) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "* TODO Task\n"); }
+	await writeFile(list, first);
+	let exports = 0;
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: tmp.dir, agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => { exports++; return {}; }), agendaMs: 600_000 });
+	t.after(() => boards.stop());
+	boards.watchAgenda();
+	await until(() => exports === 1);
+	// The dispatcher writes the list once when it gains a file, and leaves it alone after that.
+	await writeFile(list, `${first}\n${added}`);
+	await until(() => exports === 2, 8_000);
+	await writeFile(added, "* HOLD Task\n");
+	await until(() => exports === 3, 8_000);
+});
+
+/** Boards over one real agenda file whose export reports the file's text as its state, and can be held mid-export. */
+async function liveFile(t: { after: (fn: () => unknown) => void }) {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	// The list sits elsewhere, as it does in the dispatcher's state, so nothing watches the project's parent for it.
+	const list = join(tmp.dir, "state", "agenda-files");
+	const file = join(tmp.dir, "org", "project", "tasks.org");
+	await mkdir(dirname(list), { recursive: true });
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "TODO");
+	await writeFile(list, file);
+	const f = { exports: 0, hold: undefined as Promise<void> | undefined, reading: () => {} };
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: tmp.dir, agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), agendaMs: 600_000,
+		run: async () => {
+			f.exports++;
+			const state = await readFile(file, "utf8");
+			f.reading();
+			await f.hold;
+			return JSON.stringify({ today: "2026-12-09", days: [], tasks: { "id:t": { file, line: 1, level: 1, title: "Fixture", state, id: "t", tags: [], path: [], sessions: [] } } });
+		} });
+	t.after(() => boards.stop());
+	const unwatch = boards.watchAgenda();
+	const state = async () => (await boards.agenda()).value.tasks["id:t"]?.state;
+	await until(async () => (await state()) === "TODO");
+	return { f, file, boards, state, unwatch };
+}
+
+/** Start an export and hold it after it has read the file; call the result to let it finish. */
+async function holdExport(f: { hold: Promise<void> | undefined; reading: () => void }, boards: Boards) {
+	let release = () => {};
+	f.hold = new Promise<void>((r) => { release = r; });
+	const reading = new Promise<void>((r) => { f.reading = r; });
+	const slow = boards.refresh();
+	await reading;
+	f.reading = () => {};
+	return async () => {
+		release();
+		f.hold = undefined;
+		await slow;
+	};
+}
+
+test("a directory two levels above an agenda file, replaced, is watched again at once", async (t) => {
+	const { f, file, state } = await liveFile(t);
+	const org = dirname(dirname(file));
+	await rename(org, `${org}-old`);
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 4_000);
+	const exports = f.exports;
+	await writeFile(file, "EVAL");
+	await until(async () => (await state()) === "EVAL", 4_000);
+	assert.ok(f.exports > exports);
+});
+
+test("a directory replaced around an agenda file's own moved-back directory is watched again", async (t) => {
+	const { file, state } = await liveFile(t);
+	const project = dirname(file), org = dirname(project);
+	// The project directory keeps its inode; only the one above it is new. Done at once, as a sync tool would, so every
+	// event about it arrives after the project directory is back.
+	renameSync(org, `${org}-old`);
+	mkdirSync(org);
+	renameSync(join(`${org}-old`, "project"), project);
+	await new Promise((r) => setTimeout(r, 2_500));
+	// Only a watcher on the new directory above can see this one go.
+	await rename(project, `${project}-old`);
+	await mkdir(project);
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 4_000);
+});
+
+test("an Org root of / still watches the agenda files", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const list = join(tmp.dir, "state", "agenda-files"), file = join(tmp.dir, "org", "project", "tasks.org");
+	await mkdir(dirname(list), { recursive: true });
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "TODO");
+	await writeFile(list, file);
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/", agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), agendaMs: 600_000,
+		run: async () => JSON.stringify({ today: "2026-12-10", days: [], tasks: { "id:t": { file, line: 1, level: 1, title: "Fixture", state: await readFile(file, "utf8"), id: "t", tags: [], path: [], sessions: [] } } }) });
+	t.after(() => boards.stop());
+	boards.watchAgenda();
+	const state = async () => (await boards.agenda()).value.tasks["id:t"]?.state;
+	await until(async () => (await state()) === "TODO");
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 4_000);
+});
+
+test("the next midnight is found across clock changes and in any zone", () => {
+	assert.equal(new Date(nextMidnight(Date.parse("2026-12-09T15:00:00Z"), "UTC")).toISOString(), "2026-12-10T00:00:00.000Z");
+	// Chicago springs forward at 02:00 on March 8 and falls back at 02:00 on November 1: 23- and 25-hour days.
+	assert.equal(new Date(nextMidnight(Date.parse("2026-03-08T07:30:00Z"), "America/Chicago")).toISOString(), "2026-03-09T05:00:00.000Z");
+	assert.equal(new Date(nextMidnight(Date.parse("2026-11-01T06:30:00Z"), "America/Chicago")).toISOString(), "2026-11-02T06:00:00.000Z");
+	// Santiago's clocks skip from midnight to 01:00 on September 6: the day starts at 01:00.
+	assert.equal(new Date(nextMidnight(Date.parse("2026-09-05T12:00:00Z"), "America/Santiago")).toISOString(), "2026-09-06T04:00:00.000Z");
+});
+
+test("the agenda is read again just after midnight, though no file changed", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const list = join(tmp.dir, "state", "agenda-files"), file = join(tmp.dir, "org", "tasks.org");
+	await mkdir(dirname(list), { recursive: true });
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "TODO");
+	await writeFile(list, file);
+	// Half a second before the local midnight.
+	const realNow = Date.now.bind(Date), offset = nextMidnight(realNow()) - realNow() - 500;
+	t.mock.method(Date, "now", () => realNow() + offset);
+	const day = () => new Date(Date.now()).toLocaleDateString("en-CA");
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: tmp.dir, agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), agendaMs: 600_000,
+		run: async () => JSON.stringify({ today: day(), days: [], tasks: {} }) });
+	t.after(() => boards.stop());
+	boards.watchAgenda();
+	const before = (await boards.agenda()).value.today;
+	await until(async () => (await boards.agenda()).value.today !== before, 4_000);
+	assert.equal((await boards.agenda()).value.today, day());
+});
+
+test("a watch begun while an export is under way reads the files again after it", async (t) => {
+	const { f, file, boards, state, unwatch } = await liveFile(t);
+	const finish = await holdExport(f, boards);
+	// Nothing watches the file while it changes, and the export in flight read it before.
+	unwatch();
+	await writeFile(file, "HOLD");
+	boards.watchAgenda();
+	await finish();
+	await until(async () => (await state()) === "HOLD", 3_000);
+});
+
+test("a refresh a file event queued does not export once the boards have stopped", async (t) => {
+	const { f, file, boards } = await liveFile(t);
+	const finish = await holdExport(f, boards);
+	await writeFile(file, "HOLD");
+	// Past the debounce: the queued refresh now waits on the export in flight.
+	await new Promise((r) => setTimeout(r, 2_500));
+	boards.stop();
+	const exports = f.exports;
+	await finish();
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(f.exports, exports);
+});
+
+test("an edit made while an export is under way is read by another export after it", async (t) => {
+	const { f, file, boards, state } = await liveFile(t);
+	let release = () => {};
+	f.hold = new Promise<void>((r) => { release = r; });
+	const reading = new Promise<void>((r) => { f.reading = r; });
+	const slow = boards.refresh();
+	await reading;
+	f.reading = () => {};
+	await writeFile(file, "HOLD");
+	// The edit's event fires while the slow export, which read TODO, still runs.
+	await new Promise((r) => setTimeout(r, 2_500));
+	release();
+	f.hold = undefined;
+	await slow;
+	await until(async () => (await state()) === "HOLD", 6_000);
+});
+
+test("a project directory replaced under the boards is watched again, for this edit and the next", async (t) => {
+	const { f, file, state } = await liveFile(t);
+	await rename(dirname(file), `${dirname(file)}-old`);
+	await mkdir(dirname(file));
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 6_000);
+	const exports = f.exports;
+	await writeFile(file, "EVAL");
+	await until(async () => (await state()) === "EVAL", 6_000);
+	assert.ok(f.exports > exports);
+});
+
+test("a replaced directory no watcher reported is watched again after the next refresh", async (t) => {
+	// Without read access to its parent, nothing reports the replacement; a poll's refresh must find it.
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const parent = join(tmp.dir, "sealed"), file = join(parent, "project", "tasks.org"), list = join(tmp.dir, "state", "agenda-files");
+	await mkdir(dirname(list), { recursive: true });
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "TODO");
+	await writeFile(list, file);
+	await chmod(parent, 0o300);
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: tmp.dir, agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), agendaMs: 600_000,
+		run: async () => JSON.stringify({ today: "2026-12-09", days: [], tasks: { "id:t": { file, line: 1, level: 1, title: "Fixture", state: await readFile(file, "utf8"), id: "t", tags: [], path: [], sessions: [] } } }) });
+	t.after(() => boards.stop());
+	try {
+		boards.watchAgenda();
+		const state = async () => (await boards.agenda()).value.tasks["id:t"]?.state;
+		await until(async () => (await state()) === "TODO");
+		await rename(dirname(file), `${dirname(file)}-old`);
+		await mkdir(dirname(file));
+		await writeFile(file, "HOLD");
+		await boards.refresh();
+		assert.equal(await state(), "HOLD");
+		await writeFile(file, "EVAL");
+		await until(async () => (await state()) === "EVAL", 6_000);
+	} finally {
+		boards.stop();
+		await chmod(parent, 0o700);
+	}
 });
 
 test("a change to the agenda alone tells clients, and a refresh after an edit reads the file again", async (t) => {

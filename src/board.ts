@@ -5,7 +5,7 @@ import { states, type TaskState } from "./task-states.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus, type Quota, type SlotStatus } from "./accounts.ts";
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
@@ -16,6 +16,30 @@ import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts
 import { orgTime } from "./tools/org.ts";
 
 const REPO = dirname(import.meta.dirname);
+
+/** The first moment after `now` whose date in `zone` (local time when unset) is a later day. */
+export function nextMidnight(now: number, zone?: string): number {
+	const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
+	const today = day.format(now);
+	// Days run 23 to 25 hours across clock changes; search the next 26 to the millisecond.
+	let low = now, high = now + 26 * 3_600_000;
+	while (high - low > 1) {
+		const mid = Math.floor((low + high) / 2);
+		if (day.format(mid) === today) low = mid;
+		else high = mid;
+	}
+	return high;
+}
+
+/** A directory's device and inode, or undefined when it cannot be read. */
+function identity(dir: string): string | undefined {
+	try {
+		const s = statSync(dir);
+		return `${s.dev}:${s.ino}`;
+	} catch {
+		return undefined;
+	}
+}
 
 /** A Dialog entry: who wrote it (Jon, Agent, June, Dispatcher), the Org timestamp it carries, and what it says. */
 export type DialogEntry = { who: string; at?: string; text: string };
@@ -453,11 +477,16 @@ export class Boards {
 	#timers: ReturnType<typeof setInterval>[] = [];
 	#agentTimers: ReturnType<typeof setInterval>[] = [];
 	#watchers: FSWatcher[] = [];
+	/** Each watched directory's device and inode when its watcher started, or undefined when it was missing. */
+	#watchedDirs = new Map<string, string | undefined>();
 	#rosterWatch?: FSWatcher;
 	#debounce?: ReturnType<typeof setTimeout>;
+	#dayTimer?: ReturnType<typeof setTimeout>;
 	#rosterDebounce?: ReturnType<typeof setTimeout>;
 	/** When the agenda files were first watched in the current subscription. */
 	#watchedSince?: number;
+	/** Bumped whenever agenda watching starts or stops, so work queued for one watch never runs in the next or after it. */
+	#agendaGeneration = 0;
 
 	constructor(options: BoardsOptions) {
 		this.#o = { run: runProcess, agentsMs: 15_000, agendaMs: 600_000, herdr: new Herdr(options.config.herdr), here: shortHostname(), ...options };
@@ -558,9 +587,12 @@ export class Boards {
 	#startAgenda(): void {
 		if (this.#watchedSince !== undefined) return;
 		this.#watchedSince = Date.now();
-		void this.#refreshAgenda().catch(() => {});
+		this.#agendaGeneration++;
+		// Files may have changed while nothing watched them, after an export still running began reading.
+		void this.#refreshWatched();
 		this.#timers.push(setInterval(() => void this.#refreshAgenda().catch(() => {}), this.#o.agendaMs));
 		this.#watch();
+		this.#nextDay();
 	}
 
 	#startAgents(): void {
@@ -589,39 +621,110 @@ export class Boards {
 
 	#stopAgenda(): void {
 		this.#watchedSince = undefined;
+		this.#agendaGeneration++;
 		for (const timer of this.#timers) clearInterval(timer);
 		for (const watcher of this.#watchers) watcher.close();
 		clearTimeout(this.#debounce);
+		clearTimeout(this.#dayTimer);
 		this.#timers = [];
 		this.#watchers = [];
 	}
 
-	/** Watch each agenda file's directory, and the list's, since editors and Syncthing replace files rather than write them. */
+	/** The agenda files the list names, or undefined while it cannot be read. */
+	#listed(): Set<string> | undefined {
+		try {
+			return new Set(readFileSync(this.#o.config.org.agendaFiles, "utf8").split("\n").map((l) => l.trim()).filter(Boolean));
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** Watch each agenda file's directory, and the list's, since editors and Syncthing replace files rather than write them.
+	 * Every directory between them and the Org root is watched too, and the parent of the topmost, so a directory on the
+	 * way renamed, replaced or created is watched again at once. */
 	#watch(): void {
 		const list = this.#o.config.org.agendaFiles;
-		let files: Set<string>;
-		try {
-			files = new Set(readFileSync(list, "utf8").split("\n").map((l) => l.trim()).filter(Boolean));
-		} catch {
-			files = new Set();
-		}
+		const root = resolve(this.#o.config.org.root);
+		const under = root.endsWith("/") ? root : `${root}/`;
+		const files = this.#listed() ?? new Set<string>();
 		const dirs = new Set([...files].map((f) => dirname(f)));
 		dirs.add(dirname(list));
-		for (const dir of dirs) {
+		const way = new Set<string>();
+		for (let dir of dirs) {
+			way.add(dir);
+			for (let up = dirname(dir); dir.startsWith(under) && up !== dir; up = dirname(dir)) way.add((dir = up));
+		}
+		// Every directory on the way, since one can be replaced while the agenda files' own directories are moved back into it.
+		this.#watchedDirs = new Map([...way].map((dir) => [dir, identity(dir)]));
+		for (const dir of new Set([...way, ...[...way].map((d) => dirname(d))])) {
 			try {
 				this.#watchers.push(watch(dir, (_event, name) => {
 					const path = name ? join(dir, name.toString()) : "";
-					if (path === list || files.has(path)) this.#soon();
+					if (path === list) this.#rewatch(files);
+					else if (way.has(path)) this.#rewatchMoved();
+					if (path === list || files.has(path) || way.has(path)) this.#soon();
 				}));
 			} catch (error) {
-				this.#o.log.warn("agenda_watch_failed", { dir, error: (error as Error).message });
+				if (dirs.has(dir)) this.#o.log.warn("agenda_watch_failed", { dir, error: (error as Error).message });
 			}
 		}
 	}
 
+	/** Refresh just after midnight where the agenda is read, since its days change though no file does. */
+	#nextDay(generation = this.#agendaGeneration): void {
+		const now = Date.now();
+		let midnight: number;
+		try {
+			midnight = nextMidnight(now, this.#o.config.topology?.zone);
+		} catch {
+			midnight = nextMidnight(now); // a zone this Node does not know
+		}
+		this.#dayTimer = setTimeout(() => {
+			if (generation !== this.#agendaGeneration) return;
+			void this.#refreshWatched();
+			this.#nextDay(generation);
+		}, midnight - now + 1_000);
+	}
+
+	#unwatch(): void {
+		for (const watcher of this.#watchers) watcher.close();
+		this.#watchers = [];
+	}
+
+	/** When the list names other files, watch theirs instead. The dispatcher writes the list only when it changes, so nothing else would. */
+	#rewatch(files: Set<string>): void {
+		if (this.#watchedSince === undefined) return;
+		const next = this.#listed();
+		if (!next || (next.size === files.size && [...next].every((f) => files.has(f)))) return;
+		this.#unwatch();
+		this.#watch();
+	}
+
+	/** Watch again when a watched directory is no longer the one its watcher follows: renamed away, replaced, or created
+	 * after watching began. Every refresh checks too, so a change no parent reported is caught by the next poll. */
+	#rewatchMoved(): boolean {
+		if (this.#watchedSince === undefined) return false;
+		for (const [dir, was] of this.#watchedDirs) {
+			if (identity(dir) !== was) {
+				this.#unwatch();
+				this.#watch();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** An export already running may have read a file before the change that woke this, so start a fresh one after it. */
 	#soon(): void {
 		clearTimeout(this.#debounce);
-		this.#debounce = setTimeout(() => void this.#refreshAgenda().catch(() => {}), 2_000);
+		this.#debounce = setTimeout(() => void this.#refreshWatched(), 2_000);
+	}
+
+	/** Start an export after any in flight, unless watching stopped or started again meanwhile. */
+	async #refreshWatched(): Promise<void> {
+		const generation = this.#agendaGeneration;
+		await this.#agendaRun?.catch(() => {});
+		if (generation === this.#agendaGeneration) await this.#refreshAgenda().catch(() => {});
 	}
 
 	#refreshAgenda(): Promise<Held<Agenda>> {
@@ -638,6 +741,8 @@ export class Boards {
 					dateOnly: this.#o.config.reminders ? this.#o.config.reminders.dateOnly : "09:00",
 					...(zone ? { zone } : {}),
 				};
+				// A watcher left on a moved directory would miss edits until the next poll; recover now, and read again.
+				if (this.#rewatchMoved()) this.#soon();
 				const before = this.revisions();
 				const held = hold(value, this.#agenda);
 				this.#agenda = held;
