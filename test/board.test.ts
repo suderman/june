@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { Boards, loadAgenda, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
+import { Boards, loadAgenda, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -315,6 +315,51 @@ async function holdExport(f: { hold: Promise<void> | undefined; reading: () => v
 		await slow;
 	};
 }
+
+test("a directory two levels above an agenda file, replaced, is watched again at once", async (t) => {
+	const { f, file, state } = await liveFile(t);
+	const org = dirname(dirname(file));
+	await rename(org, `${org}-old`);
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 4_000);
+	const exports = f.exports;
+	await writeFile(file, "EVAL");
+	await until(async () => (await state()) === "EVAL", 4_000);
+	assert.ok(f.exports > exports);
+});
+
+test("the next midnight is found across clock changes and in any zone", () => {
+	assert.equal(new Date(nextMidnight(Date.parse("2026-12-09T15:00:00Z"), "UTC")).toISOString(), "2026-12-10T00:00:00.000Z");
+	// Chicago springs forward at 02:00 on March 8 and falls back at 02:00 on November 1: 23- and 25-hour days.
+	assert.equal(new Date(nextMidnight(Date.parse("2026-03-08T07:30:00Z"), "America/Chicago")).toISOString(), "2026-03-09T05:00:00.000Z");
+	assert.equal(new Date(nextMidnight(Date.parse("2026-11-01T06:30:00Z"), "America/Chicago")).toISOString(), "2026-11-02T06:00:00.000Z");
+	// Santiago's clocks skip from midnight to 01:00 on September 6: the day starts at 01:00.
+	assert.equal(new Date(nextMidnight(Date.parse("2026-09-05T12:00:00Z"), "America/Santiago")).toISOString(), "2026-09-06T04:00:00.000Z");
+});
+
+test("the agenda is read again just after midnight, though no file changed", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const list = join(tmp.dir, "state", "agenda-files"), file = join(tmp.dir, "org", "tasks.org");
+	await mkdir(dirname(list), { recursive: true });
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "TODO");
+	await writeFile(list, file);
+	// Half a second before the local midnight.
+	const realNow = Date.now.bind(Date), offset = nextMidnight(realNow()) - realNow() - 500;
+	t.mock.method(Date, "now", () => realNow() + offset);
+	const day = () => new Date(Date.now()).toLocaleDateString("en-CA");
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: tmp.dir, agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), agendaMs: 600_000,
+		run: async () => JSON.stringify({ today: day(), days: [], tasks: {} }) });
+	t.after(() => boards.stop());
+	boards.watchAgenda();
+	const before = (await boards.agenda()).value.today;
+	await until(async () => (await boards.agenda()).value.today !== before, 4_000);
+	assert.equal((await boards.agenda()).value.today, day());
+});
 
 test("a watch begun while an export is under way reads the files again after it", async (t) => {
 	const { f, file, boards, state, unwatch } = await liveFile(t);

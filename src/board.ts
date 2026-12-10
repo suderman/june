@@ -17,6 +17,20 @@ import { orgTime } from "./tools/org.ts";
 
 const REPO = dirname(import.meta.dirname);
 
+/** The first moment after `now` whose date in `zone` (local time when unset) is a later day. */
+export function nextMidnight(now: number, zone?: string): number {
+	const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
+	const today = day.format(now);
+	// Days run 23 to 25 hours across clock changes; search the next 26 to the millisecond.
+	let low = now, high = now + 26 * 3_600_000;
+	while (high - low > 1) {
+		const mid = Math.floor((low + high) / 2);
+		if (day.format(mid) === today) low = mid;
+		else high = mid;
+	}
+	return high;
+}
+
 /** A directory's device and inode, or undefined when it cannot be read. */
 function identity(dir: string): string | undefined {
 	try {
@@ -467,6 +481,7 @@ export class Boards {
 	#watchedDirs = new Map<string, string | undefined>();
 	#rosterWatch?: FSWatcher;
 	#debounce?: ReturnType<typeof setTimeout>;
+	#dayTimer?: ReturnType<typeof setTimeout>;
 	#rosterDebounce?: ReturnType<typeof setTimeout>;
 	/** When the agenda files were first watched in the current subscription. */
 	#watchedSince?: number;
@@ -577,6 +592,7 @@ export class Boards {
 		void this.#refreshWatched();
 		this.#timers.push(setInterval(() => void this.#refreshAgenda().catch(() => {}), this.#o.agendaMs));
 		this.#watch();
+		this.#nextDay();
 	}
 
 	#startAgents(): void {
@@ -609,6 +625,7 @@ export class Boards {
 		for (const timer of this.#timers) clearInterval(timer);
 		for (const watcher of this.#watchers) watcher.close();
 		clearTimeout(this.#debounce);
+		clearTimeout(this.#dayTimer);
 		this.#timers = [];
 		this.#watchers = [];
 	}
@@ -623,25 +640,48 @@ export class Boards {
 	}
 
 	/** Watch each agenda file's directory, and the list's, since editors and Syncthing replace files rather than write them.
-	 * Their parents are watched too, so a directory renamed, replaced or created is watched again at once. */
+	 * Every directory between them and the Org root is watched too, and the parent of the topmost, so a directory on the
+	 * way renamed, replaced or created is watched again at once. */
 	#watch(): void {
 		const list = this.#o.config.org.agendaFiles;
+		const root = this.#o.config.org.root.replace(/\/+$/, "");
 		const files = this.#listed() ?? new Set<string>();
 		const dirs = new Set([...files].map((f) => dirname(f)));
 		dirs.add(dirname(list));
+		const way = new Set<string>();
+		for (let dir of dirs) {
+			way.add(dir);
+			while (dir.startsWith(`${root}/`)) way.add((dir = dirname(dir)));
+		}
 		this.#watchedDirs = new Map([...dirs].map((dir) => [dir, identity(dir)]));
-		for (const dir of new Set([...dirs, ...[...dirs].map((d) => dirname(d)).filter((p) => !dirs.has(p))])) {
+		for (const dir of new Set([...way, ...[...way].map((d) => dirname(d))])) {
 			try {
 				this.#watchers.push(watch(dir, (_event, name) => {
 					const path = name ? join(dir, name.toString()) : "";
 					if (path === list) this.#rewatch(files);
-					else if (dirs.has(path)) this.#rewatchMoved();
-					if (path === list || files.has(path) || dirs.has(path)) this.#soon();
+					else if (way.has(path)) this.#rewatchMoved();
+					if (path === list || files.has(path) || way.has(path)) this.#soon();
 				}));
 			} catch (error) {
 				if (dirs.has(dir)) this.#o.log.warn("agenda_watch_failed", { dir, error: (error as Error).message });
 			}
 		}
+	}
+
+	/** Refresh just after midnight where the agenda is read, since its days change though no file does. */
+	#nextDay(generation = this.#agendaGeneration): void {
+		const now = Date.now();
+		let midnight: number;
+		try {
+			midnight = nextMidnight(now, this.#o.config.topology?.zone);
+		} catch {
+			midnight = nextMidnight(now); // a zone this Node does not know
+		}
+		this.#dayTimer = setTimeout(() => {
+			if (generation !== this.#agendaGeneration) return;
+			void this.#refreshWatched();
+			this.#nextDay(generation);
+		}, midnight - now + 1_000);
 	}
 
 	#unwatch(): void {
