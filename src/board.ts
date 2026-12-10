@@ -596,27 +596,42 @@ export class Boards {
 		this.#watchers = [];
 	}
 
+	/** The agenda files the list names, or undefined while it cannot be read. */
+	#listed(): Set<string> | undefined {
+		try {
+			return new Set(readFileSync(this.#o.config.org.agendaFiles, "utf8").split("\n").map((l) => l.trim()).filter(Boolean));
+		} catch {
+			return undefined;
+		}
+	}
+
 	/** Watch each agenda file's directory, and the list's, since editors and Syncthing replace files rather than write them. */
 	#watch(): void {
 		const list = this.#o.config.org.agendaFiles;
-		let files: Set<string>;
-		try {
-			files = new Set(readFileSync(list, "utf8").split("\n").map((l) => l.trim()).filter(Boolean));
-		} catch {
-			files = new Set();
-		}
+		const files = this.#listed() ?? new Set<string>();
 		const dirs = new Set([...files].map((f) => dirname(f)));
 		dirs.add(dirname(list));
 		for (const dir of dirs) {
 			try {
 				this.#watchers.push(watch(dir, (_event, name) => {
 					const path = name ? join(dir, name.toString()) : "";
+					if (path === list) this.#rewatch(files);
 					if (path === list || files.has(path)) this.#soon();
 				}));
 			} catch (error) {
 				this.#o.log.warn("agenda_watch_failed", { dir, error: (error as Error).message });
 			}
 		}
+	}
+
+	/** When the list names other files, watch theirs instead. The dispatcher writes the list only when it changes, so nothing else would. */
+	#rewatch(files: Set<string>): void {
+		if (this.#watchedSince === undefined) return;
+		const next = this.#listed();
+		if (!next || (next.size === files.size && [...next].every((f) => files.has(f)))) return;
+		for (const watcher of this.#watchers) watcher.close();
+		this.#watchers = [];
+		this.#watch();
 	}
 
 	#soon(): void {

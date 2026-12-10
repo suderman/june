@@ -138,6 +138,80 @@
        ;; Six directories, each checked once: x, a, work, the Org root, y and b.
        (should (= walked 6))))))
 
+(ert-deftest a-run-sees-a-symlinked-archive-whose-target-was-replaced ()
+  (lookup-fixture
+   (let* ((target (expand-file-name "elsewhere/kept.org" (file-name-directory (directory-file-name org-dispatch-root))))
+          (link (expand-file-name "one/archive.org" org-dispatch-root))
+          (next (concat target ".new")))
+     (lookup-task "one/one.org" "a" "AUTO")
+     (make-directory (file-name-directory target) t)
+     (with-temp-file target (insert "* DONE Task b\n:PROPERTIES:\n:ID: b\n:END:\n"))
+     (make-symbolic-link target link)
+     (lookup-in-run
+      (should (equal (lookup-todo "b") "DONE"))
+      (should (equal (org-dispatch--todo-state '(:id "b")) "DONE"))
+      ;; Same size and modification time, and the link itself untouched.
+      (with-temp-file next (insert "* HOLD Task b\n:PROPERTIES:\n:ID: b\n:END:\n"))
+      (set-file-times next (file-attribute-modification-time (file-attributes target)))
+      (rename-file next target t)
+      (should (equal (lookup-todo "b") "HOLD"))
+      (should (equal (org-dispatch--todo-state '(:id "b")) "HOLD"))
+      (should (eq (plist-get (org-dispatch--dependencies '(:id "a" :depends ("id:b"))) :kind) 'blocked))))))
+
+(ert-deftest a-duplicate-written-during-a-lookup-is-seen-in-a-file-read-later ()
+  (lookup-fixture
+   (let ((live (lookup-task "one/one.org" "dup-41f3" "DONE"))
+         (archive (lookup-task "one/archive.org" "other" "DONE" t))
+         (org (symbol-function 'org-mode)))
+     ;; Once the live copy has been read, a synced archive gains a second copy.
+     (cl-letf (((symbol-function 'org-mode)
+                (lambda (&rest args)
+                  (when (equal buffer-file-name live)
+                    (with-temp-file archive (insert "* DONE Copy\n:PROPERTIES:\n:ID: dup-41f3\n:END:\n")))
+                  (apply org args))))
+       (lookup-in-run
+        (should-not (org-dispatch--todo-state '(:id "dup-41f3"))))))))
+
+(ert-deftest an-id-built-with-id-plus-is-found-and-kept-unique ()
+  (lookup-fixture
+   (lookup-write "one/one.org" "* PROG Built\n:PROPERTIES:\n:ID: part-one\n:ID+: part-two\n:END:\n")
+   (lookup-task "two/two.org" "other" "TODO")
+   (lookup-in-run
+    (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "PROG"))
+    ;; A literal copy of the built ID elsewhere makes it a duplicate.
+    (lookup-write "two/two.org" "* DONE Copy\n:PROPERTIES:\n:ID: part-one part-two\n:END:\n")
+    (should-not (org-dispatch--todo-state '(:id "part-one part-two")))
+    ;; Property names ignore case.
+    (lookup-write "two/two.org" "* TODO Other\n")
+    (lookup-write "one/one.org" "* EVAL Built\n:PROPERTIES:\n:id: part-one\n:id+: part-two\n:END:\n")
+    (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "EVAL")))))
+
+(ert-deftest a-launch-rechecks-dependencies-from-fresh-reads ()
+  (lookup-fixture
+   (let ((live (lookup-write "one/one.org" "* AUTO Task\n:PROPERTIES:\n:ID: t\n:HOST: kit\n:DEPENDS: id:p\n:END:\n"))
+         (prereq (lookup-task "one/archive.org" "p" "DONE" t))
+         reached)
+     ;; Even if every file's stamp missed a change, the launch reads the files again.
+     (cl-letf (((symbol-function 'org-dispatch--busy-workers)
+                (lambda (&rest _) (setq reached t) '("stop-here")))
+               ((symbol-function 'org-dispatch--file-stamp) (lambda (&rest _) '(same))))
+       (lookup-in-run
+        (let ((task (org-dispatch--edit live "t" #'org-dispatch--task)))
+          (should (eq (plist-get (org-dispatch--dependencies task) :kind) 'ready))
+          (lookup-task (file-relative-name prereq org-dispatch-root) "p" "HOLD" t)
+          (org-dispatch--launch task)
+          (should-not reached)))))))
+
+(ert-deftest the-agenda-cache-is-rewritten-as-utf-8-bytes ()
+  (lookup-fixture
+   (let ((cache (expand-file-name "agenda-files" org-dispatch-state-dir)))
+     (make-directory org-dispatch-state-dir t)
+     (let ((coding-system-for-write 'utf-16le-with-signature))
+       (with-temp-file cache (insert "/tmp/café.org")))
+     (org-dispatch--write-agenda-cache '("/tmp/café.org"))
+     (should (equal (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally cache) (buffer-string))
+                    (encode-coding-string "/tmp/café.org" 'utf-8-unix))))))
+
 (ert-deftest outside-a-run-every-lookup-reads-every-file ()
   (lookup-fixture
    (lookup-task "one/one.org" "a" "PROG")

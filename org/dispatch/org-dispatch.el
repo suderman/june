@@ -917,11 +917,18 @@ June's boards read it, and a run whose config fails to load. The boards
 watch the file and export the whole agenda when it changes, so an
 unchanged list is left alone."
   (let ((cache (expand-file-name "agenda-files" org-dispatch-state-dir))
-        (text (string-join files "\n")))
-    (unless (equal text (ignore-errors
-                          (with-temp-buffer (insert-file-contents cache) (buffer-string))))
+        (bytes (encode-coding-string (string-join files "\n") 'utf-8-unix)))
+    ;; Compare bytes, not decoded text: a list in another encoding is rewritten as UTF-8, which the boards read.
+    (unless (equal bytes (ignore-errors
+                           (with-temp-buffer
+                             (set-buffer-multibyte nil)
+                             (insert-file-contents-literally cache)
+                             (buffer-string))))
       (make-directory org-dispatch-state-dir t)
-      (with-temp-file cache (insert text)))))
+      (let ((coding-system-for-write 'no-conversion))
+        (with-temp-file cache
+          (set-buffer-multibyte nil)
+          (insert bytes))))))
 
 (defun org-dispatch--read-agenda-files ()
   "Jon's agenda files as (FILES . WRITE).
@@ -1534,41 +1541,50 @@ by this run, an editor or Syncthing, changes its stamp, so the next
 lookup parses it again. Outside a run every lookup parses every file.")
 
 (defun org-dispatch--file-stamp (file)
-  "FILE's modification and status-change times, size, inode and device, or nil."
-  (when-let* ((attributes (file-attributes file 'integer)))
-    (list (file-attribute-modification-time attributes)
-          (file-attribute-status-change-time attributes)
-          (file-attribute-size attributes)
-          (file-attribute-inode-number attributes)
-          (file-attribute-device-number attributes))))
+  "FILE's identity as read through any symlink, or nil when it is gone.
+The file it resolves to, with that file's modification and status-change
+times, size, inode and device, so replacing a link's target changes it too."
+  (let ((target (file-chase-links file)))
+    (when-let* ((attributes (file-attributes target 'integer)))
+      (list target
+            (file-attribute-modification-time attributes)
+            (file-attribute-status-change-time attributes)
+            (file-attribute-size attributes)
+            (file-attribute-inode-number attributes)
+            (file-attribute-device-number attributes)))))
 
-(defun org-dispatch--file-entries (file)
+(defun org-dispatch--file-entries (file &optional wanted)
   "Dependency entries of FILE's headings that have an ID, in file order.
-Within a run, reuse the entries parsed earlier while FILE is unchanged."
+Within a run, reuse the entries parsed earlier while FILE is unchanged.
+WANTED, when given, is called in a buffer holding the text just read and
+says whether to parse it; the same text is parsed, so nothing written
+between a check and its parse goes unseen. A file it skips gives nil."
   (let* ((memo (and org-dispatch--memoize org-dispatch--entries-memo))
          ;; Stamp before reading: a write during the read leaves a stale stamp, so it is read again next time.
          (stamp (and memo (org-dispatch--file-stamp file)))
          (seen (and stamp (gethash file memo))))
     (if (and seen (equal (car seen) stamp))
         (cdr seen)
-      (let (entries)
-        (with-temp-buffer
-          (insert-file-contents file)
-          (setq buffer-file-name file)
-          (org-mode)
-          (org-map-entries
-           (lambda ()
-             (when-let* ((entry (org-dispatch--dependency-entry)) ((plist-get entry :id)))
-               (push entry entries)))))
-        (setq entries (nreverse entries))
-        (when stamp (puthash file (cons stamp entries) memo))
-        entries))))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (when (or (null wanted) (save-excursion (funcall wanted)))
+          (let (entries)
+            (setq buffer-file-name file)
+            (org-mode)
+            (org-map-entries
+             (lambda ()
+               (when-let* ((entry (org-dispatch--dependency-entry)) ((plist-get entry :id)))
+                 (push entry entries))))
+            (setq entries (nreverse entries))
+            (when stamp (puthash file (cons stamp entries) memo))
+            entries))))))
 
-(defun org-dispatch--dependency-index (&optional files)
-  "Index IDs across FILES, including archives. Duplicate IDs fail closed."
+(defun org-dispatch--dependency-index (&optional files wanted)
+  "Index IDs across FILES, including archives. Duplicate IDs fail closed.
+WANTED limits which files are parsed, as in `org-dispatch--file-entries'."
   (let ((index (make-hash-table :test 'equal)))
     (dolist (file (or files (org-dispatch--lookup-files)))
-      (dolist (entry (org-dispatch--file-entries file))
+      (dolist (entry (org-dispatch--file-entries file wanted))
         (let ((id (plist-get entry :id)))
           (puthash id (if (gethash id index) (list :duplicate id) entry) index))))
     index))
@@ -2312,7 +2328,12 @@ project's repository yet, the agent starts in the task file's folder and
 
 (defun org-dispatch--launch (task)
   "Start or resume TASK's agent in hc and claim it. Return non-nil on success."
-  ;; Eligibility is only a snapshot. Recheck before starting anything.
+  ;; Eligibility is only a snapshot. Recheck before starting anything, reading
+  ;; every file again rather than reusing this run's parses.
+  (let ((org-dispatch--entries-memo nil))
+    (org-dispatch--launch-checked task)))
+
+(defun org-dispatch--launch-checked (task)
   (let ((current (ignore-errors
                    (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                        #'org-dispatch--task (plist-get task :heading)))))
@@ -2460,15 +2481,16 @@ Not HOLD, which means the task waits on something outside."
 (defun org-dispatch--todo-state (state)
   "Current unique TODO keyword across live files and archives, else nil.
 The original file may still exist after its heading has been archived.
-Only files whose text holds the ID can hold its heading, so only those
-are parsed; a missing or duplicate ID still reads as nil."
-  (when-let* ((id (plist-get state :id))
-              (files (seq-filter (lambda (file)
-                                   (with-temp-buffer
-                                     (insert-file-contents file)
-                                     (let ((case-fold-search nil)) (search-forward id nil t))))
-                                 (org-dispatch--lookup-files))))
-    (plist-get (gethash id (org-dispatch--dependency-index files)) :todo)))
+Every file is read, but only one whose text holds the ID, or builds an ID
+with an :ID+: line, can hold its heading, so only those are parsed; a
+missing or duplicate ID still reads as nil."
+  (when-let* ((id (plist-get state :id)))
+    (plist-get (gethash id (org-dispatch--dependency-index
+                            nil (lambda ()
+                                  (goto-char (point-min))
+                                  (or (let ((case-fold-search nil)) (search-forward id nil t))
+                                      (let ((case-fold-search t)) (re-search-forward "^[ \t]*:ID\\+:" nil t))))))
+               :todo)))
 
 (defun org-dispatch--uncertain-launch (state reason)
   "Reserve STATE's worktree before parking an uncertain review-loop startup."

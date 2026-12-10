@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
@@ -249,6 +249,27 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.equal(byTitle["Today thing"]!.line, 6);
 	assert.equal(byTitle["Today thing"]!.project, "Demo");
 	assert.deepEqual(a.counts, { TODO: 3, AUTO: 1, HOLD: 1, EVAL: 1, DONE: 1 });
+});
+
+test("a file the agenda list adds is watched from then on, though the list is not written again", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const list = join(tmp.dir, "agenda-files");
+	const first = join(tmp.dir, "one", "a.org"), added = join(tmp.dir, "two", "b.org");
+	for (const file of [first, added]) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "* TODO Task\n"); }
+	await writeFile(list, first);
+	let exports = 0;
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: tmp.dir, agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => { exports++; return {}; }), agendaMs: 600_000 });
+	t.after(() => boards.stop());
+	boards.watchAgenda();
+	await until(() => exports === 1);
+	// The dispatcher writes the list once when it gains a file, and leaves it alone after that.
+	await writeFile(list, `${first}\n${added}`);
+	await until(() => exports === 2, 8_000);
+	await writeFile(added, "* HOLD Task\n");
+	await until(() => exports === 3, 8_000);
 });
 
 test("a change to the agenda alone tells clients, and a refresh after an edit reads the file again", async (t) => {
