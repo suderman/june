@@ -133,9 +133,10 @@ Item {
                 objectName: "harnessEnergy"
                 width: parent.width
                 role: "meta"
-                // Its pool, level, reset and any wait in full: a narrow sidebar wraps it between phrases.
+                // Its pool, level, reset and any wait in full: a narrow sidebar wraps it between phrases. The console's
+                // sheet leaves it about 184px beside deploy at 368px, four lines for a wait; six is only a runaway guard.
                 wrapMode: Text.Wrap
-                maximumLineCount: 3
+                maximumLineCount: 6
                 elide: Text.ElideRight
                 text: (harnessRow.modelData.energyText || "unknown") + (harnessRow.modelData.batteryAccount ? " · " + harnessRow.modelData.batteryAccount : "")
                 color: Theme.surfaceMuted

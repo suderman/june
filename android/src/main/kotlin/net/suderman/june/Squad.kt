@@ -204,7 +204,7 @@ internal fun EnlistCard(card: JSONObject, colours: Colours, onClick: () -> Unit)
                 val known = card.optInt("batteryLevel", -1) >= 0
                 EnergyGauge(card.optInt("batteryLevel", -1), card.optString("batteryTone", "unknown"), card.optString("gauge"), cell = 6.dp)
                 // Its pool, level, reset and any wait in full: a narrow screen wraps it between phrases.
-                Text(energy, style = p.type.meta.copy(color = if (known) p.surfaceInk else p.surfaceMuted, fontWeight = if (known) FontWeight.Bold else FontWeight.Medium), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(energy, style = p.type.meta.copy(color = if (known) p.surfaceInk else p.surfaceMuted, fontWeight = if (known) FontWeight.Bold else FontWeight.Medium), maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
             val stats = card.optString("statsLine")
             if (stats.isNotEmpty()) Text(stats, style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,7 +285,7 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 EnergyGauge(card.optInt("batteryLevel", -1), card.optString("batteryTone", "unknown"), card.optString("gauge"))
                 val account = card.optString("batteryAccount")
-                FieldValue(energy.ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", muted = card.optInt("batteryLevel", -1) < 0, maxLines = 4)
+                FieldValue(energy.ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", muted = card.optInt("batteryLevel", -1) < 0, maxLines = 6)
                 val detail = card.optString("energyDetail")
                 if (detail.isNotEmpty()) Text(detail, style = p.type.meta.copy(color = p.surfaceMuted))
             }

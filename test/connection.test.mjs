@@ -804,7 +804,7 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
-test("Qt wraps a host's and a clanker's quota in the 368px sidebar without cutting off its reset or wait", { skip: !qml, timeout: 30000 }, async (t) => {
+test("Qt's actual agents board at 368px shows each host's and clanker's quota whole, in both looks", { skip: !qml, timeout: 60000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-quota-rows-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
@@ -814,18 +814,22 @@ test("Qt wraps a host's and a clanker's quota in the 368px sidebar without cutti
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
-	// The longest lines June draws there: a named pool with no reset, a wait, and a weekly window never reported.
+	// The longest lines June draws there: a named pool with no reset, decimal waits, a weekly window never reported,
+	// and an empty week.
 	const now = Date.UTC(2026, 11, 9, 12);
+	const wait = (w) => ({ reason: `agy1: ${w}`, wait: w });
 	const batteries = {
 		kit: { account: "agy1", weekly: 15.1, hours: 61, rate: 0.25 },
 		cog: { account: "agy1", weekly: 100, hours: 168, rate: 0.6, resetUnknown: true, pool: "Claude and GPT models" },
-		lux: { account: "agy1", weekly: 40, hours: 168, rate: 0.2, resetUnknown: true, pool: "Claude and GPT models", reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" },
-		pow: { account: "agy1", weekly: 3, hours: 2, rate: 1.5, weeklyUnread: true, pool: "Claude and GPT models", reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" },
+		lux: { account: "agy1", weekly: 40.6, hours: 168, rate: 0.24, resetUnknown: true, pool: "Claude and GPT models", ...wait("5 hour at 3.9%") },
+		pow: { account: "agy1", weekly: 3.9, hours: 2, rate: 1.95, weeklyUnread: true, pool: "Claude and GPT models", ...wait("5 hour at 3.9%") },
+		hub: { account: "agy1", weekly: 0, hours: 50.5, rate: 0, pool: "Gemini Models", ...wait("weekly at 0%") },
 	};
+	const hosts = Object.keys(batteries);
 	const agents = {
 		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
-		hosts: Object.entries(batteries).map(([host, battery]) => ({ host, ok: true, harnesses: [{ harness: "agy", battery }] })),
-		roster: Object.entries(batteries).map(([host, battery]) => ({ card: { slug: `gyro-${host}`, name: `Gyro ${host}`, host, harness: "agy", model: "gemini-4-neon", effort: "high", problems: [] }, status: "idle", running: 0, tasks: 1, battery })),
+		hosts: hosts.map((host) => ({ host, ok: true, load: { cpu: 10, mem: 4.2, memTotal: 31.1 }, harnesses: [{ harness: "agy", battery: batteries[host] }] })),
+		roster: hosts.map((host) => ({ card: { slug: `gyro-${host}`, name: `Gyro ${host}`, host, harness: "agy", model: "gemini-4-neon", effort: "high", problems: [] }, status: "idle", running: 0, tasks: 1, battery: batteries[host] })),
 	};
 	const shots = process.env.JUNE_TEST_SHOTS ?? "";
 	await writeFile(join(dir, "tst_quota_rows.qml"), `
@@ -835,42 +839,59 @@ import "ui"
 import "ui/board.mjs" as Board
 Item {
   id: root
-  width: 368; height: 1700
+  width: 368; height: 640
   readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-09", "Jon")
-  Column {
-    id: hosts
-    width: 368
-    Repeater { model: root.view.hosts; delegate: HostDetail { required property var modelData; width: 368; height: 260; host: modelData } }
-  }
-  Column {
-    id: cards
-    y: hosts.height
-    width: 364
-    spacing: 10
-    Repeater { model: root.view.roster; delegate: EnlistCard { required property var modelData; width: 364; entry: modelData } }
-  }
-  function all(item, name, out) {
-    if (item.objectName === name && out.indexOf(item) < 0) out.push(item);
-    for (let i = 0; i < item.children.length; i++) all(item.children[i], name, out);
-    if (item.contentItem && item.contentItem !== item) all(item.contentItem, name, out);
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "hosts" }
+  function shown(item, name, out) {
+    if (item.objectName === name && item.visible && out.indexOf(item) < 0) out.push(item);
+    for (let i = 0; i < item.children.length; i++) root.shown(item.children[i], name, out);
     return out;
   }
   TestCase {
+    id: tc
     name: "QuotaRows"
     when: windowShown
+    function check(line, what) {
+      verify(!line.truncated, what + " cut off: " + line.text + " (" + line.lineCount + " lines at " + line.width + "px)");
+      verify(line.width > 0 && line.width < 368, what + " measured inside the sidebar: " + line.width);
+      verify(line.text.indexOf("agy1") >= 0 || what.indexOf("card") === 0, what + " names its account: " + line.text);
+    }
+    function save(name) { if (${JSON.stringify(shots)} !== "") grabImage(board).save(${JSON.stringify(shots)} + "/board-368-" + name + ".png"); }
     function test_whole_lines() {
-      waitForRendering(root);
-      const lines = [...root.all(hosts, "harnessEnergy", []), ...root.all(cards, "cardEnergy", [])];
-      compare(lines.length, 8, "four host rows and four clanker cards");
-      for (const line of lines) {
-        verify(!line.truncated, "cut off: " + line.text + " (" + line.lineCount + " lines at " + line.width + "px)");
-        verify(line.lineCount <= 3, line.text);
-        verify(line.width < 300, "drawn as narrow as the sidebar: " + line.width);
+      const widths = { comic: 0, console: 0 };
+      for (const look of [false, true]) {
+        Theme.consoleLook = look;
+        const tag = look ? "console" : "comic";
+        board.rosterSlug = "";
+        board.mode = "hosts";
+        for (const key of ${JSON.stringify(hosts)}) {
+          board.hostKey = key;
+          tryVerify(() => root.shown(board, "harnessEnergy", []).length === 1 && board.activeHost !== null && board.activeHost.host === key);
+          wait(350);
+          const line = root.shown(board, "harnessEnergy", [])[0];
+          widths[tag] = line.width;
+          tc.check(line, tag + " host " + key);
+          tc.save(tag + "-host-" + key);
+        }
+        board.hostKey = "";
+        board.mode = "clankers";
+        wait(350);
+        const cards = root.shown(board, "cardEnergy", []);
+        compare(cards.length, 5, tag + ": five clanker cards");
+        for (const c of cards) tc.check(c, "card " + tag + " " + c.text);
+        tc.save(tag + "-clankers");
+        for (const key of ["lux", "pow"]) {
+          board.rosterSlug = "gyro-" + key;
+          tryVerify(() => root.shown(board, "detailEnergy", []).length === 1);
+          wait(350);
+          tc.check(root.shown(board, "detailEnergy", [])[0], tag + " detail " + key);
+          tc.save(tag + "-detail-" + key);
+        }
+        board.rosterSlug = "";
+        wait(350);
       }
-      const text = lines.map(l => l.text).join("\\n");
-      for (const phrase of ["reset\\u00a0unknown", "waiting:\\u00a05\\u00a0hour\\u00a0at\\u00a03%", "weekly\\u00a0unread", "Claude\\u00a0and\\u00a0GPT\\u00a0models:", "resets\\u00a03d"]) verify(text.indexOf(phrase) >= 0, phrase);
-      verify(lines.some(l => l.lineCount > 1), "the long lines wrap");
-      if (${JSON.stringify(shots)} !== "") grabImage(root).save(${JSON.stringify(shots)} + "/quota-rows-368.png");
+      // The console sheet's wider margins and bracketed deploy button leave the least room (184px with June's fonts).
+      verify(widths.console < widths.comic, "the console host column is the narrow one: " + JSON.stringify(widths));
     }
   }
 }

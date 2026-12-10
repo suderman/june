@@ -72,7 +72,7 @@ Item {
         font.weight: card.entry.batteryLevel >= 0 ? Font.Bold : Font.Medium
         // Its pool, level, reset and any wait in full: a narrow sidebar wraps it between phrases.
         wrapMode: Text.Wrap
-        maximumLineCount: 3
+        maximumLineCount: 6
         elide: Text.ElideRight
         text: card.entry.energyText ?? ""
         color: card.entry.batteryLevel >= 0 ? Theme.surfaceInk : Theme.surfaceMuted

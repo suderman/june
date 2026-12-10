@@ -218,6 +218,7 @@ Item {
                 spacing: 4
                 EnergyGauge { level: page.card?.batteryLevel ?? -1; tone: page.card?.batteryTone ?? "unknown"; gauge: page.card?.gauge ?? ""; cell: 6 }
                 Words {
+                  objectName: "detailEnergy"
                   width: parent.width
                   role: "value"
                   wrapMode: Text.Wrap
