@@ -51,7 +51,16 @@ FloatingWindow {
     if (win.normalMode) normalCatcher.forceActiveFocus();
     else composer.focusInput();
   }
-  // The desk's find field let go: back to NORMAL when / took it there, else to whatever had the keys.
+  // The desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it lets go (findDone).
+  function focusDeskFind() {
+    findFromNormal = true;
+    normalMode = false;
+    leader = false;
+    helpOpen = false;
+    clearHints();
+    activeProjectsBoard().focusFind();
+  }
+  // The desk's find field let go: back to NORMAL when NORMAL took it there, else to whatever had the keys.
   property bool findFromNormal: false
   function findDone() {
     if (findFromNormal) { findFromNormal = false; enterNormal(); }
@@ -159,7 +168,8 @@ FloatingWindow {
     if (res.action === "previewBottomTop") { preview.toggleBottomTop(); return; }
     if (res.action === "previewCopy") { if (preview.kind === "artifact" && preview.what?.text) { Quickshell.clipboardText = preview.what.text; win.shell.say("copied"); } return; }
     if (res.action === "previewExternal") { if (preview.kind !== "artifact" && preview.what?.url) { preview.close(); Qt.openUrlExternally(preview.what.url); } return; }
-    if (res.action === "enterInsert") { win.enterInsert(); return; }
+    // Insert mode goes to the column's own field: the desk's find or capture, else the compose bar.
+    if (res.action === "enterInsert") { if (win.activeColumn === "projects") win.focusDeskFind(); else win.enterInsert(); return; }
     if (res.action === "escape" || res.action === "quit") {
       if (preview.open) { preview.close(); return; }
       if (win.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
@@ -244,15 +254,8 @@ FloatingWindow {
       }
       return;
     }
-    // On the desk, / goes to its find field; NORMAL's keys come back when it lets go (findDone).
-    if (res.action === "search" && win.activeColumn === "projects") {
-      win.findFromNormal = true;
-      normalMode = false;
-      leader = false;
-      clearHints();
-      activeProjectsBoard().focusFind();
-      return;
-    }
+    // On the desk, / goes to its find field too.
+    if (res.action === "search" && win.activeColumn === "projects") { win.focusDeskFind(); return; }
     if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
     if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
     if (res.action === "today") { win.shell.backToToday(); return; }

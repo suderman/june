@@ -491,7 +491,8 @@ Item {
   }
 
   // Find or capture, at the bottom where the compose bar is in the chat: words find tasks in every lens, DONE too
-  // (the daemon's find); Enter opens the first, Ctrl+Enter captures them as a TODO, Escape clears and lets go.
+  // (the daemon's find); Enter opens the first, or captures the words as a TODO when nothing was found; Ctrl+Enter
+  // captures them anyway; Escape clears and lets go.
   Rectangle {
     id: field
     // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it.
@@ -533,8 +534,10 @@ Item {
           board.captureNow();
           event.accepted = true;
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          // The first task found opens; with none found, the words are captured. While the find is still out, wait.
           const first = board.navItems.find(it => it.kind === "row");
           if (first) { board.activate(first); findInput.focus = false; board.findLeft(); }
+          else if (board.view.searching && !board.view.waiting) board.captureNow();
           event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
           findInput.text = "";

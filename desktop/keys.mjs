@@ -657,14 +657,13 @@ export function helpSections(surface, column, sheet) {
 				],
 			}
 			: {
-				title: "Projects board",
+				title: "Desk",
 				rows: [
-					["[ / ]", "prev / next day or state"],
+					["[ / ]", "prev / next section"],
 					["j / k", "move row cursor"],
 					["n / p", "page down / up"],
-					["RET", "open task / toggle heading"],
-					["Tab / S-Tab", "cycle fold (repeat: all)"],
-					["o", "toggle this heading"],
+					["RET", "open task / all of a state"],
+					["i / a / /", "find or capture (Esc back)"],
 					["e / t", "open Emacs / Herdr"],
 					["q / Bksp", "close sheet"],
 				],

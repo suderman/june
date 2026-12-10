@@ -1889,6 +1889,11 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.ok(actOpen.includes("q:3"));
 	assert.ok(actOpen.includes("idle:0"));
 
+	// On the desk, Insert mode is its find or capture field.
+	const deskHelp = K.helpSections("window", "projects")[1];
+	assert.equal(deskHelp.title, "Desk");
+	assert.ok(deskHelp.rows.some(([k, v]) => k === "i / a / /" && /find or capture/.test(v)));
+	assert.ok(!deskHelp.rows.some(([k]) => k === "o" || k.indexOf("Tab") === 0), "its sections do not fold");
 	// The desk's items: each section's rows, its "all N ›", and while finding the capture row last.
 	const dView = { searching: false, sections: [{ id: "overdue", rows: [{ title: "A" }] }, { id: "st|TODO", pick: "key:TODO", rows: [{ title: "B" }, { title: "C" }] }] };
 	assert.deepEqual(K.deskItems(dView).map(x => [x.key, x.kind]), [["overdue#0", "row"], ["st|TODO#0", "row"], ["st|TODO#1", "row"], ["st|TODO#more", "more"]]);
