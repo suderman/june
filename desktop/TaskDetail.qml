@@ -858,15 +858,14 @@ Item {
             }
           }
           StopMark { x: stateStamp.x - 4; y: stateStamp.y - 4; width: stateStamp.width + 8; height: stateStamp.height + 8; shown: page.keyboardFocused && page.activeItemKey === "ticket" }
-          // At the left, as Emacs keeps the keyword first, folded or not; a plain heading's offers a state.
-          Stamp {
+          // At the left, as Emacs keeps the keyword first, folded or not: the state's transport key, an asterisk on a
+          // plain heading. Pressing it opens the row of keys to move to, and it stays pressed in while that is open.
+          StateKey {
             id: stateStamp
             x: 10; y: 10
-            text: page.orgState !== "" ? page.orgState : (Theme.consoleLook ? "-" : "+ state")
-            tone: page.orgState !== "" ? Theme.tone(page.orgState) : Theme.muted
-            on: page.orgState !== ""
-            big: true
-            tilt: page.orgState !== "" ? -2.5 : 0
+            size: 38
+            orgState: page.orgState
+            pressed: page.changing
             clickable: page.moveToStates.length > 0 && !page.busy
             onClicked: { page.changing = !page.changing; Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "moveTo"); if (i >= 0) page.cursorIndex = i; }); }
           }
@@ -1056,17 +1055,17 @@ Item {
             onSelectedChanged: if (selected) page.ensureVisible(moveRow)
             Flow {
               width: parent.width
-              spacing: 5
+              spacing: 12
               Repeater {
                 model: page.moveToStates
-                delegate: Stamp {
+                delegate: StateKey {
                   required property var modelData
                   required property int index
-                  text: modelData.state !== "" ? modelData.state : "no state"
-                  tone: modelData.state !== "" ? Theme.tone(modelData.state) : Theme.muted
-                  on: moveRow.selected && page.stateCursor === index
+                  orgState: modelData.state
+                  size: 30
+                  labelled: true
+                  selected: moveRow.selected && page.stateCursor === index
                   clickable: true
-                  tilt: 0
                   onClicked: page.send(modelData.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: modelData.state })
                 }
               }

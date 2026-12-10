@@ -1,5 +1,7 @@
 // A docket stub: one ruled line of a pad with its LEAD (a time or day) in a column, a clanker for HARNESS, its title,
-// a quoted last word, its meta, and a state STAMP at the end. Rows without a lead or stamp take no space for one.
+// a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
+// the lead, as the task sheet keeps it; `stateKey` asks for one on a row with no state too (an asterisk). Any other
+// stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space for one.
 // Clicking says clicked() when the row opens somewhere.
 import QtQuick
 
@@ -12,6 +14,7 @@ Item {
   property string harness: ""
   property real artSize: 28
   property string stamp: ""
+  property bool stateKey: ["TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE"].includes(stamp)
   property string quote: ""
   property bool overdue: false
   property bool first: false
@@ -44,10 +47,18 @@ Item {
     text: stub.lead
     color: stub.overdue ? Theme.accent : Theme.surfaceMuted
   }
+  StateKey {
+    id: key
+    visible: stub.stateKey
+    x: stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
+    anchors.verticalCenter: parent.verticalCenter
+    size: 22
+    orgState: stub.stamp
+  }
   Clanker {
     id: art
     visible: stub.harness !== ""
-    x: stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
+    x: key.visible ? key.x + key.width + 8 : stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
     anchors.verticalCenter: parent.verticalCenter
     size: stub.artSize
     claws: stub.artSize >= 30
@@ -55,7 +66,7 @@ Item {
   }
   Column {
     id: lines
-    x: stub.harness !== "" ? art.x + art.width + 8 : stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
+    x: stub.harness !== "" ? art.x + art.width + 8 : key.visible ? key.x + key.width + 10 : stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
     width: stub.width - x - (stamped.visible ? stamped.width + 18 : 10)
     anchors.verticalCenter: parent.verticalCenter
     spacing: 1
@@ -65,7 +76,7 @@ Item {
   }
   Stamp {
     id: stamped
-    visible: stub.stamp !== ""
+    visible: stub.stamp !== "" && !stub.stateKey
     anchors.right: parent.right
     anchors.rightMargin: 10
     anchors.verticalCenter: parent.verticalCenter

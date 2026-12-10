@@ -1,0 +1,145 @@
+// A task's Org state as a square transport key, like a deck's buttons: an asterisk for no state, a hollow record
+// square for TODO, play-from-start for AUTO (queued to run), play for PROG, play-to-end for EVAL (run to its end,
+// waiting for review), pause for HOLD and a stop square for DONE. `pressed` sets it in, for the task's own state;
+// `selected` rings it, for the keyboard's place; `labelled` names it underneath. With `clickable` it is a button.
+// The paper look gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
+import QtQuick
+import QtQuick.Shapes
+
+Item {
+  id: key
+  property string orgState: ""
+  property real size: 22
+  property bool pressed: false
+  property bool selected: false
+  property bool labelled: false
+  property bool clickable: false
+  signal clicked()
+
+  readonly property string word: orgState !== "" ? orgState : "EMPTY"
+  readonly property color tone: Theme.keyTone(orgState)
+  readonly property bool small: size < 28
+  readonly property real lift: Theme.consoleLook ? 0 : small ? 1 : 2
+  readonly property bool sunk: pressed || (clickable && press.pressed)
+  readonly property bool paperLook: !Theme.consoleLook && !Theme.dark
+  // A label wider than the key centres the key over it.
+  readonly property real inset: Math.max(0, (width - size) / 2)
+  readonly property bool hovered: clickable && press.containsMouse
+  // Where play's triangle sits: alone, after AUTO's bar, or before EVAL's.
+  readonly property bool plays: orgState === "PROG" || orgState === "AUTO" || orgState === "EVAL"
+  readonly property real playLeft: orgState === "PROG" ? 7 : orgState === "AUTO" ? 9 : 3.5
+  readonly property real playRight: orgState === "PROG" ? 20 : orgState === "AUTO" ? 20.5 : 15
+  readonly property real playTop: orgState === "PROG" ? 4.5 : 5
+
+  implicitWidth: labelled ? Math.max(size, caption.implicitWidth) : size
+  implicitHeight: size + (labelled ? caption.implicitHeight + Math.round(size * 0.12) : 0)
+  Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
+  Accessible.name: word
+
+  // The shadow under a raised key: ink on paper, a dark ledge in neon.
+  Rectangle {
+    visible: key.lift > 0 && !key.sunk
+    x: key.inset + (key.paperLook ? key.lift : 0); y: key.lift
+    width: key.size; height: key.size
+    radius: face.radius
+    color: key.paperLook ? Theme.pageInk : "#0a0910"
+  }
+  Rectangle {
+    id: face
+    x: key.inset + (key.sunk && key.paperLook ? key.lift : 0)
+    y: key.sunk && key.paperLook ? key.lift : 0
+    width: key.size; height: key.size
+    radius: Math.max(3, Math.round(key.size * 0.14))
+    color: Theme.consoleLook ? (key.sunk ? Qt.alpha(key.tone, 0.12) : Theme.surface)
+      : key.paperLook ? (key.sunk ? "#ece4d4" : key.hovered ? "#fff6e6" : Theme.surface)
+      : "transparent"
+    gradient: Theme.neon ? (key.sunk ? sunkGlass : raisedGlass) : null
+    border.width: key.paperLook ? (key.small ? 1.5 : 2) : 1
+    border.color: key.paperLook ? Theme.pageInk : Theme.consoleLook ? (key.sunk ? key.tone : Theme.edge)
+      : (key.sunk ? "#4a4458" : key.hovered ? "#5a5370" : "#3d3849")
+    Gradient { id: raisedGlass; GradientStop { position: 0; color: "#2c2836" } GradientStop { position: 1; color: "#1b1822" } }
+    Gradient { id: sunkGlass; GradientStop { position: 0; color: "#141119" } GradientStop { position: 1; color: "#211d2b" } }
+
+    // The symbol, drawn on a 24-unit square.
+    Item {
+      id: glyph
+      readonly property real span: key.size * (key.small ? 0.72 : 0.5)
+      width: 24; height: 24
+      anchors.centerIn: parent
+      scale: span / 24
+      Shape {
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+        // No state: an asterisk of three strokes.
+        ShapePath {
+          strokeColor: key.orgState === "" ? key.tone : "transparent"
+          strokeWidth: 2.6; capStyle: ShapePath.RoundCap; fillColor: "transparent"
+          PathMove { x: 12; y: 4 } PathLine { x: 12; y: 20 }
+          PathMove { x: 5.1; y: 8 } PathLine { x: 18.9; y: 16 }
+          PathMove { x: 5.1; y: 16 } PathLine { x: 18.9; y: 8 }
+        }
+        // TODO: a hollow record square.
+        ShapePath {
+          strokeColor: key.orgState === "TODO" ? key.tone : "transparent"
+          strokeWidth: 2.4; fillColor: "transparent"; joinStyle: ShapePath.MiterJoin
+          PathRectangle { x: 5.5; y: 5.5; width: 13; height: 13; radius: 1 }
+        }
+        // Play, alone (PROG), after a bar (AUTO) or before one (EVAL).
+        ShapePath {
+          strokeColor: "transparent"
+          fillColor: key.plays ? key.tone : "transparent"
+          startX: key.playLeft; startY: key.playTop
+          PathLine { x: key.playRight; y: 12 }
+          PathLine { x: key.playLeft; y: 24 - key.playTop }
+          PathLine { x: key.playLeft; y: key.playTop }
+        }
+        // The bars: one before play (AUTO) or after it (EVAL), two for pause (HOLD).
+        ShapePath {
+          strokeColor: "transparent"
+          fillColor: key.orgState === "AUTO" || key.orgState === "EVAL" || key.orgState === "HOLD" ? key.tone : "transparent"
+          PathRectangle {
+            x: key.orgState === "AUTO" ? 3.5 : key.orgState === "EVAL" ? 16.5 : 6
+            y: 5; width: key.orgState === "HOLD" ? 4 : 3; height: 14; radius: 0.8
+          }
+        }
+        ShapePath {
+          strokeColor: "transparent"
+          fillColor: key.orgState === "HOLD" ? key.tone : "transparent"
+          PathRectangle { x: 14; y: 5; width: 4; height: 14; radius: 0.8 }
+        }
+        // DONE: a stop square.
+        ShapePath {
+          strokeColor: "transparent"
+          fillColor: key.orgState === "DONE" ? key.tone : "transparent"
+          PathRectangle { x: 5; y: 5; width: 14; height: 14; radius: 1.2 }
+        }
+      }
+    }
+  }
+  // The keyboard's place: a ring just outside the key.
+  Rectangle {
+    visible: key.selected
+    x: face.x - 3; y: face.y - 3
+    width: key.size + 6; height: key.size + 6
+    radius: face.radius + 3
+    color: "transparent"
+    border.color: Theme.accent; border.width: 2
+  }
+  Words {
+    id: caption
+    visible: key.labelled
+    anchors.horizontalCenter: parent.horizontalCenter
+    y: key.size + Math.round(key.size * 0.12)
+    role: "label"
+    text: key.word
+    color: key.sunk || key.selected ? Theme.surfaceInk : Theme.surfaceMuted
+  }
+  MouseArea {
+    id: press
+    anchors.fill: parent
+    enabled: key.clickable
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: key.clicked()
+  }
+}

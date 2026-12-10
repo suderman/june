@@ -358,7 +358,7 @@ Item {
                 first: index === 0
                 selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "ag:" + section.sectionIndex + ":" + index
                 onSelectedChanged: if (selected) board.ensureVisible(agRow)
-                title: modelData.title; meta: modelData.meta; stamp: modelData.state ?? ""
+                title: modelData.title; meta: modelData.meta; stamp: modelData.state ?? ""; stateKey: true
                 lead: modelData.allDay ? "all day" : (modelData.time ?? ""); leadWidth: 54
                 overdue: modelData.overdue ?? false
                 opens: (modelData.task ?? "") !== "" || (modelData.link ?? "") !== ""
@@ -399,7 +399,7 @@ Item {
                 first: index === 0
                 selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "tk:" + list.modelData.state + ":" + index
                 onSelectedChanged: if (selected) board.ensureVisible(tkRow)
-                title: modelData.title; meta: modelData.meta; overdue: modelData.overdue ?? false
+                title: modelData.title; meta: modelData.meta; stamp: list.modelData.state; overdue: modelData.overdue ?? false
                 onClicked: board.show(modelData)
               }
             }
@@ -450,8 +450,16 @@ Item {
               Words { visible: (project.modelData.where ?? "") !== ""; width: parent.width; role: "number"; elide: Text.ElideMiddle; text: project.modelData.where ?? ""; color: Theme.surfaceMuted }
               Flow {
                 width: parent.width
-                spacing: 6
-                Repeater { model: project.modelData.counts; delegate: Stamp { required property var modelData; text: modelData.state + " " + modelData.n; tone: Theme.tone(modelData.state); tilt: 0 } }
+                spacing: 10
+                Repeater {
+                  model: project.modelData.counts
+                  delegate: Row {
+                    required property var modelData
+                    spacing: 4
+                    StateKey { size: 18; orgState: modelData.state; anchors.verticalCenter: parent.verticalCenter }
+                    Words { role: "number"; text: modelData.n; anchors.verticalCenter: parent.verticalCenter }
+                  }
+                }
               }
             }
             MouseArea { id: projectHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.open(project.modelData.link) }
