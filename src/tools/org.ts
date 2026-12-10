@@ -85,6 +85,15 @@ export function outline(lines: readonly string[], line: number): Heading[] {
 	return path;
 }
 
+/** Up to 200 characters of LINE with NEEDLE (lower case) in view: from its start when the match is early, else from a
+ * little before the match, marked with an ellipsis. */
+export function around(line: string, needle: string): string {
+	const at = line.toLowerCase().indexOf(needle);
+	if (line.length <= 200 || at < 120) return line.slice(0, 200);
+	const start = line.lastIndexOf(" ", at - 40) + 1 || at - 40;
+	return `…${line.slice(start, start + 199)}`;
+}
+
 /** Heading at `line` through the line before the next heading of the same or a higher level. */
 export function subtree(lines: readonly string[], line: number): { start: number; end: number } {
 	const heading = parseHeading(lines[line - 1] ?? "", line);
@@ -290,7 +299,7 @@ export class Org {
 			const inTitle = task.title.toLowerCase().includes(lower);
 			const prior = found.get(key);
 			// The first line under the task that holds it, unless its title does; never a planning line or a drawer.
-			const said = hit.line === task.line ? "" : hit.text.trim().slice(0, 200);
+			const said = hit.line === task.line ? "" : around(hit.text.trim(), lower);
 			if (prior !== undefined) {
 				if (prior.match === "" && !inTitle && said !== "" && !/^:|^(SCHEDULED|DEADLINE|CLOSED):/.test(said)) prior.match = said;
 				continue;

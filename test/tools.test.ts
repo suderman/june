@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { Client } from "../src/protocol.ts";
 import { createHerdrExtension, Herdr } from "../src/tools/herdr.ts";
-import { Org, outline, parseHeading } from "../src/tools/org.ts";
+import { around, Org, outline, parseHeading } from "../src/tools/org.ts";
 import { ask, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
 
 const PROJECT = `#+TITLE: Portal
@@ -83,6 +83,9 @@ test("task search lifts each hit to its task, once, with open tasks and title ma
 	const cut = await org.findTasks("webhook", open, 2);
 	assert.deepEqual([cut.results.length, cut.more], [2, true]);
 	assert.deepEqual(await org.findTasks("  ", open, 10), { results: [], more: false });
+	const long = `${"word ".repeat(60)}the transport keys land here`;
+	assert.match(around(long, "transport keys"), /^…word .*the transport keys land here$/, "a match deep in a long line is in view");
+	assert.equal(around("short transport keys", "transport keys"), "short transport keys");
 });
 
 test("project discovery uses preambles, repository links, and task headings, archived ones too, best match first", async (t) => {
