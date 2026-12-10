@@ -223,10 +223,13 @@
   (lookup-fixture
    (let ((cache (expand-file-name "agenda-files" org-dispatch-state-dir)))
      (org-dispatch--write-agenda-cache '("/a.org" "/b.org"))
-     (let ((stamp (file-attributes cache)))
+     ;; What a rewrite would change: the modification time and the inode. Not every attribute, since reading the
+     ;; list to compare it moves the access time where the file system records reads (as CI's does).
+     (let* ((written (lambda (a) (list (file-attribute-modification-time a) (file-attribute-inode-number a))))
+            (stamp (funcall written (file-attributes cache))))
        (sleep-for 0.02)
        (org-dispatch--write-agenda-cache '("/a.org" "/b.org"))
-       (should (equal (file-attributes cache) stamp)))
+       (should (equal (funcall written (file-attributes cache)) stamp)))
      (org-dispatch--write-agenda-cache '("/a.org"))
      (should (equal (with-temp-buffer (insert-file-contents cache) (buffer-string)) "/a.org"))
      (delete-file cache)
