@@ -44,6 +44,41 @@ export function terminalAgents(board) {
 		a.target.host.localeCompare(b.target.host));
 }
 
+/**
+ * The terminal page's heads row: AGENTS (terminalAgents) in the floor's order (board.mjs agentsView FLOOR): those that
+ * want the user first, then those at work, then those at rest, then any the floor does not show, as they came. Each gains
+ * `mood` and `mark` for its head ("alert" with "!" blocked, "?" asking or for review; "work"; "rest"), `harness` for its
+ * art, and its task's `state`, `taskTitle` and `project` for the task strip. Stepping through the heads, or through
+ * their tasks on the ticket, goes in this order.
+ */
+export function floorAgents(agents, floor) {
+	const at = {};
+	let n = 0;
+	const put = (key, mood, entry) => { if (key && !(key in at)) at[key] = { i: n++, mood, entry }; };
+	const list = (x) => (typeof x?.length === "number" ? Array.from(x) : []);
+	for (const need of list(floor?.needs)) {
+		if (need.kind === "blocked") put(String(need.key).replace(/^blocked\|/, ""), "alert", need);
+		else if (need.task) put("task:" + need.task, "alert", need);
+	}
+	for (const w of list(floor?.working)) put(w.key, "work", w);
+	for (const w of list(floor?.idle)) put(w.key, "rest", w);
+	const placeOf = (a) => at[`${a.target.host}|${a.target.terminal}`] ?? (a.task ? at["task:" + a.task] : undefined);
+	return agents
+		.map((a, i) => ({ a, i, p: placeOf(a) }))
+		.sort((x, y) => (x.p ? x.p.i : n + x.i) - (y.p ? y.p.i : n + y.i))
+		.map(({ a, p }) => {
+			const e = p?.entry ?? {};
+			return Object.assign({}, a, {
+				mood: p ? p.mood : a.status === "working" ? "work" : a.status === "blocked" ? "alert" : "rest",
+				mark: p?.mood === "alert" ? e.mark ?? "!" : a.status === "blocked" ? "!" : "",
+				harness: typeof e.harness === "string" && e.harness ? e.harness : "other",
+				state: typeof e.state === "string" ? e.state : "",
+				taskTitle: a.task ? (typeof e.title === "string" ? e.title : a.title) : "",
+				project: typeof e.project === "string" ? e.project : "",
+			});
+		});
+}
+
 /** Whether AGENT is the one TARGET names: by session link when it has one, else by host and terminal. */
 export function isTarget(agent, target) {
 	if (!agent || !target) return false;

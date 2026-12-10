@@ -701,6 +701,7 @@ FloatingWindow {
     url: win.shell.url
     token: () => win.shell.terminalToken()
     board: win.shell.agentsBoard
+    shell: win.shell
     open: win.shell.windowTerminalOpen && win.visible
     live: win.visible
     onVisibleChanged: if (!visible) win.keysBack()

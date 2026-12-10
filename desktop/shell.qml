@@ -2212,6 +2212,7 @@ ShellRoot {
       url: root.url
       token: () => root.terminalToken()
       board: root.agentsBoard
+      shell: root
       open: root.terminalOpen && root.shown
       live: root.shown
       onVisibleChanged: if (!visible) window.keysBack()

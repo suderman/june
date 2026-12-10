@@ -2104,6 +2104,36 @@ test("the terminal switcher lists the board's agents as the phone does: working,
 	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5m", "2h", "2d"]);
 });
 
+test("the terminal's heads follow the floor: wanting the user, at work, at rest, then the rest", async () => {
+	const { terminalAgents, floorAgents } = await import("../desktop/terminal.mjs");
+	const board = {
+		workers: [
+			{ host: "kit", terminal: "t1", agent: "pi", status: "done", changedAt: 9000 },
+			{ host: "kit", terminal: "t2", agent: "claude", status: "working", changedAt: 100, taskKey: "id:w" },
+			{ host: "cog", terminal: "t3", agent: "claude", status: "blocked", changedAt: 50 },
+			{ host: "cog", terminal: "t4", agent: "codex", status: "done", changedAt: 8000, taskKey: "id:ask" },
+			{ host: "bot", terminal: "t5", agent: "pi", status: "done", changedAt: 7000 },
+		],
+	};
+	const floor = {
+		needs: [
+			{ key: "blocked|cog|t3", kind: "blocked", mark: "!", harness: "claude", state: "", title: "an agent" },
+			{ key: "asks|id:ask", kind: "asks", task: "id:ask", mark: "?", harness: "codex", state: "EVAL", title: "Pick a name" },
+		],
+		working: [{ key: "kit|t2", task: "id:w", harness: "claude", state: "PROG", title: "Fix the stream", project: "june" }],
+		// QML hands lists over as list-likes.
+		idle: { length: 1, 0: { key: "kit|t1", harness: "pi", state: "" } },
+	};
+	const heads = floorAgents(terminalAgents(board), floor);
+	assert.deepEqual(heads.map((a) => a.target.terminal), ["t3", "t4", "t2", "t1", "t5"]);
+	assert.deepEqual(heads.map((a) => a.mood), ["alert", "alert", "work", "rest", "rest"]);
+	assert.deepEqual(heads.map((a) => a.mark), ["!", "?", "", "", ""]);
+	assert.deepEqual([heads[2].harness, heads[2].state, heads[2].taskTitle, heads[2].project], ["claude", "PROG", "Fix the stream", "june"]);
+	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["EVAL", "Pick a name"]);
+	assert.deepEqual([heads[4].harness, heads[4].taskTitle], ["other", ""], "one the floor does not show keeps its place after");
+	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), ["t2", "t3", "t1", "t4", "t5"], "without a floor, the switcher's order");
+});
+
 test("Ctrl+click finds the link in what it clicked", async () => {
 	const { linkIn } = await import("../desktop/terminal.mjs");
 	assert.equal(linkIn("https://example.com/a?b=1."), "https://example.com/a?b=1");

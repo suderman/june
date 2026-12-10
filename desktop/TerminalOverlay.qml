@@ -3,8 +3,13 @@
 // switcher to every agent the board lists, "Open in Herdr" to show the same session in the Herdr app, and a close.
 // Closing, or the panel hiding, only detaches; the agent keeps running. The terminal itself (TerminalPane.qml) needs the
 // JuneTerminal module from the june-desktop package; without it `unavailable` fires and the shell opens Herdr instead.
+// Under the line, a row of clanker heads, one per session in the floor's order, switches between them; under that, the
+// shown session's task strip (its key and title) raises the task sheet over the terminal, and putting the sheet away
+// comes back to it. Sideways on the ticket steps through the sessions' tasks in the same order, the terminal following.
 import QtQuick
+import Quickshell
 import "terminal.mjs" as Terms
+import "board.mjs" as Board
 
 Item {
   id: overlay
@@ -76,7 +81,37 @@ Item {
   signal external(string host, string terminal, string link)
   signal unavailable()
 
-  readonly property var agents: editor ? [] : Terms.terminalAgents(board)
+  // The shell (shell.qml), for the floor's order and the task sheet's tasks, edits and headings; null leaves both out.
+  property var shell: null
+  readonly property var agents: editor ? [] : Terms.floorAgents(Terms.terminalAgents(board), shell?.agentsView ?? null)
+  // The task the sheet shows over the terminal, or ""; and the last, while the sheet slides away.
+  property string taskKey: ""
+  property string shownTask: ""
+  onTaskKeyChanged: if (taskKey !== "") shownTask = taskKey
+  readonly property var tasks: Object.assign({}, shell?.agendaBoard?.tasks ?? {}, shell?.agentsBoard?.tasks ?? {})
+  function openTask(key) {
+    if (key === "" || Board.findTask(tasks, key) === null) return;
+    taskKey = key;
+    if ((shell?.agentsView?.needs ?? []).some(n => n.task === key && n.kind !== "blocked")) shell.markSeen(key);
+    Qt.callLater(() => sheetKeys.forceActiveFocus());
+  }
+  function closeTask() {
+    taskKey = "";
+    focusScreen();
+  }
+  // The next session's task on the ticket, by the heads' order: the terminal follows, so putting the sheet away lands
+  // on the session whose task was last seen.
+  function flipTask(delta) {
+    const withTasks = agents.filter(a => a.task !== "" && Board.findTask(tasks, a.task) !== null);
+    const at = withTasks.findIndex(a => a.task === taskKey);
+    const next = at < 0 ? null : withTasks[at + delta] ?? null;
+    if (!next) { detailPage.bump(delta); return; }
+    target = next.target;
+    asked = false;
+    editing = "";
+    taskKey = next.task;
+    detailPage.flipIn(delta);
+  }
   readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
   readonly property var pane: paneLoader.item
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
@@ -110,6 +145,7 @@ Item {
   function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); }
 
   visible: open
+  onVisibleChanged: if (!visible) taskKey = ""
   onOpenChanged: {
     if (open) console.info("terminal overlay: board", board === null ? "null" : typeof board, "workers", board?.workers?.length ?? "none", "agents", agents.length);
     choosing = false;
@@ -204,9 +240,116 @@ Item {
       }
     }
 
+    // The sessions as clanker heads, in the floor's order; the one on show is lit. A click switches to it.
+    Flickable {
+      id: heads
+      objectName: "terminalHeads"
+      visible: !overlay.editor && overlay.agents.length > 0
+      anchors.top: line.bottom; anchors.left: parent.left; anchors.right: parent.right
+      anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: 4
+      height: visible ? 34 : 0
+      contentWidth: headsRow.width
+      flickableDirection: Flickable.HorizontalFlick
+      boundsBehavior: Flickable.StopAtBounds
+      clip: true
+      Row {
+        id: headsRow
+        spacing: 6
+        Repeater {
+          model: overlay.agents
+          delegate: Rectangle {
+            id: headPill
+            required property var modelData
+            readonly property bool chosen: Terms.isTarget(modelData, overlay.target)
+            objectName: "terminalHead"
+            width: headContent.width + 18
+            height: 34
+            radius: Theme.consoleLook ? 0 : 17
+            color: chosen ? Qt.rgba(1, 1, 1, 0.14) : headArea.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+            border.color: chosen ? Qt.rgba(1, 1, 1, 0.32) : "transparent"
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.name + (chosen ? ", on show" : "")
+            Row {
+              id: headContent
+              x: 7; anchors.verticalCenter: parent.verticalCenter
+              spacing: 9
+              Item {
+                width: 24; height: 24
+                anchors.verticalCenter: parent.verticalCenter
+                Clanker {
+                  visible: !Theme.consoleLook
+                  size: 24; claws: false
+                  harness: headPill.modelData.harness
+                  mood: headPill.modelData.mood
+                  mark: headPill.modelData.mark
+                  markColor: headPill.modelData.mark === "?" ? "#F9E2AF" : "#F38BA8"
+                }
+                // The console has no art: its glyph, in the terminal's own colours.
+                Text {
+                  visible: Theme.consoleLook
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: headPill.modelData.mood === "rest" ? "(-)" : headPill.modelData.mood === "alert" ? "(" + (headPill.modelData.mark || "!") + ")" : "(o)"
+                  font.family: "monospace"; font.pixelSize: 11; font.bold: true
+                  color: headPill.modelData.mood === "alert" ? "#F38BA8" : headPill.modelData.mood === "rest" ? "#8A93A5" : "#E4E8F2"
+                }
+              }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: headPill.modelData.name
+                color: headPill.chosen ? "#E4E8F2" : "#8A93A5"
+                font.family: "CommitMono"; font.pixelSize: 12; font.bold: headPill.chosen
+              }
+            }
+            MouseArea { id: headArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.choose(headPill.modelData) }
+          }
+        }
+      }
+    }
+
+    // The session's task: its key, title and project; it raises the task sheet over the terminal.
+    Item {
+      id: taskStrip
+      objectName: "terminalTaskStrip"
+      readonly property bool has: !overlay.editor && overlay.shell !== null && (overlay.current?.task ?? "") !== "" && Board.findTask(overlay.tasks, overlay.current.task) !== null
+      visible: has
+      anchors.top: heads.bottom; anchors.left: parent.left; anchors.right: parent.right
+      anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: has ? 4 : 0
+      height: has ? 32 : 0
+      Rectangle { anchors.fill: parent; radius: Theme.consoleLook ? 0 : 6; color: stripArea.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04) }
+      Row {
+        x: 8; anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - 16 - stripMore.width - 8
+        spacing: 8
+        StateKey { id: stripKey; size: 18; orgState: overlay.current?.state ?? ""; anchors.verticalCenter: parent.verticalCenter }
+        Text {
+          id: stripProject
+          visible: text !== ""
+          anchors.verticalCenter: parent.verticalCenter
+          text: overlay.current?.project ?? ""
+          color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 12
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - stripKey.width - (stripProject.visible ? stripProject.width + 8 : 0) - 8
+          elide: Text.ElideRight
+          text: overlay.current?.taskTitle ?? ""
+          color: "#E4E8F2"; font.pixelSize: 13
+        }
+      }
+      Text {
+        id: stripMore
+        anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+        text: "task ›"
+        color: "#F9E2AF"; font.family: "CommitMono"; font.pixelSize: 12; font.bold: true
+      }
+      Accessible.role: Accessible.Button
+      Accessible.name: "Open task: " + (overlay.current?.taskTitle ?? "")
+      MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.openTask(overlay.current.task) }
+    }
+
     Loader {
       id: paneLoader
-      anchors.top: line.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+      anchors.top: taskStrip.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
       anchors.margins: 6; anchors.topMargin: 4
       active: overlay.open
       source: "TerminalPane.qml"
@@ -283,6 +426,50 @@ Item {
           MouseArea { id: choiceArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.choose(modelData) }
         }
       }
+    }
+  }
+
+  // The task sheet over the terminal, as the boards raise it (AgentsBoard.qml); putting it away comes back to the
+  // terminal. Its keys come here while it is up.
+  Sheet {
+    id: taskSheet
+    objectName: "terminalTaskSheet"
+    anchors.fill: card
+    z: 15
+    open: overlay.taskKey !== ""
+    onDismissed: overlay.closeTask()
+    TaskDetail {
+      id: detailPage
+      anchors.fill: parent
+      backLabel: ""
+      onFlip: delta => overlay.flipTask(delta)
+      keyboardFocused: sheetKeys.activeFocus
+      detail: overlay.shownTask !== "" ? Board.taskPage(overlay.tasks, overlay.shownTask, overlay.shell?.pendingEdits ?? ({}), overlay.shell?.agentsBoard?.user ?? "", overlay.shell?.agendaBoard?.today ?? "", Date.now()) : null
+      today: overlay.shell?.agendaBoard?.today ?? ""
+      readonly property var taskNotice: overlay.shell?.taskNotice ?? ({ key: "" })
+      readonly property bool noticed: taskNotice.key === overlay.shownTask || taskNotice.key === (detail?.key ?? "")
+      undo: noticed ? (taskNotice.undo ?? null) : null
+      notice: noticed ? (taskNotice.text ?? "") : ""
+      dispatch: overlay.shell?.agentsBoard?.dispatch ?? null
+      roster: overlay.shell?.agentsView?.roster ?? []
+      onBack: overlay.closeTask()
+      onOpen: link => overlay.openLink(link)
+      onCopyText: text => { Quickshell.clipboardText = text; overlay.shell.say("copied"); }
+      onRestoreFocus: sheetKeys.forceActiveFocus()
+      onEdit: change => overlay.shell.editTask(detail?.key ?? overlay.shownTask, change)
+      attach: overlay.shell?.replyAttach ?? null
+      opened: overlay.taskKey !== ""
+      heading: overlay.shell?.headings[detail?.key ?? overlay.shownTask] ?? null
+      user: overlay.shell?.agentsBoard?.user ?? ""
+      onWantHeading: key => overlay.shell.fetchHeading(key)
+    }
+  }
+  Item {
+    id: sheetKeys
+    Keys.onPressed: event => {
+      const ev = overlay.shell.keyEv(event);
+      if (detailPage.handleKey(ev)) { event.accepted = true; return; }
+      if (ev.key === "Escape" || ev.text === "q") { overlay.closeTask(); event.accepted = true; }
     }
   }
 
