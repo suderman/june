@@ -26,7 +26,7 @@ Item {
   readonly property string query: findInput.text
   property var found: null
   signal find(string query)
-  signal capture(string text)
+  signal capture(string text, string where)
   // The field gave its keys back: Escape, or a row opened from it.
   signal findLeft()
   property string user: ""
@@ -162,7 +162,7 @@ Item {
   function captureNow() {
     const text = board.query.trim();
     if (text === "") return;
-    board.capture(text);
+    board.capture(text, Board.captureWhere(board.view, board.agenda));
     findInput.text = "";
   }
   // The open task's neighbour on this board, as the rows list it: its page comes in from that side, and the cursor

@@ -212,8 +212,9 @@ test("late messages and widget captures reach June framed with their written tim
 	const fast = Date.now() + 3 * H;
 	assert.equal((await send({ requestId: "out-late", text: "Book lunch with Dad at noon", writtenAt: fast - 2 * H - 35 * M, sendingAt: fast, writtenZone: "America/Edmonton" })).type, "accepted");
 	// A capture from the widget, written a minute ago by its monotonic age.
-	assert.equal((await send({ requestId: "out-cap", kind: "capture", text: "Buy milk", age: M, writtenAt: Date.now() - M, sendingAt: Date.now() })).type, "accepted");
-	assert.match(seen[1]!, /^\[app, TODO capture app:out-cap, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
+	// It says where it was made, in one line without brackets that would end the tag.
+	assert.equal((await send({ requestId: "out-cap", kind: "capture", text: "Buy milk", where: "the desk, open lens: [PROG]\nnothing found", age: M, writtenAt: Date.now() - M, sendingAt: Date.now() })).type, "accepted");
+	assert.match(seen[1]!, /^\[app, TODO capture app:out-cap from the desk, open lens: PROG nothing found, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
 	// Written after it was sent, by its own clock: kept, and its written time is unknown.
 	assert.equal((await send({ requestId: "out-odd", text: "odd clock", writtenAt: Date.now() + 10 * M, sendingAt: Date.now() })).type, "accepted");
 	assert.match(seen[2]!, /^\[app, written time unknown \(device clock was wrong\), received \d\d:\d\d\] odd clock$/);

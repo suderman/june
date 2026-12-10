@@ -64,14 +64,17 @@ export function newId() {
 	return `out-${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/** The longest hint a capture carries about where it was made. */
+export const WHERE_MAX = 120;
+
 /**
  * A new entry for what Jon sent: his words, the compose bar's attachments ({ key, kind, name, mimeType, size, data }),
  * Enter (steer) or Shift+Enter (followUp), and when and where he pressed Send. The desktop keeps no monotonic age: a
  * laptop's suspend pauses it, and its wall clock is network-synced, so the daemon's skew correction is the honest
  * figure (see "Offline clients" in docs/interfaces.org).
  */
-export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, kind = "chat") {
-	return {
+export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, kind = "chat", where = "") {
+	const e = {
 		v: VERSION,
 		id,
 		kind,
@@ -87,6 +90,9 @@ export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, k
 		submissionId: 0,
 		doneAt: 0,
 	};
+	// A capture's hint at what the desk showed, for June to place it ("the desk, open lens: PROG").
+	if (kind === "capture" && where) e.where = String(where).slice(0, WHERE_MAX);
+	return e;
 }
 
 const copy = (e, change) => Object.assign({}, e, change);
@@ -213,7 +219,7 @@ function entryOf(o) {
 	const state = STATES.indexOf(o.state) >= 0 ? o.state : null;
 	if (state === null) return null;
 	const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-	return {
+	const e = {
 		v: VERSION,
 		id: o.id,
 		kind: o.kind,
@@ -229,6 +235,8 @@ function entryOf(o) {
 		submissionId: num(o.submissionId),
 		doneAt: num(o.doneAt),
 	};
+	if (o.kind === "capture" && typeof o.where === "string" && o.where) e.where = o.where.slice(0, WHERE_MAX);
+	return e;
 }
 
 /**
@@ -285,7 +293,10 @@ export function frame(e, features, now) {
 	const request = { op: "submit", requestId: e.id, source: "gui", text: e.text, whenBusy: late ? "followUp" : e.whenBusy };
 	// A capture from the desk's field (as from the phone's widget): its own kind, or to an older daemon the old words.
 	if (e.kind === "capture") {
-		if (features.indexOf("capture") >= 0) request.kind = "capture";
+		if (features.indexOf("capture") >= 0) {
+			request.kind = "capture";
+			if (e.where) request.where = e.where;
+		}
 		else request.text = `Add a TODO for me: ${e.text}`;
 	}
 	if (features.indexOf("written") >= 0) {

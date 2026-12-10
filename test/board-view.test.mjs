@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -107,6 +107,15 @@ test("the desk's find overrides the lens: what the daemon found, DONE too, then 
 		["", "DONE", "Demo · “the quota reset”", "file:~/org/work/demo/archive.org::3", ""],
 	], "a task the board holds opens its sheet, one it does not opens in Emacs; a session at work on it shows its clanker");
 	assert.equal(deskView(agenda, { query: "other", found }).waiting, true, "an answer for other words is not shown");
+	// What the desk showed goes with a capture, for June to place it.
+	assert.equal(captureWhere(v, agenda), "the desk, agenda lens, 2+ found");
+	assert.equal(captureWhere(deskView(agenda, { query: "zzz", found: { query: "zzz", results: [], more: false } }), agenda), "the desk, agenda lens, nothing found");
+	assert.equal(captureWhere(deskView(agenda, { lens: "tasks", state: "PROG", query: "zzz" }), agenda), "the desk, open lens: PROG", "still looking: nothing said about results");
+	assert.equal(captureWhere(deskView(agenda, { lens: "projects", area: "work" }), agenda), "the desk, projects lens: work");
+	const week = { ...agenda, days: [{ date: "2026-11-21", entries: [] }, { date: "2026-11-22", entries: [] }] };
+	assert.equal(captureWhere(deskView(week, { day: 1 }), week), "the desk, agenda lens: Sun Nov 22");
+	assert.equal(captureWhere(deskView(week, { day: 0 }), week), "the desk, agenda lens", "today is the lens's own start");
+	assert.equal(captureWhere(null), "the desk");
 });
 
 test("small words: days, links, prefixes, start times and harnesses", () => {

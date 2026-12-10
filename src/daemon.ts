@@ -859,7 +859,9 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// A message queued offline says when it was written; a widget's capture says so and gives its id.
 				const written = estimate(clock, received);
 				const note = writtenNote(written, kind === "capture");
-				const tag = [`${source}${device ? `@${device}` : ""}`, ...(kind === "capture" ? [`TODO capture ${requestId}`] : []), ...(note ? [note] : [])].join(", ");
+				// Where a capture was made, as its client says ("the desk, open lens: PROG"): one line, short.
+				const where = kind === "capture" && typeof request.where === "string" ? request.where.replace(/[\s\[\]]+/g, " ").trim().slice(0, 120) : "";
+				const tag = [`${source}${device ? `@${device}` : ""}`, ...(kind === "capture" ? [`TODO capture ${requestId}${where ? ` from ${where}` : ""}`] : []), ...(note ? [note] : [])].join(", ");
 				const inputText = `[${tag}] ${framed}`;
 				const submission = await scope.root.submit(
 					{

@@ -465,7 +465,7 @@ FloatingWindow {
       agents: win.shell.agentsBoard
       found: win.shell.found
       onFind: query => win.shell.findTasks(query)
-      onCapture: text => win.shell.captureTask(text)
+      onCapture: (text, where) => win.shell.captureTask(text, where)
       onFindLeft: win.findDone()
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
@@ -648,7 +648,7 @@ FloatingWindow {
     agents: win.shell.agentsBoard
     found: win.shell.found
     onFind: query => win.shell.findTasks(query)
-    onCapture: text => win.shell.captureTask(text)
+    onCapture: (text, where) => win.shell.captureTask(text, where)
     onFindLeft: win.findDone()
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null

@@ -238,6 +238,28 @@ export function deskView(agenda, opts) {
 	return out;
 }
 
+/**
+ * What the desk showed when its words were captured, for June to place the TODO: the lens and its pick, and whether
+ * the find turned anything up. "the desk, projects lens: work, nothing found"; "the desk, agenda lens: Sat Dec 12".
+ */
+export function captureWhere(view, agenda) {
+	if (!view) return "the desk";
+	const words = { agenda: "agenda lens", tasks: "open lens", projects: "projects lens" };
+	const on = (view.rail || []).filter((c) => c.on)[0];
+	let pick = "";
+	if (on && on.kind === "day" && !on.today) {
+		const date = (agenda?.days ?? [])[Number(on.id.slice(4))]?.date;
+		pick = date ? dayHeading(date).toLowerCase().replace(/(^| )(\w)/g, (m, s, c) => s + c.toUpperCase()) : "";
+	} else if (on && on.kind === "key") pick = on.state;
+	else if (on && on.kind === "area") pick = on.top.toLowerCase();
+	const parts = [`the desk, ${words[view.lens] ?? "agenda lens"}${pick ? `: ${pick}` : ""}`];
+	if (view.searching && !view.waiting) {
+		const n = (view.sections[0]?.rows ?? []).length;
+		parts.push(n === 0 ? "nothing found" : `${n}${view.more ? "+" : ""} found`);
+	}
+	return parts.join(", ");
+}
+
 /** A day's rows, its all-day entries first (they have no time to sort by), each marked as such. */
 function dayRows(entries, agenda) {
 	const allDay = entries.filter((e) => !e.time).map((e) => row(e, agenda, { allDay: true }));

@@ -1171,9 +1171,9 @@ ShellRoot {
     if (send({ op: "find", requestId: id, query: query })) findPendingId = id;
   }
   // A TODO from the desk's field, through the outbox as the chat's messages go, for June to file.
-  function captureTask(text) {
+  function captureTask(text, where) {
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; try again in a moment"); return; }
-    const id = outboxKeeper.keep(text, [], true, ok => say(ok ? "captured for June to file" : "not saved on this device"), "capture");
+    const id = outboxKeeper.keep(text, [], true, ok => say(ok ? "captured for June to file" : "not saved on this device"), "capture", where ?? "");
     if (id === "") say("not saved on this device");
   }
   property bool reconciled: false
@@ -1938,7 +1938,7 @@ ShellRoot {
             agents: root.agentsBoard
             found: root.found
             onFind: query => root.findTasks(query)
-            onCapture: text => root.captureTask(text)
+            onCapture: (text, where) => root.captureTask(text, where)
             notice: root.taskNotice
             dispatch: root.agentsBoard?.dispatch ?? null
             roster: root.rosterCards
@@ -2148,7 +2148,7 @@ ShellRoot {
           agents: root.agentsBoard
           found: root.found
           onFind: query => root.findTasks(query)
-          onCapture: text => root.captureTask(text)
+          onCapture: (text, where) => root.captureTask(text, where)
     notice: root.taskNotice
     dispatch: root.agentsBoard?.dispatch ?? null
     roster: root.rosterCards

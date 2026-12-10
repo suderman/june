@@ -286,10 +286,13 @@ test("the desktop's outbox list survives its own round trip and is careful with 
 });
 
 test("a capture from the desk goes as its own kind, or with the old words to a daemon without capture", () => {
-	const e = desk<DeskEntry & { kind: string }>("entry", "out-d", "Buy milk", [], "followUp", 1000, "", "capture");
+	const e = desk<DeskEntry & { kind: string }>("entry", "out-d", "Buy milk", [], "followUp", 1000, "", "capture", "the desk, open lens: PROG");
 	assert.equal(e.kind, "capture");
 	assert.notEqual(desk("add", [], e), null);
-	assert.deepEqual(desk<Record<string, unknown>>("frame", e, ["capture"], 2000), { op: "submit", requestId: "out-d", source: "gui", text: "Buy milk", whenBusy: "followUp", kind: "capture" });
+	assert.deepEqual(desk<Record<string, unknown>>("frame", e, ["capture"], 2000), { op: "submit", requestId: "out-d", source: "gui", text: "Buy milk", whenBusy: "followUp", kind: "capture", where: "the desk, open lens: PROG" });
+	assert.equal(desk<Record<string, unknown>>("entry", "out-f", "hi", [], "steer", 1000, "", "chat", "the desk").where, undefined, "only a capture says where");
+	const back = desk<{ list: (DeskEntry & { where?: string })[] }>("parse", `outbox\t${desk<string>("index", [e], false)}\n`).list;
+	assert.equal(back[0]!.where, "the desk, open lens: PROG", "kept on disk");
 	assert.equal(desk<Record<string, unknown>>("frame", e, [], 2000).text, "Add a TODO for me: Buy milk");
 	assert.equal(desk<Record<string, unknown>>("frame", e, [], 2000).kind, undefined);
 	assert.equal(desk<Record<string, unknown>>("frame", desk("entry", "out-e", "hi", [], "steer", 1000, ""), ["capture"], 2000).kind, undefined, "chat stays chat");

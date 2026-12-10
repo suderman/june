@@ -66,10 +66,11 @@ export type Request =
 	/**
 	 * `files` land in June's inbox on the daemon's host (see "Inbox" in docs/architecture.org); `data` is base64. `requestId`
 	 * is the client's stable id for the message, kept on every retry; a known one is answered with its submission and
-	 * nothing else. `kind: "capture"` is a TODO captured from a widget, without the old "Add a TODO for me:" prefix. The
+	 * nothing else. `kind: "capture"` is a TODO captured from a widget or the desk, without the old "Add a TODO for me:" prefix,
+	 * and its `where` what the desk showed when it was captured (one line, at most 120 characters), a hint for filing it. The
 	 * clock fields say when the user wrote it (see written.ts); a daemon whose hello lists "written" reads them.
 	 */
-	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
+	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; where?: string; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
 	| { op: "command"; requestId: string; name: string; args?: string }
 	/** Display-only art changes, conditional on the revision shown by the client. */
 	| { op: "retake" | "restore" | "advance"; requestId: string; reply: string; revision: string }
