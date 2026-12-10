@@ -51,6 +51,12 @@ FloatingWindow {
     if (win.normalMode) normalCatcher.forceActiveFocus();
     else composer.focusInput();
   }
+  // The desk's find field let go: back to NORMAL when / took it there, else to whatever had the keys.
+  property bool findFromNormal: false
+  function findDone() {
+    if (findFromNormal) { findFromNormal = false; enterNormal(); }
+    else keysBack();
+  }
   function enterNormal() {
     normalMode = true;
     leader = false;
@@ -236,6 +242,15 @@ FloatingWindow {
         if (found.length > 0) { win.hints = found; win.hintTyped = ""; }
         else win.shell.say("no links or actions in view");
       }
+      return;
+    }
+    // On the desk, / goes to its find field; NORMAL's keys come back when it lets go (findDone).
+    if (res.action === "search" && win.activeColumn === "projects") {
+      win.findFromNormal = true;
+      normalMode = false;
+      leader = false;
+      clearHints();
+      activeProjectsBoard().focusFind();
       return;
     }
     if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
@@ -447,7 +462,11 @@ FloatingWindow {
       anchors.rightMargin: 16
       anchors.topMargin: 10
       anchors.bottomMargin: 8
-      view: win.shell.agendaView
+      agents: win.shell.agentsBoard
+      found: win.shell.found
+      onFind: query => win.shell.findTasks(query)
+      onCapture: text => win.shell.captureTask(text)
+      onFindLeft: win.findDone()
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
@@ -626,7 +645,11 @@ FloatingWindow {
     anchors.bottomMargin: 16
     anchors.leftMargin: win.layout.gap - 16
     width: win.layout.side
-    view: win.shell.agendaView
+    agents: win.shell.agentsBoard
+    found: win.shell.found
+    onFind: query => win.shell.findTasks(query)
+    onCapture: text => win.shell.captureTask(text)
+    onFindLeft: win.findDone()
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits

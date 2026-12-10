@@ -9,7 +9,8 @@ Rectangle {
   property string current: ""
   signal picked(string id)
 
-  readonly property int at: Math.max(0, sections.findIndex(s => s.id === current))
+  // The showing section; none is filled while the board shows something else (the desk's find results).
+  readonly property int at: sections.findIndex(s => s.id === current)
   readonly property real cell: (width - 8) / Math.max(1, sections.length)
   // The names' one size, as a share of the button size: smaller, for all of them alike, when one would not fit its
   // cell (a narrow window, large text). Each cell says how much of its name fits (ROOMS, by index).
@@ -25,7 +26,8 @@ Rectangle {
 
   // The fill under the showing section, sliding when it changes.
   Rectangle {
-    x: 4 + bar.at * bar.cell
+    visible: bar.at >= 0
+    x: 4 + Math.max(0, bar.at) * bar.cell
     y: 4
     width: bar.cell
     height: bar.height - 8

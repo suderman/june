@@ -284,51 +284,20 @@ export function agentsItems(view, mode, opts) {
 	return out;
 }
 
-/** Flat ordered list of keyboard-selectable rows on the Projects board for the current mode. */
-export function projectsItems(view, mode, opts) {
-	const v = view || {};
-	const o = Array.isArray(opts) ? { drillRows: opts } : (opts || {});
+/**
+ * The desk's keyboard-selectable items (board.mjs deskView), in order: each section's rows, then its "all N ›" when it
+ * has one; while searching, the capture row last. A section is a group, for jumping between headings.
+ */
+export function deskItems(view) {
 	const out = [];
-	if (mode === "agenda") {
-		const sections = v.sections || [];
-		const openAgenda = o.openAgenda || {};
-		for (let si = 0; si < sections.length; si++) {
-			const sec = sections[si];
-			const secId = sec.id || ("sec:" + si);
-			const expanded = openAgenda[secId] !== undefined ? Boolean(openAgenda[secId]) : true;
-			out.push({ kind: "agendaSection", group: "sec:" + si, sectionId: secId, key: "agsec:" + si });
-			if (expanded) {
-				const rows = sec.rows || [];
-				for (let ri = 0; ri < rows.length; ri++) {
-					out.push({ kind: "agenda", group: "sec:" + si, sectionId: secId, key: "ag:" + si + ":" + ri, entry: rows[ri] });
-				}
-			}
-		}
-		return out;
+	const sections = (view && view.sections) || [];
+	for (let si = 0; si < sections.length; si++) {
+		const sec = sections[si];
+		const rows = sec.rows || [];
+		for (let ri = 0; ri < rows.length; ri++) out.push({ kind: "row", group: sec.id, key: sec.id + "#" + ri, entry: rows[ri] });
+		if (sec.pick) out.push({ kind: "more", group: sec.id, key: sec.id + "#more", pick: sec.pick });
 	}
-	if (mode === "tasks") {
-		const lists = v.lists || [];
-		const openStates = o.openStates || {};
-		const byState = o.stateRows || {};
-		for (let li = 0; li < lists.length; li++) {
-			const l = lists[li];
-			const expanded = openStates[l.state] !== undefined ? Boolean(openStates[l.state]) : l.state === "PROG";
-			out.push({ kind: "stateSection", group: "st:" + l.state, state: l.state, key: "stsec:" + l.state });
-			if (expanded) {
-				const rows = byState[l.state] || l.rows || [];
-				for (let ri = 0; ri < rows.length; ri++) {
-					out.push({ kind: "task", group: "st:" + l.state, state: l.state, key: "tk:" + l.state + ":" + ri, entry: rows[ri] });
-				}
-			}
-		}
-		return out;
-	}
-	if (mode === "projects") {
-		const projs = v.projects || [];
-		for (let i = 0; i < projs.length; i++) {
-			out.push({ kind: "project", group: "projects", key: "pr:" + i, link: projs[i].link || "" });
-		}
-	}
+	if (view && view.searching) out.push({ kind: "capture", group: "capture", key: "capture" });
 	return out;
 }
 

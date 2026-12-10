@@ -323,7 +323,6 @@ ShellRoot {
   property var agentsBoard: null
   property var boardRevisions: ({ agenda: "", agents: "" })
   property real boardNow: Date.now()
-  readonly property var agendaView: Board.agendaView(agendaBoard, pendingEdits, agentsBoard?.user ?? "")
   readonly property var agentsView: Board.agentsView(agentsBoard, boardNow, agendaBoard?.today ?? "", agentsBoard?.user ?? "", pendingEdits)
   function wantBoards() {
     if (boardsWanted) return;
@@ -1162,6 +1161,21 @@ ShellRoot {
     const next = Object.assign({}, headings); next[key] = value; headings = next;
     if (headingAgain[key]) { delete headingAgain[key]; fetchHeading(key); }
   }
+  // The desk's find (ProjectsBoard.qml): the daemon's answer for the last words asked, { query, results, more }, and
+  // the request on its way, whose answer alone is kept; an older daemon without "find" answers nothing.
+  property var found: null
+  property string findPendingId: ""
+  function findTasks(query) {
+    if (!linked || (features ?? []).indexOf("find") < 0) { found = { query: query, results: [], more: false }; return; }
+    const id = rid();
+    if (send({ op: "find", requestId: id, query: query })) findPendingId = id;
+  }
+  // A TODO from the desk's field, through the outbox as the chat's messages go, for June to file.
+  function captureTask(text) {
+    if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; try again in a moment"); return; }
+    const id = outboxKeeper.keep(text, [], true, ok => say(ok ? "captured for June to file" : "not saved on this device"), "capture");
+    if (id === "") say("not saved on this device");
+  }
   property bool reconciled: false
   // Refused by the daemon's unauthorized frame: nothing read is shown or kept until a hello says otherwise.
   readonly property bool refused: outboxKeeper.refused
@@ -1361,6 +1375,8 @@ ShellRoot {
       return;
     }
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if (reply.type === "find" && reply.requestId === findPendingId) { findPendingId = ""; found = { query: reply.query, results: reply.results ?? [], more: reply.more === true }; return; }
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === findPendingId) { findPendingId = ""; say(reply.message || "find failed"); return; }
     if (reply.type === "error" && reply.requestId !== undefined && headingAsks[reply.requestId] !== undefined) {
       headingAnswered(reply.requestId, { error: reply.message || "error" });
       return;
@@ -1919,7 +1935,10 @@ ShellRoot {
             anchors.right: parent.right
             anchors.margins: 16
             anchors.bottomMargin: 8
-            view: root.agendaView
+            agents: root.agentsBoard
+            found: root.found
+            onFind: query => root.findTasks(query)
+            onCapture: text => root.captureTask(text)
             notice: root.taskNotice
             dispatch: root.agentsBoard?.dispatch ?? null
             roster: root.rosterCards
@@ -2126,7 +2145,10 @@ ShellRoot {
           id: wideProjects
           width: boardsPaper.layout.side
           height: parent.height
-          view: root.agendaView
+          agents: root.agentsBoard
+          found: root.found
+          onFind: query => root.findTasks(query)
+          onCapture: text => root.captureTask(text)
     notice: root.taskNotice
     dispatch: root.agentsBoard?.dispatch ?? null
     roster: root.rosterCards

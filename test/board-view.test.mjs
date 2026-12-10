@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -38,7 +38,7 @@ test("three columns start balanced at 1296 px, grow together toward comfortable 
 
 const task = (key, extra = {}) => ({ key, file: "work/demo/demo.org", line: 7, level: 1, title: key, tags: [], path: [], project: "Demo", sessions: [], ...extra });
 
-test("the agenda reads as overdue, today, and a section for each later day of the week, in plain words", () => {
+test("the desk's agenda reads as overdue, then a section for every day of the week from the one picked, in plain words", () => {
 	const agenda = {
 		generatedAt: 0, today: "2026-11-21",
 		overdue: [{ task: "a", type: "past-scheduled", extra: "Sched. 3x:", date: "2026-11-18" }],
@@ -50,21 +50,63 @@ test("the agenda reads as overdue, today, and a section for each later day of th
 		tasks: { a: task("a", { state: "TODO" }), b: task("b", { state: "AUTO", agent: "pi", host: "kit" }), c: task("c"), d: task("d", { state: "TODO" }), e: task("e") },
 		counts: { TODO: 2, AUTO: 1, PROG: 0 }, projects: [{ file: "work/demo/demo.org", title: "Demo", counts: { TODO: 2, AUTO: 1 } }],
 	};
-	const v = agendaView(agenda);
-	assert.deepEqual(v.sections.map((s) => [s.id, s.title, s.rows.length]), [["overdue", "OVERDUE · 1", 1], ["today", "TODAY · SAT NOV 21", 2], ["day|2026-11-22", "TOMORROW · SUN NOV 22", 2]]);
+	const v = deskView(agenda);
+	assert.deepEqual(v.sections.map((s) => [s.id, s.label, s.rows.length, s.more]), [["overdue", "OVERDUE · 1", 1, ""], ["day|2026-11-21", "TODAY · SAT NOV 21", 2, ""], ["day|2026-11-22", "TOMORROW · SUN NOV 22", 2, ""], ["day|2026-11-23", "MON NOV 23", 0, "nothing scheduled"]]);
+	assert.deepEqual(v.summary, { open: 2, overdue: 1 }, "AUTO is the floor's; the rest of the open states count");
 	assert.equal(v.sections[0].rows[0].meta, "scheduled 3 days ago · Demo");
+	assert.equal(v.sections[0].rows[0].lead, "−3 d");
+	assert.deepEqual(v.sections[1].rows.map((r) => [r.state, r.showKey, r.lead]), [["AUTO", true, "04:30"], ["", true, "10:00"]], "a calendar entry shows the asterisk");
+	assert.deepEqual(v.sections[2].rows.map((r) => r.lead), ["all day", "all day"]);
+	// The week rail: a cell a day, today's marked, a dot per entry by state; picking a day starts the list there.
+	assert.deepEqual(v.rail.map((c) => [c.id, c.top, c.big, c.on, c.today, c.dots]), [["day:0", "SAT", "21", true, true, ["AUTO", ""]], ["day:1", "SUN", "22", false, false, ["TODO", ""]], ["day:2", "MON", "23", false, false, []]]);
+	assert.deepEqual(deskView(agenda, { day: 2 }).sections.map((s) => s.id), ["overdue", "day|2026-11-23"]);
 	assert.equal(v.sections[1].rows[0].meta, "scheduled · pi on kit · Demo", "an AUTO task says who runs it and where");
 	assert.deepEqual(v.sections[2].rows.map((r) => [r.allDay, r.meta]), [[true, "due · Demo"], [true, "day 2 of 5 · Demo"]]);
 	assert.deepEqual(v.sections[1].rows.map((r) => [r.allDay, r.time]), [[undefined, "04:30"], [undefined, "10:00"]]);
-	const mixed = agendaView({ ...agenda, days: [{ date: "2026-11-21", entries: [{ task: "c", type: "timestamp", time: "10:30" }, { task: "e", type: "block", extra: "(2/5):" }] }] });
+	const mixed = deskView({ ...agenda, days: [{ date: "2026-11-21", entries: [{ task: "c", type: "timestamp", time: "10:30" }, { task: "e", type: "block", extra: "(2/5):" }] }] });
 	assert.deepEqual(mixed.sections[1].rows.map((r) => [r.title, r.allDay === true]), [["e", true], ["c", false]], "an all-day entry comes first in its day");
 	assert.equal(v.sections[1].rows[0].link, "file:~/org/work/demo/demo.org::7");
-	assert.deepEqual(v.counts, [{ state: "AUTO", n: 1 }, { state: "TODO", n: 2 }]);
-	assert.deepEqual(v.projects[0].counts, [{ state: "AUTO", n: 1 }, { state: "TODO", n: 2 }]);
 	assert.deepEqual(stateRows(agenda, "TODO").map((r) => r.title), ["a", "d"]);
-	assert.deepEqual(agendaView(null).sections, []);
-	const twins = agendaView({ ...agenda, projects: [{ file: "life/finance.org", title: "Finance", counts: {} }, { file: "work/suderman/finance/finance.org", title: "Finance", counts: {} }, { file: "work/demo/demo.org", title: "Demo", counts: {} }] });
-	assert.deepEqual(twins.projects.map((p) => p.where), ["life/finance.org", "work/suderman/finance/finance.org", ""], "two projects with one title say where they are");
+	assert.deepEqual(deskView(null).sections, []);
+});
+
+test("the desk's projects lens lists projects by last change, filtered by area, with where they live and their counts", () => {
+	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks: {}, counts: {},
+		projects: [
+			{ file: "life/finance.org", title: "Finance", area: "life", counts: { TODO: 4 }, changed: 1000 },
+			{ file: "work/suderman/finance/finance.org", title: "Finance", area: "work", counts: {}, changed: 5000 },
+			{ file: "work/demo/demo.org", title: "Demo", area: "work", counts: { PROG: 3, EVAL: 2, TODO: 41 }, changed: 9000 },
+		] };
+	const now = 9000 + 2 * 3600000;
+	const v = deskView(agenda, { lens: "projects", now });
+	assert.deepEqual(v.sections.map((s) => s.label), ["BY LAST CHANGE · 3"]);
+	assert.deepEqual(v.sections[0].rows.map((r) => [r.title, r.lead, r.showKey, r.meta]), [
+		["Demo", "2 h", false, "work/demo · 3 in progress · 2 review · 41 to do"],
+		["Finance", "2 h", false, "work/suderman/finance/finance.org"],
+		["Finance", "2 h", false, "life/finance.org · 4 to do"],
+	], "newest first; two projects with one title say which file each is");
+	assert.equal(v.sections[0].rows[0].link, "file:~/org/work/demo/demo.org");
+	assert.deepEqual(v.rail.map((c) => [c.id, c.top, c.big]), [["area:work", "WORK", "2"], ["area:life", "LIFE", "1"], ["area:finance", "FINANCE", "0"], ["area:todo", "TODO.ORG", "0"]], "OTHER only when something is there");
+	const work = deskView(agenda, { lens: "projects", area: "work", now });
+	assert.deepEqual([work.sections[0].label, work.sections[0].rows.length, work.rail[0].on], ["WORK · BY LAST CHANGE · 2", 2, true]);
+});
+
+test("the desk's find overrides the lens: what the daemon found, DONE too, then the words to capture", () => {
+	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks: { "id:q": task("id:q", { state: "PROG", title: "Read quota" }) }, counts: {}, projects: [] };
+	const asked = deskView(agenda, { lens: "projects", query: " quota " });
+	assert.deepEqual([asked.searching, asked.waiting, asked.sections[0].label, asked.sections[0].more], [true, true, "TASKS", "looking…"], "until the answer for these words comes");
+	assert.deepEqual(asked.rail.map((c) => c.kind), ["area", "area", "area", "area"], "the rail stays the lens's");
+	const found = { query: "quota", more: true, results: [
+		{ key: "id:q", file: "work/demo/demo.org", line: 7, state: "PROG", title: "Read quota", tags: [], outline: "", match: "Read quota", project: "Demo" },
+		{ file: "work/demo/archive.org", line: 3, state: "DONE", title: "Old work", tags: [], outline: "", match: "the quota reset", project: "Demo" },
+	] };
+	const v = deskView(agenda, { query: "quota", found, agents: { workers: [{ taskKey: "id:q", status: "working", agent: "claude" }] } });
+	assert.deepEqual([v.waiting, v.sections.length, v.sections[0].label], [false, 1, "TASKS · 2+"]);
+	assert.deepEqual(v.sections[0].rows.map((r) => [r.task, r.state, r.meta, r.link, r.harness ?? ""]), [
+		["id:q", "PROG", "Demo", "file:~/org/work/demo/demo.org::7", "claude"],
+		["", "DONE", "Demo · “the quota reset”", "file:~/org/work/demo/archive.org::3", ""],
+	], "a task the board holds opens its sheet, one it does not opens in Emacs; a session at work on it shows its clanker");
+	assert.equal(deskView(agenda, { query: "other", found }).waiting, true, "an answer for other words is not shown");
 });
 
 test("small words: days, links, prefixes, start times and harnesses", () => {
@@ -340,7 +382,7 @@ test("an edit on its way shows as made, and the page takes no other until it lan
 	const filesOnly = taskDetail(t, "Alex", "2026-11-21", 0, { change: { action: "reply", text: "", filesRef: "files:x", fileNames: ["a.pdf", "b.txt"] } });
 	assert.equal(filesOnly.dialog[0].text, "Attached: a.pdf, b.txt");
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [{ task: "id:p", type: "deadline", date: "2026-11-20" }], days: [{ date: "2026-11-21", entries: [] }], tasks: { "id:p": t }, counts: {}, projects: [] };
-	assert.equal(agendaView(agenda, { "id:p": { change: { action: "state", state: "DONE" } } }).sections[0].rows[0].state, "DONE");
+	assert.equal(deskView(agenda, { pending: { "id:p": { change: { action: "state", state: "DONE" } } } }).sections[0].rows[0].state, "DONE");
 	assert.equal(agenda.tasks["id:p"].state, "TODO", "the board itself is left as the daemon sent it");
 	assert.deepEqual(stateRows(agenda, "EVAL", { "id:p": { change: { action: "state", state: "EVAL" } } }).map((r) => r.key), ["id:p"]);
 	const agents = { generatedAt: 0, user: "Alex", hosts: [], workers: [], needs: [{ level: 2, kind: "review", task: "id:p" }], queued: [], reviewing: [], recent: [], tasks: { "id:p": { ...t, state: "EVAL" } } };
@@ -348,7 +390,7 @@ test("an edit on its way shows as made, and the page takes no other until it lan
 	assert.equal(agentsView(agents, 0, "2026-11-21", "Alex", { seen: ["id:p"] }).needs.length, 0, "a review opened is seen at once");
 });
 
-test("open tasks are listed by state, dated or not, newest-touched projects first, with the rest a tap away", () => {
+test("the desk's open lens lists tasks by state, dated or not, newest-touched projects first, with the rest a pick away", () => {
 	const tasks = {};
 	const add = (key, extra) => { tasks[key] = task(key, extra); };
 	for (let i = 0; i < 7; i++) add(`old${i}`, { state: "TODO", file: "old.org", line: i, project: "Old" });
@@ -358,15 +400,18 @@ test("open tasks are listed by state, dated or not, newest-touched projects firs
 	add("queued", { state: "AUTO", file: "old.org", line: 30, project: "Old" });
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks, counts: {},
 		projects: [{ file: "old.org", title: "Old", counts: {}, changed: 100 }, { file: "new.org", title: "Uptime", counts: {}, changed: 900 }] };
-	const v = agendaView(agenda);
-	assert.deepEqual(v.lists.map((l) => [l.title, l.n, l.rows.length, l.more]), [["IN PROGRESS", 1, 1, 0], ["TO DO", 9, 5, 4]], "empty states and AUTO are left out");
+	const v = deskView(agenda, { lens: "tasks" });
+	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["IN PROGRESS · 1", 1, "", ""], ["TO DO · 9", 3, "all 9 ›", "key:TODO"]], "empty states and AUTO are left out");
+	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:TODO", "TODO", "todo", "9"]]);
 	assert.equal(v.queued, 1);
-	assert.deepEqual(v.lists[1].rows.slice(0, 3).map((r) => r.key), ["new", "dated", "old0"], "a file just changed comes first, in its own order");
-	assert.equal(v.lists[1].rows[0].meta, "Uptime", "a task without dates says only its project");
-	assert.equal(v.lists[1].rows[1].meta, "Uptime · due yesterday · scheduled Mon 09:00");
-	assert.equal(v.lists[1].rows[1].overdue, true);
-	assert.equal(stateRows(agenda, "TODO").length, 9);
-	assert.deepEqual(agendaView(agenda, { new: { change: { action: "state", state: "PROG" } } }).lists.map((l) => l.n), [2, 8], "an edit on its way moves its row");
+	assert.deepEqual(v.sections[1].rows.map((r) => r.key), ["new", "dated", "old0"], "a file just changed comes first, in its own order");
+	assert.equal(v.sections[1].rows[0].meta, "Uptime", "a task without dates says only its project");
+	assert.equal(v.sections[1].rows[1].meta, "Uptime · due yesterday · scheduled Mon 09:00");
+	assert.equal(v.sections[1].rows[1].overdue, true);
+	const todo = deskView(agenda, { lens: "tasks", state: "TODO" });
+	assert.deepEqual(todo.sections.map((s) => [s.label, s.rows.length, s.more]), [["TO DO · 9", 9, ""]], "a state picked shows all of it alone");
+	assert.equal(todo.rail[3].on, true);
+	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["IN PROGRESS · 2", "TO DO · 8"], "an edit on its way moves its row");
 });
 
 test("a task repeating every day has a row on each day, each with its own key", () => {
@@ -374,8 +419,8 @@ test("a task repeating every day has a row on each day, each with its own key", 
 	const entry = { task: "id:mail", type: "scheduled", time: "04:30", date: "2026-11-22" };
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], tasks: { "id:mail": daily }, counts: {}, projects: [],
 		days: [{ date: "2026-11-21", entries: [] }, { date: "2026-11-22", entries: [entry] }, { date: "2026-11-23", entries: [entry] }, { date: "2026-11-24", entries: [entry] }] };
-	const days = agendaView(agenda).sections.filter((s) => s.id.indexOf("day|") === 0);
-	assert.deepEqual(days.map((s) => s.title), ["TOMORROW · SUN NOV 22", "MON NOV 23", "TUE NOV 24"]);
+	const days = deskView(agenda).sections.filter((s) => s.id.indexOf("day|") === 0 && s.rows.length > 0);
+	assert.deepEqual(days.map((s) => s.label), ["TOMORROW · SUN NOV 22", "MON NOV 23", "TUE NOV 24"]);
 	assert.equal(new Set(days.map((s) => s.id + s.rows[0].key)).size, 3);
 });
 
@@ -398,8 +443,9 @@ test("the boards show the week of an agenda that carries a fortnight, for the ph
 	const days = [];
 	for (let i = 0; i < 14; i++) days.push({ date: `2026-11-${String(21 + i).padStart(2, "0")}`.replace("2026-11-31", "2026-12-01").replace("2026-11-32", "2026-12-02").replace("2026-11-33", "2026-12-03").replace("2026-11-34", "2026-12-04"), entries: [{ task: "id:e", type: "timestamp", date: "x" }] });
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days, tasks: { "id:e": task("id:e", { title: "Every day" }) }, counts: {}, projects: [] };
-	const week = agendaView(agenda).sections.filter((s) => s.id.indexOf("day|") === 0);
-	assert.equal(week.length, 6, "tomorrow through six days on");
+	const v = deskView(agenda);
+	assert.equal(v.sections.filter((s) => s.id.indexOf("day|") === 0).length, 7, "today through six days on");
+	assert.equal(v.rail.length, 7);
 });
 
 test("a task's page offers the states its state flows to, and a protected file's only TODO and DONE", async () => {

@@ -285,6 +285,16 @@ test("the desktop's outbox list survives its own round trip and is careful with 
 	assert.deepEqual(desk<Record<string, unknown>[]>("pending", desk("folded", delivered, ["out-b"], now), now, []).map((p) => p.id), ["out-a"]);
 });
 
+test("a capture from the desk goes as its own kind, or with the old words to a daemon without capture", () => {
+	const e = desk<DeskEntry & { kind: string }>("entry", "out-d", "Buy milk", [], "followUp", 1000, "", "capture");
+	assert.equal(e.kind, "capture");
+	assert.notEqual(desk("add", [], e), null);
+	assert.deepEqual(desk<Record<string, unknown>>("frame", e, ["capture"], 2000), { op: "submit", requestId: "out-d", source: "gui", text: "Buy milk", whenBusy: "followUp", kind: "capture" });
+	assert.equal(desk<Record<string, unknown>>("frame", e, [], 2000).text, "Add a TODO for me: Buy milk");
+	assert.equal(desk<Record<string, unknown>>("frame", e, [], 2000).kind, undefined);
+	assert.equal(desk<Record<string, unknown>>("frame", desk("entry", "out-e", "hi", [], "steer", 1000, ""), ["capture"], 2000).kind, undefined, "chat stays chat");
+});
+
 test("an entry a crash left sending can be called back and says it waits, until this process has it on its way", () => {
 	const e = { ...(desk<DeskEntry>("entry", "out-c", "left sending", [], "steer", 1000, "")), state: "sending", attempts: 1 };
 	const now = new Date(2026, 11, 1, 9, 30).getTime();

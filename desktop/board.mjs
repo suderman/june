@@ -131,47 +131,111 @@ function row(entry, agenda, extra) {
 	}, extra);
 }
 
+/** The open lens's states, in the order they want attention, and the words its rail and sections give them. */
+export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "eval"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
+/** How many of a state's tasks the open lens shows before "all N ›". */
+const PREVIEW = 3;
+/** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
+const AREAS = [["work", "WORK"], ["life", "LIFE"], ["finance", "FINANCE"], ["todo", "TODO.ORG"], ["other", "OTHER"]];
+const COUNT_WORDS = { PROG: "in progress", EVAL: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
+
 /**
- * The agenda board as sections of rows: overdue, today, and the rest of the week with each day's name on its first
- * row; then the counts by state and the projects with open work.
+ * The desk (the projects tab, Jon's redesign of 2026-12-09): one of three lenses, each with a rail of the same height
+ * that filters its list, or what the find field turned up, which overrides the lens.
+ * - agenda: the week as days (weekday, date, a dot per entry by state); the overdue, then every day from the one picked.
+ * - open: the open states with their counts; each state's first few tasks and "all N ›", or every task of the one picked.
+ * - projects: the areas with their project counts; the projects by last change, in the area picked.
+ * OPTS: { lens: "agenda" | "tasks" | "projects", day (index into the week), state, area, query, found (the daemon's last
+ * find reply), pending, user, agents (the agents board, to mark tasks a session is working on), now }.
+ * Every row has a key, title, meta and lead; task rows a task key, state and showKey (the asterisk for none); a link
+ * opens what has no task page in Emacs; `harness` marks a task a working session holds.
  */
-export function agendaView(agenda, pending, user) {
-	if (!agenda) return { sections: [], counts: [], projects: [], today: "" };
-	agenda = withPending(agenda, pending, user);
-	const sections = [];
-	if (agenda.overdue.length > 0)
-		sections.push({ id: "overdue", title: `OVERDUE · ${agenda.overdue.length}`, alert: true, rows: agenda.overdue.map((e) => row(e, agenda, { overdue: true })) });
-	const first = agenda.days[0];
-	sections.push({ id: "today", title: `TODAY · ${dayHeading(agenda.today)}`, alert: false, rows: dayRows(first?.entries ?? [], agenda) });
-	// The rest of the week, a section a day named as the agents board names a start ("tomorrow", "Thu"); the
-	// phone's widget shows the agenda's later days too.
-	for (let i = 1; i < Math.min(agenda.days.length, 7); i++) {
-		const day = agenda.days[i];
-		if (day.entries.length === 0) continue;
-		const word = dayWord(day.date, agenda.today);
-		const title = word === "tomorrow" ? `TOMORROW · ${dayHeading(day.date)}` : dayHeading(day.date);
-		sections.push({ id: `day|${day.date}`, title, alert: false, rows: dayRows(day.entries, agenda) });
-	}
-	// A repeating task shows on every day with the same timestamp.
-	for (const section of sections) uniqueKeys(section.rows);
-	const counts = COUNT_ORDER.filter((s) => (agenda.counts[s] ?? 0) > 0).map((s) => ({ state: s, n: agenda.counts[s] }));
-	// Every open task by state, dated or not, as a few rows with the rest a tap away; AUTO is the agents board's.
-	const lists = LISTS.map(([state, title]) => {
-		const rows = stateRows(agenda, state);
-		return { state, title, n: rows.length, rows: rows.slice(0, PREVIEW), more: Math.max(0, rows.length - PREVIEW) };
-	}).filter((l) => l.n > 0);
+export function deskView(agenda, opts) {
+	const o = opts || {};
+	const lens = o.lens === "tasks" || o.lens === "projects" ? o.lens : "agenda";
+	const query = String(o.query ?? "").trim();
+	const empty = { lens, summary: { open: 0, overdue: 0 }, rail: [], sections: [], queued: 0, query, searching: query !== "", waiting: false, more: false };
+	if (!agenda) return empty;
+	agenda = withPending(agenda, o.pending, o.user);
+	const working = {};
+	for (const w of o.agents?.workers ?? []) if (w.taskKey && w.status === "working") working[w.taskKey] = harnessOf(w.agent);
+	const marked = (r) => (working[r.task] ? Object.assign(r, { harness: working[r.task] }) : r);
+	const open = Object.keys(agenda.tasks).filter((k) => LISTS.some((l) => l[0] === agenda.tasks[k].state)).length;
+	const summary = { open, overdue: agenda.overdue.length };
 	const queued = Object.keys(agenda.tasks).filter((k) => agenda.tasks[k].state === "AUTO").length;
-	// Two projects with one title are told apart by where their files are.
-	const titled = {};
-	for (const p of agenda.projects) titled[p.title] = (titled[p.title] ?? 0) + 1;
-	const projects = agenda.projects.map((p) => ({
-		file: p.file,
-		title: p.title,
-		where: titled[p.title] > 1 ? p.file : "",
-		counts: COUNT_ORDER.filter((s) => (p.counts[s] ?? 0) > 0).map((s) => ({ state: s, n: p.counts[s] })),
-		link: `file:~/org/${p.file}`,
-	}));
-	return { sections, counts, lists, queued, projects, today: agenda.today };
+	const out = Object.assign(empty, { summary, queued });
+
+	if (query !== "") {
+		const found = o.found && o.found.query === query ? o.found : null;
+		const rows = (found?.results ?? []).map((r) => {
+			const key = r.key ?? `${r.file}::${r.line}`;
+			const inBoard = r.key !== undefined && agenda.tasks[r.key] !== undefined;
+			const said = r.match && r.match.toLowerCase().indexOf(r.title.toLowerCase()) < 0 ? `“${r.match}”` : "";
+			return marked({ key, task: inBoard ? r.key : "", state: r.state ?? "", showKey: true, title: r.title, lead: "",
+				meta: [r.project].concat(said ? [said] : []).filter((x) => x).join(" · "), link: `file:~/org/${r.file}::${r.line}` });
+		});
+		out.waiting = found === null;
+		out.more = found?.more === true;
+		out.sections = [{ id: "found", label: found ? `TASKS · ${rows.length}${out.more ? "+" : ""}` : "TASKS", alert: false, more: found ? "every lens, done too" : "looking…", rows: uniqueKeys(rows) }];
+	}
+
+	if (lens === "agenda") {
+		const week = agenda.days.slice(0, 7);
+		const day = Math.max(0, Math.min(week.length - 1, Number(o.day) || 0));
+		out.rail = week.map((d, i) => ({
+			id: `day:${i}`, kind: "day", on: i === day, today: d.date === agenda.today,
+			top: dayHeading(d.date).slice(0, 3), big: String(Number(d.date.slice(8))),
+			dots: d.entries.slice(0, 5).map((e) => agenda.tasks[e.task]?.state ?? ""),
+		}));
+		if (query === "") {
+			const sections = [];
+			if (agenda.overdue.length > 0) {
+				const rows = agenda.overdue.map((e) => row(e, agenda, { overdue: true, lead: e.date ? `−${Math.max(1, -daysBetween(agenda.today, e.date))} d` : "" }));
+				sections.push({ id: "overdue", label: `OVERDUE · ${rows.length}`, alert: true, more: "", rows });
+			}
+			for (let i = day; i < week.length; i++) {
+				const d = week[i];
+				const word = dayWord(d.date, agenda.today);
+				const label = word === "today" ? `TODAY · ${dayHeading(d.date)}` : word === "tomorrow" ? `TOMORROW · ${dayHeading(d.date)}` : dayHeading(d.date);
+				const rows = dayRows(d.entries, agenda);
+				sections.push({ id: `day|${d.date}`, label, alert: false, more: rows.length ? "" : "nothing scheduled", rows });
+			}
+			// A repeating task shows on every day with the same timestamp.
+			for (const section of sections) for (const r of uniqueKeys(section.rows)) marked(Object.assign(r, { showKey: true, lead: r.lead ?? (r.allDay ? "all day" : r.time) }));
+			out.sections = sections;
+		}
+	} else if (lens === "tasks") {
+		const picked = LISTS.some((l) => l[0] === o.state) ? o.state : "";
+		const lists = LISTS.map(([state, title, word]) => ({ state, title, word, rows: stateRows(agenda, state) }));
+		out.rail = lists.map((l) => ({ id: `key:${l.state}`, kind: "key", on: l.state === picked, state: l.state, top: "", big: String(l.rows.length), word: l.word }));
+		if (query === "") {
+			out.sections = lists.filter((l) => l.rows.length > 0 && (picked === "" || l.state === picked)).map((l) => {
+				const all = picked !== "" || l.rows.length <= PREVIEW;
+				return { id: `st|${l.state}`, label: `${l.title} · ${l.rows.length}`, alert: false, more: all ? "" : `all ${l.rows.length} ›`, pick: all ? "" : `key:${l.state}`,
+					rows: (all ? l.rows : l.rows.slice(0, PREVIEW)).map((r) => marked(Object.assign(r, { showKey: true, lead: "" }))) };
+			});
+		}
+	} else {
+		const picked = AREAS.some((a) => a[0] === o.area) ? o.area : "";
+		const projects = agenda.projects.slice().sort((a, b) => (b.changed ?? 0) - (a.changed ?? 0));
+		out.rail = AREAS.map(([area, word]) => ({ id: `area:${area}`, kind: "area", on: area === picked, top: word, big: String(projects.filter((p) => (p.area ?? "other") === area).length) }))
+			.filter((a) => a.id !== "area:other" || a.big !== "0");
+		if (query === "") {
+			const shown = projects.filter((p) => picked === "" || (p.area ?? "other") === picked);
+			// Two projects with one title are told apart by where their files are.
+			const titled = {};
+			for (const p of agenda.projects) titled[p.title] = (titled[p.title] ?? 0) + 1;
+			const rows = shown.map((p) => {
+				const dir = p.file.indexOf("/") >= 0 ? p.file.slice(0, p.file.lastIndexOf("/")) : p.file;
+				const counts = COUNT_ORDER.filter((st) => (p.counts[st] ?? 0) > 0).map((st) => `${p.counts[st]} ${COUNT_WORDS[st]}`);
+				return { key: p.file, task: "", state: "", showKey: false, title: p.title, lead: p.changed ? since(p.changed, o.now ?? Date.now()) : "",
+					meta: [titled[p.title] > 1 ? p.file : dir].concat(counts).join(" · "), link: `file:~/org/${p.file}` };
+			});
+			const label = picked === "" ? `BY LAST CHANGE · ${rows.length}` : `${AREAS.filter((a) => a[0] === picked)[0][1]} · BY LAST CHANGE · ${rows.length}`;
+			out.sections = [{ id: "projects", label, alert: false, more: "", rows }];
+		}
+	}
+	return out;
 }
 
 /** A day's rows, its all-day entries first (they have no time to sort by), each marked as such. */
@@ -208,9 +272,6 @@ export function nextStates(state, locked) {
 	return (FLOW[state] ?? []).concat(PLAIN.includes(state) ? [""] : []);
 }
 
-/** The lists under the agenda, in the order they want attention. */
-export const LISTS = [["PROG", "IN PROGRESS"], ["EVAL", "IN REVIEW"], ["HOLD", "ON HOLD"], ["TODO", "TO DO"]];
-const PREVIEW = 5;
 
 /** The tasks in one state, for drilling into a count, newest file order kept. */
 export function stateRows(agenda, state, pending, user) {

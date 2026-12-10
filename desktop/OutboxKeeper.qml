@@ -48,9 +48,10 @@ Item {
   // An explicit Send: Jon's words and attachments as a new entry, its id returned. done(true) once it is on disk,
   // done(false) when the write failed (the caller keeps the draft). "" when it is refused at once, and then done is
   // never called, so the caller handles that refusal once.
-  function keep(text, attachments, followUp, done) {
+  // KIND is "capture" for a TODO from the desk's field, sent behind a busy June.
+  function keep(text, attachments, followUp, done, kind) {
     if (!loaded || newer) return "";
-    const e = Outbox.entry(Outbox.newId(), text, attachments, followUp ? "followUp" : "steer", now(), zone);
+    const e = Outbox.entry(Outbox.newId(), text, attachments, followUp ? "followUp" : "steer", now(), zone, kind ?? "chat");
     if (Outbox.add(entries, e) === null) return "";
     const steps = e.files.map(f => ({ put: [e.id, f.key, f.data] }));
     steps.push({ save: true, adding: e, done: done });

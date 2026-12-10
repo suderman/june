@@ -93,7 +93,7 @@ const copy = (e, change) => Object.assign({}, e, change);
 
 /**
  * `list` with `e` added at its end, or null when its id or an attachment key is unusable, or the id is already kept. The
- * desktop sends only chat; a phone's widget capture, which the shared contract also runs here, is text only.
+ * desktop sends chat and the desk's captures; a capture, as from the phone's widget, is text only.
  */
 export function add(list, e) {
 	if (!valid(e.id) || list.some((x) => x.id === e.id)) return null;
@@ -283,6 +283,11 @@ export function parse(output) {
 export function frame(e, features, now) {
 	const late = now - e.writtenAt > LATE_MS;
 	const request = { op: "submit", requestId: e.id, source: "gui", text: e.text, whenBusy: late ? "followUp" : e.whenBusy };
+	// A capture from the desk's field (as from the phone's widget): its own kind, or to an older daemon the old words.
+	if (e.kind === "capture") {
+		if (features.indexOf("capture") >= 0) request.kind = "capture";
+		else request.text = `Add a TODO for me: ${e.text}`;
+	}
 	if (features.indexOf("written") >= 0) {
 		request.writtenAt = e.writtenAt;
 		request.sendingAt = now;
