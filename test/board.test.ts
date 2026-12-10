@@ -88,16 +88,19 @@ test("agents join their tasks and rank what needs the user: a blocked worker, th
 		task("id:sooner", { state: "AUTO", scheduled: "<2026-11-21 Sat 04:30>", host: "kit", agent: "pi" }),
 		task("id:finished", { state: "DONE", headline: { text: "All green.", state: "DONE", at: now - 7_200_000 } }),
 		task("id:stale", { state: "DONE", headline: { text: "Last week.", state: "DONE", at: now - 8 * 86_400_000 } }),
+		task("id:answered", { id: "answered", state: "EVAL", asked: "[2026-11-20 Fri 13:00]", headline: { text: "Which way?", state: "EVAL", at: now - 60_000 } }),
 	];
 	const board = agenda(tasks);
 	const workers = [
 		{ host: "kit", terminal: "t7", agent: "pi", status: "blocked", cwd: "/w", task: "run" },
 		{ host: "cog", terminal: "t4", agent: "claude", status: "idle", cwd: "/w", session: SESSION },
 		{ host: "kit", terminal: "t9", agent: "claude", status: "working", cwd: "/w" },
+		// Answered in its own terminal, so working again with the task still at EVAL: not the user's move, nor recent.
+		{ host: "kit", terminal: "t2", agent: "claude", status: "working", cwd: "/w", task: "answered" },
 	];
 	const seen = new Set([reviewKey(board.tasks["id:seen"]!)]);
 	const a = shapeAgents({ workers, hosts: [{ host: "kit", ok: true }], agenda: board, seen, now });
-	assert.deepEqual(a.workers.map((w) => w.taskKey), ["id:run", "id:asks", undefined]);
+	assert.deepEqual(a.workers.map((w) => w.taskKey), ["id:run", "id:asks", undefined, "id:answered"]);
 	// A HOLD with an agent's question waits on the outside world; a standing review before its verdict is the agents';
 	// after it, the user's checks are theirs, and a question is always theirs.
 	assert.deepEqual(a.needs.map((n) => [n.level, n.kind, n.task]), [[1, "blocked", "id:run"], [2, "review", "id:review"], [2, "review", "id:human"], [2, "asks", "id:question"], [2, "asks", "id:stuck"]]);
@@ -105,7 +108,7 @@ test("agents join their tasks and rank what needs the user: a blocked worker, th
 	assert.deepEqual(a.needs[0]!.worker, { host: "kit", terminal: "t7" });
 	assert.deepEqual(a.queued, ["id:rev", "id:sooner", "id:later"]);
 	assert.deepEqual(a.recent, ["id:seen", "id:finished"], "a review already in needs is not repeated; last week is gone");
-	assert.deepEqual(Object.keys(a.tasks).sort(), ["id:asks", "id:checked", "id:dev", "id:finished", "id:human", "id:later", "id:question", "id:rev", "id:review", "id:run", "id:seen", "id:sooner", "id:standing", "id:stuck"]);
+	assert.deepEqual(Object.keys(a.tasks).sort(), ["id:answered", "id:asks", "id:checked", "id:dev", "id:finished", "id:human", "id:later", "id:question", "id:rev", "id:review", "id:run", "id:seen", "id:sooner", "id:standing", "id:stuck"]);
 });
 
 /** A fake export: the tasks given, as june-agenda.el prints them, on its last line after a log line. */

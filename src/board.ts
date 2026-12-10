@@ -408,8 +408,11 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	const reviewing = tasks.filter((t) => t.state === "EVAL" && t.asked === undefined &&
 		(t.reviewParent !== undefined || (t.id !== undefined && underReview.has(t.id)) || standing(t))).map((t) => t.key);
 	const agentReview = new Set(reviewing);
+	// A task whose session is working again is not waiting on the user, however it was answered: in June, or straight in
+	// the session's terminal (Jon, 2026-12-10). Its review or question comes back if the session stops with it unchanged.
+	const atWork = new Set(workers.filter((w) => w.status === "working" && w.taskKey).map((w) => w.taskKey!));
 	for (const task of tasks) {
-		if (seen.has(reviewKey(task))) continue;
+		if (seen.has(reviewKey(task)) || atWork.has(task.key)) continue;
 		if (task.state === "EVAL" && !agentReview.has(task.key))
 			needs.push({ level: 2, kind: task.asked !== undefined ? "asks" : "review", task: task.key, ...since(task) });
 		// The dispatcher's one HOLD for the user: a review that could not start for certain (HOLD with ASKED).
@@ -420,7 +423,7 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	const start = (task: Task) => task.scheduledAt ?? (task.scheduled ? orgTime(task.scheduled) : undefined) ?? 0;
 	const queued = tasks.filter((t) => t.state === "AUTO").sort((a, b) => start(a) - start(b)).map((t) => t.key);
 	const recent = tasks
-		.filter((t) => t.headline?.at !== undefined && now - t.headline.at < DAY && !needed.has(t.key) && states.reportable.includes(t.state ?? ""))
+		.filter((t) => t.headline?.at !== undefined && now - t.headline.at < DAY && !needed.has(t.key) && !atWork.has(t.key) && states.reportable.includes(t.state ?? ""))
 		.sort((a, b) => b.headline!.at! - a.headline!.at!)
 		.map((t) => t.key);
 	const named = new Set([...workers.map((w) => w.taskKey), ...needed, ...queued, ...reviewing, ...recent].filter((k): k is string => k !== undefined));
