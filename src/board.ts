@@ -321,8 +321,8 @@ const DAY = 86_400_000;
 
 /** A line of box rules, as every harness draws above and below its input box. */
 const RULE = /^\s*[─━]{8,}\s*$/;
-/** A harness's own narration: Claude's ● and Codex's • at the start of a line, but not its tool calls and summaries. */
-const SAID = /^[●•] (?!(?:[A-Z][\w-]*\(|Ran |Read |Edited |Explored |Called |Searched |Updated |Waited |Wrote |Listed |Fetched |Added |Deleted ))/;
+/** A harness's own narration: Claude's ● and Codex's • at the start of a line, but not its tool calls, summaries or Claude's feedback survey. */
+const SAID = /^[●•] (?!(?:[A-Z][\w-]*\(|Ran |Read |Edited |Explored |Called |Searched |Updated |Waited |Wrote |Listed |Fetched |Added |Deleted |How is Claude doing))/;
 
 /**
  * What a session's screen says of its work: LINE, its latest narration (Claude's ● or Codex's • paragraph, joined and

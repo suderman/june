@@ -691,4 +691,5 @@ test("a session's screen gives the floor its latest narration and the last lines
 	assert.deepEqual(narration(pi), { tail: [" Reviewed 11 emails.", " Next check December 11."] }, "pi marks no narration: a tail only");
 	assert.deepEqual(narration("just output\nno box at all"), { tail: ["just output", "no box at all"] });
 	assert.equal(narration(`● ${"x".repeat(300)}`).line!.length, 240, "a long narration is cut");
+	assert.equal(narration("● Pushed to main.\n\n● How is Claude doing this session? (optional)\n  1: Bad 2: Fine 3: Good 0: Dismiss").line, "Pushed to main.", "Claude's feedback survey is not narration");
 });
