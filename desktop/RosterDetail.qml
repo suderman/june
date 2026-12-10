@@ -216,7 +216,11 @@ Item {
               Column {
                 width: parent.width
                 spacing: 4
-                EnergyGauge { level: page.card?.batteryLevel ?? -1; tone: page.card?.batteryTone ?? "unknown"; gauge: page.card?.gauge ?? ""; cell: 6 }
+                // With more than one account, all of them, as the crew sheet shows them: the one it would spend is ringed,
+                // so a low bar there does not read as the harness running dry.
+                readonly property var pool: (page.card?.accounts?.accounts ?? []).length > 1 ? page.card.accounts : null
+                EnergyGauge { visible: parent.pool === null; level: page.card?.batteryLevel ?? -1; tone: page.card?.batteryTone ?? "unknown"; gauge: page.card?.gauge ?? ""; cell: 6 }
+                AccountBars { visible: parent.pool !== null; width: parent.width; accounts: parent.pool?.accounts ?? [] }
                 Words {
                   objectName: "detailEnergy"
                   width: parent.width
@@ -226,6 +230,7 @@ Item {
                   color: (page.card?.batteryLevel ?? -1) >= 0 ? Theme.surfaceInk : Theme.surfaceMuted
                 }
                 Words { visible: (page.card?.energyDetail ?? "") !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: page.card?.energyDetail ?? ""; color: Theme.surfaceMuted }
+                Words { visible: (parent.pool?.spare ?? "") !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: parent.pool?.spare ?? ""; color: Theme.surfaceMuted }
               }
             }
             FieldRow { visible: (page.card?.terminal ?? "") !== ""; label: "Terminal"; last: true; Words { width: parent.width; role: "number"; text: page.card?.terminal ?? "" } }

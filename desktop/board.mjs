@@ -911,6 +911,15 @@ export function agentsView(agents, now, today, user, pending) {
 	});
 	for (const list of [needs, working, idle, queued, reviewing, recent]) uniqueKeys(list);
 	const crew = crewView(agents, rv.cards, hostRows, needs, now);
+	// Each clanker's card shows its harness's accounts, as the crew sheet does, not only the one it would spend.
+	// So do a host's harnesses. Each is named as its bar is: the account's label where it has one.
+	const pooled = (row, harness) => {
+		row.accounts = crew.accounts.find((r) => r.harness === harness) ?? null;
+		const spent = row.accounts ? row.accounts.accounts.find((a) => a.account === row.batteryAccount) : undefined;
+		if (spent) row.batteryAccount = spent.label;
+	};
+	for (const c of rv.cards) pooled(c, c.harness);
+	for (const h of hostRows) for (const x of h.harnesses) pooled(x, x.harness);
 	return { summary, rail, crew, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, rosterLeaderboard: rv.leaderboard, rosterHasStats: rv.hasStats, rosterHosts: rv.hosts };
 }
 
@@ -941,10 +950,17 @@ function crewView(agents, cards, hostRows, needs, now) {
 		});
 		const next = row.accounts.find((a) => a.next);
 		const known = accts.filter((a) => a.level >= 0);
+		const name = next ? next.label ?? next.account : "";
 		const note = next
-			? (typeof next.hours === "number" && next.resetUnknown !== true ? `${next.account} resets ${resetIn(next.hours)}` : next.weeklyUnread ? `${next.account} weekly unread` : next.account)
+			? (typeof next.hours === "number" && next.resetUnknown !== true ? `${name} resets ${resetIn(next.hours)}` : next.weeklyUnread ? `${name} weekly unread` : name)
 			: known.length === 0 ? "quota unread" : accts.find((a) => a.why !== "")?.why ?? "none to spend";
-		return { key: row.harness, harness: row.harness, clanker: harnessOf(row.harness), note, accounts: accts };
+		// What waits behind the account being spent: the others that could take over, and how much they hold, so a
+		// low ringed bar does not read as the whole harness running dry.
+		const rest = accts.filter((a) => !a.next && a.usable && a.level > 0).map((a) => a.level);
+		const lo = Math.min(...rest);
+		const hi = Math.max(...rest);
+		const spare = rest.length === 0 ? "" : `then ${rest.length} more ${rest.length === 1 ? "account" : "accounts"} with ${lo === hi ? lo : `${lo}–${hi}`}%`;
+		return { key: row.harness, harness: row.harness, clanker: harnessOf(row.harness), note, spare, accounts: accts };
 	});
 	const asking = new Set(needs.map((n) => n.name).filter((x) => x));
 	const clankers = cards.map((c) => ({

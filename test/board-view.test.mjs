@@ -122,9 +122,10 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	const agents = {
 		generatedAt: now, hosts: [{ host: "kit", ok: true, load: { cpu: 15, mem: 10.7, memTotal: 31.1 } }, { host: "cog", ok: false, error: "down", seenAt: now - 7_200_000 }],
 		accounts: [
-			{ harness: "claude", accounts: [{ account: "claude1", usable: true, weekly: 62, hours: 48, next: true }, { account: "claude2", usable: true, weekly: 15, hours: 100 }] },
+			{ harness: "claude", accounts: [{ account: "claude1", label: "home", usable: true, weekly: 62, hours: 48, next: true }, { account: "claude2", usable: true, weekly: 15, hours: 100 }] },
 			{ harness: "pi", accounts: [{ account: "pi1", usable: true }, { account: "pi2", usable: false, reason: "not signed in" }] },
 		],
+		roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle" }],
 		harnesses: [{ harness: "claude", battery: { account: "claude1", weekly: 80, hours: 30, rate: 1 } }],
 		workers: [
 			{ host: "kit", terminal: "t7", agent: "pi", status: "blocked", cwd: "/w", title: "Allow: systemctl stop?", herdrLink: "herdr:kit/pi:s@t7", taskKey: "id:run" },
@@ -167,10 +168,12 @@ test("the agents board puts what needs the user first, in its own words, and lin
 		["cog", "asleep · 2 h", "no answer", "", -1],
 	], "the crew sheet's hosts: a blocked session counts as waiting, and a host out of reach says since when");
 	assert.equal(v.crew.title, "HOSTS · 1 UP · 1 OUT OF REACH");
-	assert.deepEqual(v.crew.accounts.map((r) => [r.harness, r.note, r.accounts.map((a) => [a.account, a.level, a.tone, a.next])]), [
-		["claude", "claude1 resets 2d", [["claude1", 62, "high", true], ["claude2", 15, "low", false]]],
-		["pi", "quota unread", [["pi1", -1, "unknown", false], ["pi2", -1, "unknown", false]]],
+	assert.deepEqual(v.crew.accounts.map((r) => [r.harness, r.note, r.spare, r.accounts.map((a) => [a.account, a.level, a.tone, a.next])]), [
+		["claude", "home resets 2d", "then 1 more account with 15%", [["claude1", 62, "high", true], ["claude2", 15, "low", false]]],
+		["pi", "quota unread", "", [["pi1", -1, "unknown", false], ["pi2", -1, "unknown", false]]],
 	], "each harness's accounts with their weekly level, the next one ringed");
+	assert.deepEqual([v.roster[0].accounts.harness, v.roster[0].accounts.spare], ["claude", "then 1 more account with 15%"], "a clanker's card carries its harness's accounts");
+	assert.deepEqual([v.hosts[0].harnesses[0].accounts.spare, v.hosts[0].harnesses[0].batteryAccount], ["then 1 more account with 15%", "home"], "so does a host's harness, its account named by its label");
 	assert.deepEqual(v.hosts.map((h) => [h.host, h.ok, h.meta, h.error, h.sessions.map((w) => w.key)]), [
 		["kit", true, "1 working · 2 sessions · cpu 15%", "", ["kit|t9", "kit|t2"]],
 		["cog", false, "offline", "down", []],

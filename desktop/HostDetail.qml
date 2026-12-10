@@ -128,7 +128,10 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               spacing: 3
               Words { role: "row"; text: harnessRow.modelData.harness; color: Theme.surfaceInk }
-              EnergyGauge { level: harnessRow.modelData.batteryLevel; tone: harnessRow.modelData.batteryTone; gauge: harnessRow.modelData.gauge }
+              // With more than one account, all of them, the one a session here would spend ringed (AccountBars.qml).
+              readonly property var pool: (harnessRow.modelData.accounts?.accounts ?? []).length > 1 ? harnessRow.modelData.accounts : null
+              EnergyGauge { visible: parent.pool === null; level: harnessRow.modelData.batteryLevel; tone: harnessRow.modelData.batteryTone; gauge: harnessRow.modelData.gauge }
+              AccountBars { visible: parent.pool !== null; width: parent.width; accounts: parent.pool?.accounts ?? [] }
               Words {
                 objectName: "harnessEnergy"
                 width: parent.width
@@ -138,7 +141,7 @@ Item {
                 wrapMode: Text.Wrap
                 maximumLineCount: 6
                 elide: Text.ElideRight
-                text: (harnessRow.modelData.energyText || "unknown") + (harnessRow.modelData.batteryAccount ? " · " + harnessRow.modelData.batteryAccount : "")
+                text: (harnessRow.modelData.energyText || "unknown") + (harnessRow.modelData.batteryAccount ? " · " + harnessRow.modelData.batteryAccount : "") + ((parent.pool?.spare ?? "") !== "" ? ", " + parent.pool.spare : "")
                 color: Theme.surfaceMuted
               }
             }

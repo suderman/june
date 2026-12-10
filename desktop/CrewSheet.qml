@@ -17,11 +17,6 @@ Item {
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
   }
 
-  // A level's fill: plenty, some, little; none drawn when unread.
-  function levelTone(tone) {
-    return tone === "high" ? Theme.keyTone("PROG") : tone === "mid" ? Theme.keyTone("HOLD") : tone === "low" ? Theme.keyTone("TODO") : Theme.muted;
-  }
-
   component Meter: Rectangle {
     property real level: 0
     property color fill: Theme.accent
@@ -127,44 +122,7 @@ Item {
               Words { id: harnessName; role: "number"; font.bold: true; text: harnessRow.modelData.harness; color: Theme.harnessTone(harnessRow.modelData.clanker) }
               Words { anchors.right: parent.right; role: "number"; text: harnessRow.modelData.note; color: Theme.surfaceMuted }
             }
-            Row {
-              id: bars
-              width: parent.width
-              spacing: 6
-              readonly property real cell: (width - spacing * (harnessRow.modelData.accounts.length - 1)) / Math.max(1, harnessRow.modelData.accounts.length)
-              Repeater {
-                model: harnessRow.modelData.accounts
-                delegate: Column {
-                  id: acct
-                  required property var modelData
-                  width: bars.cell
-                  spacing: 3
-                  // The next account a session would spend is ringed.
-                  Rectangle {
-                    width: parent.width; height: 8
-                    radius: Theme.consoleLook ? 0 : 2
-                    color: Qt.alpha(Theme.surfaceInk, 0.12)
-                    border.width: acct.modelData.next ? 1.5 : 0
-                    border.color: Theme.pageInk
-                    Rectangle {
-                      x: parent.border.width; y: parent.border.width
-                      width: Math.max(0, (parent.width - 2 * parent.border.width) * Math.max(0, acct.modelData.level) / 100)
-                      height: parent.height - 2 * parent.border.width
-                      radius: parent.radius
-                      color: crew.levelTone(acct.modelData.tone)
-                    }
-                  }
-                  Words {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    role: "number"
-                    font.pixelSize: 10
-                    text: acct.modelData.label + (acct.modelData.level >= 0 ? " " + acct.modelData.level + "%" : " ?")
-                    color: acct.modelData.tone === "low" ? Theme.keyTone("TODO") : Theme.surfaceMuted
-                  }
-                }
-              }
-            }
+            AccountBars { width: parent.width; accounts: harnessRow.modelData.accounts }
           }
         }
       }
