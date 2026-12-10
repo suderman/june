@@ -3,8 +3,8 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
-import { HARNESSES as ACCOUNT_HARNESSES } from "../src/accounts.ts";
-import { assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
+import { HARNESSES as ACCOUNT_HARNESSES, rank } from "../src/accounts.ts";
+import { agyLaunchModel, assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -396,6 +396,54 @@ test("each harness with a login gets the battery a raw session would spend, in t
 	assert.deepEqual("account" in rows[0]!.battery ? [rows[0]!.battery.account, rows[0]!.battery.weekly] : rows[0]!.battery, ["claude1", 75]);
 	assert.ok("reason" in rows[1]!.battery, "a harness whose quota is unread says why");
 	assert.deepEqual(batteryOf("agy", logins, quotas, now), { reason: "no agy login here" });
+});
+
+test("a host's agy battery is its pinned launch model's group; unpinned, the best group, named, with its reset unknown when the provider gave none", () => {
+	// As agy reported on 2026-11-30: Gemini 15.1% weekly with a real reset; Claude/GPT full with no reset time at all.
+	const now = Date.UTC(2026, 10, 30, 12);
+	const s = Math.floor(now / 1000);
+	const logins = [{ name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
+	const quotas = [{
+		provider: "google" as const, number: 1, fetched: s,
+		groups: [{ name: "Gemini Models", models: ["Gemini 4 Neon", "Gemini 4 Carbon"] }, { name: "Claude and GPT models", models: ["Claude Opus 5.5", "Claude Sonnet 5.5"] }],
+		windows: [
+			{ name: "Weekly", remaining: 15.1, resetAt: s + 61 * 3600, seconds: 604800, group: "Gemini Models" },
+			{ name: "5 hour", remaining: 100, resetAt: s + 3600, seconds: 18000, group: "Gemini Models" },
+			{ name: "Weekly", remaining: 100, seconds: 604800, group: "Claude and GPT models" },
+			{ name: "5 hour", remaining: 100, seconds: 18000, group: "Claude and GPT models" },
+		],
+	}];
+	const agy = (models?: Record<string, string>) => harnessBatteries(logins, quotas, now, models).find((r) => r.harness === "agy")!.battery;
+	// Unpinned (cog): the pool scoring picks, named, and no 7-day reset passed off as the provider's.
+	assert.deepEqual(agy(), { account: "agy1", weekly: 100, hours: 168, rate: 100 / 168, resetUnknown: true, pool: "Claude and GPT models" });
+	// Pinned to Gemini 4 Neon (kit): that group's quota and its real reset, no pool label needed.
+	assert.deepEqual(agy({ agy: "Gemini 4 Neon (High)" }), { account: "agy1", weekly: 15.1, hours: 61, rate: 15.1 / 61 });
+	// A named clanker's model draws the same group, as before.
+	assert.deepEqual(batteryOf("agy", logins, quotas, now, "gemini-4-neon"), agy({ agy: "Gemini 4 Neon (High)" }));
+	// Ranking is unchanged: the battery's rate is the score rank gives, with and without a model.
+	assert.equal(rank([{ slot: logins[0]!, quota: quotas[0]! }], now)[0]!.score, 100 / 168);
+	assert.equal(rank([{ slot: logins[0]!, quota: quotas[0]! }], now, "gemini-4-neon")[0]!.score, 15.1 / 61);
+	// A provider with account-wide windows names no pool.
+	const claude = [{ name: "claude1", harness: "claude" as const, provider: "anthropic" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
+	const claudeQuota = [{ provider: "anthropic" as const, number: 1, fetched: s, windows: [{ name: "Weekly", remaining: 70, resetAt: s + 7200, seconds: 604800 }, { name: "Opus weekly", remaining: 40, seconds: 604800, group: "Opus" }] }];
+	assert.deepEqual(harnessBatteries(claude, claudeQuota, now)[0]!.battery, { account: "claude1", weekly: 70, hours: 2, rate: 35 });
+});
+
+test("plain agy's launch model on a host is the one every signed-in agy account pins, else unknown", () => {
+	const login = (name: string, loggedIn = true) => ({ name, harness: "agy" as const, provider: "google" as const, number: Number(name.slice(3)), label: "", loggedIn, problems: [] });
+	const dump = '== agy1\n{\n  "allowNonWorkspaceAccess": true,\n  "model": "Gemini 4 Neon (High)",\n  "trustedWorkspaces": ["/w"]\n}\n\n== agy2\n{"pickerGrouping": "grouped"}\n\n== agy3\n\n== agy4\n{broken\n\n== agy5\n{"model": "  "}\n';
+	assert.deepEqual(parseAgySettings(dump), { agy1: "Gemini 4 Neon (High)", agy2: null, agy3: null, agy4: null, agy5: null });
+	assert.deepEqual(parseAgySettings(""), {}, "no account folders");
+	assert.deepEqual(parseAgySettings(JSON.stringify({ terminals: [] })), {}, "not a settings dump");
+	const kit = { agy1: "Gemini 4 Neon (High)" };
+	assert.equal(agyLaunchModel([login("agy1")], kit), "Gemini 4 Neon (High)", "kit pins Gemini 4 Neon");
+	assert.equal(agyLaunchModel([login("agy1")], { agy1: null }), undefined, "cog pins nothing");
+	assert.equal(agyLaunchModel([login("agy1")], undefined), undefined, "settings unread");
+	assert.equal(agyLaunchModel([login("agy1")], {}), undefined, "no account folder there");
+	assert.equal(agyLaunchModel([login("agy1"), login("agy2")], { ...kit, agy2: "Claude Opus 5.5" }), undefined, "accounts disagree, and the wrapper may pick either");
+	assert.equal(agyLaunchModel([login("agy1"), login("agy2")], { ...kit, agy2: null }), undefined, "one account unpinned");
+	assert.equal(agyLaunchModel([login("agy1"), login("agy2", false)], { ...kit, agy2: null }), "Gemini 4 Neon (High)", "a signed-out account is not launched");
+	assert.equal(agyLaunchModel([], kit), undefined, "no agy login");
 });
 
 test("a clanker works up to its :TASKS: at once, and an idle candidate goes ahead of a working one", () => {

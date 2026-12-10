@@ -1014,8 +1014,9 @@ async function refreshInside(
 }
 
 /** What an account has to spend: the binding weekly window (the one with least left), the hours until it resets, and
- * the rate, weekly % per hour, at which the account would have to be spent to use it all before then. */
-export type Budget = { weekly?: number; hours?: number; rate: number; five?: number; fiveHours?: number; group?: string; missingGroup?: boolean };
+ * the rate, weekly % per hour, at which the account would have to be spent to use it all before then. RESETAT is that
+ * window's provider reset (epoch s); without one, HOURS is the window's nominal length, for scoring only. */
+export type Budget = { weekly?: number; hours?: number; rate: number; five?: number; fiveHours?: number; group?: string; missingGroup?: boolean; resetAt?: number };
 export type BudgetTarget = string | RegExp;
 
 const EFFORT_SUFFIX = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -1115,6 +1116,7 @@ export function budget(quota: Quota, now = Date.now(), target?: BudgetTarget): B
 			hours: hoursTo(weekly),
 			// A quarter hour floor keeps a reset minutes away from swamping everything else.
 			rate: weekly.remaining / Math.max(hoursTo(weekly), 0.25),
+			...(weekly.resetAt ? { resetAt: weekly.resetAt } : {}),
 			...(five ? { five: five.remaining, fiveHours: hoursTo(five) } : {}),
 			...(group ? { group } : {}),
 		};

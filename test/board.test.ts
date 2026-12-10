@@ -332,6 +332,37 @@ test("the agents board serves clanker cards and the roster request creates, edit
 	assert.equal(bad.type, "error");
 });
 
+test("a host's agy settings are read here, through hc, or over SSH, and the script lists each account folder's settings", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const accounts = join(tmp.dir, ".local/state/june/accounts");
+	await mkdir(join(accounts, "agy1"), { recursive: true });
+	await mkdir(join(accounts, "agy2"), { recursive: true });
+	await mkdir(join(accounts, "claude1"), { recursive: true });
+	await writeFile(join(accounts, "agy1", "settings.json"), '{\n  "model": "Gemini 4 Neon (High)"\n}');
+	const calls: string[][] = [];
+	const herdr = new Herdr({ host: "kit", hosts: { cog: {}, lux: { ssh: "lux.lan" } }, allowPrompt: false }, async (argv) => {
+		calls.push([...argv]);
+		if (argv[0] === "hc" && argv[1] === "machine") return JSON.stringify({ machines: [{ name: "cog", state: "connected" }] });
+		return "";
+	});
+	await herdr.agySettings("kit");
+	await herdr.agySettings("cog");
+	await herdr.agySettings("lux");
+	const [local, hc, ssh] = calls.filter((c) => !(c[0] === "hc" && c[1] === "machine"));
+	assert.deepEqual(local!.slice(0, 2), ["sh", "-c"]);
+	assert.deepEqual(hc!.slice(0, 7), ["hc", "exec", "--on", "cog", "--timeout", "5", "sh"]);
+	assert.deepEqual(ssh!.slice(0, 6), ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "lux.lan"]);
+	const script = local![2]!;
+	assert.equal(hc![8], script);
+	assert.equal(ssh![6], `sh -c '${script}'`, "one quoted word for the remote shell");
+	const env = { ...process.env, HOME: tmp.dir };
+	const expected = '== agy1\n{\n  "model": "Gemini 4 Neon (High)"\n}\n== agy2\n\n';
+	assert.equal(execFileSync("sh", ["-c", script], { encoding: "utf8", env }), expected);
+	assert.equal(execFileSync("sh", ["-c", ssh![6]!], { encoding: "utf8", env }), expected, "the same through SSH's remote shell");
+	assert.equal(execFileSync("sh", ["-c", script], { encoding: "utf8", env: { ...env, HOME: join(tmp.dir, "none") } }), "", "no accounts folder");
+});
+
 test("a host's load is the CPU it spent since the last look and the memory in use, rounded", () => {
 	const text = (user: number, idle: number) => `cpu  ${user} 0 100 ${idle} 50 0 0 0 0 0\ncpu0 1 2 3 4\nMemTotal:       32000000 kB\nMemFree:  1 kB\nMemAvailable:   20000000 kB\n`;
 	const first = parseLoad(text(1000, 8000));

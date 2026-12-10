@@ -119,10 +119,10 @@ internal fun cachedState(state: ViewState): JSONObject = JSONObject()
     .put("expression", state.raw.optString("expression", "idle"))
     .put("running", false).put("compacting", false).put("following", 0).put("background", 0)
 
-/** Provider quota is a live read. Keep the workers and roster without their last account readings. */
+/** Provider quota is a live read. Keep the workers, roster and hosts without their last account readings. */
 internal fun cachedAgents(agents: JSONObject): JSONObject = JSONObject(agents.toString()).apply {
-    for (key in listOf("harnesses", "roster")) {
-        val rows = optJSONArray(key) ?: continue
-        for (i in 0 until rows.length()) rows.optJSONObject(i)?.remove("battery")
-    }
+    val hosts = optJSONArray("hosts")
+    val lists = listOfNotNull(optJSONArray("harnesses"), optJSONArray("roster")) +
+        (0 until (hosts?.length() ?: 0)).mapNotNull { hosts?.optJSONObject(it)?.optJSONArray("harnesses") }
+    for (rows in lists) for (i in 0 until rows.length()) rows.optJSONObject(i)?.remove("battery")
 }

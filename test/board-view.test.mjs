@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("three columns start balanced at 1296 px, grow together toward comfortable caps, and fall back to tabs below", () => {
@@ -159,6 +159,29 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.equal(v.hosts[0].loadText, "cpu 15% · 10.7 of 31.1 GB");
 	assert.deepEqual(v.hosts[0].harnesses.map((x) => [x.harness, x.batteryLevel, x.energyText]), [["claude", 80, "80% · resets 30h"]]);
 	assert.deepEqual([v.hosts[1].harnesses, v.hosts[1].cpu, v.hosts[1].loadText], [[], -1, ""], "an offline host has no load or harnesses");
+});
+
+test("a host's own harness batteries replace the shared ones; a pool shown without a known launch model is named, and a missing reset is unknown", () => {
+	const now = Date.UTC(2026, 10, 30, 12);
+	const shared = [{ harness: "agy", battery: { account: "agy1", weekly: 100, hours: 168, rate: 0.6, resetUnknown: true, pool: "Claude and GPT models" } }];
+	const agents = {
+		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {}, harnesses: shared,
+		hosts: [
+			{ host: "kit", ok: true, harnesses: [{ harness: "agy", battery: { account: "agy1", weekly: 15.1, hours: 61, rate: 0.25 } }] },
+			{ host: "cog", ok: true, harnesses: shared },
+			{ host: "bot", ok: true },
+		],
+	};
+	const v = agentsView(agents, now, "2026-11-30", "Alex");
+	assert.deepEqual(v.hosts.map((h) => h.harnesses.map((x) => [x.key, x.batteryLevel, x.energyText, x.batteryText, x.batteryAccount])), [
+		[["kit|agy", 15, "15% · resets 3d", "15% · 3d", "agy1"]],
+		[["cog|agy", 100, "Claude and GPT models: 100% · reset unknown", "Claude and GPT models: 100% · reset unknown", "agy1"]],
+		[["bot|agy", 100, "Claude and GPT models: 100% · reset unknown", "Claude and GPT models: 100% · reset unknown", "agy1"]],
+	], "kit's pinned Gemini quota; cog's unknown default shows the named pool; a daemon without host rows falls back to the shared list");
+	const stale = batteryView({ account: "agy1", weekly: 100, hours: 168, rate: 0.6, resetUnknown: true, pool: "Claude and GPT models", stale: true, fetched: now / 1000 - 720 }, now);
+	assert.deepEqual([stale.energyText, stale.batteryTone], ["Claude and GPT models: 100% · read 12 min ago", "stale"]);
+	assert.equal(batteryView({ account: "claude1", weekly: 40, hours: 168, rate: 0.2, resetUnknown: true }, now).energyText, "40% · reset unknown", "a clanker's card says so too");
+	assert.equal(batteryView({ reason: "agy1: no fresh quota" }, now).energyText, "quota unread");
 });
 
 test("a task's page names who works it, what it waits on, and draws its Dialog by who wrote each entry", () => {

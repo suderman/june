@@ -328,8 +328,12 @@ export function pickAgent(
 /** For an Antigravity card, the model group its quota comes from (Gemini models for gemini-4-neon). */
 export const familyOf = (card: Card) => (card.harness === "agy" && card.model ? new RegExp(/^(gemini|claude|gpt)/i.exec(card.model)?.[1] ?? "^$", "i") : undefined);
 
-/** A clanker's energy from its best login's quota; STALE when that is the last good read, kept over a failed one, from FETCHED (epoch s). */
-export type RosterBattery = { account: string; weekly: number; hours: number; rate: number; stale?: boolean; fetched?: number } | { reason: string };
+/**
+ * A clanker's energy from its best login's quota; STALE when that is the last good read, kept over a failed one, from
+ * FETCHED (epoch s). RESETUNKNOWN when the provider gave no reset time, so HOURS is only the window's nominal length.
+ * POOL names the quota group shown when no model chose it, as on a host whose launch model is unknown.
+ */
+export type RosterBattery = { account: string; weekly: number; hours: number; rate: number; stale?: boolean; fetched?: number; resetUnknown?: boolean; pool?: string } | { reason: string };
 
 export type RosterStats = {
 	rank: number;
@@ -450,17 +454,50 @@ export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas
 	const ranked = rank(mine.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, model);
 	const best = ranked.find((r) => r.usable);
 	if (!best?.budget) return { reason: ranked.map((r) => `${r.slot}: ${r.reason}`).join("; ") };
-	const { weekly, hours, rate } = best.budget;
+	const { weekly, hours, rate, resetAt, group } = best.budget;
 	const login = mine.find((s) => s.name === best.slot);
 	const row = login && quotas.find((q) => q.provider === login.provider && q.number === login.number);
 	const stale = row?.stale ? { stale: true, ...(row.fetched ? { fetched: row.fetched } : {}) } : {};
-	return { account: best.slot, weekly: weekly!, hours: hours!, rate, ...stale };
+	return { account: best.slot, weekly: weekly!, hours: hours!, rate, ...stale, ...(resetAt ? {} : { resetUnknown: true }), ...(model === undefined && group ? { pool: group } : {}) };
 }
 
-/** Each harness with a login, in the shared table's order, and its battery: what a raw session on any host would spend. */
-export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now()): { harness: string; battery: RosterBattery }[] {
+/**
+ * Each harness with a login, in the shared table's order, and its battery: what a raw session would spend. MODELS
+ * gives a host's launch model for a harness when known (agy's pinned default), so its battery is that model's quota
+ * group; without one, a provider with separate groups shows the best one, named in the battery's pool.
+ */
+export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), models: Readonly<Record<string, string>> = {}): { harness: string; battery: RosterBattery }[] {
 	const signed = new Set(logins.filter((r) => r.loggedIn).map((r) => r.harness as string));
-	return Object.keys(HARNESS_TABLE).filter((h) => signed.has(h)).map((harness) => ({ harness, battery: batteryOf(harness, logins, quotas, now) }));
+	return Object.keys(HARNESS_TABLE).filter((h) => signed.has(h)).map((harness) => ({ harness, battery: batteryOf(harness, logins, quotas, now, models[harness]) }));
+}
+
+/**
+ * The model plain agy opens on a host, from its agy accounts' settings.json (SETTINGS, by account name; null where
+ * unread or unpinned): known only when every signed-in agy account pins the same one, since the wrapper may pick any.
+ */
+export function agyLaunchModel(logins: readonly SlotStatus[], settings: Readonly<Record<string, string | null>> | undefined): string | undefined {
+	const names = logins.filter((r) => r.harness === "agy" && r.loggedIn).map((r) => r.name);
+	if (!settings || !names.length) return undefined;
+	const models = new Set(names.map((n) => settings[n] ?? null));
+	const [only] = models;
+	return models.size === 1 && typeof only === "string" && only !== "" ? only : undefined;
+}
+
+/** Each agy account's pinned model from a host's settings dump: "== NAME" lines, each followed by that account's settings.json. */
+export function parseAgySettings(text: string): Record<string, string | null> {
+	const out: Record<string, string | null> = {};
+	const parts = text.split(/^== (agy\d+)$/m);
+	for (let i = 1; i < parts.length; i += 2) {
+		const body = parts[i + 1]!.trim();
+		let model: unknown;
+		try {
+			model = body ? JSON.parse(body)?.model : undefined;
+		} catch {
+			model = undefined;
+		}
+		out[parts[i]!] = typeof model === "string" && model.trim() !== "" ? model.trim() : null;
+	}
+	return out;
 }
 
 const oneLine = (value: unknown, field: string): string => {

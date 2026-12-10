@@ -194,6 +194,19 @@ export class Herdr {
 		return this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, "cat", ...files], 10_000);
 	}
 
+	/**
+	 * HOST's agy account settings, for the model plain agy opens there (roster.ts parseAgySettings): each account folder
+	 * as a "== NAME" line and its settings.json. Read as load is; the script has no single quotes, for SSH's shell.
+	 */
+	async agySettings(host: string): Promise<string> {
+		const script = 'cd "$HOME/.local/state/june/accounts" 2>/dev/null || exit 0; for d in agy*/; do d="${d%/}"; [ -d "$d" ] || continue; printf "== %s\\n" "$d"; cat "$d/settings.json" 2>/dev/null; echo; done';
+		if (host === this.#config.host) return this.#run(["sh", "-c", script], 5_000);
+		if (await this.#native(host)) return this.#run(["hc", "exec", "--on", host, "--timeout", "5", "sh", "-c", script], 10_000);
+		const remote = this.#config.hosts[host];
+		if (remote === undefined) throw new Error(`Unknown host ${host}; known: ${this.hosts().join(", ")}`);
+		return this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, `sh -c '${script}'`], 10_000);
+	}
+
 	async read(host: string, target: string, lines: number): Promise<string> {
 		const { argv } = await this.#argv(host, ["read", await this.#address(host, target), "--lines", String(lines)]);
 		return this.#run(argv, 15_000);

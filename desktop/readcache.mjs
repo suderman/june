@@ -53,11 +53,12 @@ export function idleState(state) {
 	return { running: false, background: 0, queued: 0, model: typeof s.model === "string" ? s.model : "", compacting: false, expression: typeof s.expression === "string" ? s.expression : "idle", following: 0 };
 }
 
-/** The agents board without readings that are live only: each clanker's and harness's quota battery. */
+/** The agents board without readings that are live only: each clanker's and harness's quota battery, each host's too. */
 export function simpleAgents(agents) {
 	const kept = clone(agents ?? {});
-	for (const key of ["harnesses", "roster"]) {
-		const rows = Array.isArray(kept[key]) ? kept[key] : [];
+	const hosts = Array.isArray(kept.hosts) ? kept.hosts : [];
+	for (const rows of [kept.harnesses, kept.roster, ...hosts.map((h) => h && h.harnesses)]) {
+		if (!Array.isArray(rows)) continue;
 		for (const row of rows) if (row && typeof row === "object") delete row.battery;
 	}
 	return kept;

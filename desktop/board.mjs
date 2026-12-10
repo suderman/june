@@ -656,21 +656,25 @@ export function dialogBlocks(text) {
 /**
  * A battery (src/roster.ts RosterBattery) as the boards draw it: its level (-1 unread), tone, words with its reset,
  * the whole of why when unread, and a text gauge. A level kept from the last good read, because the newest failed, is
- * greyed with its age.
+ * greyed with its age. Without a provider reset time it says the reset is unknown, and a quota group shown for want of
+ * a known launch model is named first.
  */
 export function batteryView(b, now) {
 	const hasLevel = !!b && typeof b.weekly === "number";
 	const level = hasLevel ? Math.max(0, Math.min(100, Math.round(b.weekly))) : -1;
-	const resetWord = hasLevel ? resetIn(b.hours) : "";
+	const unknownReset = hasLevel && b.resetUnknown === true;
+	const resetWord = hasLevel && !unknownReset ? resetIn(b.hours) : "";
+	const resetText = unknownReset ? "reset unknown" : `resets ${resetWord}`;
+	const pool = hasLevel && typeof b.pool === "string" && b.pool !== "" ? `${b.pool}: ` : "";
 	const stale = hasLevel && b.stale === true;
 	const age = stale && typeof b.fetched === "number" ? since(b.fetched * 1000, now ?? Date.now()) : "";
 	const cells = hasLevel ? Math.round(level / 10) : 0;
 	return {
 		batteryLevel: level,
-		batteryText: hasLevel ? `${level}% · ${resetWord}` : (b && b.reason ? String(b.reason) : ""),
+		batteryText: hasLevel ? `${pool}${level}% · ${unknownReset ? resetText : resetWord}` : (b && b.reason ? String(b.reason) : ""),
 		batteryAccount: hasLevel && b.account ? String(b.account) : "",
 		batteryTone: !hasLevel ? "unknown" : stale ? "stale" : level >= 50 ? "high" : level >= 20 ? "mid" : "low",
-		energyText: stale ? `${level}% · read ${age !== "" ? age + " ago" : "earlier"}` : hasLevel ? `${level}% · resets ${resetWord}` : b ? quotaWhy(b.reason) : "",
+		energyText: stale ? `${pool}${level}% · read ${age !== "" ? age + " ago" : "earlier"}` : hasLevel ? `${pool}${level}% · ${resetText}` : b ? quotaWhy(b.reason) : "",
 		batteryStale: stale,
 		// The whole of why, for a card's own page, each account named once.
 		energyDetail: hasLevel ? "" : String(b?.reason ?? "").replace(/(\b[a-z]+\d+): \1: /g, "$1: "),
@@ -864,8 +868,9 @@ export function agentsView(agents, now, today, user, pending) {
 		const meta = h.ok
 			? [`${busy} working`, `${sessions.length} session${sessions.length === 1 ? "" : "s"}`, ...(typeof load?.cpu === "number" ? [`cpu ${load.cpu}%`] : [])].join(" · ")
 			: "offline";
-		// The harnesses a raw session there could run, each with the quota it would spend: the same accounts on every host.
-		const harnesses = h.ok ? (agents.harnesses ?? []).map((x) => Object.assign({ key: `${h.host}|${x.harness}`, harness: x.harness, clanker: harnessOf(x.harness) }, batteryView(x.battery, now))) : [];
+		// The harnesses a raw session there could run, each with the quota it would spend: the same accounts on every host,
+		// but the host's own launch model (agy's pinned default) where the daemon read one.
+		const harnesses = h.ok ? (h.harnesses ?? agents.harnesses ?? []).map((x) => Object.assign({ key: `${h.host}|${x.harness}`, harness: x.harness, clanker: harnessOf(x.harness) }, batteryView(x.battery, now))) : [];
 		return {
 			key: h.host, host: h.host, ok: h.ok, error: h.ok ? "" : String(h.error ?? ""), working: busy, sessions, clankers, meta, harnesses,
 			cpu: typeof load?.cpu === "number" ? load.cpu : -1, mem: load ? load.mem : -1, memTotal: load ? load.memTotal : -1, loadText: loadText(load),

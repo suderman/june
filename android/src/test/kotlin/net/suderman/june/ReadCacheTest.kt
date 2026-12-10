@@ -96,12 +96,14 @@ class ReadCacheTest {
     }
 
     @Test fun `agents cache keeps the roster and omits provider quota`() {
-        val live = JSONObject("""{"roster":[{"slug":"test","battery":{"level":5}}],"harnesses":[{"harness":"pi","battery":{"level":5}}]}""")
+        val live = JSONObject("""{"roster":[{"slug":"test","battery":{"level":5}}],"harnesses":[{"harness":"pi","battery":{"level":5}}],"hosts":[{"host":"kit","harnesses":[{"harness":"agy","battery":{"level":5}}]},{"host":"cog"}]}""")
         val cached = cachedAgents(live)
         assertEquals("test", cached.getJSONArray("roster").getJSONObject(0).getString("slug"))
         assertEquals("pi", cached.getJSONArray("harnesses").getJSONObject(0).getString("harness"))
         assertFalse(cached.getJSONArray("roster").getJSONObject(0).has("battery"))
         assertFalse(cached.getJSONArray("harnesses").getJSONObject(0).has("battery"))
+        assertEquals("agy", cached.getJSONArray("hosts").getJSONObject(0).getJSONArray("harnesses").getJSONObject(0).getString("harness"))
+        assertFalse(cached.getJSONArray("hosts").getJSONObject(0).getJSONArray("harnesses").getJSONObject(0).has("battery"))
         assertTrue(live.getJSONArray("roster").getJSONObject(0).has("battery"))
     }
 }

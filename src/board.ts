@@ -10,7 +10,7 @@ import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
-import { assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
+import { agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { orgTime } from "./tools/org.ts";
@@ -134,8 +134,11 @@ export function deployPlaces(workers: readonly { cwd?: string }[], home = homedi
 	return [...new Set([...working, ...checkouts])].slice(0, limit);
 }
 
-/** A host work goes to: whether hc answered, and its load when it could be read. */
-export type Host = { host: string; ok: boolean; error?: string; load?: Load };
+/**
+ * A host work goes to: whether hc answered, its load when it could be read, and each harness a raw session there would
+ * run with the quota it would spend, for the host's own launch model where the host pins one (agy).
+ */
+export type Host = { host: string; ok: boolean; error?: string; load?: Load; harnesses?: { harness: string; battery: RosterBattery }[] };
 
 /** CPU busy since the last look, in percent (none on the first); memory in use and in all, in GiB. Rounded, so a board
  * does not change for every flicker: CPU to 5%, memory to a tenth. */
@@ -439,6 +442,8 @@ export class Boards {
 	#workers?: { workers: AgentSummary[]; hosts: Agents["hosts"] };
 	/** Each host's last CPU counters and when they were read, so its load is CPU spent since the last look. */
 	#cpu = new Map<string, CpuSample & { at: number }>();
+	/** Each host's agy accounts' pinned models (parseAgySettings), read at most once a minute; undefined when unread. */
+	#agy = new Map<string, { at: number; settings?: Record<string, string | null> }>();
 	#roster?: { logins: SlotStatus[]; quotas: Quota[] };
 	#agendaRun?: Promise<Held<Agenda>>;
 	#workersRun?: Promise<void>;
@@ -654,7 +659,7 @@ export class Boards {
 				const herdr = this.#o.herdr;
 				const results = await Promise.all(herdr.hosts().map(async (host) => {
 					try {
-						const [workers, load] = await Promise.all([herdr.agents(host), this.#load(host).catch(() => undefined)]);
+						const [workers, load] = await Promise.all([herdr.agents(host), this.#load(host).catch(() => undefined), this.#agySettings(host)]);
 						return { host, ok: true, workers, ...(load ? { load } : {}) };
 					} catch (error) {
 						return { host, ok: false, error: (error as Error).message.slice(0, 200), workers: [] as AgentSummary[] };
@@ -670,6 +675,14 @@ export class Boards {
 				this.#workersRun = undefined;
 			}
 		})());
+	}
+
+	/** HOST's agy settings, read again once a minute old; a failed read leaves them unknown until the next. */
+	async #agySettings(host: string): Promise<void> {
+		const held = this.#agy.get(host);
+		if (held && Date.now() - held.at < 60_000) return;
+		const text = await this.#o.herdr.agySettings(host).catch(() => undefined);
+		this.#agy.set(host, { at: Date.now(), ...(text !== undefined ? { settings: parseAgySettings(text) } : {}) });
 	}
 
 	/** HOST's load. Without a sample from the last minute, as on a first look, it reads twice a second apart for its CPU. */
@@ -805,9 +818,16 @@ export class Boards {
 			const { hosts, host, agent, agents } = this.#o.config.dispatch;
 			const dispatch = { hosts: [...hosts], ...(host ?? hosts[0] ? { host: host ?? hosts[0] } : {}), agents: [...(agents ?? [agent ?? "pi"])] };
 			const { roster, workers } = this.#readRoster(agenda);
-			const harnesses = this.#roster ? harnessBatteries(this.#roster.logins, this.#roster.quotas) : [];
+			const r = this.#roster;
+			const harnesses = r ? harnessBatteries(r.logins, r.quotas) : [];
+			// Each answering host's own: plain agy there opens its pinned model, whose group's quota it spends.
+			const hostRows = this.#workers.hosts.map((h) => {
+				if (!r || !h.ok) return h;
+				const model = agyLaunchModel(r.logins, this.#agy.get(h.host)?.settings);
+				return { ...h, harnesses: harnessBatteries(r.logins, r.quotas, Date.now(), model ? { agy: model } : {}) };
+			});
 			const places = deployPlaces(workers);
-			const value = { ...shapeAgents({ workers, hosts: this.#workers.hosts, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(places.length ? { places } : {}) };
+			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}
 		const after = this.revisions();
