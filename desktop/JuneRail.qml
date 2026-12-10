@@ -45,19 +45,37 @@ Item {
       width: cells.width - promised.width - next.width - 1 - cells.spacing * 3
       Label { text: "WATCHING " + rail.view.following }
       Row {
-        height: 26
-        spacing: 2
+        height: 30
+        spacing: 3
         Words { visible: rail.view.following === 0; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "nothing"; color: Theme.muted }
         Repeater {
           model: rail.view.watching
-          delegate: Clanker {
+          // Each hovers a little on its own beat, so the ones June watches look alive; a resting one only breathes,
+          // and with reduced motion asked for, all stand still.
+          delegate: Item {
+            id: watched
             required property var modelData
-            size: 24
-            harness: modelData.harness ?? "other"
-            mood: modelData.mood ?? "work"
-            mark: modelData.mark ?? ""
-            markColor: modelData.mark === "?" ? Theme.accent : Theme.tone("TODO")
-            claws: false
+            required property int index
+            width: 28; height: 30
+            property real bob: 0
+            readonly property bool moving: Qt.styleHints.accessibility.motionPreference !== 1 && rail.visible
+            readonly property bool resting: (modelData.mood ?? "work") === "rest"
+            Clanker {
+              y: 1 + watched.bob
+              size: 28
+              harness: watched.modelData.harness ?? "other"
+              mood: watched.modelData.mood ?? "work"
+              mark: watched.modelData.mark ?? ""
+              markColor: watched.modelData.mark === "?" ? Theme.accent : Theme.tone("TODO")
+              claws: false
+            }
+            SequentialAnimation on bob {
+              running: watched.moving
+              loops: Animation.Infinite
+              PauseAnimation { duration: watched.index * 230 }
+              NumberAnimation { to: watched.resting ? -0.6 : watched.modelData.mood === "alert" ? -2.5 : -1.6; duration: watched.resting ? 2200 : 1100 + watched.index * 90; easing.type: Easing.InOutSine }
+              NumberAnimation { to: 0; duration: watched.resting ? 2200 : 1100 + watched.index * 90; easing.type: Easing.InOutSine }
+            }
           }
         }
         Words { visible: rail.view.more > 0; anchors.verticalCenter: parent.verticalCenter; leftPadding: 4; role: "number"; text: "+" + rail.view.more; color: Theme.muted }

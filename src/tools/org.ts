@@ -184,15 +184,23 @@ export class Org {
 		if (options.fixed !== false) argv.push("--fixed-strings");
 		argv.push("--", pattern, options.dir ?? this.#root);
 		// Exit 1 is no match; exit 2 with output means some files were unreadable but others matched.
-		const out = await this.#run(argv, 20_000).catch((error: Error & { exitCode?: number; stdout?: string }) => {
+		// A short word in every file can outrun the output buffer (a desk find of one letter): the matches read before the
+		// cut are as good as any, and the last line, cut short, is skipped.
+		const out = await this.#run(argv, 20_000).catch((error: Error & { exitCode?: number; stdout?: string; truncated?: boolean }) => {
 			if (error.exitCode === 1) return "";
 			if (error.exitCode === 2 && error.stdout) return error.stdout;
+			if (error.truncated && typeof error.stdout === "string") return error.stdout;
 			throw error;
 		});
 		const hits: { path: string; line: number; text: string }[] = [];
 		for (const line of out.split("\n")) {
 			if (!line.startsWith('{"type":"match"')) continue;
-			const data = JSON.parse(line).data;
+			let data;
+			try {
+				data = JSON.parse(line).data;
+			} catch {
+				continue;
+			}
 			hits.push({ path: data.path.text, line: data.line_number, text: data.lines.text.trimEnd() });
 			if (hits.length >= (options.limit ?? 200)) break;
 		}

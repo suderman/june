@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -213,6 +213,8 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "PROG"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
 	assert.deepEqual(v.needs.map((n) => [n.tag, n.mark]), [["ALLOW?", "!"], ["ASKS", "?"], ["REVIEW", "?"]]);
 	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest], [["alert", "alert", "alert"], [["claude", "work", ""]], []], "the rail: who wants the user, who works, and named clankers at rest (none here)");
+	assert.ok(v.rail.walk.every((h) => h.host !== "" && h.terminal !== ""), "a working head without a link still has its address");
+	assert.ok(v.rail.move.every((h) => h.key.indexOf("|id:") >= 0 || h.key.startsWith("blocked|") ? (h.key.startsWith("blocked|") ? h.terminal !== "" : h.terminal === "") : true), "a blocked head has its address; a task's need has none");
 	assert.deepEqual(v.down, ["cog"]);
 	assert.deepEqual(v.crew.hosts.map((h) => [h.host, h.state, h.sessions, h.memText, h.memLevel]), [
 		["kit", "online", "1 working · 1 waiting · 3 sessions", "10.7/31.1 GB", 34],
@@ -232,6 +234,11 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.equal(v.hosts[0].loadText, "cpu 15% · 10.7 of 31.1 GB");
 	assert.deepEqual(v.hosts[0].harnesses.map((x) => [x.harness, x.batteryLevel, plain(x.energyText)]), [["claude", 80, "80% · resets 30h"]]);
 	assert.deepEqual([v.hosts[1].harnesses, v.hosts[1].cpu, v.hosts[1].loadText], [[], -1, ""], "an offline host has no load or harnesses");
+	assert.deepEqual(heatOf({ usable: true, five: 70 }), { heat: 30, heatTone: "cool", cooling: "" });
+	assert.deepEqual(heatOf({ usable: true, five: 25 }), { heat: 75, heatTone: "warm", cooling: "" });
+	assert.deepEqual(heatOf({ usable: false, five: 0, fiveHours: 1.4, reason: "5 hour at 0%" }), { heat: 100, heatTone: "hot", cooling: "cooling · 1h" }, "overheated: it waits for the five-hour reset");
+	assert.deepEqual(heatOf({ usable: false, five: 40, reason: "weekly at 0%" }).cooling, "", "out of weekly quota is not heat");
+	assert.deepEqual(heatOf({ usable: true }), { heat: -1, heatTone: "", cooling: "" });
 });
 
 test("a host's own harness batteries replace the shared ones; a pool shown without a known launch model is named, and a missing reset is unknown", () => {
@@ -406,13 +413,18 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	add("new", { state: "TODO", file: "new.org", line: 3, project: "Uptime" });
 	add("dated", { state: "TODO", file: "new.org", line: 9, project: "Uptime", deadline: "<2026-11-20 Fri>", scheduled: "<2026-11-23 Mon 09:00>" });
 	add("prog", { state: "PROG", file: "old.org", line: 20, project: "Old" });
-	add("queued", { state: "AUTO", file: "old.org", line: 30, project: "Old" });
+	add("queued", { state: "AUTO", file: "old.org", line: 30, project: "Old", agent: "pi", host: "bot", scheduled: "<2026-11-22 Sun 04:30>" });
+	add("waiting", { state: "AUTO", file: "old.org", line: 31, project: "Old", agent: "claude", host: "kit", dependency: { kind: "waiting", reason: "the floor" } });
+	add("done1", { state: "DONE", file: "old.org", line: 40, project: "Old", closed: "[2026-11-19 Thu 10:00]" });
+	add("done2", { state: "DONE", file: "new.org", line: 41, project: "Uptime", closed: "[2026-11-21 Sat 08:00]" });
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks, counts: {},
 		projects: [{ file: "old.org", title: "Old", counts: {}, changed: 100 }, { file: "new.org", title: "Uptime", counts: {}, changed: 900 }] };
-	const v = deskView(agenda, { lens: "tasks" });
-	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["IN PROGRESS · 1", 1, "", ""], ["TO DO · 9", 3, "all 9 ›", "key:TODO"]], "empty states and AUTO are left out");
-	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:TODO", "TODO", "todo", "9"]]);
-	assert.equal(v.queued, 1);
+	const v = deskView(agenda, { lens: "tasks", now: new Date(2026, 10, 21, 10, 0).getTime() });
+	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["IN PROGRESS · 1", 1, "", ""], ["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out");
+	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:DONE", "DONE", "done", "2"]]);
+	assert.equal(v.queued, 2);
+	assert.deepEqual(v.sections[2].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
+	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 d ago"]], "done: the last first, with how long ago");
 	assert.deepEqual(v.sections[1].rows.map((r) => r.key), ["new", "dated", "old0"], "a file just changed comes first, in its own order");
 	assert.equal(v.sections[1].rows[0].meta, "Uptime", "a task without dates says only its project");
 	assert.equal(v.sections[1].rows[1].meta, "Uptime · due yesterday · scheduled Mon 09:00");
@@ -420,7 +432,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	const todo = deskView(agenda, { lens: "tasks", state: "TODO" });
 	assert.deepEqual(todo.sections.map((s) => [s.label, s.rows.length, s.more]), [["TO DO · 9", 9, ""]], "a state picked shows all of it alone");
 	assert.equal(todo.rail[3].on, true);
-	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["IN PROGRESS · 2", "TO DO · 8"], "an edit on its way moves its row");
+	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["IN PROGRESS · 2", "TO DO · 8", "QUEUED · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
 });
 
 test("a task repeating every day has a row on each day, each with its own key", () => {

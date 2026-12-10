@@ -133,6 +133,11 @@ function row(entry, agenda, extra) {
 
 /** The open lens's states, in the order they want attention, and the words its rail and sections give them. */
 export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "eval"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
+/**
+ * The open lens's rail and sections: the open states, then what is queued for agents (moved here from the floor) and
+ * what was done this week (the agenda's DONE tasks closed in the last seven days), Jon 2026-12-10.
+ */
+const DESK_LISTS = [...LISTS, ["AUTO", "QUEUED", "auto"], ["DONE", "DONE THIS WEEK", "done"]];
 /** How many of a state's tasks the open lens shows before "all N ›". */
 const PREVIEW = 3;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
@@ -205,14 +210,30 @@ export function deskView(agenda, opts) {
 			out.sections = sections;
 		}
 	} else if (lens === "tasks") {
-		const picked = LISTS.some((l) => l[0] === o.state) ? o.state : "";
-		const lists = LISTS.map(([state, title, word]) => ({ state, title, word, rows: stateRows(agenda, state) }));
+		const picked = DESK_LISTS.some((l) => l[0] === o.state) ? o.state : "";
+		const now = o.now ?? Date.now();
+		const lists = DESK_LISTS.map(([state, title, word]) => {
+			let rows = stateRows(agenda, state, o.pending, o.user);
+			if (state === "AUTO") {
+				// Who it waits for and when, as the floor's queue said it.
+				rows = rows.map((r) => {
+					const t = agenda.tasks[r.task];
+					const dep = t?.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
+					return Object.assign(r, { meta: [t?.project ?? "", `${t?.agent ?? "?"} on ${t?.host ?? "?"}`, dep].filter((x) => x !== "").join(" · "), lead: dep ? "" : startOf(t?.scheduled, agenda.today) || "now" });
+				});
+			} else if (state === "DONE") {
+				// The last done first, with how long ago.
+				const at = (r) => stampMs(agenda.tasks[r.task]?.closed);
+				rows = rows.sort((a, b) => (at(b) || 0) - (at(a) || 0)).map((r) => Object.assign(r, { meta: agenda.tasks[r.task]?.project ?? "", overdue: false, lead: Number.isFinite(at(r)) ? `${since(at(r), now)} ago` : "" }));
+			}
+			return { state, title, word, rows };
+		});
 		out.rail = lists.map((l) => ({ id: `key:${l.state}`, kind: "key", on: l.state === picked, state: l.state, top: "", big: String(l.rows.length), word: l.word }));
 		if (query === "") {
 			out.sections = lists.filter((l) => l.rows.length > 0 && (picked === "" || l.state === picked)).map((l) => {
 				const all = picked !== "" || l.rows.length <= PREVIEW;
 				return { id: `st|${l.state}`, label: `${l.title} · ${l.rows.length}`, alert: false, more: all ? "" : `all ${l.rows.length} ›`, pick: all ? "" : `key:${l.state}`,
-					rows: (all ? l.rows : l.rows.slice(0, PREVIEW)).map((r) => marked(Object.assign(r, { showKey: true, lead: "" }))) };
+					rows: (all ? l.rows : l.rows.slice(0, PREVIEW)).map((r) => marked(Object.assign(r, { showKey: true, lead: r.lead ?? "" }))) };
 			});
 		}
 	} else {
@@ -969,7 +990,12 @@ export function agentsView(agents, now, today, user, pending) {
 	const down = agents.hosts.filter((h) => !h.ok).map((h) => h.host);
 	const summary = [`${working.length} at work`, ...(needs.length ? [`${needs.length} your move`] : []), ...down.map((h) => `${h} out of reach`)].join(" · ");
 	// The patrol rail: who wants the user at its left, who works pacing the middle, named clankers at rest on the right.
-	const head = (x, mood) => ({ key: x.key, name: x.name || x.agent || "", harness: x.harness, mood, mark: x.mark ?? "", task: x.task ?? "", link: x.link ?? "" });
+	// Its host and terminal too, so a session without a herdr: link still opens by its address.
+	const head = (x, mood) => {
+		const at = String(x.key).replace(/^blocked\|/, "").split("|");
+		const address = at.length === 2 && x.key.indexOf("|id:") < 0 ? { host: at[0], terminal: at[1] } : { host: "", terminal: "" };
+		return Object.assign({ key: x.key, name: x.name || x.agent || "", harness: x.harness, mood, mark: x.mark ?? "", task: x.task ?? "", link: x.link ?? "" }, address);
+	};
 	const rail = {
 		move: needs.slice(0, 3).map((n) => head(n, "alert")),
 		walk: working.slice(0, 4).map((w) => head(w, "work")),
@@ -1007,6 +1033,18 @@ export function agentsView(agents, now, today, user, pending) {
 }
 
 /**
+ * An account's five-hour window as heat (Jon, 2026-12-10): `heat` 0 to 100 as the window is used (-1 unread), its
+ * `heatTone` ("cool", "warm", "hot"), and `cooling` with the time to its reset while the window keeps the account from
+ * being spent (the roster's "5 hour at N%"), when the weekly quota left must wait for it.
+ */
+export function heatOf(a) {
+	if (typeof a?.five !== "number") return { heat: -1, heatTone: "", cooling: "" };
+	const heat = Math.max(0, Math.min(100, Math.round(100 - a.five)));
+	const over = a.usable === false && /^5 hour at /.test(String(a.reason ?? ""));
+	return { heat, heatTone: over || heat >= 90 ? "hot" : heat >= 60 ? "warm" : "cool", cooling: over ? `cooling${resetIn(a.fiveHours) ? " · " + resetIn(a.fiveHours) : ""}` : "" };
+}
+
+/**
  * The crew sheet: each host with its state ("online", "asleep · 3 h" since it last answered), its sessions in words and
  * the clankers that live there; each harness's signed-in accounts with their weekly level, the next one a session
  * would spend ringed, and a note on the next one's reset or why none can be spent; and every clanker with its mood.
@@ -1029,7 +1067,7 @@ function crewView(agents, cards, hostRows, needs, now) {
 	const accounts = (Array.isArray(agents.accounts) ? agents.accounts : []).map((row) => {
 		const accts = row.accounts.map((a) => {
 			const v = batteryView(a.usable || typeof a.weekly === "number" ? a : { reason: a.reason }, now);
-			return { key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.reason ?? "" };
+			return Object.assign({ key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.reason ?? "" }, heatOf(a));
 		});
 		const next = row.accounts.find((a) => a.next);
 		const known = accts.filter((a) => a.level >= 0);

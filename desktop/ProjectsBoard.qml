@@ -428,7 +428,8 @@ Item {
                 onSelectedChanged: if (selected) board.ensureVisible(deskRow)
                 title: modelData.title; meta: modelData.meta
                 stamp: modelData.state ?? ""; stateKey: modelData.showKey === true
-                lead: modelData.lead ?? ""; leadWidth: section.modelData.rows.some(r => (r.lead ?? "") !== "") ? 54 : 0
+                // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
+                trail: modelData.lead ?? ""
                 // A task a session is working on carries that session's clanker.
                 harness: modelData.harness ?? ""; artSize: 20
                 overdue: modelData.overdue ?? false
@@ -469,14 +470,6 @@ Item {
         }
         HoverHandler { id: captureHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: board.captureNow() }
-      }
-      Words {
-        visible: !board.view.searching && board.mode === "tasks" && board.view.queued > 0
-        width: parent.width
-        wrapMode: Text.Wrap
-        role: "meta"
-        text: board.view.queued + " queued for agents, on the floor"
-        color: Theme.muted
       }
       Words {
         visible: board.loaded

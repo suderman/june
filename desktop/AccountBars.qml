@@ -1,10 +1,12 @@
 // A harness's signed-in accounts side by side, each a bar of its weekly quota left with its name and level, and the
 // account a new session would spend ringed: the crew sheet's accounts and a clanker's quota (board.mjs crewView).
+// Under each bar a thin strip shows its five-hour window as heat, cool to hot as it is used; an account the window has
+// stopped is overheated: its weekly bar dims and its label says how long it cools (board.mjs heatOf).
 import QtQuick
 
 Row {
   id: bars
-  // crewView's accounts for one harness: { key, label, level (-1 unread), tone, next }.
+  // crewView's accounts for one harness: { key, label, level (-1 unread), tone, next, heat (-1 unread), heatTone, cooling }.
   property var accounts: []
   spacing: 6
   readonly property real cell: (width - spacing * (accounts.length - 1)) / Math.max(1, accounts.length)
@@ -12,6 +14,10 @@ Row {
   // A level's fill: plenty, some, little; none drawn when unread.
   function levelTone(tone) {
     return tone === "high" ? Theme.keyTone("PROG") : tone === "mid" ? Theme.keyTone("HOLD") : tone === "low" ? Theme.keyTone("TODO") : Theme.muted;
+  }
+
+  function heatColor(tone) {
+    return tone === "hot" ? Theme.keyTone("TODO") : tone === "warm" ? Theme.keyTone("HOLD") : Theme.keyTone("AUTO");
   }
 
   Repeater {
@@ -33,6 +39,20 @@ Row {
           height: parent.height - 2 * parent.border.width
           radius: parent.radius
           color: bars.levelTone(acct.modelData.tone)
+          opacity: (acct.modelData.cooling ?? "") !== "" ? 0.35 : 1
+        }
+      }
+      // The five-hour window: how much of it is used, as heat.
+      Rectangle {
+        visible: (acct.modelData.heat ?? -1) >= 0
+        width: parent.width; height: 3
+        radius: Theme.consoleLook ? 0 : 1.5
+        color: Qt.alpha(Theme.surfaceInk, 0.08)
+        Rectangle {
+          width: parent.width * Math.max(0, acct.modelData.heat ?? 0) / 100
+          height: parent.height
+          radius: parent.radius
+          color: bars.heatColor(acct.modelData.heatTone)
         }
       }
       Words {
@@ -40,8 +60,8 @@ Row {
         elide: Text.ElideRight
         role: "number"
         font.pixelSize: 10
-        text: acct.modelData.label + (acct.modelData.level >= 0 ? " " + acct.modelData.level + "%" : " ?")
-        color: acct.modelData.tone === "low" ? Theme.keyTone("TODO") : Theme.surfaceMuted
+        text: acct.modelData.label + ((acct.modelData.cooling ?? "") !== "" ? " " + acct.modelData.cooling : acct.modelData.level >= 0 ? " " + acct.modelData.level + "%" : " ?")
+        color: (acct.modelData.cooling ?? "") !== "" || acct.modelData.tone === "low" ? Theme.keyTone("TODO") : Theme.surfaceMuted
       }
     }
   }

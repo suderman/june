@@ -803,6 +803,24 @@ Item {
       width: parent.width
       height: slip.implicitHeight
       Inked { anchors.fill: parent; lift: 3 }
+      // With a mouse, the ticket itself drags sideways and far enough flips, as a finger does anywhere on the card
+      // (Jon, 2026-12-10); a click on it still lands, since the drag only starts past the threshold.
+      DragHandler {
+        target: null
+        yAxis.enabled: false
+        acceptedDevices: PointerDevice.Mouse
+        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+        cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        onActiveTranslationChanged: if (active && !flipAnim.running) {
+          flipShift.x = activeTranslation.x * 0.6;
+          flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
+        }
+        onActiveChanged: if (!active) {
+          const dx = flipShift.x;
+          if (Math.abs(dx) > 40) page.flip(dx < 0 ? 1 : -1);
+          if (!flipAnim.running && !bumpAnim.running) flipAnim.restart();
+        }
+      }
       Column {
         id: slip
         width: parent.width

@@ -102,7 +102,7 @@ fun Tabs(page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false
     Row(Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (tab in Tab.entries) {
             val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
-                (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + ProjectsSections.size)
+                (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
             Box(
                 Modifier.weight(1f).height(52.dp)
                     .clickable(
@@ -700,8 +700,13 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
     }
 }
 
-/** The desk's lenses, left to right, each a page of the pager (Conversation.kt), as board.mjs deskView names them. */
+/**
+ * The desk's lenses, left to right, as board.mjs deskView names them. They are tabs within the desk's one page of the
+ * pager (Conversation.kt), so a swipe right from the desk reaches the Editor (Jon, 2026-12-10).
+ */
 val ProjectsSections = listOf("agenda", "tasks", "projects")
+/** The pager pages the desk takes. */
+const val DeskPages = 1
 val ProjectsLabels = listOf("agenda", "open", "projects")
 
 /**
@@ -746,11 +751,12 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             seenReset = reset
             page = ""
             day = 0; pickState = ""; pickArea = ""
+            onLens(0)
         }
     }
     LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
-    // The agenda widget or a reminder asked for this task's page, or for the agenda: the agenda page answers.
-    if (lens == "agenda") LaunchedEffect(link.requested) {
+    // The agenda widget or a reminder asked for this task's page, or for the agenda.
+    LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "projects" }?.let { (_, key) ->
             page = key
             link.requested = null
@@ -829,12 +835,12 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 }
                 val rows = sec.optJSONArray("rows").objects()
                 if (rows.isNotEmpty()) item(key = "r|$id") {
-                    val leads = rows.any { it.optString("lead").isNotEmpty() }
                     Pad {
                         rows.forEachIndexed { i, e ->
                             val harness = e.optString("harness")
                             StubRow(
-                                e.optString("title"), e.optString("meta"), lead = e.optString("lead"), leadWidth = if (leads) 56.dp else 0.dp,
+                                // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
+                                e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
                                 stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), overdue = e.optBoolean("overdue"), first = i == 0,
                                 art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
                             ) { show(e) }
@@ -849,7 +855,6 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                         .dashedBorder(p.line, if (p.console) 0.dp else 10.dp).padding(horizontal = 14.dp, vertical = 12.dp),
                 ) { Text("+ capture “$q”", style = p.type.row.copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
-            if (lens == "tasks" && q.isEmpty() && v.optInt("queued") > 0) item { Text("${v.optInt("queued")} queued for agents, on the agents board", style = p.type.meta.copy(color = p.muted)) }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }

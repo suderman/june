@@ -263,15 +263,7 @@ export function agentsItems(view, mode, opts) {
 			}
 		}
 	}
-	const queued = v.queued || [];
-	if (queued.length > 0) {
-		out.push({ kind: "section", group: "queued", section: "queued", key: "sec:queued" });
-		if (isOpen("queued", true)) {
-			for (let i = 0; i < queued.length; i++) {
-				out.push({ kind: "queued", group: "queued", section: "queued", key: "q:" + i, task: queued[i].task || "", link: queued[i].link || "" });
-			}
-		}
-	}
+	// What is queued for agents is on the desk's open lens now (Jon, 2026-12-10).
 	const reviewing = v.reviewing || [];
 	if (reviewing.length > 0) {
 		out.push({ kind: "section", group: "reviewing", section: "reviewing", key: "sec:reviewing" });

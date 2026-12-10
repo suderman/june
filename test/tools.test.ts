@@ -88,6 +88,21 @@ test("task search lifts each hit to its task, once, with open tasks and title ma
 	assert.equal(around("short transport keys", "transport keys"), "short transport keys");
 });
 
+test("a find whose matches overflow ripgrep's output keeps the ones read before the cut", async (t) => {
+	const { root, cleanup } = await orgFixture();
+	t.after(cleanup);
+	const file = join(root, "work/studio/portal/portal.org");
+	const match = (line: number, text: string) => JSON.stringify({ type: "match", data: { path: { text: file }, line_number: line, lines: { text } } });
+	const lines = (await readFile(file, "utf8")).split("\n");
+	const at = lines.findIndex((l) => /webhook/i.test(l)) + 1;
+	const stdout = `${match(at, lines[at - 1]!)}\n${match(at, lines[at - 1]!).slice(0, 40)}`;
+	const overflowing = new Org(root, async () => { throw Object.assign(new Error("rg --json --ignore-case --max-count: stdout maxBuffer length exceeded"), { truncated: true, stdout }); });
+	const { results } = await overflowing.findTasks("webhook", ["TODO", "PROG"], 10);
+	assert.equal(results.length, 1, "the whole match is found; the line cut short is skipped");
+	const failing = new Org(root, async () => { throw Object.assign(new Error("rg: broken"), { exitCode: 2, stdout: "" }); });
+	await assert.rejects(failing.findTasks("webhook", ["TODO"], 10), /rg: broken/);
+});
+
 test("project discovery uses preambles, repository links, and task headings, archived ones too, best match first", async (t) => {
 	const { org, root, cleanup } = await orgFixture();
 	t.after(cleanup);

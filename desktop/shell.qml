@@ -1771,7 +1771,7 @@ ShellRoot {
     // Esc closes a preview first, then the sheet open on the board under the pointer, then hides from anywhere in the
     // desktop client, even after a click put the focus in a balloon to select its words.
     function dismissHoveredSheet() {
-      if (root.pageOpen) { root.pageOpen = false; return true; }
+      if (root.pageOpen) { if (root.identity.name !== "") root.closeIdentity(); else root.pageOpen = false; return true; }
       for (const b of [overlayAgents, overlayProjects, wideAgents, wideProjects])
         if (b.visible && b.hovered && b.dismissSheet()) return true;
       return false;

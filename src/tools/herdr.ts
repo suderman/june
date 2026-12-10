@@ -18,7 +18,9 @@ export const runProcess: Run = (argv, timeoutMs) =>
 		execFile(argv[0]!, argv.slice(1), { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
 			if (!error) return resolve(stdout);
 			const failure = new Error(`${argv.slice(0, 4).join(" ")}: ${(stderr || error.message).trim().slice(0, 500)}`);
-			reject(Object.assign(failure, { exitCode: typeof error.code === "number" ? error.code : undefined, stdout, stderr }));
+			// Past maxBuffer the program is killed; STDOUT holds what it wrote until then.
+			const truncated = (error as { code?: unknown }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+			reject(Object.assign(failure, { exitCode: typeof error.code === "number" ? error.code : undefined, stdout, stderr, ...(truncated ? { truncated } : {}) }));
 		});
 	});
 

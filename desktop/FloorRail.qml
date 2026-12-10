@@ -26,7 +26,10 @@ Item {
     property var spec
     property int facing: 1
     property real bob: 0
+    // Under the pointer it holds still, so a walker can be clicked.
+    readonly property bool hovered: hoverHead.hovered
     width: Math.max(rail.size, label.implicitWidth); height: rail.size + 16
+    HoverHandler { id: hoverHead }
     Clanker {
       id: art
       anchors.horizontalCenter: parent.horizontalCenter
@@ -47,7 +50,8 @@ Item {
       text: head.spec.name ?? ""
       color: head.spec.mood === "alert" ? Theme.pageInk : Theme.muted
     }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: rail.picked(head.spec) }
+    TapHandler { onTapped: rail.picked(head.spec) }
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
     // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
     SequentialAnimation on bob {
       running: rail.moving && head.spec.mood !== "rest"
@@ -90,6 +94,7 @@ Item {
       property bool forward: true
       SequentialAnimation on t {
         running: rail.moving && walker.to > walker.from
+        paused: running && walker.hovered
         loops: Animation.Infinite
         ScriptAction { script: walker.forward = true }
         NumberAnimation { from: 0; to: 1; duration: 9000 + walker.index * 2300; easing.type: Easing.InOutSine }

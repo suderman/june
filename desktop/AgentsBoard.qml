@@ -1,5 +1,5 @@
 // The agents board as the clankers' room (board.mjs agentsView), drawn as the phone draws it: what needs the user, as
-// dockets, most urgent first; then who is working, what is queued (slips on a spike) and under agent review, who is
+// dockets, most urgent first; then who is working, what is under agent review, who is
 // idle, and what reported today, each list a pad of docket stubs; or the clankers; or the hosts. Its tabs read hosts,
 // clankers, activity, left to right, activity (beside the strip) the default. A docket or row opens where it can: its
 // task's page, a clanker's card or a host's page in a sheet risen over the board, an agent's session in Herdr. See
@@ -21,7 +21,6 @@ Item {
     const out = [];
     if ((board.view.needs ?? []).length > 0) out.push("needs");
     if ((board.view.working ?? []).length > 0) out.push("working");
-    if ((board.view.queued ?? []).length > 0) out.push("queued");
     if ((board.view.reviewing ?? []).length > 0) out.push("reviewing");
     if ((board.view.idle ?? []).length > 0) out.push("idle");
     if ((board.view.recent ?? []).length > 0) out.push("recent");
@@ -286,6 +285,8 @@ Item {
   function pickHead(head) {
     if (head.mood === "alert" && head.task !== "" && head.mark !== "!") board.show(head.task, head.link);
     else if (head.link !== "") board.open(head.link);
+    // A session with no herdr: link (no session label) opens by its address (Jon, 2026-12-10: a working one did nothing).
+    else if ((head.terminal ?? "") !== "") board.visit(head.host, head.terminal);
     else board.show(head.task, "");
   }
 
@@ -693,34 +694,6 @@ Item {
         }
 
         SectionRule {
-          id: queuedRule
-          text: "QUEUED · " + board.view.queued.length
-          collapsible: true
-          expanded: board.sectionOpen("queued")
-          visible: board.view.queued.length > 0
-          selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "sec:queued"
-          onSelectedChanged: if (selected) board.ensureVisible(queuedRule)
-          onClicked: board.toggleSection("queued")
-        }
-        Pad {
-          visible: board.sectionOpen("queued") && board.view.queued.length > 0
-          Repeater {
-            model: board.sectionOpen("queued") ? board.view.queued : []
-            delegate: StubRow {
-              id: qRow
-              required property var modelData
-              required property int index
-              first: index === 0
-              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "q:" + index
-              onSelectedChanged: if (selected) board.ensureVisible(qRow)
-              title: modelData.title; meta: modelData.who
-              lead: board.whenLead(modelData.when); leadWidth: 66
-              onClicked: board.show(modelData.task, modelData.link ?? "")
-            }
-          }
-        }
-
-        SectionRule {
           id: reviewingRule
           text: "IN AGENT REVIEW · " + board.view.reviewing.length
           collapsible: true
@@ -757,13 +730,6 @@ Item {
         }
       }
     }
-  }
-
-  // A start ("tomorrow 04:30", "Thu 18:00", "now") as a day over a time, for a stub's left column.
-  function whenLead(at) {
-    const m = /^(.*)\s(\d{1,2}:\d{2})$/.exec(String(at ?? ""));
-    if (!m) return String(at ?? "").indexOf("waits") === 0 ? "waits" : String(at ?? "");
-    return m[1] + "\n" + m[2];
   }
 
   // A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens.

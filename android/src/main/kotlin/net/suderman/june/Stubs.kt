@@ -75,7 +75,9 @@ internal fun Pad(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun StubRow(
     title: String, meta: String = "", lead: String = "", leadWidth: Dp = 0.dp, stamp: String = "", quote: String = "", overdue: Boolean = false,
-    first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null, onClick: (() -> Unit)?,
+    first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null,
+    /** A time at the row's right end, as the desk puts them, so the key keeps the left; empty takes no room. */
+    trail: String = "", onClick: (() -> Unit)?,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -92,6 +94,7 @@ internal fun StubRow(
             if (quote.isNotEmpty()) Text("“$quote”", style = t.lettering.copy(color = p.surfaceMuted, fontSize = t.meta.fontSize.times(1.1f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (meta.isNotEmpty()) Text(meta, style = t.meta.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (trail.isNotEmpty()) Text(trail, style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1)
         if (stamp.isNotEmpty() && !stateKey) Stamp(stamp, p.tone(stamp))
     }
 }

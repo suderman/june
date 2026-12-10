@@ -278,7 +278,7 @@ FloatingWindow {
   Shortcut { sequence: "Alt+5"; onActivated: win.shell.openEditor(true) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
-    if (win.shell.pageOpen) { win.shell.pageOpen = false; return true; }
+    if (win.shell.pageOpen) { if (win.shell.identity.name !== "") win.shell.closeIdentity(); else win.shell.pageOpen = false; return true; }
     for (const b of [narrowAgents, narrowProjects, wideAgents, wideProjects])
       if (b.visible && b.hovered && b.dismissSheet()) return true;
     return false;

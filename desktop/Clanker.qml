@@ -33,7 +33,13 @@ Item {
   Canvas {
     id: canvas
     visible: !Theme.consoleLook
-    anchors.fill: parent
+    // Drawn at twice its size and shown at half: the canvas keeps whole-number pixel ratios, so on a display scaled
+    // by 1.33 its art was stretched and soft (Jon, 2026-12-10); shrinking a sharper drawing keeps it crisp.
+    width: clanker.width * 2
+    height: clanker.height * 2
+    scale: 0.5
+    transformOrigin: Item.TopLeft
+    smooth: true
     antialiasing: true
     onPaint: {
       const ctx = getContext("2d");

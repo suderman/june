@@ -1,7 +1,8 @@
 // A docket stub: one ruled line of a pad with its LEAD (a time or day) in a column, a clanker for HARNESS, its title,
 // a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
 // the lead, as the task sheet keeps it; `stateKey` asks for one on a row with no state too (an asterisk). Any other
-// stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space for one.
+// stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space for one. TRAIL, a
+// time the desk keeps at the right end so the key keeps the left, takes room only on the rows that have one.
 // Clicking says clicked() when the row opens somewhere.
 import QtQuick
 
@@ -11,6 +12,7 @@ Item {
   property string meta: ""
   property string lead: ""
   property real leadWidth: 0
+  property string trail: ""
   property string harness: ""
   property real artSize: 28
   property string stamp: ""
@@ -67,12 +69,22 @@ Item {
   Column {
     id: lines
     x: stub.harness !== "" ? art.x + art.width + 8 : key.visible ? key.x + key.width + 10 : stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
-    width: stub.width - x - (stamped.visible ? stamped.width + 18 : 10)
+    width: stub.width - x - (stamped.visible ? stamped.width + 18 : 10) - (trailText.visible ? trailText.width + 10 : 0)
     anchors.verticalCenter: parent.verticalCenter
     spacing: 1
     Words { width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: stub.title }
     Words { visible: stub.quote !== ""; width: parent.width; role: "lettering"; font.pixelSize: Theme.type.meta.size * 1.1; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: "“" + stub.quote + "”"; color: Theme.surfaceMuted }
     Words { visible: stub.meta !== ""; width: parent.width; role: "meta"; elide: Text.ElideRight; text: stub.meta; color: stub.overdue ? Theme.accent : Theme.surfaceMuted }
+  }
+  Words {
+    id: trailText
+    visible: stub.trail !== ""
+    anchors.right: stamped.visible ? stamped.left : parent.right
+    anchors.rightMargin: stamped.visible ? 8 : 10
+    anchors.verticalCenter: parent.verticalCenter
+    role: "number"
+    text: stub.trail
+    color: stub.overdue ? Theme.accent : Theme.surfaceMuted
   }
   Stamp {
     id: stamped

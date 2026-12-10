@@ -131,7 +131,7 @@ Item {
         width: parent.width
         wrapMode: Text.Wrap
         role: "meta"
-        text: "Ringed: the account a new session would use."
+        text: "Ringed: the account a new session would use. The strip under each: its five-hour window used; full, it cools until that resets."
         color: Theme.muted
       }
 

@@ -276,8 +276,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val first = if (Terminals.embedded(context)) 1 else 0
     val sections = AgentsSections.size
     val chatPage = sections
-    // The desk's pages follow the strip: its agenda, open and projects lenses.
-    val projectPages = (chatPage + 1) until (chatPage + 1 + ProjectsSections.size)
+    // The desk's page follows the strip.
+    val projectPages = (chatPage + 1) until (chatPage + 1 + DeskPages)
+    // The lens on show, switched in the desk's masthead like tabs.
+    var deskLens by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ProjectsSections[0]) }
     // The desk's find-or-capture field, shared by its three lenses; ENTER counts its search key. A find goes once the
     // words settle (board.mjs deskView shows "looking…" until it answers).
     var deskQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -292,7 +294,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val terminalBar = remember { TerminalBar() }
     // June's terminal Emacs, the Editor page: the last, right of the projects board, as its tab is (Link.editorTarget).
     // It comes once the daemon offers it, so the pages before it keep their places.
-    val editorRel = sections + 1 + ProjectsSections.size
+    val editorRel = sections + 1 + DeskPages
     val editorOn = link.editorReady()
     val editorBar = remember { TerminalBar() }
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + editorRel + (if (link.editorReady()) 1 else 0) }
@@ -343,6 +345,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     LaunchedEffect(link.requested) {
         val r = link.requested ?: return@LaunchedEffect
         pager.scrollToPage(first + when (r.first) { "agents" -> chatPage - 1; "chat" -> chatPage; else -> chatPage + 1 })
+        // The agenda widget asks for the agenda.
+        if (r.first == "projects") deskLens = ProjectsSections[0]
         if (r.second.isEmpty()) link.requested = null
     }
     // Summoned again while this shows: back to the chat, whose field then takes focus. Only a change since this
@@ -718,9 +722,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) {
                                 ProjectsBoard(
-                                    link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset,
+                                    link, ready, palette, deskLens, boardArea, reset = projectsReset,
                                     query = deskQuery, enter = deskEnter,
-                                    onLens = { i -> pages.launch { pager.animateScrollToPage(first + projectPages.first + i) } },
+                                    onLens = { i -> deskLens = ProjectsSections[i] },
                                     onCaptured = { deskQuery = "" },
                                 )
                             }

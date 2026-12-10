@@ -487,7 +487,7 @@ export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly
 }
 
 /** One account's level for the crew sheet: its weekly and five-hour quota left, or why none is known or usable. */
-export type AccountBattery = { account: string; label?: string; usable: boolean; weekly?: number; hours?: number; five?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
+export type AccountBattery = { account: string; label?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
 
 /**
  * Every signed-in account of each harness with its level, in their configured order, for the crew sheet. NEXT marks
@@ -512,6 +512,7 @@ export function accountBatteries(logins: readonly SlotStatus[], quotas: readonly
 				...(b?.weekly !== undefined ? { weekly: b.weekly } : {}),
 				...(b?.hours !== undefined ? { hours: b.hours } : {}),
 				...(b?.five !== undefined ? { five: b.five } : {}),
+				...(b?.fiveHours !== undefined ? { fiveHours: b.fiveHours } : {}),
 				...(r.usable ? {} : { reason: r.reason }),
 				...(row?.stale ? { stale: true as const } : {}),
 				...(b?.weeklyMissing ? { weeklyUnread: true as const } : {}),

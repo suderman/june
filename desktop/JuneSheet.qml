@@ -24,7 +24,8 @@ Sheet {
   readonly property string lookNow: Theme.consoleLook ? "console" : Theme.dark ? "neon" : "paper"
 
   open: (shell?.pageOpen ?? false) && (shell?.linked ?? false)
-  onDismissed: if (shell) shell.pageOpen = false
+  // Put away from an identity file, it goes back to her page under it; from the page, back to the chat (Jon, 2026-12-10).
+  onDismissed: if (shell) { if (fileOpen) shell.closeIdentity(); else shell.pageOpen = false; }
   onOpenChanged: {
     if (open) { list.contentY = 0; if (shell?.pageTab === "settings") showSoon.restart(); }
     else { editing = false; if (shell && fileOpen) shell.closeIdentity(); }
