@@ -14,6 +14,7 @@
 ;;   org-edit-pause-task FILE id:UUID JSON (revision, request, note): queued AUTO to HOLD
 ;;   org-edit-reply     FILE HEADING JSON (who, text): the user's Dialog reply
 ;;   org-edit-checkbox  FILE HEADING JSON (revision, line, text, checked): tick one checklist item
+;;   org-edit-live      FILE HEADING on|off: June's :live: tag on a PROG task an agent session holds
 ;;
 ;; Task content updates use a read revision and preserve old wording in Dialog.
 ;; States and dates go through Org, so CLOSED,
@@ -848,6 +849,29 @@ statistics cookies above it, as a C-c C-c on the box does."
            (unless (and (looking-at org-list-full-item-re) (equal (match-string 3) box))
              (error "Org kept line %d as %s; an earlier item must be checked first"
                     line (or (match-string 3) "it was")))))) t)
+    (princ "ok\n")))
+
+;; :live: marks a PROG task an agent session holds now, dispatched or started by
+;; hand, so Jon's agenda tells agents' work from his own. June's daemon sets it
+;; from the sessions herdr reports and takes it off when the session ends;
+;; leaving PROG takes it off at once (org-dispatch--leave-prog).
+(defun org-edit-live ()
+  "Put June's :live: tag on FILE HEADING (on), which must be in PROG, or take it off (off).
+A tag already as asked writes nothing."
+  (pcase-let ((`(,file ,heading ,turn) (org-edit--args 3 "live FILE HEADING on|off")))
+    (unless (member turn '("on" "off")) (error "live takes on or off"))
+    (when (org-edit--worker-p) (error ":live: is June's, from the sessions she sees, not a coding worker's"))
+    (setq file (org-edit--live-file file))
+    (org-edit--at
+     file heading
+     (lambda ()
+       (let ((has (member "live" (org-get-tags nil t))))
+         (cond
+          ((and (equal turn "on") (not has))
+           (unless (equal (org-get-todo-state) "PROG") (error "only a PROG task is live"))
+           (org-toggle-tag "live" 'on))
+          ((and (equal turn "off") has) (org-toggle-tag "live" 'off)))))
+     t)
     (princ "ok\n")))
 
 ;; June's withdrawal of a question the user has already settled elsewhere, or

@@ -653,6 +653,30 @@ check "checkbox refuses unknown fields" has "$(run checkbox "$box_file" id:boxes
 check "checkbox refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":true}")" "not a coding worker"
 check "checkbox keeps the next heading" line "$box_file" '^\* TODO Next$'
 check "checkbox releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
+# June's :live: tag: on a PROG task an agent session holds, off when it ends or the task leaves PROG.
+live_file="$HOME/org/live.org"
+cat >"$live_file" <<'EOF'
+* PROG Build the floor :june:
+:PROPERTIES:
+:ID:       live-1
+:END:
+* TODO Buy gifts
+EOF
+run live "$live_file" id:live-1 on >/dev/null
+check "live tags a PROG task, one space before its tags" line "$live_file" '^\* PROG Build the floor :june:live:$'
+cp "$live_file" "$fixture/live-once"
+run live "$live_file" id:live-1 on >/dev/null
+check "a tag already on writes nothing" cmp -s "$live_file" "$fixture/live-once"
+check "live refuses a task not in PROG" has "$(run live "$live_file" "Buy gifts" on)" "only a PROG task is live"
+check "live refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run live "$live_file" id:live-1 off)" "not a coding worker"
+check "live refuses another word" has "$(run live "$live_file" id:live-1 maybe)" "on or off"
+run live "$live_file" id:live-1 off >/dev/null
+check "live comes off and keeps the other tags" line "$live_file" '^\* PROG Build the floor :june:$'
+run live "$live_file" id:live-1 on >/dev/null
+run todo "$live_file" id:live-1 EVAL --expect PROG >/dev/null
+check "leaving PROG takes live off" line "$live_file" '^\* EVAL Build the floor :june:$'
+check "live releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
+
 # Null's round 1 cases: a multiline item, a description item, a parent over
 # its children, and an ORDERED list that blocks a tick.
 form_file="$HOME/org/forms.org"

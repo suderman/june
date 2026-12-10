@@ -228,6 +228,11 @@ export class TaskEdits {
 		}
 	}
 
+	/** June's :live: tag on TASK, from the sessions she sees (src/live.ts): not the user's edit, and never a worker's. */
+	async live(task: Task, on: boolean): Promise<string> {
+		return this.#edit("live", join(this.#config.org.root, task.file), headingOf(task), on ? "on" : "off");
+	}
+
 	/** One org-edit call, waiting its turn behind a dispatcher pass rather than failing. */
 	async #edit(...args: string[]): Promise<string> {
 		try {

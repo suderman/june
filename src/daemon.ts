@@ -78,6 +78,7 @@ import { createTeamExtension } from "./tools/team.ts";
 import { createWorkExtension, FocusDoc, isFocused, WorkDoc } from "./tools/work.ts";
 import { createOrgExtension, Org } from "./tools/org.ts";
 import { states } from "./task-states.ts";
+import { type LiveEdits, LiveTags } from "./live.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
@@ -130,6 +131,8 @@ export type DaemonOptions = {
 	readonly followingMs?: number;
 	/** Tests supply the agenda and agents boards, and the edits made from them. */
 	readonly boards?: Boards;
+	/** June's :live: tags with a test's timing and edits; without it they follow the daemon's own boards only. */
+	readonly liveClock?: { tickMs: number; settleMs: number; now: () => number; edits?: LiveEdits };
 	readonly edits?: Pick<TaskEdits, "apply">;
 	/** Tests catch the daemon's pushes to phones. */
 	readonly pushPost?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
@@ -438,7 +441,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const follows = pollFollowing(() => harness.commit((tx) => listFollowing(tx), BG), options.followingMs ?? 15_000, log);
 
 		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
-		const edits = options.edits ?? new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
+		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
+		const edits = options.edits ?? taskEdits;
+		// June's :live: tag on the PROG tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
+		const stopLive = options.boards === undefined || options.liveClock
+			? new LiveTags({ boards, edits: options.liveClock?.edits ?? taskEdits, log, ...(options.liveClock ? { tickMs: options.liveClock.tickMs, settleMs: options.liveClock.settleMs, now: options.liveClock.now } : {}) }).start()
+			: undefined;
 		// A phone's push address: the agenda changed, so its widget and reminders refresh at once (src/push.ts).
 		const pushes = new Pushes({ file: `${paths.state}/push.json`, origin: config.ntfy ? new URL(config.ntfy.url).origin : undefined, boards, log, ...(options.pushPost ? { post: options.pushPost } : {}) });
 		// How many connections have the phone app's conversation open (ntfy.ts pushes only while none does).
@@ -501,6 +509,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				releaseHold?.();
 				stopLooseEnds?.();
 				stopConflicts?.();
+				stopLive?.();
 				await ntfyView?.stop();
 				await stopWatch?.();
 				await stopSubscriptions?.();
