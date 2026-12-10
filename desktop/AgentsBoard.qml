@@ -96,6 +96,14 @@ Item {
   property string shownHost: ""
   onRosterSlugChanged: { if (rosterSlug !== "") { shownSlug = rosterSlug; shownNew = false; } else clankerDeploying = false; }
   onRosterNewChanged: if (rosterNew) shownNew = true
+  // A new clanker, blank (build) or with CLONE's fields filled in.
+  property var cloneTemplate: null
+  function buildClanker() { cloneTemplate = null; rosterSlug = ""; rosterNew = true; }
+  function cloneClanker(slug) {
+    cloneTemplate = (view.roster ?? []).find(c => c.slug === slug) ?? null;
+    rosterSlug = "";
+    rosterNew = true;
+  }
   onHostKeyChanged: { if (hostKey !== "") shownHost = hostKey; else deployingHarness = ""; }
   readonly property var activeCard: {
     if (shownNew || shownSlug === "") return null;
@@ -171,9 +179,9 @@ Item {
     flick.contentY = 0;
   }
   function cycleSection(delta) {
-    const sections = ["hosts", "clankers", "activity"];
+    const sections = ["crew", "activity"];
     const i = sections.indexOf(mode);
-    const next = sections[((i >= 0 ? i : 2) + delta + sections.length) % sections.length];
+    const next = sections[((i >= 0 ? i : 1) + delta + sections.length) % sections.length];
     setSection(next);
   }
   function scrollBy(dy) {
@@ -241,8 +249,8 @@ Item {
   }
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;
-    if (mode === "clankers") {
-      if (ev.text === "C") { board.rosterSlug = ""; board.rosterNew = true; return true; }
+    if (mode === "crew") {
+      if (ev.text === "C") { board.buildClanker(); return true; }
       if (ev.text === "S" && board.view.rosterHasStats === true) {
         board.rosterSort = board.rosterSort === "leaderboard" ? "roster" : "leaderboard";
         cursorIndex = 0;
@@ -255,8 +263,7 @@ Item {
   // The showing section again: put its sheet away and go back to its top.
   function resetSection() {
     if (mode === "activity") detailKey = "";
-    else if (mode === "clankers") { rosterSlug = ""; rosterNew = false; }
-    else hostKey = "";
+    else { rosterSlug = ""; rosterNew = false; hostKey = ""; }
     flick.contentY = 0;
   }
 
@@ -336,6 +343,8 @@ Item {
       visible: !board.clankerDeploying
       card: board.activeCard
       creating: board.shownNew
+      template: board.shownNew ? board.cloneTemplate : null
+      onClone: slug => board.cloneClanker(slug)
       hosts: board.view.rosterHosts ?? []
       notice: board.rosterNotice
       onBack: { board.rosterSlug = ""; board.rosterNew = false; }
@@ -403,9 +412,9 @@ Item {
       width: parent.width - 4
       spacing: 10
 
-      // The head, as the desk has its own: the floor's name and summary at the left, and at the right its lenses,
-      // hosts (with the accounts), clankers and activity, the default beside the chat (Jon, 2026-12-10). In the
-      // narrow layout a tab bar names the board, so the summary goes alone.
+      // The head, as the desk has its own: the floor's name and summary at the left, and at the right its lenses, crew
+      // (clankers, accounts and hosts) and activity, the default beside the chat (Jon, 2026-12-10). In the narrow
+      // layout a tab bar names the board, so the summary goes alone.
       Item {
         width: parent.width
         height: Math.max(lenses.height, names.implicitHeight)
@@ -437,9 +446,9 @@ Item {
             MouseArea { id: termHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.launchTerminal() }
           }
           SectionBar {
-            width: Theme.consoleLook ? 300 : 252
+            width: Theme.consoleLook ? 230 : 196
             height: 32
-            sections: [{ id: "hosts", label: "hosts" }, { id: "clankers", label: "clankers" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
+            sections: [{ id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
             current: board.mode
             // Another lens puts away the open sheet, which belongs to the one left.
             onPicked: id => { if (id === board.mode) board.resetSection(); else board.setSection(id); }
@@ -457,7 +466,7 @@ Item {
 
       // ---- HOSTS and their accounts; CLANKERS (CrewView) ----
       Words {
-        visible: board.mode === "hosts" && board.loaded && (board.view.hosts ?? []).length === 0
+        visible: board.mode === "crew" && board.loaded && (board.view.hosts ?? []).length === 0
         width: parent.width
         role: "lettering"
         text: "No hosts reported yet."
@@ -465,13 +474,13 @@ Item {
       }
       // ---- CLANKERS by their run history (S), with each one's stats: clankers/<slug>/CARD.org ----
       Column {
-        visible: board.mode === "clankers"
+        visible: board.mode === "crew"
         width: parent.width
         spacing: 10
         SectionRule {
           visible: board.rosterSort === "leaderboard"
           text: "HISTORY · " + (board.view.roster ?? []).length
-          PressTab { text: "+ enlist"; small: true; onClicked: { board.rosterSlug = ""; board.rosterNew = true; } }
+          PressTab { text: "+ build"; small: true; onClicked: board.buildClanker() }
         }
         // The order, under the rule so the column's narrow header keeps its title.
         Item {
@@ -495,7 +504,7 @@ Item {
           color: Theme.muted
         }
         Repeater {
-          model: board.mode === "clankers" && board.rosterSort === "leaderboard" ? (board.view.rosterLeaderboard ?? []) : []
+          model: board.mode === "crew" && board.rosterSort === "leaderboard" ? (board.view.rosterLeaderboard ?? []) : []
           delegate: EnlistCard {
             id: enlistRow
             required property var modelData
@@ -509,15 +518,16 @@ Item {
       }
 
       CrewView {
-        visible: board.mode === "hosts" || (board.mode === "clankers" && board.rosterSort !== "leaderboard")
+        visible: board.mode === "crew"
         width: parent.width
         view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
-        part: board.mode === "clankers" ? "clankers" : "hosts"
+        history: board.rosterSort === "leaderboard"
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)
         onHost: name => board.hostKey = name
         onClanker: slug => { board.rosterNew = false; board.rosterSlug = slug; }
-        onEnlist: { board.rosterSlug = ""; board.rosterNew = true; }
+        onBuild: board.buildClanker()
+        onClone: slug => board.cloneClanker(slug)
       }
 
       // ---- ACTIVITY ----

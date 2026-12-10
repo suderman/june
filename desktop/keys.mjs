@@ -4,7 +4,8 @@
 // or object spread).
 
 export const COLUMNS = ["agents", "chat", "projects"];
-export const AGENT_SECTIONS = ["hosts", "clankers", "activity"];
+// The floor's lenses: its crew (clankers, accounts, hosts) and activity, the default beside the chat (Jon, 2026-12-10).
+export const AGENT_SECTIONS = ["crew", "activity"];
 export const PROJECT_SECTIONS = ["agenda", "tasks", "projects"];
 
 /** Moves column focus left (-1) or right (+1), clamped to the three columns (agents, chat, projects). */
@@ -210,17 +211,15 @@ export function agentsItems(view, mode, opts) {
 	const v = view || {};
 	const o = opts || {};
 	const out = [];
-	if (mode === "hosts") {
-		const hosts = v.hosts || [];
-		for (let i = 0; i < hosts.length; i++) {
-			out.push({ kind: "host", group: "hosts", key: "host:" + hosts[i].host, host: hosts[i].host });
-		}
-		return out;
-	}
-	if (mode === "clankers") {
+	// The crew lens, as it stacks them: the clankers (in the order shown), then the hosts.
+	if (mode === "crew") {
 		const cards = o.rosterSort === "leaderboard" ? (v.rosterLeaderboard || []) : (v.roster || []);
 		for (let i = 0; i < cards.length; i++) {
 			out.push({ kind: "clanker", group: "clankers", key: "clanker:" + cards[i].slug, slug: cards[i].slug });
+		}
+		const hosts = v.hosts || [];
+		for (let i = 0; i < hosts.length; i++) {
+			out.push({ kind: "host", group: "hosts", key: "host:" + hosts[i].host, host: hosts[i].host });
 		}
 		return out;
 	}

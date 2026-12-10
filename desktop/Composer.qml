@@ -33,7 +33,8 @@ Rectangle {
   // Tab and Esc in the text box: both drop from Insert to Normal mode.
   property var tabAction: null
   property var escAction: null
-  // True when the host window is in NORMAL mode: dims caret/border and shows a compact NORMAL badge.
+  // True when the host window is in NORMAL mode: the caret and border dim; no badge says so, since a bar without the
+  // keys is NORMAL (Jon, 2026-12-10).
   property bool normalMode: false
   // A task's reply in Dialog (TaskDetail.qml): its own placeholder, Ctrl+Enter to send, the keyboard's selection marked
   // on its edge, and + only where files can be read (CANATTACH).
@@ -153,7 +154,7 @@ Rectangle {
   ScrollView {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + 6 : 18
-    anchors.rightMargin: composer.normalMode ? 78 : 18
+    anchors.rightMargin: 18
     anchors.topMargin: 12 + composer.shelf
     anchors.bottomMargin: 12
     TextArea {
@@ -201,28 +202,6 @@ Rectangle {
         if (composer.send(input.text, Boolean(event.modifiers & Qt.ShiftModifier))) input.clear();
         event.accepted = true;
       }
-    }
-  }
-
-  // Compact NORMAL pill while navigating by keyboard, so mode is unmistakable at a glance.
-  Rectangle {
-    visible: composer.normalMode
-    anchors.right: parent.right
-    anchors.rightMargin: 10
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 12
-    width: normalLabel.implicitWidth + 12
-    height: 20
-    radius: 10
-    color: Theme.cardFill
-    border.color: Theme.accent
-    border.width: 1
-    Text {
-      id: normalLabel
-      anchors.centerIn: parent
-      text: "NORMAL"
-      font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 10
-      color: Theme.cardBusy
     }
   }
 

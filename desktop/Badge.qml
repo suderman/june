@@ -8,18 +8,22 @@ Rectangle {
   property real size: 17
   property color fill: Theme.pageInk
   property color ink: Theme.paper
+  // The ring of page colour that sets it off from the icon under it; off for a badge inline in a row.
+  property bool edged: true
   width: Math.max(size, label.implicitWidth + size * 0.55)
   height: size
   radius: Theme.consoleLook ? 0 : size / 2
   color: fill
-  border.width: Theme.consoleLook ? 0 : 1.5
+  border.width: Theme.consoleLook || !edged ? 0 : 1.5
   border.color: Theme.paper
-  FontMetrics { id: metrics; font: label.font }
+  // The digits' ink about the baseline; TextMetrics keeps it current as the font changes.
+  TextMetrics { id: digitInk; font: label.font; text: "0123456789" }
   Text {
     id: label
     anchors.centerIn: parent
-    // The line box is centred; move it so the middle of the digits (half their height above the baseline) is.
-    anchors.verticalCenterOffset: (metrics.ascent - metrics.descent - metrics.tightBoundingRect("8").height) / 2
+    // The line box is centred; move it so the middle of the digits' ink is instead: the digits' tight box sits from
+    // r.y to r.y + r.height about the baseline, which is baselineOffset down the text item.
+    anchors.verticalCenterOffset: height / 2 - (baselineOffset + digitInk.tightBoundingRect.y + digitInk.tightBoundingRect.height / 2)
     text: badge.text
     font.family: Theme.type.number.family
     font.weight: Font.Bold

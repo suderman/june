@@ -1049,6 +1049,8 @@ Item {
       objectName: "taskDetailColumn"
       width: parent.width - 4
       spacing: 10
+      // Room above the first row for the keyboard's box, which reaches 2 px past it (Jon, 2026-12-10: it was cut off).
+      topPadding: 4
       visible: page.detail !== null
       transform: Translate { id: viewShift }
 

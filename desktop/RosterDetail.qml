@@ -11,11 +11,14 @@ Item {
   // Shaped card from board.mjs rosterView, or null when creating a new clanker.
   property var card: null
   property bool creating: false
+  // A card to copy into a new one (clone): its fields filled in but the name, which the new clanker needs its own of.
+  property var template: null
   property var hosts: []
   property var notice: ({ text: "", busy: false, seq: 0, saved: "" })
   signal back()
   // Deploy this clanker somewhere, or visit it at work (AT is HOST/TERMINAL).
   signal deploy()
+  signal clone(string slug)
   signal visit(string at)
   signal save(var edit)
   signal remove(string slug)
@@ -89,10 +92,15 @@ Item {
     name.text = fName; host.text = fHost; modelField.text = fModel; orders.text = fInstructions;
   }
 
+  function loadNew() {
+    loadForm(template);
+    if (template !== null) { fName = ""; name.text = ""; }
+  }
   onCreatingChanged: {
     editing = creating;
-    if (creating) loadForm(null);
+    if (creating) loadNew();
   }
+  onTemplateChanged: if (creating) loadNew()
   onCardChanged: {
     confirmingDelete = false;
     if (!creating) editing = false;
@@ -134,6 +142,7 @@ Item {
         }
         // A clanker at work is visited, in its terminal; an idle one is deployed somewhere first.
         PressTab {
+          id: deployTab
           visible: !page.editing && page.card !== null
           anchors.right: editLink.left; anchors.rightMargin: 8
           readonly property string at: page.card?.terminal ?? ""
@@ -141,6 +150,12 @@ Item {
           small: true
           enabled: at.indexOf("/") > 0 || (page.card?.problems ?? []).length === 0
           onClicked: at.indexOf("/") > 0 ? page.visit(at) : page.deploy()
+        }
+        PressTab {
+          visible: !page.editing && page.card !== null
+          anchors.right: editLink.left; anchors.rightMargin: 8 + (deployTab.visible ? deployTab.width + 8 : 0)
+          text: "clone"; small: true
+          onClicked: page.clone(page.card.slug)
         }
         PressTab {
           id: editLink
@@ -312,7 +327,7 @@ Item {
           Column {
             id: form
             width: parent.width
-            Band { label: page.creating ? "Clanker card · new" : "Clanker card · edit"; number: page.creating ? "" : (page.card?.serviceNo ?? "") }
+            Band { label: page.creating ? (page.template !== null ? "Clanker card · clone of " + page.template.name : "Clanker card · new") : "Clanker card · edit"; number: page.creating ? "" : (page.card?.serviceNo ?? "") }
             Item {
               width: parent.width
               height: Math.max(formPortrait.height, name.implicitHeight) + 20

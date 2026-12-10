@@ -841,7 +841,7 @@ Item {
   id: root
   width: 368; height: 640
   readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-09", "Jon")
-  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "hosts" }
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "crew" }
   function shown(item, name, out) {
     if (item.objectName === name && item.visible && out.indexOf(item) < 0) out.push(item);
     for (let i = 0; i < item.children.length; i++) root.shown(item.children[i], name, out);
@@ -863,7 +863,7 @@ Item {
         Theme.consoleLook = look;
         const tag = look ? "console" : "comic";
         board.rosterSlug = "";
-        board.mode = "hosts";
+        board.mode = "crew";
         for (const key of ${JSON.stringify(hosts)}) {
           board.hostKey = key;
           tryVerify(() => root.shown(board, "harnessEnergy", []).length === 1 && board.activeHost !== null && board.activeHost.host === key);
@@ -874,11 +874,10 @@ Item {
           tc.save(tag + "-host-" + key);
         }
         board.hostKey = "";
-        // The clankers grid carries no quota line (Jon, 2026-12-10: the hosts view holds the accounts); each
+        // The clankers grid carries no quota line (Jon, 2026-12-10: the crew lens holds the accounts); each
         // clanker's sheet still does.
-        board.mode = "clankers";
         wait(350);
-        tc.save(tag + "-clankers");
+        tc.save(tag + "-crew");
         for (const key of ["lux", "pow"]) {
           board.rosterSlug = "gyro-" + key;
           tryVerify(() => root.shown(board, "detailEnergy", []).length === 1);

@@ -65,13 +65,14 @@ Rectangle {
             color: cellItem.on ? Theme.paper : (hover.hovered ? Theme.pageInk : Theme.muted)
           }
           // What needs the user, after the name, as the tab bar counts it.
-          Rectangle {
+          Badge {
             id: badge
             visible: (cellItem.modelData.badge ?? 0) > 0
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
-            color: Theme.accent
-            Words { id: badgeText; anchors.centerIn: parent; role: "number"; text: String(cellItem.modelData.badge ?? 0); color: Theme.paper }
+            size: 16
+            edged: false
+            fill: Theme.accent
+            text: String(cellItem.modelData.badge ?? 0)
           }
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }

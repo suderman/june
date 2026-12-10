@@ -1686,8 +1686,8 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.equal(stepColumn("agents", -1), "agents", "clamps at left edge");
 	assert.equal(stepColumn("chat", 1), "projects");
 	assert.equal(stepColumn("projects", 1), "projects", "clamps at right edge");
-	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "hosts");
-	assert.equal(cycleSection(AGENT_SECTIONS, "hosts", -1), "activity");
+	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "crew");
+	assert.equal(cycleSection(AGENT_SECTIONS, "crew", -1), "activity");
 	assert.equal(cycleSection(PROJECT_SECTIONS, "agenda", 1), "tasks");
 	assert.equal(nextZTarget(false), "bottom", "Z goes to bottom first");
 	assert.equal(nextZTarget(true), "top", "Z toggles to top when already at bottom");
@@ -1866,8 +1866,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 		idle: [{ task: "i1" }],
 		recent: [{ task: "rec1" }],
 	};
-	assert.deepEqual(K.agentsItems(aView, "hosts", {}).map(x => x.key), ["host:kit", "host:cog"]);
-	assert.deepEqual(K.agentsItems(aView, "clankers", { rosterSort: "leaderboard" }).map(x => x.key), ["clanker:wrench", "clanker:pax"]);
+	assert.deepEqual(K.agentsItems(aView, "crew", { rosterSort: "leaderboard" }).map(x => x.key), ["clanker:wrench", "clanker:pax", "host:kit", "host:cog"], "the crew lens: its clankers, then its hosts");
 	const actClosed = K.agentsItems(aView, "activity", { idleOpen: false }).map(x => x.key);
 	assert.deepEqual(actClosed, [
 		"sec:needs", "need:0",
@@ -1930,10 +1929,9 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 
 	// Continuous horizontal navigation across columns + visual section bars.
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "clankers" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "clankers", projectSection: "agenda", delta: -1 }), { column: "agents", section: "hosts" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "hosts", projectSection: "agenda", delta: -1 }), { column: "agents", section: "hosts" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "hosts", projectSection: "agenda", delta: 1 }), { column: "agents", section: "clankers" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "crew" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: -1 }), { column: "agents", section: "crew" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: 1 }), { column: "agents", section: "activity" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "tasks" });
