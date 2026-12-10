@@ -1,7 +1,7 @@
 // A placeholder clanker, until the art lands (see the clanker threads in art.org): a round hovering body with one
 // large eye in its harness's colour, two claws, an antenna and a hover glow, drawn on a 64-unit square. A mark in its
-// corner says what it needs: "!" blocked, "?" asking, "new" for review. In neon it is drawn in its harness's light on
-// a dark body; the console has no art, only a glyph.
+// corner says what it needs: "!" blocked, "?" asking, "new" for review. At rest (`mood`) its lid is down. In neon it is
+// drawn in its harness's light on a dark body; the console has no art, only a glyph that follows its mood.
 import QtQuick
 import "board.mjs" as Board
 
@@ -10,6 +10,8 @@ Item {
 
   property string harness: "other"
   property string mark: ""
+  // How it holds itself on the floor: "work", "alert" (it wants the user), or "rest" (its eye shut).
+  property string mood: "work"
   property color markColor: "#b3311f"
   property bool claws: true
   property real size: 40
@@ -24,9 +26,9 @@ Item {
   Text {
     visible: Theme.consoleLook
     anchors.verticalCenter: parent.verticalCenter
-    text: "(o)"
+    text: clanker.mood === "rest" ? "(-)" : clanker.mood === "alert" ? "(" + (clanker.mark !== "" ? clanker.mark : "!") + ")" : "(o)"
     font.family: "monospace"; font.pixelSize: 11; font.bold: true
-    color: Theme.muted
+    color: clanker.mood === "alert" ? clanker.markColor : clanker.mood === "rest" ? Theme.muted : Theme.pageInk
   }
   Canvas {
     id: canvas
@@ -68,16 +70,24 @@ Item {
       ctx.beginPath(); ctx.arc(eyeX, 28, 7, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#fffcf5";
       ctx.beginPath(); ctx.arc(glintX, 25, 2.2, 0, Math.PI * 2); ctx.fill();
+      // At rest its lid comes down over the eye.
+      if (clanker.mood === "rest") {
+        ctx.fillStyle = neon ? "#2a2347" : "#f3e3d3";
+        ctx.beginPath(); ctx.arc(eyeX, 28, 10.5, Math.PI, 0); ctx.lineTo(eyeX + 10.5, 30); ctx.lineTo(eyeX - 10.5, 30); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(eyeX - 10, 30); ctx.lineTo(eyeX + 10, 30); ctx.stroke();
+      }
     }
   }
   onHarnessChanged: canvas.requestPaint()
   onClawsChanged: canvas.requestPaint()
   onFacingChanged: canvas.requestPaint()
+  onMoodChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   Connections { target: Theme; function onDarkChanged() { canvas.requestPaint(); } function onConsoleLookChanged() { canvas.requestPaint(); } }
 
+  // The console's glyph carries the mark itself.
   Rectangle {
-    visible: clanker.mark !== ""
+    visible: clanker.mark !== "" && !Theme.consoleLook
     anchors.right: parent.right
     anchors.top: parent.top
     anchors.rightMargin: -6

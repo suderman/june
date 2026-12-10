@@ -244,24 +244,6 @@ export function agentsItems(view, mode, opts) {
 			}
 		}
 	}
-	const queued = v.queued || [];
-	if (queued.length > 0) {
-		out.push({ kind: "section", group: "queued", section: "queued", key: "sec:queued" });
-		if (isOpen("queued", true)) {
-			for (let i = 0; i < queued.length; i++) {
-				out.push({ kind: "queued", group: "queued", section: "queued", key: "q:" + i, task: queued[i].task || "", link: queued[i].link || "" });
-			}
-		}
-	}
-	const reviewing = v.reviewing || [];
-	if (reviewing.length > 0) {
-		out.push({ kind: "section", group: "reviewing", section: "reviewing", key: "sec:reviewing" });
-		if (isOpen("reviewing", true)) {
-			for (let i = 0; i < reviewing.length; i++) {
-				out.push({ kind: "reviewing", group: "reviewing", section: "reviewing", key: "rev:" + i, task: reviewing[i].task || "", link: reviewing[i].link || "" });
-			}
-		}
-	}
 	const idle = v.idle || [];
 	if (idle.length > 0) {
 		out.push({ kind: "section", group: "idle", section: "idle", key: "sec:idle" });
@@ -278,6 +260,24 @@ export function agentsItems(view, mode, opts) {
 		if (isOpen("recent", true)) {
 			for (let i = 0; i < recent.length; i++) {
 				out.push({ kind: "recent", group: "recent", section: "recent", key: "rec:" + i, task: recent[i].task || "", link: recent[i].link || "" });
+			}
+		}
+	}
+	const queued = v.queued || [];
+	if (queued.length > 0) {
+		out.push({ kind: "section", group: "queued", section: "queued", key: "sec:queued" });
+		if (isOpen("queued", true)) {
+			for (let i = 0; i < queued.length; i++) {
+				out.push({ kind: "queued", group: "queued", section: "queued", key: "q:" + i, task: queued[i].task || "", link: queued[i].link || "" });
+			}
+		}
+	}
+	const reviewing = v.reviewing || [];
+	if (reviewing.length > 0) {
+		out.push({ kind: "section", group: "reviewing", section: "reviewing", key: "sec:reviewing" });
+		if (isOpen("reviewing", true)) {
+			for (let i = 0; i < reviewing.length; i++) {
+				out.push({ kind: "reviewing", group: "reviewing", section: "reviewing", key: "rev:" + i, task: reviewing[i].task || "", link: reviewing[i].link || "" });
 			}
 		}
 	}

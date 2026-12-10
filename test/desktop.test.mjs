@@ -1855,18 +1855,19 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(actClosed, [
 		"sec:needs", "need:0",
 		"sec:working", "work:0",
-		"sec:queued", "q:0", "q:1", "q:2", "q:3",
-		"sec:reviewing", "rev:0",
 		"sec:idle",
 		"sec:recent", "rec:0",
+		"sec:queued", "q:0", "q:1", "q:2", "q:3",
+		"sec:reviewing", "rev:0",
 	]);
 	const actCollapsed = K.agentsItems(aView, "activity", { openSections: { needs: false, working: false, queued: false, reviewing: false, idle: false, recent: false } });
-	assert.deepEqual(actCollapsed.map(x => x.key), ["sec:needs", "sec:working", "sec:queued", "sec:reviewing", "sec:idle", "sec:recent"]);
+	assert.deepEqual(actCollapsed.map(x => x.key), ["sec:needs", "sec:working", "sec:idle", "sec:recent", "sec:queued", "sec:reviewing"], "the floor's order: your move, at work, resting, earlier today, then the queue");
 	const actItems = K.agentsItems(aView, "activity", { openSections: { needs: true, working: true, queued: true, reviewing: true, idle: false, recent: true } });
 	assert.equal(actItems[K.stepGroup(actItems, 0, 1)].key, "sec:working");
-	assert.equal(actItems[K.stepGroup(actItems, 4, 1)].key, "sec:reviewing");
-	assert.equal(actItems[K.stepGroup(actItems, 9, 1)].key, "sec:idle");
-	assert.equal(actItems[K.stepGroup(actItems, 11, 1)].key, "sec:recent");
+	assert.equal(actItems[K.stepGroup(actItems, 2, 1)].key, "sec:idle");
+	assert.equal(actItems[K.stepGroup(actItems, 4, 1)].key, "sec:recent");
+	assert.equal(actItems[K.stepGroup(actItems, 6, 1)].key, "sec:queued");
+	assert.equal(actItems[K.stepGroup(actItems, 11, 1)].key, "sec:reviewing");
 	const actOpen = K.agentsItems(aView, "activity", { openSections: { idle: true } }).map(x => x.key);
 	assert.ok(actOpen.includes("q:3"));
 	assert.ok(actOpen.includes("idle:0"));

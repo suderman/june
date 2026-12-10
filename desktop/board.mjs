@@ -812,27 +812,35 @@ export function rosterView(agents, now) {
  * `user` signs the user's Dialog entries.
  */
 export function agentsView(agents, now, today, user, pending) {
-	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [] };
+	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [], rail: { move: [], walk: [], rest: [] } };
 	agents = withPending(agents, pending, user);
 	const rv = rosterView(agents, now);
 	const tasks = agents.tasks;
 	// A review the user just opened is seen before the daemon says so.
 	const seen = pending?.seen ?? [];
 	const workerOf = (key) => agents.workers.find((w) => w.taskKey === key);
+	// A worker in a roster clanker's terminal, or labelled with its slug, is that clanker by name.
+	const clankerAt = (w) =>
+		rv.cards.find((c) => c.terminal !== "" && c.terminal === `${w.host}/${w.terminal}`) ??
+		(w.rosterAgent ? rv.cards.find((c) => c.slug === w.rosterAgent) : undefined);
 	const needs = agents.needs.filter((n) => n.kind === "blocked" || !seen.includes(n.task)).map((n) => {
 		const task = n.task ? tasks[n.task] : undefined;
 		if (n.kind === "blocked") {
 			const w = agents.workers.find((x) => x.host === n.worker?.host && x.terminal === n.worker?.terminal);
+			const card = w ? clankerAt(w) : undefined;
 			return {
-				key: `blocked|${n.worker?.host}|${n.worker?.terminal}`, task: n.task ?? "", level: 1, kind: n.kind, label: "NEEDS PERMISSION",
-				title: task?.title ?? w?.title ?? w?.cwd ?? "an agent", line: w?.title ?? "", harness: harnessOf(w?.agent),
+				key: `blocked|${n.worker?.host}|${n.worker?.terminal}`, task: n.task ?? "", level: 1, kind: n.kind, label: "NEEDS PERMISSION", tag: "ALLOW?", mark: "!",
+				title: task?.title ?? w?.title ?? w?.cwd ?? "an agent", line: w?.line ?? (w?.tail?.length ? w.tail[w.tail.length - 1].trim() : undefined) ?? w?.title ?? "", harness: harnessOf(w?.agent),
+				name: card ? card.name : String(w?.agent ?? ""), state: task?.state ?? "",
 				where: `${n.worker?.host} · ${n.worker?.terminal}`, action: "Open in Herdr", link: w?.herdrLink ?? null,
 			};
 		}
 		const w = workerOf(n.task);
+		const card = w ? clankerAt(w) : rv.cards.find((c) => c.slug === taskAgent(task));
 		return {
 			key: `${n.kind}|${n.task}`, task: n.task, level: n.level, kind: n.kind,
-			label: n.kind === "asks" ? "ASKS YOU" : "READY FOR YOUR REVIEW",
+			label: n.kind === "asks" ? "ASKS YOU" : "READY FOR YOUR REVIEW", tag: n.kind === "asks" ? "ASKS" : "REVIEW", mark: "?",
+			name: card ? card.name : String(taskAgent(task) ?? ""), state: task?.state ?? "",
 			title: task?.title ?? n.task,
 			line: n.kind === "asks" ? lastWord(task, user) : (task?.headline?.text ?? ""),
 			harness: harnessOf(taskAgent(task)),
@@ -841,10 +849,6 @@ export function agentsView(agents, now, today, user, pending) {
 		};
 	});
 	const blocked = new Set(needs.filter((n) => n.kind === "blocked").map((n) => n.key));
-	// A worker in a roster clanker's terminal, or labelled with its slug, is that clanker by name.
-	const clankerAt = (w) =>
-		rv.cards.find((c) => c.terminal !== "" && c.terminal === `${w.host}/${w.terminal}`) ??
-		(w.rosterAgent ? rv.cards.find((c) => c.slug === w.rosterAgent) : undefined);
 	const worker = (w) => {
 		const task = w.taskKey ? tasks[w.taskKey] : undefined;
 		const place = String(w.cwd ?? "").split("/").filter((s) => s !== "");
@@ -852,12 +856,18 @@ export function agentsView(agents, now, today, user, pending) {
 		return {
 			key: `${w.host}|${w.terminal}`, host: w.host, task: w.taskKey ?? "", harness: harnessOf(w.agent), status: w.status,
 			title: task?.title ?? w.title ?? (place.length ? place[place.length - 1] : w.terminal),
-			name: card ? card.name : "", agent: String(w.agent ?? ""),
+			name: card ? card.name : "", agent: String(w.agent ?? ""), clanker: card !== undefined,
 			where: `${card ? card.name + " · " : ""}${w.agent} · ${w.host}/${w.terminal}`, link: w.herdrLink ?? null,
+			// What the floor shows of it: its own words, else its task's last report; its screen's last lines; how long
+			// it has been at it; and the state and project of its task.
+			line: w.line ?? task?.headline?.text ?? "", tail: Array.isArray(w.tail) ? w.tail : [],
+			age: typeof w.changedAt === "number" ? since(w.changedAt, now) : "", state: task?.state ?? "", project: task?.project ?? "",
 		};
 	};
 	const working = agents.workers.filter((w) => w.status === "working").map(worker);
-	const idle = agents.workers.filter((w) => w.status !== "working" && !blocked.has(`blocked|${w.host}|${w.terminal}`)).map(worker);
+	// Resting: named clankers first, then raw sessions, each in the order hc lists them.
+	const idle = agents.workers.filter((w) => w.status !== "working" && !blocked.has(`blocked|${w.host}|${w.terminal}`)).map(worker)
+		.sort((a, b) => Number(b.clanker) - Number(a.clanker));
 	const queued = agents.queued.map((key) => {
 		const t = tasks[key];
 		const dep = t.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
@@ -869,11 +879,19 @@ export function agentsView(agents, now, today, user, pending) {
 	});
 	const recent = agents.recent.map((key) => {
 		const t = tasks[key];
-		return { key, task: key, title: t.title, state: t.state, harness: harnessOf(taskAgent(t)), line: t.headline?.text ?? "", when: t.headline?.at ? since(t.headline.at, now) : "", link: taskLink(t) };
+		const card = rv.cards.find((c) => c.slug === taskAgent(t));
+		return { key, task: key, title: t.title, state: t.state, harness: harnessOf(taskAgent(t)), name: card ? card.name : String(taskAgent(t) ?? ""), line: t.headline?.text ?? "", when: t.headline?.at ? since(t.headline.at, now) : "", link: taskLink(t) };
 	});
 	const hosts = agents.hosts.filter((h) => h.ok).map((h) => h.host);
-	const summary = `${working.length} at work${hosts.length ? ` · ${hosts.join(", ")} online` : ""}`;
 	const down = agents.hosts.filter((h) => !h.ok).map((h) => h.host);
+	const summary = [`${working.length} at work`, ...(needs.length ? [`${needs.length} your move`] : []), ...down.map((h) => `${h} out of reach`)].join(" · ");
+	// The patrol rail: who wants the user at its left, who works pacing the middle, named clankers at rest on the right.
+	const head = (x, mood) => ({ key: x.key, name: x.name || x.agent || "", harness: x.harness, mood, mark: x.mark ?? "", task: x.task ?? "", link: x.link ?? "" });
+	const rail = {
+		move: needs.slice(0, 3).map((n) => head(n, "alert")),
+		walk: working.slice(0, 4).map((w) => head(w, "work")),
+		rest: idle.filter((w) => w.clanker).slice(0, 3).map((w) => head(w, "rest")),
+	};
 	// Each host work goes to, as the hosts tab lists it: reachable or not, its sessions, and the clankers that work there.
 	const hostRows = agents.hosts.map((h) => {
 		const sessions = [...working, ...idle].filter((w) => w.host === h.host);
@@ -892,7 +910,7 @@ export function agentsView(agents, now, today, user, pending) {
 		};
 	});
 	for (const list of [needs, working, idle, queued, reviewing, recent]) uniqueKeys(list);
-	return { summary, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, rosterLeaderboard: rv.leaderboard, rosterHasStats: rv.hasStats, rosterHosts: rv.hosts };
+	return { summary, rail, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, rosterLeaderboard: rv.leaderboard, rosterHasStats: rv.hasStats, rosterHosts: rv.hosts };
 }
 
 /** Who wrote a Dialog entry, for how it is drawn: the user, June, the dispatcher, or an agent. */

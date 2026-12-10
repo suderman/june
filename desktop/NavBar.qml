@@ -20,7 +20,7 @@ Item {
 
   readonly property var items: [
     { kind: "terminal", tip: "Terminal (Alt+1)", app: "terminal" },
-    { kind: "agents", tip: "Agents (Alt+2)", page: "agents" },
+    { kind: "agents", tip: "Floor (Alt+2)", page: "agents" },
     { kind: "chat", tip: "Chat (Alt+3)", page: "chat" },
     { kind: "projects", tip: "Projects (Alt+4)", page: "projects" },
     { kind: "editor", tip: "Editor (Alt+5)", app: "editor" },

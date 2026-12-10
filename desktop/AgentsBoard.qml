@@ -216,6 +216,8 @@ Item {
     if (it.kind === "clanker") { board.rosterNew = false; board.rosterSlug = it.slug; return; }
     if (it.kind === "section") { board.toggleSection(it.section); return; }
     if (it.kind === "need") { board.show(it.task, ""); return; }
+    // On the floor a working session opens its terminal; its task strip opens the task.
+    if (it.kind === "working" && it.link !== "") { board.open(it.link); return; }
     board.show(it.task, it.link);
   }
   function foldCurrent() {
@@ -269,6 +271,13 @@ Item {
     else if (hostKey !== "") hostKey = "";
     else return false;
     return true;
+  }
+
+  // A clanker on the rail: one at work or blocked opens its session; one with a question or a review, its task.
+  function pickHead(head) {
+    if (head.mood === "alert" && head.task !== "" && head.mark !== "!") board.show(head.task, head.link);
+    else if (head.link !== "") board.open(head.link);
+    else board.show(head.task, "");
   }
 
   // A row with a task opens its page; one without opens where it can.
@@ -389,7 +398,7 @@ Item {
     sections: [
       { id: "hosts", label: "hosts" },
       { id: "clankers", label: (board.view.roster ?? []).length > 0 ? "clankers " + board.view.roster.length : "clankers" },
-      { id: "activity", label: "activity", badge: board.view.needs.length },
+      { id: "activity", label: "floor", badge: board.view.needs.length },
     ]
     current: board.mode
     // Another section puts away the open sheet, which belongs to the one left.
@@ -414,7 +423,7 @@ Item {
         visible: !board.compact
         width: parent.width
         height: mastheadText.implicitHeight + summary.implicitHeight + 2
-        Words { id: mastheadText; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "agents"; color: Theme.pageInk }
+        Words { id: mastheadText; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + (board.mode === "activity" ? "floor" : "agents"); color: Theme.pageInk }
         Words {
           id: summary
           anchors.top: mastheadText.bottom
@@ -435,6 +444,14 @@ Item {
           TabIcon { anchors.centerIn: parent; width: 20; height: 20; kind: "terminal"; on: false; ink: termHover.containsMouse ? Theme.pageInk : Theme.muted; paper: Theme.paper }
           MouseArea { id: termHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.launchTerminal() }
         }
+      }
+
+      // ---- THE FLOOR: its patrol rail of clankers ----
+      FloorRail {
+        visible: board.mode === "activity" && board.loaded
+        width: parent.width
+        heads: board.view.rail ?? ({ move: [], walk: [], rest: [] })
+        onPicked: head => board.pickHead(head)
       }
 
       // ---- HOSTS: where work goes, from the agents board ----
@@ -521,7 +538,7 @@ Item {
 
         SectionRule {
           id: needsRule
-          text: "NEEDS YOU · " + board.view.needs.length
+          text: "YOUR MOVE · " + board.view.needs.length
           alert: true
           collapsible: true
           expanded: board.sectionOpen("needs")
@@ -553,7 +570,7 @@ Item {
 
         SectionRule {
           id: workingRule
-          text: "WORKING · " + board.view.working.length
+          text: "AT WORK · " + board.view.working.length
           collapsible: true
           expanded: board.sectionOpen("working")
           visible: board.view.working.length > 0
@@ -561,20 +578,71 @@ Item {
           onSelectedChanged: if (selected) board.ensureVisible(workingRule)
           onClicked: board.toggleSection("working")
         }
+        Repeater {
+          model: board.sectionOpen("working") ? board.view.working : []
+          delegate: WorkTile {
+            id: workTile
+            required property var modelData
+            required property int index
+            work: modelData
+            selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "work:" + index
+            onSelectedChanged: if (selected) board.ensureVisible(workTile)
+            width: column.width
+          }
+        }
+
+        SectionRule {
+          id: idleRule
+          visible: board.view.idle.length > 0
+          collapsible: true
+          expanded: board.sectionOpen("idle")
+          selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "sec:idle"
+          onSelectedChanged: if (selected) board.ensureVisible(idleRule)
+          text: "RESTING · " + board.view.idle.length
+          onClicked: board.toggleSection("idle")
+        }
         Pad {
-          visible: board.sectionOpen("working") && board.view.working.length > 0
+          visible: board.sectionOpen("idle") && board.view.idle.length > 0
           Repeater {
-            model: board.sectionOpen("working") ? board.view.working : []
+            model: board.sectionOpen("idle") ? board.view.idle : []
             delegate: StubRow {
-              id: workRow
+              id: idleRow
               required property var modelData
               required property int index
               first: index === 0
-              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "work:" + index
-              onSelectedChanged: if (selected) board.ensureVisible(workRow)
-              title: modelData.title; meta: modelData.where; harness: modelData.harness; artSize: 30
+              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "idle:" + index
+              onSelectedChanged: if (selected) board.ensureVisible(idleRow)
+              title: modelData.title; meta: modelData.where + " · " + modelData.status; harness: modelData.harness; artSize: 24
               opens: (modelData.link ?? "") !== "" || (modelData.task ?? "") !== ""
               onClicked: board.show(modelData.task ?? "", modelData.link ?? "")
+            }
+          }
+        }
+
+        SectionRule {
+          id: recentRule
+          text: "EARLIER TODAY · " + board.view.recent.length
+          collapsible: true
+          expanded: board.sectionOpen("recent")
+          visible: board.view.recent.length > 0
+          selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "sec:recent"
+          onSelectedChanged: if (selected) board.ensureVisible(recentRule)
+          onClicked: board.toggleSection("recent")
+        }
+        Pad {
+          visible: board.sectionOpen("recent") && board.view.recent.length > 0
+          Repeater {
+            model: board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
+            delegate: StubRow {
+              id: recRow
+              required property var modelData
+              required property int index
+              first: index === 0
+              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "rec:" + index
+              onSelectedChanged: if (selected) board.ensureVisible(recRow)
+              title: modelData.title; stamp: modelData.state; quote: modelData.line
+              meta: modelData.when ? modelData.when + " ago" : ""
+              onClicked: board.show(modelData.task, modelData.link ?? "")
             }
           }
         }
@@ -634,62 +702,6 @@ Item {
           }
         }
 
-        SectionRule {
-          id: idleRule
-          visible: board.view.idle.length > 0
-          collapsible: true
-          expanded: board.sectionOpen("idle")
-          selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "sec:idle"
-          onSelectedChanged: if (selected) board.ensureVisible(idleRule)
-          text: "IDLE · " + board.view.idle.length
-          onClicked: board.toggleSection("idle")
-        }
-        Pad {
-          visible: board.sectionOpen("idle") && board.view.idle.length > 0
-          Repeater {
-            model: board.sectionOpen("idle") ? board.view.idle : []
-            delegate: StubRow {
-              id: idleRow
-              required property var modelData
-              required property int index
-              first: index === 0
-              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "idle:" + index
-              onSelectedChanged: if (selected) board.ensureVisible(idleRow)
-              title: modelData.title; meta: modelData.where + " · " + modelData.status; harness: modelData.harness; artSize: 24
-              opens: (modelData.link ?? "") !== "" || (modelData.task ?? "") !== ""
-              onClicked: board.show(modelData.task ?? "", modelData.link ?? "")
-            }
-          }
-        }
-
-        SectionRule {
-          id: recentRule
-          text: "REPORTED TODAY · " + board.view.recent.length
-          collapsible: true
-          expanded: board.sectionOpen("recent")
-          visible: board.view.recent.length > 0
-          selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "sec:recent"
-          onSelectedChanged: if (selected) board.ensureVisible(recentRule)
-          onClicked: board.toggleSection("recent")
-        }
-        Pad {
-          visible: board.sectionOpen("recent") && board.view.recent.length > 0
-          Repeater {
-            model: board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
-            delegate: StubRow {
-              id: recRow
-              required property var modelData
-              required property int index
-              first: index === 0
-              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "rec:" + index
-              onSelectedChanged: if (selected) board.ensureVisible(recRow)
-              title: modelData.title; stamp: modelData.state; quote: modelData.line
-              meta: modelData.when ? modelData.when + " ago" : ""
-              onClicked: board.show(modelData.task, modelData.link ?? "")
-            }
-          }
-        }
-
         Words {
           visible: board.view.down.length > 0
           width: parent.width
@@ -725,7 +737,7 @@ Item {
       width: parent.width
       spacing: 6
       bottomPadding: 8
-      Band { label: card.need.label; Words { role: "number"; text: card.need.where; color: Theme.surfaceMuted; rightPadding: 4 } }
+      Band { label: (card.need.name ? card.need.name + " · " : "") + card.need.label; Words { role: "number"; text: card.need.where; color: Theme.surfaceMuted; rightPadding: 4 } }
       Row {
         x: 10
         width: parent.width - 20
@@ -765,6 +777,76 @@ Item {
           onClicked: session ? board.open(card.need.link) : board.show(card.need.task, card.need.link)
         }
       }
+    }
+  }
+
+  // A session at work, as a tile: who and where, how long, its task's title, its own last words, the last lines of its
+  // screen, and a strip with its task's key that opens the task. The tile itself opens the session's terminal.
+  component WorkTile: Item {
+    id: tile
+    property var work
+    property bool selected: false
+    height: tileBody.implicitHeight
+    Inked { anchors.fill: parent; edge: tile.selected ? Theme.accent : Theme.edge; lift: 3; lineWidth: tile.selected ? 2.5 : 2 }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: tile.selected || tileHover.containsMouse; color: tile.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
+    MouseArea { id: tileHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tile.work.link ? board.open(tile.work.link) : board.show(tile.work.task, "") }
+    Column {
+      id: tileBody
+      width: parent.width
+      spacing: 6
+      topPadding: 10
+      Item {
+        x: 12; width: parent.width - 24; height: whoRow.height
+        Row {
+          id: whoRow
+          spacing: 6
+          Clanker { size: 22; claws: false; harness: tile.work.harness; mood: "work"; anchors.verticalCenter: parent.verticalCenter }
+          Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: tile.work.name !== "" ? tile.work.name : tile.work.agent; color: Theme.harnessTone(tile.work.harness) }
+          Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: "· " + tile.work.agent + " · " + tile.work.host + "/" + tile.work.key.split("|")[1]; color: Theme.surfaceMuted }
+        }
+        Words { anchors.right: parent.right; anchors.verticalCenter: whoRow.verticalCenter; role: "number"; text: (Theme.consoleLook ? "" : "● ") + tile.work.age; color: Theme.tone("AUTO"); visible: tile.work.age !== "" }
+      }
+      Words { x: 12; width: parent.width - 24; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: tile.work.title }
+      Words {
+        visible: tile.work.line !== ""
+        x: 12; width: parent.width - 24
+        role: "lettering"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+        text: "“" + tile.work.line + "”"
+        color: Qt.alpha(Theme.surfaceInk, 0.9)
+      }
+      // Its screen's last lines, in the terminal's own face.
+      Rectangle {
+        visible: tile.work.tail.length > 0
+        x: 12; width: parent.width - 24
+        height: tailText.implicitHeight + 12
+        radius: 6
+        color: Theme.consoleLook ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.neon ? "#0e0b18" : "#1b1a1f"
+        Text {
+          id: tailText
+          x: 8; y: 6; width: parent.width - 16
+          text: tile.work.tail.join("\n")
+          elide: Text.ElideRight
+          maximumLineCount: 4
+          font.family: "monospace"; font.pixelSize: 11
+          color: Theme.consoleLook ? Theme.surfaceMuted : "#c9c3da"
+        }
+      }
+      // The task strip: its key and project; opens the task's page over the board.
+      Item {
+        visible: tile.work.task !== ""
+        width: parent.width; height: 34
+        Rectangle { width: parent.width; height: 1; color: Theme.rule }
+        Rectangle { anchors.fill: parent; anchors.topMargin: 1; visible: stripHover.containsMouse; color: Qt.alpha(Theme.surfaceInk, 0.05) }
+        Row {
+          x: 12; anchors.verticalCenter: parent.verticalCenter
+          spacing: 8
+          StateKey { size: 18; orgState: tile.work.state; anchors.verticalCenter: parent.verticalCenter }
+          Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: tile.work.project; color: Theme.surfaceMuted }
+        }
+        Words { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; role: "label"; text: "task ›"; color: Theme.accent }
+        MouseArea { id: stripHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.show(tile.work.task, "") }
+      }
+      Item { visible: tile.work.task === ""; width: 1; height: 4 }
     }
   }
 }

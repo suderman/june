@@ -124,7 +124,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 		harnesses: [{ harness: "claude", battery: { account: "claude1", weekly: 80, hours: 30, rate: 1 } }],
 		workers: [
 			{ host: "kit", terminal: "t7", agent: "pi", status: "blocked", cwd: "/w", title: "Allow: systemctl stop?", herdrLink: "herdr:kit/pi:s@t7", taskKey: "id:run" },
-			{ host: "kit", terminal: "t9", agent: "claude", status: "working", cwd: "/home/jon/src/demo", taskKey: "id:build" },
+			{ host: "kit", terminal: "t9", agent: "claude", status: "working", cwd: "/home/jon/src/demo", taskKey: "id:build", line: "Types check. Now the display side.", tail: ["● Bash(npm test)", "✻ Working…"], changedAt: now - 540_000 },
 			{ host: "kit", terminal: "t2", agent: "pi", status: "idle", cwd: "/home/jon/org" },
 		],
 		needs: [
@@ -153,7 +153,10 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(v.idle.map((w) => [w.title, w.link]), [["org", null]], "a blocked worker is a need, not idle; a bare terminal names its directory");
 	assert.deepEqual(v.queued.map((q) => [q.title, q.who, q.when]), [["Steady", "pi on kit", "today 23:30"]]);
 	assert.deepEqual(v.recent.map((r) => [r.title, r.when]), [["Report", "2 h"]]);
-	assert.equal(v.summary, "1 at work · kit online");
+	assert.equal(v.summary, "1 at work · 3 your move · cog out of reach");
+	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "PROG"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
+	assert.deepEqual(v.needs.map((n) => [n.tag, n.mark]), [["ALLOW?", "!"], ["ASKS", "?"], ["REVIEW", "?"]]);
+	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest], [["alert", "alert", "alert"], [["claude", "work", ""]], []], "the rail: who wants the user, who works, and named clankers at rest (none here)");
 	assert.deepEqual(v.down, ["cog"]);
 	assert.deepEqual(v.hosts.map((h) => [h.host, h.ok, h.meta, h.error, h.sessions.map((w) => w.key)]), [
 		["kit", true, "1 working · 2 sessions · cpu 15%", "", ["kit|t9", "kit|t2"]],
