@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, renameSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -327,6 +328,42 @@ test("a directory two levels above an agenda file, replaced, is watched again at
 	await writeFile(file, "EVAL");
 	await until(async () => (await state()) === "EVAL", 4_000);
 	assert.ok(f.exports > exports);
+});
+
+test("a directory replaced around an agenda file's own moved-back directory is watched again", async (t) => {
+	const { file, state } = await liveFile(t);
+	const project = dirname(file), org = dirname(project);
+	// The project directory keeps its inode; only the one above it is new. Done at once, as a sync tool would, so every
+	// event about it arrives after the project directory is back.
+	renameSync(org, `${org}-old`);
+	mkdirSync(org);
+	renameSync(join(`${org}-old`, "project"), project);
+	await new Promise((r) => setTimeout(r, 2_500));
+	// Only a watcher on the new directory above can see this one go.
+	await rename(project, `${project}-old`);
+	await mkdir(project);
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 4_000);
+});
+
+test("an Org root of / still watches the agenda files", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const list = join(tmp.dir, "state", "agenda-files"), file = join(tmp.dir, "org", "project", "tasks.org");
+	await mkdir(dirname(list), { recursive: true });
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, "TODO");
+	await writeFile(list, file);
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/", agendaFiles: list } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })),
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), agendaMs: 600_000,
+		run: async () => JSON.stringify({ today: "2026-12-10", days: [], tasks: { "id:t": { file, line: 1, level: 1, title: "Fixture", state: await readFile(file, "utf8"), id: "t", tags: [], path: [], sessions: [] } } }) });
+	t.after(() => boards.stop());
+	boards.watchAgenda();
+	const state = async () => (await boards.agenda()).value.tasks["id:t"]?.state;
+	await until(async () => (await state()) === "TODO");
+	await writeFile(file, "HOLD");
+	await until(async () => (await state()) === "HOLD", 4_000);
 });
 
 test("the next midnight is found across clock changes and in any zone", () => {

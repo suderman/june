@@ -5,7 +5,7 @@ import { states, type TaskState } from "./task-states.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus, type Quota, type SlotStatus } from "./accounts.ts";
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
@@ -644,16 +644,18 @@ export class Boards {
 	 * way renamed, replaced or created is watched again at once. */
 	#watch(): void {
 		const list = this.#o.config.org.agendaFiles;
-		const root = this.#o.config.org.root.replace(/\/+$/, "");
+		const root = resolve(this.#o.config.org.root);
+		const under = root.endsWith("/") ? root : `${root}/`;
 		const files = this.#listed() ?? new Set<string>();
 		const dirs = new Set([...files].map((f) => dirname(f)));
 		dirs.add(dirname(list));
 		const way = new Set<string>();
 		for (let dir of dirs) {
 			way.add(dir);
-			while (dir.startsWith(`${root}/`)) way.add((dir = dirname(dir)));
+			for (let up = dirname(dir); dir.startsWith(under) && up !== dir; up = dirname(dir)) way.add((dir = up));
 		}
-		this.#watchedDirs = new Map([...dirs].map((dir) => [dir, identity(dir)]));
+		// Every directory on the way, since one can be replaced while the agenda files' own directories are moved back into it.
+		this.#watchedDirs = new Map([...way].map((dir) => [dir, identity(dir)]));
 		for (const dir of new Set([...way, ...[...way].map((d) => dirname(d))])) {
 			try {
 				this.#watchers.push(watch(dir, (_event, name) => {
