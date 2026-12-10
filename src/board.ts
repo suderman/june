@@ -334,9 +334,13 @@ const RULE = /^\s*[─━]{8,}\s*$/;
 /** A harness's own narration: Claude's ● and Codex's • at the start of a line, but not its tool calls, summaries or Claude's feedback survey. */
 const SAID = /^[●•] (?!(?:[A-Z][\w-]*\(|Ran |Read |Edited |Explored |Called |Searched |Updated |Waited |Wrote |Listed |Fetched |Added |Deleted |How is Claude doing))/;
 
+/** A tool call's output, which every harness hangs under its call on a branch: Claude's ⎿, Codex's └ and the like. */
+const BRANCH = /^\s*[⎿└├│╰]/;
+
 /**
  * What a session's screen says of its work: LINE, its latest narration (Claude's ● or Codex's • paragraph, joined and
- * cut to a sentence's length), and TAIL, the last lines above its input box. Pi and other harnesses mark no
+ * cut to a sentence's length), and TAIL, the last lines above its input box. A bulleted line with a branch under it
+ * is a tool call, whatever its words (Claude heads a command with its description), not narration. Pi and other harnesses mark no
  * narration, so they give a tail only. Control characters are dropped; nothing here is parsed further.
  */
 export function narration(screen: string, tailLines = 4): { line?: string; tail: string[] } {
@@ -353,7 +357,9 @@ export function narration(screen: string, tailLines = 4): { line?: string; tail:
 	for (let i = body.length - 1; i >= 0; i--) {
 		if (!SAID.test(body[i]!)) continue;
 		const parts = [body[i]!.slice(2).trim()];
-		for (let j = i + 1; j < body.length && /^ {2}\S/.test(body[j]!) && !/^ {2}[-•*] /.test(body[j]!); j++) parts.push(body[j]!.trim());
+		let j = i + 1;
+		for (; j < body.length && /^ {2}\S/.test(body[j]!) && !/^ {2}[-•*] /.test(body[j]!) && !BRANCH.test(body[j]!); j++) parts.push(body[j]!.trim());
+		if (j < body.length && BRANCH.test(body[j]!)) continue;
 		const text = parts.join(" ").replace(/\s+/g, " ");
 		line = text.length > 240 ? `${text.slice(0, 239)}…` : text;
 		break;

@@ -709,4 +709,7 @@ test("a session's screen gives the floor its latest narration and the last lines
 	assert.deepEqual(narration("just output\nno box at all"), { tail: ["just output", "no box at all"] });
 	assert.equal(narration(`● ${"x".repeat(300)}`).line!.length, 240, "a long narration is cut");
 	assert.equal(narration("● Pushed to main.\n\n● How is Claude doing this session? (optional)\n  1: Bad 2: Fine 3: Good 0: Dismiss").line, "Pushed to main.", "Claude's feedback survey is not narration");
+	const described = `● Checking the cache.\n\n● Note the tail fix and CI repair in june.org\n  ⎿  $ F=~/org/june.org; python3 - "$F" <<'EOF'\n     import sys\n${"─".repeat(40)}\n❯ \n${"─".repeat(40)}\n`;
+	assert.equal(narration(described).line, "Checking the cache.", "a command Claude heads with its description is a tool call, not narration");
+	assert.equal(narration("• I'll look at the log.\n\n• Looking up the tag\n  └ 0.9.4 tagged upstream\n").line, "I'll look at the log.", "so is one of Codex's");
 });
