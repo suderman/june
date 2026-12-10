@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES, rank } from "../src/accounts.ts";
-import { agyLaunchModel, assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
+import { accountBatteries, agyLaunchModel, assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -558,4 +558,29 @@ test("editClanker keeps a card's :TASKS: when the editor does not send it", asyn
 	editClanker(tmp.dir, { action: "save", original: "pax", name: "Pax", host: "kit", harness: "pi", instructions: "Careful." });
 	assert.equal(readClankers(tmp.dir)[0]!.tasks, 2);
 	assert.throws(() => editClanker(tmp.dir, { action: "save", original: "pax", name: "Pax", host: "kit", harness: "pi", tasks: 0 }), /tasks must be/);
+});
+
+test("the crew sheet lists every signed-in account in order with its own level, marking the one a new session would spend", () => {
+	const now = Date.UTC(2026, 11, 10, 12);
+	const s = Math.floor(now / 1000);
+	const login = (n: number, problems: string[] = [], loggedIn = true) => ({ name: `codex${n}`, harness: "codex" as const, provider: "openai" as const, number: n, label: n === 1 ? "home" : undefined, loggedIn, problems });
+	const logins = [login(1), login(2), login(3), login(4, ["no wrapper on PATH; run june accounts apply"]), login(5), login(6, [], false)];
+	const weekly = (remaining: number, hours: number) => ({ name: "Weekly", remaining, resetAt: s + hours * 3600, seconds: 604800 });
+	const five = (remaining: number) => ({ name: "5 hour", remaining, resetAt: s + 3 * 3600, seconds: 18000 });
+	const quotas = [
+		{ provider: "openai" as const, number: 1, fetched: s, windows: [weekly(70, 48), five(90)] },
+		{ provider: "openai" as const, number: 2, fetched: s, windows: [weekly(20, 2), five(80)] },
+		{ provider: "openai" as const, number: 3, fetched: s, windows: [weekly(60, 100), five(3)] },
+	];
+	const rows = accountBatteries(logins, quotas, now);
+	assert.deepEqual(rows.map((r) => r.harness), ["codex"], "harnesses with a signed-in account only");
+	const [a1, a2, a3, a4, a5] = rows[0]!.accounts;
+	assert.deepEqual(rows[0]!.accounts.map((a) => a.account), ["codex1", "codex2", "codex3", "codex4", "codex5"], "configured order, signed-out accounts left off");
+	assert.deepEqual(a1, { account: "codex1", label: "home", usable: true, weekly: 70, hours: 48, five: 90 });
+	assert.deepEqual(a2, { account: "codex2", usable: true, weekly: 20, hours: 2, five: 80, next: true }, "the best rate is the one a new session spends");
+	assert.equal(a3!.usable, false);
+	assert.match(a3!.reason!, /5 hour/, "a gated account says why, and keeps its level for display");
+	assert.equal(a3!.weekly, 60);
+	assert.deepEqual(a4, { account: "codex4", usable: false, reason: "no wrapper on PATH; run june accounts apply" });
+	assert.deepEqual(a5, { account: "codex5", usable: false, reason: "no fresh quota" }, "an unread account is listed, unread");
 });

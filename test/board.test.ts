@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { Boards, loadAgenda, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
+import { Boards, loadAgenda, narration, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -134,7 +134,9 @@ test("a client asks for the boards, and its view state then carries their revisi
 	t.after(tmp.cleanup);
 	const config = testConfig(tmp.dir);
 	const herdr = new Herdr(config.herdr, async (argv) =>
-		argv.includes("ls") ? JSON.stringify({ terminals: [{ address: "t7", agent: "pi", state: "live", status: "blocked" }] }) : JSON.stringify({ address: "t7", state: "live", labels: { "org.task": "w" } }));
+		argv.includes("ls") ? JSON.stringify({ terminals: [{ address: "t7", agent: "pi", state: "live", status: "blocked" }] })
+		: argv.includes("read") ? `● Push to main or open a branch?\n Allow git push origin main?\n${"─".repeat(40)}\n❯ \n${"─".repeat(40)}\n`
+		: JSON.stringify({ address: "t7", state: "live", labels: { "org.task": "w" } }));
 	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({ "id:w": { ...evalTask("Worker task", 1_000_000), id: "w", state: "PROG" } })), agentsMs: 50 });
 	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards });
 	const view = await attachView(tmp.paths.socket);
@@ -147,6 +149,7 @@ test("a client asks for the boards, and its view state then carries their revisi
 	const agentsReply = await client.request({ op: "agents", requestId: randomUUID() });
 	assert.ok(agentsReply.type === "agents");
 	assert.deepEqual(agentsReply.agents.needs.map((n) => [n.kind, n.task]), [["blocked", "id:w"]]);
+	assert.deepEqual([agentsReply.agents.workers[0]!.line, agentsReply.agents.workers[0]!.tail], ["Push to main or open a branch?", ["● Push to main or open a branch?", " Allow git push origin main?"]], "a blocked session's screen is read for the floor");
 	await until(() => view.state().boards?.agents === agentsReply.revision);
 	assert.equal(view.state().boards?.agenda, agendaReply.type === "agenda" ? agendaReply.revision : "");
 	const refused = await client.request({ op: "seen", requestId: randomUUID(), keys: "id:w" as never });
@@ -666,4 +669,26 @@ test("Org wall time keeps normal times and handles one-hour and half-hour DST tr
 		["Australia/Lord_Howe", "<2027-04-04 Sun 01:45>", "2027-04-03T15:15:00Z"],
 		["Australia/Lord_Howe", "<2027-10-03 Sun 02:15>", "2027-10-02T15:45:00Z"],
 	]) assert.equal(orgTime(stamp!, zone), Date.parse(instant!), `${zone} ${stamp}`);
+});
+
+test("a session's screen gives the floor its latest narration and the last lines above its input box", () => {
+	const rule = "─".repeat(60);
+	const claude = [
+		"● Read(src/board.ts)", "  ⎿  Read 40 lines",
+		"● The finding holds: batteryOf drops the weekly level when an", "  account waits on its five-hour gate.", "  - first point", "",
+		"● Bash(npm test)", "  ⎿  Running…", "",
+		"\x1b[2m✻ Working… (esc to interrupt)\x1b[0m", "",
+		"                                                    new task? /clear to save 12k tokens",
+		" queued words from the user ─", "❯ ", rule, "  ⏵⏵ bypass permissions on", "",
+	].join("\n");
+	assert.deepEqual(narration(claude), {
+		line: "The finding holds: batteryOf drops the weekly level when an account waits on its five-hour gate.",
+		tail: ["  - first point", "● Bash(npm test)", "  ⎿  Running…", "✻ Working… (esc to interrupt)"],
+	}, "tool calls are not narration; a list under it is not joined; the input box, hint and status line are cut");
+	const codex = ["• Explored", "  └ Read board.ts", "• I'll add the weekly level beside the reason.", "", "› Ask Codex", rule].join("\n");
+	assert.equal(narration(codex).line, "I'll add the weekly level beside the reason.");
+	const pi = [" Reviewed 11 emails.", " Next check December 11.", "", rule, "", rule, " pi-lens", "░▒▓ gpt ctx 11%"].join("\n");
+	assert.deepEqual(narration(pi), { tail: [" Reviewed 11 emails.", " Next check December 11."] }, "pi marks no narration: a tail only");
+	assert.deepEqual(narration("just output\nno box at all"), { tail: ["just output", "no box at all"] });
+	assert.equal(narration(`● ${"x".repeat(300)}`).line!.length, 240, "a long narration is cut");
 });

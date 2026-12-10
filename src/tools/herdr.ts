@@ -237,6 +237,10 @@ export type AgentSummary = {
 	/** When its status last changed, in Unix milliseconds: an agent waiting for a reply says "done" too, so this,
 	 * not the status, tells a live session from an old one. */
 	changedAt?: number;
+	/** What it last said of its work (narration), for a working or blocked session; the board reads it (board.ts narration). */
+	line?: string;
+	/** The last few lines of its screen above the input box, for a working or blocked session. */
+	tail?: string[];
 };
 
 function sameHost(address: string, prefix: string): boolean {

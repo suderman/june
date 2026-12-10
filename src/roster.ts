@@ -486,6 +486,44 @@ export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly
 	return Object.keys(HARNESS_TABLE).filter((h) => signed.has(h)).map((harness) => ({ harness, battery: batteryOf(harness, logins, quotas, now, models[harness]) }));
 }
 
+/** One account's level for the crew sheet: its weekly and five-hour quota left, or why none is known or usable. */
+export type AccountBattery = { account: string; label?: string; usable: boolean; weekly?: number; hours?: number; five?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
+
+/**
+ * Every signed-in account of each harness with its level, in their configured order, for the crew sheet. NEXT marks
+ * the account a new session would spend (the one batteryOf picks); an account with login problems is listed with them.
+ */
+export function accountBatteries(logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now()): { harness: string; accounts: AccountBattery[] }[] {
+	const out: { harness: string; accounts: AccountBattery[] }[] = [];
+	for (const harness of Object.keys(HARNESS_TABLE)) {
+		const mine = logins.filter((r) => r.harness === harness && r.loggedIn);
+		if (!mine.length) continue;
+		const clean = mine.filter((r) => !r.problems.length);
+		const ranked = rank(clean.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now);
+		const next = ranked.find((r) => r.usable)?.slot;
+		const accounts = mine.map((slot): AccountBattery => {
+			const label = slot.label ? { label: slot.label } : {};
+			if (slot.problems.length) return { account: slot.name, ...label, usable: false, reason: slot.problems.join("; ") };
+			const r = ranked.find((x) => x.slot === slot.name)!;
+			const b = r.budget;
+			const row = quotas.find((q) => q.provider === slot.provider && q.number === slot.number);
+			return {
+				account: slot.name, ...label, usable: r.usable,
+				...(b?.weekly !== undefined ? { weekly: b.weekly } : {}),
+				...(b?.hours !== undefined ? { hours: b.hours } : {}),
+				...(b?.five !== undefined ? { five: b.five } : {}),
+				...(r.usable ? {} : { reason: r.reason }),
+				...(row?.stale ? { stale: true as const } : {}),
+				...(b?.weeklyMissing ? { weeklyUnread: true as const } : {}),
+				...(b && b.weekly !== undefined && !b.resetAt ? { resetUnknown: true as const } : {}),
+				...(slot.name === next ? { next: true as const } : {}),
+			};
+		});
+		out.push({ harness, accounts });
+	}
+	return out;
+}
+
 /**
  * The model plain agy opens on a host, from its agy accounts' settings.json (SETTINGS, by account name; null where
  * unread or unpinned): known only when every signed-in agy account pins the same one, since the wrapper may pick any.

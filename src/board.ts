@@ -10,7 +10,7 @@ import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
-import { agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
+import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { orgTime } from "./tools/org.ts";
@@ -140,6 +140,8 @@ export type Agents = {
 	roster?: RosterEntry[];
 	/** Each harness with a login and its battery, for a raw session on any host: the same accounts are on every host. */
 	harnesses?: { harness: string; battery: RosterBattery }[];
+	/** Every signed-in account of each harness with its own level, for the crew sheet; NEXT marks the one a new session would spend. */
+	accounts?: { harness: string; accounts: AccountBattery[] }[];
 	/** Folders to offer when deploying a session (deployPlaces). */
 	places?: string[];
 };
@@ -316,6 +318,38 @@ export function parseDialog(text: string): DialogEntry[] {
 }
 
 const DAY = 86_400_000;
+
+/** A line of box rules, as every harness draws above and below its input box. */
+const RULE = /^\s*[─━]{8,}\s*$/;
+/** A harness's own narration: Claude's ● and Codex's • at the start of a line, but not its tool calls and summaries. */
+const SAID = /^[●•] (?!(?:[A-Z][\w-]*\(|Ran |Read |Edited |Explored |Called |Searched |Updated |Waited |Wrote |Listed |Fetched |Added |Deleted ))/;
+
+/**
+ * What a session's screen says of its work: LINE, its latest narration (Claude's ● or Codex's • paragraph, joined and
+ * cut to a sentence's length), and TAIL, the last lines above its input box. Pi and other harnesses mark no
+ * narration, so they give a tail only. Control characters are dropped; nothing here is parsed further.
+ */
+export function narration(screen: string, tailLines = 4): { line?: string; tail: string[] } {
+	const lines = screen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
+	// The input box and its status lines: from the last rule, up through the chrome drawn with it (rules, blank lines,
+	// the prompt, a border ending in a box edge, a right-aligned hint).
+	const chrome = (l: string) => RULE.test(l) || l.trim() === "" || /^\s*[❯>]/.test(l) || /[─╮╯│]\s*$/.test(l) || /^\s{20,}\S/.test(l);
+	let cut = lines.length;
+	for (let i = lines.length - 1; i >= 0; i--) if (RULE.test(lines[i]!)) { cut = i; break; }
+	while (cut < lines.length && cut > 0 && chrome(lines[cut - 1]!)) cut--;
+	const body = lines.slice(0, cut);
+	const tail = body.filter((l) => l.trim() !== "").slice(-tailLines).map((l) => (l.length > 200 ? `${l.slice(0, 199)}…` : l));
+	let line: string | undefined;
+	for (let i = body.length - 1; i >= 0; i--) {
+		if (!SAID.test(body[i]!)) continue;
+		const parts = [body[i]!.slice(2).trim()];
+		for (let j = i + 1; j < body.length && /^ {2}\S/.test(body[j]!) && !/^ {2}[-•*] /.test(body[j]!); j++) parts.push(body[j]!.trim());
+		const text = parts.join(" ").replace(/\s+/g, " ");
+		line = text.length > 240 ? `${text.slice(0, 239)}…` : text;
+		break;
+	}
+	return { ...(line ? { line } : {}), tail };
+}
 
 /**
  * Join live workers to their Org tasks and rank what needs the user. `seen` holds the review marks already seen
@@ -764,7 +798,13 @@ export class Boards {
 				const herdr = this.#o.herdr;
 				const results = await Promise.all(herdr.hosts().map(async (host) => {
 					try {
-						const [workers, load] = await Promise.all([herdr.agents(host), this.#load(host).catch(() => undefined), this.#agySettings(host)]);
+						const [found, load] = await Promise.all([herdr.agents(host), this.#load(host).catch(() => undefined), this.#agySettings(host)]);
+						// A working or blocked session's screen, for the floor: what it says it is doing, and its last lines.
+						const workers = await Promise.all(found.map(async (w) => {
+							if (w.status !== "working" && w.status !== "blocked") return w;
+							const screen = await Promise.resolve().then(() => herdr.read(host, w.terminal, 40)).catch(() => undefined);
+							return screen === undefined ? w : { ...w, ...narration(screen) };
+						}));
 						return { host, ok: true, workers, ...(load ? { load } : {}) };
 					} catch (error) {
 						return { host, ok: false, error: (error as Error).message.slice(0, 200), workers: [] as AgentSummary[] };
@@ -925,6 +965,7 @@ export class Boards {
 			const { roster, workers } = this.#readRoster(agenda);
 			const r = this.#roster;
 			const harnesses = r ? harnessBatteries(r.logins, r.quotas) : [];
+			const accounts = r ? accountBatteries(r.logins, r.quotas) : [];
 			// Each answering host's own: plain agy there opens its pinned model, whose group's quota it spends.
 			const hostRows = this.#workers.hosts.map((h) => {
 				if (!r || !h.ok) return h;
@@ -932,7 +973,7 @@ export class Boards {
 				return { ...h, harnesses: harnessBatteries(r.logins, r.quotas, Date.now(), model ? { agy: model } : {}) };
 			});
 			const places = deployPlaces(workers);
-			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(places.length ? { places } : {}) };
+			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}
 		const after = this.revisions();
