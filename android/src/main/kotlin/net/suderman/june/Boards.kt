@@ -672,7 +672,8 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
                                 Text(x.optString("harness"), style = p.type.row.copy(color = p.surfaceInk))
                                 EnergyGauge(x.optInt("batteryLevel", -1), x.optString("batteryTone", "unknown"), x.optString("gauge"))
                                 val account = x.optString("batteryAccount")
-                                Text(x.optString("energyText").ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // Its pool, level, reset and any wait in full: a narrow screen wraps it between phrases.
+                                Text(x.optString("energyText").ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                             // A raw session of it here: not a clanker, the harness as typed in a new terminal.
                             PressTab("deploy", { onDeploy(x.optString("harness")) }, small = true, enabled = linked)

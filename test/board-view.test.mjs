@@ -4,6 +4,9 @@ import { test } from "node:test";
 import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, agendaView, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
+/** A quota line with its no-break spaces (kept phrases) read as plain ones. */
+const plain = (s) => String(s).replace(/\u00a0/g, " ");
+
 test("three columns start balanced at 1296 px, grow together toward comfortable caps, and fall back to tabs below", () => {
 	assert.deepEqual(boardLayout(1296), { columns: true, side: 368, gap: 20, strip: 480 });
 	assert.deepEqual(boardLayout(1295), { columns: false, side: 0, gap: 20, strip: 820 });
@@ -98,7 +101,7 @@ test("the roster shapes each card with its battery tone, status label, spec line
 		["gyro", "IDLE", false, 12, "low", "12% · 3h", "kit · agy"],
 		["broken", "INVALID", false, -1, "unknown", "no login", ""],
 	]);
-	assert.deepEqual(rv.cards.map((c) => [c.stamp, c.loadout, c.energyText, c.gauge]), [
+	assert.deepEqual(rv.cards.map((c) => [c.stamp, c.loadout, plain(c.energyText), c.gauge]), [
 		["WORKING", "opus-4-7 · high", "78% · resets 2d", "[########--]"],
 		["", "medium", "40% · resets 10h", "[####------]"],
 		["", "", "12% · resets 3h", "[#---------]"],
@@ -157,7 +160,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 		["cog", false, "offline", "down", []],
 	], "each host with its sessions; a blocked worker is a need, not one of them");
 	assert.equal(v.hosts[0].loadText, "cpu 15% · 10.7 of 31.1 GB");
-	assert.deepEqual(v.hosts[0].harnesses.map((x) => [x.harness, x.batteryLevel, x.energyText]), [["claude", 80, "80% · resets 30h"]]);
+	assert.deepEqual(v.hosts[0].harnesses.map((x) => [x.harness, x.batteryLevel, plain(x.energyText)]), [["claude", 80, "80% · resets 30h"]]);
 	assert.deepEqual([v.hosts[1].harnesses, v.hosts[1].cpu, v.hosts[1].loadText], [[], -1, ""], "an offline host has no load or harnesses");
 });
 
@@ -173,15 +176,36 @@ test("a host's own harness batteries replace the shared ones; a pool shown witho
 		],
 	};
 	const v = agentsView(agents, now, "2026-11-30", "Alex");
-	assert.deepEqual(v.hosts.map((h) => h.harnesses.map((x) => [x.key, x.batteryLevel, x.energyText, x.batteryText, x.batteryAccount])), [
+	assert.deepEqual(v.hosts.map((h) => h.harnesses.map((x) => [x.key, x.batteryLevel, plain(x.energyText), x.batteryText, x.batteryAccount])), [
 		[["kit|agy", 15, "15% · resets 3d", "15% · 3d", "agy1"]],
 		[["cog|agy", 100, "Claude and GPT models: 100% · reset unknown", "Claude and GPT models: 100% · reset unknown", "agy1"]],
 		[["bot|agy", 100, "Claude and GPT models: 100% · reset unknown", "Claude and GPT models: 100% · reset unknown", "agy1"]],
 	], "kit's pinned Gemini quota; cog's unknown default shows the named pool; a daemon without host rows falls back to the shared list");
 	const stale = batteryView({ account: "agy1", weekly: 100, hours: 168, rate: 0.6, resetUnknown: true, pool: "Claude and GPT models", stale: true, fetched: now / 1000 - 720 }, now);
-	assert.deepEqual([stale.energyText, stale.batteryTone], ["Claude and GPT models: 100% · read 12 min ago", "stale"]);
-	assert.equal(batteryView({ account: "claude1", weekly: 40, hours: 168, rate: 0.2, resetUnknown: true }, now).energyText, "40% · reset unknown", "a clanker's card says so too");
-	assert.equal(batteryView({ reason: "agy1: no fresh quota" }, now).energyText, "quota unread");
+	assert.deepEqual([plain(stale.energyText), stale.batteryTone], ["Claude and GPT models: 100% · read 12 min ago", "stale"]);
+	assert.equal(plain(batteryView({ account: "claude1", weekly: 40, hours: 168, rate: 0.2, resetUnknown: true }, now).energyText), "40% · reset unknown", "a clanker's card says so too");
+	assert.equal(plain(batteryView({ reason: "agy1: no fresh quota" }, now).energyText), "quota unread");
+});
+
+test("with no weekly window reported, the weekly quota reads unread, though scoring kept the 5 hour figures", () => {
+	const now = Date.UTC(2026, 11, 9, 12);
+	const gated = { account: "agy1", weekly: 3, hours: 2, rate: 1.5, weeklyUnread: true, reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" };
+	const g = batteryView(gated, now);
+	assert.deepEqual([g.batteryLevel, g.batteryTone, g.gauge, plain(g.energyText), g.batteryText, g.batteryAccount, g.energyDetail], [-1, "unknown", "", "weekly unread · waiting: 5 hour at 3%", "weekly unread · waiting: 5 hour at 3%", "agy1", "agy1: 5 hour at 3%"]);
+	const open = batteryView({ account: "agy1", weekly: 80, hours: 5, rate: 16, weeklyUnread: true, pool: "Gemini Models" }, now);
+	assert.deepEqual([open.batteryLevel, plain(open.energyText), open.energyDetail], [-1, "Gemini Models: weekly unread", "the provider reported no weekly window"]);
+	// The roster's available flag still follows routing: the 5 hour figures stand in for scoring.
+	const rv = rosterView({ hosts: [], roster: [
+		{ card: { slug: "gated", name: "Gated", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: gated },
+		{ card: { slug: "open", name: "Open", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: { account: "agy1", weekly: 80, hours: 5, rate: 16, weeklyUnread: true } },
+	] }, now);
+	assert.deepEqual(rv.cards.map((c) => [c.slug, c.available, c.batteryLevel]), [["gated", false, -1], ["open", true, -1]]);
+});
+
+test("a quota line keeps each phrase whole, so a narrow row wraps only between phrases", () => {
+	const b = { account: "agy1", weekly: 100, hours: 168, rate: 0.6, resetUnknown: true, pool: "Claude and GPT models", reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" };
+	assert.equal(batteryView(b, 0).energyText, "Claude\u00a0and\u00a0GPT\u00a0models: 100%\u00a0· reset\u00a0unknown\u00a0· waiting:\u00a05\u00a0hour\u00a0at\u00a03%");
+	assert.equal(batteryView({ account: "c", weekly: 40, hours: 30, rate: 1 }, 0).batteryText, "40% · 30h", "batteryText stays plain");
 });
 
 test("a known weekly level that cannot be spent now still shows, with its reset and why it waits, and its clanker is not available", () => {
@@ -189,10 +213,10 @@ test("a known weekly level that cannot be spent now still shows, with its reset 
 	const gated = { account: "agy1", weekly: 40, hours: 50, rate: 0.8, reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" };
 	const empty = { account: "agy1", weekly: 0, hours: 50, rate: 0, reason: "agy1: weekly at 0%", wait: "weekly at 0%" };
 	const g = batteryView(gated, now);
-	assert.deepEqual([g.batteryLevel, g.energyText, g.batteryText, g.batteryAccount, g.batteryWaiting, g.energyDetail], [40, "40% · resets 2d · waiting: 5 hour at 3%", "40% · 2d · waiting: 5 hour at 3%", "agy1", true, "agy1: 5 hour at 3%"]);
+	assert.deepEqual([g.batteryLevel, plain(g.energyText), g.batteryText, g.batteryAccount, g.batteryWaiting, g.energyDetail], [40, "40% · resets 2d · waiting: 5 hour at 3%", "40% · 2d · waiting: 5 hour at 3%", "agy1", true, "agy1: 5 hour at 3%"]);
 	const e = batteryView(empty, now);
-	assert.deepEqual([e.batteryLevel, e.batteryTone, e.energyText, e.gauge], [0, "low", "0% · resets 2d · waiting: weekly at 0%", "[----------]"]);
-	assert.equal(batteryView({ ...gated, pool: "Gemini Models", resetUnknown: true }, now).energyText, "Gemini Models: 40% · reset unknown · waiting: 5 hour at 3%");
+	assert.deepEqual([e.batteryLevel, e.batteryTone, plain(e.energyText), e.gauge], [0, "low", "0% · resets 2d · waiting: weekly at 0%", "[----------]"]);
+	assert.equal(plain(batteryView({ ...gated, pool: "Gemini Models", resetUnknown: true }, now).energyText), "Gemini Models: 40% · reset unknown · waiting: 5 hour at 3%");
 	assert.equal(batteryView({ account: "agy1", weekly: 40, hours: 50, rate: 0.8 }, now).batteryWaiting, false);
 	const rv = rosterView({ hosts: [], roster: [
 		{ card: { slug: "gyro", name: "Gyro", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: gated },
@@ -422,13 +446,13 @@ test("a quota that could not be read says so, rather than reading as empty", () 
 	assert.equal(quotaWhy("no claude login here"), "no claude login here");
 	assert.equal(quotaWhy(""), "quota unread");
 	const rv = rosterView({ hosts: [], roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { reason: "claude1: claude1: usage endpoint rate limited" } }] });
-	assert.deepEqual([rv.cards[0].batteryTone, rv.cards[0].energyText, rv.cards[0].energyDetail], ["unknown", "quota unread (rate limited)", "claude1: usage endpoint rate limited"]);
+	assert.deepEqual([rv.cards[0].batteryTone, plain(rv.cards[0].energyText), rv.cards[0].energyDetail], ["unknown", "quota unread (rate limited)", "claude1: usage endpoint rate limited"]);
 });
 
 test("a quota level kept from the last good read is greyed and says how old it is", () => {
 	const now = Date.UTC(2026, 10, 23, 12);
 	const rv = rosterView({ hosts: [], roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { account: "claude1", weekly: 4, hours: 0.4, rate: 1, stale: true, fetched: now / 1000 - 720 } }] }, now);
-	assert.deepEqual([rv.cards[0].batteryLevel, rv.cards[0].batteryTone, rv.cards[0].energyText, rv.cards[0].batteryStale], [4, "stale", "4% · read 12 min ago", true]);
+	assert.deepEqual([rv.cards[0].batteryLevel, rv.cards[0].batteryTone, plain(rv.cards[0].energyText), rv.cards[0].batteryStale], [4, "stale", "4% · read 12 min ago", true]);
 });
 
 test("board harness colours and roster list come from shared/harnesses.mjs", () => {

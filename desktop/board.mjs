@@ -653,35 +653,44 @@ export function dialogBlocks(text) {
  * The roster cards from the agents board, shaped for both clients: status, drawn battery level and label, harness
  * colours, leaderboard stats and recent runs, and the list of known hosts for the editor.
  */
+/** Words of one phrase held together, so a wrapped quota line breaks only between phrases, after their dot. */
+const phrase = (s) => String(s).replace(/ /g, "\u00a0");
+
 /**
  * A battery (src/roster.ts RosterBattery) as the boards draw it: its level (-1 unread), tone, words with its reset,
  * the whole of why when unread, and a text gauge. A level kept from the last good read, because the newest failed, is
  * greyed with its age. Without a provider reset time it says the reset is unknown, and a quota group shown for want of
  * a known launch model is named first. A known level that cannot be spent now (its 5 hour gate, or 0% weekly) is still
- * shown, with why it waits.
+ * shown, with why it waits. Without a weekly window the figures are the 5 hour one's, kept for scoring, so the weekly
+ * quota reads as unread. energyText keeps each phrase whole (no-break spaces), for rows that wrap.
  */
 export function batteryView(b, now) {
-	const hasLevel = !!b && typeof b.weekly === "number";
+	const read = !!b && typeof b.weekly === "number";
+	const weekUnread = read && b.weeklyUnread === true;
+	const hasLevel = read && !weekUnread;
 	const level = hasLevel ? Math.max(0, Math.min(100, Math.round(b.weekly))) : -1;
 	const unknownReset = hasLevel && b.resetUnknown === true;
 	const resetWord = hasLevel && !unknownReset ? resetIn(b.hours) : "";
 	const resetText = unknownReset ? "reset unknown" : `resets ${resetWord}`;
-	const pool = hasLevel && typeof b.pool === "string" && b.pool !== "" ? `${b.pool}: ` : "";
+	const poolName = read && typeof b.pool === "string" && b.pool !== "" ? `${b.pool}:` : "";
+	const pool = poolName ? `${poolName} ` : "";
 	const stale = hasLevel && b.stale === true;
 	const age = stale && typeof b.fetched === "number" ? since(b.fetched * 1000, now ?? Date.now()) : "";
 	const cells = hasLevel ? Math.round(level / 10) : 0;
-	const waiting = hasLevel && typeof b.reason === "string" && b.reason !== "";
-	const waits = waiting ? ` · waiting: ${String(b.wait || b.reason)}` : "";
+	const waiting = read && typeof b.reason === "string" && b.reason !== "";
+	const wait = waiting ? `waiting: ${String(b.wait || b.reason)}` : "";
+	const words = weekUnread ? ["weekly unread"] : stale ? [`${level}%`, `read ${age !== "" ? age + " ago" : "earlier"}`] : hasLevel ? [`${level}%`, resetText] : [];
+	if (wait) words.push(wait);
 	return {
 		batteryLevel: level,
-		batteryText: hasLevel ? `${pool}${level}% · ${unknownReset ? resetText : resetWord}${waits}` : (b && b.reason ? String(b.reason) : ""),
-		batteryAccount: hasLevel && b.account ? String(b.account) : "",
+		batteryText: weekUnread ? `${pool}weekly unread${wait ? " · " + wait : ""}` : hasLevel ? `${pool}${level}% · ${unknownReset ? resetText : resetWord}${wait ? " · " + wait : ""}` : (b && b.reason ? String(b.reason) : ""),
+		batteryAccount: read && b.account ? String(b.account) : "",
 		batteryTone: !hasLevel ? "unknown" : stale ? "stale" : level >= 50 ? "high" : level >= 20 ? "mid" : "low",
-		energyText: stale ? `${pool}${level}% · read ${age !== "" ? age + " ago" : "earlier"}${waits}` : hasLevel ? `${pool}${level}% · ${resetText}${waits}` : b ? quotaWhy(b.reason) : "",
+		energyText: read ? (poolName ? phrase(poolName) + " " : "") + words.map(phrase).join("\u00a0· ") : b ? quotaWhy(b.reason) : "",
 		batteryStale: stale,
 		batteryWaiting: waiting,
 		// The whole of why, for a card's own page, each account named once.
-		energyDetail: hasLevel && !waiting ? "" : String(b?.reason ?? "").replace(/(\b[a-z]+\d+): \1: /g, "$1: "),
+		energyDetail: waiting || !read ? String(b?.reason ?? "").replace(/(\b[a-z]+\d+): \1: /g, "$1: ") : weekUnread ? "the provider reported no weekly window" : "",
 		gauge: hasLevel ? `[${"#".repeat(cells)}${"-".repeat(10 - cells)}]` : "",
 	};
 }

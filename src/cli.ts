@@ -1199,7 +1199,7 @@ async function agentsCommand(p: ReturnType<typeof paths>, args: string[], json: 
 		return 0;
 	}
 	const battery = (b: import("./roster.ts").RosterEntry["battery"]) =>
-		!b ? "" : "account" in b ? `${b.weekly}% weekly, ${b.resetUnknown ? "reset unknown" : `resets in ${b.hours < 48 ? `${Math.round(b.hours)}h` : `${Math.round(b.hours / 24)}d`}`}, via ${b.account}${b.reason !== undefined ? `; waits: ${b.wait}` : ""}` : b.reason;
+		!b ? "" : "account" in b && b.weeklyUnread ? `weekly unread, via ${b.account}${b.reason !== undefined ? `; waits: ${b.wait}` : ""}` : "account" in b ? `${b.weekly}% weekly, ${b.resetUnknown ? "reset unknown" : `resets in ${b.hours < 48 ? `${Math.round(b.hours)}h` : `${Math.round(b.hours / 24)}d`}`}, via ${b.account}${b.reason !== undefined ? `; waits: ${b.wait}` : ""}` : b.reason;
 	if (args[0]) {
 		const { card, status, terminal, battery: b, stats: s } = rows[0]!;
 		const runSummary = s ? `#${s.rank}${s.level !== undefined ? ` · Lv.${s.level} ${s.title ?? ""} (${s.xp ?? 0} XP)` : ""} · ${s.runs} run${s.runs === 1 ? "" : "s"} (${s.completed} ok${s.handoffs ? `, ${s.handoffs} handoff` : ""}${s.parked ? `, ${s.parked} parked` : ""}${s.avgDurationMs ? `, ${formatDuration(s.avgDurationMs)} avg` : ""})` : undefined;

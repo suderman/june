@@ -65,10 +65,14 @@ Item {
       spacing: 7
       EnergyGauge { id: energy; anchors.verticalCenter: parent.verticalCenter; level: card.entry.batteryLevel; tone: card.entry.batteryTone; gauge: card.entry.gauge ?? "" }
       Words {
+        objectName: "cardEnergy"
         width: lines.width - energy.width - 7
         anchors.verticalCenter: parent.verticalCenter
         role: "meta"
         font.weight: card.entry.batteryLevel >= 0 ? Font.Bold : Font.Medium
+        // Its pool, level, reset and any wait in full: a narrow sidebar wraps it between phrases.
+        wrapMode: Text.Wrap
+        maximumLineCount: 3
         elide: Text.ElideRight
         text: card.entry.energyText ?? ""
         color: card.entry.batteryLevel >= 0 ? Theme.surfaceInk : Theme.surfaceMuted

@@ -203,7 +203,8 @@ internal fun EnlistCard(card: JSONObject, colours: Colours, onClick: () -> Unit)
             if (energy.isNotEmpty()) Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val known = card.optInt("batteryLevel", -1) >= 0
                 EnergyGauge(card.optInt("batteryLevel", -1), card.optString("batteryTone", "unknown"), card.optString("gauge"), cell = 6.dp)
-                Text(energy, style = p.type.meta.copy(color = if (known) p.surfaceInk else p.surfaceMuted, fontWeight = if (known) FontWeight.Bold else FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Its pool, level, reset and any wait in full: a narrow screen wraps it between phrases.
+                Text(energy, style = p.type.meta.copy(color = if (known) p.surfaceInk else p.surfaceMuted, fontWeight = if (known) FontWeight.Bold else FontWeight.Medium), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             val stats = card.optString("statsLine")
             if (stats.isNotEmpty()) Text(stats, style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -250,9 +251,9 @@ internal fun FieldRow(label: String, modifier: Modifier = Modifier, last: Boolea
 
 /** A value in a field row. */
 @Composable
-internal fun FieldValue(text: String, muted: Boolean = false, mono: Boolean = false) {
+internal fun FieldValue(text: String, muted: Boolean = false, mono: Boolean = false, maxLines: Int = 2) {
     val p = LocalPalette.current
-    Text(text, style = (if (mono) p.type.number else p.type.value).copy(color = if (muted) p.surfaceMuted else p.surfaceInk), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(text, style = (if (mono) p.type.number else p.type.value).copy(color = if (muted) p.surfaceMuted else p.surfaceInk), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /** The clanker's full card: portrait, name, host, harness, model, quota, directives, history. */
@@ -284,7 +285,7 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 EnergyGauge(card.optInt("batteryLevel", -1), card.optString("batteryTone", "unknown"), card.optString("gauge"))
                 val account = card.optString("batteryAccount")
-                FieldValue(energy.ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", muted = card.optInt("batteryLevel", -1) < 0)
+                FieldValue(energy.ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", muted = card.optInt("batteryLevel", -1) < 0, maxLines = 4)
                 val detail = card.optString("energyDetail")
                 if (detail.isNotEmpty()) Text(detail, style = p.type.meta.copy(color = p.surfaceMuted))
             }

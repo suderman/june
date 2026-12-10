@@ -332,9 +332,10 @@ export const familyOf = (card: Card) => (card.harness === "agy" && card.model ? 
 /**
  * A clanker's energy from its best login's quota; STALE when that is the last good read, kept over a failed one, from
  * FETCHED (epoch s). RESETUNKNOWN when the provider gave no reset time, so HOURS is only the window's nominal length.
- * POOL names the quota group shown when no model chose it, as on a host whose launch model is unknown.
+ * POOL names the quota group shown when no model chose it, as on a host whose launch model is unknown. WEEKLYUNREAD
+ * when the provider reported no weekly window: WEEKLY, HOURS and RATE are then the 5 hour window's, for scoring only.
  */
-export type BatteryLevel = { account: string; weekly: number; hours: number; rate: number; stale?: boolean; fetched?: number; resetUnknown?: boolean; pool?: string };
+export type BatteryLevel = { account: string; weekly: number; hours: number; rate: number; stale?: boolean; fetched?: number; resetUnknown?: boolean; pool?: string; weeklyUnread?: boolean };
 /**
  * A battery is a level to spend, or a REASON none can be spent now. A spent one still carries the level it knows, for
  * display only: the account shown and WAIT, why that account waits (its 5 hour gate, or no weekly quota left).
@@ -461,11 +462,11 @@ export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas
 	if (!mine.length) return { reason: `no ${harness} login here` };
 	const ranked = rank(mine.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, model);
 	const level = (r: (typeof ranked)[number]): BatteryLevel => {
-		const { weekly, hours, rate, resetAt, group } = r.budget!;
+		const { weekly, hours, rate, resetAt, group, weeklyMissing } = r.budget!;
 		const login = mine.find((s) => s.name === r.slot);
 		const row = login && quotas.find((q) => q.provider === login.provider && q.number === login.number);
 		const stale = row?.stale ? { stale: true, ...(row.fetched ? { fetched: row.fetched } : {}) } : {};
-		return { account: r.slot, weekly: weekly!, hours: hours!, rate, ...stale, ...(resetAt ? {} : { resetUnknown: true }), ...(model === undefined && group ? { pool: group } : {}) };
+		return { account: r.slot, weekly: weekly!, hours: hours!, rate, ...stale, ...(resetAt ? {} : { resetUnknown: true }), ...(model === undefined && group ? { pool: group } : {}), ...(weeklyMissing ? { weeklyUnread: true } : {}) };
 	};
 	const best = ranked.find((r) => r.usable);
 	if (best?.budget) return level(best);

@@ -130,8 +130,12 @@ Item {
               Words { role: "row"; text: harnessRow.modelData.harness; color: Theme.surfaceInk }
               EnergyGauge { level: harnessRow.modelData.batteryLevel; tone: harnessRow.modelData.batteryTone; gauge: harnessRow.modelData.gauge }
               Words {
+                objectName: "harnessEnergy"
                 width: parent.width
                 role: "meta"
+                // Its pool, level, reset and any wait in full: a narrow sidebar wraps it between phrases.
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
                 elide: Text.ElideRight
                 text: (harnessRow.modelData.energyText || "unknown") + (harnessRow.modelData.batteryAccount ? " · " + harnessRow.modelData.batteryAccount : "")
                 color: Theme.surfaceMuted

@@ -1015,8 +1015,9 @@ async function refreshInside(
 
 /** What an account has to spend: the binding weekly window (the one with least left), the hours until it resets, and
  * the rate, weekly % per hour, at which the account would have to be spent to use it all before then. RESETAT is that
- * window's provider reset (epoch s); without one, HOURS is the window's nominal length, for scoring only. */
-export type Budget = { weekly?: number; hours?: number; rate: number; five?: number; fiveHours?: number; group?: string; missingGroup?: boolean; resetAt?: number };
+ * window's provider reset (epoch s); without one, HOURS is the window's nominal length, for scoring only. With no
+ * weekly window at all, the 5 hour one stands in for scoring, and WEEKLYMISSING says the weekly figures are not weekly. */
+export type Budget = { weekly?: number; hours?: number; rate: number; five?: number; fiveHours?: number; group?: string; missingGroup?: boolean; resetAt?: number; weeklyMissing?: boolean };
 export type BudgetTarget = string | RegExp;
 
 const EFFORT_SUFFIX = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -1109,7 +1110,8 @@ export function budget(quota: Quota, now = Date.now(), target?: BudgetTarget): B
 	const least = (ws: Window[]) => (ws.length ? ws.reduce((x, y) => (y.remaining < x.remaining ? y : x)) : undefined);
 	const compute = (windows: Window[], group?: string): Budget => {
 		const five = least(windows.filter((w) => w.name === "5 hour" || w.seconds === 18000));
-		const weekly = least(windows.filter((w) => w.seconds === 604800 || /weekly/i.test(w.name))) ?? five;
+		const week = least(windows.filter((w) => w.seconds === 604800 || /weekly/i.test(w.name)));
+		const weekly = week ?? five;
 		if (!weekly) return { rate: 0, ...(group ? { group } : {}) };
 		return {
 			weekly: weekly.remaining,
@@ -1117,6 +1119,7 @@ export function budget(quota: Quota, now = Date.now(), target?: BudgetTarget): B
 			// A quarter hour floor keeps a reset minutes away from swamping everything else.
 			rate: weekly.remaining / Math.max(hoursTo(weekly), 0.25),
 			...(weekly.resetAt ? { resetAt: weekly.resetAt } : {}),
+			...(week ? {} : { weeklyMissing: true }),
 			...(five ? { five: five.remaining, fiveHours: hoursTo(five) } : {}),
 			...(group ? { group } : {}),
 		};

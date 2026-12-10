@@ -469,6 +469,25 @@ test("a known weekly balance shows with its reset while the 5 hour gate or an em
 	assert.deepEqual(batteryOf("agy", logins, [{ ...gated[0]!, fetched: s - 3600 }], now, "gemini-4-neon"), { reason: "agy1: no fresh quota" });
 });
 
+test("a reading with only a 5 hour window is weekly unread for display, while scoring and routing keep its 5 hour figures", () => {
+	const now = Date.UTC(2026, 11, 9, 12);
+	const s = Math.floor(now / 1000);
+	const logins = [{ name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
+	const only5h = (remaining: number) => [{ provider: "google" as const, number: 1, fetched: s, groups: [{ name: "Gemini Models", models: ["Gemini 4 Neon"] }], windows: [{ name: "5 hour", remaining, resetAt: s + 2 * 3600, seconds: 18000, group: "Gemini Models" }] }];
+	const cards = parseRoster("* Gyro\n:PROPERTIES:\n:HOST: kit\n:HARNESS: agy\n:MODEL: gemini-4-neon\n:END:\n");
+	const route = (quotas: ReturnType<typeof only5h>) => pickAgent(computeStanding(cards, new Map([["kit", []]]), logins, quotas, "kit", () => false, now), ["gyro"]);
+	// At 3% the 5 hour gate blocks it; the battery says so and marks the weekly figures as not weekly.
+	assert.deepEqual(batteryOf("agy", logins, only5h(3), now, "gemini-4-neon"), { account: "agy1", weekly: 3, hours: 2, rate: 1.5, weeklyUnread: true, reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" });
+	assert.equal(route(only5h(3)).result.chosen, undefined);
+	// At 80% it routes and scores as before, on the 5 hour figures.
+	assert.deepEqual(batteryOf("agy", logins, only5h(80), now, "gemini-4-neon"), { account: "agy1", weekly: 80, hours: 2, rate: 40, weeklyUnread: true });
+	assert.equal(rank([{ slot: logins[0]!, quota: only5h(80)[0]! }], now, "gemini-4-neon")[0]!.score, 40);
+	assert.equal(route(only5h(80)).result.chosen, "gyro");
+	assert.equal(route(only5h(80)).options[0]!.weekly, 80, "pickAgent still sees the scoring figures");
+	// With a weekly window there is nothing to flag.
+	assert.equal("weeklyUnread" in batteryOf("agy", logins, [{ ...only5h(80)[0]!, windows: [...only5h(80)[0]!.windows, { name: "Weekly", remaining: 50, resetAt: s + 90_000, seconds: 604800, group: "Gemini Models" }] }], now, "gemini-4-neon"), false);
+});
+
 test("plain agy's launch model on a host is the one every signed-in agy account pins, else unknown", () => {
 	const login = (name: string, loggedIn = true) => ({ name, harness: "agy" as const, provider: "google" as const, number: Number(name.slice(3)), label: "", loggedIn, problems: [] });
 	const dump = '== agy1\n{\n  "allowNonWorkspaceAccess": true,\n  "model": "Gemini 4 Neon (High)",\n  "trustedWorkspaces": ["/w"]\n}\n\n== agy2\n{"pickerGrouping": "grouped"}\n\n== agy3\n\n== agy4\n{broken\n\n== agy5\n{"model": "  "}\n';
