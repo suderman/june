@@ -877,6 +877,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 								text: request.text,
 								ref: request.requestId,
 								...(kind === "capture" ? { capture: true } : {}),
+								...(where ? { where } : {}),
 								...(written ? { written } : {}),
 								...(Object.keys(clock).length ? { clock } : {}),
 								...(images.length ? { imageCount: images.length } : {}),

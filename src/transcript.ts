@@ -25,7 +25,7 @@ export type ViewItem =
 	/** `at`, on a user or assistant item, is when its message was written, in epoch milliseconds, when the log has it. */
 	/** `written`, on a user item a client sent with its clock, is when the user wrote it and when June received it; `ref` is the client's request id. */
 	/** `writtenLabel` is the display stamp for a late or uncertain written time. */
-	| { kind: "user"; id: string; source: string; text: string; imageCount?: number; files?: { name: string; size: number; path: string; mimeType?: string }[]; private?: true; at?: number; written?: Written; writtenLabel?: string; ref?: string }
+	| { kind: "user"; id: string; source: string; text: string; imageCount?: number; files?: { name: string; size: number; path: string; mimeType?: string }[]; private?: true; at?: number; written?: Written; writtenLabel?: string; captureLabel?: string; ref?: string }
 	/**
 	 * `text` is what June wrote, in Org; the terminal and Telegram convert it to Markdown themselves. `thinking` holds one flattened line per thinking block, or in detail the full text. `answers` is
 	 * the source of the input the reply follows, empty when that input is before the transcript. `alert` names the client
@@ -170,11 +170,15 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 				const written = writtenOf(entry.data?.written);
 				const label = writtenLabel(written);
 				const ref = typeof entry.data?.ref === "string" ? { ref: entry.data.ref as string } : {};
+				// A TODO the user captured (the phone's widget, the desk's field), and where the desk said it was made.
+				const captured = entry.data?.capture === true
+					? { captureLabel: typeof entry.data.where === "string" && entry.data.where ? `TODO capture · ${entry.data.where as string}` : "TODO capture" }
+					: {};
 				if (!hidden || detail) items.push({
 					kind: "user", id, source, text: said,
 					...(entry.data?.imageCount ? { imageCount: entry.data.imageCount } : {}),
 					...(Array.isArray(entry.data?.files) && entry.data.files.length ? { files: entry.data.files } : {}),
-					...mark(!hidden), ...at, ...(written ? { written } : {}), ...(label ? { writtenLabel: label } : {}), ...ref,
+					...mark(!hidden), ...at, ...(written ? { written } : {}), ...(label ? { writtenLabel: label } : {}), ...captured, ...ref,
 				});
 				break;
 			}

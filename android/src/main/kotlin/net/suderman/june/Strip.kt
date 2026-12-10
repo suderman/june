@@ -805,8 +805,13 @@ internal fun pulse(t: Float): Float {
 internal fun noteMarkerText(item: JSONObject): String {
     val raw = item.optString("source")
     val source = SOURCE_ALIASES[raw] ?: raw
-    return (if (source.isNotEmpty() && source != "app") "$source " else "") + "›"
+    // A capture is marked + (as the desk's capture row), a message ›.
+    return (if (source.isNotEmpty() && source != "app") "$source " else "") + if (item.optString("captureLabel").isNotEmpty()) "+" else "›"
 }
+
+/** Under a note's words: a capture's "TODO capture · where", then a late message's written and arrived times. */
+internal fun noteLabelText(item: JSONObject): String =
+    listOf(item.optString("captureLabel"), item.optString("writtenLabel")).filter { it.isNotEmpty() }.joinToString("\n")
 
 private fun calls(e: JSONObject): List<JSONObject> = (0 until e.getJSONArray("items").length()).map { e.getJSONArray("items").getJSONObject(it) }
 
@@ -853,7 +858,7 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             val files = e.optJSONArray("files")?.length() ?: 0
             val cardW = min(260f, textWidth - 28)
             val contentW = max(marker + 8 + (if (said || (pictures == 0 && files == 0)) bodyW else 0f) + photos, if (files > 0) cardW else 0f)
-            val label = AnnotatedString(item.optString("writtenLabel"))
+            val label = AnnotatedString(noteLabelText(item))
             val labelW = if (label.isEmpty()) 0f else natural(label, noteLabel) + 2
             val w = ceil(min(max(contentW, labelW) + 28, textWidth))
             val labelTop = h + 16
@@ -1306,7 +1311,7 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
                 )
             }
             Polaroids(item, el, min(el.optInt("pictures"), 3), e.w)
-            val label = item.optString("writtenLabel")
+            val label = noteLabelText(item)
             if (label.isNotEmpty()) {
                 Text(label, style = noteLabel.copy(color = palette.noteInk), modifier = Modifier.offset(14.dp, e.labelTop.dp).width((e.w - 28).dp))
             }

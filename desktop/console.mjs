@@ -65,8 +65,10 @@ export function lines(panel, own = "gui") {
 		if (e.kind === "user") {
 			const code = sourceCode(e.item.source);
 			const source = code && code !== own ? `${code} ` : "";
-			const line = { kind: "user", prefix: `${source}›`, text: noteText(e.item) };
-			if (e.item.writtenLabel) line.writtenLabel = e.item.writtenLabel;
+			const line = { kind: "user", prefix: `${source}${e.item.captureLabel ? "+" : "›"}`, text: noteText(e.item) };
+			// A capture says so, above a late message's times.
+			const label = [e.item.captureLabel, e.item.writtenLabel].filter((x) => x).join("\n");
+			if (label) line.writtenLabel = label;
 			out.push(line);
 			reply = "";
 		} else if (e.kind === "june") {

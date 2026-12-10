@@ -42,6 +42,23 @@ test("Android keeps late timestamps beside the original words in receipt order",
 	assert.deepEqual(phoneConsole(items, state, false).map(({ lines: [line] }) => wordsAndLabel(line)), expected);
 });
 
+test("a captured TODO says so under its words on desktop and phone, with where the desk said it was made", () => {
+	const arrived = new Date(2026, 11, 10, 10, 50).getTime();
+	const entries = [
+		{ id: 1, kind: "june.input", data: { source: "gui", text: "Fix the downspout", capture: true, where: "the desk, projects lens: work, nothing found", ref: "out-1" } },
+		{ id: 2, kind: "june.input", data: { source: "app", text: "Buy milk", capture: true, ref: "out-2", written: { at: arrived - LATE_MS - 1, received: arrived } } },
+		{ id: 3, kind: "june.input", data: { source: "gui", text: "hello", ref: "out-3" } },
+	];
+	const { items, state } = fold(entries, {});
+	assert.deepEqual(items.map((i) => i.captureLabel), ["TODO capture · the desk, projects lens: work, nothing found", "TODO capture", undefined]);
+	// The console look: marked + rather than ›, the capture's words above a late message's times.
+	assert.deepEqual(phoneConsole(items, state, false).map(({ lines: [line] }) => [line.prefix, line.writtenLabel]), [
+		["gui +", "TODO capture · the desk, projects lens: work, nothing found"],
+		["+", "TODO capture\nwritten Thu 10:47 · arrived 10:50"],
+		["gui ›", undefined],
+	]);
+});
+
 test("artifacts remain whole beats on desktop and phone, including console, replay and streaming", () => {
 	const body = '  “Email”—<literal>\n\n=source=\n' + "line\n".repeat(20);
 	const text = `Here is the draft.\n\n#+begin_example\n${body}\n#+end_example\n\nKeep this explanation outside.`;

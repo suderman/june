@@ -923,7 +923,7 @@ private fun ItemRow(item: Item) {
                 Modifier.widthIn(max = 300.dp).background(Color(0xFF263A66), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Text(item.text)
-                val label = item.raw.optString("writtenLabel")
+                val label = noteLabelText(item.raw)
                 if (label.isNotEmpty()) Text(label, color = Color(0xFFD7DBE3), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }

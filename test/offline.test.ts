@@ -241,6 +241,7 @@ test("late messages and widget captures reach June framed with their written tim
 	await until(() => view.items().filter((i) => i.kind === "user").length === 4);
 	const users = view.items().filter((i) => i.kind === "user");
 	assert.deepEqual(users.map((u) => u.kind === "user" && [u.ref, u.written?.uncertain === true, u.written !== undefined]), [["out-late", false, true], ["out-cap", false, true], ["out-odd", true, true], ["out-now", false, true]]);
+	assert.deepEqual(users.map((u) => u.kind === "user" && (u.captureLabel ?? "")), ["", "TODO capture · the desk, open lens: PROG nothing found", "", ""], "the capture says where, as its tag did");
 	// The timeline, search, and the transcript text.
 	const timeline = (await request(tmp.paths.socket, { op: "timeline", kinds: ["user"], oldest: true })) as Extract<Reply, { type: "timeline" }>;
 	assert.deepEqual(timeline.items.map((i) => i.ref), ["out-late", "out-cap", "out-odd", "out-now"]);

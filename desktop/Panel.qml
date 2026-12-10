@@ -588,8 +588,9 @@ Item {
       // Files it brought, as document cards clipped on below the words, a row each.
       readonly property var files: element && element.files ? element.files : []
       readonly property real cardW: Math.min(260, panel.m.textWidth - 28)
-      // A late message's written and arrived times (the daemon's writtenLabel), under the words, as the phone has it.
-      readonly property string label: item && typeof item.writtenLabel === "string" ? item.writtenLabel : ""
+      // Under the words, as the phone has it: a capture's "TODO capture · where" (captureLabel), then a late message's
+      // written and arrived times (writtenLabel).
+      readonly property string label: item ? [item.captureLabel, item.writtenLabel].filter(x => typeof x === "string" && x !== "").join("\n") : ""
       // A long message (a pasted prompt) shows its first ten lines or so, faded, and "Show all" under them opens the
       // whole of it in the preview, as a code card does, so the panel keeps a reasonable size.
       readonly property real cap: 220
@@ -621,7 +622,8 @@ Item {
       Text {
         id: marker
         x: 14; y: 10
-        text: (noteBox.item && panel.sourceCode(noteBox.item.source) && panel.sourceCode(noteBox.item.source) !== "gui" ? panel.sourceCode(noteBox.item.source) + " " : "") + "›"
+        // A capture is marked + (as the desk's capture row), a message ›.
+        text: (noteBox.item && panel.sourceCode(noteBox.item.source) && panel.sourceCode(noteBox.item.source) !== "gui" ? panel.sourceCode(noteBox.item.source) + " " : "") + (noteBox.item && noteBox.item.captureLabel ? "+" : "›")
         font.family: Theme.caption
         font.weight: Font.Bold
         font.pixelSize: 16
