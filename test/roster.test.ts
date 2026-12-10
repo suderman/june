@@ -295,12 +295,13 @@ test("computeStanding shares Antigravity pools across same-group specialists and
 	];
 	const standing = computeStanding(cards, hosts, logins, quotas, "kit", () => false, now);
 	const bySlug = new Map(standing.map((s) => [s.card.slug, s.battery]));
-	// Native Claude spent does not affect Antigravity Claude.
-	assert.deepEqual(bySlug.get("nativeclaude"), { reason: "claude1: weekly at 0%" });
+	// Native Claude spent does not affect Antigravity Claude; its known 0% still shows, with why it waits.
+	assert.deepEqual(bySlug.get("nativeclaude"), { account: "claude1", weekly: 0, hours: 48, rate: 0, reason: "claude1: weekly at 0%", wait: "weekly at 0%" });
 	assert.equal((bySlug.get("agyclaude") as { account: string; weekly: number }).weekly, 58);
 	// Neon and Argon share the exhausted Gemini Models pool.
-	assert.deepEqual(bySlug.get("neon"), { reason: "agy1: weekly at 0%" });
-	assert.deepEqual(bySlug.get("argon"), { reason: "agy1: weekly at 0%" });
+	const spentGemini = { account: "agy1", weekly: 0, hours: 48, rate: 0, reason: "agy1: weekly at 0%", wait: "weekly at 0%" };
+	assert.deepEqual(bySlug.get("neon"), spentGemini);
+	assert.deepEqual(bySlug.get("argon"), spentGemini);
 	// Unknown model fails closed rather than borrowing Antigravity Claude's 58%.
 	assert.deepEqual(bySlug.get("vanishedpool"), { reason: "agy1: no quota group for mystery-promo" });
 });
@@ -427,6 +428,45 @@ test("a host's agy battery is its pinned launch model's group; unpinned, the bes
 	const claude = [{ name: "claude1", harness: "claude" as const, provider: "anthropic" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
 	const claudeQuota = [{ provider: "anthropic" as const, number: 1, fetched: s, windows: [{ name: "Weekly", remaining: 70, resetAt: s + 7200, seconds: 604800 }, { name: "Opus weekly", remaining: 40, seconds: 604800, group: "Opus" }] }];
 	assert.deepEqual(harnessBatteries(claude, claudeQuota, now)[0]!.battery, { account: "claude1", weekly: 70, hours: 2, rate: 35 });
+});
+
+test("a known weekly balance shows with its reset while the 5 hour gate or an empty week keeps routing from it", () => {
+	const now = Date.UTC(2026, 11, 9, 12);
+	const s = Math.floor(now / 1000);
+	const logins = [{ name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
+	const quota = (geminiWeekly: number, geminiFive: number) => [{
+		provider: "google" as const, number: 1, fetched: s,
+		groups: [{ name: "Gemini Models", models: ["Gemini 4 Neon"] }, { name: "Claude and GPT models", models: ["Claude Opus 5.5"] }],
+		windows: [
+			{ name: "Weekly", remaining: geminiWeekly, resetAt: s + 50 * 3600, seconds: 604800, group: "Gemini Models" },
+			{ name: "5 hour", remaining: geminiFive, resetAt: s + 2 * 3600, seconds: 18000, group: "Gemini Models" },
+			{ name: "Weekly", remaining: 100, seconds: 604800, group: "Claude and GPT models" },
+			{ name: "5 hour", remaining: 100, seconds: 18000, group: "Claude and GPT models" },
+		],
+	}];
+	const cards = parseRoster("* Gyro\n:PROPERTIES:\n:HOST: kit\n:HARNESS: agy\n:MODEL: gemini-4-neon\n:END:\n");
+	const route = (quotas: ReturnType<typeof quota>) => pickAgent(computeStanding(cards, new Map([["kit", []]]), logins, quotas, "kit", () => false, now), ["gyro"]);
+
+	// Gemini behind its 5 hour gate (3%, two hours off): kit's host card shows 40% weekly and its reset, and why it waits.
+	const gated = quota(40, 3);
+	assert.deepEqual(harnessBatteries(logins, gated, now, { agy: "Gemini 4 Neon (High)" })[0]!.battery, { account: "agy1", weekly: 40, hours: 50, rate: 0.8, reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" });
+	const gatedRoute = route(gated);
+	assert.equal(gatedRoute.result.chosen, undefined, "the 5 hour gate still keeps a task from it");
+	assert.deepEqual([gatedRoute.options[0]!.available, gatedRoute.options[0]!.reason], [false, "agy1: 5 hour at 3%"]);
+	assert.equal(gatedRoute.options[0]!.weekly, undefined, "a waiting level is not offered as quota to spend");
+
+	// A known 0% week: shown as 0% with its reset, never as unread, and still not routed to.
+	const empty = quota(0, 100);
+	assert.deepEqual(harnessBatteries(logins, empty, now, { agy: "Gemini 4 Neon (High)" })[0]!.battery, { account: "agy1", weekly: 0, hours: 50, rate: 0, reason: "agy1: weekly at 0%", wait: "weekly at 0%" });
+	assert.equal(route(empty).result.chosen, undefined);
+
+	// Unpinned, with Gemini gated, the usable Claude/GPT pool is shown and named as before.
+	assert.deepEqual(harnessBatteries(logins, gated, now)[0]!.battery, { account: "agy1", weekly: 100, hours: 168, rate: 100 / 168, resetUnknown: true, pool: "Claude and GPT models" });
+	// A 5 hour window resetting within a quarter hour lets it through, as before.
+	const soon = quota(40, 3).map((q) => ({ ...q, windows: q.windows.map((w) => (w.name === "5 hour" && w.group === "Gemini Models" ? { ...w, resetAt: s + 600 } : w)) }));
+	assert.equal(route(soon).result.chosen, "gyro");
+	// Quota that could not be read stays unread: no level is invented.
+	assert.deepEqual(batteryOf("agy", logins, [{ ...gated[0]!, fetched: s - 3600 }], now, "gemini-4-neon"), { reason: "agy1: no fresh quota" });
 });
 
 test("plain agy's launch model on a host is the one every signed-in agy account pins, else unknown", () => {

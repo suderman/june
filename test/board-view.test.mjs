@@ -184,6 +184,24 @@ test("a host's own harness batteries replace the shared ones; a pool shown witho
 	assert.equal(batteryView({ reason: "agy1: no fresh quota" }, now).energyText, "quota unread");
 });
 
+test("a known weekly level that cannot be spent now still shows, with its reset and why it waits, and its clanker is not available", () => {
+	const now = Date.UTC(2026, 11, 9, 12);
+	const gated = { account: "agy1", weekly: 40, hours: 50, rate: 0.8, reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" };
+	const empty = { account: "agy1", weekly: 0, hours: 50, rate: 0, reason: "agy1: weekly at 0%", wait: "weekly at 0%" };
+	const g = batteryView(gated, now);
+	assert.deepEqual([g.batteryLevel, g.energyText, g.batteryText, g.batteryAccount, g.batteryWaiting, g.energyDetail], [40, "40% · resets 2d · waiting: 5 hour at 3%", "40% · 2d · waiting: 5 hour at 3%", "agy1", true, "agy1: 5 hour at 3%"]);
+	const e = batteryView(empty, now);
+	assert.deepEqual([e.batteryLevel, e.batteryTone, e.energyText, e.gauge], [0, "low", "0% · resets 2d · waiting: weekly at 0%", "[----------]"]);
+	assert.equal(batteryView({ ...gated, pool: "Gemini Models", resetUnknown: true }, now).energyText, "Gemini Models: 40% · reset unknown · waiting: 5 hour at 3%");
+	assert.equal(batteryView({ account: "agy1", weekly: 40, hours: 50, rate: 0.8 }, now).batteryWaiting, false);
+	const rv = rosterView({ hosts: [], roster: [
+		{ card: { slug: "gyro", name: "Gyro", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: gated },
+		{ card: { slug: "nova", name: "Nova", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: empty },
+		{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { account: "claude1", weekly: 70, hours: 20, rate: 3.5 } },
+	] }, now);
+	assert.deepEqual(rv.cards.map((c) => [c.slug, c.available, c.batteryLevel]), [["gyro", false, 40], ["nova", false, 0], ["bolt", true, 70]]);
+});
+
 test("a task's page names who works it, what it waits on, and draws its Dialog by who wrote each entry", () => {
 	const t = task("id:ask", {
 		title: "Hand off", state: "EVAL", host: "cog", review: "agent", scheduled: "<2026-11-22 Sun 09:00>", path: ["Parent"],

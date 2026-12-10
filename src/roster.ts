@@ -292,7 +292,7 @@ export function pickAgent(
 ): { result: { chosen?: string; why: string }; options: PickOption[] } {
 	const option = (row: RosterEntry, multitask: boolean): PickOption => {
 		const b = row.battery;
-		const quota = b && "account" in b ? { weekly: b.weekly, hours: b.hours, rate: b.rate } : {};
+		const quota = b && "account" in b && b.reason === undefined ? { weekly: b.weekly, hours: b.hours, rate: b.rate } : {};
 		const base = { name: row.card.slug, row, ...quota };
 		if (skipped.has(row.card.slug)) return { ...base, available: false, reason: "skipped" };
 		if (host && row.card.host !== host) return { ...base, available: false, reason: `works on ${row.card.host}` };
@@ -303,8 +303,9 @@ export function pickAgent(
 		if (working >= row.tasks) return { ...base, available: false, reason: load };
 		if (working && !multitask) return { ...base, available: false, reason: `${load}; an idle agent goes first` };
 		// A card on another host is available with room for a task; its quota is read there.
-		const spent = b && "reason" in b && !b.reason.startsWith("quota is read on");
-		return { ...base, available: !spent, reason: spent ? (b as { reason: string }).reason : working ? load : "idle" };
+		const why = b?.reason;
+		const spent = why !== undefined && !why.startsWith("quota is read on");
+		return { ...base, available: !spent, reason: spent ? why : working ? load : "idle" };
 	};
 	const optionsFor = (multitask: boolean) =>
 		names.flatMap((name): PickOption[] => {
@@ -333,7 +334,12 @@ export const familyOf = (card: Card) => (card.harness === "agy" && card.model ? 
  * FETCHED (epoch s). RESETUNKNOWN when the provider gave no reset time, so HOURS is only the window's nominal length.
  * POOL names the quota group shown when no model chose it, as on a host whose launch model is unknown.
  */
-export type RosterBattery = { account: string; weekly: number; hours: number; rate: number; stale?: boolean; fetched?: number; resetUnknown?: boolean; pool?: string } | { reason: string };
+export type BatteryLevel = { account: string; weekly: number; hours: number; rate: number; stale?: boolean; fetched?: number; resetUnknown?: boolean; pool?: string };
+/**
+ * A battery is a level to spend, or a REASON none can be spent now. A spent one still carries the level it knows, for
+ * display only: the account shown and WAIT, why that account waits (its 5 hour gate, or no weekly quota left).
+ */
+export type RosterBattery = (BatteryLevel & { reason?: undefined }) | { reason: string } | (BatteryLevel & { reason: string; wait: string });
 
 export type RosterStats = {
 	rank: number;
@@ -446,19 +452,27 @@ export function computeStanding(
 
 /**
  * HARNESS's battery from the daemon's readings: the binding weekly window left on the account it would pick now for
- * MODEL (any, without one), or why there is none. The same accounts are signed in on every host.
+ * MODEL (any, without one), or why there is none. When no account can be spent now but one's weekly window is known,
+ * as behind its 5 hour gate or at 0% weekly, the reason comes with that level to show. The same accounts are signed
+ * in on every host.
  */
 export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), model?: string): RosterBattery {
 	const mine = logins.filter((r) => r.harness === harness && r.loggedIn && !r.problems.length);
 	if (!mine.length) return { reason: `no ${harness} login here` };
 	const ranked = rank(mine.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, model);
+	const level = (r: (typeof ranked)[number]): BatteryLevel => {
+		const { weekly, hours, rate, resetAt, group } = r.budget!;
+		const login = mine.find((s) => s.name === r.slot);
+		const row = login && quotas.find((q) => q.provider === login.provider && q.number === login.number);
+		const stale = row?.stale ? { stale: true, ...(row.fetched ? { fetched: row.fetched } : {}) } : {};
+		return { account: r.slot, weekly: weekly!, hours: hours!, rate, ...stale, ...(resetAt ? {} : { resetUnknown: true }), ...(model === undefined && group ? { pool: group } : {}) };
+	};
 	const best = ranked.find((r) => r.usable);
-	if (!best?.budget) return { reason: ranked.map((r) => `${r.slot}: ${r.reason}`).join("; ") };
-	const { weekly, hours, rate, resetAt, group } = best.budget;
-	const login = mine.find((s) => s.name === best.slot);
-	const row = login && quotas.find((q) => q.provider === login.provider && q.number === login.number);
-	const stale = row?.stale ? { stale: true, ...(row.fetched ? { fetched: row.fetched } : {}) } : {};
-	return { account: best.slot, weekly: weekly!, hours: hours!, rate, ...stale, ...(resetAt ? {} : { resetUnknown: true }), ...(model === undefined && group ? { pool: group } : {}) };
+	if (best?.budget) return level(best);
+	const reason = ranked.map((r) => `${r.slot}: ${r.reason}`).join("; ");
+	// Ranked spent accounts keep their order (the lowest number first), as the wrapper would try them.
+	const known = ranked.find((r) => r.budget?.weekly !== undefined && r.budget.hours !== undefined);
+	return known ? { ...level(known), reason, wait: known.reason } : { reason };
 }
 
 /**

@@ -50,7 +50,7 @@ type HostStanding = {
 };
 
 const isBatteryExpiring = (b: RosterBattery | undefined): boolean =>
-	Boolean(b && "account" in b && b.hours <= EXPIRING_HOURS && b.weekly >= EXPIRING_PERCENT);
+	Boolean(b && "account" in b && b.reason === undefined && b.hours <= EXPIRING_HOURS && b.weekly >= EXPIRING_PERCENT);
 
 function summarizeDirectives(text: string): string {
 	const flat = text.replace(/\s+/g, " ").trim();

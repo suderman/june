@@ -657,7 +657,8 @@ export function dialogBlocks(text) {
  * A battery (src/roster.ts RosterBattery) as the boards draw it: its level (-1 unread), tone, words with its reset,
  * the whole of why when unread, and a text gauge. A level kept from the last good read, because the newest failed, is
  * greyed with its age. Without a provider reset time it says the reset is unknown, and a quota group shown for want of
- * a known launch model is named first.
+ * a known launch model is named first. A known level that cannot be spent now (its 5 hour gate, or 0% weekly) is still
+ * shown, with why it waits.
  */
 export function batteryView(b, now) {
 	const hasLevel = !!b && typeof b.weekly === "number";
@@ -669,15 +670,18 @@ export function batteryView(b, now) {
 	const stale = hasLevel && b.stale === true;
 	const age = stale && typeof b.fetched === "number" ? since(b.fetched * 1000, now ?? Date.now()) : "";
 	const cells = hasLevel ? Math.round(level / 10) : 0;
+	const waiting = hasLevel && typeof b.reason === "string" && b.reason !== "";
+	const waits = waiting ? ` · waiting: ${String(b.wait || b.reason)}` : "";
 	return {
 		batteryLevel: level,
-		batteryText: hasLevel ? `${pool}${level}% · ${unknownReset ? resetText : resetWord}` : (b && b.reason ? String(b.reason) : ""),
+		batteryText: hasLevel ? `${pool}${level}% · ${unknownReset ? resetText : resetWord}${waits}` : (b && b.reason ? String(b.reason) : ""),
 		batteryAccount: hasLevel && b.account ? String(b.account) : "",
 		batteryTone: !hasLevel ? "unknown" : stale ? "stale" : level >= 50 ? "high" : level >= 20 ? "mid" : "low",
-		energyText: stale ? `${pool}${level}% · read ${age !== "" ? age + " ago" : "earlier"}` : hasLevel ? `${pool}${level}% · ${resetText}` : b ? quotaWhy(b.reason) : "",
+		energyText: stale ? `${pool}${level}% · read ${age !== "" ? age + " ago" : "earlier"}${waits}` : hasLevel ? `${pool}${level}% · ${resetText}${waits}` : b ? quotaWhy(b.reason) : "",
 		batteryStale: stale,
+		batteryWaiting: waiting,
 		// The whole of why, for a card's own page, each account named once.
-		energyDetail: hasLevel ? "" : String(b?.reason ?? "").replace(/(\b[a-z]+\d+): \1: /g, "$1: "),
+		energyDetail: hasLevel && !waiting ? "" : String(b?.reason ?? "").replace(/(\b[a-z]+\d+): \1: /g, "$1: "),
 		gauge: hasLevel ? `[${"#".repeat(cells)}${"-".repeat(10 - cells)}]` : "",
 	};
 }
@@ -721,9 +725,11 @@ export function rosterView(agents, now) {
 		const b = entry.battery;
 		const hasLevel = b && typeof b.weekly === "number";
 		const remoteQuota = b && typeof b.reason === "string" && b.reason.indexOf("quota is read on") === 0;
+		// A level shown with a reason is known but cannot be spent now, as pickAgent treats it.
+		const spendable = hasLevel && typeof b.reason !== "string";
 		// A busy clanker with room for another task is still available.
 		const room = st === "idle" || (busy && typeof entry.running === "number" && entry.running < entry.tasks);
-		const available = room && (hasLevel || remoteQuota || !b);
+		const available = room && (spendable || remoteQuota || !b);
 		const statusLabel = st === "idle" ? "IDLE" : st.indexOf("working") >= 0 ? "WORKING" : busy ? "BUSY" : st === "invalid" ? "INVALID" : "OFFLINE";
 		const spec = [c.host ?? "", c.harness ?? "", c.model ?? "", c.effort ?? ""].filter((s) => s !== "").join(" · ");
 		const s = entry.stats;
