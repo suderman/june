@@ -516,8 +516,8 @@ export const LEADER_HINTS = [
 	{ key: "l", label: "live June" },
 	{ key: "a", label: "attach file" },
 	{ key: "r", label: "refresh" },
-	{ key: "t", label: "Herdr" },
-	{ key: "e", label: "Emacs" },
+	{ key: "t", label: "terminal" },
+	{ key: "e", label: "editor" },
 	{ key: "?", label: "cheatsheet" },
 ];
 
@@ -569,7 +569,7 @@ export function helpSections(surface, column, sheet) {
 					["w / W", "schedule / deadline"],
 					["A", "assign / hand off"],
 					["R", "rename title"],
-					["e / t", "open Emacs / Herdr"],
+					["e / t", "editor / terminal"],
 					["u / c", "undo / copy focused"],
 				],
 			},
@@ -605,7 +605,8 @@ export function helpSections(surface, column, sheet) {
 	const nav = [
 		["i / a", "Insert mode (Esc back)"],
 		["h / l", "left / right across bars"],
-		["1 / 2 / 3", "agents / chat / projects"],
+		["1 / 2 / 3", "floor / june / desk"],
+		["Alt+1 … 5", "terminal / floor / june / desk / editor"],
 		["[ / ]", "prev / next heading"],
 		["j / k", "step down / up"],
 		["n / p", "page down / up"],
@@ -618,7 +619,7 @@ export function helpSections(surface, column, sheet) {
 	];
 	const ctx = column === "chat"
 		? {
-			title: "Chat strip",
+			title: "June",
 			rows: [
 				["k / j", "older / newer panel"],
 				["[ / ]", "prev / next turn (you)"],
@@ -634,7 +635,7 @@ export function helpSections(surface, column, sheet) {
 		}
 		: column === "agents"
 			? {
-				title: "Agents board",
+				title: "Floor",
 				rows: [
 					["[ / ]", "prev / next section"],
 					["j / k", "move row cursor"],
@@ -642,8 +643,8 @@ export function helpSections(surface, column, sheet) {
 					["RET", "open docket / card / host"],
 					["Tab / S-Tab", "cycle fold (repeat: all)"],
 					["o", "toggle this heading"],
-					["C / S", "new clanker / sort (clankers)"],
-					["t / e", "open Herdr / Emacs"],
+					["C", "build a clanker (crew)"],
+					["t / e", "terminal / editor"],
 					["q / Bksp", "close sheet"],
 				],
 			}
@@ -655,7 +656,7 @@ export function helpSections(surface, column, sheet) {
 					["n / p", "page down / up"],
 					["RET", "open task / all of a state"],
 					["i / a / /", "find or capture (Esc back)"],
-					["e / t", "open Emacs / Herdr"],
+					["e / t", "editor / terminal"],
 					["q / Bksp", "close sheet"],
 				],
 			};

@@ -138,10 +138,22 @@ export function juneWindowVisibility({ windowShown, windowWidth, windowHeight, w
 /** Valid tab names for narrow desktop views: chat (formerly strip), agents, and projects. */
 export const TABS = ["agents", "chat", "projects"];
 
-/** Normalizes a tab name from IPC or state, mapping the legacy "strip" alias to "chat". */
+/**
+ * The desktop's five pages by the names the user sees (Jon, 2026-12-10): the terminal, the floor, June, the desk and the
+ * editor. The middle three are the tabs above; the outer two are surfaces over them.
+ */
+export const PAGES = ["terminal", "floor", "june", "desk", "editor"];
+const PAGE_TABS = { floor: "agents", june: "chat", desk: "projects", strip: "chat" };
+
+/** Normalizes a tab name from IPC or state: a page's name (floor, june, desk) or the legacy "strip" to its tab. */
 export function normalizeTab(name) {
-	if (name === "strip") return "chat";
+	if (PAGE_TABS[name]) return PAGE_TABS[name];
 	return TABS.includes(name) ? name : null;
+}
+
+/** A page asked for by name (IPC, `june-desktop tab`): "terminal" or "editor", a tab (normalizeTab), or null. */
+export function normalizePage(name) {
+	return name === "terminal" || name === "editor" ? name : normalizeTab(name);
 }
 
 /**

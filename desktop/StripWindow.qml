@@ -282,9 +282,15 @@ FloatingWindow {
   Shortcut { sequence: "Ctrl+W"; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.shell.openTerminal(true) }
-  Shortcut { sequence: "Alt+2"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = "agents"; } }
-  Shortcut { sequence: "Alt+3"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = "chat"; } }
-  Shortcut { sequence: "Alt+4"; enabled: !win.layout.columns; onActivated: { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = "projects"; } }
+  // Floor, June and desk: a tab when narrow, the column's keys when wide (Jon, 2026-12-10: five pages either way).
+  Shortcut { sequence: "Alt+2"; onActivated: win.showPage("agents") }
+  Shortcut { sequence: "Alt+3"; onActivated: win.showPage("chat") }
+  Shortcut { sequence: "Alt+4"; onActivated: win.showPage("projects") }
+  function showPage(name) {
+    win.shell.windowTerminalOpen = false;
+    win.shell.windowEditorOpen = false;
+    if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
+  }
   Shortcut { sequence: "Alt+5"; onActivated: win.shell.openEditor(true) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {

@@ -10,7 +10,7 @@ import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
 import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
 import { CUTAWAY_PIECES as SCENE_CUTAWAY_PIECES, MAX_PROPS, focusBlur, panelScene, SEASONS as SCENE_SEASONS, SETTINGS as SCENE_SETTINGS, SPOTS, choosePlate, chooseProps, chooseRoom, mergeScenery, placeProps, placeRoom, readScenery, roomPoint, season } from "../desktop/scenery.mjs";
 import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src/avatar.ts";
-import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizeTab, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
+import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
 import { FACES, LOOKS, face, liveFace, lines as consoleLines } from "../desktop/console.mjs";
 import { LIVE_STATES as LIVE, RECENT_MS, REACTION_MS, cycleAction, excerpt, idleState, liveState, newFace, newReply, nextPatrolStep, patrolSeed, patrolStartX, reactionArt, readChibi, readLive, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
 import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, stepColumn } from "../desktop/keys.mjs";
@@ -1669,6 +1669,8 @@ test("desktop tab names normalize strip to chat and companion app launchers resp
 	assert.equal(normalizeTab("agents"), "agents");
 	assert.equal(normalizeTab("projects"), "projects");
 	assert.equal(normalizeTab("other"), null);
+	assert.deepEqual(PAGES, ["terminal", "floor", "june", "desk", "editor"]);
+	assert.deepEqual(PAGES.map(normalizePage), ["terminal", "agents", "chat", "projects", "editor"], "the five pages by the names the user sees");
 	const term = appLaunchCommand("terminal");
 	assert.equal(term[0], "sh");
 	assert.match(term[2], /herdr-app/);

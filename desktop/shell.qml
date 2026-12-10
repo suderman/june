@@ -375,6 +375,13 @@ ShellRoot {
       if (code !== 0) console.warn("showing", showing, "failed with", code + ":", showerErrors.text.trim());
     }
   }
+  // The overlay's floor, June or desk (Alt+2 to 4): out of a terminal or editor over it, onto that tab when narrow, or
+  // giving that column the keys when wide.
+  function overlayPage(name) {
+    terminalOpen = false;
+    editorOpen = false;
+    if (boardsPaper.fits) overlayColumn = name; else overlayTab = name;
+  }
   // The Terminal icon and Alt+1: the embedded terminal when this desktop has it, else the Herdr app. INWINDOW for the
   // windowed strip's, which stays open when Herdr opens.
   function openTerminal(inWindow) {
@@ -923,8 +930,15 @@ ShellRoot {
     function light(hour: string): void { const h = Number(hour); root.lightHour = hour === "now" || isNaN(h) ? -1 : h; }
     // The strip in an ordinary window, for the launcher.
     function window(): void { root.windowShown = true; }
-    // The windowed strip on one of its tabs: chat (or legacy strip), agents, or projects.
-    function tab(name: string): void { const t = Desktop.normalizeTab(name); if (t) root.windowTab = t; root.windowShown = true; }
+    // The window on one of its five pages: terminal, floor, june, desk or editor (or the older chat, strip, agents and
+    // projects).
+    function tab(name: string): void {
+      const p = Desktop.normalizePage(name);
+      root.windowShown = true;
+      if (p === "terminal") root.openTerminal(true);
+      else if (p === "editor") root.openEditor(true);
+      else if (p) { root.windowTerminalOpen = false; root.windowEditorOpen = false; root.windowTab = p; }
+    }
     // June's history: a day by its date (YYYY-MM-DD), a moment by its entry id, or back to today.
     function day(date: string): void { root.openDay(date); }
     function at(id: string): void { root.openMoment(Strip.momentOf("june:at/" + id)); }
@@ -1805,9 +1819,10 @@ ShellRoot {
     Shortcut { sequence: "Ctrl+P"; onActivated: list.page(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
     Shortcut { sequence: "Alt+1"; onActivated: root.openTerminal() }
-    Shortcut { sequence: "Alt+2"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = "agents"; } }
-    Shortcut { sequence: "Alt+3"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = "chat"; } }
-    Shortcut { sequence: "Alt+4"; enabled: !boardsPaper.fits; onActivated: { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = "projects"; } }
+    // Floor, June and desk: a tab when narrow, the column's keys when the boards stand beside the strip.
+    Shortcut { sequence: "Alt+2"; onActivated: root.overlayPage("agents") }
+    Shortcut { sequence: "Alt+3"; onActivated: root.overlayPage("chat") }
+    Shortcut { sequence: "Alt+4"; onActivated: root.overlayPage("projects") }
     Shortcut { sequence: "Alt+5"; onActivated: if (root.openApp("editor")) root.hide() }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.

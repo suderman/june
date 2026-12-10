@@ -1,5 +1,4 @@
-// The five-icon Muse-style bottom bar for narrow desktop windows and overlays: Terminal, Agents, Chat, Projects,
-// Editor. The three middle icons switch tabs; the outer two focus or launch Herdr and Emacs. Given GROUPS (the wide
+// The five-icon Muse-style bottom bar for narrow desktop windows and overlays: terminal, floor, June, desk, editor. The three middle icons switch tabs; the outer two focus or launch Herdr and Emacs. Given GROUPS (the wide
 // window), the bar keeps the five as named pills, each pair under the column it switches (terminal and floor under the
 // floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
 // three columns (Jon, 2026-12-10). There the three columns' pills all show as on unless a terminal covers them.
@@ -27,8 +26,8 @@ Item {
   readonly property var items: [
     { kind: "terminal", tip: "Terminal (Alt+1)", app: "terminal" },
     { kind: "agents", tip: "Floor (Alt+2)", page: "agents" },
-    { kind: "chat", tip: "Chat (Alt+3)", page: "chat" },
-    { kind: "projects", tip: "Projects (Alt+4)", page: "projects" },
+    { kind: "chat", tip: "June (Alt+3)", page: "chat" },
+    { kind: "projects", tip: "Desk (Alt+4)", page: "projects" },
     { kind: "editor", tip: "Editor (Alt+5)", app: "editor" },
   ]
 
