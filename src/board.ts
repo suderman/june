@@ -164,7 +164,7 @@ export function deployPlaces(workers: readonly { cwd?: string }[], home = homedi
  * A host work goes to: whether hc answered, its load when it could be read, and each harness a raw session there would
  * run with the quota it would spend, for the host's own launch model where the host pins one (agy).
  */
-export type Host = { host: string; ok: boolean; error?: string; load?: Load; harnesses?: { harness: string; battery: RosterBattery }[] };
+export type Host = { host: string; ok: boolean; error?: string; load?: Load; /** For a host out of reach, when it last answered while the daemon ran. */ seenAt?: number; harnesses?: { harness: string; battery: RosterBattery }[] };
 
 /** CPU busy since the last look, in percent (none on the first); memory in use and in all, in GiB. Rounded, so a board
  * does not change for every flicker: CPU to 5%, memory to a tenth. */
@@ -498,6 +498,8 @@ export class Boards {
 	#agenda?: Held<Agenda>;
 	#agents?: Held<Agents>;
 	#workers?: { workers: AgentSummary[]; hosts: Agents["hosts"] };
+	/** When each host last answered, so one out of reach can say since when. */
+	#upAt = new Map<string, number>();
 	/** Each host's last CPU counters and when they were read, so its load is CPU spent since the last look. */
 	#cpu = new Map<string, CpuSample & { at: number }>();
 	/** Each host's agy accounts' pinned models (parseAgySettings), read at most once a minute; undefined when unread. */
@@ -810,9 +812,14 @@ export class Boards {
 						return { host, ok: false, error: (error as Error).message.slice(0, 200), workers: [] as AgentSummary[] };
 					}
 				}));
+				const at = Date.now();
+				for (const r of results) if (r.ok) this.#upAt.set(r.host, at);
 				this.#workers = {
 					workers: results.flatMap((r) => r.workers),
-					hosts: results.map((r) => ({ host: r.host, ok: r.ok, ...("error" in r && r.error ? { error: r.error } : {}), ...("load" in r && r.load ? { load: r.load } : {}) })),
+					hosts: results.map((r) => {
+						const seenAt = r.ok ? undefined : this.#upAt.get(r.host);
+						return { host: r.host, ok: r.ok, ...("error" in r && r.error ? { error: r.error } : {}), ...("load" in r && r.load ? { load: r.load } : {}), ...(seenAt !== undefined ? { seenAt } : {}) };
+					}),
 				};
 				await this.#loadAccountState().catch(() => {});
 				this.#recompute();

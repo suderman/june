@@ -142,11 +142,14 @@ Item {
     rosterSlug = "";
     rosterNew = false;
     hostKey = "";
+    crewOpen = false;
   }
 
   // Whether a sheet is open, so Esc has something to put away.
-  readonly property bool sheetOpen: detailKey !== "" || rosterSlug !== "" || rosterNew || hostKey !== ""
-  readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
+  // The crew sheet: hosts, accounts and clankers, raised from the floor's header; a host or clanker opens over it.
+  property bool crewOpen: false
+  readonly property bool sheetOpen: detailKey !== "" || rosterSlug !== "" || rosterNew || hostKey !== "" || crewOpen
+  readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : crewOpen ? "crew" : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
   readonly property var navItems: KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections, rosterSort: board.rosterSort })
@@ -238,6 +241,11 @@ Item {
     if (detailKey !== "") return detailPage.handleKey(ev);
     if (rosterSlug !== "" || rosterNew) return clankerDeploying ? clankerDeployPicker.handleKey(ev) : rosterPage.handleKey(ev);
     if (hostKey !== "") return deployingHarness !== "" ? hostDeployPicker.handleKey(ev) : hostPage.handleKey(ev);
+    if (crewOpen) {
+      const down = ev.text === "j" || ev.key === Qt.Key_Down;
+      const up = ev.text === "k" || ev.key === Qt.Key_Up;
+      if (down || up) { crewPage.scrollBy(down ? 96 : -96); return true; }
+    }
     return false;
   }
   function handleBoardKey(ev) {
@@ -269,6 +277,7 @@ Item {
     if (detailKey !== "") detailKey = "";
     else if (rosterSlug !== "" || rosterNew) { rosterSlug = ""; rosterNew = false; }
     else if (hostKey !== "") hostKey = "";
+    else if (crewOpen) crewOpen = false;
     else return false;
     return true;
   }
@@ -286,6 +295,24 @@ Item {
       board.detailKey = task;
       if (board.view.needs.some(n => n.task === task && n.kind !== "blocked")) board.seen(task);
     } else if (link !== "") board.open(link);
+  }
+
+  Sheet {
+    id: crewSheet
+    // Under the host and clanker sheets, which open over it and close back to it.
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
+    z: 2
+    open: board.crewOpen
+    onDismissed: board.crewOpen = false
+    CrewSheet {
+      id: crewPage
+      anchors.fill: parent
+      view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
+      onClose: board.crewOpen = false
+      onHost: name => board.hostKey = name
+      onClanker: slug => { board.rosterNew = false; board.rosterSlug = slug; }
+      onEnlist: { board.rosterSlug = ""; board.rosterNew = true; }
+    }
   }
 
   Sheet {
@@ -394,7 +421,7 @@ Item {
     id: sections
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
     // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it, and a tap there is theirs alone.
-    enabled: !(taskSheet.open || clankerSheet.open || hostSheet.open)
+    enabled: !(taskSheet.open || clankerSheet.open || hostSheet.open || crewSheet.open)
     sections: [
       { id: "hosts", label: "hosts" },
       { id: "clankers", label: (board.view.roster ?? []).length > 0 ? "clankers " + board.view.roster.length : "clankers" },
@@ -407,7 +434,7 @@ Item {
 
   Flickable {
     id: flick
-    visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers)
+    visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers || crewSheet.covers)
     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: sections.top; bottomMargin: 8 }
     contentHeight: column.implicitHeight + 16
     clip: true
@@ -427,11 +454,20 @@ Item {
         Words {
           id: summary
           anchors.top: mastheadText.bottom
-          width: parent.width - (termLaunch.visible ? termLaunch.width + 8 : 0)
+          width: parent.width - (termLaunch.visible ? termLaunch.width + 8 : 0) - crewOpenTab.width - 8
           role: "meta"
           elide: Text.ElideRight
           text: board.loaded ? board.view.summary : "asking hc…"
           color: Theme.muted
+        }
+        PressTab {
+          id: crewOpenTab
+          anchors.right: termLaunch.visible ? termLaunch.left : parent.right
+          anchors.rightMargin: termLaunch.visible ? 8 : 0
+          anchors.top: parent.top
+          anchors.topMargin: 4
+          text: "crew"; small: true
+          onClicked: board.crewOpen = true
         }
         Item {
           id: termLaunch
@@ -444,6 +480,15 @@ Item {
           TabIcon { anchors.centerIn: parent; width: 20; height: 20; kind: "terminal"; on: false; ink: termHover.containsMouse ? Theme.pageInk : Theme.muted; paper: Theme.paper }
           MouseArea { id: termHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.launchTerminal() }
         }
+      }
+
+      // In the narrow layout, with no masthead, the summary and the crew button head the floor.
+      Item {
+        visible: board.compact && board.mode === "activity"
+        width: parent.width
+        height: Math.max(compactSummary.implicitHeight, compactCrew.height)
+        Words { id: compactSummary; anchors.verticalCenter: parent.verticalCenter; width: parent.width - compactCrew.width - 8; role: "meta"; elide: Text.ElideRight; text: board.loaded ? board.view.summary : "asking hc…"; color: Theme.muted }
+        PressTab { id: compactCrew; anchors.right: parent.right; text: "crew"; small: true; onClicked: board.crewOpen = true }
       }
 
       // ---- THE FLOOR: its patrol rail of clankers ----

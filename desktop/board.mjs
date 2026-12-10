@@ -812,7 +812,7 @@ export function rosterView(agents, now) {
  * `user` signs the user's Dialog entries.
  */
 export function agentsView(agents, now, today, user, pending) {
-	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [], rail: { move: [], walk: [], rest: [] } };
+	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
 	agents = withPending(agents, pending, user);
 	const rv = rosterView(agents, now);
 	const tasks = agents.tasks;
@@ -910,7 +910,52 @@ export function agentsView(agents, now, today, user, pending) {
 		};
 	});
 	for (const list of [needs, working, idle, queued, reviewing, recent]) uniqueKeys(list);
-	return { summary, rail, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, rosterLeaderboard: rv.leaderboard, rosterHasStats: rv.hasStats, rosterHosts: rv.hosts };
+	const crew = crewView(agents, rv.cards, hostRows, needs, now);
+	return { summary, rail, crew, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, rosterLeaderboard: rv.leaderboard, rosterHasStats: rv.hasStats, rosterHosts: rv.hosts };
+}
+
+/**
+ * The crew sheet: each host with its state ("online", "asleep · 3 h" since it last answered), its sessions in words and
+ * the clankers that live there; each harness's signed-in accounts with their weekly level, the next one a session
+ * would spend ringed, and a note on the next one's reset or why none can be spent; and every clanker with its mood.
+ */
+function crewView(agents, cards, hostRows, needs, now) {
+	const waiting = (host) => needs.filter((n) => n.kind === "blocked" && String(n.where).indexOf(`${host} · `) === 0).length;
+	const hosts = hostRows.map((h) => {
+		const wait = waiting(h.host);
+		const raw = (agents.hosts || []).find((x) => x.host === h.host) || {};
+		const words = h.ok ? [...(h.working ? [`${h.working} working`] : []), ...(wait ? [`${wait} waiting`] : []), `${h.sessions.length + wait} session${h.sessions.length + wait === 1 ? "" : "s"}`].join(" · ") : "no answer";
+		return {
+			key: h.host, host: h.host, ok: h.ok,
+			state: h.ok ? "online" : typeof raw.seenAt === "number" ? `asleep · ${since(raw.seenAt, now)}` : "out of reach",
+			sessions: words, cpu: h.cpu, mem: h.mem, memTotal: h.memTotal,
+			memText: h.mem >= 0 && h.memTotal > 0 ? `${h.mem}/${h.memTotal} GB` : "",
+			memLevel: h.mem >= 0 && h.memTotal > 0 ? Math.round((100 * h.mem) / h.memTotal) : -1,
+			crew: cards.filter((c) => c.host === h.host).map((c) => ({ key: c.slug, slug: c.slug, name: c.name, harness: c.clanker })),
+		};
+	});
+	const accounts = (Array.isArray(agents.accounts) ? agents.accounts : []).map((row) => {
+		const accts = row.accounts.map((a) => {
+			const v = batteryView(a.usable || typeof a.weekly === "number" ? a : { reason: a.reason }, now);
+			return { key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.reason ?? "" };
+		});
+		const next = row.accounts.find((a) => a.next);
+		const known = accts.filter((a) => a.level >= 0);
+		const note = next
+			? (typeof next.hours === "number" && next.resetUnknown !== true ? `${next.account} resets ${resetIn(next.hours)}` : next.weeklyUnread ? `${next.account} weekly unread` : next.account)
+			: known.length === 0 ? "quota unread" : accts.find((a) => a.why !== "")?.why ?? "none to spend";
+		return { key: row.harness, harness: row.harness, clanker: harnessOf(row.harness), note, accounts: accts };
+	});
+	const asking = new Set(needs.map((n) => n.name).filter((x) => x));
+	const clankers = cards.map((c) => ({
+		key: c.slug, slug: c.slug, name: c.name, harness: c.clanker, host: c.host,
+		where: [c.harness, c.host].filter((x) => x).join(" · "),
+		mood: asking.has(c.name) ? "alert" : c.busy ? "work" : "rest",
+		problem: c.problems.length > 0,
+	}));
+	const up = hosts.filter((h) => h.ok).length;
+	const asleep = hosts.length - up;
+	return { title: `HOSTS · ${up} UP${asleep ? ` · ${asleep} OUT OF REACH` : ""}`, hosts, accounts, clankers };
 }
 
 /** Who wrote a Dialog entry, for how it is drawn: the user, June, the dispatcher, or an agent. */

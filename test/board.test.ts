@@ -129,6 +129,22 @@ test("reviews present when marks start count as seen; a new one is a need until 
 	assert.equal(JSON.parse(await readFile(seenFile, "utf8")).length, 2);
 });
 
+test("a host out of reach says when it last answered", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	let down = false;
+	const herdr = new Herdr(config.herdr, async () => { if (down) throw new Error("no route to host"); return JSON.stringify({ terminals: [] }); });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({})) });
+	t.after(() => boards.stop());
+	const before = Date.now();
+	const up = (await boards.agents(0)).value.hosts;
+	assert.ok(up.length > 0 && up.every((h) => h.ok && h.seenAt === undefined), "a host in reach carries no time");
+	down = true;
+	const out = (await boards.agents(0)).value.hosts;
+	assert.ok(out.every((h) => !h.ok && typeof h.seenAt === "number" && h.seenAt >= before && h.seenAt <= Date.now()));
+});
+
 test("a client asks for the boards, and its view state then carries their revisions", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
