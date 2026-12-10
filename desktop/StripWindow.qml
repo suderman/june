@@ -278,6 +278,7 @@ FloatingWindow {
   Shortcut { sequence: "Alt+5"; onActivated: win.shell.openEditor(true) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
+    if (win.shell.pageOpen) { win.shell.pageOpen = false; return true; }
     for (const b of [narrowAgents, narrowProjects, wideAgents, wideProjects])
       if (b.visible && b.hovered && b.dismissSheet()) return true;
     return false;
@@ -325,30 +326,43 @@ FloatingWindow {
       host: win.shell.host
       presence: win.shell.presence.text
       you: win.shell.presence.you
-      needs: win.shell.needsCount
+      working: win.shell.view.state.running === true || win.shell.view.state.compacting === true
       pageOpen: win.shell.pageOpen
       onTogglePage: win.shell.pageOpen = !win.shell.pageOpen
-      onOpenNeeds: win.shell.openAgents("")
       quiet: win.shell.quiet
       browser: win.shell
       showDays: win.layout.columns || win.tab === "chat"
     }
 
-    // Where the boards start, under the masthead.
-    Item { id: toggles; anchors.top: masthead.bottom; height: 0 }
-
-    // June's page, hanging from the status line over the strip and boards (JunePage.qml).
-    JunePage {
-      visible: win.shell.pageOpen && win.shell.linked
-      z: 20
-      shell: win.shell
-      settings: deviceSettings
+    // Her rail, over the chat: promised, watching, next look; it opens her page.
+    JuneRail {
+      id: juneRail
+      visible: win.shell.linked && (win.layout.columns || win.tab === "chat")
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.margins: 16
-      anchors.topMargin: 10
-      height: Math.min(560, column.height * 0.72)
+      anchors.leftMargin: 16
+      anchors.rightMargin: 16
+      anchors.topMargin: 6
+      view: win.shell.juneRail
+      onOpened: win.shell.pageOpen = !win.shell.pageOpen
+    }
+
+    // Where the strip and boards start, under the masthead and her rail.
+    Item { id: toggles; anchors.top: juneRail.visible ? juneRail.bottom : masthead.bottom; height: 0 }
+
+    // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
+    JuneSheet {
+      z: 20
+      shell: win.shell
+      settings: deviceSettings
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.topMargin: masthead.y + 44
+      anchors.leftMargin: 8
+      anchors.rightMargin: 8
     }
 
     // This device's toggles, as the page's settings tab: gone when the desktop client restarts.
@@ -356,12 +370,6 @@ FloatingWindow {
       id: deviceSettings
     Flow {
       spacing: 8
-      Pill {
-        text: "console"
-        on: win.shell.look === "console"
-        onClicked: win.shell.look = win.shell.look === "console" ? "comic" : "console"
-      }
-
       Pill {
         text: "do not disturb"
         on: win.shell.quiet

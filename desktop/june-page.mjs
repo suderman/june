@@ -6,6 +6,8 @@
 import { SIGNALS, NEEDS_YOU } from "./strip.mjs";
 
 const MINUTE = 60000;
+// The Org state behind each follow signal (strip.mjs SIGNALS), for its transport key.
+const STATE_OF = { AUTO: "AUTO", waiting: "AUTO", scheduled: "AUTO", stalled: "AUTO", PROG: "PROG", blocked: "PROG", asks: "EVAL", reviewing: "EVAL", HOLD: "HOLD" };
 
 const clip = (text, max) => {
 	const line = String(text || "").replace(/\s+/g, " ").trim();
@@ -79,9 +81,41 @@ export function presence(items, state, page) {
 	return { text: parts.join(" · "), you: asked.length > 0 };
 }
 
-/** The Agents board's Needs You count, for the small badge beside the status line that opens it. */
+/** The Agents board's Needs You count, for the floor's badge on the navbar. */
 export function needsCount(agents) {
 	return agents && agents.needs ? agents.needs.length : 0;
+}
+
+const RAIL_HEADS = 6;
+
+/**
+ * The chat header's rail, under the status line: how many things she has promised and how many of them wait on the
+ * user, the clankers on the tasks she watches (as the floor draws them, when it has them: `floor` is agentsView's rail),
+ * and when she next looks of her own accord (the heartbeat or her pass over her open items, whichever comes first).
+ */
+export function rail(page, floor, now) {
+	const p = page || { promised: [], following: [], schedule: [] };
+	const heads = floor ? [].concat(floor.move || [], floor.walk || [], floor.rest || []) : [];
+	const watching = (p.following || []).map((f) => {
+		const task = f.id.indexOf("::") >= 0 ? f.id : "id:" + f.id;
+		const seen = heads.find((h) => h.task === task);
+		if (seen) return { key: task, title: f.title, harness: seen.harness || "other", mood: seen.mood, mark: seen.mark || "", task };
+		const asks = NEEDS_YOU.indexOf(f.signal) >= 0;
+		return { key: task, title: f.title, harness: "other", mood: asks ? "alert" : f.signal === "PROG" ? "work" : "rest", mark: asks ? "?" : "", task };
+	});
+	// Those wanting the user first, then those at work, then the rest, as the floor's rail orders them.
+	const rank = { alert: 0, work: 1, rest: 2 };
+	watching.sort((a, b) => (rank[a.mood] ?? 3) - (rank[b.mood] ?? 3));
+	const looks = (p.schedule || []).filter((e) => (e.name === "heartbeat" || e.name === "open items") && e.at !== undefined).map((e) => e.at);
+	const next = looks.length > 0 ? Math.min.apply(null, looks) : undefined;
+	return {
+		promised: (p.promised || []).length,
+		you: askedOfYou(p).length,
+		watching: watching.slice(0, RAIL_HEADS),
+		following: watching.length,
+		more: Math.max(0, watching.length - RAIL_HEADS),
+		nextLook: next === undefined ? "" : when(next, now),
+	};
 }
 
 const WAITS = { june: "hers to move", user: "waits on you", outside: "waits on something outside" };
@@ -139,6 +173,8 @@ export function tabs(items, state, page, now) {
 			detail: f.adopted ? "you asked her to follow it" : "she queued it " + ago(f.queuedAt, now),
 			meta: metas.join(" · "),
 			tone: NEEDS_YOU.indexOf(f.signal) >= 0 ? "you" : f.signal === "PROG" ? "work" : "",
+			// Its Org state, for its transport key on the sheet.
+			state: STATE_OF[f.signal] || "",
 			// The boards key a task with an Org ID as id:ID.
 			open: { task: f.id.indexOf("::") >= 0 ? f.id : "id:" + f.id },
 		});

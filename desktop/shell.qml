@@ -620,7 +620,8 @@ ShellRoot {
   property string pageTab: "now"
   readonly property var presence: JunePage.presence(view.items, view.state, junePage)
   readonly property var pageTabs: JunePage.tabs(view.items, view.state, junePage, pageNow)
-  readonly property int needsCount: JunePage.needsCount(agentsBoard)
+  // The chat header's rail: her promises, the clankers on what she watches (as the floor draws them), her next look.
+  readonly property var juneRail: JunePage.rail(junePage, agentsView.rail, pageNow)
   function fetchPage() {
     pageNow = Date.now();
     if (linked && (features ?? []).indexOf("june-page") >= 0) send({ op: "june", requestId: rid() });
@@ -1770,6 +1771,7 @@ ShellRoot {
     // Esc closes a preview first, then the sheet open on the board under the pointer, then hides from anywhere in the
     // desktop client, even after a click put the focus in a balloon to select its words.
     function dismissHoveredSheet() {
+      if (root.pageOpen) { root.pageOpen = false; return true; }
       for (const b of [overlayAgents, overlayProjects, wideAgents, wideProjects])
         if (b.visible && b.hovered && b.dismissSheet()) return true;
       return false;
@@ -1868,26 +1870,36 @@ ShellRoot {
             host: root.host
             presence: root.presence.text
             you: root.presence.you
-            needs: root.needsCount
+            working: root.view.state.running === true || root.view.state.compacting === true
             pageOpen: root.pageOpen
             onTogglePage: root.pageOpen = !root.pageOpen
-            onOpenNeeds: root.openAgents("")
             quiet: root.quiet
             browser: root
             showDays: boardsPaper.fits || root.overlayTab === "chat"
           }
 
-          // June's page, hanging from the status line over the strip (JunePage.qml).
-          JunePage {
-            visible: root.pageOpen && root.linked
-            z: 20
-            shell: root
+          // Her rail, over the chat: promised, watching, next look; it opens her page.
+          JuneRail {
+            id: overlayRail
+            visible: root.linked && (boardsPaper.fits || root.overlayTab === "chat")
             anchors.top: masthead.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: 16
-            anchors.topMargin: 10
-            height: Math.min(560, parent.height * 0.6)
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.topMargin: 6
+            view: root.juneRail
+            onOpened: root.pageOpen = !root.pageOpen
+          }
+
+          // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
+          JuneSheet {
+            z: 20
+            shell: root
+            anchors.fill: parent
+            anchors.topMargin: masthead.y + 44
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
           }
 
           AgentsBoard {
@@ -1961,7 +1973,7 @@ ShellRoot {
           StripList {
             id: list
             visible: boardsPaper.fits || root.overlayTab === "chat"
-            anchors.top: masthead.bottom
+            anchors.top: overlayRail.visible ? overlayRail.bottom : masthead.bottom
             anchors.bottom: parent.bottom
             // Its newest panel ends just above the compose bar, as live June's does, and the outbox above that.
             anchors.bottomMargin: page.height - (pendingList.visible ? pendingList.y : composer.y) + 8

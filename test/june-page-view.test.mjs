@@ -1,7 +1,7 @@
 // June's page as both clients draw it (desktop/june-page.mjs): the status line and the tabs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, needsCount, presence, tabs, when } from "../desktop/june-page.mjs";
+import { ago, needsCount, presence, rail, tabs, when } from "../desktop/june-page.mjs";
 
 const now = new Date(2026, 11, 4, 14, 0).getTime();
 const page = {
@@ -41,6 +41,28 @@ test("the tabs list her work, promises, follows, schedule and files", () => {
 	assert.equal(t[2].rows[0].meta, "in progress · on kit · since 13:30");
 	assert.equal(t[4].rows[1].meta, "not written yet · read-only");
 	assert.equal(tabs([], {}, null, now)[0].empty, "Nothing right now. She is free.");
+});
+
+test("the header's rail counts her promises, shows the clankers she watches and her next look", () => {
+	const watched = Object.assign({}, page, {
+		following: [
+			{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "PROG", queuedAt: now },
+			{ id: "ID-2", title: "Answer the dialog", host: "bot", signal: "asks", queuedAt: now },
+			{ id: "ID-3", title: "Wait on upstream", host: "bot", signal: "HOLD", queuedAt: now },
+		],
+		schedule: [{ name: "reflection", at: now + 5 * 60000, note: "" }, { name: "open items", at: now + 90 * 60000, note: "" }, { name: "heartbeat", at: now + 30 * 60000, note: "" }],
+	});
+	// The floor has a clanker on the first: it is drawn as the floor draws it.
+	const floor = { move: [], walk: [{ key: "w1", task: "id:ID-1", harness: "claude", mood: "work", mark: "" }], rest: [] };
+	const r = rail(watched, floor, now);
+	assert.deepEqual([r.promised, r.you, r.following, r.more], [2, 1, 3, 0]);
+	assert.deepEqual(r.watching.map((h) => [h.task, h.harness, h.mood, h.mark]), [["id:ID-2", "other", "alert", "?"], ["id:ID-1", "claude", "work", ""], ["id:ID-3", "other", "rest", ""]]);
+	assert.equal(r.nextLook, "14:30", "the heartbeat or her pass over open items, not reflection");
+	assert.deepEqual(rail(null, null, now), { promised: 0, you: 0, watching: [], following: 0, more: 0, nextLook: "" });
+	const many = Object.assign({}, page, { following: Array.from({ length: 9 }, (_, i) => ({ id: "M" + i, title: "t", host: "kit", signal: "PROG", queuedAt: now })) });
+	assert.deepEqual([rail(many, null, now).watching.length, rail(many, null, now).more], [6, 3]);
+	// The sheet's watching rows carry the task's state for its key.
+	assert.deepEqual(tabs([], {}, watched, now)[2].rows.map((row) => row.state), ["PROG", "EVAL", "HOLD"]);
 });
 
 test("times read as a person says them", () => {
