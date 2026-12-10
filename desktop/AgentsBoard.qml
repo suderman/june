@@ -863,17 +863,26 @@ Item {
       Rectangle {
         visible: tile.work.tail.length > 0
         x: 12; width: parent.width - 24
-        height: tailText.implicitHeight + 12
+        height: tailLines.implicitHeight + 12
         radius: 6
+        clip: true
         color: Theme.consoleLook ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.neon ? "#0e0b18" : "#1b1a1f"
-        Text {
-          id: tailText
+        // A line each, cut at the box's edge: one multi-line Text elides only its last line, so the others ran out.
+        Column {
+          id: tailLines
           x: 8; y: 6; width: parent.width - 16
-          text: tile.work.tail.join("\n")
-          elide: Text.ElideRight
-          maximumLineCount: 4
-          font.family: "monospace"; font.pixelSize: 11
-          color: Theme.consoleLook ? Theme.surfaceMuted : "#c9c3da"
+          Repeater {
+            model: tile.work.tail.slice(-4)
+            delegate: Text {
+              required property string modelData
+              width: tailLines.width
+              text: modelData
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              font.family: "monospace"; font.pixelSize: 11
+              color: Theme.consoleLook ? Theme.surfaceMuted : "#c9c3da"
+            }
+          }
         }
       }
       // The task strip: its key and project; opens the task's page over the board.
