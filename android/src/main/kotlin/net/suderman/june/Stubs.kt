@@ -68,12 +68,14 @@ internal fun Pad(content: @Composable ColumnScope.() -> Unit) {
 
 /**
  * A docket stub: one ruled line of a pad with its LEAD (a time or day) in a column, its ART (a clanker), title,
- * a quoted last word, its meta, and a state STAMP at the end. Rows without a lead or stamp take no space for one.
+ * a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
+ * the lead, as desktop/StubRow.qml and the task sheet keep it; STATEKEY asks for one on a row with no state too (an
+ * asterisk). Any other stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space.
  */
 @Composable
 internal fun StubRow(
     title: String, meta: String = "", lead: String = "", leadWidth: Dp = 0.dp, stamp: String = "", quote: String = "", overdue: Boolean = false,
-    first: Boolean = false, art: (@Composable () -> Unit)? = null, onClick: (() -> Unit)?,
+    first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null, onClick: (() -> Unit)?,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -83,13 +85,14 @@ internal fun StubRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadWidth > 0.dp) Text(lead, Modifier.width(leadWidth), style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted))
+        if (stateKey) StateKey(if (stamp in KEY_STATES) stamp else "")
         art?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = t.row.copy(color = p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (quote.isNotEmpty()) Text("“$quote”", style = t.lettering.copy(color = p.surfaceMuted, fontSize = t.meta.fontSize.times(1.1f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (meta.isNotEmpty()) Text(meta, style = t.meta.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (stamp.isNotEmpty()) Stamp(stamp, p.tone(stamp))
+        if (stamp.isNotEmpty() && !stateKey) Stamp(stamp, p.tone(stamp))
     }
 }
 

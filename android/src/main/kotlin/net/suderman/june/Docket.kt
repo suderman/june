@@ -220,20 +220,17 @@ private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: ()
 }
 
 /**
- * The state as a stamp at the ticket's left, where it stays folded or not, as Emacs keeps the keyword first: a plain
- * heading has a dashed one that offers a state. A tap opens the selector.
+ * The state as its transport key at the ticket's left, where it stays folded or not, as Emacs keeps the keyword first:
+ * a plain heading has the asterisk. A tap opens the row of keys to move to, and the key stays pressed in while it is
+ * open (desktop/TaskDetail.qml).
  */
 @Composable
-private fun StateStamp(state: String, small: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
+private fun StateStamp(state: String, small: Boolean, enabled: Boolean, open: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = if (state.isEmpty()) "No state; choose one" else "State $state; change it" }
-            .clickable(enabled = enabled, onClick = onClick).padding(end = 4.dp),
+        Modifier.size(48.dp).semantics { role = Role.Button; contentDescription = if (state.isEmpty()) "No state; choose one" else "State $state; change it" }
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) {
-        if (state.isEmpty()) Stamp(if (small) "—" else "＋ STATE", p.muted, on = false, tilt = 0f, big = !small)
-        else Stamp(state, p.tone(state), tilt = if (small) 0f else -2.5f, big = !small)
-    }
+    ) { StateKey(state, if (small) 28.dp else 38.dp, pressed = open) }
 }
 
 /** One of the ticket's stub fields: a small label over its value, the whole a 48 dp target that opens its editor. */
@@ -589,7 +586,7 @@ internal fun TaskDocket(
                 },
                 main = {
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
-                        StateStamp(state, small = false, enabled = !readOnly && !busy) { editor = "state" }
+                        StateStamp(state, small = false, enabled = !readOnly && !busy, open = editor == "state") { editor = if (editor == "state") "" else "state" }
                         Column(Modifier.weight(1f).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val path = d.optString("path")
                             if (path.isNotEmpty()) Text(path, style = t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -630,7 +627,7 @@ internal fun TaskDocket(
                 },
                 line = {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StateStamp(state, small = true, enabled = !readOnly && !busy) { editor = "state" }
+                        StateStamp(state, small = true, enabled = !readOnly && !busy, open = editor == "state") { editor = if (editor == "state") "" else "state" }
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Unfold the ticket" }
                                 // Unfolds, and takes the view showing back to its top.
@@ -658,13 +655,12 @@ internal fun TaskDocket(
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(232.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (p.console) "move to:" else "MOVE TO", style = t.label.copy(color = p.surfaceMuted))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (state.isNotEmpty()) Stamp(state, p.tone(state), Modifier.semantics { selected = true; contentDescription = "$state, now" }, on = true, tilt = 0f) { editor = "" }
+                        // The moves as a row of labelled keys, as the desktop's ticket has them.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (s in next) when (s) {
-                                "AUTO" -> if (assignable) Stamp("AUTO…", p.tone("AUTO"), on = false, tilt = 0f) { editor = "assign" }
-                                "" -> Stamp("NO STATE", p.muted, on = false, tilt = 0f) { setState("") }
-                                "DONE" -> Stamp("DONE", p.tone("DONE"), on = false, tilt = 0f) { if ((reply.isNotBlank() || pending.isNotEmpty()) && hasDialog) editor = "done" else setState("DONE") }
-                                else -> Stamp(s, p.tone(s), on = false, tilt = 0f) { setState(s) }
+                                "AUTO" -> if (assignable) StateKey("AUTO", 34.dp, label = "AUTO…") { editor = "assign" }
+                                "DONE" -> StateKey("DONE", 34.dp, label = "") { if ((reply.isNotBlank() || pending.isNotEmpty()) && hasDialog) editor = "done" else setState("DONE") }
+                                else -> StateKey(s, 34.dp, label = "") { setState(s) }
                             }
                         }
                         Text(

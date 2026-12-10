@@ -415,6 +415,22 @@ class Link(private val context: Context) {
         if (latestHeading[key] == id) { latestHeading.remove(key); headings = headings + (key to value) }
     }
 
+    /** Whether the daemon finds tasks for the desk's field (src/protocol.ts find); an older one does not. */
+    var findSupported: Boolean by mutableStateOf(false)
+        private set
+    /** The desk's last find: { query, results, more }, as the daemon answers it; null before any. */
+    var found: JSONObject? by mutableStateOf(null)
+    private var findPendingId = ""
+    /** Find tasks in every lens, DONE too, for the desk's field; without the daemon's find, nothing is found. */
+    fun findTasks(query: String) {
+        if (!findSupported || status !is LinkStatus.Linked) {
+            found = JSONObject().put("query", query).put("results", JSONArray()).put("more", false)
+            return
+        }
+        val id = requestId()
+        if (send(JSONObject().put("op", "find").put("query", query), id)) findPendingId = id
+    }
+
     /** One identity file open on the page: name, text, revision, truncated, and while busy or after a save, why. */
     var identity: JSONObject by mutableStateOf(JSONObject())
     private var identityPendingId = ""
@@ -829,6 +845,7 @@ class Link(private val context: Context) {
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
                             editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
+                            findSupported = (0 until features.length()).any { features.optString(it) == "find" }
                             headingRequests.clear()
                             latestHeading.clear()
                             ReadCache.accept(start)
@@ -987,6 +1004,10 @@ class Link(private val context: Context) {
                         }
                         "june" -> junePage = reply.optJSONObject("page")
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
+                        "find" -> if (reply.optString("requestId") == findPendingId && findPendingId.isNotEmpty()) {
+                            findPendingId = ""
+                            found = JSONObject().put("query", reply.optString("query")).put("results", reply.optJSONArray("results") ?: JSONArray()).put("more", reply.optBoolean("more"))
+                        }
                         "identity" -> if (reply.optString("requestId") == identityPendingId && identityPendingId.isNotEmpty()) {
                             identityPendingId = ""
                             identity = JSONObject().put("name", reply.optString("name")).put("text", reply.optString("text")).put("revision", reply.optString("revision"))
@@ -1014,6 +1035,9 @@ class Link(private val context: Context) {
                                 deployPendingId = ""
                                 deployBusy = false
                                 deployNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == findPendingId) {
+                                findPendingId = ""
+                                notice = reply.optString("message").ifEmpty { "find failed" }
                             } else if (reqId.isNotEmpty() && reqId == identityPendingId) {
                                 identityPendingId = ""
                                 identity = JSONObject(identity.toString()).put("busy", false).put("notice", reply.optString("message"))

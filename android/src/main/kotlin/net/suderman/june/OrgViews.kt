@@ -445,7 +445,7 @@ internal fun SectionHead(title: String, state: String, depth: Int, open: Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(if (open) "▾" else "▸", Modifier.width(20.dp), style = p.type.row.copy(color = p.muted))
-        if (state.isNotEmpty()) Stamp(state, p.tone(state), Modifier.padding(end = 8.dp), tilt = 0f)
+        if (state.isNotEmpty()) StateKey(state, modifier = Modifier.padding(end = 8.dp))
         Text(title, Modifier.weight(1f), style = (if (depth == 0) p.type.title.copy(fontSize = p.type.title.fontSize * 0.85f) else p.type.row).copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Progress(done, all, Modifier.padding(start = 8.dp))
     }

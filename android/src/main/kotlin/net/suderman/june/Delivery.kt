@@ -52,7 +52,7 @@ object Delivery {
      * capture's entry, leaves the outbox once the new one is kept, before any pass could send it; if it was already on
      * its way or delivered, both go.
      */
-    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, done: (Throwable?) -> Unit) {
+    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, where: String = "", done: (Throwable?) -> Unit) {
         val app = context.applicationContext
         val written = written(app)
         io.execute {
@@ -61,7 +61,7 @@ object Delivery {
             // process at any moment. Neither failing keeps DONE from running or the pass from starting (OutboxSteps).
             OutboxSteps.run(
                 change = {
-                    q.add(SendQueue.newId(), kind, text, attachments, written)
+                    q.add(SendQueue.newId(), kind, text, attachments, written, where = where)
                     if (replace != null) runCatching { q.take(replace) }
                     true
                 },

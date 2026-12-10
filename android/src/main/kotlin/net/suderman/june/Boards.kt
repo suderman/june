@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,11 +63,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -314,8 +317,6 @@ private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: St
 val BoardMargin = 16.dp
 
 /** The projects board's sections, left to right, each a page of the pager right of the strip; agenda, beside it, is the default. */
-val ProjectsSections = listOf("agenda", "tasks", "projects")
-val ProjectsLabels = listOf("agenda", "tasks", "by project")
 
 /** The agents section's tabs, left to right, each a page of the pager (Conversation.kt); activity, beside the strip, is the default. */
 val AgentsSections = listOf("hosts", "clankers", "activity")
@@ -699,46 +700,57 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The desk's lenses, left to right, each a page of the pager (Conversation.kt), as board.mjs deskView names them. */
+val ProjectsSections = listOf("agenda", "tasks", "projects")
+val ProjectsLabels = listOf("agenda", "open", "projects")
+
+/**
+ * The desk (the projects tab, Jon's redesign of 2026-12-09), as desktop/ProjectsBoard.qml draws it from board.mjs
+ * deskView: its name and how many tasks are open and overdue, the lens switch, the lens's rail (the week, the open
+ * states as keys, the areas) that filters its list, then its sections, or what the find field (in the bottom capsule,
+ * Conversation.kt DeskField) turned up, with a row to capture the words as a TODO for June. ENTER counts the field's
+ * Enter: it opens the first task found, or captures the words once the find has answered with nothing.
+ */
 @Composable
-fun ProjectsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0) {
-    CompositionLocalProvider(LocalPalette provides palette) { ProjectsBoardPage(link, decisions, section, modifier, reset) }
+fun ProjectsBoard(
+    link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0,
+    query: String = "", enter: Int = 0, onLens: (Int) -> Unit = {}, onCaptured: () -> Unit = {},
+) {
+    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, reset, query, enter, onLens, onCaptured) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectsBoardPage(link: Link, decisions: Decisions, section: String, modifier: Modifier, reset: Int = 0) {
+private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, reset: Int, query: String, enter: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
     val p = LocalPalette.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { link.wantBoards() }
     val colours = rememberColours(decisions)
-    var closedAgenda by rememberSaveable { mutableStateOf("") }
-    var openStates by rememberSaveable { mutableStateOf("PROG") }
+    var day by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var pickState by rememberSaveable { mutableStateOf("") }
+    var pickArea by rememberSaveable { mutableStateOf("") }
     val user = link.agents?.optString("user") ?: ""
-    val view by produceState<JSONObject?>(null, link.agenda, link.pending) {
+    val now = minute()
+    val q = query.trim()
+    val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, lens, day, pickState, pickArea, q, now) {
         val agenda = link.agenda
-        value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.agendaView", agenda, link.pending, user)) }.getOrNull()
-    }
-    val expandedRows by produceState<Map<String, List<JSONObject>>>(emptyMap(), link.agenda, section, openStates, link.pending) {
-        val agenda = link.agenda
-        if (agenda == null || section != "tasks") { value = emptyMap(); return@produceState }
-        val out = LinkedHashMap<String, List<JSONObject>>()
-        for (st in openStates.split(',').filter { it.isNotEmpty() }) {
-            out[st] = runCatching { JSONArray(decisions.call("board.stateRows", agenda, st, link.pending, user)).objects() }.getOrDefault(emptyList())
-        }
-        value = out
+        val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
+            .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now)
+        value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
     }
     val open = LocalUriHandler.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf("") }
     var seenReset by remember { mutableStateOf(reset) }
     LaunchedEffect(reset) {
         if (reset != seenReset) {
             seenReset = reset
             page = ""
+            day = 0; pickState = ""; pickArea = ""
         }
     }
     LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
     // The agenda widget or a reminder asked for this task's page, or for the agenda: the agenda page answers.
-    if (section == "agenda") LaunchedEffect(link.requested) {
+    if (lens == "agenda") LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "projects" }?.let { (_, key) ->
             page = key
             link.requested = null
@@ -746,86 +758,105 @@ private fun ProjectsBoardPage(link: Link, decisions: Decisions, section: String,
     }
     val show: (JSONObject) -> Unit = { e -> val task = e.optString("task"); if (task.isNotEmpty() && link.task(task) != null) page = task else e.optString("link").takeIf { it.isNotEmpty() && it != "null" }?.let { open.openUri(it) } }
     val v = view
-    val shown = keptWhileClosing(page)
+    // Kept for June with what the desk showed (board.mjs captureWhere); the field empties once it is kept.
+    val capture: () -> Unit = capture@{
+        val words = q
+        if (words.isEmpty()) return@capture
+        val agenda = link.agenda
+        scope.launch {
+            val where = runCatching { org.json.JSONTokener(decisions.call("board.captureWhere", v ?: JSONObject.NULL, agenda ?: JSONObject.NULL)).nextValue() as? String }.getOrNull() ?: "the desk"
+            Delivery.send(context, "capture", words, emptyList(), where = where) { error ->
+                android.widget.Toast.makeText(context, if (error == null) "Captured for June to file" else "Not saved on this phone: ${error.message}", android.widget.Toast.LENGTH_SHORT).show()
+                if (error == null) onCaptured()
+            }
+        }
+    }
+    var seenEnter by remember { mutableStateOf(enter) }
+    LaunchedEffect(enter) {
+        if (enter == seenEnter) return@LaunchedEffect
+        seenEnter = enter
+        val first = v?.optJSONArray("sections").objects().flatMap { it.optJSONArray("rows").objects() }.firstOrNull()
+        if (first != null) show(first) else if (v != null && v.optBoolean("searching") && !v.optBoolean("waiting")) capture()
+    }
+    fun pickRail(id: String) {
+        val kind = id.substringBefore(':')
+        val value = id.substringAfter(':')
+        when (kind) {
+            "day" -> day = if (day == value.toInt()) 0 else value.toInt()
+            "key" -> pickState = if (pickState == value) "" else value
+            "area" -> pickArea = if (pickArea == value) "" else value
+        }
+    }
     Box(modifier.clipToBounds()) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // The sections are named in the bar below; only the wait for the board shows up here.
+        // The masthead: the desk's name, what is open and overdue, and the lens switch.
+        item(key = "head") {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
+                    val s = v?.optJSONObject("summary")
+                    if (s != null) Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append("${s.optInt("open")} open")
+                            if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
+                        },
+                        style = p.type.meta.copy(color = p.muted),
+                    )
+                }
+                LensSwitch(ProjectsSections.indexOf(lens), onLens)
+            }
+        }
         val label = when {
             link.status is LinkStatus.Linked -> if (v == null) "asking Emacs…" else ""
             link.agendaFetchedAt > 0 -> "Agenda as of ${asOf(link.agendaFetchedAt)} · changes need a connection"
             else -> "No agenda saved"
         }
         if (label.isNotEmpty()) item { Text(label, Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted)) }
-        if (v != null && colours != null) when (section) {
-            "agenda" -> {
-                for (sec in v.optJSONArray("sections").objects()) {
-                    val id = sec.optString("id")
-                    val expanded = !hasToken(closedAgenda, id)
-                    item(key = "s|$id") { SectionRule(sec.optString("title"), alert = sec.optBoolean("alert"), expanded = expanded, onClick = { closedAgenda = toggleToken(closedAgenda, id) }) }
-                    if (expanded) {
-                        val entries = sec.optJSONArray("rows").objects()
-                        if (entries.isEmpty()) item(key = "e|$id") { Text("Nothing on the agenda.", style = p.type.lettering.copy(color = p.muted)) }
-                        else item(key = "r|$id") {
-                            Pad {
-                                entries.forEachIndexed { i, e ->
-                                    val lead = if (e.optBoolean("allDay")) "all day" else e.optString("time")
-                                    StubRow(e.optString("title"), e.optString("meta"), lead = lead, leadWidth = 56.dp, stamp = e.optString("state"), overdue = e.optBoolean("overdue"), first = i == 0) { show(e) }
-                                }
-                            }
+        if (v != null && colours != null) {
+            val rail = v.optJSONArray("rail").objects()
+            if (rail.isNotEmpty()) item(key = "rail") { DeskRail(rail) { pickRail(it) } }
+            for (sec in v.optJSONArray("sections").objects()) {
+                val id = sec.optString("id")
+                val more = sec.optString("more")
+                val pick = sec.optString("pick")
+                item(key = "s|$id") {
+                    SectionRule(sec.optString("label"), alert = sec.optBoolean("alert")) {
+                        if (more.isNotEmpty()) Text(
+                            more, Modifier.then(if (pick.isNotEmpty()) Modifier.heightIn(min = 40.dp).clickable { pickRail(pick) }.padding(start = 8.dp, top = 10.dp, bottom = 10.dp) else Modifier.padding(start = 8.dp)),
+                            style = p.type.meta.copy(color = if (pick.isNotEmpty()) p.pageInk else p.muted),
+                        )
+                    }
+                }
+                val rows = sec.optJSONArray("rows").objects()
+                if (rows.isNotEmpty()) item(key = "r|$id") {
+                    val leads = rows.any { it.optString("lead").isNotEmpty() }
+                    Pad {
+                        rows.forEachIndexed { i, e ->
+                            val harness = e.optString("harness")
+                            StubRow(
+                                e.optString("title"), e.optString("meta"), lead = e.optString("lead"), leadWidth = if (leads) 56.dp else 0.dp,
+                                stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), overdue = e.optBoolean("overdue"), first = i == 0,
+                                art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
+                            ) { show(e) }
                         }
                     }
                 }
             }
-            // Every open task by state as inline collapsible sections.
-            "tasks" -> {
-                for (l in v.optJSONArray("lists").objects()) {
-                    val state = l.optString("state")
-                    val expanded = hasToken(openStates, state)
-                    item(key = "l|$state") { SectionRule("${l.optString("title")} · ${l.optInt("n")}", expanded = expanded, onClick = { openStates = toggleToken(openStates, state) }) }
-                    if (expanded) {
-                        val stateItems = expandedRows[state] ?: l.optJSONArray("rows").objects()
-                        if (stateItems.isNotEmpty()) item(key = "l|$state|rows") {
-                            Pad { stateItems.forEachIndexed { i, e -> StubRow(e.optString("title"), e.optString("meta"), overdue = e.optBoolean("overdue"), first = i == 0) { show(e) } } }
-                        }
-                    }
-                }
-                if (v.optInt("queued") > 0) item { Text("${v.optInt("queued")} queued for agents, on the agents board", style = p.type.meta.copy(color = p.muted)) }
+            // While finding: capture the words, once the find has answered.
+            if (v.optBoolean("searching") && !v.optBoolean("waiting")) item(key = "capture") {
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { role = Role.Button }.clickable(onClick = capture)
+                        .dashedBorder(p.line, if (p.console) 0.dp else 10.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                ) { Text("+ capture “$q”", style = p.type.row.copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
-            // Each project a binder divider: its title, where it lives when two share a name, its counts as stamps;
-            // it opens in Emacs (↗), where the project file is.
-            else -> item(key = "projects") {
-                Pad {
-                    v.optJSONArray("projects").objects().forEachIndexed { i, pr ->
-                        if (i > 0) Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.rule))
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open.openUri(pr.optString("link")) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(pr.optString("title"), Modifier.weight(1f), style = p.type.row.copy(color = p.surfaceInk))
-                                Text("↗", style = p.type.row.copy(color = p.surfaceMuted))
-                            }
-                            val where = pr.optString("where")
-                            if (where.isNotEmpty()) Text(where, style = p.type.number.copy(color = p.surfaceMuted))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                for (c in pr.optJSONArray("counts").objects()) Stamp("${c.optString("state")} ${c.optInt("n")}", p.tone(c.optString("state")), tilt = 0f)
-                            }
-                        }
-                    }
-                }
-            }
+            if (lens == "tasks" && q.isEmpty() && v.optInt("queued") > 0) item { Text("${v.optInt("queued")} queued for agents, on the agents board", style = p.type.meta.copy(color = p.muted)) }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
     // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
-    val order = if (v == null) emptyList() else when (section) {
-        "agenda" -> v.optJSONArray("sections").objects().filter { !hasToken(closedAgenda, it.optString("id")) }
-            .flatMap { sec -> sec.optJSONArray("rows").objects().map { it.optString("task") } }
-        "tasks" -> v.optJSONArray("lists").objects().filter { hasToken(openStates, it.optString("state")) }
-            .flatMap { l -> (expandedRows[l.optString("state")] ?: l.optJSONArray("rows").objects()).map { it.optString("task") } }
-        else -> emptyList()
-    }
+    val order = v?.optJSONArray("sections").objects().flatMap { sec -> sec.optJSONArray("rows").objects().map { it.optString("task") } }.filter { it.isNotEmpty() }
     if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
+        val shown = keptWhileClosing(page)
         val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }
         if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
             TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip)
@@ -834,10 +865,110 @@ private fun ProjectsBoardPage(link: Link, decisions: Decisions, section: String,
     }
 }
 
+/** The lens switch in the desk's masthead: agenda, open, projects, the one showing filled. */
+@Composable
+private fun LensSwitch(at: Int, onPick: (Int) -> Unit) {
+    val p = LocalPalette.current
+    val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(17.dp)
+    Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape)) {
+        ProjectsLabels.forEachIndexed { i, word ->
+            val on = i == at
+            Box(
+                Modifier.heightIn(min = 40.dp).semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
+                    .background(if (on) (if (p.console) p.pageInk else if (p.neon) p.chipFill else p.pageInk) else Color.Transparent).padding(horizontal = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (p.console && on) "[$word]" else word,
+                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = if (on) (if (p.neon) p.chipInk else p.page) else p.muted),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The lens's rail (board.mjs deskView rail): the week's days with a dot per entry by state, the open states as keys
+ * with their counts, or the areas with their project counts. The one picked is filled; picking it again lets go.
+ */
+@Composable
+private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
+    val p = LocalPalette.current
+    Column {
+        Row(Modifier.fillMaxWidth().height(70.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (c in cells) {
+                val on = c.optBoolean("on")
+                val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+                Column(
+                    Modifier.weight(1f).fillMaxSize().clip(shape).background(if (on) (if (p.neon) p.chipFill else p.pageInk.copy(alpha = 0.08f)) else Color.Transparent)
+                        .semantics { role = Role.Tab; selected = on }.clickable { onPick(c.optString("id")) }.padding(bottom = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
+                ) {
+                    when (c.optString("kind")) {
+                        "key" -> {
+                            StateKey(c.optString("state"), 26.dp, pressed = on)
+                            Text("${c.optString("word")} ${c.optString("big")}", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = p.muted), maxLines = 1)
+                        }
+                        else -> {
+                            Text(c.optString("top").uppercase(), style = p.type.label.copy(fontSize = 9.sp, color = p.muted), maxLines = 1)
+                            Text(c.optString("big"), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = if (c.optBoolean("today")) p.accent else p.pageInk))
+                            if (c.optString("kind") == "day") Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val dots = c.optJSONArray("dots") ?: JSONArray()
+                                for (i in 0 until dots.length()) Box(Modifier.size(5.dp).background(p.keyTone(dots.optString(i)), androidx.compose.foundation.shape.CircleShape))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(if (p.console) p.line else p.rule))
+    }
+}
+
+/** A dashed outline, for the capture row: what is not yet a task. */
+private fun Modifier.dashedBorder(colour: Color, radius: Dp): Modifier = this.then(
+    Modifier.drawBehind {
+        val w = 1.5.dp.toPx()
+        drawRoundRect(colour, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(radius.toPx()),
+            style = Stroke(w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))))
+    },
+)
+
 /** Saveable comma-separated token set helpers for collapsible board sections. */
 private fun hasToken(csv: String, key: String): Boolean = csv.split(',').any { it == key }
 private fun toggleToken(csv: String, key: String): String {
     val items = csv.split(',').filter { it.isNotEmpty() }.toMutableSet()
     if (!items.remove(key)) items.add(key)
     return items.joinToString(",")
+}
+
+/**
+ * The desk's find-or-capture field, in the bottom capsule where the compose bar is in the chat: words find tasks in
+ * every lens, DONE too; the keyboard's search key (ENTER) opens the first found, or captures the words when the find
+ * turned up nothing; × clears them.
+ */
+@Composable
+internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Palette, modifier: Modifier = Modifier, onEnter: () -> Unit) {
+    val p = palette
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Canvas(Modifier.size(16.dp)) {
+            val w = 2.dp.toPx()
+            drawCircle(p.muted, size.width * 0.32f, Offset(size.width * 0.44f, size.height * 0.44f), style = Stroke(w))
+            drawLine(p.muted, Offset(size.width * 0.68f, size.height * 0.68f), Offset(size.width * 0.95f, size.height * 0.95f), w, StrokeCap.Round)
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text("find or capture…", style = p.type.body.copy(color = p.muted))
+            androidx.compose.foundation.text.BasicTextField(
+                text, onText, Modifier.fillMaxWidth().semantics { contentDescription = "Find or capture" },
+                singleLine = true,
+                textStyle = p.type.body.copy(color = p.pageInk),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(p.pageInk),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onEnter() }),
+            )
+        }
+        if (text.isNotEmpty()) Box(Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Clear" }.clickable { onText("") }, contentAlignment = Alignment.Center) {
+            Text("×", style = p.type.row.copy(color = p.muted, fontSize = 18.sp))
+        }
+    }
 }

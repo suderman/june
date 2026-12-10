@@ -360,6 +360,52 @@
    }
   },
   {
+   "about": "a capture from the desk carries what the desk showed (where) for June to place it",
+   "entry": {
+    "id": "out-88888888-8888-4888-8888-888888888888",
+    "kind": "capture",
+    "text": "Fix the gutter downspout",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "followUp",
+    "state": "sending",
+    "attempts": 1,
+    "where": "the desk, projects lens: life, nothing found"
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795950001000,
+    "boot": 12,
+    "elapsed": 5001000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-88888888-8888-4888-8888-888888888888",
+    "source": "app",
+    "text": "Fix the gutter downspout",
+    "whenBusy": "followUp",
+    "kind": "capture",
+    "where": "the desk, projects lens: life, nothing found",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795950001000,
+    "writtenZone": "America/Edmonton",
+    "age": 1000
+   },
+   "received": 1795950001200,
+   "written": {
+    "at": 1795950000200,
+    "received": 1795950001200,
+    "zone": "America/Edmonton"
+   }
+  },
+  {
    "about": "the same capture to an older daemon, whose hello lists no features: today's words, so it still files a TODO, and no clock fields",
    "entry": {
     "id": "out-55555555-5555-4555-8555-555555555555",

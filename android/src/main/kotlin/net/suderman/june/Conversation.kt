@@ -276,8 +276,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val first = if (Terminals.embedded(context)) 1 else 0
     val sections = AgentsSections.size
     val chatPage = sections
-    // The projects board's pages follow the strip: agenda, tasks, by project.
+    // The desk's pages follow the strip: its agenda, open and projects lenses.
     val projectPages = (chatPage + 1) until (chatPage + 1 + ProjectsSections.size)
+    // The desk's find-or-capture field, shared by its three lenses; ENTER counts its search key. A find goes once the
+    // words settle (board.mjs deskView shows "looking…" until it answers).
+    var deskQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var deskEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(deskQuery) {
+        val q = deskQuery.trim()
+        if (q.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(250)
+        link.findTasks(q)
+    }
     // The terminal page's compose bar, drawn in the shared bottom capsule.
     val terminalBar = remember { TerminalBar() }
     // June's terminal Emacs, the Editor page: the last, right of the projects board, as its tab is (Link.editorTarget).
@@ -673,7 +683,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val covers = remember { HashMap<Int, SheetCover>() }
             val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() }.also { c -> c.showing = it == pager.currentPage } }
             val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).open.isNotEmpty()) 1f else 0f, label = "cover")
-            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && covered < 0.999f
+            // The desk's field is in the bar too, so it stays up while typing there.
+            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f || projectsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             androidx.activity.compose.BackHandler(enabled = board < 0 || board == editorRel) { pages.launch { settleOn(lastBoard) } }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
@@ -705,7 +716,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset) }
                         }
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
-                            androidx.compose.runtime.key(link.presentation) { ProjectsBoard(link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset) }
+                            androidx.compose.runtime.key(link.presentation) {
+                                ProjectsBoard(
+                                    link, ready, palette, ProjectsSections[page - first - projectPages.first], boardArea, reset = projectsReset,
+                                    query = deskQuery, enter = deskEnter,
+                                    onLens = { i -> pages.launch { pager.animateScrollToPage(first + projectPages.first + i) } },
+                                    onCaptured = { deskQuery = "" },
+                                )
+                            }
                         }
                         editorRel -> {
                             val target = link.editorTarget
@@ -839,21 +857,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         false,
                                     )
                                 }
+                                // The desk's find-or-capture field; its lenses are switched in its masthead.
                                 if (projectsWeight > 0.001f) {
-                                    SectionBar(
-                                        ProjectsLabels,
-                                        (pos - projectsStart).coerceIn(0f, (ProjectsSections.size - 1).toFloat()),
-                                        palette,
+                                    DeskField(
+                                        deskQuery, { deskQuery = it }, palette,
                                         modifier = Modifier.graphicsLayer {
                                             translationX = (projectsStart - pos).coerceAtLeast(0f) * (size.width + 16.dp.toPx())
                                             alpha = kotlin.math.sqrt(projectsWeight)
                                         },
-                                        framed = false,
-                                    ) { i ->
-                                        if (projectsWeight > 0.5f) {
-                                            if (board == projectPages.first + i) projectsReset++ else pages.launch { pager.animateScrollToPage(first + projectPages.first + i) }
-                                        }
-                                    }
+                                    ) { if (projectsWeight > 0.5f) deskEnter++ }
                                 }
                             }
                             if (showStop) Box(

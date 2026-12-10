@@ -54,6 +54,8 @@ object Look {
         val surface: Color = field, val surfaceInk: Color = pageInk, val surfaceMuted: Color = muted,
         val line: Color = pageInk, val rule: Color = muted, val shadow: Color = pageInk,
         val tones: Map<String, Color> = emptyMap(),
+        // The transport keys' colours (desktop Theme.qml keyTones), "" for the asterisk of no state.
+        val keyTones: Map<String, Color> = emptyMap(),
         // Comic strip balloons and elements: light printed paper by default, inverted/darkened in late night neon.
         val balloon: Color = Look.balloon, val balloonInk: Color = Look.ink, val balloonLine: Color = Look.ink,
         val balloonHighlight: Color = Look.highlight, val thoughtInk: Color = Look.thoughtInk, val codeFill: Color = Look.cardFill,
@@ -66,6 +68,8 @@ object Look {
         val neon get() = kind == Kind.Neon
         /** A state's colour (TODO, PROG, …), or the line for one without. */
         fun tone(state: String): Color = tones[state] ?: line
+        /** A state's transport-key colour, or the asterisk's for none. */
+        fun keyTone(state: String): Color = keyTones[state] ?: keyTones[""] ?: line
         /** The text styles for this look: the console sets everything in its monospace face. */
         val type: Type by lazy { Type(console) }
     }
@@ -77,6 +81,7 @@ object Look {
             kind = Kind.Console, surface = Color(0xFF121418), surfaceInk = Color(0xFFD7DBE3), surfaceMuted = Color(0xFF8A93A5),
             line = Color(0xFF5C6577), rule = Color(0xFF2A2F38), shadow = Color.Transparent,
             tones = mapOf("TODO" to Color(0xFFFF8F80), "PROG" to Color(0xFF8FB4FF), "EVAL" to Color(0xFFC9A8FF), "HOLD" to Color(0xFFFFD36B), "AUTO" to Color(0xFF6FD6C8), "DONE" to Color(0xFF86E08F)),
+            keyTones = mapOf("" to Color(0xFF8A93A5), "TODO" to Color(0xFFFF8F80), "AUTO" to Color(0xFF8FB4FF), "PROG" to Color(0xFF86E08F), "EVAL" to Color(0xFFC9A8FF), "HOLD" to Color(0xFFFFD36B), "DONE" to Color(0xFF8A93A5)),
         )
         console -> Palette(
             Color(0xFFF6F7F9), Color(0xFF24292F), Color(0xFF636C76), Color(0xFFFFFFFF), Color(0xFF24292F), Color(0xFFCF222E),
@@ -84,6 +89,7 @@ object Look {
             kind = Kind.Console, surface = Color(0xFFF6F7F9), surfaceInk = Color(0xFF24292F), surfaceMuted = Color(0xFF636C76),
             line = Color(0xFF818B95), rule = Color(0xFFD0D7DE), shadow = Color.Transparent,
             tones = mapOf("TODO" to Color(0xFFCF222E), "PROG" to Color(0xFF0550AE), "EVAL" to Color(0xFF8250DF), "HOLD" to Color(0xFF9A6700), "AUTO" to Color(0xFF1B7C83), "DONE" to Color(0xFF1A7F37)),
+            keyTones = mapOf("" to Color(0xFF636C76), "TODO" to Color(0xFFCF222E), "AUTO" to Color(0xFF0550AE), "PROG" to Color(0xFF1A7F37), "EVAL" to Color(0xFF8250DF), "HOLD" to Color(0xFF9A6700), "DONE" to Color(0xFF636C76)),
         )
         // Late night neon: an indigo-black page with violet haze, dark panels edged in thin neon strokes.
         dark -> Palette(
@@ -92,6 +98,7 @@ object Look {
             kind = Kind.Neon, surface = Color(0xFF1C1830), surfaceInk = Color(0xFFF4EEFF), surfaceMuted = Color(0xFFADA5CC),
             line = Color(0xFF9D7BFF), rule = Color(0xFF3A3258), shadow = Color(0xFFFF4FA3),
             tones = mapOf("TODO" to Color(0xFFFF5C7A), "PROG" to Color(0xFF3FE0F0), "EVAL" to Color(0xFFB48CFF), "HOLD" to Color(0xFFFFC247), "AUTO" to Color(0xFF4FF0C8), "DONE" to Color(0xFFA8F05A)),
+            keyTones = mapOf("" to Color(0xFFB7B0CC), "TODO" to Color(0xFFFF5C6C), "AUTO" to Color(0xFF5B9DFF), "PROG" to Color(0xFF4BE38A), "EVAL" to Color(0xFFB07CFF), "HOLD" to Color(0xFFFFC247), "DONE" to Color(0xFFA29DB3)),
             balloon = Color(0xFF1E1A33), balloonInk = Color(0xFFF4EEFF), balloonLine = Color(0xFF9D7BFF),
             balloonHighlight = Color(0xFF5A2D6B), thoughtInk = Color(0xFFC4B9E6), codeFill = Color(0xFF101322),
             noteFill = Color(0xFF162642), noteLine = Color(0xFF72B8FF), noteInk = Color(0xFFE3EFFF),
@@ -105,6 +112,7 @@ object Look {
             kind = Kind.Paper, surface = balloon, surfaceInk = ink, surfaceMuted = Color(0xFF66636C),
             line = ink, rule = Color(0x261B1A1F), shadow = ink,
             tones = mapOf("TODO" to Color(0xFFB3311F), "PROG" to Color(0xFF1C4F8F), "EVAL" to Color(0xFF5A3FA0), "HOLD" to Color(0xFF7A5900), "AUTO" to Color(0xFF0F6B5E), "DONE" to Color(0xFF2F6B22)),
+            keyTones = mapOf("" to Color(0xFF66636C), "TODO" to Color(0xFFB3311F), "AUTO" to Color(0xFF1C4F8F), "PROG" to Color(0xFF2F6B22), "EVAL" to Color(0xFF5A3FA0), "HOLD" to Color(0xFF8A6500), "DONE" to Color(0xFF5F5C66)),
         )
     }
 
