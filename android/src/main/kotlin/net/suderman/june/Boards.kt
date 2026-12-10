@@ -707,7 +707,7 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
 val ProjectsSections = listOf("agenda", "tasks", "projects")
 /** The pager pages the desk takes. */
 const val DeskPages = 1
-val ProjectsLabels = listOf("agenda", "open", "projects")
+val ProjectsLabels = listOf("agenda", "tasks", "projects")
 
 /**
  * The desk (the projects tab, Jon's redesign of 2026-12-09), as desktop/ProjectsBoard.qml draws it from board.mjs

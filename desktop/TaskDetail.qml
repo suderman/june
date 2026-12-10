@@ -1269,11 +1269,13 @@ Item {
           onSelectedChanged: if (selected) page.ensureVisible(row)
           width: column.width
           height: rowCol.implicitHeight
-          Rectangle { visible: row.selected; x: rowCol.x - 4; y: -2; width: rowCol.width + 8; height: parent.height + 4; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+          // The cursor's box, kept inside the scroll's clip: the rows sit in from its edge to leave it room (Jon,
+          // 2026-12-10: at the left it was cut off).
+          Rectangle { visible: row.selected; x: rowCol.x - 5; y: -2; width: rowCol.width + 7; height: parent.height + 4; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
           Column {
             id: rowCol
-            x: row.modelData.depth * 16
-            width: parent.width - x
+            x: 6 + row.modelData.depth * 16
+            width: parent.width - x - 2
             spacing: 4
             // A section's heading: fold mark, state, title and its checklist's progress.
             Item {

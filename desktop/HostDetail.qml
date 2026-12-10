@@ -128,7 +128,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               spacing: 3
               Words { role: "row"; text: harnessRow.modelData.harness; color: Theme.surfaceInk }
-              // Its accounts as the crew sheet draws them, the one a session here would spend ringed (AccountBars.qml),
+              // Its accounts as the floor's hosts view draws them, the one a session here would spend ringed (AccountBars.qml),
               // even one alone (Jon, 2026-12-10: agy's single account had kept the older gauge).
               readonly property var pool: (harnessRow.modelData.accounts?.accounts ?? []).length > 0 ? harnessRow.modelData.accounts : null
               EnergyGauge { visible: parent.pool === null; level: harnessRow.modelData.batteryLevel; tone: harnessRow.modelData.batteryTone; gauge: harnessRow.modelData.gauge }

@@ -69,7 +69,8 @@ FloatingWindow {
   // Her page takes the keys while it is up (JuneSheet handleKey).
   Connections {
     target: win.shell
-    function onPageOpenChanged() { if (win.shell.pageOpen && win.visible) win.enterNormal(); }
+    // Again once the click that opened it has finished, in case it left the compose bar with the keys.
+    function onPageOpenChanged() { if (win.shell.pageOpen && win.visible) { win.enterNormal(); Qt.callLater(() => { if (win.shell.pageOpen) win.enterNormal(); }); } }
   }
   function enterNormal() {
     normalMode = true;
@@ -303,6 +304,8 @@ FloatingWindow {
     enabled: !win.normalMode && !masthead.browseOpen
     onActivated: {
       if (preview.open) preview.close();
+      // Typing with her page up: Esc gives it the keys first; a second Esc puts it away.
+      else if (win.shell.pageOpen) win.enterNormal();
       else if (!win.dismissHoveredSheet()) win.enterNormal();
     }
   }

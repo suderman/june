@@ -874,11 +874,10 @@ Item {
           tc.save(tag + "-host-" + key);
         }
         board.hostKey = "";
+        // The clankers grid carries no quota line (Jon, 2026-12-10: the hosts view holds the accounts); each
+        // clanker's sheet still does.
         board.mode = "clankers";
         wait(350);
-        const cards = root.shown(board, "cardEnergy", []);
-        compare(cards.length, 5, tag + ": five clanker cards");
-        for (const c of cards) tc.check(c, "card " + tag + " " + c.text);
         tc.save(tag + "-clankers");
         for (const key of ["lux", "pow"]) {
           board.rosterSlug = "gyro-" + key;

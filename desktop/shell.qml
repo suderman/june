@@ -1764,7 +1764,7 @@ ShellRoot {
     Connections {
       target: root
       // Her page takes the keys while it is up (JuneSheet handleKey).
-      function onPageOpenChanged() { if (root.pageOpen && window.visible) window.enterNormal(); }
+      function onPageOpenChanged() { if (root.pageOpen && window.visible) { window.enterNormal(); Qt.callLater(() => { if (root.pageOpen) window.enterNormal(); }); } }
       function onOverlayTabChanged() {
         if (!boardsPaper.fits && root.overlayTab !== "chat") window.enterNormal();
         else if (window.visible && !root.overlayNormal) composer.focusInput();
@@ -1793,6 +1793,7 @@ ShellRoot {
       enabled: !root.overlayNormal && !masthead.browseOpen
       onActivated: {
         if (preview.open) preview.close();
+        else if (root.pageOpen) window.enterNormal();
         else if (!window.dismissHoveredSheet()) window.enterNormal();
       }
     }

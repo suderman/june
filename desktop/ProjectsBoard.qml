@@ -16,7 +16,7 @@ Item {
   property bool loaded: false
   property string host: ""
   property real generatedAt: 0
-  // The lens: agenda, tasks (shown as "open") or projects; and each lens's pick on its rail.
+  // The lens: agenda, tasks (named so since it shows DONE too; it was "open") or projects; and each lens's pick on its rail.
   property string mode: "agenda"
   property int day: 0
   property string pickState: ""
@@ -280,7 +280,7 @@ Item {
         // The console brackets the lens showing, and needs the room for "[projects]".
         width: Theme.consoleLook ? 264 : 216
         height: 32
-        sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "open" }, { id: "projects", label: "projects" }]
+        sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "tasks" }, { id: "projects", label: "projects" }]
         current: board.query.trim() !== "" ? "" : board.mode
         onPicked: id => { findInput.text = ""; if (id === board.mode) board.resetLens(); else board.setSection(id); }
       }
@@ -334,14 +334,10 @@ Item {
               orgState: cell.modelData.state ?? ""
               pressed: cell.modelData.on
               // The state's count as a badge on the key's corner, as an app icon carries one (Jon, 2026-12-10).
-              Rectangle {
+              Badge {
                 visible: cell.modelData.kind === "key" && String(cell.modelData.big ?? "0") !== "0"
                 anchors { right: parent.right; rightMargin: -width / 2 + 2; top: parent.top; topMargin: -7 }
-                width: Math.max(17, countText.implicitWidth + 9); height: 17; radius: Theme.consoleLook ? 0 : 8.5
-                color: Theme.pageInk
-                border.width: Theme.consoleLook ? 0 : 1.5
-                border.color: Theme.paper
-                Words { id: countText; anchors.centerIn: parent; role: "number"; font.pixelSize: 10; font.weight: Font.Bold; text: String(cell.modelData.big ?? ""); color: Theme.paper }
+                text: String(cell.modelData.big ?? "")
               }
             }
             Words {

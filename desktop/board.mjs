@@ -1021,7 +1021,7 @@ export function agentsView(agents, now, today, user, pending) {
 	});
 	for (const list of [needs, working, idle, queued, reviewing, recent]) uniqueKeys(list);
 	const crew = crewView(agents, rv.cards, hostRows, needs, now);
-	// Each clanker's card shows its harness's accounts, as the crew sheet does, not only the one it would spend.
+	// Each clanker's card shows its harness's accounts, as the floor's hosts view does, not only the one it would spend.
 	// So do a host's harnesses. Each is named as its bar is: the account's label where it has one.
 	const pooled = (row, harness) => {
 		row.accounts = crew.accounts.find((r) => r.harness === harness) ?? null;
@@ -1046,7 +1046,7 @@ export function heatOf(a) {
 }
 
 /**
- * The crew sheet: each host with its state ("online", "asleep · 3 h" since it last answered), its sessions in words and
+ * The floor's hosts and clankers views (CrewView.qml): each host with its state ("online", "asleep · 3 h" since it last answered), its sessions in words and
  * the clankers that live there; each harness's signed-in accounts with their weekly level, the next one a session
  * would spend ringed, and a note on the next one's reset or why none can be spent; and every clanker with its mood.
  */

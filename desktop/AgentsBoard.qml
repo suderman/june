@@ -141,14 +141,11 @@ Item {
     rosterSlug = "";
     rosterNew = false;
     hostKey = "";
-    crewOpen = false;
   }
 
   // Whether a sheet is open, so Esc has something to put away.
-  // The crew sheet: hosts, accounts and clankers, raised from the floor's header; a host or clanker opens over it.
-  property bool crewOpen: false
-  readonly property bool sheetOpen: detailKey !== "" || rosterSlug !== "" || rosterNew || hostKey !== "" || crewOpen
-  readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : crewOpen ? "crew" : ""
+  readonly property bool sheetOpen: detailKey !== "" || rosterSlug !== "" || rosterNew || hostKey !== ""
+  readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
   readonly property var navItems: KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections, rosterSort: board.rosterSort })
@@ -240,11 +237,6 @@ Item {
     if (detailKey !== "") return detailPage.handleKey(ev);
     if (rosterSlug !== "" || rosterNew) return clankerDeploying ? clankerDeployPicker.handleKey(ev) : rosterPage.handleKey(ev);
     if (hostKey !== "") return deployingHarness !== "" ? hostDeployPicker.handleKey(ev) : hostPage.handleKey(ev);
-    if (crewOpen) {
-      const down = ev.text === "j" || ev.key === Qt.Key_Down;
-      const up = ev.text === "k" || ev.key === Qt.Key_Up;
-      if (down || up) { crewPage.scrollBy(down ? 96 : -96); return true; }
-    }
     return false;
   }
   function handleBoardKey(ev) {
@@ -276,7 +268,6 @@ Item {
     if (detailKey !== "") detailKey = "";
     else if (rosterSlug !== "" || rosterNew) { rosterSlug = ""; rosterNew = false; }
     else if (hostKey !== "") hostKey = "";
-    else if (crewOpen) crewOpen = false;
     else return false;
     return true;
   }
@@ -296,24 +287,6 @@ Item {
       board.detailKey = task;
       if (board.view.needs.some(n => n.task === task && n.kind !== "blocked")) board.seen(task);
     } else if (link !== "") board.open(link);
-  }
-
-  Sheet {
-    id: crewSheet
-    // Under the host and clanker sheets, which open over it and close back to it.
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
-    z: 2
-    open: board.crewOpen
-    onDismissed: board.crewOpen = false
-    CrewSheet {
-      id: crewPage
-      anchors.fill: parent
-      view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
-      onClose: board.crewOpen = false
-      onHost: name => board.hostKey = name
-      onClanker: slug => { board.rosterNew = false; board.rosterSlug = slug; }
-      onEnlist: { board.rosterSlug = ""; board.rosterNew = true; }
-    }
   }
 
   Sheet {
@@ -417,24 +390,9 @@ Item {
     }
   }
 
-  // The crew's sections, as the desk's lenses sit in its head (Jon, 2026-12-10: the bottom hosts, clankers and floor
-  // tabs repeated the crew button, and are gone): each raises the crew sheet at that section.
-  function openCrew(section) {
-    crewOpen = true;
-    crewPage.show(section);
-    Qt.callLater(() => crewPage.show(section));
-  }
-  component CrewSwitch: SectionBar {
-    width: Theme.consoleLook ? 300 : 252
-    height: 32
-    sections: [{ id: "hosts", label: "hosts" }, { id: "accounts", label: "accounts" }, { id: "clankers", label: "clankers" }]
-    current: ""
-    onPicked: id => board.openCrew(id)
-  }
-
   Flickable {
     id: flick
-    visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers || crewSheet.covers)
+    visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers)
     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: 8 }
     contentHeight: column.implicitHeight + 16
     clip: true
@@ -445,48 +403,48 @@ Item {
       width: parent.width - 4
       spacing: 10
 
-      // The masthead: the board's name and its summary, and at the right the crew's sections.
+      // The head, as the desk has its own: the floor's name and summary at the left, and at the right its lenses,
+      // hosts (with the accounts), clankers and activity, the default beside the chat (Jon, 2026-12-10). In the
+      // narrow layout a tab bar names the board, so the summary goes alone.
       Item {
-        visible: !board.compact
         width: parent.width
-        height: mastheadText.implicitHeight + summary.implicitHeight + 2
-        Words { id: mastheadText; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + (board.mode === "activity" ? "floor" : "agents"); color: Theme.pageInk }
-        Words {
-          id: summary
-          anchors.top: mastheadText.bottom
-          // The whole width under the name and the switch: the floor's summary runs longer than the desk's.
-          width: parent.width
-          role: "meta"
-          elide: Text.ElideRight
-          text: board.loaded ? board.view.summary : "asking hc…"
-          color: Theme.muted
+        height: Math.max(lenses.height, names.implicitHeight)
+        Column {
+          id: names
+          anchors { left: parent.left; right: lenses.left; rightMargin: 8; bottom: parent.bottom }
+          Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "floor"; color: Theme.pageInk }
+          Words {
+            width: parent.width
+            role: "meta"
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            text: board.loaded ? board.view.summary : "asking hc…"
+            color: Theme.muted
+          }
         }
-        CrewSwitch {
-          id: crewSwitch
-          anchors.right: termLaunch.visible ? termLaunch.left : parent.right
-          anchors.rightMargin: termLaunch.visible ? 8 : 0
-          anchors.verticalCenter: mastheadText.verticalCenter
-          width: Math.min(Theme.consoleLook ? 300 : 252, parent.width - mastheadText.implicitWidth - (termLaunch.visible ? 38 : 0) - 16)
+        Row {
+          id: lenses
+          anchors { right: parent.right; bottom: parent.bottom }
+          spacing: 8
+          Item {
+            id: termLaunch
+            visible: board.showLaunch
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30; height: 30
+            Rectangle { anchors.fill: parent; radius: 7; color: Theme.pageInk; opacity: termHover.containsMouse ? 0.1 : 0 }
+            TabIcon { anchors.centerIn: parent; width: 20; height: 20; kind: "terminal"; on: false; ink: termHover.containsMouse ? Theme.pageInk : Theme.muted; paper: Theme.paper }
+            MouseArea { id: termHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.launchTerminal() }
+          }
+          SectionBar {
+            width: Theme.consoleLook ? 300 : 252
+            height: 32
+            sections: [{ id: "hosts", label: "hosts" }, { id: "clankers", label: "clankers" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
+            current: board.mode
+            // Another lens puts away the open sheet, which belongs to the one left.
+            onPicked: id => { if (id === board.mode) board.resetSection(); else board.setSection(id); }
+          }
         }
-        Item {
-          id: termLaunch
-          visible: board.showLaunch
-          anchors.right: parent.right
-          anchors.verticalCenter: crewSwitch.verticalCenter
-          width: 30; height: 30
-          Rectangle { anchors.fill: parent; radius: 7; color: Theme.pageInk; opacity: termHover.containsMouse ? 0.1 : 0 }
-          TabIcon { anchors.centerIn: parent; width: 20; height: 20; kind: "terminal"; on: false; ink: termHover.containsMouse ? Theme.pageInk : Theme.muted; paper: Theme.paper }
-          MouseArea { id: termHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.launchTerminal() }
-        }
-      }
-
-      // In the narrow layout, with no masthead, the crew's sections and the summary head the floor.
-      Column {
-        visible: board.compact && board.mode === "activity"
-        width: parent.width
-        spacing: 4
-        CrewSwitch { anchors.right: parent.right; width: Math.min(parent.width, Theme.consoleLook ? 300 : 252) }
-        Words { width: parent.width; role: "meta"; elide: Text.ElideRight; text: board.loaded ? board.view.summary : "asking hc…"; color: Theme.muted }
       }
 
       // ---- THE FLOOR: its patrol rail of clankers ----
@@ -497,46 +455,23 @@ Item {
         onPicked: head => board.pickHead(head)
       }
 
-      // ---- HOSTS: where work goes, from the agents board ----
-      Column {
-        visible: board.mode === "hosts"
+      // ---- HOSTS and their accounts; CLANKERS (CrewView) ----
+      Words {
+        visible: board.mode === "hosts" && board.loaded && (board.view.hosts ?? []).length === 0
         width: parent.width
-        spacing: 10
-        SectionRule { text: "HOSTS · " + (board.view.hosts ?? []).length }
-        Words {
-          visible: board.loaded && (board.view.hosts ?? []).length === 0
-          width: parent.width
-          role: "lettering"
-          text: "No hosts reported yet."
-          color: Theme.muted
-        }
-        Pad {
-          visible: (board.view.hosts ?? []).length > 0
-          Repeater {
-            model: board.view.hosts ?? []
-            delegate: StubRow {
-              id: hostRow
-              required property var modelData
-              required property int index
-              first: index === 0
-              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "host:" + modelData.host
-              onSelectedChanged: if (selected) board.ensureVisible(hostRow)
-              title: modelData.host; meta: modelData.meta
-              stamp: modelData.ok ? "" : "OFFLINE"
-              onClicked: board.hostKey = modelData.host
-            }
-          }
-        }
+        role: "lettering"
+        text: "No hosts reported yet."
+        color: Theme.muted
       }
-
-      // ---- CLANKERS: clankers/<slug>/CARD.org ----
+      // ---- CLANKERS by their run history (S), with each one's stats: clankers/<slug>/CARD.org ----
       Column {
         visible: board.mode === "clankers"
         width: parent.width
         spacing: 10
         SectionRule {
-          text: (board.rosterSort === "leaderboard" ? "HISTORY · " : "CLANKERS · ") + (board.view.roster ?? []).length
-          PressTab { text: "+ create"; small: true; onClicked: { board.rosterSlug = ""; board.rosterNew = true; } }
+          visible: board.rosterSort === "leaderboard"
+          text: "HISTORY · " + (board.view.roster ?? []).length
+          PressTab { text: "+ enlist"; small: true; onClicked: { board.rosterSlug = ""; board.rosterNew = true; } }
         }
         // The order, under the rule so the column's narrow header keeps its title.
         Item {
@@ -560,7 +495,7 @@ Item {
           color: Theme.muted
         }
         Repeater {
-          model: board.mode === "clankers" ? (board.rosterSort === "leaderboard" ? (board.view.rosterLeaderboard ?? []) : (board.view.roster ?? [])) : []
+          model: board.mode === "clankers" && board.rosterSort === "leaderboard" ? (board.view.rosterLeaderboard ?? []) : []
           delegate: EnlistCard {
             id: enlistRow
             required property var modelData
@@ -571,6 +506,18 @@ Item {
             onClicked: { board.rosterNew = false; board.rosterSlug = modelData.slug; }
           }
         }
+      }
+
+      CrewView {
+        visible: board.mode === "hosts" || (board.mode === "clankers" && board.rosterSort !== "leaderboard")
+        width: parent.width
+        view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
+        part: board.mode === "clankers" ? "clankers" : "hosts"
+        selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
+        onReached: item => board.ensureVisible(item)
+        onHost: name => board.hostKey = name
+        onClanker: slug => { board.rosterNew = false; board.rosterSlug = slug; }
+        onEnlist: { board.rosterSlug = ""; board.rosterNew = true; }
       }
 
       // ---- ACTIVITY ----

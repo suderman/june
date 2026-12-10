@@ -1,5 +1,5 @@
 // A harness's signed-in accounts side by side, each a bar of its weekly quota left with its name and level, and the
-// account a new session would spend ringed: the crew sheet's accounts and a clanker's quota (board.mjs crewView).
+// account a new session would spend ringed: the floor's hosts view (CrewView) and a clanker's quota (board.mjs crewView).
 // Under each bar a thin strip shows its five-hour window as heat, cool to hot as it is used; an account the window has
 // stopped is overheated: its weekly bar dims and its label says how long it cools (board.mjs heatOf).
 import QtQuick

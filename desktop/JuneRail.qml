@@ -60,13 +60,12 @@ Item {
               size: 22
               orgState: watched.modelData.state ?? ""
             }
-            Rectangle {
+            Badge {
               visible: (watched.modelData.mark ?? "") !== ""
               x: 13; y: -1
-              width: 15; height: 15; radius: Theme.consoleLook ? 0 : 7.5
-              color: Theme.accent
-              border.width: Theme.consoleLook ? 0 : 1.5; border.color: Theme.paper
-              Words { anchors.centerIn: parent; role: "number"; font.pixelSize: 9; font.weight: Font.Bold; text: watched.modelData.mark ?? ""; color: Theme.paper }
+              size: 15
+              fill: Theme.accent
+              text: watched.modelData.mark ?? ""
             }
           }
         }

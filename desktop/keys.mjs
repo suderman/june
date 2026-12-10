@@ -4,8 +4,7 @@
 // or object spread).
 
 export const COLUMNS = ["agents", "chat", "projects"];
-// The floor alone: its hosts and clankers tabs gave way to the crew sheet (Jon, 2026-12-10).
-export const AGENT_SECTIONS = ["activity"];
+export const AGENT_SECTIONS = ["hosts", "clankers", "activity"];
 export const PROJECT_SECTIONS = ["agenda", "tasks", "projects"];
 
 /** Moves column focus left (-1) or right (+1), clamped to the three columns (agents, chat, projects). */
