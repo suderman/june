@@ -11,12 +11,16 @@
 (defvar test-stop-kill-works t)
 (defvar test-stop-session "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 (defvar test-stop-labels nil "Labels to use instead of the run's own, to fake a changed identity.")
+(defvar test-stop-background 0 "Background tasks Claude Code reports still running.")
 (defconst test-stop-id "00000000-0000-0000-0000-000000000099")
 
 (defun test-stop-record ()
   "The fake worker t-exact, built from the test variables."
   `((address . "t-exact") (state . ,(if (equal test-stop-status "gone") "finished" "live"))
-    (status . ,(and (not (member test-stop-status '("gone" "unknown"))) `((state . ,test-stop-status))))
+    (status . ,(and (not (member test-stop-status '("gone" "unknown")))
+                    `((state . ,test-stop-status) (app . "claude-code")
+                      ,@(and (> test-stop-background 0)
+                             `((msg . ,(format "%d monitor still running" test-stop-background)))))))
     (turn . 1) (status_ms . 1) (pid . 7)
     (labels . ,(or test-stop-labels
                    `((org.dispatch . "kit") (org.task . ,test-stop-id) (org.run . ,test-stop-run)
@@ -37,6 +41,13 @@
     (`("get" ,address) (signal 'org-dispatch-hc (list "not_found" (concat "no terminal " address))))
     (`("interrupt" "t-exact") (setq test-stop-status test-stop-after-interrupt) '((outcome . "stopped")))
     (`("kill" "t-exact") (when test-stop-kill-works (setq test-stop-status "gone")) '((reason . "killed")))
+    ;; The task panel: each x stops one background task; the last leaves the turn done.
+    (`("keys" "t-exact" "x")
+     (when (> test-stop-background 0)
+       (setq test-stop-background (1- test-stop-background))
+       (when (= test-stop-background 0) (setq test-stop-status "done")))
+     '((status . "working")))
+    (`("keys" "t-exact" ,_) '((status . "working")))
     (_ (error "unexpected hc call %S" args))))
 
 (defmacro test-with-stop (&rest body)
@@ -46,7 +57,7 @@
           (org-dispatch-emacs-init (expand-file-name "no-init.el" root))
           (test-stop-file (expand-file-name "task.org" root))
           (test-stop-status "idle") (test-stop-calls nil) (test-stop-agent "claude")
-          (test-stop-after-interrupt "idle") (test-stop-kill-works t) (test-stop-labels nil)
+          (test-stop-after-interrupt "idle") (test-stop-kill-works t) (test-stop-labels nil) (test-stop-background 0)
           (process-environment (copy-sequence process-environment))
           (test-stop-session "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
      (unwind-protect
@@ -162,6 +173,27 @@
     (should (equal (plist-get (car (org-dispatch--states)) :status) "stopped"))
     (org-dispatch--edit test-stop-file test-stop-id
       (lambda () (should (string-search "did not stop at the interrupt and was killed" (org-dispatch--subtree-text)))))))
+
+(ert-deftest stop-ends-claude-background-tasks-instead-of-killing ()
+  ;; Claude's stop key ends a turn, not a Monitor or background shell (bot, 2026-12-09): it stays working.
+  (test-with-stop
+    (setq test-stop-status "working" test-stop-after-interrupt "working" test-stop-background 2)
+    (test-stop)
+    (should (test-stop-sent "interrupt"))
+    (should (equal (seq-filter (lambda (args) (equal (car args) "keys")) (reverse test-stop-calls))
+                   '(("keys" "t-exact" "down") ("keys" "t-exact" "enter") ("keys" "t-exact" "x")
+                     ("keys" "t-exact" "x") ("keys" "t-exact" "esc"))))
+    (should-not (test-stop-sent "kill"))
+    (should (equal (plist-get (car (org-dispatch--states)) :status) "stopped"))
+    (org-dispatch--edit test-stop-file test-stop-id
+      (lambda () (should (string-search "stopped its turn and its background tasks at the interrupt" (org-dispatch--subtree-text)))))))
+
+(ert-deftest stop-kills-when-background-tasks-will-not-stop ()
+  (test-with-stop
+    (setq test-stop-status "working" test-stop-after-interrupt "working" test-stop-background 20)
+    (test-stop)
+    (should (= (length (seq-filter (lambda (args) (equal args '("keys" "t-exact" "x"))) test-stop-calls)) 8))
+    (should (equal (test-stop-sent "kill") '("kill" "t-exact")))))
 
 (ert-deftest stop-confirms-a-worker-that-already-exited ()
   (test-with-stop

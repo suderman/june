@@ -1957,23 +1957,65 @@ Return its last status."
     (unless (member status '("idle" "done" nil))
       (error "worker %s is %s; stop it before continuing" (alist-get 'address terminal) status))))
 
+(defun org-dispatch--background-p (terminal)
+  "Whether TERMINAL is Claude Code kept working only by its background tasks.
+Its stop key ends a turn, not the shells and monitors the turn started in the
+background, so hc reports it working with a message such as \"1 shell, 1 monitor
+still running\", even after the turn ended."
+  (let ((status (alist-get 'status terminal)))
+    (and (consp status)
+         (equal (alist-get 'app status) "claude-code")
+         (stringp (alist-get 'msg status))
+         (string-match-p "\\(?:shell\\|monitor\\|task\\)s?\\b.*still running\\'" (alist-get 'msg status)))))
+
+(defun org-dispatch--stop-background (address owner)
+  "Stop the background tasks of the Claude Code at ADDRESS from its task panel.
+Down then Enter opens the panel, on the one task or a list of them; x stops the
+task selected until none runs, at most eight; Escape closes a list left open.
+OWNER is the run's identity, checked again before each key."
+  (let ((check (lambda ()
+                 (let ((terminal (org-dispatch--terminal address)))
+                   (unless (equal (org-dispatch--owner terminal) owner)
+                     (error "terminal %s changed owner; stop remains unconfirmed" address))
+                   terminal)))
+        (tries 8))
+    (funcall check)
+    (org-dispatch--hc "keys" address "down")
+    (sleep-for 0.5)
+    (funcall check)
+    (org-dispatch--hc "keys" address "enter")
+    (sleep-for 0.5)
+    (while (and (> tries 0) (org-dispatch--background-p (funcall check)))
+      (org-dispatch--hc "keys" address "x")
+      (sleep-for 0.7)
+      (setq tries (1- tries)))
+    (funcall check)
+    (org-dispatch--hc "keys" address "esc")))
+
 (defun org-dispatch--interrupt-session (state)
   "Stop STATE's worker and return what happened, once it is known.
 Checks the terminal's identity labels first, presses its stop key, waits, and
-kills that one terminal only when the agent does not stop. Never touches a
-terminal from another run. Returns \"gone\", \"settled\" (it was not working),
-\"interrupted\" or \"killed\"; signals an error while the result is unknown."
+kills that one terminal only when the agent does not stop. A Claude Code kept
+working by its background shells and monitors has them stopped from its task
+panel first. Never touches a terminal from another run. Returns \"gone\",
+\"settled\" (it was not working), \"interrupted\", \"background\" (its turn and
+its background tasks stopped) or \"killed\"; signals an error while the result
+is unknown."
   (let* ((terminal (org-dispatch--stop-terminal state))
          (address (alist-get 'address terminal))
-         (status (org-dispatch--status terminal)))
+         (status (org-dispatch--status terminal))
+         (background nil))
     (cond
      ((null status) "gone")
      ((member status '("idle" "done")) "settled")
      (t
       (org-dispatch--hc "interrupt" address)
+      (when (org-dispatch--background-p (org-dispatch--terminal address))
+        (setq background t)
+        (org-dispatch--stop-background address (org-dispatch--owner terminal)))
       (setq status (org-dispatch--settle address 15))
       (if (member status '("idle" "done" nil))
-          "interrupted"
+          (if background "background" "interrupted")
         ;; Recheck identity: the kill must land on the same run's terminal.
         (unless (equal (org-dispatch--owner (org-dispatch--terminal address))
                        (org-dispatch--owner terminal))

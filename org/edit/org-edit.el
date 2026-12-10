@@ -594,6 +594,7 @@ The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
                             ("gone" "had already exited")
                             ("settled" "was not working and was left running")
                             ("interrupted" "stopped its turn at the interrupt")
+                            ("background" "stopped its turn and its background tasks at the interrupt")
                             ("killed" "did not stop at the interrupt and was killed")))))) t)
       (org-dispatch--save-state (plist-put state :status "stopped")))
     (princ (concat (org-dispatch--json (append result `((stopped . t) (outcome . ,(or outcome "confirmed")))))
