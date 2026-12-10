@@ -959,7 +959,7 @@ export function agentsView(agents, now, today, user, pending) {
 		const place = String(w.cwd ?? "").split("/").filter((s) => s !== "");
 		const card = clankerAt(w);
 		return {
-			key: `${w.host}|${w.terminal}`, host: w.host, task: w.taskKey ?? "", harness: harnessOf(w.agent), status: w.status,
+			key: `${w.host}|${w.terminal}`, host: w.host, terminal: String(w.terminal ?? ""), task: w.taskKey ?? "", harness: harnessOf(w.agent), status: w.status,
 			title: task?.title ?? w.title ?? (place.length ? place[place.length - 1] : w.terminal),
 			name: card ? card.name : "", agent: String(w.agent ?? ""), clanker: card !== undefined,
 			where: `${card ? card.name + " · " : ""}${w.agent} · ${w.host}/${w.terminal}`, link: w.herdrLink ?? null,

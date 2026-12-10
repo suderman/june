@@ -2,6 +2,7 @@
 // full clanker card (portrait, name, host, harness, model, quota, directives, history); or the card filled in to
 // create a new clanker or edit this one, where destroying asks once more before it archives the clanker's folder.
 import QtQuick
+import "heading.mjs" as Heading
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
 
@@ -263,18 +264,92 @@ Item {
         }
 
         SectionRule { id: directivesRule; text: "DIRECTIVES" }
+        // The directives as Org reads them (Jon, 2026-12-10): their headings, paragraphs with their markup, lists and
+        // blocks, not the raw text.
         Item {
+          id: directives
+          readonly property string text: page.card?.instructions ?? ""
+          readonly property string role: text.length > 280 ? "body" : "lettering"
+          readonly property var rows: Heading.orgRows(text)
           width: parent.width
-          height: ordersText.implicitHeight + 18
+          height: ordersColumn.implicitHeight + 18
           Inked { anchors.fill: parent; lift: 2 }
-          Words {
-            id: ordersText
+          Column {
+            id: ordersColumn
             x: 10; y: 9
             width: parent.width - 20
-            role: (page.card?.instructions ?? "").length > 280 ? "body" : "lettering"
-            wrapMode: Text.Wrap
-            text: (page.card?.instructions ?? "") !== "" ? page.card.instructions : "No directives."
-            color: (page.card?.instructions ?? "") !== "" ? Theme.surfaceInk : Theme.surfaceMuted
+            spacing: 8
+            Words {
+              visible: directives.rows.length === 0
+              width: parent.width
+              role: "lettering"
+              text: "No directives."
+              color: Theme.surfaceMuted
+            }
+            Repeater {
+              model: directives.rows
+              delegate: Column {
+                id: orderRow
+                required property var modelData
+                readonly property var block: modelData.kind === "block" ? modelData.block : null
+                width: ordersColumn.width
+                spacing: 3
+                Words {
+                  visible: orderRow.modelData.kind === "heading"
+                  width: parent.width
+                  topPadding: 4
+                  role: "row"
+                  font.weight: Font.Bold
+                  wrapMode: Text.Wrap
+                  textFormat: Text.StyledText
+                  text: visible ? Heading.runsHtml(Heading.inlineRuns(orderRow.modelData.title)) : ""
+                  color: Theme.surfaceInk
+                }
+                Words {
+                  visible: orderRow.block !== null && orderRow.block.kind === "para"
+                  width: parent.width
+                  role: directives.role
+                  wrapMode: Text.Wrap
+                  textFormat: Text.StyledText
+                  text: visible ? Heading.runsHtml(Heading.inlineRuns(orderRow.block.text.replace(/\n/g, " "))) : ""
+                  color: Theme.surfaceInk
+                  linkColor: Theme.tone("PROG")
+                  onLinkActivated: link => Qt.openUrlExternally(link)
+                }
+                Repeater {
+                  model: orderRow.block !== null && orderRow.block.kind === "list" ? orderRow.block.items : []
+                  delegate: Item {
+                    required property var modelData
+                    width: ordersColumn.width
+                    height: ordersText.implicitHeight
+                    Words { id: ordersMark; x: modelData.depth * 16; role: directives.role; text: modelData.check === true ? "☑" : modelData.check === false ? "☐" : modelData.ordered ? modelData.mark : "•"; color: Theme.surfaceMuted }
+                    Words {
+                      id: ordersText
+                      x: modelData.depth * 16 + Math.max(14, ordersMark.implicitWidth + 6)
+                      width: parent.width - x
+                      role: directives.role
+                      wrapMode: Text.Wrap
+                      textFormat: Text.StyledText
+                      text: Heading.runsHtml(Heading.inlineRuns(modelData.text.replace(/\n/g, " ")))
+                      color: Theme.surfaceInk
+                      linkColor: Theme.tone("PROG")
+                      onLinkActivated: link => Qt.openUrlExternally(link)
+                    }
+                  }
+                }
+                Words {
+                  visible: orderRow.block !== null && ["src", "example", "quote", "table", "keyword", "drawer"].includes(orderRow.block.kind)
+                  width: parent.width
+                  role: orderRow.block?.kind === "quote" ? directives.role : "number"
+                  font.italic: orderRow.block?.kind === "quote"
+                  leftPadding: 10
+                  wrapMode: Text.Wrap
+                  text: !visible ? "" : orderRow.block.kind === "table" ? orderRow.block.rows.map(r => r.join("  |  ")).join("\n")
+                    : orderRow.block.kind === "drawer" ? ":" + orderRow.block.name.toUpperCase() + ":\n" + orderRow.block.text : orderRow.block.text
+                  color: Theme.surfaceMuted
+                }
+              }
+            }
           }
         }
 

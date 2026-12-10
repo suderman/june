@@ -253,13 +253,7 @@ Item {
     return entryRuns(entry.text ?? "").filter(r => r.kind === "link" && /^(file|herdr):/.test(r.target));
   }
   // Org inline runs (heading.mjs inlineRuns) as styled text, links clickable.
-  function runsHtml(runs) {
-    const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br>");
-    return (runs ?? []).map(r => r.kind === "link" ? "<a href=\"" + esc(r.target) + "\">" + esc(r.text) + "</a>"
-      : r.kind === "verbatim" || r.kind === "code" ? "<tt>" + esc(r.text) + "</tt>"
-      : r.kind === "bold" ? "<b>" + esc(r.text) + "</b>" : r.kind === "italic" ? "<i>" + esc(r.text) + "</i>"
-      : r.kind === "strike" ? "<s>" + esc(r.text) + "</s>" : esc(r.text)).join("");
-  }
+  function runsHtml(runs) { return Heading.runsHtml(runs); }
   readonly property var groupWords: ({
     ticket: ["ON THE TICKET", "Change these from the ticket above."],
     setting: ["SETTINGS", "Ordinary metadata, edited in Emacs."],

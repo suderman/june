@@ -37,6 +37,9 @@ FloatingWindow {
   // Modal keyboard state: INSERT (typing in composer) ↔ NORMAL (hjkl/np/Z/[/]/SPC/?).
   property bool normalMode: false
   property string focusColumn: "chat"
+  // Wide, the three heads take the tallest one's height, so the rails under them start, and their rules run, on one
+  // line (Jon, 2026-12-10).
+  readonly property real headBand: layout.columns ? Math.max(wideAgents.headNatural, masthead.implicitHeight, wideProjects.headNatural) : 0
   property bool leader: false
   property bool helpOpen: false
   property var hints: []
@@ -317,6 +320,7 @@ FloatingWindow {
     id: column
     anchors.top: parent.top
     anchors.bottom: parent.bottom
+    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : 0
     anchors.horizontalCenter: parent.horizontalCenter
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
@@ -352,7 +356,7 @@ FloatingWindow {
       anchors.right: parent.right
       anchors.leftMargin: 16
       anchors.rightMargin: 16
-      anchors.topMargin: 6
+      anchors.topMargin: 6 + Math.max(0, win.headBand - masthead.height)
       view: win.shell.juneRail
       onOpened: win.shell.pageOpen = !win.shell.pageOpen
     }
@@ -623,11 +627,12 @@ FloatingWindow {
   AgentsBoard {
     id: wideAgents
     visible: win.layout.columns
+    headBand: win.headBand
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.right: column.left
     anchors.topMargin: 16
-    anchors.bottomMargin: 16
+    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.rightMargin: win.layout.gap - 16
     width: win.layout.side
     view: win.shell.agentsView
@@ -659,11 +664,12 @@ FloatingWindow {
   ProjectsBoard {
     id: wideProjects
     visible: win.layout.columns
+    headBand: win.headBand
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.left: column.right
     anchors.topMargin: 16
-    anchors.bottomMargin: 16
+    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.leftMargin: win.layout.gap - 16
     width: win.layout.side
     agents: win.shell.agentsBoard
@@ -691,6 +697,38 @@ FloatingWindow {
     onOpen: link => win.shell.openLink(link, true)
   }
 
+  // Wide, the navbar stays (Jon, 2026-12-10): terminal and floor under the floor, June under the chat, desk and editor
+  // under the desk. A column's pill closes a terminal over it and gives that column the keys, or, already there, takes
+  // it home.
+  NavBar {
+    id: wideNav
+    visible: win.layout.columns
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 8
+    height: visible ? 48 : 0
+    groups: [
+      { x: wideAgents.x, width: wideAgents.width, kinds: ["terminal", "agents"] },
+      { x: column.x, width: column.width, kinds: ["chat"] },
+      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor"] },
+    ]
+    tab: win.focusColumn
+    needs: win.shell.agentsView.needs.length
+    terminalOn: win.shell.windowTerminalOpen
+    editorOn: win.shell.windowEditorOpen
+    onChooseTab: name => {
+      if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
+      else if (win.focusColumn === name) {
+        if (name === "agents") wideAgents.resetHome();
+        else if (name === "projects") wideProjects.resetHome();
+        else win.shell.backToToday();
+      }
+      win.focusColumn = name;
+    }
+    onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
+  }
+
   // Subtle top focus rail indicating which wide column owns NORMAL-mode keys.
   Rectangle {
     visible: win.normalMode && win.layout.columns
@@ -702,12 +740,12 @@ FloatingWindow {
     Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
   }
 
-  // The Terminal tab, over the whole window until closed (TerminalOverlay.qml).
-  // In the narrow layout it is a page above the tab bar; in the wide one, which has no tab bar, it covers the window.
+  // The Terminal tab, over the whole window until closed (TerminalOverlay.qml): a page above the tab bar, which the wide
+  // layout keeps too.
   TerminalOverlay {
     anchors.fill: parent
-    anchors.bottomMargin: docked ? tabBar.height + tabBar.anchors.bottomMargin : 0
-    docked: !win.layout.columns
+    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
+    docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()
     board: win.shell.agentsBoard
@@ -728,8 +766,8 @@ FloatingWindow {
   TerminalOverlay {
     editor: true
     anchors.fill: parent
-    anchors.bottomMargin: docked ? tabBar.height + tabBar.anchors.bottomMargin : 0
-    docked: !win.layout.columns
+    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
+    docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()
     open: win.shell.windowEditorOpen && win.visible

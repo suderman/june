@@ -213,7 +213,7 @@ export function agentsItems(view, mode, opts) {
 	const out = [];
 	// The crew lens, as it stacks them: the clankers (in the order shown), then the hosts.
 	if (mode === "crew") {
-		const cards = o.rosterSort === "leaderboard" ? (v.rosterLeaderboard || []) : (v.roster || []);
+		const cards = v.roster || [];
 		for (let i = 0; i < cards.length; i++) {
 			out.push({ kind: "clanker", group: "clankers", key: "clanker:" + cards[i].slug, slug: cards[i].slug });
 		}
@@ -239,7 +239,7 @@ export function agentsItems(view, mode, opts) {
 		out.push({ kind: "section", group: "working", section: "working", key: "sec:working" });
 		if (isOpen("working", true)) {
 			for (let i = 0; i < working.length; i++) {
-				out.push({ kind: "working", group: "working", section: "working", key: "work:" + i, task: working[i].task || "", link: working[i].link || "" });
+				out.push({ kind: "working", group: "working", section: "working", key: "work:" + i, task: working[i].task || "", link: working[i].link || "", host: working[i].host || "", terminal: working[i].terminal || "" });
 			}
 		}
 	}

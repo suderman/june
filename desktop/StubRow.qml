@@ -2,7 +2,9 @@
 // a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
 // the lead, as the task sheet keeps it; `stateKey` asks for one on a row with no state too (an asterisk). Any other
 // stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space for one. TRAIL, a
-// time the desk keeps at the right end so the key keeps the left, takes room only on the rows that have one.
+// time the desk keeps at the right end so the key keeps the left, takes room only on the rows that have one. The lead
+// and the key sit on the title's first line, not the row's middle (Jon, 2026-12-10), as a ticket's key sits by its
+// heading.
 // Clicking says clicked() when the row opens somewhere.
 import QtQuick
 
@@ -25,6 +27,8 @@ Item {
   signal clicked()
   width: parent ? parent.width : 0
   implicitHeight: Math.max(40, lines.implicitHeight + 16)
+  // The middle of the title's first line, in the row.
+  readonly property real firstLine: lines.y + titleText.lineHeight / 2
 
   Rectangle { visible: !stub.first; x: 10; width: stub.width - 20; height: 1; color: Theme.rule }
   Rectangle {
@@ -44,7 +48,7 @@ Item {
     visible: stub.leadWidth > 0
     x: 10
     width: stub.leadWidth
-    anchors.verticalCenter: parent.verticalCenter
+    y: stub.firstLine - height / 2
     role: "number"
     text: stub.lead
     color: stub.overdue ? Theme.accent : Theme.surfaceMuted
@@ -53,7 +57,7 @@ Item {
     id: key
     visible: stub.stateKey
     x: stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
-    anchors.verticalCenter: parent.verticalCenter
+    y: Math.round(stub.firstLine - height / 2)
     size: 22
     orgState: stub.stamp
   }
@@ -72,7 +76,7 @@ Item {
     width: stub.width - x - (stamped.visible ? stamped.width + 18 : 10) - (trailText.visible ? trailText.width + 10 : 0)
     anchors.verticalCenter: parent.verticalCenter
     spacing: 1
-    Words { width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: stub.title }
+    Words { id: titleText; width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: stub.title }
     Words { visible: stub.quote !== ""; width: parent.width; role: "lettering"; font.pixelSize: Theme.type.meta.size * 1.1; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: "“" + stub.quote + "”"; color: Theme.surfaceMuted }
     Words { visible: stub.meta !== ""; width: parent.width; role: "meta"; elide: Text.ElideRight; text: stub.meta; color: stub.overdue ? Theme.accent : Theme.surfaceMuted }
   }

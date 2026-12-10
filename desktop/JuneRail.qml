@@ -8,9 +8,9 @@ Item {
   // june-page.mjs rail: { promised, you, watching: [{ key, state, mark }], following, more, nextLook }.
   property var view: ({ promised: 0, you: 0, watching: [], following: 0, more: 0, nextLook: "" })
   signal opened()
-  implicitHeight: 58
+  implicitHeight: Theme.railHeight
 
-  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.rule }
+  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
 
   component Label: Words { role: "label"; color: Theme.muted }
 
@@ -25,14 +25,18 @@ Item {
     Column {
       id: promised
       spacing: 2
-      Label { text: "PROMISED" }
-      Row {
-        spacing: 6
-        Words { role: "title"; text: String(rail.view.promised); color: Theme.pageInk }
+      Label { id: promisedLabel; text: "PROMISED" }
+      // The count centred under its label; how many wait on the user runs on to its right.
+      Item {
+        width: Math.max(promisedLabel.width, youText.visible ? youText.x + youText.width : 0)
+        height: promisedCount.height
+        Words { id: promisedCount; x: Math.round((promisedLabel.width - width) / 2); role: "title"; text: String(rail.view.promised); color: Theme.pageInk }
         Words {
+          id: youText
           objectName: "railYou"
           visible: rail.view.you > 0
-          anchors.baseline: parent.children[0].baseline
+          x: promisedCount.x + promisedCount.width + 6
+          anchors.baseline: promisedCount.baseline
           role: "meta"
           text: rail.view.you + (rail.view.you === 1 ? " waits on you" : " wait on you")
           color: Theme.accent

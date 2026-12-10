@@ -187,6 +187,9 @@ Item {
   }
 
   // Return to the default lens (agenda, today) and close any open detail.
+  // The head's own height, and the height the window gives all three heads so their rails line up (StripWindow).
+  readonly property real headNatural: Math.max(lenses.height, names.implicitHeight)
+  property real headBand: 0
   function resetHome() {
     mode = "agenda";
     day = 0;
@@ -241,10 +244,11 @@ Item {
     id: head
     visible: !taskSheet.covers
     anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 4 }
-    height: Math.max(lenses.height, names.implicitHeight)
+    height: Math.max(board.headNatural, board.headBand)
     Column {
       id: names
-      anchors { left: parent.left; right: lenses.left; rightMargin: 8; bottom: parent.bottom }
+      y: Math.max(0, lenses.height - implicitHeight)
+      anchors { left: parent.left; right: lenses.left; rightMargin: 8 }
       Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "desk"; color: Theme.pageInk }
       Row {
         width: parent.width
@@ -265,7 +269,8 @@ Item {
     }
     Row {
       id: lenses
-      anchors { right: parent.right; bottom: parent.bottom }
+      y: Math.max(0, names.implicitHeight - height)
+      anchors.right: parent.right
       spacing: 8
       Item {
         id: editorLaunch
@@ -300,7 +305,7 @@ Item {
     id: rail
     visible: !taskSheet.covers
     anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 6; rightMargin: 4 }
-    height: 72
+    height: Theme.railHeight
     Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
     Row {
       anchors.fill: parent

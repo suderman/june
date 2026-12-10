@@ -1,7 +1,7 @@
 // One Org heading read for its task page (desktop/heading.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkStats, dialogThread, fromHeadingFile, headingLine, initialView, inlineRuns, parseDialog, participant, propertyGroup, readBlocks, readHeading, secretProperty, taskPage } from "../desktop/heading.mjs";
+import { checkStats, dialogThread, fromHeadingFile, headingLine, initialView, inlineRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
 import { keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
@@ -321,4 +321,11 @@ test("a relative file: link starts from its heading's Org file folder, so a repl
 	const targets = (page) => JSON.stringify(page).match(/"target":"[^"]*"/g);
 	assert.deepEqual(targets(taskPage(text, "Jon", [], "2026-12-06", dir)), ['"target":"file:~/org/work/demo/notes/a.txt"', '"target":"file:~/org/work/b.org"', '"target":"file:~/org/work/demo/data/11/1/a b.png"', '"target":"file:~/org/work/demo/data/11/1/a b.png"']);
 	assert.deepEqual(targets(taskPage(text, "Jon", [], "2026-12-06")), ['"target":"file:notes/a.txt"', '"target":"file:../b.org"', '"target":"file:data/11/1/a b.png"', '"target":"file:data/11/1/a b.png"'], "the Org text itself is unchanged");
+});
+
+test("a clanker's directives read as Org: headings at their own level, blocks under them, markup as styled text", () => {
+	const rows = orgRows("You are *wrench*.\n\n- one\n- two\n\n** Voice\nA drawl.\n* Top\n#+begin_src sh\nls\n#+end_src\n** Dialog\nnot a Dialog here");
+	assert.deepEqual(rows.map((r) => r.kind === "heading" ? `${r.level}:${r.title}` : r.block.kind), ["para", "list", "2:Voice", "para", "1:Top", "src", "2:Dialog", "para"]);
+	assert.deepEqual(orgRows(""), []);
+	assert.equal(runsHtml(inlineRuns("=a<b= *b* /c/ _d_ [[https://x.org][x]]")), "<tt>a&lt;b</tt> <b>b</b> <i>c</i> <u>d</u> <a href=\"https://x.org\">x</a>");
 });

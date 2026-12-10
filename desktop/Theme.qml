@@ -121,6 +121,9 @@ Singleton {
   readonly property int stripWidth: 820
   // The bottom bars, the compose bar and the boards' section bars, as the phone has both: one height, a pill.
   readonly property int barHeight: 46
+  // The rails under the three heads (the floor's clankers, June's promised and watching, the desk's keys): one height,
+  // their rules on one line across the wide window (Jon, 2026-12-10).
+  readonly property int railHeight: 72
   readonly property real line: consoleLook ? 1.5 : 2.5
 
   function hash(id) {

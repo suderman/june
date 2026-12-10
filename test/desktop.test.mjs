@@ -1866,7 +1866,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 		idle: [{ task: "i1" }],
 		recent: [{ task: "rec1" }],
 	};
-	assert.deepEqual(K.agentsItems(aView, "crew", { rosterSort: "leaderboard" }).map(x => x.key), ["clanker:wrench", "clanker:pax", "host:kit", "host:cog"], "the crew lens: its clankers, then its hosts");
+	assert.deepEqual(K.agentsItems(aView, "crew", {}).map(x => x.key), ["clanker:pax", "clanker:wrench", "host:kit", "host:cog"], "the crew lens: its clankers, then its hosts");
 	const actClosed = K.agentsItems(aView, "activity", { idleOpen: false }).map(x => x.key);
 	assert.deepEqual(actClosed, [
 		"sec:needs", "need:0",

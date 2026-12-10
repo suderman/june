@@ -27,7 +27,7 @@ Item {
     return out;
   }
   function snapToSection(name, sectionsMap) {
-    const items = KeyNav.agentsItems(board.view, board.mode, { openSections: sectionsMap, rosterSort: board.rosterSort });
+    const items = KeyNav.agentsItems(board.view, board.mode, { openSections: sectionsMap });
     const idx = items.findIndex(x => x.key === "sec:" + name);
     if (idx >= 0) cursorIndex = idx;
   }
@@ -76,7 +76,6 @@ Item {
   // The pointer is over the board, so Esc puts its sheet away (shell.qml).
   readonly property bool hovered: hover.hovered
   HoverHandler { id: hover }
-  property string rosterSort: "roster"
   property string rosterSlug: ""
   property bool rosterNew: false
   property var rosterNotice: ({ text: "", busy: false, seq: 0, saved: "" })
@@ -96,6 +95,9 @@ Item {
   property string shownHost: ""
   onRosterSlugChanged: { if (rosterSlug !== "") { shownSlug = rosterSlug; shownNew = false; } else clankerDeploying = false; }
   onRosterNewChanged: if (rosterNew) shownNew = true
+  // The head's own height, and the height the window gives all three heads so their rails line up (StripWindow).
+  readonly property real headNatural: Math.max(lenses.height, names.implicitHeight)
+  property real headBand: 0
   // A new clanker, blank (build) or with CLONE's fields filled in.
   property var cloneTemplate: null
   function buildClanker() { cloneTemplate = null; rosterSlug = ""; rosterNew = true; }
@@ -156,7 +158,7 @@ Item {
   readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
-  readonly property var navItems: KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections, rosterSort: board.rosterSort })
+  readonly property var navItems: KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections })
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
   signal copyText(string text)
   signal restoreFocus()
@@ -225,6 +227,7 @@ Item {
     if (it.kind === "need") { board.show(it.task, ""); return; }
     // On the floor a working session opens its terminal; its task strip opens the task.
     if (it.kind === "working" && it.link !== "") { board.open(it.link); return; }
+    if (it.kind === "working" && (it.terminal ?? "") !== "") { board.visit(it.host, it.terminal); return; }
     board.show(it.task, it.link);
   }
   function foldCurrent() {
@@ -251,11 +254,6 @@ Item {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;
     if (mode === "crew") {
       if (ev.text === "C") { board.buildClanker(); return true; }
-      if (ev.text === "S" && board.view.rosterHasStats === true) {
-        board.rosterSort = board.rosterSort === "leaderboard" ? "roster" : "leaderboard";
-        cursorIndex = 0;
-        return true;
-      }
     }
     return false;
   }
@@ -381,6 +379,9 @@ Item {
       visible: board.deployingHarness === ""
       keyboardFocused: board.keyboardFocused && visible && board.hostKey !== ""
       host: board.activeHost
+      tiles: (board.view.crew?.clankers ?? []).filter(c => c.host === (board.activeHost?.host ?? ""))
+      onClanker: slug => { board.hostKey = ""; board.rosterNew = false; board.rosterSlug = slug; }
+      onClone: slug => { board.hostKey = ""; board.cloneClanker(slug); }
       onBack: board.hostKey = ""
       onOpen: link => board.open(link)
       onDeploy: harness => { board.deployAsked = false; board.deployingHarness = harness; }
@@ -399,28 +400,23 @@ Item {
     }
   }
 
-  Flickable {
-    id: flick
+  // The head and the rail stay put over either lens while it scrolls.
+  Column {
+    id: top
     visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers)
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: 8 }
-    contentHeight: column.implicitHeight + 16
-    clip: true
-    boundsBehavior: Flickable.StopAtBounds
-
-    Column {
-      id: column
-      width: parent.width - 4
-      spacing: 10
+    anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 4 }
+    spacing: 6
 
       // The head, as the desk has its own: the floor's name and summary at the left, and at the right its lenses, crew
       // (clankers, accounts and hosts) and activity, the default beside the chat (Jon, 2026-12-10). In the narrow
       // layout a tab bar names the board, so the summary goes alone.
       Item {
         width: parent.width
-        height: Math.max(lenses.height, names.implicitHeight)
+        height: Math.max(board.headNatural, board.headBand)
         Column {
           id: names
-          anchors { left: parent.left; right: lenses.left; rightMargin: 8; bottom: parent.bottom }
+          y: Math.max(0, lenses.height - implicitHeight)
+          anchors { left: parent.left; right: lenses.left; rightMargin: 8 }
           Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "floor"; color: Theme.pageInk }
           Words {
             width: parent.width
@@ -434,7 +430,8 @@ Item {
         }
         Row {
           id: lenses
-          anchors { right: parent.right; bottom: parent.bottom }
+          y: Math.max(0, names.implicitHeight - height)
+          anchors.right: parent.right
           spacing: 8
           Item {
             id: termLaunch
@@ -456,13 +453,27 @@ Item {
         }
       }
 
-      // ---- THE FLOOR: its patrol rail of clankers ----
+      // ---- THE FLOOR: its patrol rail of clankers, over both lenses (Jon, 2026-12-10), as the desk keeps its keys ----
       FloorRail {
-        visible: board.mode === "activity" && board.loaded
+        visible: board.loaded
         width: parent.width
         heads: board.view.rail ?? ({ move: [], walk: [], rest: [] })
         onPicked: head => board.pickHead(head)
       }
+  }
+
+  Flickable {
+    id: flick
+    visible: top.visible
+    anchors { left: parent.left; right: parent.right; top: top.bottom; topMargin: 10; bottom: parent.bottom; bottomMargin: 8 }
+    contentHeight: column.implicitHeight + 16
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+
+    Column {
+      id: column
+      width: parent.width - 4
+      spacing: 10
 
       // ---- HOSTS and their accounts; CLANKERS (CrewView) ----
       Words {
@@ -472,56 +483,10 @@ Item {
         text: "No hosts reported yet."
         color: Theme.muted
       }
-      // ---- CLANKERS by their run history (S), with each one's stats: clankers/<slug>/CARD.org ----
-      Column {
-        visible: board.mode === "crew"
-        width: parent.width
-        spacing: 10
-        SectionRule {
-          visible: board.rosterSort === "leaderboard"
-          text: "HISTORY · " + (board.view.roster ?? []).length
-          PressTab { text: "+ build"; small: true; onClicked: board.buildClanker() }
-        }
-        // The order, under the rule so the column's narrow header keeps its title.
-        Item {
-          visible: board.view.rosterHasStats === true
-          width: parent.width
-          height: sortLink.height
-          PressTab {
-            id: sortLink
-            anchors.right: parent.right
-            text: board.rosterSort === "leaderboard" ? "by name" : "by history"
-            kind: "quiet"; small: true
-            onClicked: board.rosterSort = board.rosterSort === "leaderboard" ? "roster" : "leaderboard"
-          }
-        }
-        Words {
-          visible: board.loaded && (board.view.roster ?? []).length === 0
-          width: parent.width
-          wrapMode: Text.Wrap
-          role: "lettering"
-          text: "No clankers yet."
-          color: Theme.muted
-        }
-        Repeater {
-          model: board.mode === "crew" && board.rosterSort === "leaderboard" ? (board.view.rosterLeaderboard ?? []) : []
-          delegate: EnlistCard {
-            id: enlistRow
-            required property var modelData
-            entry: modelData
-            selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "clanker:" + modelData.slug
-            onSelectedChanged: if (selected) board.ensureVisible(enlistRow)
-            width: column.width
-            onClicked: { board.rosterNew = false; board.rosterSlug = modelData.slug; }
-          }
-        }
-      }
-
       CrewView {
         visible: board.mode === "crew"
         width: parent.width
         view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
-        history: board.rosterSort === "leaderboard"
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)
         onHost: name => board.hostKey = name
@@ -754,7 +719,16 @@ Item {
     height: tileBody.implicitHeight
     Inked { anchors.fill: parent; edge: tile.selected ? Theme.accent : Theme.edge; lift: 3; lineWidth: tile.selected ? 2.5 : 2 }
     Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: tile.selected || tileHover.containsMouse; color: tile.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
-    MouseArea { id: tileHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tile.work.link ? board.open(tile.work.link) : board.show(tile.work.task, "") }
+    // The tile opens its session: by its Herdr link, or, for a session Herdr names no session for (the user's own),
+    // by its host and terminal (Jon, 2026-12-10: those did nothing); its task strip opens the task.
+    MouseArea {
+      id: tileHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+      onClicked: {
+        if (tile.work.link) board.open(tile.work.link);
+        else if ((tile.work.terminal ?? "") !== "") board.visit(tile.work.host, tile.work.terminal);
+        else board.show(tile.work.task, "");
+      }
+    }
     Column {
       id: tileBody
       width: parent.width

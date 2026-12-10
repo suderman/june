@@ -13,6 +13,10 @@ Item {
   signal back()
   // A raw session of HARNESS on this host: the harness as typed, not a clanker.
   signal deploy(string harness)
+  // The clankers that live here as the crew grid draws them (board.mjs crewView clankers), opened or cloned from here.
+  property var tiles: []
+  signal clanker(string slug)
+  signal clone(string slug)
 
   readonly property bool ok: host?.ok ?? false
   readonly property var sessions: host?.sessions ?? []
@@ -178,11 +182,30 @@ Item {
 
       SectionRule { text: "CLANKERS · " + page.clankers.length }
       Words {
+        visible: page.tiles.length === 0
         width: parent.width
         role: "lettering"
         wrapMode: Text.Wrap
         text: page.clankers.length ? page.clankers.join(", ") : "None work here."
         color: page.clankers.length ? Theme.pageInk : Theme.muted
+      }
+      Grid {
+        id: tileGrid
+        visible: page.tiles.length > 0
+        width: parent.width
+        columns: width >= 520 ? 6 : 4
+        spacing: 6
+        readonly property real cell: (width - spacing * (columns - 1)) / columns
+        Repeater {
+          model: page.tiles
+          delegate: ClankerTile {
+            required property var modelData
+            clanker: modelData
+            width: tileGrid.cell
+            onClicked: page.clanker(modelData.slug)
+            onClone: page.clone(modelData.slug)
+          }
+        }
       }
     }
   }

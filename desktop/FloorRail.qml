@@ -10,16 +10,17 @@ Item {
   property var heads: ({ move: [], walk: [], rest: [] })
   property bool moving: Qt.styleHints.accessibility.motionPreference !== 1 && visible
   signal picked(var head)
-  implicitHeight: 92
+  implicitHeight: Theme.railHeight
 
   readonly property real size: 40
-  readonly property real ground: height - 22
+  readonly property real ground: height - 16
   // The middle the walkers pace: right of the waiting ones, left of the resting ones.
   readonly property real laneStart: moveRow.width + 24
   readonly property real laneEnd: width - restRow.width - 24 - size
   readonly property var walk: heads.walk ?? []
 
-  Rectangle { x: 0; y: rail.ground + 14; width: rail.width; height: 1; color: Theme.rule }
+  // The rule under it, as the desk's keys and June's rail have theirs.
+  Rectangle { x: 0; y: rail.height - height; width: rail.width; height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
 
   component Head: Item {
     id: head

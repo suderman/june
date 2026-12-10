@@ -1,17 +1,14 @@
 // The floor's crew lens (AgentsBoard), beside activity in its head (Jon, 2026-12-10), stacked as he reads it: every
 // clanker, with build and a clone on each; each harness's accounts with the weekly quota left, the one a new session
 // would spend ringed; and each host with its state, load and the clankers that live there. A host or a clanker opens
-// its own sheet (HostDetail, RosterDetail). HISTORY hides the grid while the board lists the clankers by their run
-// history instead. SELECTED is the keyboard's place ("host:NAME", "clanker:SLUG"); REACHED asks the board to bring it
-// into view.
+// its own sheet (HostDetail, RosterDetail). SELECTED is the keyboard's place ("host:NAME", "clanker:SLUG"); REACHED
+// asks the board to bring it into view.
 import QtQuick
-import QtQuick.Controls
 
 Column {
   id: crew
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
-  property bool history: false
   property string selected: ""
   signal host(string name)
   signal clanker(string slug)
@@ -42,54 +39,26 @@ Column {
   }
 
   SectionRule {
-    visible: !crew.history
     text: "CLANKERS · " + (crew.view.clankers ?? []).length
     PressTab { text: "+ build"; small: true; onClicked: crew.build() }
   }
   Grid {
     id: grid
-    visible: !crew.history
     width: parent.width
     columns: width >= 520 ? 6 : 4
     spacing: 6
     readonly property real cell: (width - spacing * (columns - 1)) / columns
     Repeater {
-      model: crew.history ? [] : crew.view.clankers ?? []
-      delegate: Item {
-        id: cell
+      model: crew.view.clankers ?? []
+      delegate: ClankerTile {
+        id: tileCell
         required property var modelData
-        readonly property bool picked: crew.selected === "clanker:" + modelData.slug
-        onPickedChanged: if (picked) crew.reached(cell)
-        width: grid.cell; height: 84
-        Inked { anchors.fill: parent; edge: cell.picked ? Theme.accent : cell.modelData.problem ? Theme.keyTone("TODO") : Theme.edge; lift: 1; lineWidth: cell.picked ? 2.5 : 1.5 }
-        Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: cell.picked || cellHover.containsMouse; color: cell.picked ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.05) }
-        Column {
-          anchors.centerIn: parent
-          width: parent.width - 6
-          spacing: 1
-          Clanker { anchors.horizontalCenter: parent.horizontalCenter; size: 34; harness: cell.modelData.harness; mood: cell.modelData.mood; mark: cell.modelData.mood === "alert" ? "!" : ""; markColor: Theme.tone("TODO") }
-          Words { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; role: "label"; text: cell.modelData.name; color: Theme.pageInk }
-          Words { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; role: "number"; font.pixelSize: 9; text: cell.modelData.where; color: Theme.surfaceMuted }
-        }
-        MouseArea { id: cellHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: crew.clanker(cell.modelData.slug) }
-        HoverHandler { id: cellOver }
-        // Clone: a new clanker with this one's host, harness, model, effort and orders filled in, to name and change.
-        Rectangle {
-          objectName: "cloneClanker"
-          visible: cellOver.hovered || cell.picked
-          anchors { top: parent.top; right: parent.right; margins: 4 }
-          width: 22; height: 22; radius: Theme.consoleLook ? 0 : 6
-          color: cloneArea.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.14) : Qt.alpha(Theme.surfaceInk, 0.06)
-          Accessible.role: Accessible.Button
-          Accessible.name: "Clone " + cell.modelData.name
-          // Two overlapping cards.
-          Rectangle { x: 5; y: 8; width: 9; height: 9; radius: 1.5; color: "transparent"; border.width: 1.4; border.color: Theme.surfaceMuted }
-          Rectangle { x: 8; y: 5; width: 9; height: 9; radius: 1.5; color: Theme.surface; border.width: 1.4; border.color: cloneArea.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted }
-          MouseArea { id: cloneArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: crew.clone(cell.modelData.slug) }
-          ToolTip.visible: cloneArea.containsMouse
-          ToolTip.delay: 400
-          ToolTip.text: "Clone " + cell.modelData.name
-        }
+        clanker: modelData
+        width: grid.cell
+        picked: crew.selected === "clanker:" + modelData.slug
+        onPickedChanged: if (picked) crew.reached(tileCell)
+        onClicked: crew.clanker(modelData.slug)
+        onClone: crew.clone(modelData.slug)
       }
     }
   }

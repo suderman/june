@@ -255,6 +255,32 @@ function sessionOf(link, text) {
 	return { link, host: m ? m[1] : "", harness: m ? m[2] : "", label: label ? label[1] : "", started: when ? `${when[1]}-${when[2]}-${when[3]} ${when[4]}:${when[5]}` : "" };
 }
 
+/** Inline runs (inlineRuns) as Qt's styled text: links as anchors, markup as its tags, newlines as breaks. */
+export function runsHtml(runs) {
+	const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br>");
+	return (runs ?? []).map((r) => r.kind === "link" ? "<a href=\"" + esc(r.target) + "\">" + esc(r.text) + "</a>"
+		: r.kind === "verbatim" || r.kind === "code" ? "<tt>" + esc(r.text) + "</tt>"
+		: r.kind === "bold" ? "<b>" + esc(r.text) + "</b>" : r.kind === "italic" ? "<i>" + esc(r.text) + "</i>"
+		: r.kind === "strike" ? "<s>" + esc(r.text) + "</s>" : r.kind === "underline" ? "<u>" + esc(r.text) + "</u>" : esc(r.text)).join("");
+}
+
+/**
+ * An Org body that is not a task's (a clanker's directives), as rows to draw: each heading in it with its level, then
+ * its blocks (readBlocks), in reading order.
+ */
+export function orgRows(text) {
+	const read = readHeading("* body\n" + String(text ?? "").replace(/^(\*+) /gm, "*$1 "));
+	if (!read) return [];
+	const out = read.body.map((block) => ({ kind: "block", block }));
+	const walk = (s) => {
+		out.push({ kind: "heading", level: s.level - 1, title: s.title });
+		for (const block of s.blocks) out.push({ kind: "block", block });
+		for (const c of s.children) walk(c);
+	};
+	for (const s of read.sections) walk(s);
+	return out;
+}
+
 /**
  * Org inline markup as runs to draw: plain text, links ([[target][label]], [[target]] and bare http(s) URLs), and
  * =verbatim=, ~code~, *bold*, /italic/, +strike+ and _underline_ by Org's rules for where a marker may sit.
