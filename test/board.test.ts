@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { areaOf, Boards, loadAgenda, narration, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
+import { areaOf, Boards, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -58,6 +58,16 @@ test("the agenda splits today's overdue items from today, and shows a deadline t
 	assert.deepEqual(a.counts, { TODO: 4, PROG: 1 });
 	assert.deepEqual(a.projects, [{ file: "a.org", title: "A", area: "other", counts: { TODO: 4, PROG: 1 }, changed: 1234 }]);
 	assert.deepEqual(["work/suderman/june/june.org", "life/house.org", "finance/finance.org", "todo.org", "calendar/family.org", "work.org"].map(areaOf), ["work", "life", "finance", "todo", "other", "other"]);
+});
+
+test("a session linked from several tasks is the one in progress, else one still open, never one already done first", () => {
+	const link = "herdr:kit/claude:040bd076-128e-42de-86a9-7e68de752c32@t2g";
+	const t = (key: string, state?: string) => ({ key, file: "w.org", line: 1, title: key, ...(state ? { state } : {}), tags: [], path: [], sessions: [link] }) as unknown as Task;
+	const pick = (...tasks: Task[]) => sessionTasks({ tasks: Object.fromEntries(tasks.map((x) => [x.key, x])) }).get("040bd076-128e-42de-86a9-7e68de752c32")?.key;
+	assert.equal(pick(t("design", "DONE"), t("floor", "EVAL"), t("crew", "PROG")), "crew");
+	assert.equal(pick(t("crew", "PROG"), t("design", "DONE")), "crew");
+	assert.equal(pick(t("design", "DONE"), t("floor", "EVAL")), "floor");
+	assert.equal(pick(t("design", "DONE")), "design", "a closed task is still its task when it has no other");
 });
 
 test("agents join their tasks and rank what needs the user: a blocked worker, then a new review; HOLD and agent reviews are not theirs", () => {

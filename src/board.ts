@@ -368,6 +368,24 @@ export function narration(screen: string, tailLines = 4): { line?: string; tail:
 }
 
 /**
+ * Each session's task, by the herdr: links in tasks' Sessions. One session can be linked from several tasks, as a
+ * person's session that worked one thread and then another is: the one in progress is its task, then one still open,
+ * then a closed one, so a working session is never shown on a task already done.
+ */
+export function sessionTasks(agenda: Pick<Agenda, "tasks">): Map<string, Task> {
+	const rank = (t: Task) => (t.state === "PROG" ? 0 : t.state !== undefined && (states.open as string[]).includes(t.state) ? 1 : 2);
+	const bySession = new Map<string, Task>();
+	for (const task of Object.values(agenda.tasks)) {
+		for (const link of task.sessions) {
+			const session = /:([0-9a-f-]{36})/.exec(link)?.[1];
+			const held = session ? bySession.get(session) : undefined;
+			if (session && (held === undefined || rank(task) < rank(held))) bySession.set(session, task);
+		}
+	}
+	return bySession;
+}
+
+/**
  * Join live workers to their Org tasks and rank what needs the user. `seen` holds the review marks already seen
  * (reviewKey); a task in EVAL is a need until its mark is seen.
  */
@@ -375,14 +393,8 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	const { agenda, seen } = input;
 	const now = input.now ?? Date.now();
 	const byId = new Map<string, Task>();
-	const bySession = new Map<string, Task>();
-	for (const task of Object.values(agenda.tasks)) {
-		if (task.id) byId.set(task.id, task);
-		for (const link of task.sessions) {
-			const session = /:([0-9a-f-]{36})/.exec(link)?.[1];
-			if (session) bySession.set(session, task);
-		}
-	}
+	const bySession = sessionTasks(agenda);
+	for (const task of Object.values(agenda.tasks)) if (task.id) byId.set(task.id, task);
 	const workers: Worker[] = input.workers.map((w) => {
 		const task = (w.task ? byId.get(w.task) : undefined) ?? (w.session ? bySession.get(w.session) : undefined);
 		return task ? { ...w, taskKey: task.key } : { ...w };
@@ -902,14 +914,8 @@ export class Boards {
 		if (!this.#o.dataDir) return { workers: rawWorkers };
 		const cards = readClankers(this.#o.dataDir);
 		const byId = new Map<string, Task>();
-		const bySession = new Map<string, Task>();
-		for (const task of Object.values(agenda.tasks)) {
-			if (task.id) byId.set(task.id, task);
-			for (const link of task.sessions) {
-				const session = /:([0-9a-f-]{36})/.exec(link)?.[1];
-				if (session) bySession.set(session, task);
-			}
-		}
+		const bySession = sessionTasks(agenda);
+		for (const task of Object.values(agenda.tasks)) if (task.id) byId.set(task.id, task);
 		let runningByTask = new Map<string, { agent: string }>();
 		if (this.#o.stateDir) {
 			try {
