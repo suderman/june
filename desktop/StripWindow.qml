@@ -66,6 +66,11 @@ FloatingWindow {
     if (findFromNormal) { findFromNormal = false; enterNormal(); }
     else keysBack();
   }
+  // Her page takes the keys while it is up (JuneSheet handleKey).
+  Connections {
+    target: win.shell
+    function onPageOpenChanged() { if (win.shell.pageOpen && win.visible) win.enterNormal(); }
+  }
   function enterNormal() {
     normalMode = true;
     leader = false;
@@ -135,6 +140,7 @@ FloatingWindow {
       return;
     }
     if (!win.helpOpen && !win.leader && !preview.open) {
+      if (juneSheet.handleKey(ev)) { event.accepted = true; return; }
       if (win.activeColumn === "agents") {
         const ab = activeAgentsBoard();
         if (ab.sheetOpen && ab.handleSheetKey(ev)) { event.accepted = true; return; }
@@ -353,6 +359,7 @@ FloatingWindow {
 
     // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
     JuneSheet {
+      id: juneSheet
       z: 20
       shell: win.shell
       settings: deviceSettings

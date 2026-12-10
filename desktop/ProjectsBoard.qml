@@ -333,6 +333,16 @@ Item {
               size: 30
               orgState: cell.modelData.state ?? ""
               pressed: cell.modelData.on
+              // The state's count as a badge on the key's corner, as an app icon carries one (Jon, 2026-12-10).
+              Rectangle {
+                visible: cell.modelData.kind === "key" && String(cell.modelData.big ?? "0") !== "0"
+                anchors { right: parent.right; rightMargin: -width / 2 + 2; top: parent.top; topMargin: -7 }
+                width: Math.max(17, countText.implicitWidth + 9); height: 17; radius: Theme.consoleLook ? 0 : 8.5
+                color: Theme.pageInk
+                border.width: Theme.consoleLook ? 0 : 1.5
+                border.color: Theme.paper
+                Words { id: countText; anchors.centerIn: parent; role: "number"; font.pixelSize: 10; font.weight: Font.Bold; text: String(cell.modelData.big ?? ""); color: Theme.paper }
+              }
             }
             Words {
               visible: cell.modelData.top !== ""
@@ -366,12 +376,10 @@ Item {
                 }
               }
             }
-            Row {
+            Words {
               visible: cell.modelData.kind === "key"
               anchors.horizontalCenter: parent.horizontalCenter
-              spacing: 4
-              Words { role: "number"; font.pixelSize: 9; text: cell.modelData.word ?? ""; color: Theme.muted }
-              Words { role: "number"; font.pixelSize: 9; font.weight: Font.Bold; text: cell.modelData.big; color: Theme.pageInk }
+              role: "number"; font.pixelSize: 9; text: cell.modelData.word ?? ""; color: Theme.muted
             }
           }
           HoverHandler { id: cellHover; cursorShape: Qt.PointingHandCursor }

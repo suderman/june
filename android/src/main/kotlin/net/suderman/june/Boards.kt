@@ -911,8 +911,18 @@ private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
                 ) {
                     when (c.optString("kind")) {
                         "key" -> {
-                            StateKey(c.optString("state"), 26.dp, pressed = on)
-                            Text("${c.optString("word")} ${c.optString("big")}", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = p.muted), maxLines = 1)
+                            // The count as a badge on the key's corner, as an app icon carries one (Jon, 2026-12-10).
+                            Box {
+                                StateKey(c.optString("state"), 26.dp, pressed = on)
+                                val n = c.optString("big")
+                                if (n != "" && n != "0") Box(
+                                    Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-7).dp).heightIn(min = 16.dp).widthIn(min = 16.dp)
+                                        .background(p.page, RoundedCornerShape(if (p.console) 0.dp else 8.dp)).padding(1.5.dp)
+                                        .background(p.pageInk, RoundedCornerShape(if (p.console) 0.dp else 8.dp)).padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(n, style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = p.page), maxLines = 1) }
+                            }
+                            Text(c.optString("word"), style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = p.muted), maxLines = 1)
                         }
                         else -> {
                             Text(c.optString("top").uppercase(), style = p.type.label.copy(fontSize = 9.sp, color = p.muted), maxLines = 1)

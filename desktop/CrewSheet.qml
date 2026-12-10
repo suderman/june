@@ -1,6 +1,7 @@
 // The crew sheet, raised from the floor's header: each host with its state, load and the clankers that live there; each
 // harness's accounts with the weekly quota left, the one a new session would spend ringed; and every clanker, with
-// enlist. A host or a clanker opens its own page over this one (HostDetail, RosterDetail), as the old tabs did.
+// enlist. A host or a clanker opens its own page over this one (HostDetail, RosterDetail), as the old tabs did. The
+// switch in its head, the floor's own (AgentsBoard), goes to a section and shows which one is in view.
 import QtQuick
 
 Item {
@@ -12,6 +13,18 @@ Item {
   signal clanker(string slug)
   signal enlist()
 
+  // The section in view, for the switch: the last whose rule has reached the top, or the clankers at the end.
+  readonly property string at: {
+    const y = flick.contentY + 40;
+    if (flick.contentY >= flick.contentHeight - flick.height - 2 && flick.contentY > 0) return "clankers";
+    return clankersRule.y <= y ? "clankers" : accountsRule.visible && accountsRule.y <= y ? "accounts" : "hosts";
+  }
+  // Brings SECTION's rule to the top ("hosts", "accounts" or "clankers").
+  function show(section) {
+    const rule = section === "clankers" ? clankersRule : section === "accounts" && accountsRule.visible ? accountsRule : null;
+    const maxY = Math.max(0, flick.contentHeight - flick.height);
+    flick.contentY = rule === null ? 0 : Math.max(0, Math.min(maxY, rule.y - 4));
+  }
   function scrollBy(dy) {
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
@@ -41,7 +54,15 @@ Item {
     id: head
     width: parent.width; height: 40
     // The sheet's own close button sits above, on its handle row.
-    Words { anchors.verticalCenter: parent.verticalCenter; x: 4; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "crew"; color: Theme.pageInk }
+    Words { id: crewTitle; anchors.verticalCenter: parent.verticalCenter; x: 4; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "crew"; color: Theme.pageInk }
+    SectionBar {
+      anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(Theme.consoleLook ? 300 : 252, parent.width - crewTitle.implicitWidth - 20)
+      height: 32
+      sections: [{ id: "hosts", label: "hosts" }, { id: "accounts", label: "accounts" }, { id: "clankers", label: "clankers" }]
+      current: crew.at
+      onPicked: id => crew.show(id)
+    }
   }
 
   Flickable {
@@ -104,7 +125,7 @@ Item {
         }
       }
 
-      SectionRule { text: "ACCOUNTS · WEEKLY QUOTA LEFT"; visible: (crew.view.accounts ?? []).length > 0 }
+      SectionRule { id: accountsRule; text: "ACCOUNTS · WEEKLY QUOTA LEFT"; visible: (crew.view.accounts ?? []).length > 0 }
       Card {
         visible: (crew.view.accounts ?? []).length > 0
         width: column.width
@@ -136,6 +157,7 @@ Item {
       }
 
       SectionRule {
+        id: clankersRule
         text: "CLANKERS · " + (crew.view.clankers ?? []).length
         PressTab { text: "+ enlist"; small: true; onClicked: crew.enlist() }
       }

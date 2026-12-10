@@ -1,12 +1,15 @@
 // The Terminal tab on the desktop: an agent's live terminal inside June, over everything in the panel until closed, as
 // the phone's Terminal page has it (see "Embedded terminal" in docs/interfaces.org). A line names the agent, with a
-// switcher to every agent the board lists, "Open in Herdr" to show the same session in the Herdr app, and a close.
+// switcher to every agent the board lists (filtered by words, the latest first, from it or the find button), "Open in
+// Herdr" to show the same session in the Herdr app, and a close.
 // Closing, or the panel hiding, only detaches; the agent keeps running. The terminal itself (TerminalPane.qml) needs the
 // JuneTerminal module from the june-desktop package; without it `unavailable` fires and the shell opens Herdr instead.
 // Under the line, a row of clanker heads, one per session in the floor's order, switches between them; under that, the
 // shown session's task strip (its key and title) raises the task sheet over the terminal, and putting the sheet away
 // comes back to it. Sideways on the ticket steps through the sessions' tasks in the same order, the terminal following.
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Shapes
 import Quickshell
 import "terminal.mjs" as Terms
 import "board.mjs" as Board
@@ -84,6 +87,14 @@ Item {
   // The shell (shell.qml), for the floor's order and the task sheet's tasks, edits and headings; null leaves both out.
   property var shell: null
   readonly property var agents: editor ? [] : Terms.floorAgents(Terms.terminalAgents(board), shell?.agentsView ?? null)
+  // The picker's sessions: those the filter's words match, the latest first (terminal.mjs pickAgents).
+  property string pickQuery: ""
+  readonly property var picks: Terms.pickAgents(agents, pickQuery)
+  onChoosingChanged: {
+    pickInput.text = "";
+    if (choosing) Qt.callLater(() => pickInput.forceActiveFocus());
+    else if (open) Qt.callLater(focusScreen);
+  }
   // The task the sheet shows over the terminal, or ""; and the last, while the sheet slides away.
   property string taskKey: ""
   property string shownTask: ""
@@ -216,7 +227,15 @@ Item {
         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         LineButton {
+          objectName: "terminalFind"
+          icon: "find"
+          label: "Find a session"
+          visible: !overlay.editor && overlay.agents.length > 1
+          onClicked: overlay.choosing = !overlay.choosing
+        }
+        LineButton {
           objectName: "terminalClosePane"
+          icon: overlay.closing ? "" : "closePane"
           label: overlay.closing ? "Closing…" : "Close pane"
           danger: true
           visible: (overlay.pane?.stream?.attached ?? false) || overlay.closing
@@ -230,6 +249,7 @@ Item {
         }
         LineButton {
           objectName: "terminalHerdr"
+          icon: "external"
           label: "Open in Herdr"
           visible: !overlay.editor && (overlay.current !== null || (overlay.target?.link ?? "") !== "")
           onClicked: overlay.current
@@ -383,16 +403,51 @@ Item {
       z: 10
       anchors.top: line.bottom; anchors.left: parent.left; anchors.leftMargin: 10; anchors.topMargin: 2
       width: Math.min(card.width - 20, 560)
-      height: Math.min(choices.contentHeight + 12, card.height - line.height - 40)
+      height: Math.min(Math.max(choices.contentHeight, 30) + 52, card.height - line.height - 40)
       radius: 8
       color: "#242838"
       border.color: Qt.rgba(1, 1, 1, 0.12)
       MouseArea { anchors.fill: parent }
+      // A light filter over the sessions, by name, harness, host, folder, title or task; Enter takes the first.
+      Rectangle {
+        id: pickField
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+        height: 34
+        radius: 6
+        color: Qt.rgba(1, 1, 1, 0.06)
+        border.color: pickInput.activeFocus ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(1, 1, 1, 0.1)
+        Text { visible: pickInput.text === ""; x: 10; anchors.verticalCenter: parent.verticalCenter; text: "filter sessions, latest first"; color: "#6B7385"; font.family: "CommitMono"; font.pixelSize: 13 }
+        TextInput {
+          id: pickInput
+          objectName: "terminalPickInput"
+          x: 10; width: parent.width - 20
+          anchors.verticalCenter: parent.verticalCenter
+          color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13
+          selectionColor: Qt.rgba(1, 1, 1, 0.25)
+          clip: true
+          onTextChanged: overlay.pickQuery = text
+          Keys.onEscapePressed: overlay.choosing = false
+          Keys.onReturnPressed: if (overlay.picks.length > 0) overlay.choose(overlay.picks[0])
+          Keys.onEnterPressed: if (overlay.picks.length > 0) overlay.choose(overlay.picks[0])
+          Keys.onDownPressed: choices.forceActiveFocus()
+        }
+      }
+      Text {
+        visible: overlay.picks.length === 0
+        anchors { left: parent.left; top: pickField.bottom; leftMargin: 16; topMargin: 10 }
+        text: "No session matches."
+        color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 13
+      }
       ListView {
         id: choices
-        anchors.fill: parent; anchors.margins: 6
+        anchors { left: parent.left; right: parent.right; top: pickField.bottom; bottom: parent.bottom; margins: 6 }
         clip: true
-        model: overlay.agents
+        keyNavigationEnabled: true
+        highlightFollowsCurrentItem: true
+        Keys.onReturnPressed: if (currentIndex >= 0) overlay.choose(overlay.picks[currentIndex])
+        Keys.onEscapePressed: overlay.choosing = false
+        Keys.onUpPressed: { if (currentIndex <= 0) pickInput.forceActiveFocus(); else decrementCurrentIndex(); }
+        model: overlay.picks
         delegate: Rectangle {
           required property var modelData
           required property int index
@@ -400,7 +455,7 @@ Item {
           width: choices.width
           height: 44
           radius: 6
-          color: choiceArea.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : chosen ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+          color: choiceArea.containsMouse || (choices.activeFocus && ListView.isCurrentItem) ? Qt.rgba(1, 1, 1, 0.08) : chosen ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
           Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 4.5; color: overlay.dots[modelData.status] ?? overlay.dots.other }
           Column {
             x: 28; anchors.verticalCenter: parent.verticalCenter
@@ -515,18 +570,55 @@ Item {
     }
   }
 
+  // A button on the line: its label, or with `icon` ("find", "external", "closePane") a round icon whose label is its
+  // tooltip (Jon, 2026-12-10: the worded buttons took too much of the line).
   component LineButton: Rectangle {
     id: button
     property string label: ""
+    property string icon: ""
     property bool danger: false
     signal clicked()
-    width: text.implicitWidth + 24
+    readonly property color ink: danger ? "#F38BA8" : "#E4E8F2"
+    width: icon !== "" ? 30 : text.implicitWidth + 24
     height: 30
     radius: 15
     color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
     Accessible.role: Accessible.Button
     Accessible.name: label
-    Text { id: text; anchors.centerIn: parent; text: button.label; color: button.danger ? "#F38BA8" : "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13 }
+    ToolTip.visible: icon !== "" && area.containsMouse
+    ToolTip.delay: 400
+    ToolTip.text: label
+    Text { id: text; visible: button.icon === ""; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: "CommitMono"; font.pixelSize: 13 }
+    // The icons, drawn on a 16-unit square.
+    Shape {
+      visible: button.icon !== ""
+      anchors.centerIn: parent
+      width: 16; height: 16
+      preferredRendererType: Shape.CurveRenderer
+      // Find: a lens and its handle.
+      ShapePath {
+        strokeColor: button.icon === "find" ? button.ink : "transparent"
+        strokeWidth: 1.8; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+        PathAngleArc { centerX: 6.8; centerY: 6.8; radiusX: 4.6; radiusY: 4.6; startAngle: 0; sweepAngle: 360 }
+        PathMove { x: 10.3; y: 10.3 } PathLine { x: 14.2; y: 14.2 }
+      }
+      // Open elsewhere: a box, open at its corner, with an arrow leaving it.
+      ShapePath {
+        strokeColor: button.icon === "external" ? button.ink : "transparent"
+        strokeWidth: 1.7; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+        PathMove { x: 7.5; y: 2.5 } PathLine { x: 2.5; y: 2.5 } PathLine { x: 2.5; y: 13.5 } PathLine { x: 13.5; y: 13.5 } PathLine { x: 13.5; y: 8.5 }
+        PathMove { x: 7.5; y: 8.5 } PathLine { x: 13.5; y: 2.5 }
+        PathMove { x: 9.5; y: 2.5 } PathLine { x: 13.5; y: 2.5 } PathLine { x: 13.5; y: 6.5 }
+      }
+      // Close the pane: a pane with a cross in it.
+      ShapePath {
+        strokeColor: button.icon === "closePane" ? button.ink : "transparent"
+        strokeWidth: 1.7; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+        PathRectangle { x: 1.5; y: 1.5; width: 13; height: 13; radius: 2.5 }
+        PathMove { x: 5.5; y: 5.5 } PathLine { x: 10.5; y: 10.5 }
+        PathMove { x: 10.5; y: 5.5 } PathLine { x: 5.5; y: 10.5 }
+      }
+    }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
   }
 }

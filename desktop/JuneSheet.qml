@@ -1,7 +1,9 @@
 // June's page, risen as a sheet from the chat masthead or her rail: what she is doing NOW, what she has PROMISED, the
-// tasks she is WATCHING (each with its transport key), her SCHEDULE, her IDENTITY files and THIS DEVICE's settings with
-// the look switch, one list (june-page.mjs tabs). A watched task opens on the floor; a file opens here, read-only or,
-// for the ones the user may change, edited with care and saved only over the version they opened (src/june-page.ts).
+// tasks she is WATCHING (each with its transport key), her SCHEDULE, THIS DEVICE's settings and her IDENTITY files, one
+// list (june-page.mjs tabs), with the look switch in its head. A watched task opens on the floor; a file opens here,
+// read-only or, for the ones the user may change, edited with care and saved only over the version they opened
+// (src/june-page.ts). Each section folds from its rule; in normal mode j and k step through the look, the rules and
+// the lines, Enter opens or folds, h and l fold and unfold, ] and [ go to the next and previous rule (handleKey).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
@@ -27,12 +29,77 @@ Sheet {
   // Put away from an identity file, it goes back to her page under it; from the page, back to the chat (Jon, 2026-12-10).
   onDismissed: if (shell) { if (fileOpen) shell.closeIdentity(); else shell.pageOpen = false; }
   onOpenChanged: {
+    cursor = -1;
     if (open) { list.contentY = 0; if (shell?.pageTab === "settings") showSoon.restart(); }
     else { editing = false; if (shell && fileOpen) shell.closeIdentity(); }
   }
   onFileOpenChanged: if (!fileOpen) editing = false
   // Opened for its settings (z): down to THIS DEVICE once the list has laid out.
   Timer { id: showSoon; interval: 0; onTriggered: list.contentY = Math.max(0, Math.min(device.y - 4, list.contentHeight - list.height)) }
+
+  // Folded sections by id, for this run of the client.
+  property var folded: ({})
+  function fold(id, shut) { const f = Object.assign({}, folded); f[id] = shut; folded = f; }
+  // The keyboard's stops, in the order they show: the look switch, then each section's rule and, unfolded, its lines.
+  readonly property var navItems: {
+    const out = [{ kind: "look", id: "look" }];
+    for (const id of ["now", "promised", "watching", "schedule"]) {
+      out.push({ kind: "section", id: id });
+      if (!folded[id]) section(id).rows.forEach((r, i) => out.push({ kind: "row", id: id, index: i, row: r }));
+    }
+    out.push({ kind: "section", id: "device" });
+    out.push({ kind: "section", id: "identity" });
+    if (!folded.identity) (shell?.junePage?.files ?? []).forEach(f => out.push({ kind: "file", id: "identity", name: f.name }));
+    return out;
+  }
+  // The keyboard's place, -1 until a key moves it, so the mouse alone never shows it.
+  property int cursor: -1
+  readonly property var current: cursor >= 0 && cursor < navItems.length ? navItems[cursor] : null
+  function at(kind, id, index) { return current !== null && current.kind === kind && current.id === id && (index === undefined || current.index === index); }
+  function nextLook(step) {
+    const looks = ["neon", "paper", "console"];
+    pickLook(looks[(looks.indexOf(lookNow) + step + looks.length) % looks.length]);
+  }
+  function headerIndex(id) { return navItems.findIndex(x => x.kind === "section" && x.id === id); }
+  function handleKey(ev) {
+    if (!open || fileOpen || !ev || ev.ctrl || ev.alt) return false;
+    const n = navItems.length;
+    const c = current;
+    if (ev.text === "j" || ev.key === "Down") { cursor = Math.min(n - 1, cursor + 1); return true; }
+    if (ev.text === "k" || ev.key === "Up") { cursor = Math.max(0, cursor - 1); return true; }
+    if (ev.text === "g") { cursor = 0; return true; }
+    if (ev.text === "G") { cursor = n - 1; return true; }
+    if (ev.text === "]" || ev.text === "[") {
+      const heads = navItems.map((x, i) => x.kind === "section" ? i : -1).filter(i => i >= 0);
+      cursor = ev.text === "[" ? (heads.slice().reverse().find(i => i < cursor) ?? heads[heads.length - 1]) : (heads.find(i => i > cursor) ?? heads[0]);
+      return true;
+    }
+    if (c === null) return false;
+    if (ev.key === "Return" || ev.key === "Space" || ev.text === "o") {
+      if (c.kind === "look") nextLook(1);
+      else if (c.kind === "section") fold(c.id, !folded[c.id]);
+      else if (c.kind === "row" && c.row.open?.task !== undefined) shell.openAgents(c.row.open.task);
+      else if (c.kind === "file") shell.openIdentity(c.name);
+      return true;
+    }
+    if (ev.text === "h" || ev.key === "Left") {
+      if (c.kind === "look") nextLook(-1);
+      else { fold(c.id, true); cursor = headerIndex(c.id); }
+      return true;
+    }
+    if (ev.text === "l" || ev.key === "Right") {
+      if (c.kind === "look") nextLook(1);
+      else if (c.kind === "section") fold(c.id, false);
+      return true;
+    }
+    return false;
+  }
+  // Keeps ITEM, a stop the keyboard reached, in view.
+  function ensureVisible(item) {
+    const p = item.mapToItem(column, 0, 0);
+    if (p.y < list.contentY) list.contentY = Math.max(0, p.y - 8);
+    else if (p.y + item.height > list.contentY + list.height) list.contentY = Math.min(list.contentHeight - list.height, p.y + item.height - list.height + 8);
+  }
 
   function pickLook(look) {
     if (!shell) return;
@@ -42,25 +109,36 @@ Sheet {
     else if (look === "paper" && Theme.dark) shell.scheme = "light";
   }
 
-  // One line of a section, as a pad's stub: a time or a transport key in front, the title, then its detail and meta.
+  // One line of a section, as a pad's stub: a transport key in front, the title, then its detail and meta, and its time
+  // at the right end, as the desk's rows have it (Jon, 2026-12-10).
   component Line: Item {
     id: line
     property var row: ({})
     property bool first: false
     property bool keyed: false
-    property string lead: ""
+    property string trail: ""
+    property bool selected: false
+    onSelectedChanged: if (selected) sheet.ensureVisible(line)
     readonly property bool opens: row.open !== null && row.open !== undefined
     width: parent ? parent.width : 0
-    implicitHeight: Math.max(40, words.implicitHeight + 16, leadText.visible ? leadText.implicitHeight + 24 : 0)
+    implicitHeight: Math.max(40, words.implicitHeight + 16, trailText.visible ? trailText.implicitHeight + 24 : 0)
     Rectangle { visible: !line.first; x: 10; width: line.width - 20; height: 1; color: Theme.rule }
-    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 3; visible: line.opens && hover.containsMouse; color: Qt.alpha(Theme.surfaceInk, 0.05) }
-    // A time, or a day and its time on two lines ("tomorrow" over "05:00").
-    Words { id: leadText; visible: line.lead !== ""; x: 10; width: 52; y: 12; role: "number"; wrapMode: Text.Wrap; text: line.lead; color: Theme.surfaceMuted }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 3; visible: line.opens && hover.containsMouse && !line.selected; color: Qt.alpha(Theme.surfaceInk, 0.05) }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: line.selected; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+    // A time, or a day and its time ("tomorrow 05:00"), wrapped on two lines when it must.
+    Words {
+      id: trailText
+      visible: line.trail !== ""
+      anchors.right: parent.right; anchors.rightMargin: 12; y: 12
+      width: Math.min(implicitWidth, 96)
+      horizontalAlignment: Text.AlignRight
+      role: "number"; wrapMode: Text.Wrap; text: line.trail; color: Theme.surfaceMuted
+    }
     StateKey { id: key; visible: line.keyed; x: 10; y: 9; size: 22; orgState: line.row.state ?? "" }
     Column {
       id: words
-      x: line.keyed ? key.x + key.width + 10 : line.lead !== "" ? 10 + 52 + 8 : 12
-      width: line.width - x - 12
+      x: line.keyed ? key.x + key.width + 10 : 12
+      width: line.width - x - 12 - (trailText.visible ? trailText.width + 10 : 0)
       anchors.verticalCenter: parent.verticalCenter
       spacing: 1
       Words { width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: line.row.title ?? ""; color: line.row.tone === "you" ? Theme.accent : Theme.surfaceInk }
@@ -85,12 +163,20 @@ Sheet {
     property bool keyed: false
     property bool timed: false
     readonly property var info: sheet.section(sectionId)
+    readonly property bool shut: sheet.folded[sectionId] === true
     width: parent ? parent.width : 0
     spacing: 8
-    SectionRule { width: parent.width; text: part.title; alert: (part.info.you ?? 0) > 0 }
-    Words { visible: part.info.rows.length === 0; width: parent.width; leftPadding: 4; role: "meta"; wrapMode: Text.Wrap; text: part.info.empty; color: Theme.muted }
+    SectionRule {
+      id: partRule
+      width: parent.width; text: part.title; alert: (part.info.you ?? 0) > 0
+      collapsible: true; expanded: !part.shut
+      selected: sheet.at("section", part.sectionId)
+      onSelectedChanged: if (selected) sheet.ensureVisible(partRule)
+      onClicked: sheet.fold(part.sectionId, !part.shut)
+    }
+    Words { visible: !part.shut && part.info.rows.length === 0; width: parent.width; leftPadding: 4; role: "meta"; wrapMode: Text.Wrap; text: part.info.empty; color: Theme.muted }
     Pad {
-      visible: part.info.rows.length > 0
+      visible: !part.shut && part.info.rows.length > 0
       Repeater {
         model: part.info.rows
         delegate: Line {
@@ -100,7 +186,8 @@ Sheet {
           row: part.timed ? Object.assign({}, modelData, { meta: "" }) : modelData
           first: index === 0
           keyed: part.keyed
-          lead: part.timed ? modelData.meta : ""
+          trail: part.timed ? modelData.meta : ""
+          selected: sheet.at("row", part.sectionId, index)
         }
       }
     }
@@ -109,13 +196,37 @@ Sheet {
   Item {
     anchors.fill: parent
 
-    Row {
+    Item {
       id: head
+      width: parent.width
       height: 34
-      x: 4
-      spacing: 8
-      TabIcon { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; kind: "chat"; on: true; ink: Theme.accent; paper: Theme.paper }
-      Words { anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "her page"; color: Theme.pageInk }
+      Row {
+        id: headTitle
+        x: 4
+        height: parent.height
+        spacing: 8
+        TabIcon { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; kind: "chat"; on: true; ink: Theme.accent; paper: Theme.paper }
+        Words { anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "her page"; color: Theme.pageInk }
+      }
+      // The look, at the top where it is found (Jon, 2026-12-10: under her files it was buried).
+      Rectangle {
+        visible: sheet.at("look", "look")
+        anchors.fill: lookSwitch; anchors.margins: -3
+        radius: Theme.consoleLook ? 0 : height / 2
+        color: "transparent"
+        border.color: Theme.accent; border.width: 2
+      }
+      SectionBar {
+        id: lookSwitch
+        visible: !sheet.fileOpen
+        objectName: "lookSwitch"
+        anchors.right: parent.right; anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(Theme.consoleLook ? 300 : 252, parent.width - headTitle.width - 24)
+        sections: [{ id: "neon", label: "neon" }, { id: "paper", label: "paper" }, { id: "console", label: "console" }]
+        current: sheet.lookNow
+        onPicked: id => sheet.pickLook(id)
+      }
     }
 
     Flickable {
@@ -138,14 +249,37 @@ Sheet {
         Part { sectionId: "watching"; title: "WATCHING · " + sheet.section("watching").rows.length; keyed: true }
         Part { sectionId: "schedule"; title: "SCHEDULE"; timed: true }
 
+        Column {
+          id: device
+          width: parent.width
+          spacing: 10
+          SectionRule {
+            id: deviceRule
+            width: parent.width; text: "THIS DEVICE"
+            collapsible: true; expanded: sheet.folded.device !== true
+            selected: sheet.at("section", "device")
+            onSelectedChanged: if (selected) sheet.ensureVisible(deviceRule)
+            onClicked: sheet.fold("device", sheet.folded.device !== true)
+          }
+          Loader { visible: sheet.folded.device !== true; width: parent.width; active: sheet.settings !== null; sourceComponent: sheet.settings }
+        }
+
         // Her files: solid, the user's to edit; dashed, the ones she rewrites herself.
         Column {
           width: parent.width
           spacing: 8
-          SectionRule { width: parent.width; text: "IDENTITY" }
-          Words { visible: sheet.section("identity").rows.length === 0; leftPadding: 4; role: "meta"; text: sheet.section("identity").empty; color: Theme.muted }
+          SectionRule {
+            id: identityRule
+            width: parent.width; text: "IDENTITY"
+            collapsible: true; expanded: sheet.folded.identity !== true
+            selected: sheet.at("section", "identity")
+            onSelectedChanged: if (selected) sheet.ensureVisible(identityRule)
+            onClicked: sheet.fold("identity", sheet.folded.identity !== true)
+          }
+          Words { visible: sheet.folded.identity !== true && sheet.section("identity").rows.length === 0; leftPadding: 4; role: "meta"; text: sheet.section("identity").empty; color: Theme.muted }
           Grid {
             id: files
+            visible: sheet.folded.identity !== true
             columns: Math.max(2, Math.min(5, Math.floor(width / 120)))
             width: parent.width
             spacing: 6
@@ -158,12 +292,14 @@ Sheet {
                 objectName: "identity-" + modelData.name
                 width: files.cell
                 height: 44
+                readonly property bool selected: sheet.at("file", "identity") && sheet.current.name === modelData.name
+                onSelectedChanged: if (selected) sheet.ensureVisible(tile)
                 Rectangle {
                   anchors.fill: parent
                   radius: Theme.consoleLook ? 0 : 8
-                  color: tileHover.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.surface
-                  border.width: tile.modelData.editable ? 1.5 : 0
-                  border.color: Theme.rule
+                  color: tile.selected ? Qt.alpha(Theme.accent, 0.12) : tileHover.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.surface
+                  border.width: tile.selected ? 2 : tile.modelData.editable ? 1.5 : 0
+                  border.color: tile.selected ? Theme.accent : Theme.rule
                 }
                 Shape {
                   visible: !tile.modelData.editable
@@ -187,29 +323,7 @@ Sheet {
               }
             }
           }
-          Words { visible: (sheet.shell?.junePage?.files ?? []).length > 0; leftPadding: 4; role: "meta"; text: "Solid: yours to edit. Dashed: she rewrites them."; color: Theme.muted }
-        }
-
-        Column {
-          id: device
-          width: parent.width
-          spacing: 10
-          SectionRule { width: parent.width; text: "THIS DEVICE" }
-          Item {
-            width: parent.width
-            height: 34
-            Words { anchors.verticalCenter: parent.verticalCenter; leftPadding: 4; role: "body"; text: "look"; color: Theme.pageInk }
-            SectionBar {
-              objectName: "lookSwitch"
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              width: Theme.consoleLook ? 300 : 252
-              sections: [{ id: "neon", label: "neon" }, { id: "paper", label: "paper" }, { id: "console", label: "console" }]
-              current: sheet.lookNow
-              onPicked: id => sheet.pickLook(id)
-            }
-          }
-          Loader { width: parent.width; active: sheet.settings !== null; sourceComponent: sheet.settings }
+          Words { visible: sheet.folded.identity !== true && (sheet.shell?.junePage?.files ?? []).length > 0; leftPadding: 4; role: "meta"; text: "Solid: yours to edit. Dashed: she rewrites them."; color: Theme.muted }
         }
       }
     }

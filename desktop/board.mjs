@@ -134,10 +134,11 @@ function row(entry, agenda, extra) {
 /** The open lens's states, in the order they want attention, and the words its rail and sections give them. */
 export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "eval"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
 /**
- * The open lens's rail and sections: the open states, then what is queued for agents (moved here from the floor) and
- * what was done this week (the agenda's DONE tasks closed in the last seven days), Jon 2026-12-10.
+ * The open lens's rail and sections, in the order Jon reads them (2026-12-10): what is to do, what is queued for agents
+ * (moved here from the floor), the open states, then what was done this week (the agenda's DONE tasks closed in the
+ * last seven days).
  */
-const DESK_LISTS = [...LISTS, ["AUTO", "QUEUED", "auto"], ["DONE", "DONE THIS WEEK", "done"]];
+const DESK_LISTS = [LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
 /** How many of a state's tasks the open lens shows before "all N ›". */
 const PREVIEW = 3;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */

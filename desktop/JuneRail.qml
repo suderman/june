@@ -1,11 +1,11 @@
 // June's rail under the chat masthead, as the floor has its patrol rail: what she has promised and how many of those
-// wait on the user, the clankers on the tasks she watches (drawn as the floor draws them), and when she next looks of
+// wait on the user, the tasks she watches as their transport keys, and when she next looks of
 // her own accord (june-page.mjs rail). A click anywhere on it opens her page.
 import QtQuick
 
 Item {
   id: rail
-  // june-page.mjs rail: { promised, you, watching: [{ key, harness, mood, mark }], following, more, nextLook }.
+  // june-page.mjs rail: { promised, you, watching: [{ key, state, mark }], following, more, nextLook }.
   property var view: ({ promised: 0, you: 0, watching: [], following: 0, more: 0, nextLook: "" })
   signal opened()
   implicitHeight: 58
@@ -50,31 +50,23 @@ Item {
         Words { visible: rail.view.following === 0; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "nothing"; color: Theme.muted }
         Repeater {
           model: rail.view.watching
-          // Each hovers a little on its own beat, so the ones June watches look alive; a resting one only breathes,
-          // and with reduced motion asked for, all stand still.
+          // Each watched task by its transport key, as her page lists them; one waiting on the user carries a "?".
           delegate: Item {
             id: watched
             required property var modelData
-            required property int index
-            width: 28; height: 30
-            property real bob: 0
-            readonly property bool moving: Qt.styleHints.accessibility.motionPreference !== 1 && rail.visible
-            readonly property bool resting: (modelData.mood ?? "work") === "rest"
-            Clanker {
-              y: 1 + watched.bob
-              size: 28
-              harness: watched.modelData.harness ?? "other"
-              mood: watched.modelData.mood ?? "work"
-              mark: watched.modelData.mark ?? ""
-              markColor: watched.modelData.mark === "?" ? Theme.accent : Theme.tone("TODO")
-              claws: false
+            width: 26; height: 30
+            StateKey {
+              anchors.verticalCenter: parent.verticalCenter
+              size: 22
+              orgState: watched.modelData.state ?? ""
             }
-            SequentialAnimation on bob {
-              running: watched.moving
-              loops: Animation.Infinite
-              PauseAnimation { duration: watched.index * 230 }
-              NumberAnimation { to: watched.resting ? -0.6 : watched.modelData.mood === "alert" ? -2.5 : -1.6; duration: watched.resting ? 2200 : 1100 + watched.index * 90; easing.type: Easing.InOutSine }
-              NumberAnimation { to: 0; duration: watched.resting ? 2200 : 1100 + watched.index * 90; easing.type: Easing.InOutSine }
+            Rectangle {
+              visible: (watched.modelData.mark ?? "") !== ""
+              x: 13; y: -1
+              width: 15; height: 15; radius: Theme.consoleLook ? 0 : 7.5
+              color: Theme.accent
+              border.width: Theme.consoleLook ? 0 : 1.5; border.color: Theme.paper
+              Words { anchors.centerIn: parent; role: "number"; font.pixelSize: 9; font.weight: Font.Bold; text: watched.modelData.mark ?? ""; color: Theme.paper }
             }
           }
         }

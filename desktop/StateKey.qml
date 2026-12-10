@@ -1,7 +1,8 @@
 // A task's Org state as a square transport key, like a deck's buttons: an asterisk for no state, a hollow record
 // square for TODO, play-from-start for AUTO (queued to run), play for PROG, play-to-end for EVAL (run to its end,
 // waiting for review), pause for HOLD and a stop square for DONE. `pressed` sets it in, for the task's own state;
-// `selected` rings it, for the keyboard's place; `labelled` names it underneath. With `clickable` it is a button.
+// `selected` lights its own edge with a soft halo, for the keyboard's place (a ring outside the key's edge read as
+// a double border, Jon 2026-12-10); `labelled` names it underneath. With `clickable` it is a button.
 // The paper look gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
 import QtQuick
 import QtQuick.Shapes
@@ -36,6 +37,14 @@ Item {
   Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
   Accessible.name: word
 
+  // The keyboard's place: a soft halo behind the key, whose own edge takes the accent.
+  Rectangle {
+    visible: key.selected && !Theme.consoleLook
+    x: face.x - 5; y: face.y - 5
+    width: key.size + 10 + key.lift; height: key.size + 10 + key.lift
+    radius: face.radius + 5
+    color: Qt.alpha(Theme.accent, Theme.dark ? 0.28 : 0.2)
+  }
   // The shadow under a raised key: ink on paper, a dark ledge in neon.
   Rectangle {
     visible: key.lift > 0 && !key.sunk
@@ -54,8 +63,8 @@ Item {
       : key.paperLook ? (key.sunk ? "#ece4d4" : key.hovered ? "#fff6e6" : Theme.surface)
       : "transparent"
     gradient: Theme.neon ? (key.sunk ? sunkGlass : raisedGlass) : null
-    border.width: key.paperLook ? (key.small ? 1.5 : 2) : 1
-    border.color: key.paperLook ? Theme.pageInk : Theme.consoleLook ? (key.sunk ? key.tone : Theme.edge)
+    border.width: (key.paperLook ? (key.small ? 1.5 : 2) : 1) + (key.selected ? 1 : 0)
+    border.color: key.selected ? Theme.accent : key.paperLook ? Theme.pageInk : Theme.consoleLook ? (key.sunk ? key.tone : Theme.edge)
       : (key.sunk ? "#4a4458" : key.hovered ? "#5a5370" : "#3d3849")
     Gradient { id: raisedGlass; GradientStop { position: 0; color: "#2c2836" } GradientStop { position: 1; color: "#1b1822" } }
     Gradient { id: sunkGlass; GradientStop { position: 0; color: "#141119" } GradientStop { position: 1; color: "#211d2b" } }
@@ -115,15 +124,6 @@ Item {
         }
       }
     }
-  }
-  // The keyboard's place: a ring just outside the key.
-  Rectangle {
-    visible: key.selected
-    x: face.x - 3; y: face.y - 3
-    width: key.size + 6; height: key.size + 6
-    radius: face.radius + 3
-    color: "transparent"
-    border.color: Theme.accent; border.width: 2
   }
   Words {
     id: caption

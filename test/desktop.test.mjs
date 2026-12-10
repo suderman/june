@@ -1686,8 +1686,6 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.equal(stepColumn("agents", -1), "agents", "clamps at left edge");
 	assert.equal(stepColumn("chat", 1), "projects");
 	assert.equal(stepColumn("projects", 1), "projects", "clamps at right edge");
-	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "hosts");
-	assert.equal(cycleSection(AGENT_SECTIONS, "hosts", -1), "activity");
 	assert.equal(cycleSection(PROJECT_SECTIONS, "agenda", 1), "tasks");
 	assert.equal(nextZTarget(false), "bottom", "Z goes to bottom first");
 	assert.equal(nextZTarget(true), "top", "Z toggles to top when already at bottom");
@@ -1930,10 +1928,8 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 
 	// Continuous horizontal navigation across columns + visual section bars.
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "clankers" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "clankers", projectSection: "agenda", delta: -1 }), { column: "agents", section: "hosts" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "hosts", projectSection: "agenda", delta: -1 }), { column: "agents", section: "hosts" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "hosts", projectSection: "agenda", delta: 1 }), { column: "agents", section: "clankers" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "activity" }, "the floor is the agents column's one section");
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "tasks" });
@@ -2130,6 +2126,19 @@ test("the terminal's heads follow the floor: wanting the user, at work, at rest,
 	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["EVAL", "Pick a name"]);
 	assert.deepEqual([heads[4].harness, heads[4].taskTitle], ["other", ""], "one the floor does not show keeps its place after");
 	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), ["t2", "t3", "t1", "t4", "t5"], "without a floor, the switcher's order");
+});
+
+test("the terminal's session picker filters by words and puts the latest first", async () => {
+	const { pickAgents } = await import("../desktop/terminal.mjs");
+	const agents = [
+		{ name: "Pax", detail: "claude · kit/t2", folder: "june", title: "Typecheck", taskTitle: "Show the AGY quota", project: "june", changedAt: 100 },
+		{ name: "Agy", detail: "kit/t2p", folder: "recall", title: "", taskTitle: "", project: "", changedAt: 300 },
+		{ name: "Biggs", detail: "codex · kit/t4", folder: "herdr-app", title: "Drop the patch", taskTitle: "", project: "", changedAt: 200 },
+	];
+	assert.deepEqual(pickAgents(agents, "").map((a) => a.name), ["Agy", "Biggs", "Pax"], "no words: all of them, latest first");
+	assert.deepEqual(pickAgents(agents, "agy").map((a) => a.name), ["Agy", "Pax"], "by name, or by the words of a task");
+	assert.deepEqual(pickAgents(agents, "KIT codex").map((a) => a.name), ["Biggs"], "every word, ignoring case");
+	assert.deepEqual(pickAgents(agents, "nothing here"), []);
 });
 
 test("Ctrl+click finds the link in what it clicked", async () => {

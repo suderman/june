@@ -417,26 +417,25 @@ Item {
     }
   }
 
-  // The sections, at the bottom as the phone has them in the compose bar's place.
-  SectionBar {
-    id: sections
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
-    // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it, and a tap there is theirs alone.
-    enabled: !(taskSheet.open || clankerSheet.open || hostSheet.open || crewSheet.open)
-    sections: [
-      { id: "hosts", label: "hosts" },
-      { id: "clankers", label: (board.view.roster ?? []).length > 0 ? "clankers " + board.view.roster.length : "clankers" },
-      { id: "activity", label: "floor", badge: board.view.needs.length },
-    ]
-    current: board.mode
-    // Another section puts away the open sheet, which belongs to the one left.
-    onPicked: id => { if (id === board.mode) board.resetSection(); else { board.dismissSheet(); board.mode = id; } }
+  // The crew's sections, as the desk's lenses sit in its head (Jon, 2026-12-10: the bottom hosts, clankers and floor
+  // tabs repeated the crew button, and are gone): each raises the crew sheet at that section.
+  function openCrew(section) {
+    crewOpen = true;
+    crewPage.show(section);
+    Qt.callLater(() => crewPage.show(section));
+  }
+  component CrewSwitch: SectionBar {
+    width: Theme.consoleLook ? 300 : 252
+    height: 32
+    sections: [{ id: "hosts", label: "hosts" }, { id: "accounts", label: "accounts" }, { id: "clankers", label: "clankers" }]
+    current: ""
+    onPicked: id => board.openCrew(id)
   }
 
   Flickable {
     id: flick
     visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers || crewSheet.covers)
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: sections.top; bottomMargin: 8 }
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: 8 }
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -446,7 +445,7 @@ Item {
       width: parent.width - 4
       spacing: 10
 
-      // The masthead: the board's name and its summary; the sections are in the bar below.
+      // The masthead: the board's name and its summary, and at the right the crew's sections.
       Item {
         visible: !board.compact
         width: parent.width
@@ -455,27 +454,25 @@ Item {
         Words {
           id: summary
           anchors.top: mastheadText.bottom
-          width: parent.width - (termLaunch.visible ? termLaunch.width + 8 : 0) - crewOpenTab.width - 8
+          // The whole width under the name and the switch: the floor's summary runs longer than the desk's.
+          width: parent.width
           role: "meta"
           elide: Text.ElideRight
           text: board.loaded ? board.view.summary : "asking hc…"
           color: Theme.muted
         }
-        PressTab {
-          id: crewOpenTab
+        CrewSwitch {
+          id: crewSwitch
           anchors.right: termLaunch.visible ? termLaunch.left : parent.right
           anchors.rightMargin: termLaunch.visible ? 8 : 0
-          anchors.top: parent.top
-          anchors.topMargin: 4
-          text: "crew"; small: true
-          onClicked: board.crewOpen = true
+          anchors.verticalCenter: mastheadText.verticalCenter
+          width: Math.min(Theme.consoleLook ? 300 : 252, parent.width - mastheadText.implicitWidth - (termLaunch.visible ? 38 : 0) - 16)
         }
         Item {
           id: termLaunch
           visible: board.showLaunch
           anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.topMargin: 2
+          anchors.verticalCenter: crewSwitch.verticalCenter
           width: 30; height: 30
           Rectangle { anchors.fill: parent; radius: 7; color: Theme.pageInk; opacity: termHover.containsMouse ? 0.1 : 0 }
           TabIcon { anchors.centerIn: parent; width: 20; height: 20; kind: "terminal"; on: false; ink: termHover.containsMouse ? Theme.pageInk : Theme.muted; paper: Theme.paper }
@@ -483,13 +480,13 @@ Item {
         }
       }
 
-      // In the narrow layout, with no masthead, the summary and the crew button head the floor.
-      Item {
+      // In the narrow layout, with no masthead, the crew's sections and the summary head the floor.
+      Column {
         visible: board.compact && board.mode === "activity"
         width: parent.width
-        height: Math.max(compactSummary.implicitHeight, compactCrew.height)
-        Words { id: compactSummary; anchors.verticalCenter: parent.verticalCenter; width: parent.width - compactCrew.width - 8; role: "meta"; elide: Text.ElideRight; text: board.loaded ? board.view.summary : "asking hc…"; color: Theme.muted }
-        PressTab { id: compactCrew; anchors.right: parent.right; text: "crew"; small: true; onClicked: board.crewOpen = true }
+        spacing: 4
+        CrewSwitch { anchors.right: parent.right; width: Math.min(parent.width, Theme.consoleLook ? 300 : 252) }
+        Words { width: parent.width; role: "meta"; elide: Text.ElideRight; text: board.loaded ? board.view.summary : "asking hc…"; color: Theme.muted }
       }
 
       // ---- THE FLOOR: its patrol rail of clankers ----

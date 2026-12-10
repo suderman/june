@@ -420,19 +420,19 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks, counts: {},
 		projects: [{ file: "old.org", title: "Old", counts: {}, changed: 100 }, { file: "new.org", title: "Uptime", counts: {}, changed: 900 }] };
 	const v = deskView(agenda, { lens: "tasks", now: new Date(2026, 10, 21, 10, 0).getTime() });
-	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["IN PROGRESS · 1", 1, "", ""], ["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out");
-	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:DONE", "DONE", "done", "2"]]);
+	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["IN PROGRESS · 1", 1, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out, the rest in Jon's order");
+	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
 	assert.equal(v.queued, 2);
-	assert.deepEqual(v.sections[2].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
+	assert.deepEqual(v.sections[1].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
 	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 d ago"]], "done: the last first, with how long ago");
-	assert.deepEqual(v.sections[1].rows.map((r) => r.key), ["new", "dated", "old0"], "a file just changed comes first, in its own order");
-	assert.equal(v.sections[1].rows[0].meta, "Uptime", "a task without dates says only its project");
-	assert.equal(v.sections[1].rows[1].meta, "Uptime · due yesterday · scheduled Mon 09:00");
-	assert.equal(v.sections[1].rows[1].overdue, true);
+	assert.deepEqual(v.sections[0].rows.map((r) => r.key), ["new", "dated", "old0"], "a file just changed comes first, in its own order");
+	assert.equal(v.sections[0].rows[0].meta, "Uptime", "a task without dates says only its project");
+	assert.equal(v.sections[0].rows[1].meta, "Uptime · due yesterday · scheduled Mon 09:00");
+	assert.equal(v.sections[0].rows[1].overdue, true);
 	const todo = deskView(agenda, { lens: "tasks", state: "TODO" });
 	assert.deepEqual(todo.sections.map((s) => [s.label, s.rows.length, s.more]), [["TO DO · 9", 9, ""]], "a state picked shows all of it alone");
-	assert.equal(todo.rail[3].on, true);
-	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["IN PROGRESS · 2", "TO DO · 8", "QUEUED · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
+	assert.equal(todo.rail[0].on, true);
+	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["TO DO · 8", "QUEUED · 2", "IN PROGRESS · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
 });
 
 test("a task repeating every day has a row on each day, each with its own key", () => {

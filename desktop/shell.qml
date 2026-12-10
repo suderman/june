@@ -1613,6 +1613,7 @@ ShellRoot {
         return;
       }
       if (!root.overlayHelp && !root.overlayLeader && !preview.open) {
+        if (juneSheet.handleKey(ev)) { event.accepted = true; return; }
         if (window.activeColumn === "agents") {
           const ab = activeAgentsBoard();
           if (ab.sheetOpen && ab.handleSheetKey(ev)) { event.accepted = true; return; }
@@ -1762,6 +1763,8 @@ ShellRoot {
     }
     Connections {
       target: root
+      // Her page takes the keys while it is up (JuneSheet handleKey).
+      function onPageOpenChanged() { if (root.pageOpen && window.visible) window.enterNormal(); }
       function onOverlayTabChanged() {
         if (!boardsPaper.fits && root.overlayTab !== "chat") window.enterNormal();
         else if (window.visible && !root.overlayNormal) composer.focusInput();
@@ -1894,6 +1897,7 @@ ShellRoot {
 
           // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
           JuneSheet {
+            id: juneSheet
             z: 20
             shell: root
             anchors.fill: parent

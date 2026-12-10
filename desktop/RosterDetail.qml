@@ -216,9 +216,9 @@ Item {
               Column {
                 width: parent.width
                 spacing: 4
-                // With more than one account, all of them, as the crew sheet shows them: the one it would spend is ringed,
+                // Its accounts, even one alone, as the crew sheet shows them: the one it would spend is ringed,
                 // so a low bar there does not read as the harness running dry.
-                readonly property var pool: (page.card?.accounts?.accounts ?? []).length > 1 ? page.card.accounts : null
+                readonly property var pool: (page.card?.accounts?.accounts ?? []).length > 0 ? page.card.accounts : null
                 EnergyGauge { visible: parent.pool === null; level: page.card?.batteryLevel ?? -1; tone: page.card?.batteryTone ?? "unknown"; gauge: page.card?.gauge ?? ""; cell: 6 }
                 AccountBars { visible: parent.pool !== null; width: parent.width; accounts: parent.pool?.accounts ?? [] }
                 Words {

@@ -79,6 +79,22 @@ export function floorAgents(agents, floor) {
 		});
 }
 
+/**
+ * The terminal page's session picker: AGENTS (floorAgents) whose name, harness and place, folder, terminal title, task
+ * or project hold every word of QUERY, ignoring case, the most recently changed first (Jon, 2026-12-10: a light filter
+ * over a long list, not a search of each session's scrollback).
+ */
+export function pickAgents(agents, query) {
+	const words = String(query || "").toLowerCase().split(/\s+/).filter((w) => w !== "");
+	const list = typeof agents?.length === "number" ? Array.from(agents) : [];
+	return list
+		.filter((a) => {
+			const hay = [a.name, a.detail, a.folder, a.title, a.taskTitle, a.project].filter((x) => typeof x === "string").join(" ").toLowerCase();
+			return words.every((w) => hay.indexOf(w) >= 0);
+		})
+		.sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0));
+}
+
 /** Whether AGENT is the one TARGET names: by session link when it has one, else by host and terminal. */
 export function isTarget(agent, target) {
 	if (!agent || !target) return false;
