@@ -17,6 +17,16 @@ import { orgTime } from "./tools/org.ts";
 
 const REPO = dirname(import.meta.dirname);
 
+/** A directory's device and inode, or undefined when it cannot be read. */
+function identity(dir: string): string | undefined {
+	try {
+		const s = statSync(dir);
+		return `${s.dev}:${s.ino}`;
+	} catch {
+		return undefined;
+	}
+}
+
 /** A Dialog entry: who wrote it (Jon, Agent, June, Dispatcher), the Org timestamp it carries, and what it says. */
 export type DialogEntry = { who: string; at?: string; text: string };
 
@@ -453,6 +463,8 @@ export class Boards {
 	#timers: ReturnType<typeof setInterval>[] = [];
 	#agentTimers: ReturnType<typeof setInterval>[] = [];
 	#watchers: FSWatcher[] = [];
+	/** Each watched directory's device and inode when its watcher started, or undefined when it was missing. */
+	#watchedDirs = new Map<string, string | undefined>();
 	#rosterWatch?: FSWatcher;
 	#debounce?: ReturnType<typeof setTimeout>;
 	#rosterDebounce?: ReturnType<typeof setTimeout>;
@@ -605,23 +617,31 @@ export class Boards {
 		}
 	}
 
-	/** Watch each agenda file's directory, and the list's, since editors and Syncthing replace files rather than write them. */
+	/** Watch each agenda file's directory, and the list's, since editors and Syncthing replace files rather than write them.
+	 * Their parents are watched too, so a directory renamed, replaced or created is watched again at once. */
 	#watch(): void {
 		const list = this.#o.config.org.agendaFiles;
 		const files = this.#listed() ?? new Set<string>();
 		const dirs = new Set([...files].map((f) => dirname(f)));
 		dirs.add(dirname(list));
-		for (const dir of dirs) {
+		this.#watchedDirs = new Map([...dirs].map((dir) => [dir, identity(dir)]));
+		for (const dir of new Set([...dirs, ...[...dirs].map((d) => dirname(d)).filter((p) => !dirs.has(p))])) {
 			try {
 				this.#watchers.push(watch(dir, (_event, name) => {
 					const path = name ? join(dir, name.toString()) : "";
 					if (path === list) this.#rewatch(files);
-					if (path === list || files.has(path)) this.#soon();
+					else if (dirs.has(path)) this.#rewatchMoved();
+					if (path === list || files.has(path) || dirs.has(path)) this.#soon();
 				}));
 			} catch (error) {
-				this.#o.log.warn("agenda_watch_failed", { dir, error: (error as Error).message });
+				if (dirs.has(dir)) this.#o.log.warn("agenda_watch_failed", { dir, error: (error as Error).message });
 			}
 		}
+	}
+
+	#unwatch(): void {
+		for (const watcher of this.#watchers) watcher.close();
+		this.#watchers = [];
 	}
 
 	/** When the list names other files, watch theirs instead. The dispatcher writes the list only when it changes, so nothing else would. */
@@ -629,14 +649,28 @@ export class Boards {
 		if (this.#watchedSince === undefined) return;
 		const next = this.#listed();
 		if (!next || (next.size === files.size && [...next].every((f) => files.has(f)))) return;
-		for (const watcher of this.#watchers) watcher.close();
-		this.#watchers = [];
+		this.#unwatch();
 		this.#watch();
 	}
 
+	/** Watch again when a watched directory is no longer the one its watcher follows: renamed away, replaced, or created
+	 * after watching began. Every refresh checks too, so a change no parent reported is caught by the next poll. */
+	#rewatchMoved(): boolean {
+		if (this.#watchedSince === undefined) return false;
+		for (const [dir, was] of this.#watchedDirs) {
+			if (identity(dir) !== was) {
+				this.#unwatch();
+				this.#watch();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** An export already running may have read a file before the change that woke this, so start a fresh one after it. */
 	#soon(): void {
 		clearTimeout(this.#debounce);
-		this.#debounce = setTimeout(() => void this.#refreshAgenda().catch(() => {}), 2_000);
+		this.#debounce = setTimeout(() => void this.refresh(), 2_000);
 	}
 
 	#refreshAgenda(): Promise<Held<Agenda>> {
@@ -653,6 +687,8 @@ export class Boards {
 					dateOnly: this.#o.config.reminders ? this.#o.config.reminders.dateOnly : "09:00",
 					...(zone ? { zone } : {}),
 				};
+				// A watcher left on a moved directory would miss edits until the next poll; recover now, and read again.
+				if (this.#rewatchMoved()) this.#soon();
 				const before = this.revisions();
 				const held = hold(value, this.#agenda);
 				this.#agenda = held;
