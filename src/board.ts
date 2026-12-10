@@ -470,6 +470,8 @@ export class Boards {
 	#rosterDebounce?: ReturnType<typeof setTimeout>;
 	/** When the agenda files were first watched in the current subscription. */
 	#watchedSince?: number;
+	/** Bumped whenever agenda watching starts or stops, so work queued for one watch never runs in the next or after it. */
+	#agendaGeneration = 0;
 
 	constructor(options: BoardsOptions) {
 		this.#o = { run: runProcess, agentsMs: 15_000, agendaMs: 600_000, herdr: new Herdr(options.config.herdr), here: shortHostname(), ...options };
@@ -570,7 +572,9 @@ export class Boards {
 	#startAgenda(): void {
 		if (this.#watchedSince !== undefined) return;
 		this.#watchedSince = Date.now();
-		void this.#refreshAgenda().catch(() => {});
+		this.#agendaGeneration++;
+		// Files may have changed while nothing watched them, after an export still running began reading.
+		void this.#refreshWatched();
 		this.#timers.push(setInterval(() => void this.#refreshAgenda().catch(() => {}), this.#o.agendaMs));
 		this.#watch();
 	}
@@ -601,6 +605,7 @@ export class Boards {
 
 	#stopAgenda(): void {
 		this.#watchedSince = undefined;
+		this.#agendaGeneration++;
 		for (const timer of this.#timers) clearInterval(timer);
 		for (const watcher of this.#watchers) watcher.close();
 		clearTimeout(this.#debounce);
@@ -670,7 +675,14 @@ export class Boards {
 	/** An export already running may have read a file before the change that woke this, so start a fresh one after it. */
 	#soon(): void {
 		clearTimeout(this.#debounce);
-		this.#debounce = setTimeout(() => void this.refresh(), 2_000);
+		this.#debounce = setTimeout(() => void this.#refreshWatched(), 2_000);
+	}
+
+	/** Start an export after any in flight, unless watching stopped or started again meanwhile. */
+	async #refreshWatched(): Promise<void> {
+		const generation = this.#agendaGeneration;
+		await this.#agendaRun?.catch(() => {});
+		if (generation === this.#agendaGeneration) await this.#refreshAgenda().catch(() => {});
 	}
 
 	#refreshAgenda(): Promise<Held<Agenda>> {

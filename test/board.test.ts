@@ -295,11 +295,50 @@ async function liveFile(t: { after: (fn: () => unknown) => void }) {
 			return JSON.stringify({ today: "2026-12-09", days: [], tasks: { "id:t": { file, line: 1, level: 1, title: "Fixture", state, id: "t", tags: [], path: [], sessions: [] } } });
 		} });
 	t.after(() => boards.stop());
-	boards.watchAgenda();
+	const unwatch = boards.watchAgenda();
 	const state = async () => (await boards.agenda()).value.tasks["id:t"]?.state;
 	await until(async () => (await state()) === "TODO");
-	return { f, file, boards, state };
+	return { f, file, boards, state, unwatch };
 }
+
+/** Start an export and hold it after it has read the file; call the result to let it finish. */
+async function holdExport(f: { hold: Promise<void> | undefined; reading: () => void }, boards: Boards) {
+	let release = () => {};
+	f.hold = new Promise<void>((r) => { release = r; });
+	const reading = new Promise<void>((r) => { f.reading = r; });
+	const slow = boards.refresh();
+	await reading;
+	f.reading = () => {};
+	return async () => {
+		release();
+		f.hold = undefined;
+		await slow;
+	};
+}
+
+test("a watch begun while an export is under way reads the files again after it", async (t) => {
+	const { f, file, boards, state, unwatch } = await liveFile(t);
+	const finish = await holdExport(f, boards);
+	// Nothing watches the file while it changes, and the export in flight read it before.
+	unwatch();
+	await writeFile(file, "HOLD");
+	boards.watchAgenda();
+	await finish();
+	await until(async () => (await state()) === "HOLD", 3_000);
+});
+
+test("a refresh a file event queued does not export once the boards have stopped", async (t) => {
+	const { f, file, boards } = await liveFile(t);
+	const finish = await holdExport(f, boards);
+	await writeFile(file, "HOLD");
+	// Past the debounce: the queued refresh now waits on the export in flight.
+	await new Promise((r) => setTimeout(r, 2_500));
+	boards.stop();
+	const exports = f.exports;
+	await finish();
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(f.exports, exports);
+});
 
 test("an edit made while an export is under way is read by another export after it", async (t) => {
 	const { f, file, boards, state } = await liveFile(t);
