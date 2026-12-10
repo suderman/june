@@ -493,7 +493,7 @@ test("Quickshell against June's daemon: a message sent while she is busy keeps i
         });
       });
     `, { token });
-	assert.deepEqual(out.features, ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit"]);
+	assert.deepEqual(out.features, ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find"]);
 	assert.equal(out.waiting.running, true, "June was mid-turn when the second was accepted");
 	assert.deepEqual(out.waiting.states.map((s) => [s[1], s[2]]), [["", "done"], ["while you work", "accepted"]], "accepted while busy, its words kept");
 	assert.deepEqual(out.waiting.shown, ["first"], "the conversation did not show it yet");

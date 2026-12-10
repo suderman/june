@@ -105,9 +105,19 @@ export type Agenda = {
 	counts: Partial<Record<TaskState, number>>;
 	/** How the phone reminds from this agenda: the local "HH:MM" a deadline without a time reminds at, or null. */
 	reminders?: { dateOnly: string | null; zone?: string };
-	/** Each file holding open tasks, with its counts and when it last changed (epoch ms), most open first. */
-	projects: { file: string; title: string; counts: Partial<Record<TaskState, number>>; changed?: number }[];
+	/** Each file holding open tasks, with its area (areaOf), its counts and when it last changed (epoch ms), most open first. */
+	projects: { file: string; title: string; area: Area; counts: Partial<Record<TaskState, number>>; changed?: number }[];
 };
+
+/** Where an Org file sits, for the desk's projects lens: a project under work/, a life or finance file, todo.org. */
+export type Area = "work" | "life" | "finance" | "todo" | "other";
+
+/** FILE's area, from its path under the Org root. */
+export function areaOf(file: string): Area {
+	const top = file.split("/")[0];
+	if (file === "todo.org") return "todo";
+	return top === "work" || top === "life" || top === "finance" ? top : "other";
+}
 
 export type Worker = AgentSummary & { /** The Org task it works on, by key. */ taskKey?: string };
 
@@ -255,7 +265,7 @@ export function shapeAgenda(raw: Raw, root: string, now = Date.now(), changed: (
 		const state = task.state as keyof Agenda["counts"];
 		counts[state] = (counts[state] ?? 0) + 1;
 		const when = files.has(task.file) ? undefined : changed(join(root, task.file));
-		const project: Agenda["projects"][number] = files.get(task.file) ?? { file: task.file, title: task.project, counts: {}, ...(when !== undefined ? { changed: when } : {}) };
+		const project: Agenda["projects"][number] = files.get(task.file) ?? { file: task.file, title: task.project, area: areaOf(task.file), counts: {}, ...(when !== undefined ? { changed: when } : {}) };
 		project.counts[state] = (project.counts[state] ?? 0) + 1;
 		files.set(task.file, project);
 	}

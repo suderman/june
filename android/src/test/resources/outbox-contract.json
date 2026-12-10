@@ -479,7 +479,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     },
     {
@@ -495,7 +496,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": true,
    "outcome": {
@@ -540,7 +542,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     },
     {
@@ -556,7 +559,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": true,
    "outcome": {
@@ -579,7 +583,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     },
     {
@@ -600,7 +605,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": true,
    "outcome": {
@@ -640,7 +646,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     },
     {
@@ -657,7 +664,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": true,
    "outcome": {
@@ -689,7 +697,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     }
    ],
@@ -701,7 +710,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": true,
    "outcome": {
@@ -743,7 +753,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     }
    ],
@@ -754,7 +765,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": false,
    "outcome": {
@@ -782,7 +794,8 @@
       "unauthorized",
       "june-page",
       "heading",
-      "edit"
+      "edit",
+      "find"
      ]
     },
     {
@@ -798,7 +811,8 @@
     "unauthorized",
     "june-page",
     "heading",
-    "edit"
+    "edit",
+    "find"
    ],
    "sent": true,
    "outcome": {

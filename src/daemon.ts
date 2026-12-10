@@ -3,7 +3,7 @@
 import { isClientSource, isJuneInputText, isPrivateSource, sourceName, sourceNames } from "../shared/sources.ts";
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { homedir } from "node:os";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG, withAbortSignal } from "@earendil-works/chord/context";
@@ -77,6 +77,7 @@ import { createDispatchExtension, instanceId } from "./tools/dispatch.ts";
 import { createTeamExtension } from "./tools/team.ts";
 import { createWorkExtension, FocusDoc, isFocused, WorkDoc } from "./tools/work.ts";
 import { createOrgExtension, Org } from "./tools/org.ts";
+import { states } from "./task-states.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
@@ -533,7 +534,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">; org: Pick<Org, "page">;
+type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">; org: Pick<Org, "page" | "findTasks">;
 	/** The Org root the boards' task files are relative to. */
 	orgRoot?: string;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
@@ -743,6 +744,19 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const { line, revision, text } = await read();
 				const dir = scope.orgRoot === undefined ? "" : fromHome(dirname(join(scope.orgRoot, task.file)));
 				return send({ type: "heading", requestId: request.requestId, key: request.key, line, revision, text, dir, ...(task.revision !== undefined && task.revision !== revision ? { stale: true as const } : {}) });
+			}
+			case "find": {
+				if (typeof request.query !== "string") throw new Error("find needs a query");
+				const limit = Math.max(1, Math.min(100, Math.floor(Number(request.limit ?? 30)) || 30));
+				// The boards' keys and projects for the tasks the agenda has, so a result opens its page; ripgrep does the rest.
+				const [found, agenda] = await Promise.all([scope.org.findTasks(request.query.slice(0, 200), states.open, limit), boards().agenda().catch(() => undefined)]);
+				const known = new Map(Object.values(agenda?.value.tasks ?? {}).map((t) => [`${t.file}:${t.line}`, t]));
+				const results = found.results.map((r) => {
+					const { fileTitle, ...rest } = r;
+					const task = known.get(`${r.file}:${r.line}`);
+					return { ...(task ? { key: task.key } : {}), ...rest, project: task?.project ?? fileTitle ?? basename(r.file, ".org") };
+				});
+				return send({ type: "find", requestId: request.requestId, query: request.query, results, more: found.more });
 			}
 			case "deploy": {
 				const done = await deploy(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });

@@ -63,6 +63,28 @@ test("org search groups matches by heading and skips archives", async (t) => {
 	assert.deepEqual(active.map((t) => t.state), ["PROG", "EVAL"]);
 });
 
+test("task search lifts each hit to its task, once, with open tasks and title matches first, and skips archives", async (t) => {
+	const { org, root, cleanup } = await orgFixture();
+	t.after(cleanup);
+	await mkdir(join(root, "life"), { recursive: true });
+	await writeFile(join(root, "life/home.org"), "* DONE Fix the webhook relay\nCLOSED: [2026-12-01 Tue 10:00]\n* Webhook notes\nplain\n");
+	const open = ["TODO", "AUTO", "PROG", "EVAL", "HOLD"];
+	const { results, more } = await org.findTasks("webhook", open, 10);
+	assert.deepEqual(results.map((r) => [r.file, r.state ?? "", r.title, r.match]), [
+		["work/studio/portal/portal.org", "PROG", "Fix duplicate webhook delivery", ""],
+		["work/studio/portal/portal.org", "TODO", "Fix duplicate webhook delivery", ""],
+		["work/studio/portal/portal.org", "EVAL", "Review the selector change", "Webhook docs need a look."],
+		["life/home.org", "DONE", "Fix the webhook relay", ""],
+		["life/home.org", "", "Webhook notes", ""],
+	]);
+	assert.equal(more, false);
+	const body = await org.findTasks("retries", open, 10);
+	assert.deepEqual(body.results.map((r) => [r.title, r.line, r.outline, r.match]), [["Fix duplicate webhook delivery", 4, "", "Prevent retries from applying the same delivery twice."]], "a hit under a task's Scope is that task's");
+	const cut = await org.findTasks("webhook", open, 2);
+	assert.deepEqual([cut.results.length, cut.more], [2, true]);
+	assert.deepEqual(await org.findTasks("  ", open, 10), { results: [], more: false });
+});
+
 test("project discovery uses preambles, repository links, and task headings, archived ones too, best match first", async (t) => {
 	const { org, root, cleanup } = await orgFixture();
 	t.after(cleanup);

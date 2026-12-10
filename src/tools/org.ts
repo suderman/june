@@ -169,8 +169,8 @@ export class Org {
 	}
 
 	/** ripgrep matches as { path, line, text }. Exit status 1 (no matches) is an empty result. */
-	async grep(pattern: string, options: { fixed?: boolean; dir?: string; limit?: number } = {}) {
-		const argv = ["rg", "--json", "--ignore-case", "--max-count", "50", "--glob", "*.org"];
+	async grep(pattern: string, options: { fixed?: boolean; dir?: string; limit?: number; perFile?: number } = {}) {
+		const argv = ["rg", "--json", "--ignore-case", "--max-count", String(options.perFile ?? 50), "--glob", "*.org"];
 		for (const glob of EXCLUDE) argv.push("--glob", glob);
 		if (options.fixed !== false) argv.push("--fixed-strings");
 		argv.push("--", pattern, options.dir ?? this.#root);
@@ -262,6 +262,49 @@ export class Org {
 			if (results.size >= limit) break;
 		}
 		return [...results.values()];
+	}
+
+	/**
+	 * Tasks whose heading or text holds QUERY (case ignored), for the desk's search: each hit lifted to the nearest
+	 * heading above it with a state, else its own heading, and each task once. Tasks in OPEN states come first, then
+	 * other states, then headings without one; in each, those whose title holds QUERY lead, then by file and line.
+	 * Archives are left out. `more` says LIMIT left some out. Read with ripgrep, so it never waits on Org's Emacs. Each
+	 * carries its file's #+TITLE, which the boards name its project by.
+	 */
+	async findTasks(query: string, open: readonly string[], limit: number) {
+		const needle = query.trim();
+		if (needle === "") return { results: [], more: false };
+		const hits = await this.grep(needle, { limit: 4000, perFile: 1000 });
+		const cache = new Map<string, string[]>();
+		const found = new Map<string, { file: string; line: number; state?: string; title: string; tags: string[]; outline: string; match: string; fileTitle?: string; inTitle: boolean }>();
+		const lower = needle.toLowerCase();
+		for (const hit of hits) {
+			const lines = cache.get(hit.path) ?? (await this.lines(hit.path));
+			cache.set(hit.path, lines);
+			const path = outline(lines, hit.line);
+			const at = path.findLastIndex((h) => h.state !== undefined);
+			const index = at >= 0 ? at : path.length - 1;
+			const task = path[index];
+			if (task === undefined) continue;
+			const key = `${hit.path}:${task.line}`;
+			const inTitle = task.title.toLowerCase().includes(lower);
+			const prior = found.get(key);
+			// The first line under the task that holds it, unless its title does; never a planning line or a drawer.
+			const said = hit.line === task.line ? "" : hit.text.trim().slice(0, 200);
+			if (prior !== undefined) {
+				if (prior.match === "" && !inTitle && said !== "" && !/^:|^(SCHEDULED|DEADLINE|CLOSED):/.test(said)) prior.match = said;
+				continue;
+			}
+			const named = lines.find((l) => /^#\+TITLE:/i.test(l))?.replace(/^#\+TITLE:\s*/i, "").trim();
+			found.set(key, {
+				file: this.rel(hit.path), line: task.line, ...(named ? { fileTitle: named } : {}), ...(task.state !== undefined ? { state: task.state } : {}), title: task.title, tags: task.tags,
+				outline: path.slice(0, index).map((h) => h.title).join(" / "),
+				match: inTitle || /^:|^(SCHEDULED|DEADLINE|CLOSED):/.test(said) ? "" : said, inTitle,
+			});
+		}
+		const rank = (r: { state?: string; inTitle: boolean }) => (r.state === undefined ? 4 : open.includes(r.state) ? 0 : 2) + (r.inTitle ? 0 : 1);
+		const all = [...found.values()].sort((a, b) => rank(a) - rank(b) || a.file.localeCompare(b.file) || a.line - b.line);
+		return { results: all.slice(0, limit).map(({ inTitle: _, ...r }) => r), more: all.length > limit };
 	}
 
 	async tasks(states: readonly string[], scope: string, limit: number) {

@@ -89,6 +89,8 @@ export type Request =
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
 	/** One task's whole heading by key, for its page (desktop/heading.mjs reads the text); read-only. */
 	| { op: "heading"; requestId: string; key: string }
+	/** Tasks whose heading or text holds QUERY, for the desk's search (Org.findTasks); LIMIT is 1 to 100, 30 by default. */
+	| { op: "find"; requestId: string; query: string; limit?: number }
 	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
 	| { op: "june"; requestId: string }
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
@@ -110,15 +112,22 @@ export type Request =
  * A search result: the entry it is in, when, the day that time belongs to, who said it, and a line around the match;
  * for a user's message sent with its written time, that time, and the client's request id as `ref`.
  */
+/**
+ * A task the desk's search found: where its heading is, its state, title, tags and the headings above it, the first
+ * line under it that holds the words (empty when its title does), its project, and its board key when the agenda has it.
+ */
+export type FoundTask = { key?: string; file: string; line: number; state?: string; title: string; tags: string[]; outline: string; match: string; project: string };
+
 export type SearchHit = { id: number; at: number; date: string; kind: "user" | "june"; text: string; written?: Written; ref?: string };
 
 /**
  * What this daemon does beyond protocol 1, listed in its hello so a client uses each only when present: `written`
  * (submit's clock fields), `capture` (submit's `kind`), `hidden` (the view state's hidden revision, and resets when it
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
- * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit).
+ * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
+ * `find` (the desk's task search).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -169,6 +178,8 @@ export type Reply =
 	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. `dir` is
 	 * its Org file's folder, from ~ where it can be, which the heading's relative file: links start from. */
 	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; dir: string; stale?: true }
+	/** `more` says the limit left some out. */
+	| { type: "find"; requestId: string; query: string; results: FoundTask[]; more: boolean }
 	| { type: "june"; requestId: string; page: JunePage }
 	/** A file's text (its end, with `truncated`, when long) and revision; `saved` after an edit. */
 	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }

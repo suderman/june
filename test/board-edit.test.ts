@@ -342,6 +342,28 @@ test("a client reads a task's whole heading by key, with the boards' revision, a
 	assert.match(await readFile(file, "utf8"), /Thanks\.\n\* TODO Next\n$/);
 });
 
+test("a client finds tasks by their words, each with its board key when the agenda has it", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "w.org");
+	await writeFile(file, "#+TITLE: Fixture\n\n* EVAL Prototype a helper\n:PROPERTIES:\n:ID: t1\n:END:\n** Scope\nOne helper process.\n* TODO Next helper\n");
+	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { "id:t1": { file, line: 3, level: 1, title: "Prototype a helper", state: "EVAL", id: "t1", tags: [], path: [], sessions: [], fileTitle: "Fixture" } } });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()) });
+	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const reply = await client.request({ op: "find", requestId: randomUUID(), query: "process" });
+	assert.deepEqual(reply.type === "find" ? [reply.results.map((r) => [r.key, r.title, r.state, r.match, r.project]), reply.more] : reply, [[["id:t1", "Prototype a helper", "EVAL", "One helper process.", "Fixture"]], false]);
+	const both = await client.request({ op: "find", requestId: randomUUID(), query: "helper" });
+	assert.deepEqual(both.type === "find" ? both.results.map((r) => [r.key, r.title, r.project]) : both, [["id:t1", "Prototype a helper", "Fixture"], [undefined, "Next helper", "Fixture"]], "one the agenda lacks has no key, and its project from its file's title");
+	const one = await client.request({ op: "find", requestId: randomUUID(), query: "helper", limit: 1 });
+	assert.deepEqual(one.type === "find" ? [one.results.length, one.more] : one, [1, true]);
+	assert.equal((await client.request({ op: "find", requestId: randomUUID(), query: 3 as never })).type, "error");
+});
+
 test("a heading read right after an edit gave its task a new key waits for the boards to have it", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

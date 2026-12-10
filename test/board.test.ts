@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { Boards, loadAgenda, narration, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
+import { areaOf, Boards, loadAgenda, narration, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -56,7 +56,8 @@ test("the agenda splits today's overdue items from today, and shows a deadline t
 	assert.deepEqual(a.days[1]!.entries.map((e) => [e.task, e.type]), [["a.org::*P/t9", "deadline"]]);
 	assert.equal(a.tasks["a.org::*P/t7"]!.file, "a.org");
 	assert.deepEqual(a.counts, { TODO: 4, PROG: 1 });
-	assert.deepEqual(a.projects, [{ file: "a.org", title: "A", counts: { TODO: 4, PROG: 1 }, changed: 1234 }]);
+	assert.deepEqual(a.projects, [{ file: "a.org", title: "A", area: "other", counts: { TODO: 4, PROG: 1 }, changed: 1234 }]);
+	assert.deepEqual(["work/suderman/june/june.org", "life/house.org", "finance/finance.org", "todo.org", "calendar/family.org", "work.org"].map(areaOf), ["work", "life", "finance", "todo", "other", "other"]);
 });
 
 test("agents join their tasks and rank what needs the user: a blocked worker, then a new review; HOLD and agent reviews are not theirs", () => {
