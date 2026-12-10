@@ -912,10 +912,16 @@ READ-ONLY leaves the cache alone."
               (car org-dispatch--agenda-memo)))
 
 (defun org-dispatch--write-agenda-cache (files)
-  "Write FILES to the cached agenda list.
-June's boards read it, and a run whose config fails to load."
-  (make-directory org-dispatch-state-dir t)
-  (with-temp-file (expand-file-name "agenda-files" org-dispatch-state-dir) (insert (string-join files "\n"))))
+  "Write FILES to the cached agenda list, unless it already holds them.
+June's boards read it, and a run whose config fails to load. The boards
+watch the file and export the whole agenda when it changes, so an
+unchanged list is left alone."
+  (let ((cache (expand-file-name "agenda-files" org-dispatch-state-dir))
+        (text (string-join files "\n")))
+    (unless (equal text (ignore-errors
+                          (with-temp-buffer (insert-file-contents cache) (buffer-string))))
+      (make-directory org-dispatch-state-dir t)
+      (with-temp-file cache (insert text)))))
 
 (defun org-dispatch--read-agenda-files ()
   "Jon's agenda files as (FILES . WRITE).
@@ -987,18 +993,19 @@ the file fresh so concurrent edits by agents are not overwritten."
          archives)
     (dolist (file agenda)
       (let ((dir (file-name-directory file)))
-        (while (and dir (file-in-directory-p dir root))
-          (unless (gethash dir seen)
-            (puthash dir t seen)
-            (let ((archive (expand-file-name "archive.org" dir))
-                  (tree (expand-file-name "archive" dir)))
-              (when (file-readable-p archive) (push archive archives))
-              (when (file-directory-p tree)
-                (setq archives
-                      (append (directory-files-recursively
-                               tree "\\.org\\'" nil
-                               (lambda (dir) (not (string-prefix-p "." (file-name-nondirectory dir)))))
-                              archives)))))
+        ;; A directory seen before had its parents walked then, so stop there:
+        ;; `file-in-directory-p' resolves links and costs a second over Jon's files.
+        (while (and dir (not (gethash dir seen)) (file-in-directory-p dir root))
+          (puthash dir t seen)
+          (let ((archive (expand-file-name "archive.org" dir))
+                (tree (expand-file-name "archive" dir)))
+            (when (file-readable-p archive) (push archive archives))
+            (when (file-directory-p tree)
+              (setq archives
+                    (append (directory-files-recursively
+                             tree "\\.org\\'" nil
+                             (lambda (dir) (not (string-prefix-p "." (file-name-nondirectory dir)))))
+                            archives))))
           (setq dir (unless (equal (directory-file-name dir) (directory-file-name root))
                       (file-name-directory (directory-file-name dir)))))))
     (seq-filter (lambda (file) (not (string-search ".sync-conflict-" file)))
@@ -1519,18 +1526,51 @@ TAKEN lists the roster agents given tasks earlier in this pass."
                                    (save-excursion (goto-char (car section)) (forward-line 1) (point))
                                    (cdr section)))))))
 
+(defvar org-dispatch--entries-memo nil
+  "Within one dispatcher run, a table of FILE to (STAMP . ENTRIES).
+ENTRIES are the dependency entries of FILE's headings with an ID, parsed
+when FILE had STAMP (`org-dispatch--file-stamp'). Any write to the file,
+by this run, an editor or Syncthing, changes its stamp, so the next
+lookup parses it again. Outside a run every lookup parses every file.")
+
+(defun org-dispatch--file-stamp (file)
+  "FILE's modification and status-change times, size, inode and device, or nil."
+  (when-let* ((attributes (file-attributes file 'integer)))
+    (list (file-attribute-modification-time attributes)
+          (file-attribute-status-change-time attributes)
+          (file-attribute-size attributes)
+          (file-attribute-inode-number attributes)
+          (file-attribute-device-number attributes))))
+
+(defun org-dispatch--file-entries (file)
+  "Dependency entries of FILE's headings that have an ID, in file order.
+Within a run, reuse the entries parsed earlier while FILE is unchanged."
+  (let* ((memo (and org-dispatch--memoize org-dispatch--entries-memo))
+         ;; Stamp before reading: a write during the read leaves a stale stamp, so it is read again next time.
+         (stamp (and memo (org-dispatch--file-stamp file)))
+         (seen (and stamp (gethash file memo))))
+    (if (and seen (equal (car seen) stamp))
+        (cdr seen)
+      (let (entries)
+        (with-temp-buffer
+          (insert-file-contents file)
+          (setq buffer-file-name file)
+          (org-mode)
+          (org-map-entries
+           (lambda ()
+             (when-let* ((entry (org-dispatch--dependency-entry)) ((plist-get entry :id)))
+               (push entry entries)))))
+        (setq entries (nreverse entries))
+        (when stamp (puthash file (cons stamp entries) memo))
+        entries))))
+
 (defun org-dispatch--dependency-index (&optional files)
   "Index IDs across FILES, including archives. Duplicate IDs fail closed."
   (let ((index (make-hash-table :test 'equal)))
     (dolist (file (or files (org-dispatch--lookup-files)))
-      (with-temp-buffer
-        (insert-file-contents file)
-        (setq buffer-file-name file)
-        (org-mode)
-        (org-map-entries
-         (lambda ()
-           (when-let* ((entry (org-dispatch--dependency-entry)) (id (plist-get entry :id)))
-             (puthash id (if (gethash id index) (list :duplicate id) entry) index))))))
+      (dolist (entry (org-dispatch--file-entries file))
+        (let ((id (plist-get entry :id)))
+          (puthash id (if (gethash id index) (list :duplicate id) entry) index))))
     index))
 
 (defun org-dispatch--dependencies (task &optional index)
@@ -2419,8 +2459,16 @@ Not HOLD, which means the task waits on something outside."
 
 (defun org-dispatch--todo-state (state)
   "Current unique TODO keyword across live files and archives, else nil.
-The original file may still exist after its heading has been archived."
-  (plist-get (gethash (plist-get state :id) (org-dispatch--dependency-index)) :todo))
+The original file may still exist after its heading has been archived.
+Only files whose text holds the ID can hold its heading, so only those
+are parsed; a missing or duplicate ID still reads as nil."
+  (when-let* ((id (plist-get state :id))
+              (files (seq-filter (lambda (file)
+                                   (with-temp-buffer
+                                     (insert-file-contents file)
+                                     (let ((case-fold-search nil)) (search-forward id nil t))))
+                                 (org-dispatch--lookup-files))))
+    (plist-get (gethash id (org-dispatch--dependency-index files)) :todo)))
 
 (defun org-dispatch--uncertain-launch (state reason)
   "Reserve STATE's worktree before parking an uncertain review-loop startup."
@@ -2438,9 +2486,13 @@ The original file may still exist after its heading has been archived."
 
 (defun org-dispatch--watch (state)
   (let* ((id (plist-get state :id))
-         (todo (org-dispatch--todo-state state))
+         ;; Only a running run or an uncertain launch reads its task's state;
+         ;; a stopped receipt is never acted on, so it costs no lookup.
+         (todo (and (member (plist-get state :status) '("running" "launch-uncertain"))
+                    (org-dispatch--todo-state state)))
          ;; Only a terminal carrying this run's labels counts as its worker.
-         (status (and (plist-get state :terminal) (org-dispatch--agent-status state)))
+         (status (and (not (member (plist-get state :status) '("stopping" "stopped")))
+                      (plist-get state :terminal) (org-dispatch--agent-status state)))
          (nudges (plist-get state :nudges)))
     ;; A running worker becoming blocked, or no longer blocked, is news for June's run-log subscriptions.
     (when (and status (equal todo "PROG") (equal (plist-get state :status) "running")
@@ -3062,7 +3114,8 @@ inherits the lock, and the lock goes when that process or Emacs ends."
 Listing Jon's agenda files loads his Emacs config in a second Emacs,
 a second or more, and reads no task, so it happens before the lock;
 everything that reads or writes tasks happens under it."
-  (let ((org-dispatch--memoize t) (org-dispatch--agenda-memo nil))
+  (let ((org-dispatch--memoize t) (org-dispatch--agenda-memo nil)
+        (org-dispatch--entries-memo (make-hash-table :test 'equal)))
     (org-dispatch--agenda-files)
     (org-dispatch--with-lock #'org-dispatch--run-locked)))
 
