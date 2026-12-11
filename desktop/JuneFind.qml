@@ -19,6 +19,8 @@ Rectangle {
   property int selectedHit: 0
   signal chooseDay(string date)
   signal chooseHit(var id)
+  // Return in the field with several hits: the keys go to them, j and k to walk, Return to open (as the floor's find).
+  signal toList()
 
   readonly property bool searching: query.trim() !== ""
   readonly property bool browsing: searching || focused
@@ -65,6 +67,11 @@ Rectangle {
     if (hits.length === 0) return;
     selectedHit = Math.max(0, Math.min(hits.length - 1, selectedHit + by));
     results.positionViewAtIndex(rows.findIndex(r => r.hit === selectedHit), ListView.Contain);
+  }
+  // Return in the field, as the floor's find: one hit opens; several hand the keys to the list, the first marked.
+  function accept() {
+    if (hits.length === 1) { selectedHit = 0; openSelected(); }
+    else if (hits.length > 1) { selectedHit = 0; results.positionViewAtBeginning(); toList(); }
   }
   function openSelected() {
     if (hits.length > 0) chooseHit(hits[Math.max(0, Math.min(hits.length - 1, selectedHit))].id);

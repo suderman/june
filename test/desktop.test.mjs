@@ -1749,6 +1749,8 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.deepEqual(dispatchNormalKey({ text: "/" }, win), { action: "search" });
 	assert.deepEqual(dispatchNormalKey({ text: "<" }, win), { action: "stepDay", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: ">" }, win), { action: "stepDay", delta: 1 });
+	assert.deepEqual(dispatchNormalKey({ text: "." }, win), { action: "today" }, ". is today, between < and >");
+	assert.equal(dispatchNormalKey({ text: "T" }, win), null);
 	assert.deepEqual(dispatchNormalKey({ text: " " }, win), { action: "openLeader" });
 	assert.deepEqual(dispatchNormalKey({ text: "q" }, { ...win, leader: true }), { action: "toggleQuiet" });
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, { ...win, leader: true }), { action: "toggleLook" });

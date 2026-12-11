@@ -35,6 +35,8 @@ Item {
   signal capture(string text, string where)
   // The field gave its keys back: Escape, or a row opened from it.
   signal findLeft()
+  // Return with several tasks found: the keys go to them, j and k to walk, Return to open (as the floor's find).
+  signal findToRows()
   property string user: ""
   property string detailKey: ""
   // The open task sheet's view (task, dialog, properties), for back and forward (history.mjs boardsPlace).
@@ -165,6 +167,12 @@ Item {
   function foldCurrent() {}
   function cycleFold(globalOnly) {}
   function focusFind() { field.focusField(); }
+  // Esc in NORMAL with words in the find: they go first, as on the floor.
+  function clearFind() {
+    if (field.text === "") return false;
+    field.text = "";
+    return true;
+  }
   function captureNow() {
     const text = board.query.trim();
     if (text === "") return;
@@ -503,10 +511,13 @@ Item {
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
     placeholder: "find or capture…"
     onAccepted: ctrl => {
-      // The first task found opens; with none found, the words are captured. While the find is still out, wait.
+      // As the floor's find (Jon, 2026-12-11): one task found opens; several hand the keys to them, the first marked, to
+      // choose with j and k and open with Return; with none found, the words are captured. While the find is still out,
+      // wait.
       if (ctrl) { board.captureNow(); return; }
-      const first = board.navItems.find(it => it.kind === "row");
-      if (first) { board.activate(first); field.letGo(); board.findLeft(); }
+      const rows = board.navItems.filter(it => it.kind === "row");
+      if (rows.length === 1) { board.activate(rows[0]); field.letGo(); board.findLeft(); }
+      else if (rows.length > 1) { board.cursorIndex = board.navItems.indexOf(rows[0]); field.letGo(); board.findToRows(); }
       else if (board.view.searching && !board.view.waiting) board.captureNow();
     }
     onEscaped: { field.text = ""; field.letGo(); board.findLeft(); }

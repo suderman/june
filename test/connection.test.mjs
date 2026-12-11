@@ -733,7 +733,9 @@ Item {
     function backToToday() { note("today"); past = null; }
     function search(words) {
       note("search " + words);
-      hits = words === "boat" ? [{ id: 38039, at: new Date(2026, 10, 17, 14, 2).getTime(), date: "2026-11-17", kind: "june", text: "the boat leaves at nine" }] : [];
+      const boat = { id: 38039, at: new Date(2026, 10, 17, 14, 2).getTime(), date: "2026-11-17", kind: "june", text: "the boat leaves at nine" };
+      const back = { id: 38100, at: new Date(2026, 10, 17, 18, 30).getTime(), date: "2026-11-17", kind: "user", text: "the boat came back late" };
+      hits = words === "boat" ? [boat] : words === "the" ? [back, boat] : [];
       searchDone = true;
     }
   }
@@ -765,13 +767,15 @@ Item {
     focused: field.focused
     onChooseDay: date => { masthead.closeBrowse(); fake.openDay(date); }
     onChooseHit: id => { masthead.closeBrowse(); fake.openMoment(id); }
+    onToList: { field.letGo(); root.listed = true; }
   }
+  property bool listed: false
   FindField {
     id: field
     visible: masthead.onDays
     x: 10; y: 660; width: 680
     takesUp: true
-    onAccepted: find.openSelected()
+    onAccepted: find.accept()
     onEscaped: masthead.closeBrowse()
     onDown: find.stepHit(1)
     onUp: find.stepHit(-1)
@@ -842,6 +846,22 @@ Item {
       compare(fake.calls[fake.calls.length - 1], "at 38039");
       compare(field.text, "", "opening a moment puts the search away");
     }
+    function test_several_hits_take_the_keys() {
+      root.listed = false;
+      masthead.openBrowse();
+      tryVerify(() => field.focused);
+      keyClick(Qt.Key_T); keyClick(Qt.Key_H); keyClick(Qt.Key_E);
+      tryVerify(() => findChild(find, "hit-1") !== null);
+      keyClick(Qt.Key_Return);
+      verify(root.listed, "Return with several hits hands the keys to them");
+      verify(!field.focused);
+      verify(find.visible, "the hits stay");
+      compare(fake.calls.filter(c => c.indexOf("at ") === 0), [], "nothing opens yet");
+      find.stepHit(1);
+      compare(find.selectedHit, 1);
+      find.openSelected();
+      compare(fake.calls[fake.calls.length - 1], "at 38039");
+    }
     function test_escape_puts_the_search_away() {
       masthead.openBrowse();
       tryVerify(() => field.focused);
@@ -862,7 +882,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 8 passed, 0 failed/);
+	assert.match(output, /Totals: 9 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

@@ -188,11 +188,19 @@ FloatingWindow {
     if (res.action === "previewExternal") { if (preview.kind !== "artifact" && preview.what?.url) { preview.close(); Qt.openUrlExternally(preview.what.url); } return; }
     // Insert mode goes to the column's own field: the desk's find or capture, else the compose bar.
     if (res.action === "enterInsert") { if (win.activeColumn === "projects" || win.activeColumn === "agents") win.focusFind(win.activeColumn); else win.enterInsert(); return; }
+    // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
+    if (win.activeColumn === "chat" && juneFind.visible && juneFind.searching) {
+      if (res.action === "step") { juneFind.stepHit(res.delta); return; }
+      if (res.action === "page") { juneFind.stepHit(res.delta * 5); return; }
+      if (res.action === "activate") { juneFind.openSelected(); return; }
+      if (res.action === "escape") { win.putAwayFind(); return; }
+    }
     if (res.action === "escape" || res.action === "quit") {
       if (preview.open) { preview.close(); return; }
       if (win.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
       if (win.activeColumn === "agents" && activeAgentsBoard().clearFind()) return;
       if (win.activeColumn === "projects" && activeProjectsBoard().dismissSheet()) return;
+      if (win.activeColumn === "projects" && activeProjectsBoard().clearFind()) return;
       win.dismissHoveredSheet();
       return;
     }
@@ -638,6 +646,7 @@ FloatingWindow {
       onRestore: (file, heading) => win.shell.restoreTask(file, heading)
       onCapture: (text, where) => win.shell.captureTask(text, where)
       onFindLeft: win.findDone()
+      onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "projects"; win.enterNormal(); }
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
@@ -697,6 +706,7 @@ FloatingWindow {
       focused: juneField.focused
       onChooseDay: date => { win.putAwayFind(); win.shell.openDay(date); }
       onChooseHit: id => { win.putAwayFind(); win.shell.openMoment(id); }
+      onToList: { juneField.letGo(); if (win.layout.columns) win.focusColumn = "chat"; win.enterNormal(); }
     }
 
     Toast {
@@ -730,7 +740,7 @@ FloatingWindow {
       anchors.bottom: composer.bottom
       placeholder: "search what you and June said…"
       takesUp: true
-      onAccepted: juneFind.openSelected()
+      onAccepted: juneFind.accept()
       onEscaped: win.putAwayFind()
       onDown: juneFind.stepHit(1)
       onUp: juneFind.stepHit(-1)
@@ -863,6 +873,7 @@ FloatingWindow {
     onRestore: (file, heading) => win.shell.restoreTask(file, heading)
     onCapture: (text, where) => win.shell.captureTask(text, where)
     onFindLeft: win.findDone()
+    onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "projects"; win.enterNormal(); }
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits

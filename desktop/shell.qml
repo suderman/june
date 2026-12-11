@@ -1819,11 +1819,19 @@ ShellRoot {
       if (res.action === "previewCopy") { if (preview.kind === "artifact" && preview.what?.text) { Quickshell.clipboardText = preview.what.text; root.say("copied"); } return; }
       if (res.action === "previewExternal") { if (preview.kind !== "artifact" && preview.what?.url) { preview.close(); Qt.openUrlExternally(preview.what.url); } return; }
       if (res.action === "enterInsert") { window.enterInsert(); return; }
+      // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
+      if (window.activeColumn === "chat" && overlayFind.visible && overlayFind.searching) {
+        if (res.action === "step") { overlayFind.stepHit(res.delta); return; }
+        if (res.action === "page") { overlayFind.stepHit(res.delta * 5); return; }
+        if (res.action === "activate") { overlayFind.openSelected(); return; }
+        if (res.action === "escape") { window.putAwayFind(); return; }
+      }
       if (res.action === "escape" || res.action === "quit") {
         if (preview.open) { preview.close(); return; }
         if (window.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
         if (window.activeColumn === "agents" && activeAgentsBoard().clearFind()) return;
         if (window.activeColumn === "projects" && activeProjectsBoard().dismissSheet()) return;
+        if (window.activeColumn === "projects" && activeProjectsBoard().clearFind()) return;
         if (!window.dismissHoveredSheet() && res.action === "quit") root.hide();
         return;
       }
@@ -2153,6 +2161,7 @@ ShellRoot {
 
           ProjectsBoard {
             id: overlayProjects
+            onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
             compact: true
             visible: !boardsPaper.fits && root.overlayTab === "projects"
             anchors.top: masthead.bottom
@@ -2230,6 +2239,7 @@ ShellRoot {
             focused: overlayField.focused
             onChooseDay: date => { window.putAwayFind(); root.openDay(date); }
             onChooseHit: id => { window.putAwayFind(); root.openMoment(id); }
+            onToList: { overlayField.letGo(); if (boardsPaper.fits) root.overlayColumn = "chat"; window.enterNormal(); }
           }
 
           Toast {
@@ -2300,7 +2310,7 @@ ShellRoot {
         anchors.bottom: composer.bottom
         placeholder: "search what you and June said…"
         takesUp: true
-        onAccepted: overlayFind.openSelected()
+        onAccepted: overlayFind.accept()
         onEscaped: window.putAwayFind()
         onDown: overlayFind.stepHit(1)
         onUp: overlayFind.stepHit(-1)
@@ -2409,6 +2419,7 @@ ShellRoot {
         anchors.bottomMargin: 22
         ProjectsBoard {
           id: wideProjects
+          onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
           width: boardsPaper.layout.side
           height: parent.height
           agents: root.agentsBoard

@@ -691,7 +691,7 @@ export function helpSections(surface, column, sheet) {
 				["c", "copy focused panel"],
 				["/", "search history"],
 				["d", "days: month & search"],
-				["< / > / T", "prev / next day / today"],
+				["< / > / .", "prev / next day / today"],
 			],
 		}
 		: column === "agents"
@@ -829,7 +829,8 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "d") return { action: "calendar" };
 	if (text === "<") return { action: "stepDay", delta: -1 };
 	if (text === ">") return { action: "stepDay", delta: 1 };
-	if (text === "T") return { action: "today" };
+	// . is today, the day now (Jon, 2026-12-11), between < and >.
+	if (text === ".") return { action: "today" };
 	if (text === "u") return { action: "undo" };
 	if (text === "t") return { action: "openApp", app: "terminal" };
 	if (text === "e") return { action: "openApp", app: "editor" };
