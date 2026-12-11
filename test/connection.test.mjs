@@ -729,7 +729,11 @@ Item {
     function note(call) { calls = calls.concat([call]); }
     function listDays() { note("days"); }
     function openDay(date) { note("day " + date); past = date === today ? null : { date: date, items: [], at: "" }; }
-    function openMoment(id) { note("at " + id); }
+    // A moment comes back from the daemon a moment later, with its day; the window then puts the search away.
+    function openMoment(id) {
+      note("at " + id);
+      Qt.callLater(() => { past = { date: "2026-11-17", items: [], at: id }; if (root.hitOpening) { root.hitOpening = false; masthead.closeBrowse(); } });
+    }
     function backToToday() { note("today"); past = null; }
     function search(words) {
       note("search " + words);
@@ -766,10 +770,32 @@ Item {
     query: field.text
     focused: field.focused
     onChooseDay: date => { masthead.closeBrowse(); fake.openDay(date); }
-    onChooseHit: id => { masthead.closeBrowse(); fake.openMoment(id); }
+    onChooseHit: id => { field.letGo(); hist.take(); root.hitOpening = true; fake.openMoment(id); }
     onToList: { field.letGo(); root.listed = true; }
   }
   property bool listed: false
+  property bool hitOpening: false
+  // Back and forward as the window keeps them (StripWindow place and goTo).
+  History {
+    id: hist
+    place: ({
+      june: masthead.onDays ? "days" : "",
+      day: fake.past?.date ?? "",
+      moment: fake.past && fake.past.at !== "" ? String(fake.past.at) : "",
+      juneSearch: find.searching ? "1" : "",
+      juneQuery: find.searching ? find.query.trim() : "",
+      juneFilter: find.searching ? find.filter : "",
+      juneHit: find.searching ? find.currentHit : "",
+    })
+    onRestore: p => {
+      masthead.closeBrowse();
+      const at = fake.past && fake.past.at !== "" ? String(fake.past.at) : "";
+      if (p.moment) { if (at !== p.moment) fake.openMoment(Number(p.moment)); }
+      else if ((fake.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) fake.openDay(p.day); else fake.backToToday(); }
+      masthead.daysLens = p.june === "days";
+      if (p.juneSearch) { field.text = p.juneQuery; find.restore(p.juneQuery, p.juneFilter ?? "", p.juneHit ?? ""); }
+    }
+  }
   FindField {
     id: field
     visible: masthead.onDays
@@ -844,7 +870,7 @@ Item {
       verify(findChild(week, "week-2026-11-10") === null || findChild(week, "week-2026-11-10").opacity < 1);
       keyClick(Qt.Key_Return);
       compare(fake.calls[fake.calls.length - 1], "at 38039");
-      compare(field.text, "", "opening a moment puts the search away");
+      tryCompare(field, "text", "", 1000, "the moment's day landing puts the search away");
     }
     function test_several_hits_take_the_keys() {
       root.listed = false;
@@ -861,6 +887,27 @@ Item {
       compare(find.selectedHit, 1);
       find.openSelected();
       compare(fake.calls[fake.calls.length - 1], "at 38039");
+    }
+    function test_back_from_a_hit_returns_to_the_search() {
+      masthead.openBrowse();
+      tryVerify(() => field.focused);
+      keyClick(Qt.Key_T); keyClick(Qt.Key_H); keyClick(Qt.Key_E);
+      tryVerify(() => findChild(find, "hit-1") !== null);
+      keyClick(Qt.Key_Return);
+      find.stepHit(1);
+      find.openSelected();
+      tryVerify(() => fake.past !== null && fake.past.at === 38039);
+      tryCompare(field, "text", "");
+      // The moment is a place once the history has taken it, an event later.
+      tryVerify(() => hist.history.entries.length === 3 && hist.history.at === 2);
+      hist.back();
+      tryCompare(field, "text", "the", 1000, "back to the search, its words");
+      tryCompare(find, "currentHit", "38039", 1000, "the hit it opened marked");
+      verify(find.visible);
+      compare(fake.past, null, "on the day it was searched from");
+      hist.forward();
+      tryVerify(() => fake.past !== null && fake.past.at === 38039, 1000, "forward opens the moment again");
+      tryCompare(field, "text", "");
     }
     function test_escape_puts_the_search_away() {
       masthead.openBrowse();
@@ -882,7 +929,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 9 passed, 0 failed/);
+	assert.match(output, /Totals: 10 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

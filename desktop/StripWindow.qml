@@ -58,7 +58,10 @@ FloatingWindow {
   }
   // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
   function openJuneFind() { Qt.callLater(() => juneField.focusField()); }
-  function putAwayFind() { juneField.text = ""; juneFind.filter = ""; juneField.letGo(); }
+  function putAwayFind() { hitOpening = false; juneField.text = ""; juneFind.filter = ""; juneField.letGo(); }
+  // A hit chosen, its moment on the way (JuneFind onChooseHit).
+  property bool hitOpening: false
+  Connections { target: win.shell; function onLanded(panel) { if (win.hitOpening) win.putAwayFind(); } }
   // The floor's find or the desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it
   // lets go (findDone).
   function focusFind(column) {
@@ -361,6 +364,12 @@ FloatingWindow {
     focus: win.layout.columns ? win.focusColumn : "",
     day: win.shell.past?.date ?? "",
     juneSheet: win.shell.pageOpen ? "open" : "",
+    june: masthead.onDays ? "days" : "",
+    moment: win.shell.past && win.shell.past.at !== "" ? String(win.shell.past.at) : "",
+    juneSearch: juneFind.searching ? "1" : "",
+    juneQuery: juneFind.searching ? juneFind.query.trim() : "",
+    juneFilter: juneFind.searching ? juneFind.filter : "",
+    juneHit: juneFind.searching ? juneFind.currentHit : "",
     terminal: win.shell.windowTerminalOpen ? windowTerminal.targetKey : "",
     terminalTask: win.shell.windowTerminalOpen ? windowTerminal.taskKey : "",
   }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
@@ -386,7 +395,12 @@ FloatingWindow {
     win.shell.pageOpen = p.juneSheet === "open";
     if (win.layout.columns && p.focus) win.focusColumn = p.focus;
     Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
-    if ((win.shell.past?.date ?? "") !== (p.day ?? "")) { if (p.day) win.shell.openDay(p.day); else win.shell.backToToday(); }
+    // June's day, or the moment a search opened in it; then her lens and the search itself, with its words, day and hit.
+    const at = win.shell.past && win.shell.past.at !== "" ? String(win.shell.past.at) : "";
+    if (p.moment) { if (at !== p.moment) win.shell.openMoment(Number(p.moment)); }
+    else if ((win.shell.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) win.shell.openDay(p.day); else win.shell.backToToday(); }
+    masthead.daysLens = p.june === "days";
+    if (p.juneSearch) { juneField.text = p.juneQuery ?? ""; juneFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
     if (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen) win.keysBack();
   }
   // Back and forward, as a browser's; inside the terminal the program keeps Alt+← and Alt+→.
@@ -705,7 +719,9 @@ FloatingWindow {
       query: juneField.text
       focused: juneField.focused
       onChooseDay: date => { win.putAwayFind(); win.shell.openDay(date); }
-      onChooseHit: id => { win.putAwayFind(); win.shell.openMoment(id); }
+      // The search a place of its own before the hit opens, typed or walked, so back returns to it (history.mjs).
+      // The search stays until the moment's day lands, so the two change together and back has one place to return to.
+      onChooseHit: id => { juneField.letGo(); windowHistory.take(); win.hitOpening = true; win.shell.openMoment(id); }
       onToList: { juneField.letGo(); if (win.layout.columns) win.focusColumn = "chat"; win.enterNormal(); }
     }
 

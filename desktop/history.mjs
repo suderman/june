@@ -10,6 +10,11 @@
 //
 // Each place also carries its `title` and `detail` (describe), the line the arrows' menu shows for it (Jon, 2026-12-11:
 // a long press or right-click on an arrow lists where it goes, to jump straight there); neither is part of the place.
+//
+// June's search is a place (`juneSearch`), so back from a hit it opened comes back to the results (Jon, 2026-12-11: "view
+// multiple results in context without retyping the search each time"). Its words, the day kept and the hit marked
+// (`juneQuery`, `juneFilter`, `juneHit`) ride along without being part of it: refining the words or walking the hits
+// updates that one place rather than adding one per key. A moment opened (`moment`) is part of the place.
 
 /** How many places a window keeps; the oldest go first. */
 export const LIMIT = 100;
@@ -20,7 +25,7 @@ export function start() {
 }
 
 // What names a place without being part of it: the wide window's focus, and the menu's title and detail.
-const ASIDE = new Set(["focus", "title", "detail"]);
+const ASIDE = new Set(["focus", "title", "detail", "juneQuery", "juneFilter", "juneHit"]);
 
 // An empty part ("" or null) is the same as one left out.
 function keyOf(place) {
@@ -138,7 +143,9 @@ export function describe(place, names = {}) {
 	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p), viewName(p.deskView)) } : null;
 	const floor = { title: "Floor", detail: p.floor || "activity" };
 	const desk = { title: "Desk", detail: deskLens(p) };
-	const june = { title: "June", detail: day || "today" };
+	const june = p.juneSearch
+		? { title: `“${p.juneQuery || ""}”`, detail: join("search", day) }
+		: { title: "June", detail: join(day || "today", p.moment ? "a moment" : "") };
 	let line;
 	if (p.page === "terminal") line = { title: names.terminal || "Terminal", detail: join("terminal", p.terminalTask ? "task" : "") };
 	else if (p.page === "editor") line = { title: "Editor", detail: "" };
@@ -146,7 +153,7 @@ export function describe(place, names = {}) {
 	else if (p.page === "agents") line = floorSheet ?? floor;
 	else if (p.page === "projects") line = deskSheet ?? desk;
 	else if (p.page === "columns") {
-		const focus = p.focus === "agents" ? floorSheet ?? floor : p.focus === "projects" ? deskSheet ?? desk : null;
+		const focus = p.focus === "agents" ? floorSheet ?? floor : p.focus === "projects" ? deskSheet ?? desk : p.juneSearch ? june : null;
 		line = focus ?? deskSheet ?? floorSheet ?? { title: "June", detail: join(day, "floor " + (p.floor || "activity"), "desk " + deskLens(p)) };
 	} else line = june;
 	return Object.assign({}, place, line);

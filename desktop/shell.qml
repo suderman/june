@@ -1653,7 +1653,10 @@ ShellRoot {
     }
     // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
     function openJuneFind() { Qt.callLater(() => overlayField.focusField()); }
-    function putAwayFind() { overlayField.text = ""; overlayFind.filter = ""; overlayField.letGo(); }
+    function putAwayFind() { hitOpening = false; overlayField.text = ""; overlayFind.filter = ""; overlayField.letGo(); }
+    // A hit chosen, its moment on the way (JuneFind onChooseHit).
+    property bool hitOpening: false
+    Connections { target: root; function onLanded(panel) { if (window.hitOpening) window.putAwayFind(); } }
     function enterNormal() {
       root.overlayNormal = true;
       root.overlayLeader = false;
@@ -1721,6 +1724,12 @@ ShellRoot {
       focus: boardsPaper.fits ? root.overlayColumn : "",
       day: root.past?.date ?? "",
       juneSheet: root.pageOpen ? "open" : "",
+      june: masthead.onDays ? "days" : "",
+      moment: root.past && root.past.at !== "" ? String(root.past.at) : "",
+      juneSearch: overlayFind.searching ? "1" : "",
+      juneQuery: overlayFind.searching ? overlayFind.query.trim() : "",
+      juneFilter: overlayFind.searching ? overlayFind.filter : "",
+      juneHit: overlayFind.searching ? overlayFind.currentHit : "",
       terminal: root.terminalOpen ? terminalOverlay.targetKey : "",
       terminalTask: root.terminalOpen ? terminalOverlay.taskKey : "",
     }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
@@ -1746,7 +1755,12 @@ ShellRoot {
       root.pageOpen = p.juneSheet === "open";
       if (boardsPaper.fits && p.focus) root.overlayColumn = p.focus;
       Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
-      if ((root.past?.date ?? "") !== (p.day ?? "")) { if (p.day) root.openDay(p.day); else root.backToToday(); }
+      // June's day, or the moment a search opened in it; then her lens and the search itself, with its words, day and hit.
+      const at = root.past && root.past.at !== "" ? String(root.past.at) : "";
+      if (p.moment) { if (at !== p.moment) root.openMoment(Number(p.moment)); }
+      else if ((root.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) root.openDay(p.day); else root.backToToday(); }
+      masthead.daysLens = p.june === "days";
+      if (p.juneSearch) { overlayField.text = p.juneQuery ?? ""; overlayFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
       if (root.terminalOpen || root.editorOpen) return;
       if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
     }
@@ -2238,7 +2252,9 @@ ShellRoot {
             query: overlayField.text
             focused: overlayField.focused
             onChooseDay: date => { window.putAwayFind(); root.openDay(date); }
-            onChooseHit: id => { window.putAwayFind(); root.openMoment(id); }
+            // The search a place of its own before the hit opens, typed or walked, so back returns to it (history.mjs).
+            // The search stays until the moment's day lands, so the two change together and back has one place to return to.
+            onChooseHit: id => { overlayField.letGo(); overlayHistory.take(); window.hitOpening = true; root.openMoment(id); }
             onToList: { overlayField.letGo(); if (boardsPaper.fits) root.overlayColumn = "chat"; window.enterNormal(); }
           }
 

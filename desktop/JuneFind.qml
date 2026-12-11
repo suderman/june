@@ -23,6 +23,29 @@ Rectangle {
   signal toList()
 
   readonly property bool searching: query.trim() !== ""
+  // The hit marked, by id, for back and forward (history.mjs juneHit).
+  readonly property string currentHit: hits.length === 0 ? "" : String(hits[Math.max(0, Math.min(hits.length - 1, selectedHit))].id)
+  // Back to a search (history.mjs): its words are in the field already; the day kept, and the hit marked once the
+  // search answers.
+  property string wantHit: ""
+  function restore(words, day, hit) {
+    settle.stop();
+    filter = day;
+    wantHit = hit;
+    browser.search(words);
+  }
+  Connections {
+    target: find.browser
+    function onHitsChanged() {
+      if (find.wantHit === "" || !find.searching) return;
+      const at = find.hits.findIndex(h => String(h.id) === find.wantHit);
+      if (at < 0 && !find.browser.searchDone) return;
+      find.wantHit = "";
+      if (at < 0) return;
+      find.selectedHit = at;
+      Qt.callLater(() => results.positionViewAtIndex(find.rows.findIndex(r => r.hit === at), ListView.Center));
+    }
+  }
   readonly property bool browsing: searching || focused
   readonly property var hits: (browser.hits ?? []).filter(h => filter === "" || h.date === filter)
   readonly property var counts: {
@@ -38,6 +61,7 @@ Rectangle {
   onQueryChanged: {
     selectedHit = 0;
     filter = "";
+    wantHit = "";
     if (searching) settle.restart();
     else { settle.stop(); browser.search(""); }
   }
@@ -257,7 +281,7 @@ Rectangle {
           }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: find.chooseHit(row.modelData.item.id) }
+        TapHandler { onTapped: { find.selectedHit = row.modelData.hit; find.chooseHit(row.modelData.item.id); } }
       }
     }
     footer: Words {

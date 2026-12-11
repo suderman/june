@@ -147,3 +147,30 @@ test("boards put back a task sheet's view after its task", () => {
 	assert.deepEqual(log, ["key id:a", "view dialog"]);
 	assert.equal(boardsPlace(ab, null).floorView, "task");
 });
+
+test("June's search is one place, its words and marked hit carried along, and back from a hit returns to it", () => {
+	const days = at("chat", { june: "days" });
+	// Typing adds the search once; more words and walking the hits update it.
+	let h = walk(days, at("chat", { june: "days", juneSearch: "1", juneQuery: "bo" }), at("chat", { june: "days", juneSearch: "1", juneQuery: "boat", juneHit: "38039" }));
+	assert.equal(h.entries.length, 2);
+	assert.equal(h.entries[1].juneQuery, "boat");
+	h = record(h, at("chat", { june: "days", juneSearch: "1", juneQuery: "boat", juneHit: "38100" }));
+	assert.equal(h.entries.length, 2);
+	assert.equal(h.entries[1].juneHit, "38100", "the hit last marked");
+	// The hit opens its moment, the search put away in the same step: a place of its own.
+	h = record(h, at("chat", { june: "days", day: "2026-11-17", moment: "38100" }));
+	assert.equal(h.entries.length, 3);
+	const b = back(h);
+	assert.deepEqual([b.place.juneSearch, b.place.juneQuery, b.place.juneHit], ["1", "boat", "38100"]);
+	// Another hit from there is another moment.
+	h = record(b.history, at("chat", { june: "days", day: "2026-11-17", moment: "38039" }));
+	assert.equal(h.entries.length, 3);
+	assert.equal(h.entries[2].moment, "38039");
+	assert.equal(same(at("chat", { day: "2026-11-17", moment: "1" }), at("chat", { day: "2026-11-17", moment: "2" })), false);
+	assert.deepEqual(
+		[describe(at("chat", { juneSearch: "1", juneQuery: "boat", day: "2026-11-17" })).title, describe(at("chat", { juneSearch: "1", juneQuery: "boat", day: "2026-11-17" })).detail],
+		["“boat”", "search · Nov 17"],
+	);
+	assert.equal(describe(at("columns", { focus: "chat", juneSearch: "1", juneQuery: "boat" })).title, "“boat”");
+	assert.equal(describe(at("chat", { day: "2026-11-17", moment: "38039" })).detail, "Nov 17 · a moment");
+});
