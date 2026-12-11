@@ -33,6 +33,8 @@ Rectangle {
   // A paste in the words: whether the clipboard held files, which then went to the terminal.
   property var pasteFiles: () => false
   signal leave()
+  // Tab: the keyboard to the program itself, for slash commands and the like (TerminalPane's DIRECT).
+  signal toProgram()
   signal noted(string text)
 
   // Images attached since the last send, so each press reaches one further back.
@@ -158,6 +160,7 @@ Rectangle {
         if (bar.appKey(event)) { event.accepted = true; return; }
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
         if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
+        if (event.key === Qt.Key_Tab && mods === 0) { bar.toProgram(); event.accepted = true; return; }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
           if (mods === Qt.ShiftModifier || mods === Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
           if (mods === 0) { if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }

@@ -50,6 +50,8 @@ Item {
   // A NORMAL key that is the overlay's to act on (keys.mjs terminalKey's result).
   signal normalKey(var res)
   function toNormal() { typing = false; if (compose.fieldFocused || screen.activeFocus) screen.forceActiveFocus(); }
+  // DIRECT: the program has the keyboard (I or A, Tab from the compose bar, or a click on the grid).
+  function toProgram() { if (!modal) return; typing = true; screen.forceActiveFocus(); }
   function keyEv(event) {
     const k = event.key;
     return {
@@ -78,7 +80,7 @@ Item {
     switch (res.action) {
     case "noop": break;
     case "compose": compose.focusInput(); break;
-    case "type": screen.scrollToBottom(); typing = true; break;
+    case "type": screen.scrollToBottom(); toProgram(); break;
     case "scroll": if (canScroll) screen.scroll(res.rows); break;
     case "scrollPage": if (canScroll) screen.scroll(res.delta * Math.max(1, screen.rows - 2)); break;
     case "bottomTop": if (screen.scrolledBack) screen.scrollToBottom(); else if (typeof screen.scrollToTop === "function") screen.scrollToTop(); break;
@@ -157,6 +159,13 @@ Item {
     background: pane.colors.bg
     cursorColor: pane.colors.cursor
     selectionColor: pane.colors.selection
+    // A click on the grid types into the program, as in any terminal (Jon, 2026-12-10); a drag still selects, and
+    // keeps the mode. Before the screen's own handling, which takes focus and may report the click to the program.
+    TapHandler {
+      gesturePolicy: TapHandler.DragThreshold
+      grabPermissions: PointerHandler.ApprovesTakeOverByAnything
+      onTapped: pane.toProgram()
+    }
     ansi: pane.colors.ansi
     // The first size is known only once laid out; start then.
     onGridChanged: if (cols > 0 && pane.live && pane.target !== "" && stream.state === "idle") stream.start(false)
@@ -274,6 +283,7 @@ Item {
     }
     onAttach: urls => { pane.dropFiles(urls); compose.focusInput(); }
     onLeave: { pane.typing = false; screen.forceActiveFocus(); }
+    onToProgram: pane.toProgram()
     onNoted: text => { pane.note = text; noteFade.restart(); }
     onTextChanged: if (pane.drafts && pane.target !== "") pane.drafts[pane.target] = text
   }

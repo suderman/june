@@ -591,7 +591,8 @@ export function helpSections(surface, column, sheet) {
 				title: "Terminal · NORMAL",
 				rows: [
 					["i / a", "write in the compose bar"],
-					["I / A", "type straight into the program"],
+					["I / A / click", "type straight into the program"],
+					["Tab", "compose bar → the program"],
 					["Esc", "back to NORMAL, from either"],
 					["S-Esc", "Escape for the program"],
 					["l", "out to the floor"],
