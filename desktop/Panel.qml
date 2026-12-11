@@ -9,6 +9,7 @@ import "compose.mjs" as Compose
 import "light.mjs" as Light
 import "scenery.mjs" as Scenery
 import "keys.mjs" as KeyNav
+import "clankers.mjs" as Clankers
 
 Item {
   id: panel
@@ -36,7 +37,10 @@ Item {
   readonly property var m: Compose.metrics(width)
   // Measured sizes, in element order, as the layout engine reads them.
   property var sizes: []
-  readonly property var laid: Compose.panelLayout({ panel: p, width: width, sizes: sizes })
+  // A worker reporting in this panel, and its clanker's art from every avatar set (scenery.clankers); null for none.
+  readonly property var worker: p.elements.find(e => e.kind === "worker") ?? null
+  readonly property var companion: worker ? Clankers.clankerArt(scenery.clankers ?? null, worker.harness, worker.state) : null
+  readonly property var laid: Compose.panelLayout({ panel: p, width: width, sizes: sizes, companion: companion })
   readonly property var pose: laid.pose
   readonly property var layout: laid.layout
 
@@ -406,9 +410,35 @@ Item {
     border.width: Theme.line
   }
 
+  // The worker's clanker, come to say its headline itself: hovering beside the words, facing June, in the panel's light.
+  Image {
+    id: clanker
+    objectName: "clanker"
+    readonly property var at: panel.layout.companion
+    visible: at !== null && panel.companion !== null && status === Image.Ready
+    x: at ? at.x : 0
+    y: at ? at.y : 0
+    width: at ? at.size : 0
+    height: width
+    source: panel.companion && at ? panel.companion.url : ""
+    sourceSize.width: Math.ceil(width * 2)
+    sourceSize.height: Math.ceil(height * 2)
+    smooth: true
+    asynchronous: true
+    transform: Scale { origin.x: clanker.width / 2; xScale: clanker.at && clanker.at.mirror ? -1 : 1 }
+    layer.enabled: true
+    layer.effect: MultiEffect {
+      colorization: panel.light.figureGrade
+      colorizationColor: panel.light.grade
+      brightness: panel.light.figureBrightness - 1
+      saturation: panel.light.figureSaturation - 1
+    }
+  }
+
   // Marks that reinforce her pose, drawn beside her face, never baked into the art; in a reveal they land a beat late.
+  // The clanker's state may add one of its own, by its body.
   Repeater {
-    model: panel.marksShown ? panel.layout.marks : []
+    model: panel.marksShown ? panel.layout.marks.concat(panel.layout.companion ? panel.layout.companion.marks : []) : []
     delegate: Item {
       id: mark
       required property var modelData
@@ -474,7 +504,7 @@ Item {
       Behavior on x { enabled: panel.easing && slot.placed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       Behavior on y { enabled: panel.easing && slot.placed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       visible: box !== null
-      sourceComponent: kind === "user" ? note : kind === "shown" ? shownCard : kind === "june" ? (element.artifact ? artifactSpeech : speech) : kind === "thought" ? thought : kind === "chip" ? chip : kind === "card" ? card : kind === "burst" ? burst : null
+      sourceComponent: kind === "worker" ? workerSpeech : kind === "user" ? note : kind === "shown" ? shownCard : kind === "june" ? (element.artifact ? artifactSpeech : speech) : kind === "thought" ? thought : kind === "chip" ? chip : kind === "card" ? card : kind === "burst" ? burst : null
       // The kind the loaded component draws. A slot's element can change kind before the Loader swaps components, so
       // the element reaches the component only while they agree: a balloon never sees a tool call, which has no words.
       property string loadedKind: ""
@@ -772,6 +802,20 @@ Item {
       transformOrigin: panel.p.side === "left" ? Item.Left : Item.Right
       NumberAnimation on scale { id: pop; running: false; from: 0.9; to: 1; duration: 220; easing.type: Easing.OutBack }
       Component.onCompleted: if (panel.newest) pop.start()
+    }
+  }
+
+  // A worker's headline, in its own balloon, its tail to its clanker's eye: exactly the words the worker left.
+  Component {
+    id: workerSpeech
+    Balloon {
+      property var element
+      property var box
+      maxWidth: panel.m.workerWidth
+      pixelSize: panel.newest ? 18 : 16
+      tail: box ? (box.tail ?? null) : null
+      rich: false
+      text: element ? element.text : ""
     }
   }
 

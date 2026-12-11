@@ -20,6 +20,8 @@ import { fold } from "../src/transcript.ts";
 import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
+import { CLANKER_STATES, clankerArt, clankerColours, clankerState, mergeClankers, readClankers } from "../desktop/clankers.mjs";
+import { HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
 	const arrived = new Date(2026, 10, 30, 0, 50).getTime();
@@ -2224,4 +2226,75 @@ test("the terminal's NORMAL keys are June's until i or a, and h and l stop at th
 	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: -1 }), { column: "terminal", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "editor", delta: -1 }), { column: "projects", section: "" });
 	assert.equal(K.helpSections("window", "terminal", "")[0].title, "Terminal · NORMAL");
+});
+
+// Clankers in the comic (desktop/clankers.mjs): a worker's own headline brings its clanker into the panel June answers in.
+const worker = (id, text = "Docs tidied.", harness = "pi", signal = "EVAL") => ({ kind: "worker", id, text, harness, title: "Tidy the docs", signal });
+const CLANKERS = mergeClankers([readClankers(manifest, "file:///set/")]);
+
+test("a worker's headline opens its own panel, its clanker's state from the task's signal, and June's answer joins it", () => {
+	const strip = panels([user("1"), june("2"), worker("3#w0", "Build fixed.", "claude-code", "DONE"), june("4", "Well done.")]);
+	assert.equal(strip.length, 2);
+	assert.deepEqual(strip[1].elements.map((e) => e.kind), ["worker", "june"]);
+	const [said] = strip[1].elements;
+	assert.deepEqual([said.text, said.harness, said.state], ["Build fixed.", "claude", "proud"], "exactly its words; claude-code is claude");
+	assert.deepEqual(["EVAL", "DONE", "HOLD", "asks", "blocked", "?"].map(clankerState), ["reporting", "proud", "sheepish", "asking", "alarmed", "idle"]);
+	assert.deepEqual(panels([worker("1#w0"), worker("1#w1", "B waits.")]).map((p) => p.elements.length), [1, 1], "a clanker to a panel");
+	assert.deepEqual(consoleLines(strip[1])[0], { kind: "worker", prefix: "claude:", text: "Build fixed.", colour: clankerColours("claude").eye });
+});
+
+test("the base set has every clanker state for the gray generic set and every harness, one shape for all", () => {
+	for (const name of ["generic", ...HARNESS_NAMES]) for (const state of Object.keys(CLANKER_STATES)) assert.ok(CLANKERS.harnesses[name][state], `${name} ${state}`);
+	for (const state of Object.keys(CLANKER_STATES)) assert.ok(manifest.clankers.states[state], `${state} geometry`);
+	assert.equal(clankerArt(CLANKERS, "pi", "proud").url, "file:///set/clankers/pi/proud.svg");
+	assert.deepEqual(clankerArt(CLANKERS, "pi", "proud").marks, ["sparkle"]);
+	assert.equal(clankerArt(CLANKERS, "", "reporting").harness, "generic", "no Herdr link: the generic clanker");
+	assert.equal(clankerArt(CLANKERS, "hermes", "reporting").url, "file:///set/clankers/generic/reporting.svg", "a harness without art: generic");
+	const own = mergeClankers([{ size: [400, 400], facing: "right", states: {}, harnesses: { pi: { idle: "mine/pi.png" } } }, readClankers(manifest, "base/")]);
+	assert.equal(clankerArt(own, "pi", "proud").url, "base/clankers/pi/proud.svg", "the base set's state before another set's idle");
+	assert.equal(clankerArt(own, "pi", "idle").url, "mine/pi.png", "the first set wins its state");
+	assert.equal(clankerArt(null, "pi", "idle"), null);
+});
+
+test("a worker's clanker hovers clear of June and the words, facing her, its balloon's tail at its eye, at desktop and phone widths", () => {
+	for (const width of [900, 600, 360]) for (const side of ["left", "right"]) {
+		const companion = clankerArt(CLANKERS, "pi", "reporting");
+		const m = metrics(width);
+		const sizes = [{ kind: "worker", w: Math.min(320, m.workerWidth), h: 84 }, { kind: "june", w: 300, h: 90 }];
+		const l = plan({ width, side, pose: pose("idle-attentive"), elements: sizes, companion });
+		const c = l.companion;
+		const at = `${width} ${side}`;
+		assert.ok(c, at);
+		const square = { x: c.x, y: c.y, w: c.size, h: c.size };
+		assert.ok(inside(square, { x: 0, y: 0, w: width, h: l.height }), `${at}: inside the panel`);
+		assert.ok(!overlaps(c.body, l.face), `${at}: clear of her face`);
+		for (const e of l.elements) assert.ok(!overlaps(c.body, e), `${at}: clear of the words`);
+		assert.equal(c.mirror, side === "left", `${at}: facing June`);
+		assert.equal(c.eye.x > l.face.x + l.face.w / 2, side === "left", `${at}: on her open side`);
+		const tail = l.elements[0].tail;
+		assert.ok(tail, `${at}: the worker's balloon has a tail`);
+		const tip = { x: l.elements[0].x + tail.tip.x, y: l.elements[0].y + tail.tip.y };
+		assert.ok(Math.hypot(tip.x - c.eye.x, tip.y - c.eye.y) < Math.hypot(l.elements[0].x + l.elements[0].w / 2 - c.eye.x, l.elements[0].y + l.elements[0].h / 2 - c.eye.y), `${at}: toward its eye`);
+		assert.ok(!overlaps({ x: tip.x - 1, y: tip.y - 1, w: 2, h: 2 }, c.body), `${at}: stopping short of its body`);
+		const juneTail = l.elements[1].tail;
+		if (juneTail) assert.ok(Math.hypot(l.elements[1].x + juneTail.tip.x - l.mouth.x, l.elements[1].y + juneTail.tip.y - l.mouth.y) < Math.hypot(l.elements[1].x + juneTail.tip.x - c.eye.x, l.elements[1].y + juneTail.tip.y - c.eye.y), `${at}: June's tail is hers`);
+	}
+	assert.equal(plan({ width: 900, side: "left", pose: pose("idle-attentive"), elements: [{ kind: "june", w: 300, h: 90 }] }).companion, null, "no worker, no clanker");
+	for (const width of [900, 360]) {
+		const bare = plan({ width, side: "left", pose: pose("idle-attentive"), elements: [{ kind: "worker", w: 300, h: 84 }, { kind: "june", w: 300, h: 90 }] });
+		assert.equal(bare.companion, null, `${width}: no art, no clanker`);
+		assert.equal(bare.elements[0].tail, undefined, `${width}: and no tail to nothing`);
+	}
+});
+
+test("the phone lays out the worker's clanker with its art's url", async () => {
+	const phone = await import("../android/js/june.mjs?clankers");
+	phone.setArt(manifest, null);
+	const items = [worker("3#w0", "Build fixed.", "claude", "DONE"), june("4", "Well done.")];
+	const [panel] = phone.panels(items, { running: false }, false);
+	const sizes = panel.elements.map((e) => ({ kind: e.kind, w: 260, h: 80 }));
+	const laid = phone.layout(panel, 360, sizes, Date.now(), -1, null, false);
+	assert.equal(laid.companion.url, "clankers/claude/proud.svg");
+	assert.ok(laid.elements[0].path.startsWith("M"), "an outline for the worker's balloon");
+	assert.deepEqual(laid.companion.marks.map((mark) => mark.kind), ["sparkle"]);
 });

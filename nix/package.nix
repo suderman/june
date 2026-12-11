@@ -23,7 +23,7 @@
   timezoneData = callPackage ./icu-timezone-data.nix {};
   src = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../skills ../desktop/strip.mjs ../desktop/strip.d.mts ../shared ../org/agenda ../org/dispatch/org-dispatch.el ../org/edit ../org/links ../org/server];
+    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../skills ../desktop/strip.mjs ../desktop/strip.d.mts ../desktop/clankers.mjs ../desktop/shared ../shared ../org/agenda ../org/dispatch/org-dispatch.el ../org/edit ../org/links ../org/server];
   };
   # The tests also cover org-dispatch and org-edit, whose Emacs Lisp lives beside the daemon.
   testSrc = lib.fileset.toSource {
@@ -78,6 +78,8 @@ in
         export JUNE_TEST_QML=${qt6.qtdeclarative}/bin/qml
         export JUNE_TEST_QS=${quickshell}/bin/qs
         export QML2_IMPORT_PATH=${qt6.qtdeclarative}/lib/qt-6/qml:${qt6.qtwebsockets}/lib/qt-6/qml
+        # SVG art, such as the clankers', as Quickshell loads it.
+        export QT_PLUGIN_PATH=${qt6.qtsvg}/lib/qt-6/plugins
         patchShebangs org skills
         org/tests/test-org-dispatch
         org/tests/test-org-edit

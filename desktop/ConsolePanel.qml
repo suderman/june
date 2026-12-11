@@ -46,6 +46,7 @@ Item {
     if (line.kind === "june") return Theme.consoleJune;
     if (line.kind === "tool") return line.status === "error" ? Theme.consoleFail : line.status === "running" ? Theme.consoleBusy : Theme.consoleOk;
     if (line.kind === "burst") return Theme.accent;
+    if (line.kind === "worker" && line.colour) return Theme.neon ? Theme.harnessTone(line.prefix.replace(/:$/, "")) : line.colour;
     return Theme.muted;
   }
   function escaped(text) { return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }

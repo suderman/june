@@ -23,6 +23,7 @@ import "june-page.mjs" as JunePage
 import "compose.mjs" as Compose
 import "live.mjs" as Live
 import "scenery.mjs" as Scenery
+import "clankers.mjs" as Clankers
 import "console.mjs" as Console
 import "desktop.mjs" as Desktop
 import "attach.mjs" as Attach
@@ -746,12 +747,13 @@ ShellRoot {
     const sources = Object.assign({}, artSources);
     try {
       const manifest = JSON.parse(text);
-      sources[order] = { poses: Compose.readPoses(manifest, base), scenery: Scenery.readScenery(manifest, base) };
+      sources[order] = { poses: Compose.readPoses(manifest, base), scenery: Scenery.readScenery(manifest, base), clankers: Clankers.readClankers(manifest, base) };
     }
-    catch (e) { console.warn("june desktop: no usable avatar set at", base); sources[order] = { poses: [], scenery: null }; }
+    catch (e) { console.warn("june desktop: no usable avatar set at", base); sources[order] = { poses: [], scenery: null, clankers: null }; }
     artSources = sources;
     const ordered = Object.keys(sources).map(Number).sort((a, b) => a - b).map(k => sources[k]);
-    scenery = Scenery.mergeScenery(ordered.map(s => s.scenery));
+    // The workers' clankers ride along with the scenery, which reaches every panel.
+    scenery = Object.assign(Scenery.mergeScenery(ordered.map(s => s.scenery)), { clankers: Clankers.mergeClankers(ordered.map(s => s.clankers)) });
     // Real art only, once there is any: the base set's drawn placeholders are left out (Compose.mergePoses).
     poses = Compose.mergePoses(ordered.map(s => s.poses));
     sync();

@@ -36,6 +36,13 @@ export type ViewItem =
 	| { kind: "tool"; id: string; name: string; summary: string; status: "running" | "done" | "error"; error?: string; output?: string; private?: true }
 	/** What June showed with her show tool, after the call: each file's name, size and type, served at `<id>/file/<n>`. */
 	| { kind: "shown"; id: string; files: { name: string; size: number; mimeType: string; language?: string }[]; private?: true }
+	/**
+	 * A worker's own report (Jon, 2026-11-05 and 2026-12-11): the one-line headline a dispatched worker left when its task
+	 * reached EVAL, DONE or HOLD, carried by a follow or watch notice. It shows even though the notice is June's private
+	 * look, so the comic can bring the worker's clanker in to say it; `text` is the headline, exactly as the worker wrote
+	 * it. `harness` names the agent from the task's Herdr link (empty when none), `signal` the task's state.
+	 */
+	| { kind: "worker"; id: string; text: string; harness: string; session?: string; title: string; signal: string; at?: number }
 	| { kind: "note"; id: string; text: string }
 	| { kind: "patter"; id: string; text: string };
 
@@ -179,6 +186,12 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 					...(entry.data?.imageCount ? { imageCount: entry.data.imageCount } : {}),
 					...(Array.isArray(entry.data?.files) && entry.data.files.length ? { files: entry.data.files } : {}),
 					...mark(!hidden), ...at, ...(written ? { written } : {}), ...(label ? { writtenLabel: label } : {}), ...captured, ...ref,
+				});
+				// The workers' own headlines on a follow or watch notice, each as itself, after the notice.
+				const reports = [entry.data?.follow, ...(Array.isArray(entry.data?.watch) ? entry.data.watch : [])];
+				reports.forEach((report, i) => {
+					const worker = workerItem(report, `${id}#w${i}`, at);
+					if (worker) items.push(worker);
 				});
 				break;
 			}
@@ -349,6 +362,19 @@ export function applyChanges(items: ViewItem[], changes: readonly Change[]): Vie
 /** One line per thinking block, with Markdown emphasis removed, so a reasoning summary reads "Finding project heading". */
 function flatten(thinking: string): string {
 	return thinking.replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
+}
+
+/** A worker item from a notice's headline: none without the headline's words. */
+function workerItem(report: unknown, id: string, at: { at?: number }): Extract<ViewItem, { kind: "worker" }> | undefined {
+	if (typeof report !== "object" || report === null) return undefined;
+	const r = report as Record<string, unknown>;
+	const text = typeof r.headline === "string" ? r.headline.trim() : "";
+	if (text === "") return undefined;
+	return {
+		kind: "worker", id, text, harness: typeof r.agent === "string" ? r.agent : "",
+		...(typeof r.session === "string" && r.session ? { session: r.session } : {}),
+		title: typeof r.title === "string" ? r.title : "", signal: typeof r.signal === "string" ? r.signal : "", ...at,
+	};
 }
 
 export function textOf(content: unknown): string {

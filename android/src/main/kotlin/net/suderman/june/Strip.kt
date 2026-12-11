@@ -822,7 +822,7 @@ private fun callMark(call: JSONObject) = when (call.optString("status")) {
 }
 
 /** Measure one element as the desktop client's Panel.qml sizes it, in dp: the width its words take, padding, and minimums. */
-private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: TextMeasurer, density: Density): Measured {
+private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: TextMeasurer, density: Density, workerWidth: Float = textWidth): Measured {
     fun natural(text: AnnotatedString, style: TextStyle) = measurer.measure(text, style).size.width / density.density
     fun height(text: AnnotatedString, style: TextStyle, width: Float, lines: Int = Int.MAX_VALUE) =
         measurer.measure(text, style, maxLines = lines, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = max(1, (width * density.density).toInt()))).size.height / density.density
@@ -840,6 +840,13 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             val text = juneText(e)
             val style = balloonStyle(newest)
             val words = if (awaitingWords(e)) DOTS_W else min(natural(text, style) + 2, textWidth - 44)
+            Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, 58f)), e, words)
+        }
+        "worker" -> {
+            // A worker's headline, in a balloon as June's, beside its clanker (compose.mjs workerWidth).
+            val text = AnnotatedString(e.optString("text"))
+            val style = balloonStyle(newest)
+            val words = min(natural(text, style) + 2, workerWidth - 44)
             Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, 58f)), e, words)
         }
         "user" -> {
@@ -918,10 +925,11 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val textWidth = m.getDouble("textWidth").toFloat()
+    val workerWidth = m.optDouble("workerWidth", textWidth.toDouble()).toFloat()
     val key = panel.toString()
     val measured = remember(key, width, newest) {
         val elements = panel.getJSONArray("elements")
-        List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density) }
+        List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density, workerWidth) }
     }
     val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()) })
     val skyText = sky?.toString()
@@ -996,9 +1004,12 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         }
         if (clip.optBoolean("inset")) Box(Modifier.offset(clip.getDouble("x").dp, clip.getDouble("y").dp).size(clip.getDouble("w").dp, clip.getDouble("h").dp).border(2.dp, Look.ink))
         scene?.optJSONObject("desk")?.let { DeskView(it, avatar, Look.color(scene.getString("grade")), scene.getDouble("gradeAmount").toFloat()) }
+        // A worker's clanker, come to say its headline itself: beside the words, facing June, in the panel's light.
+        l.optJSONObject("companion")?.let { CompanionView(it, avatar, scene) }
         // Marks that reinforce her pose, beside her face, under the words (compose.mjs MARK_SHAPES).
         val marks = l.optJSONArray("marks")
         if (marks != null && marks.length() > 0) MarksView(marks, l.optJSONObject("markShapes"), pose?.optJSONObject("faceMarks"), avatar)
+        l.optJSONObject("companion")?.optJSONArray("marks")?.takeIf { it.length() > 0 }?.let { MarksView(it, l.optJSONObject("markShapes"), null, avatar) }
         val boxes = l.getJSONArray("elements")
         for (i in measured.indices) {
             val box = boxes.optJSONObject(i) ?: continue
@@ -1007,6 +1018,32 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             }
         }
         Box(Modifier.matchParentSize().border(border, Look.ink))
+    }
+}
+
+/** A worker's clanker where the layout put it (compose.mjs `companion`), mirrored to face June, graded as she is. */
+@Composable
+private fun CompanionView(at: JSONObject, avatar: Avatar, scene: JSONObject?) {
+    val density = LocalDensity.current.density
+    val url = at.optString("url")
+    val side = at.getDouble("size").toFloat()
+    val target = IntSize((side * density).toInt(), (side * density).toInt())
+    val image by produceState<ImageBitmap?>(null, avatar, url, target) {
+        value = if (url.isNotEmpty()) avatar.pose(url, target) else null
+    }
+    val picture = image ?: return
+    val figure = scene?.optJSONObject("figure")
+    val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
+    val filter = remember(grade, figure?.toString()) {
+        figure?.let { comicGrade(grade, it.optDouble("grade", 0.0).toFloat(), it.optDouble("brightness", 1.0).toFloat() - 1f, it.optDouble("saturation", 1.0).toFloat()) }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val x = at.getDouble("x").toFloat() * density
+        val y = at.getDouble("y").toFloat() * density
+        val w = side * density
+        scale(if (at.optBoolean("mirror")) -1f else 1f, 1f, pivot = Offset(x + w / 2, y + w / 2)) {
+            drawImage(picture, dstOffset = IntOffset(x.toInt(), y.toInt()), dstSize = target, colorFilter = filter)
+        }
     }
 }
 
@@ -1286,6 +1323,10 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
                 else Box(at) { Text(juneText(el, palette), style = balloonStyle(newest, palette.balloonInk)) }
             }
         }
+        "worker" -> {
+            Outline(box.optString("path"), palette.balloon, if (newest) 3f else 2.5f, palette.balloonLine)
+            Text(el.optString("text"), style = balloonStyle(newest, palette.balloonInk), modifier = Modifier.offset(max((e.w - e.textW) / 2, 22f).dp, 14.dp).width(e.textW.dp))
+        }
         "user" -> {
             val item = el.getJSONObject("item")
             Box(Modifier.fillMaxSize().background(palette.noteFill, RoundedCornerShape(14.dp)).border(2.dp, palette.noteLine, RoundedCornerShape(14.dp)))
@@ -1410,6 +1451,7 @@ private fun ConsoleLine(line: JSONObject, palette: Look.Palette) {
         "june" -> palette.june
         "tool" -> when (line.optString("status")) { "error" -> palette.fail; "running" -> palette.busy; else -> palette.ok }
         "burst" -> palette.accent
+        "worker" -> line.optString("colour").let { if (it.isNotEmpty()) Color(android.graphics.Color.parseColor(it)) else palette.muted }
         else -> palette.muted
     }
     val text = buildAnnotatedString {

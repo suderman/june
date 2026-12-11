@@ -146,6 +146,20 @@ export type Manifest = {
 	faceMarks?: Partial<Record<Mark, string>>;
 	/** What stands behind her in a comic panel: rooms, seasonal window views, props, and manga backdrops. */
 	backgrounds?: Backgrounds;
+	/** The workers' clankers, who join a panel to say their own headlines (desktop/clankers.mjs). */
+	clankers?: Clankers;
+};
+
+/**
+ * The workers' clankers: every one the same square shape, differing only in art. `states` holds each state's eye point
+ * (where a balloon's tail aims) and body box, as fractions of the image; `harnesses` each harness's image per state,
+ * `generic` (gray) standing in for any harness without its own. The art faces `facing`; a client mirrors it to face June.
+ */
+export type Clankers = {
+	size: [number, number];
+	facing?: "left" | "right";
+	states: Record<string, { eye: [number, number]; body: [number, number, number, number] }>;
+	harnesses: Record<string, Record<string, Asset>>;
 };
 
 /**
@@ -210,6 +224,7 @@ export function parseManifest(data: unknown, options: { base?: boolean } = {}): 
 	errors.push(...chibiErrors(m.chibi));
 	errors.push(...faceMarkErrors(m.faceMarks));
 	errors.push(...backgroundErrors(m.backgrounds));
+	errors.push(...clankerErrors(m.clankers));
 	if (errors.length > 0) throw new Error(`manifest: ${errors.join("; ")}`);
 	return m as Manifest;
 }
@@ -367,6 +382,34 @@ function backgroundErrors(data: unknown): string[] {
 			errors.push(`${at}: when.dates must list ["MM-DD", "MM-DD"] ranges`);
 		if (w.seasons !== undefined && !listOf(w.seasons, SEASONS)) errors.push(`${at}: when.seasons must list some of ${SEASONS.join(", ")}`);
 		if (p?.rooms !== undefined && !(Array.isArray(p.rooms) && p.rooms.every((r) => typeof r === "string" && Object.hasOwn(rooms, r)))) errors.push(`${at}: rooms must name rooms of this set`);
+	}
+	return errors;
+}
+
+/** Problems with a manifest's optional clankers: each state's geometry in fractions, each image inside the set. */
+function clankerErrors(data: unknown): string[] {
+	if (data === undefined) return [];
+	if (!record(data)) return ["clankers must be an object"];
+	const c = data as Partial<Clankers>;
+	const errors: string[] = [];
+	if (!Array.isArray(c.size) || c.size.length !== 2 || !c.size.every(positiveInt)) errors.push("clankers size must be [width, height] in pixels");
+	if (c.facing !== undefined && c.facing !== "left" && c.facing !== "right") errors.push("clankers facing must be left or right");
+	for (const [state, g] of Object.entries((record(c.states) ? c.states : {}) as Clankers["states"])) {
+		if (!Array.isArray(g?.eye) || g.eye.length !== 2 || !g.eye.every(fraction)) errors.push(`clanker state ${state}: eye must be [x, y] fractions`);
+		if (!Array.isArray(g?.body) || g.body.length !== 4 || !g.body.every(fraction)) errors.push(`clanker state ${state}: body must be [x, y, w, h] fractions`);
+	}
+	if (!record(c.harnesses)) return [...errors, "clankers harnesses must be an object"];
+	for (const [harness, set] of Object.entries(c.harnesses as Clankers["harnesses"])) {
+		if (!record(set)) {
+			errors.push(`clankers ${harness}: must be an object`);
+			continue;
+		}
+		for (const [state, a] of Object.entries(set as Record<string, Partial<Asset>>)) {
+			const at = `clanker ${harness} ${state}`;
+			if (typeof a?.file !== "string" || !/^[\w./-]+\.(png|webp|svg)$/i.test(a.file) || a.file.startsWith("/") || a.file.split("/").includes(".."))
+				errors.push(`${at}: file must be a .png, .webp, or .svg path inside the set`);
+			if (!["still", "loop", "once"].includes(a?.play as string)) errors.push(`${at}: play must be still, loop, or once`);
+		}
 	}
 	return errors;
 }

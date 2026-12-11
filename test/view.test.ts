@@ -121,6 +121,22 @@ test("the fold: a hidden heartbeat look shows only a real message, in the markup
 	assert.equal(fold(entries.slice(0, 2), { "pi.live": live }).state.looking, undefined, "nor in a run answering the user");
 });
 
+test("the fold: a worker's own headline shows as its worker item, beside June's private look", () => {
+	const notice = (id: number, data: Record<string, unknown>) => ({ id, kind: "june.input", data: { source: "follow", text: "news", ...data }, model: [{ role: "user", content: "[follow] news" }] });
+	const entries = [
+		notice(1, { follow: { title: "Tidy the docs", signal: "EVAL", headline: "Docs tidied; two links fixed.", agent: "pi", session: "s1" } }),
+		said(2, [{ type: "text", text: "Nice work, Pi." }]),
+		notice(3, { follow: { title: "Fix the build", signal: "DONE", headline: "  " } }),
+		notice(4, { watch: [{ title: "A", signal: "DONE", headline: "A is done." }, { title: "B", signal: "HOLD", headline: "B waits on Jon's key.", agent: "claude" }] }),
+	];
+	const { items } = fold(entries, {});
+	const workers = items.filter((i) => i.kind === "worker");
+	assert.deepEqual(workers.map((w) => w.kind === "worker" && [w.harness, w.signal, w.text, w.title]), [["pi", "EVAL", "Docs tidied; two links fixed.", "Tidy the docs"], ["", "DONE", "A is done.", "A"], ["claude", "HOLD", "B waits on Jon's key.", "B"]], "exactly the workers' words, a blank headline none");
+	assert.ok(workers.every((w) => !("private" in w)), "shown though the notice is private");
+	assert.deepEqual(items.map((i) => i.kind), ["worker", "assistant", "worker", "worker"], "the notice itself stays private; June's answer follows its worker");
+	assert.equal(items.find((i) => i.kind === "worker")?.kind === "worker" && (items[0] as { session?: string }).session, "s1");
+});
+
 test("diff and applyChanges turn any list into any other", () => {
 	const item = (id: string, text = id): ViewItem => ({ kind: "note", id, text });
 	let seed = 7;

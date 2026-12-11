@@ -5,6 +5,7 @@
 // and the avatar set's poses in the engine between calls, and hands back layouts ready to draw.
 import { excerpt } from "../../desktop/Code.mjs";
 import * as board from "../../desktop/board.mjs";
+import * as clankers from "../../desktop/clankers.mjs";
 import * as compose from "../../desktop/compose.mjs";
 import * as heading from "../../desktop/heading.mjs";
 import * as looks from "../../desktop/console.mjs";
@@ -15,12 +16,14 @@ import * as page from "../../desktop/june-page.mjs";
 import * as terminal from "../../desktop/terminal.mjs";
 import * as strip from "../../desktop/strip.mjs";
 
-export { board, compose, heading, light, live, looks, page, scenery, strip, terminal };
+export { board, clankers, compose, heading, light, live, looks, page, scenery, strip, terminal };
 
 // Per-screen live presentation state; settled choices come from the recorded take or stable legacy derivation.
 const memory = { sides: {}, poseIds: {}, livePoses: {} };
 let poses = [];
 let rooms = { rooms: [], plates: [], props: [] };
+// The workers' clankers from every set, merged as the desktop client merges them.
+let companions = null;
 
 /**
  * Read the avatar sets: the app's base set, and the daemon's (Jon's art) when it has one, which wins where both name a
@@ -30,7 +33,9 @@ export function setArt(manifest, daemon) {
 	const sets = (daemon ? [[daemon, "daemon:"], [manifest, ""]] : [[manifest, ""]]).map(([m, prefix]) => ({
 		poses: compose.readPoses(m, prefix),
 		scenery: scenery.readScenery(m, prefix),
+		clankers: clankers.readClankers(m, prefix),
 	}));
+	companions = clankers.mergeClankers(sets.map((s) => s.clankers));
 	// Real art only, once there is any: the base set's drawn placeholders are left out, as on the desktop.
 	poses = compose.mergePoses(sets.map((s) => s.poses));
 	rooms = scenery.mergeScenery(sets.map((s) => s.scenery));
@@ -67,16 +72,20 @@ function tint(id, dark) {
  * behind her (`scene`, below) at `now` under the daemon's `sky`.
  */
 export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
-	const laid = compose.panelLayout({ panel, width, sizes });
+	// A worker reporting here brings its clanker: its art (with the url to draw) and where it hovers.
+	const worker = panel.elements.find((e) => e.kind === "worker");
+	const companion = worker ? clankers.clankerArt(companions, worker.harness, worker.state) : null;
+	const laid = compose.panelLayout({ panel, width, sizes, companion });
 	const elements = laid.layout.elements.map((e, i) => {
 		const kind = sizes[i] ? sizes[i].kind : "";
 		if (!e) return e;
-		if (kind === "june") return Object.assign({}, e, { path: compose.balloonPath(e.w, e.h, e.tail ?? null) });
+		if (kind === "june" || kind === "worker") return Object.assign({}, e, { path: compose.balloonPath(e.w, e.h, e.tail ?? null) });
 		if (kind === "thought") return Object.assign({}, e, { path: compose.cloudPath(e.w, e.h, 24, 5), trailDots: e.trail ? compose.TRAIL : [] });
 		if (kind === "burst") return Object.assign({}, e, { path: compose.jagged(e.w, e.h, 9) });
 		return e;
 	});
-	const out = Object.assign({}, laid.layout, { elements, pose: laid.pose, tint: tint(panel.id, dark === true), markShapes: compose.MARK_SHAPES });
+	const mate = laid.layout.companion && companion ? Object.assign({}, laid.layout.companion, { url: companion.url }) : null;
+	const out = Object.assign({}, laid.layout, { elements, companion: mate, pose: laid.pose, tint: tint(panel.id, dark === true), markShapes: compose.MARK_SHAPES });
 	out.scene = scene(panel, out, laid.pose, width, now ?? Date.now(), hourOverride ?? -1, sky ?? null, dark === true);
 	return out;
 }

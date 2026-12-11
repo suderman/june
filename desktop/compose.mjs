@@ -332,7 +332,7 @@ export function composeStrip(panels, state, poses, memory, holding = false) {
 export function moment(panel) {
 	let at = null;
 	for (const e of panel.elements ?? []) {
-		const t = e.kind === "user" ? e.item?.at : e.kind === "june" ? e.at : undefined;
+		const t = e.kind === "user" || e.kind === "worker" ? e.item?.at : e.kind === "june" ? e.at : undefined;
 		if (typeof t === "number" && (at === null || t > at)) at = t;
 	}
 	return at;
@@ -423,14 +423,14 @@ export function framingsShowing(pose) {
  * client can offer it whole. Returns the layout and the pose. Standing crops may retain a partial gesture
  * (STANDING_CROP_SHOWN).
  */
-export function panelLayout({ panel, width, sizes }) {
+export function panelLayout({ panel, width, sizes, companion = null }) {
 	const pose = panel.pose;
-	const lay = (framing) => plan({ width, side: panel.side, pose, elements: sizes, framing: framing ?? panel.framing });
+	const lay = (framing) => plan({ width, side: panel.side, pose, elements: sizes, framing: framing ?? panel.framing, companion });
 	const first = lay();
 	if (!pose || first.framing === "full") return { layout: first, pose };
 	// Her face's size and the crop this panel would give any pose: the yardstick for how far out she may be framed.
 	const reach = [...new Set([...USUAL, ...pose.framings])].filter((f) => f !== "full");
-	const natural = plan({ width, side: panel.side, pose: Object.assign({}, pose, { framings: reach }), elements: sizes, framing: panel.framing });
+	const natural = plan({ width, side: panel.side, pose: Object.assign({}, pose, { framings: reach }), elements: sizes, framing: panel.framing, companion });
 	const faceH = natural.face?.h ?? 0;
 	const shown = pose.framings.includes("full") ? STANDING_CROP_SHOWN : GESTURE_SHOWN;
 	const restricted = pose.framings.every((f) => f === "bust" || f === "waist");
@@ -445,13 +445,13 @@ export function panelLayout({ panel, width, sizes }) {
 	// Restricted activity and waist-only gestures need their low hands. When ordinary framing fails, contain her beside
 	// the words (above them on a narrow panel).
 	if (!panel.framing && !pose.special && restricted && pose.gestures.length > 0 && (pose.activity || pose.framings.every((f) => f === "waist"))) {
-		const illustration = plan({ width, side: panel.side, pose, elements: sizes, illustration: true });
+		const illustration = plan({ width, side: panel.side, pose, elements: sizes, illustration: true, companion });
 		const shows = pose.activity ? illustration.face.h >= 48 : illustration.face.h >= READABLE_FACE && !illustration.metrics.stacked;
 		if (shows && pose.gestures.every((_, i) => gestureShown(illustration, pose, i) >= 0.95)) return { layout: illustration, pose };
 	}
 	if (pose.special) return { layout: Object.assign({}, first, { cropped: gestureShown(first, pose) < GESTURE_SHOWN }), pose };
 	// Too small to read: zoom in on her face, whatever crops the pose names for its gesture (Jon, 2026-11-08).
-	if (!panel.framing && first.face.h < READABLE_FACE) return { layout: plan({ width, side: panel.side, pose, elements: sizes, zoom: true }), pose };
+	if (!panel.framing && first.face.h < READABLE_FACE) return { layout: plan({ width, side: panel.side, pose, elements: sizes, zoom: true, companion }), pose };
 	return { layout: first, pose };
 }
 
@@ -480,20 +480,30 @@ export function metrics(width) {
 	const pad = stacked ? 12 : 18;
 	const artZone = stacked ? 0 : width * (width >= 700 ? 0.4 : 0.34);
 	const overlap = stacked ? 0 : width * 0.05;
+	const band = stacked ? Math.round(clamp(width * 0.44, 120, 190)) : 0;
+	const textWidth = Math.floor(width - artZone + overlap - 2 * pad);
+	// A worker's clanker: wide, it hovers at the outer edge of the words, its balloon beside it; stacked, in June's band
+	// on her open side, its balloon above the band.
+	const companion = stacked ? Math.round(clamp(band * 0.82, 96, 150)) : Math.round(clamp(textWidth * 0.28, 96, 156));
 	return {
 		stacked,
 		pad,
 		gap: 12,
 		artZone,
 		overlap,
-		band: stacked ? Math.round(clamp(width * 0.44, 120, 190)) : 0,
+		band,
 		// The words' column: everything except the art's side, plus a little overlap onto the art (never onto her face).
-		textWidth: Math.floor(width - artZone + overlap - 2 * pad),
+		textWidth,
+		// The clanker's square, and how wide its balloon may be beside it.
+		companion,
+		workerWidth: stacked ? textWidth : textWidth - companion - 12,
 		minHeight: Math.round(clamp(width * 0.27, 140, 230)),
 		// Past this the art stops growing with the panel and sits in an inset at the top instead.
 		maxArt: Math.round(clamp(width * 0.62, 240, 480)),
 	};
 }
+
+
 
 // The lane between June's face and the words, where balloon tails run.
 const FACE_GAP = 26;
@@ -711,8 +721,13 @@ export function aimTrail(box, face, obstacles = []) {
  * balloon after it), `card` (several tools, beside the next balloon when both fit), and `burst`. The panel's height
  * follows the words; the art is framed into it, or into an inset at the top when the words run long.
  */
-export function plan({ width, side, pose, elements, framing: hint, mirror: allowMirror = true, illustration = false, zoom = false }) {
+export function plan({ width, side, pose, elements, framing: hint, mirror: allowMirror = true, illustration = false, zoom = false, companion = null }) {
 	const m = metrics(width);
+	// A worker's clanker: its square, and its eye and body as fractions of it (clankerArt), placed with its balloon.
+	const pal = { size: m.companion, balloonWidth: m.workerWidth };
+	const eyeAt = companion && companion.eye ? companion.eye : [0.5, 0.44];
+	const bodyAt = companion && companion.body ? companion.body : [0.2, 0.18, 0.6, 0.6];
+	let mate = null;
 	const column = m.artZone - m.overlap + m.pad - m.gap - 4;
 	if (illustration && pose && !m.stacked && column * pose.height / pose.width * pose.face.h < 48) {
 		m.stacked = true;
@@ -758,15 +773,31 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 			i++;
 			continue;
 		}
+		if (e.kind === "worker" && companion && !m.stacked) {
+			// Its clanker at the outer edge of the words, facing in, its balloon beside it toward June, level with its eye.
+			const size = pal.size;
+			const bw = Math.min(e.w, pal.balloonWidth);
+			const cx = side === "left" ? textRight - size : textLeft;
+			const bx = side === "left" ? cx - m.gap - bw : cx + size + m.gap;
+			const by = y + Math.max(0, size * eyeAt[1] - e.h / 2);
+			const cy = y + Math.max(0, e.h / 2 - size * eyeAt[1]);
+			mate = { x: cx, y: cy, size, index: placed.length };
+			placed.push({ x: bx, y: by, w: bw, h: e.h, worker: true });
+			// Below its claws and what they hold, though its hover glow may sit beside the next words.
+			y = Math.max(by + e.h, cy + size * 0.88) + m.gap;
+			continue;
+		}
 		let x;
-		if (e.kind === "user" || e.kind === "card") x = outer(w);
+		if (e.kind === "user" || e.kind === "card" || e.kind === "worker") x = outer(w);
 		else if (e.kind === "burst") x = textLeft + (m.textWidth - w) / 2;
 		else {
 			const shift = e.kind === "thought" ? 30 : e.kind === "june" ? stagger : 0;
 			x = inner(w, Math.min(shift, m.textWidth - w));
 			if (e.kind === "june") stagger = stagger === 0 ? 22 : 0;
 		}
-		placed.push({ x, y, w, h: e.h, june: e.kind === "june", thought: e.kind === "thought" });
+		placed.push({ x, y, w, h: e.h, june: e.kind === "june", thought: e.kind === "thought", worker: e.kind === "worker" });
+		// Without its art (a set from before the clankers), its balloon stands alone at the outer edge, as a note does.
+		if (e.kind === "worker" && companion) mate = { x: 0, y: 0, size: pal.size, index: placed.length - 1, stacked: true };
 		y += e.h + (e.kind === "chip" ? 6 : m.gap);
 	}
 	// No balloon yet (her answer has not begun): the band closes the panel.
@@ -863,6 +894,27 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 	}
 
 	const out = placed.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), w: p.w, h: p.h }));
+	// The worker's clanker, facing June: stacked, it hovers in her band on her open side, under its balloon.
+	let mateOut = null;
+	if (mate) {
+		const size = mate.size;
+		const cx = m.stacked ? (side === "left" ? width - m.pad - size : m.pad) : mate.x;
+		const cy = m.stacked ? bandTop + Math.round((m.band - size) / 2) : mate.y;
+		const mirror = (side === "left") === ((companion && companion.facing) !== "left");
+		const fx = (f, w) => (mirror ? 1 - f - w : f);
+		const eye = { x: cx + fx(eyeAt[0], 0) * size, y: cy + eyeAt[1] * size };
+		const body = { x: cx + fx(bodyAt[0], bodyAt[2]) * size, y: cy + bodyAt[1] * size, w: bodyAt[2] * size, h: bodyAt[3] * size };
+		const marks = [];
+		const markSize = Math.round(clamp(size * 0.3, 22, 40));
+		for (const [i, kind] of ((companion && companion.marks) || []).slice(0, 1).entries()) {
+			// Above its body on the outside, away from June.
+			const mx = side === "left" ? body.x + body.w - markSize * (0.35 - i) : body.x - markSize * (0.65 + i);
+			marks.push({ kind, size: markSize, x: Math.round(clamp(mx, 2, width - markSize - 2)), y: Math.round(Math.max(2, body.y - markSize * 0.45)) });
+		}
+		mateOut = { x: Math.round(cx), y: Math.round(cy), size, mirror, eye: { x: Math.round(eye.x), y: Math.round(eye.y) }, body, marks };
+		const i = mate.index;
+		out[i].tail = aimTail(out[i], eye, body, side === "left" ? "right" : "left", out.filter((_, j) => j !== i), m.stacked);
+	}
 	// What her hands are doing (the pose's gestures, as gestureShown places them) is no place for a tail: a tail across
 	// the mug she holds hides the action the art is for. A gesture at her mouth, such as a sip, cannot be avoided, and
 	// stays open to tails.
@@ -879,14 +931,14 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 		let run = [];
 		const close = () => {
 			const tailed = run.some((i) => beside(out[i])) ? run.filter((i) => beside(out[i])) : run.length > 0 ? [run.reduce((a, b) => (distance(out[b]) < distance(out[a]) ? b : a))] : [];
-			for (const i of tailed) out[i].tail = aimTail(out[i], mouth, face, side, [...out.filter((_, j) => j !== i), ...held], m.stacked);
+			for (const i of tailed) out[i].tail = aimTail(out[i], mouth, face, side, [...out.filter((_, j) => j !== i), ...held, ...(mateOut ? [mateOut.body] : [])], m.stacked);
 			run = [];
 		};
 		// Tool chips, status cards, and thoughts are narration inside her speech, so they do not end a run; the user's
 		// notes and bursts do.
 		placed.forEach((p, i) => {
 			if (p.june) run.push(i);
-			else if (["user", "burst"].includes(elements[i]?.kind)) close();
+			else if (["user", "burst", "worker"].includes(elements[i]?.kind)) close();
 		});
 		close();
 	}
@@ -902,7 +954,7 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 		}
 	}
 
-	return { width, height, side, framing, mirror, clip, band, desk, art, face, mouth, elements: out, marks, metrics: m, illustration: imageH > 0 };
+	return { width, height, side, framing, mirror, clip, band, desk, art, face, mouth, elements: out, marks, companion: mateOut, metrics: m, illustration: imageH > 0 };
 }
 
 /**

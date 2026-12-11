@@ -89,5 +89,88 @@
       "string-lights": { "file": "backgrounds/props/string-lights.svg", "size": [700, 120], "spots": ["wall"], "when": { "dates": [["12-01", "01-06"]] }, "description": "coloured string lights along the wall, from December to Epiphany" },
       "mini-tree": { "file": "backgrounds/props/mini-tree.svg", "size": [200, 300], "spots": ["desk", "sill", "floor"], "when": { "dates": [["12-01", "12-26"]] }, "description": "a little decorated tree, leading up to Christmas" }
     }
+  },
+  "clankers": {
+    "size": [400, 400],
+    "facing": "right",
+    "states": {
+      "idle": { "eye": [0.509, 0.441], "body": [0.195, 0.185, 0.61, 0.61] },
+      "reporting": { "eye": [0.508, 0.432], "body": [0.195, 0.175, 0.61, 0.61] },
+      "proud": { "eye": [0.509, 0.409], "body": [0.195, 0.155, 0.61, 0.61] },
+      "asking": { "eye": [0.499, 0.421], "body": [0.195, 0.175, 0.61, 0.61] },
+      "sheepish": { "eye": [0.496, 0.458], "body": [0.195, 0.195, 0.61, 0.61] },
+      "alarmed": { "eye": [0.5, 0.415], "body": [0.195, 0.16, 0.61, 0.61] },
+      "working": { "eye": [0.506, 0.446], "body": [0.195, 0.185, 0.61, 0.61] },
+      "resting": { "eye": [0.504, 0.495], "body": [0.195, 0.235, 0.61, 0.61] },
+      "dizzy": { "eye": [0.513, 0.457], "body": [0.195, 0.2, 0.61, 0.61] }
+    },
+    "harnesses": {
+      "generic": {
+        "idle": { "file": "clankers/generic/idle.svg", "play": "still" },
+        "reporting": { "file": "clankers/generic/reporting.svg", "play": "still" },
+        "proud": { "file": "clankers/generic/proud.svg", "play": "still" },
+        "asking": { "file": "clankers/generic/asking.svg", "play": "still" },
+        "sheepish": { "file": "clankers/generic/sheepish.svg", "play": "still" },
+        "alarmed": { "file": "clankers/generic/alarmed.svg", "play": "still" },
+        "working": { "file": "clankers/generic/working.svg", "play": "still" },
+        "resting": { "file": "clankers/generic/resting.svg", "play": "still" },
+        "dizzy": { "file": "clankers/generic/dizzy.svg", "play": "still" }
+      },
+      "claude": {
+        "idle": { "file": "clankers/claude/idle.svg", "play": "still" },
+        "reporting": { "file": "clankers/claude/reporting.svg", "play": "still" },
+        "proud": { "file": "clankers/claude/proud.svg", "play": "still" },
+        "asking": { "file": "clankers/claude/asking.svg", "play": "still" },
+        "sheepish": { "file": "clankers/claude/sheepish.svg", "play": "still" },
+        "alarmed": { "file": "clankers/claude/alarmed.svg", "play": "still" },
+        "working": { "file": "clankers/claude/working.svg", "play": "still" },
+        "resting": { "file": "clankers/claude/resting.svg", "play": "still" },
+        "dizzy": { "file": "clankers/claude/dizzy.svg", "play": "still" }
+      },
+      "codex": {
+        "idle": { "file": "clankers/codex/idle.svg", "play": "still" },
+        "reporting": { "file": "clankers/codex/reporting.svg", "play": "still" },
+        "proud": { "file": "clankers/codex/proud.svg", "play": "still" },
+        "asking": { "file": "clankers/codex/asking.svg", "play": "still" },
+        "sheepish": { "file": "clankers/codex/sheepish.svg", "play": "still" },
+        "alarmed": { "file": "clankers/codex/alarmed.svg", "play": "still" },
+        "working": { "file": "clankers/codex/working.svg", "play": "still" },
+        "resting": { "file": "clankers/codex/resting.svg", "play": "still" },
+        "dizzy": { "file": "clankers/codex/dizzy.svg", "play": "still" }
+      },
+      "pi": {
+        "idle": { "file": "clankers/pi/idle.svg", "play": "still" },
+        "reporting": { "file": "clankers/pi/reporting.svg", "play": "still" },
+        "proud": { "file": "clankers/pi/proud.svg", "play": "still" },
+        "asking": { "file": "clankers/pi/asking.svg", "play": "still" },
+        "sheepish": { "file": "clankers/pi/sheepish.svg", "play": "still" },
+        "alarmed": { "file": "clankers/pi/alarmed.svg", "play": "still" },
+        "working": { "file": "clankers/pi/working.svg", "play": "still" },
+        "resting": { "file": "clankers/pi/resting.svg", "play": "still" },
+        "dizzy": { "file": "clankers/pi/dizzy.svg", "play": "still" }
+      },
+      "opencode": {
+        "idle": { "file": "clankers/opencode/idle.svg", "play": "still" },
+        "reporting": { "file": "clankers/opencode/reporting.svg", "play": "still" },
+        "proud": { "file": "clankers/opencode/proud.svg", "play": "still" },
+        "asking": { "file": "clankers/opencode/asking.svg", "play": "still" },
+        "sheepish": { "file": "clankers/opencode/sheepish.svg", "play": "still" },
+        "alarmed": { "file": "clankers/opencode/alarmed.svg", "play": "still" },
+        "working": { "file": "clankers/opencode/working.svg", "play": "still" },
+        "resting": { "file": "clankers/opencode/resting.svg", "play": "still" },
+        "dizzy": { "file": "clankers/opencode/dizzy.svg", "play": "still" }
+      },
+      "agy": {
+        "idle": { "file": "clankers/agy/idle.svg", "play": "still" },
+        "reporting": { "file": "clankers/agy/reporting.svg", "play": "still" },
+        "proud": { "file": "clankers/agy/proud.svg", "play": "still" },
+        "asking": { "file": "clankers/agy/asking.svg", "play": "still" },
+        "sheepish": { "file": "clankers/agy/sheepish.svg", "play": "still" },
+        "alarmed": { "file": "clankers/agy/alarmed.svg", "play": "still" },
+        "working": { "file": "clankers/agy/working.svg", "play": "still" },
+        "resting": { "file": "clankers/agy/resting.svg", "play": "still" },
+        "dizzy": { "file": "clankers/agy/dizzy.svg", "play": "still" }
+      }
+    }
   }
 }

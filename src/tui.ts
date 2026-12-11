@@ -236,6 +236,9 @@ function component(item: Item): Component[] {
 		}
 		case "shown":
 			return item.files.map((f) => new Line(`${c.accent("⎘")} ${c.bold(f.name)} ${c.muted(`shown, ${f.mimeType}`)}`));
+		case "worker":
+			// A worker's own headline, in its words, before June answers it.
+			return [new Line(), new Wrapped(item.text, c.accent(`${item.harness || "worker"}: `))];
 		case "note":
 			return [new Line(c.muted(`── ${item.text}`))];
 		case "patter":

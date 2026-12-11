@@ -104,7 +104,7 @@ internal class ReadCacheFile(private val file: File) {
 }
 
 /** The simple client never asks for detail. Strip fields that can keep stale activity or full tool output. */
-private val simpleKinds = setOf("user", "assistant", "tool", "shown", "note", "patter")
+private val simpleKinds = setOf("user", "assistant", "tool", "shown", "note", "patter", "worker")
 
 internal fun cachedItems(items: List<Item>): JSONArray = JSONArray(items.mapNotNull { item ->
     if (item.private || item.raw.optBoolean("detail") || item.kind !in simpleKinds) null

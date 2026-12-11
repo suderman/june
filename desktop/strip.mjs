@@ -2,6 +2,7 @@
 // the rich text a balloon shows, and reads what the user typed. QML imports it (`import "strip.mjs" as Strip`), and
 // test/desktop.test.mjs runs it under Node, so it uses nothing but the language, as far as QML's engine knows it: no
 // Array.prototype.at, Object.hasOwn, or object spread.
+import { clankerState, harnessName } from "./clankers.mjs";
 
 /** A fresh copy of the view after `reply`, a `view` reply from the daemon; any other reply returns `view` as it was. */
 export function applyView(view, reply) {
@@ -52,7 +53,7 @@ export function beats(text) {
 // About how much a panel holds before an exchange continues in the next panel, in characters of words. The user's
 // message counts, and a tool card or a thought counts as a short line, so a panel keeps a fair share of art to words.
 const PANEL_BUDGET = 480;
-const weightOf = (e) => (e.kind === "user" ? e.text.length : e.kind === "june" ? e.text.length : e.kind === "burst" ? 60 : 80);
+const weightOf = (e) => (e.kind === "user" || e.kind === "worker" ? e.text.length : e.kind === "june" ? e.text.length : e.kind === "burst" ? 60 : 80);
 
 /**
  * The strip's panels, oldest first. Each of the user's messages opens a panel; what June does after it follows in the
@@ -63,7 +64,8 @@ const weightOf = (e) => (e.kind === "user" ? e.text.length : e.kind === "june" ?
  * A panel's elements, in reading order: `user` (their message), `june` (one beat of a reply, `streaming` on the last
  * while she writes), `tools` (consecutive tool calls, drawn as a chip or a status card), `thought` (patter; a panel keeps
  * only its latest), `shown` (what she showed with her show tool: pictures as polaroids, files as cards, on her side),
- * and `burst` (a notice, or a reply that failed).
+ * `burst` (a notice, or a reply that failed), and `worker` (a worker's own headline: its clanker joins the panel to
+ * say it, `harness` and `state` naming the art; it opens the panel, and June's answer follows in it).
  */
 export function panels(items, now = Date.now()) {
 	const out = [];
@@ -81,6 +83,11 @@ export function panels(items, now = Date.now()) {
 			// The comic draws the pictures (polaroids) and files (document cards) clipped to the note; the console says
 			// them in words.
 			current.elements.push({ kind: "user", id: item.id, item, text: noteText(item, false, false), pictures: item.imageCount ?? 0, files: noteFiles(item, now) });
+			continue;
+		}
+		if (item.kind === "worker") {
+			open(item.id);
+			current.elements.push({ kind: "worker", id: item.id, item, text: item.text, harness: harnessName(item.harness), state: clankerState(item.signal) });
 			continue;
 		}
 		if (current === null) open(item.id);

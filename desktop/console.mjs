@@ -5,6 +5,7 @@
 // Array.prototype.at, Object.hasOwn, or object spread. See "The console look" in docs/interfaces.org.
 import { chain } from "./compose.mjs";
 import { caption, noteText } from "./strip.mjs";
+import { clankerColours } from "./clankers.mjs";
 
 /** The two looks a device can choose between. */
 export const LOOKS = ["comic", "console"];
@@ -70,6 +71,10 @@ export function lines(panel, own = "gui") {
 			const label = [e.item.captureLabel, e.item.writtenLabel].filter((x) => x).join("\n");
 			if (label) line.writtenLabel = label;
 			out.push(line);
+			reply = "";
+		} else if (e.kind === "worker") {
+			// A worker's own headline, under its harness's name in its colour, before June answers it.
+			out.push({ kind: "worker", prefix: `${e.harness || "worker"}:`, text: e.text, colour: clankerColours(e.harness).eye });
 			reply = "";
 		} else if (e.kind === "june") {
 			const item = e.id.split("#")[0];

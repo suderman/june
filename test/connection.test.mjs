@@ -15,7 +15,7 @@ test("Qt renders artifact beats in both looks, bounds previews and copies full l
 	const dir = await mkdtemp(join(tmpdir(), "june-artifacts-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "ConsolePanel.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "ConsolePanel.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	await copyFile(new URL("../shared/task-states.mjs", import.meta.url), join(dir, "ui", "shared", "task-states.mjs"));
@@ -131,7 +131,7 @@ test("Qt shows still or pulsing typing dots in an empty streaming comic balloon 
 	const dir = await mkdtemp(join(tmpdir(), "june-dots-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -213,7 +213,7 @@ test("Qt caps a long pasted note at about ten lines and shows all of it in the p
 	const dir = await mkdtemp(join(tmpdir(), "june-note-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -404,7 +404,7 @@ test("Qt's right-click take menu preserves left selection, targets the reply, an
 	const dir = await mkdtemp(join(tmpdir(), "june-menu-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["TakeMenu.qml", "compose.mjs", "strip.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["TakeMenu.qml", "compose.mjs", "strip.mjs", "clankers.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	// Only Quickshell's singleton wrapper is replaced; use the actual palette and menu with Qt Quick Test.
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
@@ -1046,5 +1046,79 @@ Item {
 	const [code] = await closed;
 	assert.equal(code, 0, output);
 	assert.match(output, /Totals: 3 passed, 0 failed/);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
+test("Qt draws a worker's clanker beside June, saying its own headline, at desktop and phone widths", { skip: !qml, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-clanker-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui"));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "Balloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	const { readPoses, composeStrip } = await import("../desktop/compose.mjs");
+	const { readClankers, mergeClankers } = await import("../desktop/clankers.mjs");
+	const { panels } = await import("../desktop/strip.mjs");
+	const base = new URL("../templates/avatar/", import.meta.url).href;
+	const manifest = JSON.parse(await readFile(new URL("../templates/avatar/manifest.json", import.meta.url), "utf8"));
+	const clankers = mergeClankers([readClankers(manifest, base)]);
+	const items = [
+		{ kind: "worker", id: "w#w0", text: "Docs tidied, and the two dead links in the README fixed.", harness: "pi", title: "Tidy the docs", signal: "EVAL" },
+		{ kind: "assistant", id: "r", text: "Pi's done with the docs. Have a look when you get a minute.", streaming: false, answers: "follow", expression: "warm" },
+	];
+	const strip = composeStrip(panels(items), { running: false }, readPoses(manifest, base), { sides: {}, poseIds: {}, livePoses: {} });
+	const shots = process.env.JUNE_TEST_SHOTS ?? "";
+	await writeFile(join(dir, "tst_clanker.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 900; height: 900
+  readonly property var scenery: ({ rooms: [], plates: [], props: [], clankers: ${JSON.stringify(clankers)} })
+  readonly property string panelJson: ${JSON.stringify(JSON.stringify(strip[0]))}
+  Column {
+    Panel { id: wide; width: 900; json: root.panelJson; scenery: root.scenery }
+    Panel { id: narrow; width: 360; json: root.panelJson; scenery: root.scenery }
+  }
+  TestCase {
+    name: "Clanker"
+    when: windowShown
+    function test_clanker() {
+      for (const panel of [wide, narrow]) {
+        tryVerify(() => panel.sizes.length === 2 && panel.sizes[0].h > 0);
+        const clanker = findChild(panel, "clanker");
+        tryVerify(() => clanker.status === Image.Ready, 5000, "its art loads");
+        verify(clanker.visible);
+        verify(clanker.source.toString().endsWith("clankers/pi/reporting.svg"));
+        const c = panel.layout.companion;
+        compare(clanker.x, c.x);
+        verify(c.size >= 96);
+        const said = panel.layout.elements[0];
+        verify(said.tail !== null, "its balloon points at it");
+        verify(panel.height >= c.y + c.size * 0.8);
+        if ("${shots}") {
+          // The software renderer draws no MultiEffect: the grade goes for the picture.
+          clanker.layer.enabled = false;
+          wait(100);
+          let saved = false;
+          panel.grabToImage(r => { saved = r.saveToFile("${shots}/clanker-" + panel.width + ".png"); });
+          tryVerify(() => saved);
+        }
+      }
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });

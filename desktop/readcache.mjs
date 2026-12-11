@@ -15,7 +15,7 @@ export const MAX_BYTES = 2000000;
 export const MAX_AGE = 7 * 24 * 3600000;
 export const MAX_DAYS = 7;
 export const PARTS = ["chat", "days", "agenda", "agents"];
-const SIMPLE = ["user", "assistant", "tool", "shown", "note", "patter"];
+const SIMPLE = ["user", "assistant", "tool", "shown", "note", "patter", "worker"];
 
 /** A record for a pairing with nothing in it yet. */
 export function empty() {
