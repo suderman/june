@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Its title is the page's own, in June's look: the window's bar drew over the page, which reaches under it.
+        actionBar?.hide()
         setContent {
             Status(resumed)
         }
@@ -97,12 +100,19 @@ private fun Status(resumed: Int) {
         primary = p.accent, onPrimary = p.page, background = p.page, onBackground = p.pageInk, surface = p.page, onSurface = p.pageInk,
         surfaceVariant = p.field, onSurfaceVariant = p.muted, outline = p.rule,
     )
+    // Dark status bar icons on a light page, light ones on a dark page, as June's screens set them.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = !p.dark }
+    }
     MaterialTheme(colorScheme = scheme) {
         Surface(Modifier.fillMaxSize(), color = p.page, contentColor = p.pageInk) {
+            // Clear of the status bar, the navigation bar and the keyboard, so every part scrolls into view.
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(28.dp),
             ) {
+                Text((if (p.console) "$ " else "") + "settings", style = p.type.masthead.copy(color = p.pageInk))
                 Section("Connection", p) { PairingForm(p) }
                 Section("Swipes on June's header", p) { SwipeSettings(p) }
                 Section("Assistant", p) {
