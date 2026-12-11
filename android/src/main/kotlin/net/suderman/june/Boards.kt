@@ -322,9 +322,9 @@ val BoardMargin = 16.dp
 val AgentsSections = listOf("floor")
 
 @Composable
-fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0) {
+fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0, query: String = "", enter: Int = 0) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        FloorPage(link, decisions, modifier, reset)
+        FloorPage(link, decisions, modifier, reset, query, enter)
     }
 }
 
@@ -377,7 +377,7 @@ private fun keptWhileClosing(key: String): String {
  * accounts, and the hosts). A task, a clanker or a host opens in a sheet over it.
  */
 @Composable
-private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int) {
+private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int, query: String, enter: Int) {
     val p = LocalPalette.current
     val v = rememberAgentsView(link, decisions)
     val colours = rememberColours(decisions)
@@ -454,6 +454,27 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     val roster = v?.optJSONArray("roster").objects()
     val crew = v?.optJSONObject("crew")
     val needs = v?.optJSONArray("needs").objects()
+    // The find in the bottom capsule (Conversation.kt), as the desktop's at the floor's bottom: what answers to its
+    // words (board.mjs floorFind) in place of either lens. A session opens its terminal, a clanker its card, a host its
+    // sheet, a task its page; the keyboard's search key (ENTER) opens the first.
+    val searching = query.isNotBlank()
+    val found by produceState(emptyList<JSONObject>(), v, query) {
+        value = if (!searching || v == null) emptyList() else runCatching { org.json.JSONArray(decisions.call("board.floorFind", v, query)).objects() }.getOrDefault(emptyList())
+    }
+    val openFound: (JSONObject) -> Unit = { r ->
+        when (r.optString("kind")) {
+            "working" -> visit(r)
+            "clanker" -> openClanker(r.optString("slug"))
+            "host" -> { closeClanker(); hostKey = r.optString("host") }
+            else -> show(r.optString("task"), r.optString("link"))
+        }
+    }
+    var seenEnter by remember { mutableStateOf(enter) }
+    LaunchedEffect(enter) {
+        if (enter == seenEnter) return@LaunchedEffect
+        seenEnter = enter
+        found.firstOrNull()?.let(openFound)
+    }
     Box(modifier.clipToBounds()) {
         Column(Modifier.fillMaxSize().padding(horizontal = BoardMargin)) {
             // The masthead: the floor's name and summary, and its lenses.
@@ -471,7 +492,26 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             if (v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
-                if (v != null && colours != null && lens == "activity") {
+                if (v != null && colours != null && searching) {
+                    if (found.isEmpty()) item { Text("Nothing on the floor answers to that.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
+                    for ((group, name) in listOf("sessions" to "SESSIONS", "clankers" to "CLANKERS", "hosts" to "HOSTS", "tasks" to "TODAY'S TASKS")) {
+                        val rows = found.filter { it.optString("group") == group }
+                        if (rows.isEmpty()) continue
+                        item(key = "found|$group") { SectionRule("$name · ${rows.size}") }
+                        item(key = "found|$group|rows") {
+                            Pad {
+                                rows.forEachIndexed { i, r ->
+                                    val harness = r.optString("harness")
+                                    StubRow(
+                                        r.optString("title"), r.optString("meta"), stamp = r.optString("stamp"), quote = r.optString("quote"), first = i == 0,
+                                        art = if (harness.isEmpty()) null else ({ Clanker(harness, colours, 24, claws = false, mood = r.optString("mood")) }),
+                                    ) { openFound(r) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (v != null && colours != null && !searching && lens == "activity") {
                     if (needs.isNotEmpty()) item { SectionRule("YOUR MOVE · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
                     else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
                     if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }) { url -> open.openUri(url) } }
@@ -504,7 +544,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     val down = v.optJSONArray("down").strings()
                     if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
                 }
-                if (v != null && colours != null && lens == "crew") {
+                if (v != null && colours != null && !searching && lens == "crew") {
                     val clankers = crew?.optJSONArray("clankers").objects()
                     item {
                         SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ build", build, small = true) }
@@ -942,7 +982,7 @@ private fun toggleToken(csv: String, key: String): String {
  * turned up nothing; × clears them.
  */
 @Composable
-internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Palette, modifier: Modifier = Modifier, onEnter: () -> Unit) {
+internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", onEnter: () -> Unit) {
     val p = palette
     Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Canvas(Modifier.size(16.dp)) {
@@ -951,9 +991,9 @@ internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Pal
             drawLine(p.muted, Offset(size.width * 0.68f, size.height * 0.68f), Offset(size.width * 0.95f, size.height * 0.95f), w, StrokeCap.Round)
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text("find or capture…", style = p.type.body.copy(color = p.muted))
+            if (text.isEmpty()) Text(placeholder, style = p.type.body.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             androidx.compose.foundation.text.BasicTextField(
-                text, onText, Modifier.fillMaxWidth().semantics { contentDescription = "Find or capture" },
+                text, onText, Modifier.fillMaxWidth().semantics { contentDescription = placeholder.trimEnd('…') },
                 singleLine = true,
                 textStyle = p.type.body.copy(color = p.pageInk),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(p.pageInk),

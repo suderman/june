@@ -284,6 +284,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // words settle (board.mjs deskView shows "looking…" until it answers).
     var deskQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var deskEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // The floor's find, in the same capsule (Boards.kt FloorPage): it searches what the board holds, so no request.
+    var floorQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var floorEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(deskQuery) {
         val q = deskQuery.trim()
         if (q.isEmpty()) return@LaunchedEffect
@@ -687,8 +690,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val covers = remember { HashMap<Int, SheetCover>() }
             val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() }.also { c -> c.showing = it == pager.currentPage } }
             val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).open.isNotEmpty()) 1f else 0f, label = "cover")
-            // The desk's field is in the bar too, so it stays up while typing there.
-            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f || projectsWeight > 0.001f) && covered < 0.999f
+            // The floor's and the desk's fields are in the bar too, so it stays up while typing there.
+            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             androidx.activity.compose.BackHandler(enabled = board < 0 || board == editorRel) { pages.launch { settleOn(lastBoard) } }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
@@ -717,7 +720,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             }
                         }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
-                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], Modifier.fillMaxSize().padding(top = headerDp), reset = agentsReset) }
+                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset, query = floorQuery, enter = floorEnter) }
                         }
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) {
@@ -797,9 +800,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         ) {
                             Box(
                                 Modifier.weight(1f)
-                                    // The floor has nothing in the capsule (its lenses are in its masthead): it fades
-                                    // away as the floor comes, and the floor reaches down to the tabs.
-                                    .graphicsLayer { alpha = 1f - agentsWeight }
                                     .heightIn(min = 46.dp)
                                     .clip(capsuleShape)
                                     .background(palette.field, capsuleShape)
@@ -844,6 +844,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                             },
                                         false,
                                     )
+                                }
+                                // The floor's find; its lenses are switched in its masthead, as the desk's are.
+                                if (agentsWeight > 0.001f) {
+                                    DeskField(
+                                        floorQuery, { floorQuery = it }, palette,
+                                        modifier = Modifier.graphicsLayer {
+                                            translationX = (agentsEnd - pos).coerceAtMost(0f) * (size.width + 16.dp.toPx())
+                                            alpha = kotlin.math.sqrt(agentsWeight)
+                                        },
+                                        placeholder = "find a session, clanker or host…",
+                                    ) { if (agentsWeight > 0.5f) floorEnter++ }
                                 }
                                 // The desk's find-or-capture field; its lenses are switched in its masthead.
                                 if (projectsWeight > 0.001f) {
