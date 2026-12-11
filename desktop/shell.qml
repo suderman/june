@@ -1671,6 +1671,7 @@ ShellRoot {
       if (res.action === "escape" || res.action === "quit") {
         if (preview.open) { preview.close(); return; }
         if (window.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
+        if (window.activeColumn === "agents" && activeAgentsBoard().clearFind()) return;
         if (window.activeColumn === "projects" && activeProjectsBoard().dismissSheet()) return;
         if (!window.dismissHoveredSheet() && res.action === "quit") root.hide();
         return;
@@ -1948,6 +1949,7 @@ ShellRoot {
             deployNotice: root.deployNotice
             onDeploy: request => root.deploy(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
+            onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
             dispatch: root.agentsBoard?.dispatch ?? null
             pending: root.pendingEdits
             onEdit: (key, change) => root.editTask(key, change)
@@ -2143,6 +2145,7 @@ ShellRoot {
             deployNotice: root.deployNotice
             onDeploy: request => root.deploy(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
+            onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
     dispatch: root.agentsBoard?.dispatch ?? null
     pending: root.pendingEdits
     onEdit: (key, change) => root.editTask(key, change)

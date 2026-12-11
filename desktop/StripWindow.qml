@@ -184,6 +184,7 @@ FloatingWindow {
     if (res.action === "escape" || res.action === "quit") {
       if (preview.open) { preview.close(); return; }
       if (win.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
+      if (win.activeColumn === "agents" && activeAgentsBoard().clearFind()) return;
       if (win.activeColumn === "projects" && activeProjectsBoard().dismissSheet()) return;
       win.dismissHoveredSheet();
       return;
@@ -476,6 +477,7 @@ FloatingWindow {
       onDeploy: request => win.shell.deploy(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
       onFindLeft: win.findDone()
+      onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
@@ -661,6 +663,7 @@ FloatingWindow {
       onDeploy: request => win.shell.deploy(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
       onFindLeft: win.findDone()
+      onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)

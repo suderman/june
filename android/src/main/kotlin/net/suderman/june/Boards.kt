@@ -456,7 +456,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     val needs = v?.optJSONArray("needs").objects()
     // The find in the bottom capsule (Conversation.kt), as the desktop's at the floor's bottom: what answers to its
     // words (board.mjs floorFind) in place of either lens. A session opens its terminal, a clanker its card, a host its
-    // sheet, a task its page; the keyboard's search key (ENTER) opens the first.
+    // sheet, a task its page; the keyboard's search key (ENTER) opens the one found, or with several puts the keyboard
+    // away so they can be chosen (Jon, 2026-12-10, as the desktop's Return hands the keys to them).
     val searching = query.isNotBlank()
     val found by produceState(emptyList<JSONObject>(), v, query) {
         value = if (!searching || v == null) emptyList() else runCatching { org.json.JSONArray(decisions.call("board.floorFind", v, query)).objects() }.getOrDefault(emptyList())
@@ -469,11 +470,14 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             else -> show(r.optString("task"), r.optString("link"))
         }
     }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var seenEnter by remember { mutableStateOf(enter) }
     LaunchedEffect(enter) {
         if (enter == seenEnter) return@LaunchedEffect
         seenEnter = enter
-        found.firstOrNull()?.let(openFound)
+        if (found.size == 1) openFound(found[0])
+        if (found.isNotEmpty()) { keyboard?.hide(); focus.clearFocus() }
     }
     Box(modifier.clipToBounds()) {
         Column(Modifier.fillMaxSize().padding(horizontal = BoardMargin)) {

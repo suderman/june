@@ -165,6 +165,14 @@ Item {
   readonly property var found: Board.floorFind(board.view, query)
   // The field gave its keys back: Escape, Down, or a row opened from it.
   signal findLeft()
+  // Return with several rows found: the keys go to the rows, NORMAL's j and k, from the first (Jon, 2026-12-10).
+  signal findToRows()
+  // Escape in NORMAL with rows found clears the find, back to the lens; whether there was one.
+  function clearFind() {
+    if (findField.text === "") return false;
+    findField.text = "";
+    return true;
+  }
   function focusFind() { findField.focusField(); }
   onQueryChanged: { cursorIndex = 0; flick.contentY = 0; }
   readonly property var navItems: query !== "" ? found : KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections })
@@ -703,7 +711,8 @@ Item {
   }
 
   // Find, at the bottom where the chat's compose bar and the desk's find are: sessions, clankers, hosts and the day's
-  // tasks by their words. Return opens the first, Escape clears and lets go, Down hands the keys to the rows found.
+  // tasks by their words. Return opens the one found, or hands the keys to the rows when there are several, as Down
+  // does; Escape clears and lets go.
   FindField {
     id: findField
     visible: top.visible
@@ -711,11 +720,12 @@ Item {
     enabled: !board.sheetOpen
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
     placeholder: "find a session, clanker or host…"
+    // One row found opens; several hand the keys to them, to choose with j and k and open with Return.
     onAccepted: ctrl => {
       if (board.found.length === 0) return;
-      board.activateItem(board.found[0]);
       findField.letGo();
-      board.findLeft();
+      if (board.found.length === 1) { board.activateItem(board.found[0]); board.findLeft(); }
+      else { board.cursorIndex = 0; board.findToRows(); }
     }
     onEscaped: { findField.text = ""; findField.letGo(); board.findLeft(); }
     onDown: { findField.letGo(); board.findLeft(); }
