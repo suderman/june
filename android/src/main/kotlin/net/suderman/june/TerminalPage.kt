@@ -190,6 +190,11 @@ internal fun headIs(h: JSONObject, t: TerminalTarget): Boolean {
         (t.terminal.isNotEmpty() && at.host == t.host && at.terminal == t.terminal)
 }
 
+/** The session's name for the arrows' menu (Nav.describe), as the desktop's TerminalOverlay label: its worker's name and
+ * detail, else its link or terminal. */
+internal fun terminalName(link: Link, t: TerminalTarget): String =
+    agentsOf(link).firstOrNull { it.matches(t) }?.let { "${it.name} (${it.detail})" } ?: t.link.removePrefix("herdr:").ifEmpty { t.terminal }
+
 /** The first agent the board lists, for the Terminal tab before any terminal was shown. */
 fun firstTerminal(link: Link): TerminalTarget? = agentsOf(link).firstOrNull()?.target
 

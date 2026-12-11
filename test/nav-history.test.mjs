@@ -1,7 +1,7 @@
 // Back and forward (desktop/history.mjs), the rules the phone's Nav.kt keeps too.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMIT, back, canBack, canForward, forward, record, same, settle, start } from "../desktop/history.mjs";
+import { LIMIT, back, canBack, canForward, dayName, describe, forward, jump, menu, record, same, settle, start } from "../desktop/history.mjs";
 
 const at = (page, more = {}) => Object.assign({ page, floor: "activity", desk: "agenda", day: "" }, more);
 const walk = (...places) => places.reduce((h, p) => record(h, p), start());
@@ -92,4 +92,43 @@ test("a window's boards give their lenses, sheets and pick, and are put back so"
 	assert.equal(floor.detailKey, "a:b");
 	assert.equal(floor.rosterSlug, "");
 	assert.equal(desk.detailKey, "");
+});
+
+test("a place's title and detail are not part of it", () => {
+	assert.equal(same(describe(at("chat")), at("chat", { title: "other", detail: "" })), true);
+	const h = walk(describe(at("agents")), describe(at("agents", { floorSheet: "task:id:a" }), { floorTask: "Fix it" }));
+	assert.equal(h.entries.length, 2);
+});
+
+test("the menu lists each place that way, the nearest last, and a jump goes straight there", () => {
+	let h = walk(...["chat", "agents", "projects", "terminal"].map((p) => describe(at(p))));
+	assert.deepEqual(menu(h, -1).map((e) => [e.index, e.title]), [[0, "June"], [1, "Floor"], [2, "Desk"]]);
+	assert.deepEqual(menu(h, 1), []);
+	const j = jump(h, 0);
+	assert.equal(j.place.page, "chat");
+	h = j.history;
+	assert.equal(h.entries.length, 4);
+	assert.deepEqual(menu(h, 1).map((e) => e.index), [3, 2, 1]);
+	assert.equal(jump(h, 0), null);
+	assert.equal(jump(h, 9), null);
+});
+
+test("a place is titled by what it shows most closely", () => {
+	const t = (p, names) => { const d = describe(p, names); return [d.title, d.detail]; };
+	assert.deepEqual(t(at("chat")), ["June", "today"]);
+	assert.deepEqual(t(at("chat", { day: "2026-12-09" })), ["June", "Dec 9"]);
+	assert.deepEqual(t(at("chat", { juneSheet: "open" })), ["June's page", ""]);
+	assert.deepEqual(t(at("agents", { floor: "crew" })), ["Floor", "crew"]);
+	assert.deepEqual(t(at("agents", { floor: "crew", floorSheet: "clanker:pax" })), ["pax", "floor · clanker"]);
+	assert.deepEqual(t(at("agents", { floorSheet: "host:kit" })), ["kit", "floor · host"]);
+	assert.deepEqual(t(at("agents", { floorSheet: "task:id:a" }), { floorTask: "Fix the build" }), ["Fix the build", "floor · activity"]);
+	assert.deepEqual(t(at("projects", { desk: "tasks", deskState: "PROG" })), ["Desk", "tasks · PROG"]);
+	assert.deepEqual(t(at("projects", { deskDay: "2" })), ["Desk", "agenda · +2 days"]);
+	assert.deepEqual(t(at("projects", { desk: "tasks", deskSheet: "id:b" }), { deskTask: "Write docs" }), ["Write docs", "desk · tasks"]);
+	assert.deepEqual(t(at("terminal", { terminal: "{}" }), { terminal: "pax (kit)" }), ["pax (kit)", "terminal"]);
+	assert.deepEqual(t(at("editor")), ["Editor", ""]);
+	assert.deepEqual(t(at("columns", { focus: "agents", floor: "crew" })), ["Floor", "crew"]);
+	assert.deepEqual(t(at("columns", { focus: "chat", deskSheet: "id:b" }), { deskTask: "Write docs" }), ["Write docs", "desk · agenda"]);
+	assert.deepEqual(t(at("columns", { focus: "chat" })), ["June", "floor activity · desk agenda"]);
+	assert.equal(dayName("2026-01-31"), "Jan 31");
 });

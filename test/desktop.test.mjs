@@ -2005,8 +2005,16 @@ test("Avy/Vimium hint mode labels, prefix matching, and shown/user media extract
 	assert.deepEqual(K.matchHint(hints, "sd"), { kind: "exact", hint: hints[2] });
 	assert.deepEqual(K.matchHint(hints, "z"), { kind: "none" });
 
-	assert.deepEqual(K.dispatchNormalKey({ text: "f" }, { surface: "window", column: "chat" }), { action: "hint" });
-	assert.deepEqual(K.dispatchNormalKey({ text: "f" }, { surface: "mini", column: "chat" }), { action: "hint" });
+	// m hints (Meow's m selects); f and b went to forward and back (Jon, 2026-12-11).
+	assert.deepEqual(K.dispatchNormalKey({ text: "m" }, { surface: "window", column: "chat" }), { action: "hint" });
+	assert.deepEqual(K.dispatchNormalKey({ text: "m" }, { surface: "mini", column: "chat" }), { action: "hint" });
+	for (const column of ["chat", "agents", "projects"]) {
+		assert.deepEqual(K.dispatchNormalKey({ text: "b" }, { surface: "window", column }), { action: "history", delta: -1 });
+		assert.deepEqual(K.dispatchNormalKey({ text: "f" }, { surface: "overlay", column }), { action: "history", delta: 1 });
+	}
+	assert.deepEqual(K.terminalKey({ text: "b" }), { action: "history", delta: -1 });
+	assert.deepEqual(K.terminalKey({ text: "f" }), { action: "history", delta: 1 });
+	assert.equal(K.terminalKey({ text: "f", alt: true }), null);
 
 	const panel = {
 		id: "p9",

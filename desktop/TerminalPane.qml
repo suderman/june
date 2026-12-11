@@ -36,6 +36,9 @@ Item {
   signal leave()
   // Alt+1 to 5: one of June's five pages (desktop.mjs PAGES), from inside the terminal as from anywhere else in her.
   signal page(int n)
+  // Alt+b and Alt+f: back and forward through where the window has been (Jon, 2026-12-11), taken from the program as
+  // Alt+1 to 5 are (in Emacs M-b and M-f move by words; he chose this).
+  signal history(int delta)
 
   // An agent's terminal has June's NORMAL and INSERT (Jon, 2026-12-10; keys.mjs terminalKey): the grid's keys are
   // June's until i or a gives the compose bar the keyboard, or I or A gives it to the program (typing); Esc comes back
@@ -111,6 +114,7 @@ Item {
     const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
     const k = event.key;
     if (mods === Qt.AltModifier && k >= Qt.Key_1 && k <= Qt.Key_5) { page(k - Qt.Key_0); return true; }
+    if (mods === Qt.AltModifier && (k === Qt.Key_B || k === Qt.Key_F)) { history(k === Qt.Key_F ? 1 : -1); return true; }
     if (modal && mods === Qt.ShiftModifier && k === Qt.Key_Escape) { screen.press(Qt.Key_Escape, 0, ""); return true; }
     if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     if (k === Qt.Key_G) {

@@ -81,6 +81,8 @@ Item {
   signal zoom(int step)
   // Alt+1 to 5 inside the terminal: one of June's five pages (TerminalPane.page).
   signal page(int n)
+  // Alt+b and Alt+f anywhere in it, and NORMAL's b and f: back and forward (TerminalPane.history, keys.mjs terminalKey).
+  signal history(int delta)
   // NORMAL's h and l (keys.mjs terminalKey): out of the terminal, as from any page (stepHorizontal).
   signal move(int delta)
   // NORMAL's ?: the cheatsheet, which the window draws; while it is up the next key puts it away.
@@ -90,6 +92,7 @@ Item {
   function normalKey(res) {
     switch (res.action) {
     case "move": move(res.delta); break;
+    case "history": history(res.delta); break;
     case "session": stepAgent(res.delta); break;
     case "head": if (agents[res.n - 1]) choose(agents[res.n - 1]); break;
     case "pick": choosing = agents.length > 0; break;
@@ -474,6 +477,7 @@ Item {
         item.fontSize = Qt.binding(() => overlay.fontSize);
         item.zoom.connect(step => overlay.zoom(step));
         if (item.page) item.page.connect(n => overlay.page(n));
+        if (item.history) item.history.connect(d => overlay.history(d));
         item.stepAgent.connect(by => overlay.stepAgent(by));
         item.openLink.connect(url => overlay.openLink(url));
         if (item.leave) item.leave.connect(() => overlay.leave());

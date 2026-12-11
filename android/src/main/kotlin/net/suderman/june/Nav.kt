@@ -16,7 +16,9 @@ import kotlin.reflect.KProperty
  * task, which the pages keep here rather than in their own state ([part]), so a step puts back a page that is not
  * composed as well as one that is; and June's day and the terminal's session, which the Link keeps. Conversation.kt
  * records the place whenever it changes, and goes to [target]'s page, day and session when [seq] counts a step. One
- * lives as long as the app (ConversationActivity.nav), through the screen's being made again.
+ * lives as long as the app (ConversationActivity.nav), through the screen's being made again. Each place also carries
+ * the menu's title and detail for it ([describe]), which are not part of it: a long press on an arrow lists the places
+ * that way ([menu]) to jump straight to one ([jump]).
  */
 class Nav {
     private var entries: List<Map<String, String>> = emptyList()
@@ -108,13 +110,32 @@ class Nav {
         return true
     }
 
+    /** Straight to entry I, as the arrows' menu goes; false for the current one or none. */
+    fun jump(i: Int): Boolean {
+        if (i == at || i !in entries.indices) return false
+        go(i)
+        return true
+    }
+
+    /** An arrow's menu, back (DIR -1) or forward (1): each place that way, as it drops up from the arrow, the nearest last. */
+    fun menu(dir: Int): List<MenuEntry> {
+        val out = ArrayDeque<MenuEntry>()
+        if (at < 0) return out
+        var i = at + dir
+        while (i in entries.indices) {
+            out.addFirst(MenuEntry(i, entries[i]["title"] ?: "", entries[i]["detail"] ?: ""))
+            i += dir
+        }
+        return out
+    }
+
     // The pages' parts as the place has them (the rest, OUTSIDE, Conversation puts back), then the step counted.
     private fun go(i: Int) {
         at = i
         pending = entries[i]
         pendingAt = System.currentTimeMillis()
         target = entries[i]
-        val kept = entries[i].filterKeys { it !in OUTSIDE }
+        val kept = entries[i].filterKeys { it !in OUTSIDE && it !in ASIDE }
         for (k in parts.keys.toList()) if (k !in kept) parts.remove(k)
         parts.putAll(kept)
         seq++
@@ -126,11 +147,57 @@ class Nav {
         /** What Conversation reads into the place from outside the parts, and puts back itself. */
         val OUTSIDE = setOf("page", "day", "terminal")
 
-        /** The same place, whatever the wide desktop's focus (which the phone does not have); empty parts are none. */
+        /** What names a place without being part of it: the menu's title and detail. */
+        val ASIDE = setOf("title", "detail")
+
+        /** The same place, whatever its title (the wide desktop's focus the phone does not have); empty parts are none. */
         fun same(a: Map<String, String>, b: Map<String, String>): Boolean =
-            a.filterValues { it.isNotEmpty() } == b.filterValues { it.isNotEmpty() }
+            a.filter { it.value.isNotEmpty() && it.key !in ASIDE } == b.filter { it.value.isNotEmpty() && it.key !in ASIDE }
+
+        private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+        /** A day as the menu writes it: "Dec 9" for 2026-12-09. */
+        fun dayName(day: String): String {
+            val m = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$").find(day) ?: return day
+            return "${MONTHS[m.groupValues[2].toInt() - 1]} ${m.groupValues[3].toInt()}"
+        }
+
+        private fun join(vararg parts: String?): String = parts.filterNot { it.isNullOrEmpty() }.joinToString(" · ")
+
+        /**
+         * PLACE with the menu's line for it, as history.mjs describe: TITLE what it shows most closely (a sheet's task,
+         * clanker or host, else the page), DETAIL where. FLOOR_TASK and DESK_TASK are the open tasks' titles, TERMINAL
+         * the session's name.
+         */
+        fun describe(place: Map<String, String>, floorTask: String = "", deskTask: String = "", terminal: String = ""): Map<String, String> {
+            fun has(k: String) = !place[k].isNullOrEmpty()
+            val day = place["day"]?.let(::dayName) ?: ""
+            val floorLens = place["floor"] ?: "activity"
+            val d = place["deskDay"]?.toIntOrNull() ?: 0
+            val days = if (d == 0) "" else (if (d > 0) "+$d" else "$d") + if (kotlin.math.abs(d) == 1) " day" else " days"
+            val deskLens = join(place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
+            val floorSheet = when {
+                has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens)
+                has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"
+                place["floorNew"] == "1" -> "New clanker" to "floor"
+                has("floorHost") -> place["floorHost"]!! to "floor · host"
+                else -> null
+            }
+            val line = when {
+                place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to join("terminal", if (has("terminalTask")) "task" else "")
+                place["page"] == "editor" -> "Editor" to ""
+                place["juneSheet"] == "1" -> "June's page" to day
+                place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
+                place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens) else "Desk" to deskLens
+                else -> "June" to day.ifEmpty { "today" }
+            }
+            return place + mapOf("title" to line.first, "detail" to line.second)
+        }
     }
 }
+
+/** A line of an arrow's menu: the entry it jumps to, and what it shows there. */
+data class MenuEntry(val index: Int, val title: String, val detail: String)
 
 /** The full screen's history (ConversationActivity.nav); none in the assistant sheet, which has no pages. */
 val LocalNav = staticCompositionLocalOf<Nav?> { null }

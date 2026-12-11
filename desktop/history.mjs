@@ -7,6 +7,9 @@
 // its own: moving between columns on show is not going anywhere. The window records its place whenever that changes;
 // a place equal to the one before the current is a step back (a sheet put away by Esc, the close button or the phone's
 // back gesture), so forward opens it again.
+//
+// Each place also carries its `title` and `detail` (describe), the line the arrows' menu shows for it (Jon, 2026-12-11:
+// a long press or right-click on an arrow lists where it goes, to jump straight there); neither is part of the place.
 
 /** How many places a window keeps; the oldest go first. */
 export const LIMIT = 100;
@@ -16,10 +19,13 @@ export function start() {
 	return { entries: [], at: -1 };
 }
 
+// What names a place without being part of it: the wide window's focus, and the menu's title and detail.
+const ASIDE = new Set(["focus", "title", "detail"]);
+
 // An empty part ("" or null) is the same as one left out.
 function keyOf(place) {
 	const empty = (v) => v === undefined || v === null || v === "";
-	return JSON.stringify(Object.keys(place).filter((k) => k !== "focus" && !empty(place[k])).sort().map((k) => [k, place[k]]));
+	return JSON.stringify(Object.keys(place).filter((k) => !ASIDE.has(k) && !empty(place[k])).sort().map((k) => [k, place[k]]));
 }
 
 /** Whether A and B are the same place, whatever their focus. */
@@ -70,6 +76,75 @@ export function back(h) {
 export function forward(h) {
 	if (!canForward(h)) return null;
 	return { history: { entries: h.entries, at: h.at + 1 }, place: h.entries[h.at + 1] };
+}
+
+/** Straight to entry I, as the arrows' menu goes: { history, place }, or null for the current or none. */
+export function jump(h, i) {
+	if (i === h.at || i < 0 || i >= h.entries.length) return null;
+	return { history: { entries: h.entries, at: i }, place: h.entries[i] };
+}
+
+/**
+ * The arrow's menu, back (DIR -1) or forward (1): { index, title, detail } for each place that way, as it drops up from
+ * the arrow, the nearest last, next to it.
+ */
+export function menu(h, dir) {
+	const out = [];
+	if (h.at < 0) return out;
+	for (let i = h.at + dir; i >= 0 && i < h.entries.length; i += dir) {
+		const p = h.entries[i];
+		out.unshift({ index: i, title: p.title || "", detail: p.detail || "" });
+	}
+	return out;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A day as the menu writes it: "Dec 9" for 2026-12-09. */
+export function dayName(day) {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day || "");
+	return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : day || "";
+}
+
+function join(...parts) {
+	return parts.filter((p) => p !== undefined && p !== null && p !== "").join(" · ");
+}
+
+// The desk's lens and pick: "tasks", "agenda · +2 days", "projects · waiting · home".
+function deskLens(p) {
+	const d = Number(p.deskDay || 0);
+	return join(p.desk || "agenda", d ? (d > 0 ? `+${d}` : `${d}`) + (Math.abs(d) === 1 ? " day" : " days") : "", p.deskState, p.deskArea);
+}
+
+/**
+ * PLACE with the menu's line for it: TITLE what it shows most closely (a sheet's task, clanker or host, else the page),
+ * DETAIL where (the page and lens, June's day). NAMES gives what the place keeps only as keys: floorTask and deskTask,
+ * the open tasks' titles, and terminal, the session's name.
+ */
+export function describe(place, names = {}) {
+	const p = place;
+	const day = p.day ? dayName(p.day) : "";
+	const [kind, value] = splitSheet(p.floorSheet);
+	const floorSheet = kind === "task" ? { title: names.floorTask || "Task", detail: join("floor", p.floor) }
+		: kind === "clanker" ? { title: value, detail: "floor · clanker" }
+		: kind === "new" ? { title: "New clanker", detail: "floor" }
+		: kind === "host" ? { title: value, detail: "floor · host" }
+		: null;
+	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p)) } : null;
+	const floor = { title: "Floor", detail: p.floor || "activity" };
+	const desk = { title: "Desk", detail: deskLens(p) };
+	const june = { title: "June", detail: day || "today" };
+	let line;
+	if (p.page === "terminal") line = { title: names.terminal || "Terminal", detail: join("terminal", p.terminalTask ? "task" : "") };
+	else if (p.page === "editor") line = { title: "Editor", detail: "" };
+	else if (p.juneSheet) line = { title: "June's page", detail: day };
+	else if (p.page === "agents") line = floorSheet ?? floor;
+	else if (p.page === "projects") line = deskSheet ?? desk;
+	else if (p.page === "columns") {
+		const focus = p.focus === "agents" ? floorSheet ?? floor : p.focus === "projects" ? deskSheet ?? desk : null;
+		line = focus ?? deskSheet ?? floorSheet ?? { title: "June", detail: join(day, "floor " + (p.floor || "activity"), "desk " + deskLens(p)) };
+	} else line = june;
+	return Object.assign({}, place, line);
 }
 
 /**

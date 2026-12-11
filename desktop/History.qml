@@ -15,6 +15,9 @@ QtObject {
   property var history: Hist.start()
   readonly property bool canBack: Hist.canBack(history)
   readonly property bool canForward: Hist.canForward(history)
+  // The arrows' menus (NavBar): each place that way, the nearest last.
+  readonly property var backMenu: Hist.menu(history, -1)
+  readonly property var forwardMenu: Hist.menu(history, 1)
   // The place a step went to, while the window gets there (June's day comes from the daemon): what it shows meanwhile
   // settles into that entry rather than adding places.
   property var pending: null
@@ -34,6 +37,7 @@ QtObject {
   }
   function back() { go(Hist.back(history)); }
   function forward() { go(Hist.forward(history)); }
+  function jump(index) { go(Hist.jump(history, index)); }
   function go(step) {
     if (!step) return;
     history = step.history;

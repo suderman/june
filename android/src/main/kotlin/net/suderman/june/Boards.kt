@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,23 +98,29 @@ private enum class Tab(val label: String, val page: Int?, val slot: Swipes.AppSl
 val TabsHeight = 58.dp
 
 /**
- * The bottom bar: the five pages, with back and forward (Nav.kt) either side of June, seven slots in all, as the
- * desktop's narrow bar has them (NavBar.qml); an arrow with nowhere to go is dimmed and does nothing.
+ * The bottom bar: the five pages, with back and forward (Nav.kt) at its ends, left of the terminal and right of the
+ * editor (Jon, 2026-12-11), seven slots in all, as the desktop's narrow bar has them (NavBar.qml); an arrow with nowhere
+ * to go is dimmed and does nothing. A long press on an arrow opens its MENU, the places that way, the nearest at the
+ * foot by the arrow, and a choice jumps there (onJump).
  */
 @Composable
 fun Tabs(
     page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null,
-    canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {}, onPage: (Int) -> Unit,
+    canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {},
+    menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {}, onPage: (Int) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     @Composable
     fun androidx.compose.foundation.layout.RowScope.Arrow(back: Boolean, usable: Boolean, go: () -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        val entries = if (open) menu(if (back) -1 else 1) else emptyList()
         Box(
             Modifier.weight(1f).height(52.dp)
-                .clickable(
+                .combinedClickable(
                     enabled = usable,
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                    onLongClick = { open = true },
                     onClick = go,
                 )
                 .semantics { contentDescription = if (back) "Back" else "Forward"; role = Role.Button },
@@ -129,12 +136,27 @@ fun Tabs(
                     )
                 }
             }
+            androidx.compose.material3.DropdownMenu(
+                expanded = open && entries.isNotEmpty(),
+                onDismissRequest = { open = false },
+                containerColor = palette.page,
+                modifier = Modifier.widthIn(max = 300.dp),
+            ) {
+                for (e in entries) androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        androidx.compose.foundation.layout.Column {
+                            Text(e.title, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (e.detail.isNotEmpty()) Text(e.detail, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    },
+                    onClick = { open = false; onJump(e.index) },
+                )
+            }
         }
     }
     Row(Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Arrow(back = true, usable = canBack, go = onBack)
         for (tab in Tab.entries) {
-            if (tab == Tab.Chat) Arrow(back = true, usable = canBack, go = onBack)
-            if (tab == Tab.Projects) Arrow(back = false, usable = canForward, go = onForward)
             val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
                 (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
             Box(
@@ -166,6 +188,7 @@ fun Tabs(
                 )
             }
         }
+        Arrow(back = false, usable = canForward, go = onForward)
     }
 }
 

@@ -2,8 +2,10 @@
 // window), the bar keeps the five as named pills, each pair under the column it switches (terminal and floor under the
 // floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
 // three columns (Jon, 2026-12-10). There the three columns' pills all show as on unless a terminal covers them.
-// Back and forward (History.qml) sit either side of June: in the narrow bar as two more slots, seven in all, and wide as
-// two small pills beside June's, wherever GROUPS puts "back" and "forward" (Jon, 2026-12-10).
+// Back and forward (History.qml) sit at the bar's outer ends, left of the terminal and right of the editor (Jon,
+// 2026-12-11, trying them there after a night either side of June): in the narrow bar as two more slots, seven in all,
+// and wide as two small pills wherever GROUPS puts "back" and "forward". A press and hold or a right-click on one opens
+// its menu (HistoryMenu.qml), the places that way, to jump straight to one.
 import QtQuick
 import QtQuick.Controls
 
@@ -25,6 +27,19 @@ Item {
   property bool canForward: false
   signal back()
   signal forward()
+  // The arrows' menus (History.qml backMenu and forwardMenu), and the entry one jumps to.
+  property var backMenu: []
+  property var forwardMenu: []
+  signal jump(int index)
+  function openMenu(item, nav) {
+    const entries = nav === "back" ? backMenu : forwardMenu;
+    if (!entries || entries.length === 0) return;
+    historyMenu.parent = item;
+    historyMenu.alignRight = nav === "forward";
+    historyMenu.entries = entries;
+    historyMenu.open();
+  }
+  HistoryMenu { id: historyMenu; onChosen: i => bar.jump(i) }
 
   implicitHeight: 48
   height: 48
@@ -48,11 +63,11 @@ Item {
   }
 
   readonly property var arrows: ({
-    back: { kind: "back", tip: "Back (Alt+←)", nav: "back" },
-    forward: { kind: "forward", tip: "Forward (Alt+→)", nav: "forward" },
+    back: { kind: "back", tip: "Back (b, Alt+b, Alt+←) · hold or right-click for the list", nav: "back" },
+    forward: { kind: "forward", tip: "Forward (f, Alt+f, Alt+→) · hold or right-click for the list", nav: "forward" },
   })
-  // The narrow bar's slots: the five pages, back and forward either side of June.
-  readonly property var slots: [items[0], items[1], arrows.back, items[2], arrows.forward, items[3], items[4]]
+  // The narrow bar's slots: the five pages, back and forward at either end.
+  readonly property var slots: [arrows.back, items[0], items[1], items[2], items[3], items[4], arrows.forward]
   function enabledNav(nav) { return nav === "back" ? canBack : nav === "forward" ? canForward : true; }
   function pick(item) {
     if (item.nav === "back") { if (canBack) bar.back(); }
@@ -130,7 +145,9 @@ Item {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: pill.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: bar.pick(pill.item)
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              onClicked: mouse => { if (mouse.button === Qt.RightButton) { if (pill.arrow) bar.openMenu(pill, pill.item.nav); } else bar.pick(pill.item); }
+              onPressAndHold: mouse => { if (pill.arrow) bar.openMenu(pill, pill.item.nav); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
             }
             ToolTip.visible: pillHover.containsMouse
             ToolTip.delay: 500
@@ -147,6 +164,7 @@ Item {
     Repeater {
       model: bar.wide ? [] : bar.slots
       delegate: Item {
+        id: slot
         required property var modelData
         readonly property bool selected: bar.terminalOn ? modelData.kind === "terminal" : bar.editorOn ? modelData.kind === "editor" : Boolean(modelData.page) && bar.tab === modelData.page
         readonly property bool usable: bar.enabledNav(modelData.nav)
@@ -201,7 +219,9 @@ Item {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: usable ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onClicked: bar.pick(modelData)
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onClicked: mouse => { if (mouse.button === Qt.RightButton) { if (modelData.nav) bar.openMenu(slot, modelData.nav); } else bar.pick(modelData); }
+          onPressAndHold: mouse => { if (modelData.nav) bar.openMenu(slot, modelData.nav); else if (mouse.button === Qt.LeftButton) bar.pick(modelData); }
         }
 
         ToolTip.visible: hover.containsMouse

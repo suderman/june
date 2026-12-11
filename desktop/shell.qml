@@ -1645,14 +1645,18 @@ ShellRoot {
     function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
     // Where the overlay is, for back and forward (History.qml, history.mjs): its page, its boards' lenses, sheets and
     // pick, June's day and the terminal's session. Wide, the three columns are one page, the one with the keys its focus.
-    readonly property var place: Object.assign({
+    readonly property var place: Hist.describe(Object.assign({
       page: root.terminalOpen ? "terminal" : root.editorOpen ? "editor" : boardsPaper.fits ? "columns" : root.overlayTab,
       focus: boardsPaper.fits ? root.overlayColumn : "",
       day: root.past?.date ?? "",
       juneSheet: root.pageOpen ? "open" : "",
       terminal: root.terminalOpen ? terminalOverlay.targetKey : "",
       terminalTask: root.terminalOpen ? terminalOverlay.taskKey : "",
-    }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard()))
+    }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
+      floorTask: Board.findTask(activeAgentsBoard().tasks, activeAgentsBoard().detailKey)?.title ?? "",
+      deskTask: Board.findTask(activeProjectsBoard().agenda?.tasks, activeProjectsBoard().detailKey)?.title ?? "",
+      terminal: root.terminalOpen ? terminalOverlay.label : "",
+    })
     History {
       id: overlayHistory
       place: window.place
@@ -1814,6 +1818,7 @@ ShellRoot {
         else if (window.activeColumn === "projects") activeProjectsBoard().cycleFold(all);
         return;
       }
+      if (res.action === "history") { if (res.delta < 0) overlayHistory.back(); else overlayHistory.forward(); return; }
       if (res.action === "hint") {
         if (list.visible) {
           const found = list.collectVisibleHints(window.contentItem);
@@ -1901,8 +1906,10 @@ ShellRoot {
     Shortcut { sequence: "Alt+4"; onActivated: root.overlayPageKey(4) }
     Shortcut { sequence: "Alt+5"; onActivated: root.overlayPageKey(5) }
     // Back and forward, as a browser's (Jon, 2026-12-10); inside the terminal the program keeps Alt+← and Alt+→.
-    Shortcut { sequence: "Alt+Left"; onActivated: overlayHistory.back() }
-    Shortcut { sequence: "Alt+Right"; onActivated: overlayHistory.forward() }
+    // Alt+b and Alt+f as well, Emacs's back and forward (Jon, 2026-12-11); the terminal and editor take them from their
+    // program (TerminalPane.appKey), and b and f do the same in NORMAL.
+    Shortcut { sequences: ["Alt+Left", "Alt+B"]; onActivated: overlayHistory.back() }
+    Shortcut { sequences: ["Alt+Right", "Alt+F"]; onActivated: overlayHistory.forward() }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.
     Rectangle { anchors.fill: parent; color: Theme.backdrop; opacity: root.unfold }
@@ -2134,6 +2141,9 @@ ShellRoot {
             canForward: overlayHistory.canForward
             onBack: overlayHistory.back()
             onForward: overlayHistory.forward()
+            backMenu: overlayHistory.backMenu
+            forwardMenu: overlayHistory.forwardMenu
+            onJump: i => overlayHistory.jump(i)
             onChooseTab: name => {
               // From the terminal, a tab only leaves it for that page.
               if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }
@@ -2318,6 +2328,7 @@ ShellRoot {
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
       onPage: n => root.overlayPageKey(n)
+      onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
       onMove: delta => window.moveFrom("terminal", delta)
       helpOpen: root.overlayHelp
       onHelp: root.overlayHelp = !root.overlayHelp
@@ -2347,6 +2358,7 @@ ShellRoot {
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
       onPage: n => root.overlayPageKey(n)
+      onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
       buffers: root.editorBuffers

@@ -367,10 +367,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val firstNav by androidx.compose.runtime.rememberUpdatedState(first)
     LaunchedEffect(places) {
         androidx.compose.runtime.snapshotFlow {
-            places.parts.toMap() + mapOf(
+            val onTerminal = pager.settledPage - firstNav == -1
+            val place = places.parts.toMap() + mapOf(
                 "page" to (pageNames[pager.settledPage - firstNav] ?: ""),
                 "day" to (link.past?.date ?: ""),
-                "terminal" to (if (pager.settledPage - firstNav == -1) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
+                "terminal" to (if (onTerminal) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
+            )
+            // Its line in the arrows' menu: the open tasks' titles and the session's name.
+            Nav.describe(
+                place,
+                floorTask = place["floorTask"]?.let { link.task(it)?.optString("title") } ?: "",
+                deskTask = place["deskTask"]?.let { link.task(it)?.optString("title") } ?: "",
+                terminal = if (onTerminal) link.terminal?.let { terminalName(link, it) } ?: "" else "",
             )
         }.collect { places.take(it) }
     }
@@ -429,6 +437,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 Tabs(
                     board, needs, palette, terminal = board < 0,
                     canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() },
+                    menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
                     onTerminal = { if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
                     // The Editor tab: June's terminal Emacs, right of the projects board.

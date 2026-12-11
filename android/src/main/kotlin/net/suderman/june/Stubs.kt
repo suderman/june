@@ -64,14 +64,15 @@ internal fun Pad(content: @Composable ColumnScope.() -> Unit) {
 
 /**
  * Where a key beside a title sits so its top meets the top of the title's capitals: [measure] goes to the title's
- * onTextLayout, and [top] is its first baseline less an H's height in STYLE's face, and a dp more, since a square's
- * hard edge reads higher than a letter's at the same line (Jon, 2026-12-10: exact, it looked a touch high).
+ * onTextLayout, and [top] is its first baseline less an H's height in STYLE's face, and a pixel more, the capitals'
+ * faint anti-aliased top row, so the key's hard edge meets their first solid row, as the desktop's keys do (Jon,
+ * 2026-12-11: a dp more, about 2.6 pixels, sat visibly below the capitals).
  */
 internal class CapTop(private val capPx: Float, private val density: androidx.compose.ui.unit.Density) {
     var top by androidx.compose.runtime.mutableStateOf(0.dp)
         private set
     val measure: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { layout ->
-        top = with(density) { (layout.firstBaseline - capPx).coerceAtLeast(0f).toDp() } + 1.dp
+        top = with(density) { (layout.firstBaseline - capPx + 1f).coerceAtLeast(0f).toDp() }
     }
 }
 

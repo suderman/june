@@ -253,6 +253,7 @@ FloatingWindow {
       else if (win.activeColumn === "projects") activeProjectsBoard().cycleFold(all);
       return;
     }
+    if (res.action === "history") { if (res.delta < 0) windowHistory.back(); else windowHistory.forward(); return; }
     if (res.action === "hint") {
       if (strip.visible) {
         const found = strip.collectVisibleHints(win.contentItem);
@@ -312,14 +313,18 @@ FloatingWindow {
     if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
   }
   // Where the window is, for back and forward (History.qml, history.mjs), as the overlay keeps its own (shell.qml).
-  readonly property var place: Object.assign({
+  readonly property var place: Hist.describe(Object.assign({
     page: win.shell.windowTerminalOpen ? "terminal" : win.shell.windowEditorOpen ? "editor" : win.layout.columns ? "columns" : win.tab,
     focus: win.layout.columns ? win.focusColumn : "",
     day: win.shell.past?.date ?? "",
     juneSheet: win.shell.pageOpen ? "open" : "",
     terminal: win.shell.windowTerminalOpen ? windowTerminal.targetKey : "",
     terminalTask: win.shell.windowTerminalOpen ? windowTerminal.taskKey : "",
-  }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard()))
+  }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
+    floorTask: Board.findTask(activeAgentsBoard().tasks, activeAgentsBoard().detailKey)?.title ?? "",
+    deskTask: Board.findTask(activeProjectsBoard().agenda?.tasks, activeProjectsBoard().detailKey)?.title ?? "",
+    terminal: win.shell.windowTerminalOpen ? windowTerminal.label : "",
+  })
   readonly property alias history: windowHistory
   History {
     id: windowHistory
@@ -342,8 +347,10 @@ FloatingWindow {
     if (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen) win.keysBack();
   }
   // Back and forward, as a browser's; inside the terminal the program keeps Alt+← and Alt+→.
-  Shortcut { sequence: "Alt+Left"; onActivated: windowHistory.back() }
-  Shortcut { sequence: "Alt+Right"; onActivated: windowHistory.forward() }
+  // Alt+b and Alt+f as well, Emacs's back and forward (Jon, 2026-12-11); the terminal and editor take them from their
+  // program (TerminalPane.appKey), and b and f do the same in NORMAL.
+  Shortcut { sequences: ["Alt+Left", "Alt+B"]; onActivated: windowHistory.back() }
+  Shortcut { sequences: ["Alt+Right", "Alt+F"]; onActivated: windowHistory.forward() }
   Shortcut { sequence: "Alt+5"; onActivated: win.pageKey(5) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
@@ -672,6 +679,9 @@ FloatingWindow {
       canForward: windowHistory.canForward
       onBack: windowHistory.back()
       onForward: windowHistory.forward()
+      backMenu: windowHistory.backMenu
+      forwardMenu: windowHistory.forwardMenu
+      onJump: i => windowHistory.jump(i)
       onChooseTab: name => {
         // From the terminal, a tab only leaves it for that page.
         if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
@@ -782,9 +792,9 @@ FloatingWindow {
     anchors.bottomMargin: 8
     height: visible ? 48 : 0
     groups: [
-      { x: wideAgents.x, width: wideAgents.width, kinds: ["terminal", "agents"] },
-      { x: column.x, width: column.width, kinds: ["back", "chat", "forward"] },
-      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor"] },
+      { x: wideAgents.x, width: wideAgents.width, kinds: ["back", "terminal", "agents"] },
+      { x: column.x, width: column.width, kinds: ["chat"] },
+      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor", "forward"] },
     ]
     tab: win.focusColumn
     needs: win.shell.agentsView.needs.length
@@ -794,6 +804,9 @@ FloatingWindow {
     canForward: windowHistory.canForward
     onBack: windowHistory.back()
     onForward: windowHistory.forward()
+    backMenu: windowHistory.backMenu
+    forwardMenu: windowHistory.forwardMenu
+    onJump: i => windowHistory.jump(i)
     onChooseTab: name => {
       if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
       else if (win.focusColumn === name) {
@@ -838,6 +851,7 @@ FloatingWindow {
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
     onPage: n => win.pageKey(n)
+    onHistory: d => { if (d < 0) windowHistory.back(); else windowHistory.forward(); }
     onMove: delta => win.moveFrom("terminal", delta)
     helpOpen: win.helpOpen
     onHelp: win.helpOpen = !win.helpOpen
@@ -862,6 +876,7 @@ FloatingWindow {
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
     onPage: n => win.pageKey(n)
+    onHistory: d => { if (d < 0) windowHistory.back(); else windowHistory.forward(); }
     onOpenLink: url => win.shell.openLink(url, true)
     onGuiEditor: win.shell.launchApp("editor")
     buffers: win.shell.editorBuffers

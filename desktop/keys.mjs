@@ -56,6 +56,9 @@ export function terminalKey(ev) {
 	if (text === "/") return { action: "pick" };
 	if (text === "t" || key === "Return") return { action: "task" };
 	if (text === "g") return { action: "find" };
+	// b and f: back and forward through where the window has been (Jon, 2026-12-11), as on every NORMAL page.
+	if (text === "b") return { action: "history", delta: -1 };
+	if (text === "f") return { action: "history", delta: 1 };
 	if (text === "o") return { action: "herdr" };
 	if (text === "x") return { action: "closePane" };
 	if (/^[1-9]$/.test(text)) return { action: "head", n: Number(text) };
@@ -562,7 +565,7 @@ export function helpSections(surface, column, sheet) {
 				title: "Actions",
 				rows: [
 					["RET", "open link or expand"],
-					["f", "hint links / files / tools"],
+					["m", "hint links / files / tools"],
 					["c", "copy newest reply"],
 					["1–9", "visit working clanker"],
 				],
@@ -580,6 +583,7 @@ export function helpSections(surface, column, sheet) {
 					["Esc", "back to NORMAL, from either; ends a find"],
 					["S-Esc", "Escape for the program"],
 					["l", "out to the floor"],
+					["b / f", "back / forward through where you have been"],
 					["j / k", "scroll the history"],
 					["n / p", "page down / up; next / prev match after g, Enter"],
 					["Z", "bottom ↔ top"],
@@ -662,7 +666,7 @@ export function helpSections(surface, column, sheet) {
 		["[ / ]", "prev / next lens (June: day)"],
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
-		["Alt+← / →", "back / forward through where you have been (the mouse's back / forward too)"],
+		["Alt+← / →, Alt+b / f", "back / forward through where you have been, in the terminal and editor too (b / f in NORMAL, the mouse's back / forward, the bar's arrows; hold or right-click one for the list)"],
 		["n / p", "next / prev heading"],
 		["j / k", "step down / up"],
 		["N / P", "page down / up"],
@@ -682,7 +686,7 @@ export function helpSections(surface, column, sheet) {
 				["P / N", "page up / down"],
 				["Tab", "toggle tool cards"],
 				["RET", "open artifact / link"],
-				["f", "hint links / files / tools"],
+				["m", "hint links / files / tools"],
 				["c", "copy focused panel"],
 				["/", "search history"],
 				["d", "calendar & search"],
@@ -787,7 +791,7 @@ export function dispatchNormalKey(ev, ctx) {
 	// Mini June NORMAL mode.
 	if (surface === "mini") {
 		if (text === "k" || text === "p" || text === "z" || key === "Up") return { action: "expandOverlay" };
-		if (text === "f") return { action: "hint" };
+		if (text === "m") return { action: "hint" };
 		if (text === "c") return { action: "copyNewest" };
 		if (key === "Return" || key === "Enter") return { action: "activateNewest" };
 		if (text >= "1" && text <= "9") return { action: "visitShelf", index: Number(text) - 1 };
@@ -813,7 +817,11 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "N" || key === "PageDown") return { action: "page", delta: 1 };
 	if (text === "P" || key === "PageUp") return { action: "page", delta: -1 };
 	if (key === "Return" || key === "Enter") return { action: "activate" };
-	if (text === "f") return { action: "hint" };
+	// m hints the links, files and tools in view, as Meow's m selects (Jon's Emacs); b and f go back and forward through
+	// where the window has been, as Emacs's C-b and C-f move (Jon, 2026-12-11).
+	if (text === "m") return { action: "hint" };
+	if (text === "b") return { action: "history", delta: -1 };
+	if (text === "f") return { action: "history", delta: 1 };
 	if (text === "o") return { action: "fold" };
 	if (text === "c") return { action: "copy" };
 	if (text === "/") return { action: "search" };
