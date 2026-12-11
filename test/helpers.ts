@@ -115,7 +115,7 @@ export async function openTestDaemon(options: {
 	subscriptionsClock?: { now: () => Date; tickMs: number };
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
 	boards?: Boards;
-	edits?: Pick<TaskEdits, "apply">;
+	edits?: Pick<TaskEdits, "apply"> & Partial<Pick<TaskEdits, "restore">>;
 }): Promise<Daemon> {
 	const models = createModels();
 	models.setProvider(options.faux.provider);
@@ -142,7 +142,8 @@ export async function openTestDaemon(options: {
 		...(options.subscriptionsClock ? { subscriptionsClock: options.subscriptionsClock } : {}),
 		...(options.remoteTiming ? { remoteTiming: options.remoteTiming } : {}),
 		...(options.boards ? { boards: options.boards } : {}),
-		...(options.edits ? { edits: options.edits } : {}),
+		// A test's edits; restoring from the archive is refused unless it brings its own.
+		...(options.edits ? { edits: { restore: async () => { throw new Error("this test restores nothing"); }, ...options.edits } } : {}),
 	});
 	opened.set(options.dir, [...(opened.get(options.dir) ?? []), daemon]);
 	return daemon;

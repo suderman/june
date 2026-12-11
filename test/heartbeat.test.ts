@@ -29,9 +29,10 @@ test("a heartbeat looks privately, stays quiet or messages Alex, and never shows
 	await writeFile(join(tmp.dir, "HEARTBEAT.org"), "* Worth a nudge\n- The clinic heater, an hour ahead when it is cold.\n");
 	const calendar = join(tmp.dir, "clinic.org");
 	await writeFile(calendar, "");
-	// Tomorrow at 10:00, so Alex's real message from a moment ago is not "chatting".
+	// Tomorrow at 10:00, so Alex's real message from a moment ago is not "chatting". Until that message is answered the
+	// clock stands at 03:00, before the day's wake, so no look can take the reply meant for it (CI, 2026-12-11).
 	const base = new Date();
-	let clock = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 10, 0);
+	let clock = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 3, 0);
 	const day = `${clock.getFullYear()}-${String(clock.getMonth() + 1).padStart(2, "0")}-${String(clock.getDate()).padStart(2, "0")}`;
 	const asked: string[] = [];
 	const heard = (ctx: TranscriptContext) => {
@@ -88,6 +89,7 @@ test("a heartbeat looks privately, stays quiet or messages Alex, and never shows
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
 	assert.equal((await ask(tmp.paths.socket, "hi", "hi", "kitty")).text, "hello");
+	clock = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 10, 0);
 
 	// The first look, quiet, even after a tool call.
 	await until(() => faux.state.callCount >= 3, 10_000);

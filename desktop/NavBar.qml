@@ -3,9 +3,10 @@
 // floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
 // three columns (Jon, 2026-12-10). There the three columns' pills all show as on unless a terminal covers them.
 // Back and forward (History.qml) sit either side of June, where there is more room than at the bar's ends (Jon,
-// 2026-12-11, back from a morning at the ends): in the narrow bar as two more slots, seven in all, and wide as two small
-// pills beside June's, wherever GROUPS puts "back" and "forward". A press and hold or a right-click on one opens its
-// menu (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
+// 2026-12-11, back from a morning at the ends), smaller than the pages, so they read as June's pair and not as more
+// tabs: wide, two small pills beside June's, wherever GROUPS puts "back" and "forward"; narrow, tucked close either
+// side of June's icon, outside the five even slots. A press and hold or a right-click on one opens its menu
+// (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
 import QtQuick
 import QtQuick.Controls
 
@@ -66,8 +67,6 @@ Item {
     back: { kind: "back", tip: "Back (b, Alt+b, Alt+←) · hold or right-click for the list", nav: "back" },
     forward: { kind: "forward", tip: "Forward (f, Alt+f, Alt+→) · hold or right-click for the list", nav: "forward" },
   })
-  // The narrow bar's slots: the five pages, back and forward either side of June.
-  readonly property var slots: [items[0], items[1], arrows.back, items[2], arrows.forward, items[3], items[4]]
   function enabledNav(nav) { return nav === "back" ? canBack : nav === "forward" ? canForward : true; }
   function pick(item) {
     if (item.nav === "back") { if (canBack) bar.back(); }
@@ -158,76 +157,88 @@ Item {
     }
   }
 
+  // The narrow bar: the five pages in even slots, and back and forward tucked either side of June, smaller and closer
+  // than a slot, so they read as June's pair as in the wide bar rather than as two more tabs (Jon, 2026-12-11).
   Row {
     visible: !bar.wide
     anchors.fill: parent
     Repeater {
-      model: bar.wide ? [] : bar.slots
-      delegate: Item {
-        id: slot
-        required property var modelData
-        readonly property bool selected: bar.terminalOn ? modelData.kind === "terminal" : bar.editorOn ? modelData.kind === "editor" : Boolean(modelData.page) && bar.tab === modelData.page
-        readonly property bool usable: bar.enabledNav(modelData.nav)
-        objectName: "navSlot-" + modelData.kind
-        width: bar.width / bar.slots.length
-        height: bar.height
-        opacity: usable ? 1 : 0.35
+      model: bar.wide ? [] : bar.items
+      delegate: NavSlot { width: bar.width / bar.items.length }
+    }
+  }
+  Repeater {
+    model: bar.wide ? [] : [bar.arrows.back, bar.arrows.forward]
+    delegate: NavSlot {
+      // Nearer June than to the next page, however narrow the bar.
+      readonly property real reach: Math.min(44, bar.width / bar.items.length * 0.42)
+      x: bar.width / 2 + (modelData.nav === "back" ? -reach : reach) - width / 2
+      width: 30
+    }
+  }
 
-        Rectangle {
-          anchors.centerIn: parent
-          width: 44
-          height: 36
-          radius: 10
-          color: Theme.pageInk
-          opacity: hover.containsMouse && usable ? 0.08 : 0
-        }
+  component NavSlot: Item {
+    id: slot
+    required property var modelData
+    readonly property bool selected: bar.terminalOn ? modelData.kind === "terminal" : bar.editorOn ? modelData.kind === "editor" : Boolean(modelData.page) && bar.tab === modelData.page
+    readonly property bool usable: bar.enabledNav(modelData.nav)
+    objectName: "navSlot-" + modelData.kind
+    height: bar.height
+    opacity: usable ? 1 : 0.35
 
-        TabIcon {
-          anchors.centerIn: parent
-          // The arrows a little smaller than the pages' icons, so the five still read as the bar.
-          width: modelData.nav ? 20 : 24
-          height: modelData.nav ? 20 : 24
-          kind: modelData.kind
-          on: selected
-          ink: selected || hover.containsMouse ? Theme.pageInk : Theme.muted
-          paper: Theme.paper
-        }
+    Rectangle {
+      anchors.centerIn: parent
+      width: slot.modelData.nav ? 28 : 44
+      height: slot.modelData.nav ? 30 : 36
+      radius: slot.modelData.nav ? 8 : 10
+      color: Theme.pageInk
+      opacity: hover.containsMouse && slot.usable ? 0.08 : 0
+    }
 
-        Rectangle {
-          visible: modelData.kind === "agents" && bar.needs > 0
-          anchors.horizontalCenter: parent.horizontalCenter
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.horizontalCenterOffset: 12
-          anchors.verticalCenterOffset: -10
-          width: Math.max(16, countText.implicitWidth + 8)
-          height: 16
-          radius: 8
-          color: Theme.accent
-          Text {
-            id: countText
-            anchors.centerIn: parent
-            text: String(bar.needs)
-            font.family: Theme.caption
-            font.weight: Font.Bold
-            font.pixelSize: 10
-            color: Theme.paper
-          }
-        }
+    TabIcon {
+      anchors.centerIn: parent
+      // The arrows smaller than the pages' icons, as the wide bar's are.
+      width: slot.modelData.nav ? 18 : 24
+      height: slot.modelData.nav ? 18 : 24
+      kind: slot.modelData.kind
+      on: slot.selected
+      ink: slot.selected || hover.containsMouse ? Theme.pageInk : Theme.muted
+      paper: Theme.paper
+    }
 
-        MouseArea {
-          id: hover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: usable ? Qt.PointingHandCursor : Qt.ArrowCursor
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-          onClicked: mouse => { if (mouse.button === Qt.RightButton) { if (modelData.nav) bar.openMenu(slot, modelData.nav); } else bar.pick(modelData); }
-          onPressAndHold: mouse => { if (modelData.nav) bar.openMenu(slot, modelData.nav); else if (mouse.button === Qt.LeftButton) bar.pick(modelData); }
-        }
-
-        ToolTip.visible: hover.containsMouse
-        ToolTip.delay: 500
-        ToolTip.text: modelData.tip
+    Rectangle {
+      visible: slot.modelData.kind === "agents" && bar.needs > 0
+      anchors.horizontalCenter: parent.horizontalCenter
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.horizontalCenterOffset: 12
+      anchors.verticalCenterOffset: -10
+      width: Math.max(16, countText.implicitWidth + 8)
+      height: 16
+      radius: 8
+      color: Theme.accent
+      Text {
+        id: countText
+        anchors.centerIn: parent
+        text: String(bar.needs)
+        font.family: Theme.caption
+        font.weight: Font.Bold
+        font.pixelSize: 10
+        color: Theme.paper
       }
     }
+
+    MouseArea {
+      id: hover
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: slot.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      onClicked: mouse => { if (mouse.button === Qt.RightButton) { if (slot.modelData.nav) bar.openMenu(slot, slot.modelData.nav); } else bar.pick(slot.modelData); }
+      onPressAndHold: mouse => { if (slot.modelData.nav) bar.openMenu(slot, slot.modelData.nav); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
+    }
+
+    ToolTip.visible: hover.containsMouse
+    ToolTip.delay: 500
+    ToolTip.text: slot.modelData.tip
   }
 }
