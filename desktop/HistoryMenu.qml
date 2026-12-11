@@ -10,11 +10,14 @@ Popup {
   property var entries: []
   // Forward drops from the bar's right-hand end, so it lines up with the arrow's right edge.
   property bool alignRight: false
+  // The row the keys start on: the nearest place for history (the last), a page's lens for its list (NavBar lenses).
+  property int startAt: -1
   signal chosen(int index)
 
   readonly property int rowHeight: 46
   objectName: "historyMenu"
-  width: 320
+  width: menuWidth
+  property int menuWidth: 320
   padding: 6
   height: Math.min(entries.length, 9) * rowHeight + 2 * padding
   x: alignRight && parent ? parent.width - width : 0
@@ -30,8 +33,8 @@ Popup {
     if (e) chosen(e.index);
   }
   onOpened: {
-    list.currentIndex = entries.length - 1;
-    list.positionViewAtEnd();
+    list.currentIndex = startAt >= 0 ? startAt : entries.length - 1;
+    if (startAt >= 0) list.positionViewAtBeginning(); else list.positionViewAtEnd();
     list.forceActiveFocus();
   }
 

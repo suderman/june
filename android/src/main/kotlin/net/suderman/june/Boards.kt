@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -117,7 +118,10 @@ val TabsHeight = 58.dp
 fun Tabs(
     page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null,
     canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {},
-    menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {}, onPage: (Int) -> Unit,
+    menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {},
+    /** A page's lens from its long-press list (TabLenses): ("agents", "crew"), ("chat", "search"), ("projects", "tasks"). */
+    onLens: ((String, String) -> Unit)? = null,
+    onPage: (Int) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -132,6 +136,8 @@ fun Tabs(
     val latestBack by androidx.compose.runtime.rememberUpdatedState(onBack)
     val latestForward by androidx.compose.runtime.rememberUpdatedState(onForward)
     val usable = { side: Int -> if (side < 0) canBack else canForward }
+    // The tab whose lenses are listed, by a long press.
+    var lensTab by remember { mutableStateOf<Tab?>(null) }
     val rock = Modifier.pointerInput(canBack, canForward, reach) {
         val give = 28.dp.toPx()
         val still = 10.dp.toPx()
@@ -211,9 +217,13 @@ fun Tabs(
                 (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
             Box(
                 Modifier.weight(1f).height(52.dp)
-                    .clickable(
+                    .combinedClickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = androidx.compose.material3.ripple(bounded = false, radius = 26.dp),
+                        onLongClick = if (onLens != null && tab in TabLenses) ({
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            lensTab = tab
+                        }) else null,
                     ) {
                         tab.page?.let(onPage)
                         // Terminal opens June's own terminal page when terminals open in June (Terminals.embedded), else its app.
@@ -231,6 +241,12 @@ fun Tabs(
             ) {
                 val ink = if (on) palette.pageInk else palette.muted
                 Canvas(Modifier.size(26.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(tab, on, ink, palette.page) } }
+                TabLenses[tab]?.let { lenses ->
+                    LensList(lensTab == tab, lenses, palette, onDismiss = { lensTab = null }) { lens ->
+                        lensTab = null
+                        onLens?.invoke(when (tab) { Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
+                    }
+                }
                 if (tab == Tab.Agents && needs > 0) Text(
                     "$needs", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page,
                     modifier = Modifier.padding(start = 26.dp, bottom = 22.dp)
@@ -281,6 +297,46 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Look
                     Text(e.title, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (e.detail.isNotEmpty()) Text(e.detail, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Each page's lenses, listed by a long press on its tab (Jon, 2026-12-11), as the desktop's NavBar lenses: another way
+ * to the floor's and desk's lenses, and to June's chat, search (the calendar and search), her page and settings.
+ */
+private val TabLenses = mapOf(
+    Tab.Agents to listOf("activity" to "activity", "crew" to "crew"),
+    Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "her page", "settings" to "settings"),
+    Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
+)
+
+/** A tab's lenses, over the tab; put away, it fades at once rather than sinking. */
+@Composable
+private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, palette: Look.Palette, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    shown.targetState = open
+    if (!shown.currentState && !shown.targetState) return
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.BottomCenter,
+        offset = androidx.compose.ui.unit.IntOffset(0, -with(density) { 56.dp.roundToPx() }),
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = shown,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) +
+                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(160)) { it / 8 },
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
+        ) {
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+            Column(Modifier.width(168.dp).shadow(8.dp, shape).background(palette.page, shape).clip(shape).padding(vertical = 6.dp)) {
+                for ((key, name) in lenses) Text(
+                    name, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.fillMaxWidth().clickable { onPick(key) }.padding(horizontal = 18.dp, vertical = 13.dp),
+                )
             }
         }
     }

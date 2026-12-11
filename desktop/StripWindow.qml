@@ -307,6 +307,15 @@ FloatingWindow {
     }
     if (out) win.enterNormal();
   }
+  // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
+  function openLens(page, lens) {
+    win.showPage(page);
+    if (page === "agents") activeAgentsBoard().setSection(lens);
+    else if (page === "projects") activeProjectsBoard().setSection(lens);
+    else if (lens === "chat") win.shell.pageOpen = false;
+    else if (lens === "search") { win.shell.pageOpen = false; masthead.openBrowse(); }
+    else { win.shell.pageTab = lens === "settings" ? "settings" : "now"; win.shell.pageOpen = true; }
+  }
   function showPage(name) {
     win.shell.windowTerminalOpen = false;
     win.shell.windowEditorOpen = false;
@@ -695,6 +704,7 @@ FloatingWindow {
       backMenu: windowHistory.backMenu
       forwardMenu: windowHistory.forwardMenu
       onJump: i => windowHistory.jump(i)
+      onLens: (page, lens) => win.openLens(page, lens)
       onChooseTab: name => {
         // From the terminal, a tab only leaves it for that page.
         if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
@@ -826,6 +836,7 @@ FloatingWindow {
     backMenu: windowHistory.backMenu
     forwardMenu: windowHistory.forwardMenu
     onJump: i => windowHistory.jump(i)
+    onLens: (page, lens) => win.openLens(page, lens)
     onChooseTab: name => {
       if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
       else if (win.focusColumn === name) {

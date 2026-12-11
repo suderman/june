@@ -297,6 +297,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val projectPages = (chatPage + 1) until (chatPage + 1 + DeskPages)
     // The lens on show, switched in the desk's masthead like tabs.
     var deskLens by places.part("desk", ProjectsSections[0])
+    // The floor's lens, as its board keeps it (Boards.kt FloorPage), for the floor tab's long-press list.
+    var floorLens by places.part("floor", "activity")
     // The desk's find-or-capture field, shared by its three lenses; ENTER counts its search key. A find goes once the
     // words settle (board.mjs deskView shows "looking…" until it answers).
     var deskQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -438,6 +440,20 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     board, needs, palette, terminal = board < 0,
                     canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() },
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
+                    // A page's lens from its tab's long-press list: the page, and there that lens, June's calendar and
+                    // search, her page, or this device's settings.
+                    onLens = { page, lens ->
+                        val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
+                        when {
+                            page == "agents" -> floorLens = lens
+                            page == "projects" -> deskLens = lens
+                            lens == "chat" -> { pageOpen = false; browsing = false }
+                            lens == "search" -> { pageOpen = false; browsing = true }
+                            lens == "page" -> { pageTab = "now"; pageOpen = true }
+                            lens == "settings" -> settings?.invoke()
+                        }
+                        if (lens != "settings" && board != target) pages.launch { pager.animateScrollToPage(first + target) }
+                    },
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
                     onTerminal = { if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
                     // The Editor tab: June's terminal Emacs, right of the projects board.

@@ -1683,6 +1683,16 @@ ShellRoot {
       if (out) window.enterNormal();
     }
     function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
+    // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
+    function openLens(page, lens) {
+      root.overlayPage(page);
+      if (page === "agents") activeAgentsBoard().setSection(lens);
+      else if (page === "projects") activeProjectsBoard().setSection(lens);
+      else if (lens === "chat") root.pageOpen = false;
+      else if (lens === "search") { root.pageOpen = false; masthead.openBrowse(); }
+      else { root.pageTab = lens === "settings" ? "settings" : "now"; root.pageOpen = true; }
+      window.enterNormal();
+    }
     // Where the overlay is, for back and forward (History.qml, history.mjs): its page, its boards' lenses, sheets and
     // pick, June's day and the terminal's session. Wide, the three columns are one page, the one with the keys its focus.
     readonly property var place: Hist.describe(Object.assign({
@@ -2197,6 +2207,7 @@ ShellRoot {
             backMenu: overlayHistory.backMenu
             forwardMenu: overlayHistory.forwardMenu
             onJump: i => overlayHistory.jump(i)
+            onLens: (page, lens) => window.openLens(page, lens)
             onChooseTab: name => {
               // From the terminal, a tab only leaves it for that page.
               if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }

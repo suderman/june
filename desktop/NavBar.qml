@@ -7,6 +7,9 @@
 // tabs: wide, two small pills beside June's, wherever GROUPS puts "back" and "forward"; narrow, tucked close either
 // side of June's icon, outside the five even slots. A press and hold or a right-click on one opens its menu
 // (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
+// The same on the floor, June or the desk lists that page's lenses, another way to them (Jon, 2026-12-11): the floor's
+// activity and crew; June's chat, search (the calendar and search), her page and settings; the desk's agenda, tasks and
+// projects. A choice goes to the page there (LENS).
 import QtQuick
 import QtQuick.Controls
 
@@ -32,24 +35,53 @@ Item {
   property var backMenu: []
   property var forwardMenu: []
   signal jump(int index)
+  // A page's lens from its list: ("agents", "crew"), ("chat", "search"), ("projects", "tasks").
+  signal lens(string page, string lens)
+  readonly property var lenses: ({
+    agents: [["activity", "activity"], ["crew", "crew"]],
+    chat: [["chat", "chat"], ["search", "search"], ["page", "her page"], ["settings", "settings"]],
+    projects: [["agenda", "agenda"], ["tasks", "tasks"], ["projects", "projects"]],
+  })
+  // The page whose lenses the menu lists, or "" for history.
+  property string menuPage: ""
   function openMenu(item, nav) {
     const entries = nav === "back" ? backMenu : forwardMenu;
     if (!entries || entries.length === 0) return;
+    menuPage = "";
     historyMenu.parent = item;
     historyMenu.alignRight = nav === "forward";
+    historyMenu.startAt = -1;
+    historyMenu.menuWidth = 320;
     historyMenu.entries = entries;
     historyMenu.open();
   }
-  HistoryMenu { id: historyMenu; onChosen: i => bar.jump(i) }
+  function openLenses(item, page) {
+    const list = lenses[page];
+    if (!list) return false;
+    menuPage = page;
+    historyMenu.parent = item;
+    historyMenu.alignRight = false;
+    historyMenu.startAt = 0;
+    historyMenu.menuWidth = 180;
+    historyMenu.entries = list.map((l, i) => ({ index: i, title: l[1], detail: "" }));
+    historyMenu.open();
+    return true;
+  }
+  // A held or right-clicked slot or pill: an arrow's places, or a page's lenses.
+  function hold(item, entry) {
+    if (entry.nav) openMenu(item, entry.nav);
+    else if (entry.page) openLenses(item, entry.page);
+  }
+  HistoryMenu { id: historyMenu; onChosen: i => { if (bar.menuPage !== "") bar.lens(bar.menuPage, bar.lenses[bar.menuPage][i][0]); else bar.jump(i); } }
 
   implicitHeight: 48
   height: 48
 
   readonly property var items: [
     { kind: "terminal", tip: "Terminal (Alt+1)", app: "terminal" },
-    { kind: "agents", tip: "Floor (Alt+2)", page: "agents" },
-    { kind: "chat", tip: "June (Alt+3)", page: "chat" },
-    { kind: "projects", tip: "Desk (Alt+4)", page: "projects" },
+    { kind: "agents", tip: "Floor (Alt+2) · hold or right-click for its lenses", page: "agents" },
+    { kind: "chat", tip: "June (Alt+3) · hold or right-click for chat, search, her page, settings", page: "chat" },
+    { kind: "projects", tip: "Desk (Alt+4) · hold or right-click for its lenses", page: "projects" },
     { kind: "editor", tip: "Editor (Alt+5)", app: "editor" },
   ]
 
@@ -145,8 +177,8 @@ Item {
               hoverEnabled: true
               cursorShape: pill.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
               acceptedButtons: Qt.LeftButton | Qt.RightButton
-              onClicked: mouse => { if (mouse.button === Qt.RightButton) { if (pill.arrow) bar.openMenu(pill, pill.item.nav); } else bar.pick(pill.item); }
-              onPressAndHold: mouse => { if (pill.arrow) bar.openMenu(pill, pill.item.nav); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
+              onClicked: mouse => { if (mouse.button === Qt.RightButton) bar.hold(pill, pill.item); else bar.pick(pill.item); }
+              onPressAndHold: mouse => { if (pill.arrow || bar.lenses[pill.item.page ?? ""]) bar.hold(pill, pill.item); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
             }
             ToolTip.visible: pillHover.containsMouse
             ToolTip.delay: 500
@@ -233,8 +265,8 @@ Item {
       hoverEnabled: true
       cursorShape: slot.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
       acceptedButtons: Qt.LeftButton | Qt.RightButton
-      onClicked: mouse => { if (mouse.button === Qt.RightButton) { if (slot.modelData.nav) bar.openMenu(slot, slot.modelData.nav); } else bar.pick(slot.modelData); }
-      onPressAndHold: mouse => { if (slot.modelData.nav) bar.openMenu(slot, slot.modelData.nav); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
+      onClicked: mouse => { if (mouse.button === Qt.RightButton) bar.hold(slot, slot.modelData); else bar.pick(slot.modelData); }
+      onPressAndHold: mouse => { if (slot.modelData.nav || bar.lenses[slot.modelData.page ?? ""]) bar.hold(slot, slot.modelData); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
     }
 
     ToolTip.visible: hover.containsMouse
