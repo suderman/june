@@ -81,8 +81,10 @@ test("an editor that ends at once, or never shows a frame, says so", async () =>
 
 test("the editor's buffers come from one Lisp call whose buffer name is only a string, parsed from emacsclient's print", async () => {
 	const { buffers, buffersForm } = await import("../src/editor.ts");
-	assert.equal(buffersForm(undefined, false, "/l.el"), `(progn (unless (fboundp 'june-terminal-buffers) (load "/l.el" nil t t)) (june-terminal-buffers nil nil))`);
-	assert.equal(buffersForm('a") (kill-emacs', true, "/l.el"), String.raw`(progn (unless (fboundp 'june-terminal-buffers) (load "/l.el" nil t t)) (june-terminal-buffers "a\") (kill-emacs" t))`);
+	assert.equal(buffersForm(undefined, false, "/l.el"), `(progn (unless (fboundp 'june-terminal-command) (load "/l.el" nil t t)) (june-terminal-buffers nil nil))`);
+	assert.equal(buffersForm('a") (kill-emacs', true, "/l.el"), String.raw`(progn (unless (fboundp 'june-terminal-command) (load "/l.el" nil t t)) (june-terminal-buffers "a\") (kill-emacs" t))`);
+	// The toolbar's commands go by name; Emacs runs only its own list of them.
+	assert.equal(buffersForm(undefined, false, "/l.el", "files"), `(progn (unless (fboundp 'june-terminal-command) (load "/l.el" nil t t)) (june-terminal-command "files"))`);
 	const calls: string[][] = [];
 	const json = JSON.stringify([{ name: "one.org [June]", file: "~/org/one.org", modified: true, current: true }, { name: "*scratch*", file: "", modified: false, current: false }]);
 	const list = await buffers({ switch: "one.org [June]", lisp: "/l.el", run: async (argv) => { calls.push([...argv]); return JSON.stringify(json) + "\n"; } });

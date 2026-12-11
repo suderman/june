@@ -439,12 +439,12 @@ ShellRoot {
   // from its buffer list. A failed check leaves the list as it was; a failed switch or save says why.
   property var editorBuffers: []
   property var buffersAsks: ({})
-  function askBuffers(name, save) {
+  function askBuffers(name, save, command) {
     if (!linked || features === null || features.indexOf("buffers") < 0) return;
     const id = rid();
-    if (!send({ op: "buffers", requestId: id, switch: name || undefined, save: save === true || undefined })) return;
+    if (!send({ op: "buffers", requestId: id, switch: name || undefined, save: save === true || undefined, command: command || undefined })) return;
     const asks = Object.assign({}, buffersAsks);
-    asks[id] = Boolean(name) || save === true;
+    asks[id] = Boolean(name) || save === true || Boolean(command);
     buffersAsks = asks;
   }
   Timer {
@@ -2301,6 +2301,9 @@ ShellRoot {
       onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
       buffers: root.editorBuffers
       onBuffer: (name, save) => root.askBuffers(name, save)
+      onEditorCommand: name => root.askBuffers("", false, name)
+      helpOpen: root.overlayHelp
+      onHelp: root.overlayHelp = !root.overlayHelp
       url: root.url
       token: () => root.terminalToken()
       open: root.editorOpen && root.shown

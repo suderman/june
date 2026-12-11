@@ -367,6 +367,12 @@ internal fun TerminalPage(
     // Find in the terminal's output (the desktop's g, then n and p): opened from the long-press sheet, a bar under the
     // line whose arrows step to the older and newer match, each highlighted and scrolled into view.
     var finding by remember(target) { mutableStateOf(false) }
+    // The sticky Ctrl and Alt the key row and the editor's toolbar share, lit until the next key uses them.
+    var ctrl by remember(target) { mutableStateOf(false) }
+    var alt by remember(target) { mutableStateOf(false) }
+    LaunchedEffect(view) { view.onModifiersUsed = { ctrl = false; alt = false } }
+    val setCtrl: (Boolean) -> Unit = { ctrl = it; view.ctrl = it }
+    val setAlt: (Boolean) -> Unit = { alt = it; view.alt = it }
     var findText by remember(target) { mutableStateOf("") }
     var found by remember(target) { mutableStateOf(0 to -1) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -468,7 +474,8 @@ internal fun TerminalPage(
         }
         if (finding) {
             val field = remember { androidx.compose.ui.focus.FocusRequester() }
-            fun close() { view.find("", 0); finding = false; found = 0 to -1; focus.clearFocus(true) }
+            fun close() { view.find("", 0); view.matching = false; finding = false; found = 0 to -1; focus.clearFocus(true) }
+            DisposableEffect(Unit) { view.matching = true; onDispose { view.matching = false } }
             androidx.activity.compose.BackHandler { close() }
             LaunchedEffect(Unit) { field.requestFocus(); if (findText.isNotEmpty()) found = view.find(findText, 0) }
             Row(Modifier.fillMaxWidth().background(barBg).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -598,19 +605,24 @@ internal fun TerminalPage(
                 DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); files.launch(arrayOf("*/*")) })
             }
         }
-        if (bar != null && !editor) {
+        // The editor's toolbar where the others have their compose bar (Jon, 2026-12-10), as the desktop's EditorBar.qml.
+        val tools: @Composable (Modifier) -> Unit = { mod ->
+            EditorTools(view, ink, palette.busy, ctrl, alt, setCtrl, setAlt, { link.askBuffers(command = it) }, mod)
+        }
+        if (bar != null) {
             // One lambda per target for the capsule, reading the latest bar through state, so handing it over never
             // recomposes this page.
             val latest by androidx.compose.runtime.rememberUpdatedState(compose)
-            val handed: @Composable (Modifier) -> Unit = remember(target) { { mod -> latest(mod, false) } }
+            val latestTools by androidx.compose.runtime.rememberUpdatedState(tools)
+            val handed: @Composable (Modifier) -> Unit = remember(target, editor) { if (editor) { mod -> latestTools(mod) } else { mod -> latest(mod, false) } }
             androidx.compose.runtime.DisposableEffect(bar, handed) {
                 bar.content = handed
                 onDispose { if (bar.content === handed) bar.content = null }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            // The editor has no compose bar (Jon, 2026-12-10: "to emacs" was no use there).
-            Box(Modifier.fillMaxSize().padding(bottom = if (editor) 0.dp else if (bar != null) TerminalBar.ONE_LINE else oneLineBarDp)) {
+            // The editor has no compose bar (Jon, 2026-12-10: "to emacs" was no use there), but its toolbar in that place.
+            Box(Modifier.fillMaxSize().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else if (editor) 46.dp else oneLineBarDp)) {
                 AndroidView({ view }, Modifier.fillMaxSize().clipToBounds())
                 zoomingSp?.let { sp ->
                     Text(
@@ -648,11 +660,12 @@ internal fun TerminalPage(
             }
             // Above the shared capsule's line when it draws the compose bar.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else 0.dp)) {
-                if (Terminals.keyRow(context) && WindowInsets.isImeVisible && !composing) KeyRow(view, barBg, ink, palette.busy, rule)
+                if (Terminals.keyRow(context) && WindowInsets.isImeVisible && !composing) KeyRow(view, barBg, ink, palette.busy, rule, ctrl, alt, setCtrl, setAlt)
                 // Subtle top hairline so the compose bar separates cleanly from the dark terminal behind it.
                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
                 // Without a shared capsule, the Muse-style rounded compose bar sits here: plus and quick recent
                 // screenshot on the left, a newline-capable field ("to <name>..."), and a circular send on the right.
+                if (bar == null && editor) tools(Modifier.background(barBg))
                 if (bar == null && !editor) Box(
                     Modifier.fillMaxWidth().background(barBg).onSizeChanged { size ->
                         if (draft.text.isEmpty() || oneLineBarPx == 0 || size.height < oneLineBarPx) oneLineBarPx = size.height
@@ -799,11 +812,59 @@ private fun CopySheet(
     }
 }
 
+/**
+ * The editor's toolbar, Jon's own Emacs toolbar (suderman-toolbar.el) with its icons: sticky Ctrl and Meta, the previous
+ * and next buffer, IBuffer, Dirvish, isearch (C-s), Meow's keypad (SPC), Tab and Esc. Keys go to Emacs through the
+ * terminal; the buffer commands run in June's terminal frame by name (june-terminal-commands).
+ */
 @Composable
-private fun KeyRow(view: TerminalView, barBg: Color, off: Color, on: Color, rule: Color) {
-    var ctrl by remember { mutableStateOf(false) }
-    var alt by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { view.onModifiersUsed = { ctrl = false; alt = false } }
+private fun EditorTools(
+    view: TerminalView, ink: Color, lit: Color, ctrl: Boolean, alt: Boolean,
+    setCtrl: (Boolean) -> Unit, setAlt: (Boolean) -> Unit, command: (String) -> Unit, modifier: Modifier,
+) {
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        @Composable
+        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean = false, act: () -> Unit) = Box(
+            Modifier.weight(1f).heightIn(min = 46.dp).clickable(onClick = act), contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(34.dp).then(if (on) Modifier.background(lit.copy(alpha = 0.28f), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = if (on) lit else ink)
+            }
+        }
+        tool(ToolControl, "Ctrl", ctrl) { setCtrl(!ctrl) }
+        tool(ToolMeta, "Meta", alt) { setAlt(!alt) }
+        tool(ToolPrevious, "Previous buffer") { setCtrl(false); setAlt(false); command("previous") }
+        tool(ToolNext, "Next buffer") { setCtrl(false); setAlt(false); command("next") }
+        tool(ToolBuffers, "IBuffer") { setCtrl(false); setAlt(false); command("buffers") }
+        tool(ToolFiles, "Dirvish") { setCtrl(false); setAlt(false); command("files") }
+        tool(ToolSearch, "Search the buffer") { view.press(38, 2, "s", 's'.code) }
+        tool(ToolKeypad, "Meow keypad") { view.press(63, 0, " ", ' '.code) }
+        tool(ToolTab, "Tab") { view.press(64, 0) }
+        tool(ToolEscape, "Esc") { view.press(120, 0) }
+    }
+}
+
+/** Jon's toolbar icons (his Emacs config's assets/toolbar), stroked at 2 with round ends as they are there. */
+private fun strokeIcon(name: String, path: String) = androidx.compose.ui.graphics.vector.ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+    .addPath(
+        androidx.compose.ui.graphics.vector.PathParser().parsePathString(path).toNodes(),
+        stroke = androidx.compose.ui.graphics.SolidColor(Color.White), strokeLineWidth = 2f,
+        strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round, strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+    )
+    .build()
+private val ToolControl by lazy { strokeIcon("Control", "M18 12a6 6 0 1 1-12 0a6 6 0 1 1 12 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1") }
+private val ToolMeta by lazy { strokeIcon("Meta", "M12 2.5 21.5 12 12 21.5 2.5 12ZM12 12h.01") }
+private val ToolPrevious by lazy { strokeIcon("Previous", "M20 12H4M11 5l-7 7 7 7") }
+private val ToolNext by lazy { strokeIcon("Next", "M4 12h16M13 5l7 7-7 7") }
+private val ToolBuffers by lazy { strokeIcon("Buffers", "M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3") }
+private val ToolFiles by lazy { strokeIcon("Files", "M2.5 6a2 2 0 0 1 2-2h4.5l2.5 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z") }
+private val ToolSearch by lazy { strokeIcon("Search", "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5") }
+private val ToolKeypad by lazy { strokeIcon("Keypad", "M4.5 3h4A1.5 1.5 0 0 1 10 4.5v4A1.5 1.5 0 0 1 8.5 10h-4A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3ZM15.5 3h4A1.5 1.5 0 0 1 21 4.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 14 8.5v-4A1.5 1.5 0 0 1 15.5 3ZM4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 8.5 21h-4A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14ZM15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5Z") }
+private val ToolTab by lazy { strokeIcon("Tab", "M5 6l6 6-6 6M18 5v14") }
+private val ToolEscape by lazy { strokeIcon("Escape", "M4 12a8 8 0 1 0 8-8M10.5 10.5 3.5 3.5M3.5 8.5v-5h5") }
+
+@Composable
+private fun KeyRow(view: TerminalView, barBg: Color, off: Color, on: Color, rule: Color, ctrl: Boolean, alt: Boolean, setCtrl: (Boolean) -> Unit, setAlt: (Boolean) -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
     Row(Modifier.fillMaxWidth().background(barBg).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         @Composable
@@ -812,8 +873,8 @@ private fun KeyRow(view: TerminalView, barBg: Color, off: Color, on: Color, rule
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         key("esc") { view.press(120, 0) }
-        key("ctrl", ctrl) { ctrl = !ctrl; view.ctrl = ctrl }
-        key("alt", alt) { alt = !alt; view.alt = alt }
+        key("ctrl", ctrl) { setCtrl(!ctrl) }
+        key("alt", alt) { setAlt(!alt) }
         key("tab") { view.press(64, 0) }
         key("⇧tab") { view.press(64, 1) }
         key("←") { view.press(76, 0) }

@@ -103,7 +103,7 @@ export type Request =
 	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs (src/editor.ts). */
 	| { op: "edit"; requestId: string; link: string }
 	/** The buffers of June's terminal Emacs frame (src/editor.ts buffers), first showing SWITCH or saving the one on show. */
-	| { op: "buffers"; requestId: string; switch?: string; save?: boolean }
+	| { op: "buffers"; requestId: string; switch?: string; save?: boolean; command?: string }
 	/** Devices allowed on the WebSocket: Unix socket only. `add` answers with the new token, once. */
 	| { op: "device"; requestId: string; action: "add" | "list" | "revoke"; name?: string }
 	/** A device's offer to act on itself for June's `phone` tool, until the connection closes: WebSocket only. */

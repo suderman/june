@@ -404,13 +404,15 @@ class Link(private val context: Context) {
     var editorBuffers: JSONArray by mutableStateOf(JSONArray())
         private set
     private val buffersAsks = mutableMapOf<String, Boolean>()
-    fun askBuffers(name: String = "", save: Boolean = false) {
+    fun askBuffers(name: String = "", save: Boolean = false, command: String = "") {
         if (!buffersSupported) return
         val id = requestId()
         val request = JSONObject().put("op", "buffers")
         if (name.isNotEmpty()) request.put("switch", name)
         if (save) request.put("save", true)
-        if (send(request, id)) buffersAsks[id] = name.isNotEmpty() || save
+        // The editor toolbar's buffer commands, by name (june-terminal-commands): previous, next, buffers, files.
+        if (command.isNotEmpty()) request.put("command", command)
+        if (send(request, id)) buffersAsks[id] = name.isNotEmpty() || save || command.isNotEmpty()
     }
     /** Its terminal was closed (Close pane): the next Editor tab starts another. */
     fun editorClosed() { editorTarget = null }

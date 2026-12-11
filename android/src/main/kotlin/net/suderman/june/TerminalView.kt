@@ -98,6 +98,13 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     private var selectionColor = colors.selection
     private var palette = colors.ansi
 
+    /**
+     * Whether the selection is a find's match, drawn in [MATCH_BG] with [MATCH_FG] text so it stands out (Jon,
+     * 2026-12-10: the selection's own colour was too faint for it); a selection by hand keeps the theme's colour.
+     */
+    var matching = false
+        set(value) { if (field != value) { field = value; postInvalidateOnAnimation() } }
+
     /** Apply a new palette; takes effect on background immediately and on native cells at next reset/attach. */
     fun setColors(colors: TerminalColors): Boolean {
         if (colors.background == background && colors.foreground == foreground && colors.cursor == cursorColor) return false
@@ -268,7 +275,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = (paddingLeft + offsetX).toFloat()
         val top = paddingTop.toFloat()
-        val selectedBg = selectionColor
+        val selectedBg = if (matching) MATCH_BG else selectionColor
         if (runChars.size < cs) runChars = CharArray(cs)
         // Style flags that affect glyph rendering: bold, italic, strikethrough, underline.
         val styleMask = 1 or 2 or (1 shl 5) or (1 shl 7)
@@ -329,9 +336,10 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                 runLen = 0
             }
             for (x in 0 until cellsRead) {
-                val fg = b.int
+                val cellFg = b.int
                 b.int // bg
                 val flags = b.short.toInt()
+                val fg = if (matching && flags and (1 shl 8) != 0) MATCH_FG else cellFg
                 val len = b.short.toInt() and 0xFFFF
                 val pos = b.position()
                 b.position(pos + len)
@@ -686,6 +694,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     }
 
     companion object {
+        /** A find's match: amber under near-black text, as a browser's find shows it. */
+        const val MATCH_BG = 0xFFFFC857.toInt()
+        const val MATCH_FG = 0xFF14161F.toInt()
         const val DEFAULT_SP = 12.5f
         const val MIN_SP = 8.5f
         const val MAX_SP = 22f

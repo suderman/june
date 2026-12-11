@@ -44,19 +44,29 @@ export function editForm(path: string | undefined, search: string, lisp = LISP, 
  * The Lisp that lists the terminal frame's buffers, first showing SWITCH (a buffer's name) or saving the one on show:
  * a buffer's name is only ever a Lisp string, never read as code.
  */
-export function buffersForm(switchTo: string | undefined, save: boolean, lisp = LISP): string {
+export function buffersForm(switchTo: string | undefined, save: boolean, lisp = LISP, command?: EditorCommand): string {
 	const q = (s: string) => JSON.stringify(s);
-	return `(progn (unless (fboundp 'june-terminal-buffers) (load ${q(lisp)} nil t t)) (june-terminal-buffers ${switchTo ? q(switchTo) : "nil"} ${save ? "t" : "nil"}))`;
+	// june-terminal-command is the newer of the two, so a daemon that has only june-terminal-buffers loads the file again.
+	const load = `(unless (fboundp 'june-terminal-command) (load ${q(lisp)} nil t t))`;
+	if (command) return `(progn ${load} (june-terminal-command ${q(command)}))`;
+	return `(progn ${load} (june-terminal-buffers ${switchTo ? q(switchTo) : "nil"} ${save ? "t" : "nil"}))`;
 }
+
+/** The editor toolbar's commands, which june-terminal-commands runs in the terminal frame. */
+export const EDITOR_COMMANDS = ["previous", "next", "buffers", "files"] as const;
+export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
 
 export type EditorBuffer = { name: string; file: string; modified: boolean; current: boolean };
 
-/** The terminal frame's buffers (june-terminal-buffers), after switching to SWITCH or saving the one on show. */
-export async function buffers(options: { switch?: string; save?: boolean; run?: Run; lisp?: string } = {}): Promise<EditorBuffer[]> {
+/**
+ * The terminal frame's buffers (june-terminal-buffers), after switching to SWITCH, saving the one on show, or running
+ * the toolbar's COMMAND there.
+ */
+export async function buffers(options: { switch?: string; save?: boolean; command?: EditorCommand; run?: Run; lisp?: string } = {}): Promise<EditorBuffer[]> {
 	const run = options.run ?? runProcess;
 	let out: string;
 	try {
-		out = await run(["emacsclient", "-s", EDITOR_DAEMON, "-e", buffersForm(options.switch, options.save === true, options.lisp)], 10_000);
+		out = await run(["emacsclient", "-s", EDITOR_DAEMON, "-e", buffersForm(options.switch, options.save === true, options.lisp, options.command)], 10_000);
 	} catch (error) {
 		const why = String((error as Error & { stderr?: string }).stderr || (error as Error).message).trim().split("\n").pop()!;
 		throw new Error(why.replace(/^.*\*ERROR\*:\s*/, "").slice(0, 200) || "Emacs did not answer");

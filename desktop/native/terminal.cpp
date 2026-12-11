@@ -159,6 +159,8 @@ TerminalScreen::TerminalScreen(QQuickItem* parent) : QQuickPaintedItem(parent) {
   setAcceptHoverEvents(true);
   setActiveFocusOnTab(true);
   setOpaquePainting(true);
+  // A colour set while the grid is on show, such as a find's match colours, repaints it.
+  connect(this, &TerminalScreen::colorsChanged, this, [this] { update(); });
   m_font.setFamily("monospace");
   m_font.setStyleHint(QFont::TypeWriter);
   m_font.setPixelSize(14);
@@ -996,7 +998,10 @@ void TerminalScreen::paint(QPainter* p) {
       c.bg = Qc(bg);
       if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(c.fg, c.bg);
       if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) c.fg = Blend(c.fg, c.bg, 0.6);
-      if (selected) c.bg = m_selection;
+      if (selected) {
+        c.bg = m_selection;
+        if (m_selectionText.alpha() > 0) c.fg = m_selectionText;
+      }
       c.face = ((style.flags & GHOSTTY_STYLE_FLAG_BOLD) ? 1 : 0) | ((style.flags & GHOSTTY_STYLE_FLAG_ITALIC) ? 2 : 0);
       c.underline = GHOSTTY_STYLE_UNDERLINE(style) != 0;
       c.strike = style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH;

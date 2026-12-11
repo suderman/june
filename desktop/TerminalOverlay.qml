@@ -60,6 +60,8 @@ Item {
   // one (NAME) or to save the one on show (SAVE). Its switcher lists them (Jon, 2026-12-10).
   property var buffers: []
   signal buffer(string name, bool save)
+  // The editor toolbar's buffer commands, by name (june-terminal-commands).
+  signal editorCommand(string name)
   readonly property var shownBuffer: buffers.find(b => b.current) ?? null
   property string bufferQuery: ""
   readonly property var bufferPicks: buffers.filter(b => { const q = bufferQuery.trim().toLowerCase(); return q === "" || (b.name + " " + b.file).toLowerCase().includes(q); })
@@ -467,6 +469,9 @@ Item {
         if (item.leave) item.leave.connect(() => overlay.leave());
         item.modal = Qt.binding(() => !overlay.editor);
         item.composing = Qt.binding(() => !overlay.editor);
+        item.tooling = Qt.binding(() => overlay.editor);
+        if (item.command) item.command.connect(name => overlay.editorCommand(name));
+        if (item.help) item.help.connect(() => overlay.help());
         item.held = Qt.binding(() => overlay.helpOpen);
         if (item.normalKey) item.normalKey.connect(res => overlay.normalKey(res));
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");

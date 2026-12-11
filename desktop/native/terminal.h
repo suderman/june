@@ -30,6 +30,8 @@ class TerminalScreen : public QQuickPaintedItem {
   Q_PROPERTY(QColor background MEMBER m_bg NOTIFY colorsChanged)
   Q_PROPERTY(QColor cursorColor MEMBER m_cursor NOTIFY colorsChanged)
   Q_PROPERTY(QColor selectionColor MEMBER m_selection NOTIFY colorsChanged)
+  // Text in selected cells, for a find's match on a bright selection; transparent (the default) keeps each cell's own.
+  Q_PROPERTY(QColor selectionText MEMBER m_selectionText NOTIFY colorsChanged)
   // The first of the 256 colours (the 16 ANSI ones); the rest stay Ghostty's.
   Q_PROPERTY(QVariantList ansi MEMBER m_ansi NOTIFY colorsChanged)
   Q_PROPERTY(int cols READ cols NOTIFY gridChanged)
@@ -171,6 +173,7 @@ class TerminalScreen : public QQuickPaintedItem {
   QString m_title;
 
   QColor m_fg{0xE4, 0xE8, 0xF2}, m_bg{0x1B, 0x1E, 0x2B}, m_cursor{0x89, 0xB4, 0xFA}, m_selection{0x3B, 0x4F, 0x7A};
+  QColor m_selectionText{Qt::transparent};
   QVariantList m_ansi;
 
   friend void OnTerminalWrite(GhosttyTerminal, void*, const uint8_t*, size_t);

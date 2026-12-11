@@ -811,6 +811,9 @@ FloatingWindow {
     onGuiEditor: win.shell.launchApp("editor")
     buffers: win.shell.editorBuffers
     onBuffer: (name, save) => win.shell.askBuffers(name, save)
+    onEditorCommand: name => win.shell.askBuffers("", false, name)
+    helpOpen: win.helpOpen
+    onHelp: win.helpOpen = !win.helpOpen
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

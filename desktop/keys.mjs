@@ -585,6 +585,29 @@ export function helpSections(surface, column, sheet) {
 			},
 		];
 	}
+	if (column === "editor") {
+		return [
+			{
+				title: "Editor · Emacs has the keys",
+				rows: [
+					["q", "back to the desk (Meow NORMAL)"],
+					["Super+[ / ]", "June's other terminals"],
+					["Super+= / -", "bigger / smaller text"],
+				],
+			},
+			{
+				title: "Toolbar",
+				rows: [
+					["Ctrl / Meta", "the next key with Control / Meta"],
+					["← / →", "previous / next buffer"],
+					["buffers / folder", "IBuffer / Dirvish"],
+					["magnifier", "search the buffer (C-s)"],
+					["keypad", "Meow's keypad (SPC)"],
+					["◀ ▲ ▼ ▶ ⇥ ↺ ↵", "arrows, Tab, Esc, Return"],
+				],
+			},
+		];
+	}
 	if (column === "terminal") {
 		return [
 			{

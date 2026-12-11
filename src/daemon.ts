@@ -68,7 +68,7 @@ import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
-import { buffers, edit, editors } from "./editor.ts";
+import { EDITOR_COMMANDS, buffers, edit, editors } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
 import { hostSocket, PreferredEngine } from "./host.ts";
@@ -782,8 +782,11 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			}
 			case "buffers": {
 				const name = typeof request.switch === "string" && request.switch !== "" ? request.switch.slice(0, 500) : undefined;
-				const list = await buffers({ switch: name, save: request.save === true });
-				if (name || request.save === true) scope.log.info("editor_buffers", { switched: name !== undefined, saved: request.save === true, device: device ?? "socket" });
+				// The editor toolbar's commands, by name; Emacs runs only those (june-terminal-commands).
+				const command = EDITOR_COMMANDS.find((c) => c === request.command);
+				if (request.command !== undefined && !command) throw new Error(`no editor command called ${String(request.command).slice(0, 40)}`);
+				const list = await buffers({ switch: name, save: request.save === true, command });
+				if (name || request.save === true || command) scope.log.info("editor_buffers", { switched: name !== undefined, saved: request.save === true, command: command ?? "", device: device ?? "socket" });
 				return send({ type: "buffers", requestId: request.requestId, buffers: list });
 			}
 			case "june": {

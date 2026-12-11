@@ -41,8 +41,19 @@ Item {
   // June's until i or a gives the compose bar the keyboard, or I or A gives it to the program (typing); Esc comes back
   // from either, and Shift+Esc is the program's Escape. The editor has neither: Emacs is modal of its own and keeps Esc.
   property bool modal: false
-  // The compose bar; the editor has none (Jon: "to emacs" was no use there).
+  // The compose bar; the editor has none (Jon: "to emacs" was no use there), but its toolbar in the same place.
   property bool composing: true
+  property bool tooling: false
+  // Modifiers (Qt's) the toolbar's Ctrl and Meta hold for the next key, from the toolbar or the keyboard.
+  property int sticky: 0
+  // The toolbar's buffer commands, by name, and its cheatsheet button.
+  signal command(string name)
+  signal help()
+  function tool(key, mods, text) {
+    screen.press(key, mods | sticky, text);
+    sticky = 0;
+    screen.forceActiveFocus();
+  }
   property bool typing: false
   // The cheatsheet is up: the next key puts it away.
   property bool held: false
@@ -153,15 +164,23 @@ Item {
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
-    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 : 10
+    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
     fontFamily: "CommitMono"
     fontSize: pane.fontSize
     // Before the screen encodes the key for the program.
-    Keys.onPressed: event => { if (pane.appKey(event) || pane.screenKey(event)) event.accepted = true; }
+    Keys.onPressed: event => {
+      if (pane.appKey(event) || pane.screenKey(event)) { event.accepted = true; return; }
+      // The toolbar's Ctrl or Meta, held for this key.
+      const lone = [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_AltGr].includes(event.key);
+      if (pane.sticky !== 0 && !lone) { pane.tool(event.key, event.modifiers, event.text); event.accepted = true; }
+    }
     foreground: pane.colors.fg
     background: pane.colors.bg
     cursorColor: pane.colors.cursor
-    selectionColor: pane.colors.selection
+    // A find's match in amber under dark text, as a browser's find shows it (Jon, 2026-12-10: the selection's colour
+    // was too faint). A module without selectionText keeps each cell's light text, so it gets a darker amber.
+    selectionColor: !pane.finding ? pane.colors.selection : ("selectionText" in screen) ? "#FFC857" : "#A15C00"
+    Component.onCompleted: if ("selectionText" in screen) screen.selectionText = Qt.binding(() => pane.finding ? "#14161F" : "transparent")
     // A click on the grid types into the program, as in any terminal (Jon, 2026-12-10); a drag still selects, and
     // keeps the mode. Before the screen's own handling, which takes focus and may report the click to the program.
     TapHandler {
@@ -266,6 +285,21 @@ Item {
   }
   Timer { id: enterLater; interval: 60; onTriggered: screen.press(Qt.Key_Return, 0, "\r") }
 
+  EditorBar {
+    id: tools
+    objectName: "editorBar"
+    visible: pane.tooling
+    width: Math.min(parent.width - 20, Theme.stripWidth - 32)
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: pane.composeBottom
+    colors: pane.colors
+    sticky: pane.sticky
+    onToggle: modifier => { pane.sticky ^= modifier; screen.forceActiveFocus(); }
+    onKey: (key, mods, text) => pane.tool(key, mods, text)
+    onCommand: name => { pane.sticky = 0; pane.command(name); screen.forceActiveFocus(); }
+    onHelp: pane.help()
+  }
   TerminalCompose {
     id: compose
     objectName: "terminalCompose"
@@ -351,7 +385,7 @@ Item {
     visible: pane.note !== ""
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: pane.composing ? compose.height + 22 : 22
+    anchors.bottomMargin: pane.composing ? compose.height + 22 : pane.tooling ? tools.height + 22 : 22
     width: noteText.implicitWidth + 24
     height: noteText.implicitHeight + 12
     radius: height / 2

@@ -315,6 +315,29 @@ buffer on show is saved first."
       (json-encode (vconcat (mapcar (lambda (buffer) (june--buffer-row buffer current))
                                     (seq-take shown 80)))))))
 
+(defconst june-terminal-commands
+  '(("previous" previous-buffer)
+    ("next" next-buffer)
+    ("buffers" suderman/ibuffer-toggle ibuffer)
+    ("files" suderman/dirvish dirvish dired-jump))
+  "The commands June's editor toolbar may run in her terminal frame, by name.
+Each name runs the first of its commands that is defined, so a config's own
+IBuffer toggle or Dirvish comes first and Emacs's own stands in without it.")
+
+(defun june-terminal-command (name)
+  "Run the toolbar command NAME (see `june-terminal-commands') in June's
+terminal frame, then return its buffers as `june-terminal-buffers' does.
+Only those names run; anything else is refused."
+  (let* ((frame (or (june--terminal-frame)
+                    (user-error "No terminal frame for June's links yet")))
+         (command (or (seq-find #'commandp (cdr (assoc name june-terminal-commands)))
+                      (user-error "No toolbar command called %s" name))))
+    (with-selected-frame frame
+      (with-selected-window (frame-selected-window frame)
+        (call-interactively command)))
+    (redisplay t)
+    (june-terminal-buffers)))
+
 (defun june-open-terminal-id (id)
   "Open the Org heading with ID in June's terminal frame, as a file link opens."
   (let ((place (june--id-place id)))
