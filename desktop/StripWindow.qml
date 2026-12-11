@@ -307,6 +307,23 @@ FloatingWindow {
     }
     if (out) win.enterNormal();
   }
+  // Whether NAME's column has a sheet up: June's page or her calendar and search, or a board's sheet.
+  function sheetOn(name) {
+    if (name === "chat") return win.shell.pageOpen || masthead.browseOpen;
+    return (name === "agents" ? activeAgentsBoard() : activeProjectsBoard()).sheetOpen;
+  }
+  // A page's icon pressed where that page already shows: a sheet up on it goes away, as June's list's chat puts her page
+  // away (Jon, 2026-12-11: the click was otherwise pointless); with none, the page goes home as before.
+  function pageAgain(name) {
+    if (name === "chat") {
+      if (win.sheetOn("chat")) { masthead.closeBrowse(); win.shell.pageOpen = false; }
+      else win.shell.backToToday();
+      return;
+    }
+    const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
+    if (board.sheetOpen) { while (board.dismissSheet()) {} }
+    else board.resetHome();
+  }
   // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
   function openLens(page, lens) {
     // Any choice but search puts the calendar and search away (Jon, 2026-12-11: it stayed open).
@@ -711,11 +728,8 @@ FloatingWindow {
       onChooseTab: name => {
         // From the terminal, a tab only leaves it for that page.
         if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
-        else if (win.tab === name) {
-          if (name === "agents") narrowAgents.resetHome();
-          else if (name === "projects") narrowProjects.resetHome();
-          else if (name === "chat") win.shell.backToToday();
-        } else win.shell.windowTab = name;
+        else if (win.tab === name) win.pageAgain(name);
+        else win.shell.windowTab = name;
       }
       onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
     }
@@ -842,11 +856,8 @@ FloatingWindow {
     onLens: (page, lens) => win.openLens(page, lens)
     onChooseTab: name => {
       if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
-      else if (win.focusColumn === name) {
-        if (name === "agents") wideAgents.resetHome();
-        else if (name === "projects") wideProjects.resetHome();
-        else win.shell.backToToday();
-      }
+      // Every column shows, so a sheet up on this one goes whether or not it has the keys.
+      else if (win.focusColumn === name || win.sheetOn(name)) win.pageAgain(name);
       win.focusColumn = name;
     }
     onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }

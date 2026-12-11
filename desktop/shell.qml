@@ -1683,6 +1683,18 @@ ShellRoot {
       if (out) window.enterNormal();
     }
     function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
+    // A page's icon pressed where that page already shows: a sheet up on it goes away (Jon, 2026-12-11); with none, the
+    // page goes home as before.
+    function pageAgain(name) {
+      if (name === "chat") {
+        if (root.pageOpen || masthead.browseOpen) { masthead.closeBrowse(); root.pageOpen = false; }
+        else root.backToToday();
+        return;
+      }
+      const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
+      if (board.sheetOpen) { while (board.dismissSheet()) {} }
+      else board.resetHome();
+    }
     // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
     function openLens(page, lens) {
       // Any choice but search puts the calendar and search away.
@@ -2213,11 +2225,8 @@ ShellRoot {
             onChooseTab: name => {
               // From the terminal, a tab only leaves it for that page.
               if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }
-              else if (root.overlayTab === name) {
-                if (name === "agents") overlayAgents.resetHome();
-                else if (name === "projects") overlayProjects.resetHome();
-                else if (name === "chat") root.backToToday();
-              } else root.overlayTab = name;
+              else if (root.overlayTab === name) window.pageAgain(name);
+              else root.overlayTab = name;
             }
             onLaunch: app => { if (app === "terminal") root.openTerminal(); else if (root.openApp(app)) root.hide(); }
           }

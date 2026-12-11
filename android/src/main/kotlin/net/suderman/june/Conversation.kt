@@ -461,10 +461,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     onEditor = { link.openEditor() },
                 ) { page ->
                     if (board == page) {
+                        // The tab of the page on show: a sheet up on it goes away (Jon, 2026-12-11), as the desktop's
+                        // icons do; with none, the page goes home as before.
+                        val floorSheets = listOf("floorTask", "floorTaskView", "floorClanker", "floorNew", "floorHost")
                         when (page) {
-                            chatPage - 1 -> agentsReset++
-                            chatPage -> { browsing = false; link.backToToday() }
-                            chatPage + 1 -> projectsReset++
+                            chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
+                            chatPage -> if (pageOpen || browsing) { pageOpen = false; browsing = false } else link.backToToday()
+                            chatPage + 1 -> if ("deskTask" in places.parts) { places.parts.remove("deskTask"); places.parts.remove("deskTaskView") } else projectsReset++
                         }
                     } else pages.launch { pager.animateScrollToPage(first + page) }
                 }
