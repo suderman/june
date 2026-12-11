@@ -118,4 +118,21 @@ class NavTest {
         assertEquals("properties", n.parts["floorTaskView"])
         assertEquals("Fix it" to "floor · activity · sessions", Nav.describe(at("agents", "floorTask" to "id:a", "floorTaskView" to "dialog"), floorTask = "Fix it").let { it["title"] to it["detail"] })
     }
+
+    @Test fun junesSearchIsOnePlaceAndBackFromAHitReturnsToIt() {
+        val days = at("chat", "june" to "days")
+        val n = walk(days, at("chat", "june" to "days", "juneSearch" to "1", "juneQuery" to "bo"), at("chat", "june" to "days", "juneSearch" to "1", "juneQuery" to "boat", "juneHit" to "38100"))
+        assertEquals(1, n.at)
+        // The hit opens its moment, the search put away in the same step.
+        n.take(at("chat", "june" to "days", "day" to "2026-11-17", "moment" to "38100"))
+        assertEquals(2, n.at)
+        n.parts["june"] = "days"
+        assertTrue(n.back())
+        assertEquals("boat", n.target["juneQuery"])
+        assertEquals("38100", n.target["juneHit"])
+        // What Conversation puts back itself stays out of the pages' parts.
+        assertEquals(mapOf("june" to "days"), n.parts.toMap())
+        assertEquals("“boat”" to "search · Nov 17", Nav.describe(at("chat", "juneSearch" to "1", "juneQuery" to "boat", "day" to "2026-11-17")).let { it["title"] to it["detail"] })
+        assertEquals("Nov 17 · a moment", Nav.describe(at("chat", "day" to "2026-11-17", "moment" to "1"))["detail"])
+    }
 }

@@ -18,7 +18,9 @@ import kotlin.reflect.KProperty
  * records the place whenever it changes, and goes to [target]'s page, day and session when [seq] counts a step. One
  * lives as long as the app (ConversationActivity.nav), through the screen's being made again. Each place also carries
  * the menu's title and detail for it ([describe]), which are not part of it: a long press on an arrow lists the places
- * that way ([menu]) to jump straight to one ([jump]).
+ * that way ([menu]) to jump straight to one ([jump]). June's search is a place too, as on the desktop: its words, the day
+ * it keeps and the hit last opened ride along ([ASIDE]), so typing updates one place, and a moment opened is part of its
+ * place, so back from it returns to the hits.
  */
 class Nav {
     private var entries: List<Map<String, String>> = emptyList()
@@ -149,10 +151,10 @@ class Nav {
         const val LIMIT = 100
         private const val PENDING_MS = 1500L
         /** What Conversation reads into the place from outside the parts, and puts back itself. */
-        val OUTSIDE = setOf("page", "day", "terminal")
+        val OUTSIDE = setOf("page", "day", "terminal", "moment", "juneSearch")
 
-        /** What names a place without being part of it: the menu's title and detail. */
-        val ASIDE = setOf("title", "detail")
+        /** What names a place without being part of it: the menu's title and detail, and June's search words, day and hit. */
+        val ASIDE = setOf("title", "detail", "juneQuery", "juneFilter", "juneHit")
 
         /** The same place, whatever its title (the wide desktop's focus the phone does not have); empty parts are none. */
         fun same(a: Map<String, String>, b: Map<String, String>): Boolean =
@@ -192,9 +194,10 @@ class Nav {
                 place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to join("terminal", if (has("terminalTask")) "task" else "")
                 place["page"] == "editor" -> "Editor" to ""
                 place["juneSheet"] == "1" -> "June's page" to day
+                place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)
                 place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
                 place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"])) else "Desk" to deskLens
-                else -> "June" to day.ifEmpty { "today" }
+                else -> "June" to join(day.ifEmpty { "today" }, if (has("moment")) "a moment" else "")
             }
             return place + mapOf("title" to line.first, "detail" to line.second)
         }

@@ -1243,7 +1243,7 @@ private fun toggleToken(csv: String, key: String): String {
  * turned up nothing; × clears them.
  */
 @Composable
-internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", onEnter: () -> Unit) {
+internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", fieldModifier: Modifier = Modifier, onEnter: () -> Unit) {
     val p = palette
     Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Canvas(Modifier.size(16.dp)) {
@@ -1254,7 +1254,7 @@ internal fun DeskField(text: String, onText: (String) -> Unit, palette: Look.Pal
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (text.isEmpty()) Text(placeholder, style = p.type.body.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             androidx.compose.foundation.text.BasicTextField(
-                text, onText, Modifier.fillMaxWidth().semantics { contentDescription = placeholder.trimEnd('…') },
+                text, onText, Modifier.fillMaxWidth().then(fieldModifier).semantics { contentDescription = placeholder.trimEnd('…') },
                 singleLine = true,
                 textStyle = p.type.body.copy(color = p.pageInk),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(p.pageInk),

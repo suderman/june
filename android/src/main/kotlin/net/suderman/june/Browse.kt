@@ -2,38 +2,55 @@ package net.suderman.june
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -41,10 +58,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// Browsing June's history by day on the phone, as the desktop's masthead and Browse.qml do: the date under the status
-// line steps between days with conversation and opens a calendar with them marked, and a search whose hits update as
-// Jon types. Inline in the sheet rather than a dialog, which the assistant session cannot show. See "Browse June's
-// history by day" in docs/interfaces.org.
+// June's days lens on the phone, as the desktop's (JuneDays.qml, JuneFind.qml; Jon, 2026-12-11): her masthead switches
+// between chat and days; days has a week strip in place of her status rail, built as the desk's agenda rail, and the
+// compose bar turns into a search of all she and Jon have said. Typing fills her column with the hits under each day's
+// rule; a tap opens that moment, and back returns to the hits with it marked (Nav.kt). The field taken with nothing
+// typed shows the month. See "Browse June's history by day" in docs/interfaces.org.
 
 private val LABEL = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.CANADA)
 private val LABEL_YEAR = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.CANADA)
@@ -62,132 +80,233 @@ fun stepDay(days: List<String>, date: String, direction: Int, today: String): St
 }
 
 /**
- * Whether a calendar day opens: today always, which the phone keeps; online, any day with conversation; offline, only
- * the days kept on the phone, the same ones ‹ and › step between.
+ * Whether a day opens: today always, which the phone keeps; online, any day with conversation; offline, only the days
+ * kept on the phone.
  */
 fun dayOpens(key: String, today: String, linked: Boolean, said: Set<String>, cached: Collection<String>): Boolean =
     key == today || if (linked) key in said else key in cached
 
-/** The day on show and the ways to move: ‹ and › between days with conversation, the date to browse, and back to today. */
-@Composable
-fun DayBar(link: Link, palette: Look.Palette, browsing: Boolean, toggle: () -> Unit) {
-    val past = link.past
-    val current = past?.date ?: link.today
-    val days = if (link.status is LinkStatus.Linked) link.days.map { it.first } else link.cachedDayDates
-    val before = if (current.isEmpty()) days.maxOrNull() else stepDay(days, current, -1, link.today)
-    val after = if (past == null) null else stepDay(days, current, 1, link.today)
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("‹", fontSize = 20.sp, color = if (before != null) palette.pageInk else palette.muted.copy(alpha = 0.3f), modifier = Modifier.clickable(enabled = before != null) { before?.let(link::openDay) }.padding(horizontal = 6.dp))
-        Text(
-            (if (past != null) dayLabel(current, link.today) else "today") + if (browsing) " ▴" else " ▾",
-            fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (past != null) palette.accent else palette.muted,
-            modifier = Modifier.clickable(onClick = toggle).padding(vertical = 4.dp),
-        )
-        if (after != null) Text("›", fontSize = 20.sp, color = palette.pageInk, modifier = Modifier.clickable { link.openDay(after) }.padding(horizontal = 6.dp))
-        if (past != null) Text("back to today", fontSize = 14.sp, color = palette.muted, modifier = Modifier.clickable { link.backToToday() }.padding(vertical = 4.dp))
+/** DATE moved N days, as strip.mjs shiftDay. */
+fun shiftDay(date: String, n: Int): String = runCatching { LocalDate.parse(date).plusDays(n.toLong()).toString() }.getOrDefault(date)
+
+/** The search's words in TEXT marked in COLOUR, case ignored, as strip.mjs markWords marks them on the desktop. */
+fun markWords(text: String, query: String, colour: Color): AnnotatedString {
+    val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return AnnotatedString(text)
+    val pattern = Regex(words.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+    return buildAnnotatedString {
+        var at = 0
+        for (m in pattern.findAll(text)) {
+            append(text.substring(at, m.range.first))
+            withStyle(SpanStyle(color = colour, fontWeight = FontWeight.Bold)) { append(m.value) }
+            at = m.range.last + 1
+        }
+        append(text.substring(at))
     }
+}
+
+/** A row of the hits: a day's rule (DAY) or a hit (HIT, its index among the hits shown). */
+data class HitRow(val day: String = "", val hit: Int = -1, val item: SearchHit? = null)
+
+/** The hits with a rule before each day's first, as JuneFind.qml lays them out. */
+fun hitRows(hits: List<SearchHit>): List<HitRow> {
+    val out = mutableListOf<HitRow>()
+    var day = ""
+    hits.forEachIndexed { i, h ->
+        if (h.date != day) { day = h.date; out += HitRow(day = h.date) }
+        out += HitRow(hit = i, item = h)
+    }
+    return out
+}
+
+/** The hits a day keeps: all of them for none. */
+fun keptHits(hits: List<SearchHit>, filter: String): List<SearchHit> = if (filter.isEmpty()) hits else hits.filter { it.date == filter }
+
+/**
+ * June's rail in her days lens: a week of days, each with dots for how much was said (strip.mjs weekStrip), or while a
+ * search is out (HITS) how many hits it has; the day on show, or the day the hits are kept to (FILTER), is filled. A tap
+ * opens a day, or picks the day whose hits show; ‹ and › page by week.
+ */
+@Composable
+internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, hits: List<SearchHit>?, filter: String, onPick: (String) -> Unit) {
+    val p = palette
+    val today = link.today
+    val shown = link.past?.date ?: today
+    val linked = link.status is LinkStatus.Linked
+    // The week's last day: today's week to start, and whichever week holds the day on show after that (strip.mjs weekEnd).
+    var end by remember { mutableStateOf("") }
+    LaunchedEffect(shown, today) {
+        if (today.isEmpty()) return@LaunchedEffect
+        val from = end.ifEmpty { today }
+        end = if (shown <= from && shown > shiftDay(from, -7)) from else minOf(shiftDay(shown, 3), today)
+    }
+    val d = decisions
+    val cells by produceState(emptyList<JSONObject>(), d, end, link.days, hits, filter, shown, today) {
+        if (d == null || end.isEmpty()) return@produceState
+        val days = JSONArray(link.days.map { JSONObject().put("date", it.first).put("count", it.second) })
+        val found = hits?.let { JSONArray(it.map { h -> JSONObject().put("date", h.date) }) }
+        value = runCatching { JSONArray(d.call("strip.weekStrip", days, end, today, if (hits == null) shown else filter, found)).objects() }.getOrDefault(value)
+    }
+    val said = link.days.filter { it.second > 0 }.map { it.first }.toSet()
+    val earlier = end.isNotEmpty() && link.days.any { it.first < shiftDay(end, -6) }
+    val later = end.isNotEmpty() && end < today
+    Column {
+        Row(Modifier.fillMaxWidth().height(70.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            WeekArrow("‹", earlier, p) { end = shiftDay(end, -7) }
+            for (c in cells) {
+                val date = c.optString("date")
+                val opens = if (hits != null) c.optBoolean("open") else dayOpens(date, today, linked, said, link.cachedDayDates)
+                val on = c.optBoolean("picked")
+                val shape = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(shape)
+                        .background(if (on) (if (p.neon) p.chipFill else p.pageInk.copy(alpha = 0.08f)) else Color.Transparent)
+                        .semantics { role = Role.Tab; selected = on }
+                        .clickable(enabled = opens) { onPick(date) }
+                        .alpha(if (opens || c.optBoolean("today")) 1f else 0.45f)
+                        .padding(bottom = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
+                ) {
+                    Text(c.optString("weekday").uppercase(), style = p.type.label.copy(fontSize = 9.sp, color = p.muted), maxLines = 1)
+                    Text(c.optInt("day").toString(), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = if (c.optBoolean("today")) p.accent else p.pageInk))
+                    Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        repeat(c.optInt("dots")) { Box(Modifier.size(5.dp).background(p.accent, if (p.console) RectangleShape else CircleShape)) }
+                    }
+                }
+            }
+            WeekArrow("›", later, p) { end = minOf(shiftDay(end, 7), today) }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(if (p.console) p.line else p.rule))
+    }
+}
+
+@Composable
+private fun WeekArrow(mark: String, can: Boolean, p: Look.Palette, onTap: () -> Unit) {
+    Box(
+        Modifier.width(26.dp).fillMaxHeight().semantics { role = Role.Button }.clickable(enabled = can, onClick = onTap).alpha(if (can) 1f else 0.3f),
+        contentAlignment = Alignment.Center,
+    ) { Text(mark, style = p.type.title.copy(color = p.pageInk)) }
 }
 
 /**
- * The day on show in June's masthead, as the desktop's: ‹ to the day before with conversation, the day (today, or the
- * past day in the accent) to open the calendar and search, › to the day after, and back to today from a past day.
+ * Her column while searching: with words, the hits under each day's rule (the day picked on the week strip keeps only
+ * its own), the one last opened (MARKED) outlined, a tap opening its moment; with the field taken and nothing typed, the
+ * month, where a dotted day opens.
  */
 @Composable
-internal fun DaySwitch(link: Link, palette: Look.Palette, browsing: Boolean, toggle: () -> Unit) {
+internal fun JuneFind(
+    link: Link, palette: Look.Palette, query: String, filter: String, marked: Long, list: LazyListState,
+    onDay: (String) -> Unit, onHit: (SearchHit) -> Unit, modifier: Modifier = Modifier,
+) {
     val p = palette
-    val past = link.past
-    val current = past?.date ?: link.today
-    val days = if (link.status is LinkStatus.Linked) link.days.map { it.first } else link.cachedDayDates
-    val before = if (current.isEmpty()) days.maxOrNull() else stepDay(days, current, -1, link.today)
-    val after = if (past == null) null else stepDay(days, current, 1, link.today)
-    val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
-    Row(
-        Modifier.clip(shape).border(1.5.dp, p.line, shape).heightIn(min = 36.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("‹", fontSize = 18.sp, color = if (before != null) p.pageInk else p.muted.copy(alpha = 0.3f), modifier = Modifier.clickable(enabled = before != null) { before?.let(link::openDay) }.padding(horizontal = 10.dp, vertical = 4.dp))
-        Text(
-            (if (past != null) dayLabel(current, link.today) else "today") + if (browsing) " ▴" else " ▾",
-            style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = if (past != null) p.accent else p.pageInk),
-            modifier = Modifier.clickable(onClick = toggle).padding(end = 10.dp, top = 8.dp, bottom = 8.dp),
-        )
-        if (after != null) Text("›", fontSize = 18.sp, color = p.pageInk, modifier = Modifier.clickable { link.openDay(after) }.padding(end = 10.dp, top = 4.dp, bottom = 4.dp))
-        if (past != null) Text("today", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = p.muted), modifier = Modifier.clickable { link.backToToday() }.padding(end = 10.dp, top = 8.dp, bottom = 8.dp))
+    val shape = if (p.console) RectangleShape else RoundedCornerShape(12.dp)
+    if (query.isBlank()) {
+        JuneMonth(link, p, onDay, modifier)
+        return
+    }
+    val hits = keptHits(link.hits, filter)
+    val rows = hitRows(hits)
+    val time = DateTimeFormatter.ofPattern("HH:mm", Locale.CANADA)
+    LazyColumn(modifier, state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(rows.size, key = { i -> rows[i].item?.let { "h${it.id}" } ?: "d${rows[i].day}" }) { i ->
+            val r = rows[i]
+            val h = r.item
+            if (h == null) SectionRule(if (r.day == link.today) "today" else dayLabel(r.day, link.today), Modifier.padding(top = if (i == 0) 0.dp else 8.dp))
+            else {
+                val on = h.id == marked
+                Column(
+                    Modifier.fillMaxWidth().clip(shape).background(p.surface, shape)
+                        .border(if (on) 2.dp else 1.5.dp, if (on) p.accent else p.rule, shape)
+                        .semantics { role = Role.Button; selected = on }
+                        .clickable { onHit(h) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val clock = Instant.ofEpochMilli(h.at).atZone(ZoneId.systemDefault()).format(time)
+                    Text(clock + " · " + (if (h.kind == "user") "you" else "June"), style = p.type.meta.copy(color = p.surfaceMuted))
+                    Text(markWords(h.text, query, p.accent), style = p.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp, color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        item(key = "note") {
+            val note = when {
+                hits.isEmpty() -> if (link.searchDone) "nothing found" else "searching…"
+                link.hitsMore -> "older hits left out; add words to narrow it"
+                else -> ""
+            }
+            if (note.isNotEmpty()) Text(note, Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp), style = p.type.meta.copy(color = p.muted), textAlign = TextAlign.Center)
+            else Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
-/** The calendar and the search, in place of the strip while open; choosing a day or a hit opens it and closes this. */
+/** The month the day on show is in: ‹ and › between months, today, and the days, those with conversation dotted. */
 @Composable
-fun Browse(link: Link, palette: Look.Palette, close: () -> Unit, modifier: Modifier = Modifier) {
-    var words by remember { mutableStateOf("") }
-    val shownDate = link.past?.date ?: link.today
-    var month by remember { mutableStateOf(runCatching { YearMonth.from(LocalDate.parse(shownDate)) }.getOrDefault(YearMonth.now())) }
+private fun JuneMonth(link: Link, p: Look.Palette, onDay: (String) -> Unit, modifier: Modifier) {
+    val shown = link.past?.date ?: link.today
+    val todayMonth = runCatching { YearMonth.from(LocalDate.parse(link.today)) }.getOrDefault(YearMonth.now())
+    var month by remember(shown) { mutableStateOf(runCatching { YearMonth.from(LocalDate.parse(shown)) }.getOrDefault(todayMonth)) }
     LaunchedEffect(Unit) { link.listDays() }
-    // Search a moment after the last key, so each letter does not send a request of its own.
     val linked = link.status is LinkStatus.Linked
-    LaunchedEffect(words, linked) {
-        if (words.isNotBlank()) kotlinx.coroutines.delay(250)
-        link.search(words)
-    }
     val counts = link.days.toMap()
-    Column(modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text(if (linked) "search what you and June said" else "Search needs a connection") }, enabled = linked, singleLine = true)
-        if (!linked || words.isBlank()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("‹", fontSize = 22.sp, color = palette.pageInk, modifier = Modifier.clickable { month = month.minusMonths(1) }.padding(horizontal = 12.dp))
-                Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.CANADA)), fontWeight = FontWeight.Bold, color = palette.pageInk, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                Text("›", fontSize = 22.sp, color = palette.pageInk, modifier = Modifier.clickable { month = month.plusMonths(1) }.padding(horizontal = 12.dp))
+    val round = if (p.console) RectangleShape else RoundedCornerShape(12.dp)
+    @Composable
+    fun Square(label: String, can: Boolean, width: androidx.compose.ui.unit.Dp = 44.dp, onTap: () -> Unit) {
+        Box(
+            Modifier.size(width, 44.dp).clip(round).background(p.surface, round).border(1.5.dp, p.rule, round)
+                .semantics { role = Role.Button }.clickable(enabled = can, onClick = onTap).alpha(if (can) 1f else 0.35f),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, style = (if (label.length > 1) p.type.button else p.type.title).copy(color = p.surfaceInk)) }
+    }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Square("‹", true) { month = month.minusMonths(1) }
+            Box(Modifier.weight(1f).height(44.dp).clip(round).background(p.surface, round).border(1.5.dp, p.rule, round), contentAlignment = Alignment.Center) {
+                Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.CANADA)), style = p.type.title.copy(color = p.surfaceInk), maxLines = 1)
             }
-            Row(Modifier.fillMaxWidth()) {
-                for (name in listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")) Text(name, fontSize = 11.sp, color = palette.muted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            }
-            // Six weeks from the Sunday on or before the first of the month.
-            val first = month.atDay(1)
-            val start = first.minusDays((first.dayOfWeek.value % 7).toLong())
+            Square("›", month < todayMonth) { month = month.plusMonths(1) }
+            Square("today", month != todayMonth || shown != link.today, 72.dp) { onDay(link.today) }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            for (name in listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")) Text(name, Modifier.weight(1f), style = p.type.label.copy(fontSize = 10.sp, color = p.muted), textAlign = TextAlign.Center)
+        }
+        // Six weeks from the Sunday on or before the first of the month.
+        val first = month.atDay(1)
+        val start = first.minusDays((first.dayOfWeek.value % 7).toLong())
+        Column {
             for (week in 0 until 6) Row(Modifier.fillMaxWidth()) {
                 for (d in 0 until 7) {
                     val day = start.plusDays((week * 7 + d).toLong())
                     val key = day.toString()
-                    val said = counts.containsKey(key) || key == link.today
-                    val opens = dayOpens(key, link.today, linked, counts.keys, link.cachedDayDates)
+                    val said = counts[key] ?: 0
+                    val opens = dayOpens(key, link.today, linked, counts.filterValues { it > 0 }.keys, link.cachedDayDates)
+                    val current = key == shown
+                    val isToday = key == link.today
                     // Offline, a day with conversation the phone did not keep stays in view, greyed and closed.
-                    val waiting = said && !opens
+                    val waiting = said > 0 && !opens
+                    val cell = if (p.console) RectangleShape else RoundedCornerShape(10.dp)
                     Box(
-                        Modifier.weight(1f).height(40.dp)
-                            .background(if (key == shownDate) palette.field else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(6.dp))
-                            .clickable(enabled = opens) { close(); link.openDay(key) }
-                            .then(if (waiting) Modifier.semantics { stateDescription = "needs a connection" } else Modifier),
+                        Modifier.weight(1f).height(48.dp).clip(cell)
+                            .background(if (current) p.accent else Color.Transparent, cell)
+                            .border(2.dp, if (isToday && !current) p.line else Color.Transparent, cell)
+                            .clickable(enabled = opens) { onDay(key) }
+                            .then(if (waiting) Modifier.semantics { stateDescription = "needs a connection" } else Modifier)
+                            .alpha(if (day.month == first.month && key <= link.today) 1f else 0.35f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            day.dayOfMonth.toString(), fontSize = 14.sp,
-                            fontWeight = if (opens) FontWeight.Bold else null,
-                            color = (if (opens) palette.pageInk else palette.muted).copy(alpha = (if (day.month == first.month) 1f else 0.35f) * (if (waiting) 0.45f else 1f)),
-                        )
-                        // A dot under a day with conversation, faint when it needs a connection.
-                        if (counts.containsKey(key)) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).background(if (waiting) palette.muted.copy(alpha = 0.45f) else palette.busy, CircleShape))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                day.dayOfMonth.toString(),
+                                style = (if (opens) p.type.row else p.type.body).copy(fontSize = 17.sp, color = if (current) p.page else if (opens) p.pageInk else p.muted),
+                            )
+                            Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val dots = if (said > 0) minOf(3, kotlin.math.ceil(kotlin.math.log2(said + 1.0) / 2).toInt()) else 0
+                                repeat(dots) { Box(Modifier.size(5.dp).background(if (current) p.page else if (waiting) p.muted.copy(alpha = 0.45f) else p.accent, if (p.console) RectangleShape else CircleShape)) }
+                            }
+                        }
                     }
-                }
-            }
-        } else {
-            val time = DateTimeFormatter.ofPattern("HH:mm", Locale.CANADA)
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(link.hits, key = { it.id }) { hit ->
-                    Column(Modifier.fillMaxWidth().clickable { close(); link.openMoment(hit.id) }.padding(vertical = 2.dp)) {
-                        val clock = Instant.ofEpochMilli(hit.at).atZone(ZoneId.systemDefault()).format(time)
-                        Text(dayLabel(hit.date, link.today) + " · " + clock + " · " + (if (hit.kind == "user") "you" else "June"), fontSize = 12.sp, color = palette.june)
-                        Text(hit.text, fontSize = 14.sp, color = palette.pageInk, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                item {
-                    val note = when {
-                        link.hits.isEmpty() -> if (link.searchDone) "nothing found" else "searching…"
-                        link.hitsMore -> "older hits left out; add words to narrow it"
-                        else -> ""
-                    }
-                    if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = palette.muted)
                 }
             }
         }
+        Text("a dotted day opens it · type to search all you and June have said", Modifier.fillMaxWidth().padding(bottom = 16.dp), style = p.type.meta.copy(color = p.muted), textAlign = TextAlign.Center)
     }
 }
