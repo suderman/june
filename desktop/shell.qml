@@ -435,6 +435,23 @@ ShellRoot {
     if (editorAsk) showEditor(inWindow);
     editInTerminal("", inWindow);
   }
+  // The editor's buffers (src/editor.ts buffers): checked while the Editor tab is on show, and after a switch or a save
+  // from its buffer list. A failed check leaves the list as it was; a failed switch or save says why.
+  property var editorBuffers: []
+  property var buffersAsks: ({})
+  function askBuffers(name, save) {
+    if (!linked || features === null || features.indexOf("buffers") < 0) return;
+    const id = rid();
+    if (!send({ op: "buffers", requestId: id, switch: name || undefined, save: save === true || undefined })) return;
+    const asks = Object.assign({}, buffersAsks);
+    asks[id] = Boolean(name) || save === true;
+    buffersAsks = asks;
+  }
+  Timer {
+    interval: 3000; repeat: true; triggeredOnStart: true
+    running: root.linked && ((root.windowEditorOpen && root.windowShown) || (root.editorOpen && root.shown))
+    onTriggered: root.askBuffers("", false)
+  }
   // The step out from the terminal: the session in the Herdr app.
   function openHerdr(host, terminal, link) {
     if (host && terminal) { showSession(host, terminal); return; }
@@ -1357,6 +1374,15 @@ ShellRoot {
       showEditor(editInWindow);
       return;
     }
+    if ((reply.type === "buffers" || reply.type === "error") && reply.requestId !== undefined && buffersAsks[reply.requestId] !== undefined) {
+      const acted = buffersAsks[reply.requestId];
+      const asks = Object.assign({}, buffersAsks);
+      delete asks[reply.requestId];
+      buffersAsks = asks;
+      if (reply.type === "buffers") editorBuffers = reply.buffers ?? [];
+      else if (acted) say(reply.message || "Emacs did not answer");
+      return;
+    }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === editPendingId) {
       editPendingId = "";
       say(reply.message);
@@ -2273,6 +2299,8 @@ ShellRoot {
       onPage: n => root.overlayPageKey(n)
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
+      buffers: root.editorBuffers
+      onBuffer: (name, save) => root.askBuffers(name, save)
       url: root.url
       token: () => root.terminalToken()
       open: root.editorOpen && root.shown

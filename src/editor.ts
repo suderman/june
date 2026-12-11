@@ -2,7 +2,8 @@
 // terminal, labelled june.editor, running `emacsclient -t` on an Emacs daemon of its own (named june). It is Jon's
 // Emacs, his config, packages and ~/org, so nothing needs bringing to the clients: the desktop and the phone show that
 // terminal through the same /terminal stream as an agent's. A link then opens in its frame with june-open-terminal
-// (org/links/june-links.el), a tab per file and the heading narrowed, as June's GUI frame does. Closing the frame ends
+// (org/links/june-links.el), with the heading narrowed, as June's GUI frame does; the clients list the frame's buffers
+// to switch between (buffers), so it makes no tabs. Closing the frame ends
 // the terminal; the daemon and its buffers stay, and the next link starts a terminal again.
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,33 @@ export function editForm(path: string | undefined, search: string, lisp = LISP, 
 	const q = (s: string) => JSON.stringify(s);
 	const open = id !== undefined ? `(june-open-terminal-id ${q(id)})` : `(june-open-terminal ${path === undefined ? "nil" : q(path)} ${q(search)})`;
 	return `(progn (unless (fboundp 'june-open-terminal-id) (load ${q(lisp)} nil t t)) ${open})`;
+}
+
+/**
+ * The Lisp that lists the terminal frame's buffers, first showing SWITCH (a buffer's name) or saving the one on show:
+ * a buffer's name is only ever a Lisp string, never read as code.
+ */
+export function buffersForm(switchTo: string | undefined, save: boolean, lisp = LISP): string {
+	const q = (s: string) => JSON.stringify(s);
+	return `(progn (unless (fboundp 'june-terminal-buffers) (load ${q(lisp)} nil t t)) (june-terminal-buffers ${switchTo ? q(switchTo) : "nil"} ${save ? "t" : "nil"}))`;
+}
+
+export type EditorBuffer = { name: string; file: string; modified: boolean; current: boolean };
+
+/** The terminal frame's buffers (june-terminal-buffers), after switching to SWITCH or saving the one on show. */
+export async function buffers(options: { switch?: string; save?: boolean; run?: Run; lisp?: string } = {}): Promise<EditorBuffer[]> {
+	const run = options.run ?? runProcess;
+	let out: string;
+	try {
+		out = await run(["emacsclient", "-s", EDITOR_DAEMON, "-e", buffersForm(options.switch, options.save === true, options.lisp)], 10_000);
+	} catch (error) {
+		const why = String((error as Error & { stderr?: string }).stderr || (error as Error).message).trim().split("\n").pop()!;
+		throw new Error(why.replace(/^.*\*ERROR\*:\s*/, "").slice(0, 200) || "Emacs did not answer");
+	}
+	// emacsclient prints the JSON as a Lisp string, whose escapes are JSON's.
+	const rows: unknown = JSON.parse(JSON.parse(out.trim()) as string);
+	if (!Array.isArray(rows)) return [];
+	return rows.map((r: Record<string, unknown>) => ({ name: String(r.name ?? ""), file: String(r.file ?? ""), modified: r.modified === true, current: r.current === true })).filter((b) => b.name !== "");
 }
 
 /** The editor terminals on HOST, as the terminal stream finds what it may attach to. */

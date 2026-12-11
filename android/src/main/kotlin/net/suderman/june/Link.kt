@@ -395,6 +395,23 @@ class Link(private val context: Context) {
         if (status is LinkStatus.Linked && !editSupported) Swipes.openSlot(context, Swipes.AppSlot.Editor)
         else editorOnLink = true
     }
+    /**
+     * The editor's buffers ({name, file, modified, current}, newest first; src/editor.ts buffers), checked while the
+     * Editor page shows and after a switch to NAME or a SAVE of the one on show from its list.
+     */
+    var buffersSupported: Boolean by mutableStateOf(false)
+        private set
+    var editorBuffers: JSONArray by mutableStateOf(JSONArray())
+        private set
+    private val buffersAsks = mutableMapOf<String, Boolean>()
+    fun askBuffers(name: String = "", save: Boolean = false) {
+        if (!buffersSupported) return
+        val id = requestId()
+        val request = JSONObject().put("op", "buffers")
+        if (name.isNotEmpty()) request.put("switch", name)
+        if (save) request.put("save", true)
+        if (send(request, id)) buffersAsks[id] = name.isNotEmpty() || save
+    }
     /** Its terminal was closed (Close pane): the next Editor tab starts another. */
     fun editorClosed() { editorTarget = null }
 
@@ -846,6 +863,7 @@ class Link(private val context: Context) {
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
                             editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
                             findSupported = (0 until features.length()).any { features.optString(it) == "find" }
+                            buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             headingRequests.clear()
                             latestHeading.clear()
                             ReadCache.accept(start)
@@ -1003,6 +1021,7 @@ class Link(private val context: Context) {
                             fetchBoards(agenda = false, agents = true)
                         }
                         "june" -> junePage = reply.optJSONObject("page")
+                        "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
                         "find" -> if (reply.optString("requestId") == findPendingId && findPendingId.isNotEmpty()) {
                             findPendingId = ""
@@ -1028,7 +1047,10 @@ class Link(private val context: Context) {
                         "reply" -> notice = reply.optString("text")
                         "error" -> {
                             val reqId = reply.optString("requestId")
-                            if (reqId.isNotEmpty() && reqId == editPendingId) {
+                            val bufferAsk = if (reqId.isNotEmpty()) buffersAsks.remove(reqId) else null
+                            if (bufferAsk != null) {
+                                if (bufferAsk) notice = "Emacs: " + reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == editPendingId) {
                                 editPendingId = ""
                                 notice = "Emacs: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == deployPendingId) {

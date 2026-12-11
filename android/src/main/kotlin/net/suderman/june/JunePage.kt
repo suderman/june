@@ -1,5 +1,10 @@
 package net.suderman.june
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,60 +60,138 @@ import org.json.JSONObject
 @Composable
 fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: String, onTab: (String) -> Unit, settings: @Composable () -> Unit, modifier: Modifier = Modifier, framed: Boolean = true) {
     val p = palette
+    val context = androidx.compose.ui.platform.LocalContext.current
     val minute by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() } }
     val tabs by produceState(JSONArray(), link.items, link.state, link.junePage, minute) {
         value = runCatching { JSONArray(decisions.call("page.tabs", JSONArray(link.items.map { it.raw }), link.state.raw, link.junePage ?: JSONObject.NULL, System.currentTimeMillis().toDouble())) }.getOrDefault(value)
     }
-    val all = (0 until tabs.length()).map { tabs.getJSONObject(it) } + JSONObject().put("id", "settings").put("label", "settings")
-    val current = all.firstOrNull { it.optString("id") == tab } ?: all.first()
+    fun section(id: String): JSONObject = (0 until tabs.length()).map { tabs.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: JSONObject().put("rows", JSONArray())
     val file = link.identity
-    val fileOpen = current.optString("id") == "identity" && file.optString("name").isNotEmpty()
+    val fileOpen = file.optString("name").isNotEmpty()
+    // Folded sections, for this run of the app, as the desktop keeps them.
+    val folded = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>({ it.toList() }, { it.toMutableStateList() })) { androidx.compose.runtime.mutableStateListOf() }
+    fun toggle(id: String) { if (id in folded) folded.remove(id) else folded.add(id) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Opened for its settings: down to THIS DEVICE.
+    LaunchedEffect(tab) { if (tab == "settings") list.scrollToItem(DeviceItem) }
+    if (fileOpen) androidx.activity.compose.BackHandler { link.closeIdentity() }
     val shape = if (p.console) RectangleShape else RoundedCornerShape(10.dp)
-    // In a sheet (framed off) the sheet is its frame; under a status line, a card of its own.
+    // One list, as the desktop's JuneSheet (Jon, 2026-12-10): the look at the top, then NOW, PROMISED, WATCHING and
+    // SCHEDULE, each folding from its rule with its lines on a pad, THIS DEVICE, and her IDENTITY files as tiles.
     Column(modifier.fillMaxWidth().then(if (framed) Modifier.background(p.field, shape).border(1.dp, p.rule, shape).padding(horizontal = 12.dp, vertical = 10.dp) else Modifier)) {
-        // The tabs, scrolling sideways on a narrow screen; what waits on the user is counted in its colour.
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (t in all) {
-                val id = t.optString("id")
-                val on = id == current.optString("id")
-                val you = t.optInt("you")
-                val count = t.optInt("count")
-                val pill = if (p.console) RectangleShape else RoundedCornerShape(50)
-                Text(
-                    t.optString("label") + if (you > 0) " · $you" else if (count > 0) " $count" else "",
-                    style = p.type.button.copy(color = if (on) p.page else if (you > 0) p.accent else p.pageInk),
-                    modifier = Modifier.background(if (on) p.pageInk else p.field, pill).border(1.dp, if (on) p.pageInk else p.rule, pill)
-                        .clickable { if (id != "identity" || on) link.closeIdentity(); onTab(id) }.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text((if (p.console) "$ " else "") + "her page", Modifier.weight(1f), style = p.type.masthead.copy(color = p.pageInk), maxLines = 1)
+            if (!fileOpen) {
+                val looks = listOf("neon", "paper", "console")
+                val now = if (p.console) "console" else if (p.dark) "neon" else "paper"
+                LensSwitch(looks, looks.indexOf(now)) { i -> LookChoice.pick(context, looks[i]) }
             }
         }
-        when {
-            current.optString("id") == "settings" -> Column(Modifier.padding(top = 12.dp)) { settings() }
-            fileOpen -> IdentityFile(link, p, file)
-            else -> {
-                val rows = current.optJSONArray("rows") ?: JSONArray()
-                if (rows.length() == 0) Text(current.optString("empty"), style = p.type.meta.copy(color = p.muted), modifier = Modifier.padding(top = 12.dp))
-                LazyColumn(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(rows.length()) { i ->
-                        val row = rows.getJSONObject(i)
-                        val open = row.optJSONObject("open")
-                        val tone = row.optString("tone")
-                        Column(
-                            Modifier.fillMaxWidth().clickable(enabled = open != null) {
-                                val task = open?.optString("task").orEmpty()
-                                val name = open?.optString("file").orEmpty()
-                                if (task.isNotEmpty()) link.openAgents(task) else if (name.isNotEmpty()) link.openIdentity(name)
-                            },
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(row.optString("title") + if (open != null) "  ›" else "", style = p.type.body.copy(color = if (tone == "you") p.accent else p.pageInk, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-                            row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, style = p.type.meta.copy(color = p.pageInk)) }
-                            row.optString("meta").takeIf { it.isNotEmpty() }?.let { Text(it, style = p.type.meta.copy(color = if (tone == "work") p.busy else p.muted)) }
+        if (fileOpen) IdentityFile(link, p, file)
+        else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            for (id in listOf("now", "promised", "watching", "schedule")) {
+                val info = section(id)
+                val rows = info.optJSONArray("rows") ?: JSONArray()
+                val you = info.optInt("you")
+                val title = when (id) {
+                    "now" -> "NOW"
+                    "promised" -> "PROMISED · ${rows.length()}" + if (you > 0) " · $you ON YOU" else ""
+                    "watching" -> "WATCHING · ${rows.length()}"
+                    else -> "SCHEDULE"
+                }
+                val shut = id in folded
+                item(key = id) { SectionRule(title, alert = you > 0, expanded = !shut, onClick = { toggle(id) }) }
+                if (!shut) item(key = "$id-rows") {
+                    if (rows.length() == 0) Text(info.optString("empty"), Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp), style = p.type.meta.copy(color = p.muted))
+                    else Box(Modifier.padding(top = 6.dp, bottom = 10.dp)) {
+                        Pad {
+                            for (i in 0 until rows.length()) {
+                                val row = rows.getJSONObject(i)
+                                JuneLine(row, first = i == 0, keyed = id == "watching", timed = id == "schedule") {
+                                    val task = row.optJSONObject("open")?.optString("task").orEmpty()
+                                    if (task.isNotEmpty()) link.openAgents(task)
+                                }
+                            }
                         }
                     }
                 }
             }
+            item(key = "device") { SectionRule("THIS DEVICE", expanded = "device" !in folded, onClick = { toggle("device") }) }
+            if ("device" !in folded) item(key = "device-body") { Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) { settings() } }
+            item(key = "identity") { SectionRule("IDENTITY", expanded = "identity" !in folded, onClick = { toggle("identity") }) }
+            if ("identity" !in folded) item(key = "identity-files") {
+                val rows = section("identity").optJSONArray("rows") ?: JSONArray()
+                val files = link.junePage?.optJSONArray("files")
+                if (rows.length() == 0) Text(section("identity").optString("empty"), Modifier.padding(start = 4.dp, top = 4.dp), style = p.type.meta.copy(color = p.muted))
+                else Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val tiles = (0 until rows.length()).map { rows.getJSONObject(it) }
+                    for (pair in tiles.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (row in pair) {
+                            val name = row.optJSONObject("open")?.optString("file").orEmpty()
+                            val editable = files?.let { f -> (0 until f.length()).map { f.getJSONObject(it) }.firstOrNull { it.optString("name") == name }?.optBoolean("editable") } == true
+                            IdentityTile(row.optString("title"), row.optString("meta").removePrefix("changed ").removeSuffix(" · read-only"), editable, Modifier.weight(1f)) { link.openIdentity(name) }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    Text("Solid: yours to edit. Dashed: she rewrites them.", Modifier.padding(start = 4.dp, top = 2.dp), style = p.type.meta.copy(color = p.muted))
+                }
+            }
         }
+    }
+}
+
+/** THIS DEVICE's place in the list: four rules, three of them open with their lines, before it at most. */
+private const val DeviceItem = 8
+
+/**
+ * One line of a section, as the desktop's JuneSheet Line: a transport key in front (WATCHING), the title, its detail
+ * and meta, and a schedule line's time at the right end.
+ */
+@Composable
+private fun JuneLine(row: JSONObject, first: Boolean, keyed: Boolean, timed: Boolean, onOpen: () -> Unit) {
+    val p = LocalPalette.current
+    val t = p.type
+    val opens = row.optJSONObject("open")?.optString("task").orEmpty().isNotEmpty()
+    val tone = row.optString("tone")
+    if (!first) Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.rule))
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).then(if (opens) Modifier.clickable(onClick = onOpen) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (keyed) StateKey(row.optString("state"))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(row.optString("title"), style = t.row.copy(color = if (tone == "you") p.accent else p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, style = t.meta.copy(color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis) }
+            if (!timed) row.optString("meta").takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = t.meta.copy(color = if (tone == "you") p.accent else if (tone == "work") p.tone("AUTO") else p.surfaceMuted))
+            }
+        }
+        if (timed) row.optString("meta").takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.widthIn(max = 96.dp), style = t.number.copy(color = p.surfaceMuted), textAlign = androidx.compose.ui.text.style.TextAlign.End) }
+    }
+}
+
+/** An identity file as the desktop draws it: solid when the user may edit it, dashed when she rewrites it herself. */
+@Composable
+private fun IdentityTile(label: String, changed: String, editable: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+    val p = LocalPalette.current
+    val corner = if (p.console) 0.dp else 8.dp
+    val shape = RoundedCornerShape(corner)
+    Column(
+        modifier.heightIn(min = 48.dp).clip(shape).background(p.surface)
+            .then(
+                if (editable) Modifier.border(1.5.dp, p.rule, shape)
+                else Modifier.drawBehind {
+                    drawRoundRect(
+                        p.rule, cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))),
+                    )
+                },
+            )
+            .clickable(onClick = onOpen).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(label, style = p.type.number.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(changed, style = p.type.label.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -78,3 +78,15 @@ test("an editor that ends at once, or never shows a frame, says so", async () =>
 	await assert.rejects(edit(slow.herdr, "kit", "file:~/org/a.org", { run: slow.run, waitMs: 0 }), /Emacs did not open it: \*ERROR\*: No terminal frame/);
 	await assert.rejects(edit(slow.herdr, "kit", "https://example.com", { run: slow.run }), /Only a file: or id: link/);
 });
+
+test("the editor's buffers come from one Lisp call whose buffer name is only a string, parsed from emacsclient's print", async () => {
+	const { buffers, buffersForm } = await import("../src/editor.ts");
+	assert.equal(buffersForm(undefined, false, "/l.el"), `(progn (unless (fboundp 'june-terminal-buffers) (load "/l.el" nil t t)) (june-terminal-buffers nil nil))`);
+	assert.equal(buffersForm('a") (kill-emacs', true, "/l.el"), String.raw`(progn (unless (fboundp 'june-terminal-buffers) (load "/l.el" nil t t)) (june-terminal-buffers "a\") (kill-emacs" t))`);
+	const calls: string[][] = [];
+	const json = JSON.stringify([{ name: "one.org [June]", file: "~/org/one.org", modified: true, current: true }, { name: "*scratch*", file: "", modified: false, current: false }]);
+	const list = await buffers({ switch: "one.org [June]", lisp: "/l.el", run: async (argv) => { calls.push([...argv]); return JSON.stringify(json) + "\n"; } });
+	assert.deepEqual(list, [{ name: "one.org [June]", file: "~/org/one.org", modified: true, current: true }, { name: "*scratch*", file: "", modified: false, current: false }]);
+	assert.deepEqual(calls[0]!.slice(0, 4), ["emacsclient", "-s", "june", "-e"]);
+	await assert.rejects(buffers({ run: async () => { throw Object.assign(new Error("x"), { stderr: "*ERROR*: No terminal frame for June's links yet" }); } }), /^Error: No terminal frame for June's links yet$/);
+});

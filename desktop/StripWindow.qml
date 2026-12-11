@@ -809,6 +809,8 @@ FloatingWindow {
     onPage: n => win.pageKey(n)
     onOpenLink: url => win.shell.openLink(url, true)
     onGuiEditor: win.shell.launchApp("editor")
+    buffers: win.shell.editorBuffers
+    onBuffer: (name, save) => win.shell.askBuffers(name, save)
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

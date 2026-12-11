@@ -248,22 +248,19 @@ the newest frame on a terminal device; nil when there is none."
 
 (defun june-open-terminal (path &optional search)
   "Open PATH at SEARCH as `june-open' does, in June's terminal frame.
-The frame keeps a tab per file, and a heading shows narrowed in an
-indirect buffer.  With PATH nil, only make sure the frame is there, as
+A heading shows narrowed in an indirect buffer.  The frame makes no tabs:
+June's clients list its buffers to switch between (Jon, 2026-12-10,
+`june-terminal-buffers').  With PATH nil, only make sure the frame is there, as
 June's Editor tab asks.  Signal an error when no terminal frame is open
 yet, so June's daemon can wait for the one it started."
   (let ((frame (or (june--terminal-frame)
                    (user-error "No terminal frame for June's links yet"))))
     (unless (frame-parameter frame 'june-terminal)
-      (set-frame-parameter frame 'june-terminal t)
-      ;; Its first tab is the one the first link renames.
-      (set-frame-parameter frame 'june-fresh t))
+      (set-frame-parameter frame 'june-terminal t))
     (when path
       (let* ((base (find-file-noselect (june--file path)))
-             (buffer (june--prepare base search))
-             (name (june--tab-name base)))
+             (buffer (june--prepare base search)))
         (with-selected-frame frame
-          (june--tab name)
           (june--show buffer))
         (redisplay t)))
     nil))
@@ -281,6 +278,43 @@ An id: link names a heading rather than a file; Org finds it."
                      (widen)
                      (number-to-string (line-number-at-pos marker)))))
       (set-marker marker nil))))
+
+(defun june--buffer-row (buffer current)
+  "BUFFER as a row of `june-terminal-buffers', CURRENT the one on show."
+  (let ((file (buffer-file-name (or (buffer-base-buffer buffer) buffer))))
+    (list (cons 'name (buffer-name buffer))
+          (cons 'file (if file (abbreviate-file-name file) ""))
+          (cons 'modified (if (and file (buffer-modified-p (or (buffer-base-buffer buffer) buffer))) t :json-false))
+          (cons 'current (if (eq buffer current) t :json-false)))))
+
+(defun june-terminal-buffers (&optional switch save)
+  "The buffers of June's terminal frame as JSON, for her clients' buffer list.
+Each has its name, file, whether it has unsaved changes, and whether it is
+the one on show; the frame's own order, most recent first, leaving out
+hidden buffers and, but for the one on show, those named like *Messages*.
+With SWITCH, the buffer of that name is shown first; with SAVE, the
+buffer on show is saved first."
+  (require 'json)
+  (let ((frame (or (june--terminal-frame)
+                   (user-error "No terminal frame for June's links yet"))))
+    (when switch
+      (let ((buffer (or (get-buffer switch) (user-error "No buffer called %s" switch))))
+        (with-selected-frame frame
+          (june--show buffer))
+        (redisplay t)))
+    (when save
+      (with-current-buffer (window-buffer (frame-selected-window frame))
+        (when (and (buffer-file-name (or (buffer-base-buffer) (current-buffer))) (buffer-modified-p))
+          (save-buffer))))
+    (let* ((current (window-buffer (frame-selected-window frame)))
+           (shown (seq-filter (lambda (buffer)
+                                (let ((name (buffer-name buffer)))
+                                  (and name
+                                       (not (string-prefix-p " " name))
+                                       (or (eq buffer current) (not (string-prefix-p "*" name))))))
+                              (buffer-list frame))))
+      (json-encode (vconcat (mapcar (lambda (buffer) (june--buffer-row buffer current))
+                                    (seq-take shown 80)))))))
 
 (defun june-open-terminal-id (id)
   "Open the Org heading with ID in June's terminal frame, as a file link opens."

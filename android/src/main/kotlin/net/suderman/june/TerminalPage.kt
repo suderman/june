@@ -368,27 +368,55 @@ internal fun TerminalPage(
     // A pointer target over its whole area, so no tap falls through to the board beneath.
     Box(modifier) {
     Column(Modifier.fillMaxSize().background(termBg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+        // The line, as the desktop's (Jon, 2026-12-10): what is on show at the left, a tap listing the others (the sessions,
+        // or the editor's buffers); at the right, the editor's save and step out to Emacs, or the session's Close pane.
         Row(Modifier.fillMaxWidth().background(barBg).padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(statusColour(here?.status ?: "", state, palette), CircleShape))
-            Text(
-                when {
-                    editor -> "Emacs · ${target.host}"
-                    here != null -> "${here.name} · ${here.detail} · ${here.status.ifEmpty { "unknown" }}"
-                    state is TerminalStream.State.Attached -> (state as TerminalStream.State.Attached).let { "${it.agent} · ${it.host}/${it.terminal}" }
-                    else -> target.key.removePrefix("herdr:")
-                },
-                Modifier.weight(1f).padding(start = 8.dp), color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            // On June's terminal Emacs, the step out: the task it last opened in Android Emacs, else the Editor app.
-            if (editor) {
-                BarIcon(EditIcon, "Open in Emacs", ink) {
-                    (if (link.editorLink.isNotEmpty()) Links.open(context, link.editorLink) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
+            val buffers = if (editor) (0 until link.editorBuffers.length()).mapNotNull { link.editorBuffers.optJSONObject(it) } else emptyList()
+            val shownBuffer = buffers.firstOrNull { it.optBoolean("current") }
+            Box(Modifier.weight(1f)) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(if (palette.console) 0.dp else 8.dp))
+                        .clickable(enabled = if (editor) buffers.isNotEmpty() else agents.isNotEmpty()) { picking = true }
+                        .heightIn(min = 36.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).background(statusColour(here?.status ?: "", state, palette), CircleShape))
+                    Text(
+                        when {
+                            editor && shownBuffer != null -> shownBuffer.optString("name") + if (shownBuffer.optBoolean("modified")) " ●" else ""
+                            editor -> "Emacs · ${target.host}"
+                            here != null -> "${here.name} · ${here.detail} · ${here.status.ifEmpty { "unknown" }}"
+                            state is TerminalStream.State.Attached -> (state as TerminalStream.State.Attached).let { "${it.agent} · ${it.host}/${it.terminal}" }
+                            else -> target.key.removePrefix("herdr:")
+                        },
+                        Modifier.weight(1f, fill = false).padding(start = 8.dp), color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (if (editor) buffers.isNotEmpty() else agents.isNotEmpty()) Text(" ▾", color = muted, fontSize = 12.sp)
                 }
-            }
-            if (!editor) Box {
-                BarIcon(SwitchIcon, "Switch pane", ink, fill = pillBg) { picking = true }
-                DropdownMenu(picking, onDismissRequest = { picking = false }) {
+                if (editor) DropdownMenu(picking, onDismissRequest = { picking = false }) {
+                    var query by remember(picking) { mutableStateOf("") }
+                    if (buffers.size > 6) androidx.compose.material3.OutlinedTextField(
+                        query, { query = it }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(),
+                        placeholder = { Text("filter buffers", fontSize = 13.sp) }, singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
+                    )
+                    val q = query.trim().lowercase()
+                    val found = buffers.filter { q.isEmpty() || (it.optString("name") + " " + it.optString("file")).lowercase().contains(q) }
+                    if (found.isEmpty()) DropdownMenuItem(text = { Text("Nothing matches", color = muted) }, onClick = {}, enabled = false)
+                    for (b in found) DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(b.optString("name") + if (b.optBoolean("modified")) "  ●" else "", fontSize = 14.sp,
+                                    fontWeight = if (b.optBoolean("current")) androidx.compose.ui.text.font.FontWeight.Bold else null)
+                                val file = b.optString("file")
+                                if (file.isNotEmpty()) Text(file, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        onClick = { picking = false; if (!b.optBoolean("current")) link.askBuffers(b.optString("name")) },
+                    )
+                }
+                else DropdownMenu(picking, onDismissRequest = { picking = false }) {
                     if (agents.isEmpty()) DropdownMenuItem(text = { Text("No agents listed yet") }, onClick = { picking = false })
                     // With dozens of sessions, words narrow the list: a name, harness, folder, status, or task.
                     var query by remember(picking) { mutableStateOf("") }
@@ -421,6 +449,20 @@ internal fun TerminalPage(
                         )
                     }
                 }
+            }
+            if (editor) {
+                if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
+                // The step out: the task it last opened in Android Emacs, else the Editor app.
+                BarIcon(OpenIcon, "Open in Emacs", ink) {
+                    (if (link.editorLink.isNotEmpty()) Links.open(context, link.editorLink) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
+                }
+            } else if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
+        }
+        // The editor's buffers while its page is the one on show.
+        if (editor) LaunchedEffect(active, link.buffersSupported) {
+            while (active && link.buffersSupported) {
+                link.askBuffers()
+                kotlinx.coroutines.delay(3_000)
             }
         }
         // The sessions as clanker heads, in the floor's order; the one on show is lit, and a tap switches to it. Under
@@ -522,7 +564,7 @@ internal fun TerminalPage(
                 DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); files.launch(arrayOf("*/*")) })
             }
         }
-        if (bar != null) {
+        if (bar != null && !editor) {
             // One lambda per target for the capsule, reading the latest bar through state, so handing it over never
             // recomposes this page.
             val latest by androidx.compose.runtime.rememberUpdatedState(compose)
@@ -533,7 +575,8 @@ internal fun TerminalPage(
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Box(Modifier.fillMaxSize().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else oneLineBarDp)) {
+            // The editor has no compose bar (Jon, 2026-12-10: "to emacs" was no use there).
+            Box(Modifier.fillMaxSize().padding(bottom = if (editor) 0.dp else if (bar != null) TerminalBar.ONE_LINE else oneLineBarDp)) {
                 AndroidView({ view }, Modifier.fillMaxSize().clipToBounds())
                 zoomingSp?.let { sp ->
                     Text(
@@ -576,7 +619,7 @@ internal fun TerminalPage(
                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
                 // Without a shared capsule, the Muse-style rounded compose bar sits here: plus and quick recent
                 // screenshot on the left, a newline-capable field ("to <name>..."), and a circular send on the right.
-                if (bar == null) Box(
+                if (bar == null && !editor) Box(
                     Modifier.fillMaxWidth().background(barBg).onSizeChanged { size ->
                         if (draft.text.isEmpty() || oneLineBarPx == 0 || size.height < oneLineBarPx) oneLineBarPx = size.height
                     }.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -760,12 +803,14 @@ private fun iconOf(name: String, path: String) = androidx.compose.ui.graphics.ve
 /** A paperclip, as Material's Attach File icon draws it. */
 private val AttachIcon by lazy { iconOf("Attach", "M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z") }
 
-/** Swap arrows for switching agent terminal panes. */
-private val EditIcon by lazy { iconOf("Edit", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z") }
-private val SwitchIcon by lazy { iconOf("Switch", "M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z") }
-
-/** Outline trash can for closing (killing and removing) a pane from the copy sheet. */
+/** Outline trash can for closing (killing and removing) a pane, from the line or the copy sheet. */
 private val TrashIcon by lazy { iconOf("ClosePane", "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z") }
+
+/** Material's Open in New: the step out to Emacs, as the desktop's line draws it. */
+private val OpenIcon by lazy { iconOf("OpenInNew", "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z") }
+
+/** Material's Save: the editor's buffer on show, when it has unsaved changes. */
+private val SaveIcon by lazy { iconOf("Save", "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z") }
 
 /** Clipboard icon for pasting text into the terminal. */
 private val PasteIcon by lazy { iconOf("Paste", "M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z") }

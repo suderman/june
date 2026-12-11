@@ -102,6 +102,8 @@ export type Request =
 	| { op: "deploy"; requestId: string; host?: string; harness?: string; clanker?: string; dir?: string }
 	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs (src/editor.ts). */
 	| { op: "edit"; requestId: string; link: string }
+	/** The buffers of June's terminal Emacs frame (src/editor.ts buffers), first showing SWITCH or saving the one on show. */
+	| { op: "buffers"; requestId: string; switch?: string; save?: boolean }
 	/** Devices allowed on the WebSocket: Unix socket only. `add` answers with the new token, once. */
 	| { op: "device"; requestId: string; action: "add" | "list" | "revoke"; name?: string }
 	/** A device's offer to act on itself for June's `phone` tool, until the connection closes: WebSocket only. */
@@ -128,7 +130,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
  * `find` (the desk's task search).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -190,6 +192,7 @@ export type Reply =
 	| { type: "deploy"; requestId: string; host: string; terminal: string; existing?: boolean; listed: boolean }
 	/** The editor terminal showing the link, for the client to attach to. */
 	| { type: "edit"; requestId: string; host: string; terminal: string }
+	| { type: "buffers"; requestId: string; buffers: { name: string; file: string; modified: boolean; current: boolean }[] }
 	| { type: "push"; requestId: string }
 	| { type: "accepted"; requestId: string; submissionId: number }
 	| { type: "settled"; requestId: string; status: "done" | "unanswered"; text?: string; reason?: string }

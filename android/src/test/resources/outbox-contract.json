@@ -526,7 +526,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     },
     {
@@ -543,7 +544,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": true,
    "outcome": {
@@ -589,7 +591,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     },
     {
@@ -606,7 +609,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": true,
    "outcome": {
@@ -630,7 +634,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     },
     {
@@ -652,7 +657,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": true,
    "outcome": {
@@ -693,7 +699,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     },
     {
@@ -711,7 +718,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": true,
    "outcome": {
@@ -744,7 +752,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     }
    ],
@@ -757,7 +766,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": true,
    "outcome": {
@@ -800,7 +810,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     }
    ],
@@ -812,7 +823,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": false,
    "outcome": {
@@ -841,7 +853,8 @@
       "june-page",
       "heading",
       "edit",
-      "find"
+      "find",
+      "buffers"
      ]
     },
     {
@@ -858,7 +871,8 @@
     "june-page",
     "heading",
     "edit",
-    "find"
+    "find",
+    "buffers"
    ],
    "sent": true,
    "outcome": {

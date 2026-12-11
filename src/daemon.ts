@@ -68,7 +68,7 @@ import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
-import { edit, editors } from "./editor.ts";
+import { buffers, edit, editors } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
 import { hostSocket, PreferredEngine } from "./host.ts";
@@ -779,6 +779,12 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const done = await edit(scope.boards.herdr, host, String(request.link ?? ""));
 				scope.log.info("edit", { host, terminal: done.terminal, device: device ?? "socket" });
 				return send({ type: "edit", requestId: request.requestId, ...done });
+			}
+			case "buffers": {
+				const name = typeof request.switch === "string" && request.switch !== "" ? request.switch.slice(0, 500) : undefined;
+				const list = await buffers({ switch: name, save: request.save === true });
+				if (name || request.save === true) scope.log.info("editor_buffers", { switched: name !== undefined, saved: request.save === true, device: device ?? "socket" });
+				return send({ type: "buffers", requestId: request.requestId, buffers: list });
 			}
 			case "june": {
 				if (!scope.page) throw new Error("June's page is not available here");

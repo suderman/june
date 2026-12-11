@@ -87,18 +87,33 @@ import androidx.compose.ui.unit.sp
 object LookChoice {
     var console by mutableStateOf(false)
         private set
+    /** Dark or light held, or "" to follow Android's dark mode: her page's neon and paper hold it, as the desktop's. */
+    var scheme by mutableStateOf("")
+        private set
     private var loaded = false
 
     fun load(context: android.content.Context) {
         if (loaded) return
         loaded = true
-        console = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).getBoolean("console", false)
+        val prefs = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)
+        console = prefs.getBoolean("console", false)
+        scheme = prefs.getString("scheme", "") ?: ""
     }
 
     fun set(context: android.content.Context, on: Boolean) {
         console = on
         context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putBoolean("console", on).apply()
     }
+
+    /** Her page's look switch: neon (the comic look, dark), paper (the comic look, light) or console. */
+    fun pick(context: android.content.Context, look: String) {
+        if (look == "console") { set(context, true); return }
+        set(context, false)
+        scheme = if (look == "neon") "dark" else "light"
+        context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putString("scheme", scheme).apply()
+    }
+
+    fun dark(system: Boolean) = when (scheme) { "dark" -> true; "light" -> false; else -> system }
 }
 
 /** The page's palette for this phone's look and Android's dark mode. */
@@ -106,7 +121,7 @@ object LookChoice {
 fun pagePalette(): Look.Palette {
     val context = LocalContext.current
     remember { LookChoice.load(context) }
-    return Look.palette(LookChoice.console, isSystemInDarkTheme())
+    return Look.palette(LookChoice.console, LookChoice.dark(isSystemInDarkTheme()))
 }
 
 @Composable
@@ -454,12 +469,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     if (d != null) JunePage(
                         link, d, palette, pageTab, { pageTab = it },
                     settings = {
-                        // This device's settings: the look here, and everything else on the settings screen.
-                        val on = LookChoice.console
-                        Text(
-                            if (on) "✓ console look" else "console look", style = palette.type.button.copy(color = palette.pageInk),
-                            modifier = Modifier.heightIn(min = 40.dp).clickable { LookChoice.set(context, !on) }.padding(vertical = 10.dp),
-                        )
+                        // This device's settings, on the settings screen; the look is the switch at the page's top.
                         if (settings != null) Text(
                             "all settings ›", style = palette.type.button.copy(color = palette.pageInk),
                             modifier = Modifier.heightIn(min = 40.dp).clickable { pageOpen = false; settings() }.padding(vertical = 10.dp),

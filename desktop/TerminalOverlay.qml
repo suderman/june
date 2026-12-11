@@ -56,6 +56,20 @@ Item {
   property bool editor: false
   signal leave()
   signal guiEditor()
+  // The editor's buffers ({name, file, modified, current}, src/editor.ts buffers), newest first; BUFFER asks to show
+  // one (NAME) or to save the one on show (SAVE). Its switcher lists them (Jon, 2026-12-10).
+  property var buffers: []
+  signal buffer(string name, bool save)
+  readonly property var shownBuffer: buffers.find(b => b.current) ?? null
+  property string bufferQuery: ""
+  readonly property var bufferPicks: buffers.filter(b => { const q = bufferQuery.trim().toLowerCase(); return q === "" || (b.name + " " + b.file).toLowerCase().includes(q); })
+  property bool choosingBuffer: false
+  onChoosingBufferChanged: {
+    bufferInput.text = "";
+    if (choosingBuffer) { buffer("", false); Qt.callLater(() => bufferInput.forceActiveFocus()); }
+    else if (open) Qt.callLater(focusScreen);
+  }
+  function chooseBuffer(b) { choosingBuffer = false; if (b && !b.current) buffer(b.name, false); }
   // What is written in each terminal's compose bar and not yet sent, by target, while June runs.
   property var drafts: ({})
   // Folders (file: URLs) whose newest image the compose bar's picture button attaches.
@@ -221,14 +235,14 @@ Item {
         height: 34
         width: Math.min(line.width - buttons.width - 16, switcherRow.implicitWidth + 24)
         radius: 8
-        color: switcherArea.containsMouse || overlay.choosing ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+        color: switcherArea.containsMouse || overlay.choosing || overlay.choosingBuffer ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
         Row {
           id: switcherRow
           anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
           spacing: 8
           Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
           Text {
-            text: overlay.editor ? overlay.editorName() : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
+            text: overlay.editor ? (overlay.shownBuffer ? overlay.shownBuffer.name + (overlay.shownBuffer.modified ? " ●" : "") : overlay.editorName()) : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
             color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -239,14 +253,23 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
           }
-          Text { text: "▾"; color: "#8A93A5"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter; visible: overlay.agents.length > 0 }
+          Text {
+            visible: overlay.editor && (overlay.shownBuffer?.file ?? "") !== ""
+            text: overlay.shownBuffer?.file ?? ""
+            color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 13
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Text { text: "▾"; color: "#8A93A5"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter; visible: overlay.agents.length > 0 || overlay.buffers.length > 0 }
         }
         MouseArea {
           id: switcherArea
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: overlay.choosing = !overlay.choosing && overlay.agents.length > 0
+          onClicked: {
+            if (overlay.editor) overlay.choosingBuffer = !overlay.choosingBuffer && overlay.buffers.length > 0;
+            else overlay.choosing = !overlay.choosing && overlay.agents.length > 0;
+          }
         }
       }
 
@@ -272,22 +295,15 @@ Item {
           }
         }
         LineButton {
-          objectName: "terminalFind"
-          icon: "find"
-          label: "Find a session"
-          visible: !overlay.editor && overlay.agents.length > 1
-          onClicked: overlay.choosing = !overlay.choosing
-        }
-        LineButton {
-          objectName: "terminalClosePane"
-          icon: overlay.closing ? "" : "closePane"
-          label: overlay.closing ? "Closing…" : "Close pane"
-          danger: true
-          visible: (overlay.pane?.stream?.attached ?? false) || overlay.closing
-          onClicked: if (!overlay.closing) overlay.confirming = true
+          objectName: "terminalSave"
+          svg: "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"
+          label: "Save " + (overlay.shownBuffer?.name ?? "")
+          visible: overlay.editor && (overlay.shownBuffer?.modified ?? false)
+          onClicked: overlay.buffer("", true)
         }
         LineButton {
           objectName: "terminalEmacs"
+          icon: "external"
           label: "Open in Emacs"
           visible: overlay.editing !== "" || overlay.editor
           onClicked: overlay.editing !== "" ? overlay.openLink("external:" + overlay.editing) : overlay.guiEditor()
@@ -302,6 +318,16 @@ Item {
             : overlay.external(overlay.pane?.stream?.attachedHost ?? "", overlay.pane?.stream?.attachedTerminal ?? "", overlay.target.link)
         }
         LineButton { objectName: "terminalClose"; label: "✕"; visible: !overlay.docked; onClicked: overlay.close() }
+        // Closing the pane, at the far end (Jon, 2026-12-10): the phone's trash can; never on the editor, whose frame q
+        // closes.
+        LineButton {
+          objectName: "terminalClosePane"
+          svg: overlay.closing ? "" : "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z"
+          label: overlay.closing ? "Closing…" : "Close pane"
+          danger: true
+          visible: !overlay.editor && ((overlay.pane?.stream?.attached ?? false) || overlay.closing)
+          onClicked: if (!overlay.closing) overlay.confirming = true
+        }
       }
     }
 
@@ -534,6 +560,83 @@ Item {
     }
   }
 
+  // The editor's buffers, newest first, with a filter; Enter takes the first, a click or Enter on a row shows it.
+  Rectangle {
+    objectName: "editorBuffers"
+    visible: overlay.choosingBuffer
+    z: 10
+    x: card.x + 10; y: card.y + line.y + line.height + 2
+    width: Math.min(card.width - 20, 560)
+    height: Math.min(Math.max(bufferList.contentHeight, 30) + 52, card.height - line.height - 40)
+    radius: 8
+    color: "#242838"
+    border.color: Qt.rgba(1, 1, 1, 0.12)
+    MouseArea { anchors.fill: parent }
+    Rectangle {
+      id: bufferField
+      anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+      height: 34
+      radius: 6
+      color: Qt.rgba(1, 1, 1, 0.06)
+      border.color: bufferInput.activeFocus ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(1, 1, 1, 0.1)
+      Text { visible: bufferInput.text === ""; x: 10; anchors.verticalCenter: parent.verticalCenter; text: "filter buffers, latest first"; color: "#6B7385"; font.family: "CommitMono"; font.pixelSize: 13 }
+      TextInput {
+        id: bufferInput
+        objectName: "editorBufferInput"
+        x: 10; width: parent.width - 20
+        anchors.verticalCenter: parent.verticalCenter
+        color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13
+        selectionColor: Qt.rgba(1, 1, 1, 0.25)
+        clip: true
+        onTextChanged: overlay.bufferQuery = text
+        Keys.onEscapePressed: overlay.choosingBuffer = false
+        Keys.onReturnPressed: if (overlay.bufferPicks.length > 0) overlay.chooseBuffer(overlay.bufferPicks[0])
+        Keys.onEnterPressed: if (overlay.bufferPicks.length > 0) overlay.chooseBuffer(overlay.bufferPicks[0])
+        Keys.onDownPressed: bufferList.forceActiveFocus()
+      }
+    }
+    Text {
+      visible: overlay.bufferPicks.length === 0
+      anchors { left: parent.left; top: bufferField.bottom; leftMargin: 16; topMargin: 10 }
+      text: "No buffer matches."
+      color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 13
+    }
+    ListView {
+      id: bufferList
+      anchors { left: parent.left; right: parent.right; top: bufferField.bottom; bottom: parent.bottom; margins: 6 }
+      clip: true
+      keyNavigationEnabled: true
+      highlightFollowsCurrentItem: true
+      Keys.onReturnPressed: if (currentIndex >= 0) overlay.chooseBuffer(overlay.bufferPicks[currentIndex])
+      Keys.onEscapePressed: overlay.choosingBuffer = false
+      Keys.onUpPressed: { if (currentIndex <= 0) bufferInput.forceActiveFocus(); else decrementCurrentIndex(); }
+      model: overlay.bufferPicks
+      delegate: Rectangle {
+        required property var modelData
+        width: bufferList.width
+        height: modelData.file !== "" ? 44 : 32
+        radius: 6
+        color: bufferArea.containsMouse || (bufferList.activeFocus && ListView.isCurrentItem) ? Qt.rgba(1, 1, 1, 0.08) : modelData.current ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+        Column {
+          x: 12; anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - 24
+          Text {
+            width: parent.width; elide: Text.ElideRight
+            text: modelData.name + (modelData.modified ? "  ●" : "")
+            color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 13; font.bold: modelData.current
+          }
+          Text {
+            width: parent.width; elide: Text.ElideMiddle
+            visible: modelData.file !== ""
+            text: modelData.file
+            color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 12
+          }
+        }
+        MouseArea { id: bufferArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.chooseBuffer(modelData) }
+      }
+    }
+  }
+
   // The task sheet over the terminal, as the boards raise it (AgentsBoard.qml); putting it away comes back to the
   // terminal. Its keys come here while it is up.
   Sheet {
@@ -620,25 +723,28 @@ Item {
     }
   }
 
-  // A button on the line: its label, or with `icon` ("find", "external", "closePane") a round icon whose label is its
+  // A button on the line: its label, or with `icon` ("find", "external") or `svg` a round icon whose label is its
   // tooltip (Jon, 2026-12-10: the worded buttons took too much of the line).
   component LineButton: Rectangle {
     id: button
     property string label: ""
     property string icon: ""
+    // A Material icon's path, on its 24-unit square, filled.
+    property string svg: ""
     property bool danger: false
     signal clicked()
     readonly property color ink: danger ? "#F38BA8" : "#E4E8F2"
-    width: icon !== "" ? 30 : text.implicitWidth + 24
+    readonly property bool iconic: icon !== "" || svg !== ""
+    width: iconic ? 30 : text.implicitWidth + 24
     height: 30
     radius: 15
     color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
     Accessible.role: Accessible.Button
     Accessible.name: label
-    ToolTip.visible: icon !== "" && area.containsMouse
+    ToolTip.visible: iconic && area.containsMouse
     ToolTip.delay: 400
     ToolTip.text: label
-    Text { id: text; visible: button.icon === ""; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: "CommitMono"; font.pixelSize: 13 }
+    Text { id: text; visible: !button.iconic; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: "CommitMono"; font.pixelSize: 13 }
     // The icons, drawn on a 16-unit square.
     Shape {
       visible: button.icon !== ""
@@ -660,14 +766,14 @@ Item {
         PathMove { x: 7.5; y: 8.5 } PathLine { x: 13.5; y: 2.5 }
         PathMove { x: 9.5; y: 2.5 } PathLine { x: 13.5; y: 2.5 } PathLine { x: 13.5; y: 6.5 }
       }
-      // Close the pane: a pane with a cross in it.
-      ShapePath {
-        strokeColor: button.icon === "closePane" ? button.ink : "transparent"
-        strokeWidth: 1.7; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-        PathRectangle { x: 1.5; y: 1.5; width: 13; height: 13; radius: 2.5 }
-        PathMove { x: 5.5; y: 5.5 } PathLine { x: 10.5; y: 10.5 }
-        PathMove { x: 10.5; y: 5.5 } PathLine { x: 5.5; y: 10.5 }
-      }
+    }
+    Shape {
+      visible: button.svg !== ""
+      anchors.centerIn: parent
+      width: 24; height: 24
+      scale: 17 / 24
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath { strokeColor: "transparent"; fillColor: button.ink; PathSvg { path: button.svg } }
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
   }
