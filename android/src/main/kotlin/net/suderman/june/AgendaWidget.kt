@@ -68,8 +68,8 @@ class AgendaWidget : AppWidgetProvider() {
             }
         }
 
-        /** A view a widget can show: its name, what it holds, and, for a list, which open tasks. */
-        class View_(val id: String, val name: String, val about: String, val tasks: ((JSONObject) -> Boolean)? = null)
+        /** A view a widget can show: its name, what it holds, and, for a list, which tasks of the agenda's FROM list. */
+        class View_(val id: String, val name: String, val about: String, val from: String = "open", val tasks: ((JSONObject) -> Boolean)? = null)
 
         private fun dated(t: JSONObject) = t.optString("scheduled").isNotEmpty() || t.optString("deadline").isNotEmpty()
         val VIEWS = listOf(
@@ -79,11 +79,13 @@ class AgendaWidget : AppWidgetProvider() {
             View_("week", "This week", "Today and the next six days"),
             View_("open", "Open tasks", "Everything not DONE, newest-touched projects first") { true },
             View_("unscheduled", "Unscheduled", "Open tasks with no SCHEDULED or DEADLINE") { !dated(it) },
+            // The states in the chips' order (Jon, 2026-12-11): TODO, AUTO, PROG, EVAL, HOLD, DONE.
+            View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
+            View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
             View_("prog", "In progress", "PROG") { it.optString("state") == "PROG" },
             View_("eval", "In review", "EVAL") { it.optString("state") == "EVAL" },
             View_("hold", "On hold", "HOLD") { it.optString("state") == "HOLD" },
-            View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
-            View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
+            View_("done", "Done this week", "DONE in the last seven days, the last first", from = "done") { true },
         )
 
         private fun views(context: Context) = context.getSharedPreferences("widget_views", Context.MODE_PRIVATE)
@@ -112,6 +114,7 @@ class AgendaWidget : AppWidgetProvider() {
             "PROG" to R.drawable.agenda_key_prog_on,
             "EVAL" to R.drawable.agenda_key_eval_on,
             "HOLD" to R.drawable.agenda_key_hold_on,
+            "DONE" to R.drawable.agenda_key_done_on,
         )
 
         private fun marks(context: Context) = context.getSharedPreferences("widget_states", Context.MODE_PRIVATE)
@@ -151,10 +154,11 @@ class AgendaWidget : AppWidgetProvider() {
             val chips = listOf(
                 Triple(R.id.agenda_chip_agenda, "agenda", null),
                 Triple(R.id.agenda_chip_todo, "todo", "TODO"),
+                Triple(R.id.agenda_chip_auto, "auto", "AUTO"),
                 Triple(R.id.agenda_chip_prog, "prog", "PROG"),
                 Triple(R.id.agenda_chip_eval, "eval", "EVAL"),
                 Triple(R.id.agenda_chip_hold, "hold", "HOLD"),
-                Triple(R.id.agenda_chip_auto, "auto", "AUTO"),
+                Triple(R.id.agenda_chip_done, "done", "DONE"),
             )
             chips.forEachIndexed { idx, (chipId, viewId, stateKey) ->
                 val active = view.id == viewId
@@ -221,7 +225,7 @@ class AgendaWidget : AppWidgetProvider() {
             val clock = DateTimeFormatter.ofPattern("H:mm")
             val fetched = Instant.ofEpochMilli(stored.fetchedAt).atZone(ZoneId.systemDefault())
             val stale = System.currentTimeMillis() - stored.fetchedAt > STALE_MS
-            val listed = view.tasks?.let { keep -> agenda.optJSONArray("open").objects().filter(keep) }
+            val listed = view.tasks?.let { keep -> agenda.optJSONArray(view.from).objects().filter(keep) }
             val summary = buildString {
                 append(when {
                     listed != null -> "${listed.size} ${if (listed.size == 1) "task" else "tasks"}"
@@ -294,11 +298,12 @@ class AgendaWidget : AppWidgetProvider() {
                     for (t in group) {
                         val due = stampDay(t.optString("deadline"))
                         val start = stampDay(t.optString("scheduled"))
+                        val closed = stampDay(t.optString("closed"))
                         row(
                             JSONObject().put("task", t.optString("key")),
                             overdueRow = false,
                             time = "",
-                            what = listOfNotNull(due?.let { "due $it" }, start?.let { "scheduled $it" }).joinToString(" · "),
+                            what = closed?.let { "done $it" } ?: listOfNotNull(due?.let { "due $it" }, start?.let { "scheduled $it" }).joinToString(" · "),
                             showTime = false,
                             includeProject = false,
                         )

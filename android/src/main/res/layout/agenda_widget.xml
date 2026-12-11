@@ -107,6 +107,17 @@
             android:src="@drawable/agenda_key_todo" />
 
         <ImageView
+            android:id="@+id/agenda_chip_auto"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="AUTO"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/agenda_key_auto" />
+
+        <ImageView
             android:id="@+id/agenda_chip_prog"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -140,15 +151,15 @@
             android:src="@drawable/agenda_key_hold" />
 
         <ImageView
-            android:id="@+id/agenda_chip_auto"
+            android:id="@+id/agenda_chip_done"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:contentDescription="AUTO"
+            android:contentDescription="DONE"
             android:paddingTop="3dp"
             android:paddingBottom="3dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/agenda_key_auto" />
+            android:src="@drawable/agenda_key_done" />
     </LinearLayout>
 
     <ListView

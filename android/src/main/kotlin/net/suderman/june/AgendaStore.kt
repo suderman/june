@@ -42,6 +42,13 @@ internal object AgendaStore {
         return Stored(trim(part.getJSONObject("value")), part.optLong("fetchedAt"), part.optString("revision"))
     }
 
+    /** An Org CLOSED stamp's day and time ("[2026-12-11 Fri 08:00]"), or null. */
+    private fun closedAt(stamp: String): java.time.LocalDateTime? {
+        val m = Regex("(\\d{4}-\\d{2}-\\d{2})(?: \\S+)?(?: (\\d{1,2}):(\\d{2}))?").find(stamp) ?: return null
+        val day = runCatching { java.time.LocalDate.parse(m.groupValues[1]) }.getOrNull() ?: return null
+        return day.atTime(m.groupValues[2].toIntOrNull() ?: 0, m.groupValues[3].toIntOrNull() ?: 0)
+    }
+
     /** The widget's and reminders' part of the agenda. */
     private fun trim(agenda: JSONObject): JSONObject {
         val tasks = agenda.optJSONObject("tasks") ?: JSONObject()
@@ -68,9 +75,18 @@ internal object AgendaStore {
                     .put("project", t.optString("project")).put("protected", t.optBoolean("protected"))
                     .put("scheduled", t.optString("scheduled")).put("deadline", t.optString("deadline"))
             }.toList()
-        for (t in open) if (!named.has(t.optString("key"))) named.put(t.optString("key"), JSONObject().put("title", t.optString("title")).put("state", t.optString("state")).put("project", t.optString("project")).put("protected", t.optBoolean("protected")))
+        // What was done this week, the last first, as the desk's DONE list has it (board.mjs DESK_LISTS).
+        val weekAgo = java.time.LocalDate.now().minusDays(7)
+        val done = tasks.keys().asSequence().mapNotNull { k -> tasks.optJSONObject(k)?.takeIf { it.optString("state") == "DONE" } }
+            .mapNotNull { t -> closedAt(t.optString("closed"))?.takeIf { !it.toLocalDate().isBefore(weekAgo) }?.let { it to t } }
+            .sortedByDescending { it.first }
+            .map { (_, t) ->
+                JSONObject().put("key", t.optString("key")).put("title", t.optString("title")).put("state", "DONE")
+                    .put("project", t.optString("project")).put("protected", t.optBoolean("protected")).put("closed", t.optString("closed"))
+            }.toList()
+        for (t in open + done) if (!named.has(t.optString("key"))) named.put(t.optString("key"), JSONObject().put("title", t.optString("title")).put("state", t.optString("state")).put("project", t.optString("project")).put("protected", t.optBoolean("protected")))
         return JSONObject().put("today", agenda.optString("today")).put("generatedAt", agenda.optLong("generatedAt"))
-            .put("open", JSONArray(open))
+            .put("open", JSONArray(open)).put("done", JSONArray(done))
             .put("overdue", agenda.optJSONArray("overdue") ?: JSONArray()).put("days", days).put("tasks", named)
             .put("reminders", agenda.optJSONObject("reminders") ?: JSONObject().put("dateOnly", "09:00"))
     }
