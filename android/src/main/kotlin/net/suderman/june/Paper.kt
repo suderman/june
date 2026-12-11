@@ -356,11 +356,18 @@ fun MemoField(value: String, onValueChange: (String) -> Unit, placeholder: Strin
 /** The two app icons the tab bar and a docket's band share: Herdr's terminal and Emacs's pen over paper. */
 enum class Glyph { Terminal, Editor }
 
-/** Draw GLYPH on a 24-unit grid in INK, PAGE behind the pen so it cuts the sheet's edge. */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.glyph(glyph: Glyph, ink: Color, page: Color) {
+/**
+ * Draw GLYPH on a 24-unit grid in INK, PAGE behind the pen so it cuts the sheet's edge. SOLID fills it, for the tab
+ * of the page on show, and cuts its marks out in PAGE (Jon, 2026-12-11).
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.glyph(glyph: Glyph, ink: Color, page: Color, solid: Boolean = false) {
     val line = Stroke(1.8f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-    fun box(l: Float, t: Float, r: Float, b: Float, radius: Float) = drawRoundRect(ink, Offset(l, t), Size(r - l, b - t), CornerRadius(radius), style = line)
-    fun stroke(vararg xy: Float) = drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(xy[0], xy[1]); for (i in 2 until xy.size step 2) lineTo(xy[i], xy[i + 1]) }, ink, style = line)
+    val mark = if (solid) page else ink
+    fun box(l: Float, t: Float, r: Float, b: Float, radius: Float) {
+        if (solid) drawRoundRect(ink, Offset(l, t), Size(r - l, b - t), CornerRadius(radius))
+        drawRoundRect(ink, Offset(l, t), Size(r - l, b - t), CornerRadius(radius), style = line)
+    }
+    fun stroke(vararg xy: Float) = drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(xy[0], xy[1]); for (i in 2 until xy.size step 2) lineTo(xy[i], xy[i + 1]) }, mark, style = line)
     when (glyph) {
         // A command prompt: a window with a chevron and a cursor.
         Glyph.Terminal -> {
@@ -380,6 +387,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.glyph(glyph: Glyph, ink: Co
             }
             drawPath(pen, page)
             drawPath(pen, page, style = Stroke(3.6f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            if (solid) drawPath(pen, ink)
             drawPath(pen, ink, style = line)
             stroke(17.94f, 5.24f, 20.06f, 7.36f)
         }

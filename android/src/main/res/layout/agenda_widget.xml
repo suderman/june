@@ -97,6 +97,10 @@
 
         <TextView
             android:id="@+id/agenda_chip_todo"
+            android:drawableStart="@drawable/agenda_key_todo"
+            android:drawablePadding="3dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:layout_width="0dp"
             android:layout_height="26dp"
             android:layout_marginEnd="4dp"
@@ -111,6 +115,10 @@
 
         <TextView
             android:id="@+id/agenda_chip_prog"
+            android:drawableStart="@drawable/agenda_key_prog"
+            android:drawablePadding="3dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:layout_width="0dp"
             android:layout_height="26dp"
             android:layout_marginEnd="4dp"
@@ -125,6 +133,10 @@
 
         <TextView
             android:id="@+id/agenda_chip_eval"
+            android:drawableStart="@drawable/agenda_key_eval"
+            android:drawablePadding="3dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:layout_width="0dp"
             android:layout_height="26dp"
             android:layout_marginEnd="4dp"
@@ -139,6 +151,10 @@
 
         <TextView
             android:id="@+id/agenda_chip_hold"
+            android:drawableStart="@drawable/agenda_key_hold"
+            android:drawablePadding="3dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:layout_width="0dp"
             android:layout_height="26dp"
             android:layout_marginEnd="4dp"
@@ -153,6 +169,10 @@
 
         <TextView
             android:id="@+id/agenda_chip_auto"
+            android:drawableStart="@drawable/agenda_key_auto"
+            android:drawablePadding="3dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:layout_width="0dp"
             android:layout_height="26dp"
             android:layout_weight="1"

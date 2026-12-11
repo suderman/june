@@ -1,6 +1,8 @@
-// One of June's five Muse-style navigation icons drawn on a 24-unit grid, matching the phone's Boards.kt tabIcon:
-// terminal (command prompt), agents (robot head), chat (June's moon and pearl), projects (checkbox), editor (pen on paper);
-// and back and forward through where the user has been (History.qml), a chevron each.
+// One of June's five navigation icons drawn on a 24-unit grid, matching the phone's Boards.kt tabIcon and the widget's
+// ic_tab drawables: terminal (command prompt), agents (the floor: a round one-eyed clanker, as Clanker.qml draws them),
+// chat (June's moon and pearl), projects (the desk: the asterisk key of a task without a state, StateKey.qml), editor
+// (pen on paper); and back and forward through where the user has been (History.qml), a chevron each. The page on show
+// is drawn solid, its marks cut out of it in the paper's colour (Jon, 2026-12-11).
 import QtQuick
 
 Canvas {
@@ -63,20 +65,34 @@ Canvas {
       ctx.fill();
     };
 
+    const curve = (col, x0, y0, cx, cy, x1, y1) => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.strokeStyle = col;
+      ctx.stroke();
+    };
+    const mark = icon.on ? icon.paper : icon.ink;
+
     if (icon.kind === "terminal") {
+      if (icon.on) roundBox(2.5, 4.5, 21.5, 19.5, 2.5, true);
       roundBox(2.5, 4.5, 21.5, 19.5, 2.5, false);
-      poly(icon.ink, [6.5, 9, 9.5, 12, 6.5, 15]);
-      poly(icon.ink, [11.5, 15, 16.5, 15]);
+      poly(mark, [6.5, 9, 9.5, 12, 6.5, 15]);
+      poly(mark, [11.5, 15, 16.5, 15]);
     } else if (icon.kind === "agents") {
-      poly(icon.ink, [12, 6, 12, 4]);
-      dot(icon.ink, 12, 2.9, 1.3);
-      poly(icon.ink, [2.4, 10.5, 2.4, 14.5]);
-      poly(icon.ink, [21.6, 10.5, 21.6, 14.5]);
-      roundBox(4.5, 6, 19.5, 19.5, 3.5, icon.on);
-      const face = icon.on ? icon.paper : icon.ink;
-      dot(face, 9, 11.6, 1.5);
-      dot(face, 15, 11.6, 1.5);
-      poly(face, [9.5, 15.6, 14.5, 15.6]);
+      // A clanker: antenna and tip, a claw each side, a round body with its band, and its one large eye with a glint.
+      poly(icon.ink, [12, 5.6, 12, 3.6]);
+      dot(icon.ink, 12, 2.7, 1.4);
+      curve(icon.ink, 4.4, 11.2, 1.4, 13.4, 2.6, 17.6);
+      curve(icon.ink, 19.6, 11.2, 22.6, 13.4, 21.4, 17.6);
+      ctx.beginPath();
+      ctx.arc(12, 13, 7, 0, Math.PI * 2);
+      if (icon.on) { ctx.fillStyle = icon.ink; ctx.fill(); }
+      ctx.strokeStyle = icon.ink;
+      ctx.stroke();
+      curve(mark, 5.6, 15.6, 12, 19, 18.4, 15.6);
+      dot(mark, 12, 11.6, 3.3);
+      dot(icon.on ? icon.ink : icon.paper, 11, 10.6, 1.1);
     } else if (icon.kind === "chat") {
       // June's mark: a moonstone crescent whose belly ends in a speech tail, with a pearl in its hollow.
       // The bite is a second circle; both meet at 8.79 and 267.40 degrees on the moon.
@@ -92,13 +108,18 @@ Canvas {
       ctx.stroke();
       dot(icon.ink, 17, 7.2, 1.8);
     } else if (icon.kind === "projects") {
-      roundBox(4, 4, 20, 20, 4, icon.on);
-      poly(icon.on ? icon.paper : icon.ink, [8, 12.3, 10.9, 15.2, 16.2, 9.2]);
+      // The key of a task without a state: a rounded square and its asterisk of three strokes.
+      roundBox(3.5, 3.5, 20.5, 20.5, 3.5, icon.on);
+      roundBox(3.5, 3.5, 20.5, 20.5, 3.5, false);
+      poly(mark, [12, 7.2, 12, 16.8]);
+      poly(mark, [7.85, 9.6, 16.15, 14.4]);
+      poly(mark, [7.85, 14.4, 16.15, 9.6]);
     } else if (icon.kind === "editor") {
+      if (icon.on) roundBox(3.5, 4.5, 19, 20, 3.5, true);
       roundBox(3.5, 4.5, 19, 20, 3.5, false);
-      poly(icon.ink, [6.8, 8.8, 11.2, 8.8]);
-      poly(icon.ink, [6.8, 12.4, 9.5, 12.4]);
-      poly(icon.ink, [6.8, 16, 15.7, 16]);
+      poly(mark, [6.8, 8.8, 11.2, 8.8]);
+      poly(mark, [6.8, 12.4, 9.5, 12.4]);
+      poly(mark, [6.8, 16, 15.7, 16]);
       const pen = () => {
         ctx.beginPath();
         ctx.moveTo(19.14, 4.04);
@@ -116,9 +137,10 @@ Canvas {
       ctx.stroke();
       ctx.lineWidth = 1.8;
       pen();
+      if (icon.on) { ctx.fillStyle = icon.ink; ctx.fill(); }
       ctx.strokeStyle = icon.ink;
       ctx.stroke();
-      poly(icon.ink, [17.94, 5.24, 20.06, 7.36]);
+      poly(mark, [17.94, 5.24, 20.06, 7.36]);
     } else if (icon.kind === "back") {
       poly(icon.ink, [14.5, 6, 8.5, 12, 14.5, 18]);
     } else if (icon.kind === "forward") {

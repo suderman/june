@@ -39,7 +39,7 @@ import org.json.JSONObject
 
 /**
  * A tap on the agenda widget's list (AgendaWidget.kt). A widget list sends every tap through one intent, so this
- * invisible screen takes them all: a row opens its task's page in June; its state pill opens the state picker
+ * invisible screen takes them all: a row opens its task's page in June; its state key opens the state picker
  * (StatePickerActivity). It closes without being seen.
  */
 class WidgetTapActivity : Activity() {

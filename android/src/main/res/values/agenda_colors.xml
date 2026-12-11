@@ -6,4 +6,15 @@
     <color name="agenda_muted">#6D6A73</color>
     <color name="agenda_accent">#D8432F</color>
     <color name="agenda_rule">#D9D2C3</color>
+    <!-- The state keys (StateKey.kt): face, edge and shadow, and each state's symbol. -->
+    <color name="agenda_key_face">#FFFCF5</color>
+    <color name="agenda_key_edge">#1B1A1F</color>
+    <color name="agenda_key_shadow">#1B1A1F</color>
+    <color name="agenda_key_tone_empty">#66636C</color>
+    <color name="agenda_key_tone_todo">#B3311F</color>
+    <color name="agenda_key_tone_auto">#1C4F8F</color>
+    <color name="agenda_key_tone_prog">#2F6B22</color>
+    <color name="agenda_key_tone_eval">#5A3FA0</color>
+    <color name="agenda_key_tone_hold">#8A6500</color>
+    <color name="agenda_key_tone_done">#5F5C66</color>
 </resources>

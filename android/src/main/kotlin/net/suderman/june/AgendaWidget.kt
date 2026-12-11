@@ -22,7 +22,7 @@ import java.util.Locale
  * June's agenda on the home screen, in place of Bloom's, from the phone's copy of the agenda (AgendaStore), with how
  * much it holds and how fresh it is. Each widget shows one view, picked by tapping its title (ViewPickerActivity), as
  * Bloom borrowed from Orgzly's saved searches: the agenda (overdue, then 14 days), today, overdue, this week, or a list
- * of open tasks by kind. A row opens its task's page in June; its state pill changes its state; + hands June a TODO;
+ * of open tasks by kind. A row opens its task's page in June; its state key changes its state; + hands June a TODO;
  * ↻ asks for a fresh copy. It redraws whenever the copy changes.
  */
 class AgendaWidget : AppWidgetProvider() {
@@ -95,14 +95,15 @@ class AgendaWidget : AppWidgetProvider() {
             manager.updateAppWidget(id, render(context, id).also { it.setScrollPosition(R.id.agenda_list, 0) })
         }
 
-        /** Each state's pill: its background and its ink, desktop/board.mjs CHIPS. */
-        private val PILLS = mapOf(
-            "TODO" to (R.drawable.agenda_pill_todo to R.color.agenda_pill_todo_ink),
-            "PROG" to (R.drawable.agenda_pill_prog to R.color.agenda_pill_prog_ink),
-            "EVAL" to (R.drawable.agenda_pill_eval to R.color.agenda_pill_eval_ink),
-            "HOLD" to (R.drawable.agenda_pill_hold to R.color.agenda_pill_hold_ink),
-            "AUTO" to (R.drawable.agenda_pill_auto to R.color.agenda_pill_auto_ink),
-            "DONE" to (R.drawable.agenda_pill_done to R.color.agenda_pill_done_ink),
+        /** Each state's key (StateKey.kt), "" for the asterisk of none. */
+        private val KEYS = mapOf(
+            "" to R.drawable.agenda_key_empty,
+            "TODO" to R.drawable.agenda_key_todo,
+            "AUTO" to R.drawable.agenda_key_auto,
+            "PROG" to R.drawable.agenda_key_prog,
+            "EVAL" to R.drawable.agenda_key_eval,
+            "HOLD" to R.drawable.agenda_key_hold,
+            "DONE" to R.drawable.agenda_key_done,
         )
 
         private fun marks(context: Context) = context.getSharedPreferences("widget_states", Context.MODE_PRIVATE)
@@ -146,21 +147,11 @@ class AgendaWidget : AppWidgetProvider() {
                 Triple(R.id.agenda_chip_hold, "hold", "HOLD"),
                 Triple(R.id.agenda_chip_auto, "auto", "AUTO"),
             )
-            chips.forEachIndexed { idx, (chipId, viewId, stateKey) ->
+            // A state's chip carries its key (the layout's drawableStart); the chosen one is inked whichever it is.
+            chips.forEachIndexed { idx, (chipId, viewId, _) ->
                 val active = view.id == viewId
-                val pill = stateKey?.let { PILLS[it] }
-                val bg = when {
-                    !active -> R.drawable.agenda_chip_off
-                    pill != null -> pill.first
-                    else -> R.drawable.agenda_chip_on
-                }
-                val ink = when {
-                    !active -> R.color.agenda_muted
-                    pill != null -> pill.second
-                    else -> R.color.agenda_paper
-                }
-                views.setInt(chipId, "setBackgroundResource", bg)
-                views.setColorStateList(chipId, "setTextColor", ink)
+                views.setInt(chipId, "setBackgroundResource", if (active) R.drawable.agenda_chip_on else R.drawable.agenda_chip_off)
+                views.setColorStateList(chipId, "setTextColor", if (active) R.color.agenda_paper else R.color.agenda_muted)
                 val switchIntent = Intent(context, AgendaWidget::class.java).setAction(SWITCH)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)
                     .putExtra("view", viewId)
@@ -264,19 +255,17 @@ class AgendaWidget : AppWidgetProvider() {
                     v.setColorStateList(R.id.agenda_meta, "setTextColor", if (overdueRow) R.color.agenda_accent else R.color.agenda_muted)
                 }
                 if (key.isNotEmpty()) v.setOnClickFillInIntent(R.id.agenda_row, Intent().setData(taskUri(key)).putExtra("action", "open"))
-                // A task's state as a pill in its colours, which opens the state picker; a state just picked shows at
-                // once, until the daemon's agenda has it or refuses. An event has none.
+                // A task's state as its key, as the app's agenda shows it, which opens the state picker; a state just
+                // picked shows at once, until the daemon's agenda has it or refuses. One without a state (an event) shows
+                // the asterisk, which opens the task as the row does.
                 val state = ticked[key] ?: task?.optString("state") ?: ""
-                val pill = PILLS[state]
-                if (pill != null) {
-                    v.setViewVisibility(R.id.agenda_state, View.VISIBLE)
-                    v.setTextViewText(R.id.agenda_state, state)
-                    v.setInt(R.id.agenda_state, "setBackgroundResource", pill.first)
-                    v.setColorStateList(R.id.agenda_state, "setTextColor", pill.second)
-                    if (state == "DONE") v.setColorStateList(R.id.agenda_title, "setTextColor", R.color.agenda_muted)
-                    v.setOnClickFillInIntent(R.id.agenda_state, Intent().setData(taskUri(key)).putExtra("action", "state")
-                        .putExtra("state", state).putExtra("title", task?.optString("title") ?: "").putExtra("protected", task?.optBoolean("protected") == true))
-                } else v.setViewVisibility(R.id.agenda_state, View.GONE)
+                val stateKey = KEYS[state] ?: KEYS.getValue("")
+                v.setImageViewResource(R.id.agenda_state, stateKey)
+                v.setContentDescription(R.id.agenda_state, if (state in FLOW) "$state, change state" else "No state")
+                if (state == "DONE") v.setColorStateList(R.id.agenda_title, "setTextColor", R.color.agenda_muted)
+                if (state in FLOW) v.setOnClickFillInIntent(R.id.agenda_state, Intent().setData(taskUri(key)).putExtra("action", "state")
+                    .putExtra("state", state).putExtra("title", task?.optString("title") ?: "").putExtra("protected", task?.optBoolean("protected") == true))
+                else if (key.isNotEmpty()) v.setOnClickFillInIntent(R.id.agenda_state, Intent().setData(taskUri(key)).putExtra("action", "open"))
                 items.addItem(n++, v)
             }
             if (listed != null) {

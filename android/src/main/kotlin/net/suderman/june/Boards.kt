@@ -192,25 +192,29 @@ fun Tabs(
     }
 }
 
-/** One tab's icon on a 24-unit grid: outlined, or filled where it is the page showing. */
+/**
+ * One tab's icon on a 24-unit grid, as desktop/TabIcon.qml draws it: outlined, or solid where it is the page showing.
+ * The floor is a round one-eyed clanker and the desk the asterisk key of a task without a state (Jon, 2026-12-11).
+ */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, on: Boolean, ink: Color, page: Color) {
     val line = Stroke(1.8f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     fun box(l: Float, t: Float, r: Float, b: Float, radius: Float, color: Color, fill: Boolean) =
         drawRoundRect(color, Offset(l, t), Size(r - l, b - t), androidx.compose.ui.geometry.CornerRadius(radius), style = if (fill) androidx.compose.ui.graphics.drawscope.Fill else line)
     fun stroke(color: Color, vararg xy: Float) = drawPath(Path().apply { moveTo(xy[0], xy[1]); for (i in 2 until xy.size step 2) lineTo(xy[i], xy[i + 1]) }, color, style = line)
     when (tab) {
-        Tab.Terminal -> glyph(Glyph.Terminal, ink, page)
-        // A robot's head: antenna, ears, two eyes and a mouth.
+        Tab.Terminal -> glyph(Glyph.Terminal, ink, page, on)
+        // A clanker: antenna and tip, a claw each side, a round body with its band, and its one large eye with a glint.
         Tab.Agents -> {
-            stroke(ink, 12f, 6f, 12f, 4f)
-            drawCircle(ink, 1.3f, Offset(12f, 2.9f))
-            stroke(ink, 2.4f, 10.5f, 2.4f, 14.5f)
-            stroke(ink, 21.6f, 10.5f, 21.6f, 14.5f)
-            box(4.5f, 6f, 19.5f, 19.5f, 3.5f, ink, on)
-            val face = if (on) page else ink
-            drawCircle(face, 1.5f, Offset(9f, 11.6f))
-            drawCircle(face, 1.5f, Offset(15f, 11.6f))
-            stroke(face, 9.5f, 15.6f, 14.5f, 15.6f)
+            val mark = if (on) page else ink
+            stroke(ink, 12f, 5.6f, 12f, 3.6f)
+            drawCircle(ink, 1.4f, Offset(12f, 2.7f))
+            drawPath(Path().apply { moveTo(4.4f, 11.2f); quadraticTo(1.4f, 13.4f, 2.6f, 17.6f) }, ink, style = line)
+            drawPath(Path().apply { moveTo(19.6f, 11.2f); quadraticTo(22.6f, 13.4f, 21.4f, 17.6f) }, ink, style = line)
+            if (on) drawCircle(ink, 7f, Offset(12f, 13f))
+            drawCircle(ink, 7f, Offset(12f, 13f), style = line)
+            drawPath(Path().apply { moveTo(5.6f, 15.6f); quadraticTo(12f, 19f, 18.4f, 15.6f) }, mark, style = line)
+            drawCircle(mark, 3.3f, Offset(12f, 11.6f))
+            drawCircle(if (on) ink else page, 1.1f, Offset(11f, 10.6f))
         }
         // June's mark: a moonstone crescent whose belly ends in a speech tail, with a pearl in its hollow.
         // The bite is a second circle; both meet at 8.79 and 267.40 degrees on the moon.
@@ -228,12 +232,16 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, o
             drawPath(mark, ink, style = line)
             drawCircle(ink, 1.8f, Offset(17f, 7.2f))
         }
-        // Muse's checkbox: a rounded square with a tick.
+        // The key of a task without a state: a rounded square and its asterisk of three strokes.
         Tab.Projects -> {
-            box(4f, 4f, 20f, 20f, 4f, ink, on)
-            stroke(if (on) page else ink, 8f, 12.3f, 10.9f, 15.2f, 16.2f, 9.2f)
+            val mark = if (on) page else ink
+            if (on) box(3.5f, 3.5f, 20.5f, 20.5f, 3.5f, ink, true)
+            box(3.5f, 3.5f, 20.5f, 20.5f, 3.5f, ink, false)
+            stroke(mark, 12f, 7.2f, 12f, 16.8f)
+            stroke(mark, 7.85f, 9.6f, 16.15f, 14.4f)
+            stroke(mark, 7.85f, 14.4f, 16.15f, 9.6f)
         }
-        Tab.Editor -> glyph(Glyph.Editor, ink, page)
+        Tab.Editor -> glyph(Glyph.Editor, ink, page, on)
     }
 }
 
