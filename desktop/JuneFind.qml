@@ -31,20 +31,24 @@ Rectangle {
   function restore(words, day, hit) {
     settle.stop();
     filter = day;
-    wantHit = hit;
+    // After the search starts: it empties the hits before it marks itself unfinished, which would look like an answer.
     browser.search(words);
+    wantHit = hit;
   }
   Connections {
     target: find.browser
-    function onHitsChanged() {
-      if (find.wantHit === "" || !find.searching) return;
-      const at = find.hits.findIndex(h => String(h.id) === find.wantHit);
-      if (at < 0 && !find.browser.searchDone) return;
-      find.wantHit = "";
-      if (at < 0) return;
-      find.selectedHit = at;
-      Qt.callLater(() => results.positionViewAtIndex(find.rows.findIndex(r => r.hit === at), ListView.Center));
-    }
+    function onHitsChanged() { find.markWanted(); }
+    function onSearchDoneChanged() { find.markWanted(); }
+  }
+  function markWanted() {
+    if (wantHit === "" || !searching) return;
+    // From the browser's hits, not the filtered list, whose binding may not have caught up yet.
+    const at = (browser.hits ?? []).filter(h => filter === "" || h.date === filter).findIndex(h => String(h.id) === wantHit);
+    if (at < 0 && !browser.searchDone) return;
+    wantHit = "";
+    if (at < 0) return;
+    selectedHit = at;
+    Qt.callLater(() => results.positionViewAtIndex(rows.findIndex(r => r.hit === at), ListView.Center));
   }
   readonly property bool browsing: searching || focused
   readonly property var hits: (browser.hits ?? []).filter(h => filter === "" || h.date === filter)

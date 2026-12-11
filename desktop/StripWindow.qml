@@ -465,6 +465,7 @@ FloatingWindow {
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
 
+    FocusTap { anchors.fill: parent; enabled: win.columnTaps; onTouched: win.focusColumn = "chat" }
     Masthead {
       id: masthead
       band: win.headBand
@@ -828,6 +829,11 @@ FloatingWindow {
       onDropped: drop => { win.shell.attachPaths(win.shell.pathsOf(drop.urls)); drop.accept(Qt.CopyAction); }
     }
   }
+
+  // A press on a wide column gives it the keys (FocusTap); the floor's board runs under the icons, which give it their own.
+  readonly property bool columnTaps: win.layout.columns && !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen
+  FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; onTouched: win.focusColumn = "agents" }
+  FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; onTouched: win.focusColumn = "projects" }
 
   // Wide, the boards take the margins on either side of the strip.
   AgentsBoard {

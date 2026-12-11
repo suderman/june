@@ -14,11 +14,16 @@ test("history keeps each new place after the current one", () => {
 	assert.equal(canForward(h), false);
 });
 
-test("the same place again updates the current entry, focus included, without adding one", () => {
-	const h = walk(at("columns", { focus: "chat" }), at("columns", { focus: "projects" }));
-	assert.equal(h.entries.length, 1);
-	assert.equal(h.entries[0].focus, "projects");
-	assert.equal(same(at("columns", { focus: "a" }), at("columns", { focus: "b" })), true);
+test("another wide column is another place, and back and forth between two is a step back", () => {
+	// Jon, 2026-12-11: June, then the desk, the editor, the terminal and the floor; back goes all the way to June.
+	let h = walk(at("columns", { focus: "chat" }), at("columns", { focus: "projects" }), at("editor"), at("terminal"), at("columns", { focus: "agents" }));
+	assert.equal(h.entries.length, 5);
+	const pages = [];
+	for (let b = back(h); b; b = back(h)) { pages.push(b.place.page === "columns" ? b.place.focus : b.place.page); h = b.history; }
+	assert.deepEqual(pages, ["terminal", "editor", "projects", "chat"]);
+	assert.equal(same(at("columns", { focus: "a" }), at("columns", { focus: "b" })), false);
+	h = walk(at("columns", { focus: "chat" }), at("columns", { focus: "agents" }), at("columns", { focus: "chat" }));
+	assert.deepEqual([h.entries.length, h.at], [2, 0]);
 });
 
 test("back and forward step through the places and say where to go", () => {

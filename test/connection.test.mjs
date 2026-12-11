@@ -739,8 +739,11 @@ Item {
       note("search " + words);
       const boat = { id: 38039, at: new Date(2026, 10, 17, 14, 2).getTime(), date: "2026-11-17", kind: "june", text: "the boat leaves at nine" };
       const back = { id: 38100, at: new Date(2026, 10, 17, 18, 30).getTime(), date: "2026-11-17", kind: "user", text: "the boat came back late" };
-      hits = words === "boat" ? [boat] : words === "the" ? [back, boat] : [];
-      searchDone = true;
+      // As the shell does: empty and still done from the last search, then waiting, then the daemon's answer.
+      hits = [];
+      searchDone = words.trim() === "";
+      if (searchDone) return;
+      Qt.callLater(() => { hits = words === "boat" ? [boat] : words === "the" ? [back, boat] : []; searchDone = true; });
     }
   }
   // Wired as the window wires them (StripWindow.qml).
@@ -775,6 +778,13 @@ Item {
   }
   property bool listed: false
   property bool hitOpening: false
+  // A press on a wide column gives it the keys, and the button under it still gets the click (FocusTap).
+  Item {
+    x: 10; y: 650; width: 200; height: 60
+    MouseArea { id: under; anchors.fill: parent; property int clicks: 0; onClicked: clicks++ }
+    FocusTap { anchors.fill: parent; onTouched: root.column = "projects" }
+  }
+  property string column: "chat"
   // Back and forward as the window keeps them (StripWindow place and goTo).
   History {
     id: hist
@@ -909,6 +919,11 @@ Item {
       tryVerify(() => fake.past !== null && fake.past.at === 38039, 1000, "forward opens the moment again");
       tryCompare(field, "text", "");
     }
+    function test_a_press_on_a_column_gives_it_the_keys_and_still_clicks() {
+      mouseClick(under);
+      compare(root.column, "projects");
+      compare(under.clicks, 1);
+    }
     function test_escape_puts_the_search_away() {
       masthead.openBrowse();
       tryVerify(() => field.focused);
@@ -929,7 +944,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 10 passed, 0 failed/);
+	assert.match(output, /Totals: 11 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

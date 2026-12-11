@@ -2032,6 +2032,7 @@ ShellRoot {
       // sizes it, and the strip would then throw away its panels and draw them again, June's poses and all.
       height: window.screenHeight
       width: Math.min(Theme.stripWidth, window.screenWidth - 32)
+      FocusTap { anchors.fill: parent; enabled: boardsPaper.fits && !root.terminalOpen && !root.editorOpen; onTouched: root.overlayColumn = "chat" }
       // A picker for +, drawn inside the desktop client: as a window of its own it would open under the desktop client's layer.
       FileDialog {
         id: filePicker
@@ -2374,6 +2375,7 @@ ShellRoot {
       opacity: page.stripPhase
       transform: Translate { y: (1 - page.stripPhase) * 56 }
       MouseArea { anchors.fill: parent } // clicks on the boards stay on them
+      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; onTouched: root.overlayColumn = "agents" }
       onFitsChanged: if (fits && root.shown) root.wantBoards()
       Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
       Item {
@@ -2426,6 +2428,7 @@ ShellRoot {
       opacity: page.stripPhase
       transform: Translate { y: (1 - page.stripPhase) * 56 }
       MouseArea { anchors.fill: parent } // clicks on the boards stay on them
+      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; onTouched: root.overlayColumn = "projects" }
       Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
       Item {
         anchors.fill: parent

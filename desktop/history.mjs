@@ -3,8 +3,8 @@
 // Kotlin (android Nav.kt), and docs/interfaces.org "Back and forward" describes them.
 //
 // A place is a flat object of what the window shows: its page, each board's lens and open sheet, June's day, the
-// terminal's session. Its `focus` (which of the wide window's three columns has the keys) is kept but is not a place of
-// its own: moving between columns on show is not going anywhere. The window records its place whenever that changes;
+// terminal's session, and which of the wide window's three columns has the keys (`focus`: Jon, 2026-12-11, going from June
+// to the desk is a step that back undoes; h then l is a step back, not a new place). The window records its place whenever that changes;
 // a place equal to the one before the current is a step back (a sheet put away by Esc, the close button or the phone's
 // back gesture), so forward opens it again.
 //
@@ -24,8 +24,8 @@ export function start() {
 	return { entries: [], at: -1 };
 }
 
-// What names a place without being part of it: the wide window's focus, and the menu's title and detail.
-const ASIDE = new Set(["focus", "title", "detail", "juneQuery", "juneFilter", "juneHit"]);
+// What names a place without being part of it: the menu's title and detail, and June's search words, day and hit.
+const ASIDE = new Set(["title", "detail", "juneQuery", "juneFilter", "juneHit"]);
 
 // An empty part ("" or null) is the same as one left out.
 function keyOf(place) {
@@ -33,7 +33,7 @@ function keyOf(place) {
 	return JSON.stringify(Object.keys(place).filter((k) => !ASIDE.has(k) && !empty(place[k])).sort().map((k) => [k, place[k]]));
 }
 
-/** Whether A and B are the same place, whatever their focus. */
+/** Whether A and B are the same place, whatever their menu line and search words. */
 export function same(a, b) {
 	return a != null && b != null && keyOf(a) === keyOf(b);
 }
