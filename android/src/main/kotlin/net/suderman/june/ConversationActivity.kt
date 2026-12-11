@@ -69,22 +69,20 @@ class ConversationActivity : ComponentActivity() {
             androidx.compose.runtime.SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !palette.dark
             }
-            // Swipes on the header (Swipes.kt): close sends June to the back, staying in recents, and an app opens over
-            // her. June full screen does nothing here.
+            // Swipes up and down on the header (Swipes.kt): close sends June to the back, staying in recents. June full
+            // screen does nothing here.
             val swipe = remember { Swipe() }
             val allowed: (Swipes.Direction) -> Boolean = { Swipes.does(Swipes.get(this, it), fullScreen = true) }
             val act: (Swipes.Direction) -> Unit = { d ->
                 when (val action = Swipes.get(this, d)) {
                     Swipes.Action.Close -> moveTaskToBack(true)
-                    is Swipes.Action.Slot -> Swipes.openSlot(this, action.slot)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
                     Swipes.Action.Full, Swipes.Action.None -> {}
                 }
             }
             MaterialTheme(colorScheme = if (palette.dark) darkColorScheme() else androidx.compose.material3.lightColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = palette.page, contentColor = palette.pageInk) {
                     Box(Modifier.fillMaxSize()) {
-                        SwipeHints(swipe, palette) { d -> Swipes.get(this@ConversationActivity, d).takeIf { Swipes.does(it, fullScreen = true) }?.let { Swipes.label(this@ConversationActivity, it) } }
-                        // The page moves with a swipe over the hints, so it is painted: they show only where it uncovers.
+                        // The page moves with a swipe, so it is painted over what it uncovers.
                         Box(
                             Modifier.fillMaxSize().onSizeChanged { swipe.size = it }
                                 .graphicsLayer {

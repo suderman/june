@@ -3,6 +3,8 @@ package net.suderman.june
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,7 +126,8 @@ fun keptHits(hits: List<SearchHit>, filter: String): List<SearchHit> = if (filte
 /**
  * June's rail in her days lens: a week of days, each with dots for how much was said (strip.mjs weekStrip), or while a
  * search is out (HITS) how many hits it has; the day on show, or the day the hits are kept to (FILTER), is filled. A tap
- * opens a day, or picks the day whose hits show; ‹ and › page by week.
+ * opens a day, or picks the day whose hits show; ‹ and ›, or a swipe (Jon, 2026-12-11), page by week, the days sliding
+ * in from the side they come from.
  */
 @Composable
 internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, hits: List<SearchHit>?, filter: String, onPick: (String) -> Unit) {
@@ -141,19 +143,46 @@ internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, 
         end = if (shown <= from && shown > shiftDay(from, -7)) from else minOf(shiftDay(shown, 3), today)
     }
     val d = decisions
-    val cells by produceState(emptyList<JSONObject>(), d, end, link.days, hits, filter, shown, today) {
-        if (d == null || end.isEmpty()) return@produceState
+    // Each week's cells by its last day: this one and the weeks either side, worked out ahead so a page slides in whole.
+    val weeks = remember { androidx.compose.runtime.mutableStateMapOf<String, List<JSONObject>>() }
+    LaunchedEffect(d, end, link.days, hits, filter, shown, today) {
+        if (d == null || end.isEmpty()) return@LaunchedEffect
         val days = JSONArray(link.days.map { JSONObject().put("date", it.first).put("count", it.second) })
         val found = hits?.let { JSONArray(it.map { h -> JSONObject().put("date", h.date) }) }
-        value = runCatching { JSONArray(d.call("strip.weekStrip", days, end, today, if (hits == null) shown else filter, found)).objects() }.getOrDefault(value)
+        for (e in listOf(end, shiftDay(end, -7), minOf(shiftDay(end, 7), today))) {
+            runCatching { JSONArray(d.call("strip.weekStrip", days, e, today, if (hits == null) shown else filter, found)).objects() }.getOrNull()?.let { weeks[e] = it }
+        }
     }
     val said = link.days.filter { it.second > 0 }.map { it.first }.toSet()
     val earlier = end.isNotEmpty() && link.days.any { it.first < shiftDay(end, -6) }
     val later = end.isNotEmpty() && end < today
+    val toEarlier = { if (earlier) end = shiftDay(end, -7) }
+    val toLater = { if (later) end = minOf(shiftDay(end, 7), today) }
+    // A swipe's distance, to page once it is far enough or quick enough.
+    var swept by remember { mutableStateOf(0f) }
+    val far = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     Column {
         Row(Modifier.fillMaxWidth().height(70.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            WeekArrow("‹", earlier, p) { end = shiftDay(end, -7) }
-            for (c in cells) {
+            WeekArrow("‹", earlier, p) { toEarlier() }
+            androidx.compose.animation.AnimatedContent(
+                end,
+                Modifier.weight(1f).fillMaxHeight().draggable(
+                    androidx.compose.foundation.gestures.rememberDraggableState { swept += it },
+                    androidx.compose.foundation.gestures.Orientation.Horizontal,
+                    onDragStarted = { swept = 0f },
+                    onDragStopped = { v -> if (swept > far || v > 600f) toEarlier() else if (swept < -far || v < -600f) toLater() },
+                ),
+                transitionSpec = {
+                    // Later weeks come in from the right, earlier ones from the left.
+                    val way = if (targetState > initialState) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(220)) { w -> way * w } togetherWith
+                        androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(220)) { w -> -way * w })
+                        .using(androidx.compose.animation.SizeTransform(clip = true))
+                },
+                label = "week",
+            ) { e ->
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (c in weeks[e].orEmpty()) {
                 val date = c.optString("date")
                 val opens = if (hits != null) c.optBoolean("open") else dayOpens(date, today, linked, said, link.cachedDayDates)
                 val on = c.optBoolean("picked")
@@ -174,7 +203,9 @@ internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, 
                     }
                 }
             }
-            WeekArrow("›", later, p) { end = minOf(shiftDay(end, 7), today) }
+            }
+            }
+            WeekArrow("›", later, p) { toLater() }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(if (p.console) p.line else p.rule))
     }
@@ -285,7 +316,7 @@ private fun JuneMonth(link: Link, p: Look.Palette, onDay: (String) -> Unit, modi
                     val waiting = said > 0 && !opens
                     val cell = if (p.console) RectangleShape else RoundedCornerShape(10.dp)
                     Box(
-                        Modifier.weight(1f).height(48.dp).clip(cell)
+                        Modifier.weight(1f).height(44.dp).clip(cell)
                             .background(if (current) p.accent else Color.Transparent, cell)
                             .border(2.dp, if (isToday && !current) p.line else Color.Transparent, cell)
                             .clickable(enabled = opens) { onDay(key) }

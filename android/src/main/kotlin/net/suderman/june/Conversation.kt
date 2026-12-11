@@ -132,12 +132,11 @@ fun Conversation(link: Link, locked: Boolean, screen: Screen?, dismiss: () -> Un
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val palette = pagePalette()
     MaterialTheme(colorScheme = if (palette.dark) darkColorScheme() else lightColorScheme()) {
-      // Swipes on the header (Swipes.kt): June full screen opens as the lock-screen prompt does, close puts the sheet
-      // away, and an app opens with the sheet stepping aside. While locked only up (unlock) and down (close) work,
-      // whatever is set, since no other app opens over the lock screen.
+      // Swipes up and down on the header (Swipes.kt): June full screen opens as the lock-screen prompt does, and close
+      // puts the sheet away. While locked, up unlocks and down closes, whatever is set.
       val swipe = remember { Swipe() }
       val allowed: (Swipes.Direction) -> Boolean = { d ->
-          if (locked) d == Swipes.Direction.UP || d == Swipes.Direction.DOWN else Swipes.does(Swipes.get(context, d), fullScreen = false)
+          locked || Swipes.does(Swipes.get(context, d), fullScreen = false)
       }
       val act: (Swipes.Direction) -> Unit = { d ->
           if (locked) {
@@ -145,12 +144,10 @@ fun Conversation(link: Link, locked: Boolean, screen: Screen?, dismiss: () -> Un
           } else when (val action = Swipes.get(context, d)) {
               Swipes.Action.Full -> unlock()
               Swipes.Action.Close -> dismiss()
-              is Swipes.Action.Slot -> Swipes.openSlot(context, action.slot)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } ?: dismiss()
               Swipes.Action.None -> {}
           }
       }
       Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }) {
-        SwipeHints(swipe, palette) { d -> if (locked) null else Swipes.get(context, d).takeIf { Swipes.does(it, fullScreen = false) }?.let { Swipes.label(context, it) } }
         Column(Modifier.fillMaxSize()) {
             // Above the sheet a tap puts June away; it gives way as the sheet is swiped up toward full screen.
             Spacer(
@@ -293,8 +290,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     var juneQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneMarked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
-    // A hit chosen, its moment on the way: the search stays until the moment lands, so the two change in one step.
-    var juneOpening by remember { mutableStateOf(0L) }
+    // A hit chosen, its moment on the way (the Link's landing count when it was chosen, -1 for none): the search stays
+    // until the moment lands, so the two change in one step. The daemon answers with the first item shown at or after
+    // the hit, which need not be the hit itself, so it is the landing that counts.
+    var juneOpening by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    fun juneOpen(h: SearchHit) { juneMarked = h.id; juneOpening = link.landing; link.openMoment(h.id) }
     var juneFocused by remember { mutableStateOf(false) }
     // Asks the search field for the keys (the June tab's search lens).
     var juneAsk by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -307,9 +307,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (q.isNotEmpty()) kotlinx.coroutines.delay(250)
         link.search(q)
     }
-    LaunchedEffect(link.past) {
-        val o = juneOpening
-        if (o != 0L && link.past?.at == o.toString()) { juneOpening = 0L; juneQuery = ""; juneFilter = "" }
+    LaunchedEffect(link.landing) {
+        if (juneOpening >= 0 && link.landing != juneOpening) { juneOpening = -1; juneQuery = ""; juneFilter = "" }
     }
     LaunchedEffect(link.hits, link.searchDone, juneScroll) {
         if (!juneScroll) return@LaunchedEffect
@@ -410,10 +409,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 "day" to (link.past?.date ?: ""),
                 "moment" to (link.past?.at ?: ""),
                 // The search, until a hit it opened lands.
-                "juneSearch" to (if (juneSearching && !(juneOpening != 0L && link.past?.at == juneOpening.toString())) "1" else ""),
-                "juneQuery" to (if (juneSearching) juneQuery.trim() else ""),
-                "juneFilter" to (if (juneSearching) juneFilter else ""),
-                "juneHit" to (if (juneSearching && juneMarked != 0L) juneMarked.toString() else ""),
+                // The search's state read here, not this composition's vals, which the flow would keep from its first.
+                "juneSearch" to (if (juneQuery.isNotBlank() && !(juneOpening >= 0 && link.landing != juneOpening)) "1" else ""),
+                "juneQuery" to (if (juneQuery.isNotBlank()) juneQuery.trim() else ""),
+                "juneFilter" to (if (juneQuery.isNotBlank()) juneFilter else ""),
+                "juneHit" to (if (juneQuery.isNotBlank() && juneMarked != 0L) juneMarked.toString() else ""),
                 "terminal" to (if (onTerminal) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
             )
             // Its line in the arrows' menu: the open tasks' titles and the session's name.
@@ -435,7 +435,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val at = link.past?.at.orEmpty()
         if (moment.isNotEmpty()) { if (at != moment) moment.toLongOrNull()?.let(link::openMoment) }
         else if ((link.past?.date ?: "") != day || at.isNotEmpty()) { if (day.isEmpty()) link.backToToday() else link.openDay(day) }
-        juneOpening = 0L
+        juneOpening = -1
         if (t["juneSearch"] == "1") {
             juneQuery = t["juneQuery"] ?: ""
             juneFilter = t["juneFilter"] ?: ""
@@ -570,7 +570,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         LensSwitch(listOf("chat", "days"), if (onDays) 1 else 0) { i -> if (i == 0) juneToChat() else juneLens = "days" }
                     }
                 }
-                if (onDays) Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+                // The month takes the strip's room while it shows, so it fits above the keyboard.
+                if (onDays && (juneSearching || !juneFocused)) Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
                     // A tap opens a day, or while searching keeps only that day's hits.
                     JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter) { date ->
                         if (juneSearching) juneFilter = if (juneFilter == date) "" else date
@@ -619,7 +620,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             JuneFind(
                                 link, palette, juneQuery, juneFilter, juneMarked, juneList,
                                 onDay = { date -> fm.clearFocus(); if (date == link.today) link.backToToday() else link.openDay(date) },
-                                onHit = { h -> juneMarked = h.id; juneOpening = h.id; fm.clearFocus(); link.openMoment(h.id) },
+                                onHit = { h -> fm.clearFocus(); juneOpen(h) },
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         } else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
@@ -820,7 +821,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     fieldModifier = Modifier.focusRequester(juneField).onFocusChanged { juneFocused = it.isFocused },
                 ) {
                     val hits = keptHits(link.hits, juneFilter)
-                    if (hits.size == 1) { juneMarked = hits[0].id; juneOpening = hits[0].id; focus.clearFocus(); link.openMoment(hits[0].id) }
+                    if (hits.size == 1) { focus.clearFocus(); juneOpen(hits[0]) }
                     else { focus.clearFocus(); keyboard?.hide() }
                 }
             }

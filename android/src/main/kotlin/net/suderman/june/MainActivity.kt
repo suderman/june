@@ -121,8 +121,8 @@ private fun Status(resumed: Int) {
 }
 
 /**
- * The Terminal and Editor apps June opens from her tab bar, agenda widget and header swipes, followed by what each
- * swipe on June's header does (Swipes.kt) in the sheet and the full screen.
+ * The Terminal and Editor apps June opens from her tab bar and agenda widget, followed by what a swipe up or down on
+ * June's header does (Swipes.kt) in the sheet and the full screen.
  */
 @Composable
 private fun SwipeSettings() {
@@ -151,7 +151,7 @@ private fun SwipeSettings() {
     }
     Text("Swipes on June's header", style = MaterialTheme.typography.titleMedium)
     for (direction in Swipes.Direction.entries) {
-        val name = remember(changed) { Swipes.settingLabel(context, Swipes.get(context, direction)) }
+        val name = remember(changed) { Swipes.label(context, Swipes.get(context, direction)) }
         Row(Modifier.fillMaxWidth().clickable { choosingDirection = direction }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(direction.label, Modifier.weight(1f))
             Text(name, color = MaterialTheme.colorScheme.primary)
@@ -178,13 +178,7 @@ private fun SwipeSettings() {
         )
     }
     choosingDirection?.let { direction ->
-        val actions = listOf(
-            Swipes.Action.None,
-            Swipes.Action.Full,
-            Swipes.Action.Close,
-            Swipes.Action.Slot(Swipes.AppSlot.Terminal),
-            Swipes.Action.Slot(Swipes.AppSlot.Editor),
-        )
+        val actions = listOf(Swipes.Action.None, Swipes.Action.Full, Swipes.Action.Close)
         AlertDialog(
             onDismissRequest = { choosingDirection = null },
             confirmButton = {},
@@ -193,8 +187,7 @@ private fun SwipeSettings() {
             text = {
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     items(actions) { action ->
-                        val pkg = (action as? Swipes.Action.Slot)?.let { Swipes.app(context, it.slot) }
-                        Choice(Swipes.settingLabel(context, action), pkg) {
+                        Choice(Swipes.label(context, action), null) {
                             Swipes.set(context, direction, action)
                             changed++
                             choosingDirection = null
