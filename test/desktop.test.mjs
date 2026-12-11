@@ -579,6 +579,7 @@ test("the shared modules use only JavaScript that QML's engine runs", async () =
 		assert.doesNotMatch(source, /\.flatMap\(/, `${file}: Array.prototype.flatMap`);
 		assert.doesNotMatch(source, /Object\.hasOwn\(/, `${file}: Object.hasOwn`);
 		assert.doesNotMatch(source, /\{\s*\.\.\./, `${file}: object spread`);
+		assert.doesNotMatch(source, /\bString\.raw\s*`/, `${file}: tagged template literal (Qt 6.12 GC bug)`);
 	}
 });
 

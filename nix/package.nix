@@ -80,7 +80,7 @@ in
         export QML2_IMPORT_PATH=${qt6.qtdeclarative}/lib/qt-6/qml:${qt6.qtwebsockets}/lib/qt-6/qml
         # SVG art, such as the clankers', as Quickshell loads it.
         export QT_PLUGIN_PATH=${qt6.qtsvg}/lib/qt-6/plugins
-        # As june-desktop runs it (desktop.nix): Qt 6.12.1's incremental garbage collector crashes now and then.
+        # As june-desktop runs it (desktop.nix): defense in depth against Qt 6.12's templateObjectAt incremental GC bug.
         export QV4_GC_TIMELIMIT=0
         patchShebangs org skills
         org/tests/test-org-dispatch

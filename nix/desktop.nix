@@ -63,8 +63,10 @@ in
       # WebP, which finished avatar art is; Qt's own image formats stop at GIF, JPEG, and SVG.
       export QT_PLUGIN_PATH="${qt6.qtimageformats}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
       export QT_QUICK_CONTROLS_STYLE=Basic
-      # Qt's incremental garbage collector crashes Quickshell at start (QV4::MarkStack::drain during object creation,
-      # 2026-12-11, Qt 6.12.1), more or less often as the shell's heap grows; collecting in one pass does not.
+      # Qt 6.12's QV4::ExecutableCompilationUnit::templateObjectAt caches tagged template objects without a GC write
+      # barrier (unfixed on qtdeclarative dev as of 2026-12-11; sibling of QTBUG-134749), so incremental GC can sweep
+      # them and crash in QV4::MarkStack::drain. desktop/strip.mjs avoids tagged templates; keep non-incremental GC as
+      # defense in depth until Qt ships a fix.
       export QV4_GC_TIMELIMIT=0
       unset QT_STYLE_OVERRIDE QT_QPA_PLATFORMTHEME
       export JUNE_DESKTOP_FONTS=${fonts}/share/fonts/truetype

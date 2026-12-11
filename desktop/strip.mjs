@@ -1,7 +1,8 @@
 // The desktop client's logic without Qt: it keeps the folded view, groups it into comic panels, turns June's Markdown into
 // the rich text a balloon shows, and reads what the user typed. QML imports it (`import "strip.mjs" as Strip`), and
 // test/desktop.test.mjs runs it under Node, so it uses nothing but the language, as far as QML's engine knows it: no
-// Array.prototype.at, Object.hasOwn, or object spread.
+// Array.prototype.at, Object.hasOwn, object spread, or tagged template literals (Qt 6.12's incremental GC sweeps
+// ExecutableCompilationUnit::templateObjects without a write barrier).
 import { clankerState, harnessName } from "./clankers.mjs";
 
 /** A fresh copy of the view after `reply`, a `view` reply from the daemon; any other reply returns `view` as it was. */
@@ -316,15 +317,17 @@ const HYPR_SHOW_EMACS = [
 ];
 
 // Org's emphasis, as src/org.ts reads it: a marker after a space or opening punctuation, no space just inside, and
-// closing punctuation after, so /home/alex/ stays a path and snake_case_name a name.
-const PRE = String.raw`(^|[\s('"{])`;
-const POST = String.raw`(?=[\s\-.,:;!?'")}\[]|$)`;
+// closing punctuation after, so /home/alex/ stays a path and snake_case_name a name. Plain strings instead of
+// String.raw: QV4::ExecutableCompilationUnit::templateObjectAt lacks a GC write barrier in Qt 6.12, so incremental GC
+// can sweep cached template objects and crash in QV4::MarkStack::drain.
+const PRE = "(^|[\\s('\"{])";
+const POST = "(?=[\\s\\-.,:;!?'\")}\\[]|$)";
 const span = (marker, inner) => new RegExp(`${PRE}${marker}(${inner})${marker}${POST}`, "g");
 const EMPHASIS = [
-	["b", span(String.raw`\*`, String.raw`[^\s*](?:[^*\n]*[^\s*])?`)],
-	["i", span("/", String.raw`[^\s/](?:[^/\n]*[^\s/])?`)],
-	["u", span("_", String.raw`[^\s_](?:[^_\n]*[^\s_])?`)],
-	["s", span(String.raw`\+`, String.raw`[^\s+](?:[^+\n]*[^\s+])?`)],
+	["b", span("\\*", "[^\\s*](?:[^*\\n]*[^\\s*])?")],
+	["i", span("/", "[^\\s/](?:[^/\\n]*[^\\s/])?")],
+	["u", span("_", "[^\\s_](?:[^_\\n]*[^\\s_])?")],
+	["s", span("\\+", "[^\\s+](?:[^+\\n]*[^\\s+])?")],
 ];
 const VERBATIM = new RegExp(`${PRE}([=~])((?!\\2)[^\\s](?:[^\\n]*?[^\\s])??)\\2${POST}`, "g");
 
