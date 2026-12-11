@@ -829,7 +829,7 @@ Item {
       property var element
       property var box
       maxWidth: panel.m.workerWidth
-      pixelSize: panel.newest ? 30 : 27
+      pixelSize: panel.newest ? 25 : 23
       tail: box ? (box.tail ?? null) : null
       harness: element ? element.harness : ""
       text: element ? element.text : ""

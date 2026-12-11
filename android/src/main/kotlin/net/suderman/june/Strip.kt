@@ -752,7 +752,7 @@ private const val NOTE_CAP = 220f
 private val SOURCE_ALIASES = mapOf("kitty" to "tui", "apk" to "app", "telegram" to "tgm")
 
 /** A clanker's lettering: VT323, a pixel terminal face, set larger since it runs small. */
-private fun robotStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.robot, fontSize = (if (newest) 28 else 25).sp, color = color)
+private fun robotStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.robot, fontSize = (if (newest) 24 else 22).sp, color = color)
 
 private fun balloonStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
 private val noteMarker = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Look.noteLine)

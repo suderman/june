@@ -470,6 +470,9 @@ export function standsOn(pose, side) {
 	return side === "left" ? pose.facing === "right" : pose.facing === "left";
 }
 
+/** How far a clanker's balloon may cross into its square, a fraction of its size: its body leaves that much clear. */
+const CLANKER_INSET = 0.1;
+
 /**
  * The panel's proportions at `width`. From 480 px June stands beside the words, with less of the width as it narrows;
  * below that she is stacked: a band across the panel, what comes before her first balloon above it, and her words at
@@ -497,7 +500,8 @@ export function metrics(width) {
 		textWidth,
 		// The clanker's square, and how wide its balloon may be beside it.
 		companion,
-		workerWidth: stacked ? textWidth : textWidth - companion - 12,
+		// Its balloon may cross the clear margin of the clanker's square, and the tip of an arm (Jon, 2026-12-11: fine).
+		workerWidth: stacked ? textWidth : textWidth - Math.round(companion * (1 - CLANKER_INSET)) - 12,
 		minHeight: Math.round(clamp(width * 0.27, 140, 230)),
 		// Past this the art stops growing with the panel and sits in an inset at the top instead.
 		maxArt: Math.round(clamp(width * 0.62, 240, 480)),
@@ -779,7 +783,8 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 			const size = pal.size;
 			const bw = Math.min(e.w, pal.balloonWidth);
 			const cx = side === "left" ? textRight - size : textLeft;
-			const bx = side === "left" ? cx - m.gap - bw : cx + size + m.gap;
+			const inset = Math.round(size * CLANKER_INSET);
+			const bx = side === "left" ? cx + inset - m.gap - bw : cx + size - inset + m.gap;
 			const by = y + Math.max(0, size * eyeAt[1] - e.h / 2);
 			const cy = y + Math.max(0, e.h / 2 - size * eyeAt[1]);
 			mate = { x: cx, y: cy, size, index: placed.length };

@@ -22,7 +22,7 @@
 }: let
   # The embedded terminal's QML module (terminal.nix): libghostty-vt, built for x86_64 with Zig's own binary.
   terminal = lib.optional stdenv.hostPlatform.isx86_64 (callPackage ./terminal.nix {});
-  fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew" "VT323"];};
+  fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew"];};
   src = lib.fileset.toSource {
     root = ../.;
     # The helper scripts too: attach.sh reads attachments and draft.sh keeps the unsent draft.
@@ -36,14 +36,16 @@
     ];
   };
   config = runCommand "june-desktop-config" {} "cp -r ${src} $out";
-  # The system's fonts and the strip's, through fontconfig: Quickshell's Qt crashes in its garbage collector at start
-  # when one more font comes through FontLoader (2026-12-11, VT323 or any other), so the clankers' face comes this way.
+  # The system's fonts and the clankers' face, through fontconfig: Quickshell's Qt crashes in its garbage collector at
+  # start when one more font comes through FontLoader (2026-12-11, VT323 or any other). Only VT323: fontconfig would
+  # otherwise pick its own instance of the variable Shantell Sans over the one FontLoader gives June.
+  robot = google-fonts.override {fonts = ["VT323"];};
   fontsConf = writeText "june-desktop-fonts.conf" ''
     <?xml version="1.0"?>
     <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
     <fontconfig>
       <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
-      <dir>${fonts}/share/fonts/truetype</dir>
+      <dir>${robot}/share/fonts/truetype</dir>
     </fontconfig>
   '';
   # The base avatar set: labelled placeholder poses, until June's art exists.
