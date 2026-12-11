@@ -30,8 +30,8 @@ Item {
   // The middle of the title's first line, in the row.
   readonly property real firstLine: lines.y + titleText.lineHeight / 2
   // The top of the title's capitals, where the key's top sits (Jon, 2026-12-10: centred on the line box, the key rode
-  // a little above the words).
-  readonly property real firstCap: lines.y + titleText.baselineOffset - titleMetrics.tightBoundingRect("H").height
+  // a little above the words), a pixel lower, since a square's hard edge reads higher than a letter's on the same line.
+  readonly property real firstCap: lines.y + titleText.baselineOffset - titleMetrics.tightBoundingRect("H").height + 1
   FontMetrics { id: titleMetrics; font: titleText.font }
 
   Rectangle { visible: !stub.first; x: 10; width: stub.width - 20; height: 1; color: Theme.rule }

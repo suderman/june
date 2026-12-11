@@ -135,7 +135,7 @@ Sheet {
       role: "number"; wrapMode: Text.Wrap; text: line.trail; color: Theme.surfaceMuted
     }
     // At the top of the title's capitals, as the boards' rows keep theirs (StubRow.qml).
-    StateKey { id: key; visible: line.keyed; x: 10; y: Math.round(words.y + lineTitle.baselineOffset - lineMetrics.tightBoundingRect("H").height); size: 22; orgState: line.row.state ?? "" }
+    StateKey { id: key; visible: line.keyed; x: 10; y: Math.round(words.y + lineTitle.baselineOffset - lineMetrics.tightBoundingRect("H").height + 1); size: 22; orgState: line.row.state ?? "" }
     FontMetrics { id: lineMetrics; font: lineTitle.font }
     Column {
       id: words

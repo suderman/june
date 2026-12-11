@@ -58,6 +58,8 @@ ListView {
   property var scrollState: Scroll.rest()
 
   verticalLayoutDirection: ListView.BottomToTop
+  // Panels two screens either side stay made, so stepping and paging meet measured panels rather than estimates.
+  cacheBuffer: Math.max(800, height * 2)
   spacing: 14
   clip: true
   opacity: linked ? 1 : 0.5
@@ -69,6 +71,7 @@ ListView {
     contentY = originY;
   }
   onContentHeightChanged: {
+    if (holding >= 0 && !follow) reholdPanel();
     if (follow) Qt.callLater(list.followNewest);
     else if (landingTop) Qt.callLater(list.snapTop);
   }
@@ -131,7 +134,10 @@ ListView {
     contentY = held;
     glide.start();
   }
-  onOriginYChanged: if (landingTop) Qt.callLater(list.snapTop)
+  onOriginYChanged: {
+    if (landingTop) Qt.callLater(list.snapTop);
+    else if (holding >= 0) reholdPanel();
+  }
   onMovementEnded: follow = atYEnd
 
   function scrollBy(dy) {
@@ -145,6 +151,7 @@ ListView {
   WheelHandler {
     target: null
     onWheel: event => {
+      list.holding = -1;
       glide.stop();
       list.follow = false;
       list.landingTop = false;
@@ -176,6 +183,7 @@ ListView {
   }
   /** Page toward newer panels (1) or earlier ones (-1). */
   function page(direction) {
+    holding = -1;
     // The user is moving: stop following the newest panel first, or the follow snaps back as panels come into view.
     follow = false;
     landingTop = false;
@@ -192,6 +200,7 @@ ListView {
   Timer { id: settle; interval: 120; onTriggered: if (list.follow) list.positionViewAtBeginning() }
   Timer { id: settleTop; interval: 260; onTriggered: { if (list.landingTop) { list.snapTop(); list.landingTop = false; } } }
   function landOnNewest() {
+    holding = -1;
     glide.stop();
     landingTop = false;
     settleTop.stop();
@@ -203,6 +212,7 @@ ListView {
     settle.restart();
   }
   function landOnOldest() {
+    holding = -1;
     if (count === 0) return;
     glide.stop();
     follow = false;
@@ -230,12 +240,18 @@ ListView {
     const next = Math.max(0, Math.min(count - 1, cur - delta));
     cursorIndex = next;
     if (next === 0) { landOnNewest(); return; }
-    positionViewAtIndex(next, ListView.Contain);
+    settleAt(next);
   }
   /** Jump to previous (-1, older/up) or next (+1, newer/down) conversation exchange (panel with a user turn). */
   function stepExchange(delta) {
     if (count === 0) return;
-    const cur = cursorIndex < 0 ? 0 : cursorIndex;
+    // From the panel on screen when paging or the wheel has left the cursor behind (Jon, 2026-12-10: n after N went back).
+    let cur = cursorIndex < 0 ? 0 : cursorIndex;
+    const at = itemAtIndex(cur);
+    if (!at || at.y + at.height <= contentY || at.y >= contentY + height) {
+      const shown = indexAt(width / 2, contentY + height / 2);
+      if (shown >= 0) cur = shown;
+    }
     const dir = delta < 0 ? 1 : -1; // BottomToTop: older = higher index, newer = lower index.
     let target = -1;
     for (let i = cur + dir; i >= 0 && i < count; i += dir) {
@@ -244,9 +260,9 @@ ListView {
         if (Array.isArray(p.elements) && p.elements.some(e => e && e.kind === "user")) { target = i; break; }
       } catch (e) {}
     }
-    if (target < 0) target = delta < 0 ? count - 1 : 0;
+    // Past the newest of the user's turns is the newest panel; before the oldest, nowhere to go.
+    if (target < 0) { if (delta > 0) landOnNewest(); return; }
     if (target === 0) { landOnNewest(); return; }
-    if (target === count - 1 && delta < 0) { landOnOldest(); return; }
     glide.stop();
     follow = false;
     landingTop = false;
@@ -254,8 +270,50 @@ ListView {
     scrollState = Scroll.rest();
     glider.running = false;
     paging.stop();
+    // One panel at a time, as j and k go: positioned straight at a panel the list has not made, it guesses where that
+    // is, then moves its origin once the panels between have measured, leaving the view on another panel and flashing.
+    for (let i = cur; i !== target; i += dir) settleAt(i + dir);
     cursorIndex = target;
-    positionViewAtIndex(target, ListView.Contain);
+    showPanelTop(target);
+  }
+  // Positions panel `index` in view and holds it there while the panels around it measure themselves.
+  function settleAt(index) {
+    positionViewAtIndex(index, ListView.Contain);
+    keepPanel(index, NaN);
+  }
+  // A panel just made measures itself a frame later, and the list then re-estimates the panels it has not made, which in
+  // this bottom-to-top list moves its origin and the panels under a still contentY: the view showed another panel, then
+  // the next n started from there (Jon, 2026-12-10: n and p flickered and landed wrong). For a moment after a step, each
+  // such move puts the panel back where it landed.
+  property int holding: -1
+  // Where the held panel's top sits in the view; NaN puts it in view as positionViewAtIndex's Contain would.
+  property real holdOffset: NaN
+  Timer { id: holdTimer; interval: 500; onTriggered: list.holding = -1 }
+  FrameAnimation { running: list.holding >= 0; onTriggered: list.reholdPanel() }
+  function keepPanel(index, offset) {
+    holding = index;
+    const it = itemAtIndex(index);
+    holdOffset = offset !== undefined ? offset : it ? it.y - contentY : NaN;
+    holdTimer.restart();
+    reholdPanel();
+  }
+  function reholdPanel() {
+    if (holding < 0 || holding >= count) return;
+    let it = itemAtIndex(holding);
+    if (!it) {
+      positionViewAtIndex(holding, ListView.Contain);
+      it = itemAtIndex(holding);
+      if (!it) return;
+    }
+    const offset = isNaN(holdOffset) ? Math.max(0, Math.min(it.y - contentY, height - it.height)) : holdOffset;
+    const want = Math.max(originY, Math.min(originY + Math.max(0, contentHeight - height), it.y - offset));
+    // Held until the list has stopped moving it for a moment.
+    if (Math.abs(want - contentY) > 0.5) { contentY = want; holdTimer.restart(); }
+  }
+  // The panel at `index` with its top, where the user's note is, at the top of the view (or as near as the strip's ends
+  // allow): one place to land from either direction.
+  function showPanelTop(index) {
+    keepPanel(index, 0);
   }
   /** Jon's Emacs `Z`: go to bottom (newest); if already at bottom, go to top (oldest). */
   function toggleBottomTop() {
