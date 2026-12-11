@@ -24,7 +24,10 @@ export function stepColumn(current, delta) {
 export function stepHorizontal({ column, agentSection, projectSection, delta }) {
 	const d = delta < 0 ? -1 : 1;
 	// The navbar's order, lenses included (Jon, 2026-12-10): terminal | floor crew, activity | June | desk agenda, tasks,
-	// projects | editor. A page is entered at its lens nearest where h or l came from.
+	// projects | editor. A page is entered at its lens nearest where h or l came from; the terminal and the editor are
+	// the ends, where h and l stop.
+	if (column === "terminal") return d > 0 ? { column: "agents", section: AGENT_SECTIONS[0] } : { column: "terminal", section: "" };
+	if (column === "editor") return d < 0 ? { column: "projects", section: PROJECT_SECTIONS[PROJECT_SECTIONS.length - 1] } : { column: "editor", section: "" };
 	if (column === "agents") {
 		const i = AGENT_SECTIONS.indexOf(agentSection);
 		const cur = i >= 0 ? i : AGENT_SECTIONS.length - 1;
@@ -41,6 +44,40 @@ export function stepHorizontal({ column, agentSection, projectSection, delta }) 
 		return { column: "chat", section: "" };
 	}
 	return d < 0 ? { column: "agents", section: AGENT_SECTIONS[AGENT_SECTIONS.length - 1] } : { column: "projects", section: PROJECT_SECTIONS[0] };
+}
+
+/**
+ * The terminal page's NORMAL keys (Jon, 2026-12-10): it opens in NORMAL, as the rest of June does, and its keys are
+ * June's until i or a hands them to the compose bar (I or A, or a click, to the program itself); Esc comes back, and
+ * Shift+Esc gives the program its own Escape. EV is shell.qml keyEv's; null when June has nothing for the key.
+ */
+export function terminalKey(ev) {
+	const e = ev || {};
+	// A shifted letter as its capital, whatever text the event carried.
+	const text = e.shift && /^[a-z]$/.test(e.text || "") ? e.text.toUpperCase() : e.text || "";
+	const key = e.key || "";
+	if (e.ctrl || e.alt) return null;
+	if (key === "Escape") return e.shift ? { action: "programEscape" } : { action: "noop" };
+	if (text === "i" || text === "a") return { action: "compose" };
+	if (text === "I" || text === "A") return { action: "type" };
+	if (text === "h" || key === "Left") return { action: "move", delta: -1 };
+	if (text === "l" || key === "Right") return { action: "move", delta: 1 };
+	if (text === "j" || key === "Down") return { action: "scroll", rows: 3 };
+	if (text === "k" || key === "Up") return { action: "scroll", rows: -3 };
+	if (text === "n" || key === "PageDown") return { action: "scrollPage", delta: 1 };
+	if (text === "p" || key === "PageUp") return { action: "scrollPage", delta: -1 };
+	if (text === "Z" || key === "Z") return { action: "bottomTop" };
+	if (text === "[") return { action: "session", delta: -1 };
+	if (text === "]") return { action: "session", delta: 1 };
+	if (text === "/") return { action: "pick" };
+	if (text === "t" || key === "Return") return { action: "task" };
+	if (text === "g") return { action: "find" };
+	if (text === "o") return { action: "herdr" };
+	if (text === "x") return { action: "closePane" };
+	if (/^[1-9]$/.test(text)) return { action: "head", n: Number(text) };
+	if (text === "?") return { action: "help" };
+	if (text === "q" || key === "Backspace") return { action: "leave" };
+	return null;
 }
 
 /** Cycles a board's sub-sections cleanly with wrap-around for `[` (-1) and `]` (+1). */
@@ -544,6 +581,36 @@ export function helpSections(surface, column, sheet) {
 					["f", "hint links / files / tools"],
 					["c", "copy newest reply"],
 					["1–9", "visit working clanker"],
+				],
+			},
+		];
+	}
+	if (column === "terminal") {
+		return [
+			{
+				title: "Terminal · NORMAL",
+				rows: [
+					["i / a", "write in the compose bar"],
+					["I / A", "type straight into the program"],
+					["Esc", "back to NORMAL, from either"],
+					["S-Esc", "Escape for the program"],
+					["l", "out to the floor"],
+					["j / k", "scroll the history"],
+					["n / p", "page down / up"],
+					["Z", "bottom ↔ top"],
+				],
+			},
+			{
+				title: "Sessions",
+				rows: [
+					["[ / ]", "prev / next session"],
+					["/", "find a session"],
+					["t / RET", "the session's task"],
+					["g", "find in the output"],
+					["o", "open in Herdr"],
+					["x", "close the pane (asks)"],
+					["1–9", "the Nth head"],
+					["q / Bksp", "leave the terminal"],
 				],
 			},
 		];

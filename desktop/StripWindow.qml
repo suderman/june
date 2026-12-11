@@ -190,21 +190,7 @@ FloatingWindow {
       return;
     }
     if (res.action === "moveColumn") {
-      const ab = activeAgentsBoard();
-      const pb = activeProjectsBoard();
-      const dest = KeyNav.stepHorizontal({
-        column: win.activeColumn,
-        agentSection: ab.mode,
-        projectSection: pb.mode,
-        delta: res.delta,
-      });
-      // Past the floor's first lens and the desk's last: the terminal and the editor, as the navbar lays them out.
-      if (dest.column === "terminal" || dest.column === "editor") { win.pageKey(dest.column === "terminal" ? 1 : 5); return; }
-      if (win.layout.columns) win.focusColumn = dest.column; else win.shell.windowTab = dest.column;
-      if (dest.section !== "") {
-        if (dest.column === "agents") ab.setSection(dest.section);
-        else if (dest.column === "projects") pb.setSection(dest.section);
-      }
+      win.moveFrom(win.activeColumn, res.delta);
       return;
     }
     if (res.action === "setColumn") {
@@ -295,6 +281,23 @@ FloatingWindow {
     if (n === 1) win.shell.openTerminal(true);
     else if (n === 5) win.shell.openEditor(true);
     else win.showPage(["agents", "chat", "projects"][n - 2]);
+  }
+  // h or l from COLUMN, or from the terminal's NORMAL (its onMove): the page beside it, as the navbar lays them out.
+  function moveFrom(column, delta) {
+    const ab = activeAgentsBoard();
+    const pb = activeProjectsBoard();
+    const dest = KeyNav.stepHorizontal({ column, agentSection: ab.mode, projectSection: pb.mode, delta });
+    if (dest.column === column && dest.section === "") return;
+    // Past the floor's first lens and the desk's last: the terminal and the editor.
+    if (dest.column === "terminal" || dest.column === "editor") { win.pageKey(dest.column === "terminal" ? 1 : 5); return; }
+    const out = column === "terminal" || column === "editor";
+    if (out) win.showPage(dest.column);
+    else if (win.layout.columns) win.focusColumn = dest.column; else win.shell.windowTab = dest.column;
+    if (dest.section !== "") {
+      if (dest.column === "agents") ab.setSection(dest.section);
+      else if (dest.column === "projects") pb.setSection(dest.section);
+    }
+    if (out) win.enterNormal();
   }
   function showPage(name) {
     win.shell.windowTerminalOpen = false;
@@ -780,6 +783,9 @@ FloatingWindow {
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
     onPage: n => win.pageKey(n)
+    onMove: delta => win.moveFrom("terminal", delta)
+    helpOpen: win.helpOpen
+    onHelp: win.helpOpen = !win.helpOpen
     onOpenLink: url => win.shell.openLink(url, true)
     onUnavailable: win.shell.terminalUnavailable(true)
   }
@@ -821,7 +827,7 @@ FloatingWindow {
     hints: win.hints
     hintTyped: win.hintTyped
     surface: "window"
-    column: win.activeColumn
+    column: win.shell.windowTerminalOpen ? "terminal" : win.activeColumn
     sheet: win.activeColumn === "agents" ? win.activeAgentsBoard().activeSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().activeSheet : ""
     onCloseHelp: win.helpOpen = false
   }

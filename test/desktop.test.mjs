@@ -2169,3 +2169,25 @@ test("the phone's bundle has the shared code its floor, June's rail and the term
 		assert.equal(typeof phone[ns]?.[fn], "function", `${ns}.${fn}`);
 	}
 });
+
+test("the terminal's NORMAL keys are June's until i or a, and h and l stop at the ends", async () => {
+	const K = await import("../desktop/keys.mjs");
+	const k = (text, more) => K.terminalKey(Object.assign({ text, key: "", shift: false, ctrl: false, alt: false }, more));
+	assert.deepEqual(k("i"), { action: "compose" });
+	assert.deepEqual(k("A"), { action: "type" });
+	assert.deepEqual(k("a", { shift: true }), { action: "type" }, "Shift+a is A");
+	assert.deepEqual(k("l"), { action: "move", delta: 1 });
+	assert.deepEqual(k("", { key: "Escape", shift: true }), { action: "programEscape" }, "Shift+Esc is the program's Escape");
+	assert.deepEqual(k("", { key: "Escape" }), { action: "noop" });
+	assert.deepEqual(k("j"), { action: "scroll", rows: 3 });
+	assert.deepEqual(k("]"), { action: "session", delta: 1 });
+	assert.deepEqual(k("/"), { action: "pick" });
+	assert.deepEqual(k("", { key: "Return" }), { action: "task" });
+	assert.deepEqual(k("2"), { action: "head", n: 2 });
+	assert.equal(k("c", { ctrl: true }), null, "Ctrl and Alt keys are not June's here");
+	assert.equal(k("w"), null);
+	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: 1 }), { column: "agents", section: "crew" }, "l from the terminal lands on the floor's first lens");
+	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: -1 }), { column: "terminal", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "editor", delta: -1 }), { column: "projects", section: "projects" });
+	assert.equal(K.helpSections("window", "terminal", "")[0].title, "Terminal · NORMAL");
+});

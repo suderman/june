@@ -1599,6 +1599,22 @@ ShellRoot {
       composer.focusInput();
     }
     function activeAgentsBoard() { return boardsPaper.fits ? wideAgents : overlayAgents; }
+    // h or l from COLUMN, or from the terminal's NORMAL (its onMove): the page beside it, as the navbar lays them out.
+    function moveFrom(column, delta) {
+      const ab = activeAgentsBoard();
+      const pb = activeProjectsBoard();
+      const dest = KeyNav.stepHorizontal({ column, agentSection: ab.mode, projectSection: pb.mode, delta });
+      if (dest.column === column && dest.section === "") return;
+      if (dest.column === "terminal" || dest.column === "editor") { root.overlayPageKey(dest.column === "terminal" ? 1 : 5); return; }
+      const out = column === "terminal" || column === "editor";
+      if (out) root.overlayPage(dest.column);
+      else if (boardsPaper.fits) root.overlayColumn = dest.column; else root.overlayTab = dest.column;
+      if (dest.section !== "") {
+        if (dest.column === "agents") ab.setSection(dest.section);
+        else if (dest.column === "projects") pb.setSection(dest.section);
+      }
+      if (out) window.enterNormal();
+    }
     function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
     function activateFocusedPanel() {
       const p = list.focusedPanel();
@@ -1677,20 +1693,7 @@ ShellRoot {
         return;
       }
       if (res.action === "moveColumn") {
-        const ab = activeAgentsBoard();
-        const pb = activeProjectsBoard();
-        const dest = KeyNav.stepHorizontal({
-          column: window.activeColumn,
-          agentSection: ab.mode,
-          projectSection: pb.mode,
-          delta: res.delta,
-        });
-        if (dest.column === "terminal" || dest.column === "editor") { root.overlayPageKey(dest.column === "terminal" ? 1 : 5); return; }
-        if (boardsPaper.fits) root.overlayColumn = dest.column; else root.overlayTab = dest.column;
-        if (dest.section !== "") {
-          if (dest.column === "agents") ab.setSection(dest.section);
-          else if (dest.column === "projects") pb.setSection(dest.section);
-        }
+        window.moveFrom(window.activeColumn, res.delta);
         return;
       }
       if (res.action === "setColumn") {
@@ -2239,6 +2242,9 @@ ShellRoot {
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
       onPage: n => root.overlayPageKey(n)
+      onMove: delta => window.moveFrom("terminal", delta)
+      helpOpen: root.overlayHelp
+      onHelp: root.overlayHelp = !root.overlayHelp
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       url: root.url
       token: () => root.terminalToken()
@@ -2292,7 +2298,7 @@ ShellRoot {
       hints: window.hints
       hintTyped: window.hintTyped
       surface: "overlay"
-      column: window.activeColumn
+      column: root.terminalOpen ? "terminal" : window.activeColumn
       sheet: window.activeColumn === "agents" ? window.activeAgentsBoard().activeSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().activeSheet : ""
       onCloseHelp: root.overlayHelp = false
     }

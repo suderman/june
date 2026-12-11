@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls
 import JuneTerminal
 import "terminal.mjs" as Terms
+import "keys.mjs" as KeyNav
 
 Item {
   id: pane
@@ -36,6 +37,57 @@ Item {
   // Alt+1 to 5: one of June's five pages (desktop.mjs PAGES), from inside the terminal as from anywhere else in her.
   signal page(int n)
 
+  // An agent's terminal has June's NORMAL and INSERT (Jon, 2026-12-10; keys.mjs terminalKey): the grid's keys are
+  // June's until i or a gives the compose bar the keyboard, or I or A gives it to the program (typing); Esc comes back
+  // from either, and Shift+Esc is the program's Escape. The editor has neither: Emacs is modal of its own and keeps Esc.
+  property bool modal: false
+  // The compose bar; the editor has none (Jon: "to emacs" was no use there).
+  property bool composing: true
+  property bool typing: false
+  // The cheatsheet is up: the next key puts it away.
+  property bool held: false
+  readonly property string mode: !modal ? "" : compose.fieldFocused ? "insert" : typing ? "direct" : "normal"
+  // A NORMAL key that is the overlay's to act on (keys.mjs terminalKey's result).
+  signal normalKey(var res)
+  function toNormal() { typing = false; if (compose.fieldFocused || screen.activeFocus) screen.forceActiveFocus(); }
+  function keyEv(event) {
+    const k = event.key;
+    return {
+      key: k === Qt.Key_Escape ? "Escape" : k === Qt.Key_Return || k === Qt.Key_Enter ? "Return" : k === Qt.Key_Backspace ? "Backspace"
+        : k === Qt.Key_Left ? "Left" : k === Qt.Key_Right ? "Right" : k === Qt.Key_Up ? "Up" : k === Qt.Key_Down ? "Down"
+        : k === Qt.Key_PageUp ? "PageUp" : k === Qt.Key_PageDown ? "PageDown" : "",
+      text: event.text || "",
+      shift: Boolean(event.modifiers & Qt.ShiftModifier),
+      ctrl: Boolean(event.modifiers & Qt.ControlModifier),
+      alt: Boolean(event.modifiers & Qt.AltModifier),
+    };
+  }
+  // A key on the grid, after appKey: whether June took it. Typing, only Esc is hers; in NORMAL every key is, but Ctrl
+  // and Alt ones, which still reach the program (Ctrl+C).
+  function screenKey(event) {
+    if (!modal) return false;
+    const ev = keyEv(event);
+    if (typing) {
+      if (ev.key === "Escape" && !ev.shift && !ev.ctrl && !ev.alt) { typing = false; return true; }
+      return false;
+    }
+    if (held) { normalKey({ action: "help" }); return true; }
+    const res = KeyNav.terminalKey(ev);
+    if (!res) return !(ev.ctrl || ev.alt) && !(event.modifiers & Qt.MetaModifier);
+    const canScroll = typeof screen.scroll === "function";
+    switch (res.action) {
+    case "noop": break;
+    case "compose": compose.focusInput(); break;
+    case "type": screen.scrollToBottom(); typing = true; break;
+    case "scroll": if (canScroll) screen.scroll(res.rows); break;
+    case "scrollPage": if (canScroll) screen.scroll(res.delta * Math.max(1, screen.rows - 2)); break;
+    case "bottomTop": if (screen.scrolledBack) screen.scrollToBottom(); else if (typeof screen.scrollToTop === "function") screen.scrollToTop(); break;
+    case "find": if (typeof screen.find === "function") openFind(); break;
+    default: normalKey(res);
+    }
+    return true;
+  }
+
   // The keys June keeps rather than the program: Alt+1 to 5 for her pages (Jon, 2026-12-10: the terminal and editor
   // took them, so there was no way out by key; M-1 to M-5 no longer reach the program as digit arguments), and the Super
   // keys Jon's Herdr app gives the app (modules/home/default/options/herdr in /etc/nixos): zoom, and the previous and
@@ -44,6 +96,7 @@ Item {
     const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
     const k = event.key;
     if (mods === Qt.AltModifier && k >= Qt.Key_1 && k <= Qt.Key_5) { page(k - Qt.Key_0); return true; }
+    if (modal && mods === Qt.ShiftModifier && k === Qt.Key_Escape) { screen.press(Qt.Key_Escape, 0, ""); return true; }
     if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     if (k === Qt.Key_G) {
       // Find, as the Herdr app's Super+G: an older module has no find, and the key goes to the program.
@@ -83,7 +136,7 @@ Item {
     stream.stop();
     if (live && target !== "") stream.start(false);
   }
-  onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; if (finding) closeFind(); }
+  onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; if (finding) closeFind(); typing = false; }
   onLiveChanged: restart()
   onColorsChanged: restart()
 
@@ -95,11 +148,11 @@ Item {
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
-    anchors.bottomMargin: pane.composeBottom + compose.oneLine + 8
+    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 : 10
     fontFamily: "CommitMono"
     fontSize: pane.fontSize
     // Before the screen encodes the key for the program.
-    Keys.onPressed: event => { if (pane.appKey(event)) event.accepted = true; }
+    Keys.onPressed: event => { if (pane.appKey(event) || pane.screenKey(event)) event.accepted = true; }
     foreground: pane.colors.fg
     background: pane.colors.bg
     cursorColor: pane.colors.cursor
@@ -199,6 +252,7 @@ Item {
   TerminalCompose {
     id: compose
     objectName: "terminalCompose"
+    visible: pane.composing
     // As wide as the chat's composer (the strip less its 16 px margins), centred as the strip is.
     width: Math.min(parent.width - 20, Theme.stripWidth - 32)
     anchors.horizontalCenter: parent.horizontalCenter
@@ -219,7 +273,7 @@ Item {
       return true;
     }
     onAttach: urls => { pane.dropFiles(urls); compose.focusInput(); }
-    onLeave: screen.forceActiveFocus()
+    onLeave: { pane.typing = false; screen.forceActiveFocus(); }
     onNoted: text => { pane.note = text; noteFade.restart(); }
     onTextChanged: if (pane.drafts && pane.target !== "") pane.drafts[pane.target] = text
   }
@@ -279,7 +333,7 @@ Item {
     visible: pane.note !== ""
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: compose.height + 22
+    anchors.bottomMargin: pane.composing ? compose.height + 22 : 22
     width: noteText.implicitWidth + 24
     height: noteText.implicitHeight + 12
     radius: height / 2

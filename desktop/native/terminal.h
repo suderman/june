@@ -83,6 +83,11 @@ class TerminalScreen : public QQuickPaintedItem {
   Q_INVOKABLE QString linkAt(qreal x, qreal y);
   // Back to the bottom of the history.
   Q_INVOKABLE void scrollToBottom();
+  // Up to the top of the history.
+  Q_INVOKABLE void scrollToTop();
+  // ROWS lines through the history (older when negative), as the wheel scrolls: a program that asked for the mouse,
+  // or one on the alternate screen, gets them as its own input (June's NORMAL j and k).
+  Q_INVOKABLE void scroll(int rows);
   // Press a key as the keyboard would: Qt's key and modifiers, with the text it types.
   Q_INVOKABLE void press(int key, int modifiers, const QString& text);
 

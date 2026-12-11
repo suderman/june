@@ -65,6 +65,25 @@ Item {
   signal zoom(int step)
   // Alt+1 to 5 inside the terminal: one of June's five pages (TerminalPane.page).
   signal page(int n)
+  // NORMAL's h and l (keys.mjs terminalKey): out of the terminal, as from any page (stepHorizontal).
+  signal move(int delta)
+  // NORMAL's ?: the cheatsheet, which the window draws; while it is up the next key puts it away.
+  signal help()
+  property bool helpOpen: false
+  // The NORMAL keys the pane leaves to the overlay: the heads, the picker, the task, Herdr, closing.
+  function normalKey(res) {
+    switch (res.action) {
+    case "move": move(res.delta); break;
+    case "session": stepAgent(res.delta); break;
+    case "head": if (agents[res.n - 1]) choose(agents[res.n - 1]); break;
+    case "pick": choosing = agents.length > 0; break;
+    case "task": if ((current?.task ?? "") !== "") openTask(current.task); break;
+    case "herdr": if (current) external(current.target.host, current.target.terminal, current.target.link); break;
+    case "closePane": if ((pane?.stream?.attached ?? false) && !closing) confirming = true; break;
+    case "help": help(); break;
+    case "leave": close(); break;
+    }
+  }
   signal openLink(string url)
   // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
@@ -156,6 +175,13 @@ Item {
     choose(agents[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + agents.length) % agents.length]);
   }
   function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); }
+  // The editor's line: the frame's title when Emacs sets one, else the file it was asked to show.
+  function editorName() {
+    const t = String(pane?.screen?.title ?? "").trim();
+    if (t !== "" && !/^emacs(client)?$/i.test(t)) return "Emacs · " + t;
+    const file = /([^\/]+?)(?:::.*)?$/.exec(editing.replace(/^file:(\/\/)?/, ""));
+    return editing !== "" && file ? "Emacs · " + decodeURIComponent(file[1]) : "Emacs";
+  }
 
   visible: open
   onVisibleChanged: if (!visible) taskKey = ""
@@ -163,7 +189,7 @@ Item {
     if (open) console.info("terminal overlay: board", board === null ? "null" : typeof board, "workers", board?.workers?.length ?? "none", "agents", agents.length);
     choosing = false;
     if (open && !current && !asked && agents.length > 0) target = agents[0].target;
-    if (open) Qt.callLater(focusScreen);
+    if (open) { if (pane) pane.typing = false; Qt.callLater(focusScreen); }
   }
 
   Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.86; visible: !overlay.docked }
@@ -202,7 +228,7 @@ Item {
           spacing: 8
           Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
           Text {
-            text: overlay.editor ? "Emacs" : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
+            text: overlay.editor ? overlay.editorName() : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
             color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -228,6 +254,23 @@ Item {
         id: buttons
         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
         spacing: 8
+        // Where the keys go: June's (NORMAL), the compose bar's (INSERT) or the program's (DIRECT, Esc back).
+        Rectangle {
+          objectName: "terminalMode"
+          readonly property string mode: overlay.pane?.mode ?? ""
+          visible: mode !== "" && (overlay.pane?.engaged ?? false)
+          anchors.verticalCenter: parent.verticalCenter
+          width: modeText.implicitWidth + 16; height: 22
+          radius: Theme.consoleLook ? 0 : 11
+          color: mode === "normal" ? Qt.rgba(1, 1, 1, 0.06) : Qt.alpha(overlay.pane?.colors?.cursor ?? "#89B4FA", 0.22)
+          Text {
+            id: modeText
+            anchors.centerIn: parent
+            text: parent.mode === "direct" ? "DIRECT · esc" : parent.mode.toUpperCase()
+            color: parent.mode === "normal" ? "#8A93A5" : "#E4E8F2"
+            font.family: "CommitMono"; font.pixelSize: 11; font.bold: parent.mode !== "normal"
+          }
+        }
         LineButton {
           objectName: "terminalFind"
           icon: "find"
@@ -389,6 +432,10 @@ Item {
         item.stepAgent.connect(by => overlay.stepAgent(by));
         item.openLink.connect(url => overlay.openLink(url));
         if (item.leave) item.leave.connect(() => overlay.leave());
+        item.modal = Qt.binding(() => !overlay.editor);
+        item.composing = Qt.binding(() => !overlay.editor);
+        item.held = Qt.binding(() => overlay.helpOpen);
+        if (item.normalKey) item.normalKey.connect(res => overlay.normalKey(res));
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;
