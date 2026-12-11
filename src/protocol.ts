@@ -97,6 +97,8 @@ export type Request =
 	| { op: "archived"; requestId: string; limit?: number }
 	/** The user's restore of an archived task: HEADING (as `archived` named it) from FILE, an archive.org, back to its file. */
 	| { op: "unarchive"; requestId: string; file: string; heading: string }
+	/** The user's answer to a blocked session's dialog (src/answer.ts), if it still asks EXPECT, the prompt the floor showed. */
+	| { op: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny"; expect: string }
 	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
 	| { op: "june"; requestId: string }
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
@@ -133,9 +135,10 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * (submit's clock fields), `capture` (submit's `kind`), `hidden` (the view state's hidden revision, and resets when it
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
- * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests).
+ * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `answer` (a blocked session's
+ * permission prompt answered from the floor).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -192,6 +195,8 @@ export type Reply =
 	| { type: "archived"; requestId: string; tasks: (ArchivedTask & { project: string })[] }
 	/** A restore made: what org-edit printed. */
 	| { type: "unarchive"; requestId: string; file: string; heading: string; text: string }
+	/** The answer's keys pressed. */
+	| { type: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny" }
 	| { type: "june"; requestId: string; page: JunePage }
 	/** A file's text (its end, with `truncated`, when long) and revision; `saved` after an edit. */
 	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }

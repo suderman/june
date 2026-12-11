@@ -212,6 +212,13 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.equal(v.summary, "1 at work · 3 your move · cog out of reach");
 	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "PROG"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
 	assert.deepEqual(v.needs.map((n) => [n.tag, n.mark]), [["ALLOW?", "!"], ["ASKS", "?"], ["REVIEW", "?"]]);
+	assert.equal(v.needs[0].answer, undefined, "only Claude Code's permission prompt is answered from the floor");
+	// Claude Code's permission prompt, as hc reads it, is answered here and says what it asks to do.
+	const claude = { ...agents, workers: [{ ...agents.workers[0], agent: "claude", dialog: { app: "claude-code", kind: "permission", msg: "approve Bash: date > now.txt" } }, ...agents.workers.slice(1)] };
+	const asked = agentsView(claude, now, "2026-11-21", "Alex").needs[0];
+	assert.deepEqual([asked.line, asked.answer], ["Bash: date > now.txt", { host: "kit", terminal: "t7", expect: "approve Bash: date > now.txt" }]);
+	const question = { ...agents, workers: [{ ...agents.workers[0], agent: "claude", dialog: { app: "claude-code", kind: "question", msg: "answer: Tea or coffee?" } }, ...agents.workers.slice(1)] };
+	assert.equal(agentsView(question, now, "2026-11-21", "Alex").needs[0].answer, undefined, "a question still opens its terminal");
 	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest], [["alert", "alert", "alert"], [["claude", "work", ""]], []], "the rail: who wants the user, who works, and named clankers at rest (none here)");
 	assert.ok(v.rail.walk.every((h) => h.host !== "" && h.terminal !== ""), "a working head without a link still has its address");
 	assert.ok(v.rail.move.every((h) => h.key.indexOf("|id:") >= 0 || h.key.startsWith("blocked|") ? (h.key.startsWith("blocked|") ? h.terminal !== "" : h.terminal === "") : true), "a blocked head has its address; a task's need has none");

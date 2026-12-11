@@ -536,6 +536,8 @@ FloatingWindow {
       deployNotice: win.shell.deployNotice
       onDeploy: request => win.shell.deploy(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
+      canAnswer: win.shell.answerSupported
+      onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     dispatch: win.shell.agentsBoard?.dispatch ?? null
@@ -733,6 +735,8 @@ FloatingWindow {
       deployNotice: win.shell.deployNotice
       onDeploy: request => win.shell.deploy(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
+      canAnswer: win.shell.answerSupported
+      onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     dispatch: win.shell.agentsBoard?.dispatch ?? null

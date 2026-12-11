@@ -1225,6 +1225,17 @@ ShellRoot {
     const id = rid();
     if (send({ op: "unarchive", requestId: id, file: file, heading: heading })) { const a = Object.assign({}, restoreAsks); a[id] = true; restoreAsks = a; }
   }
+  // A blocked session's permission prompt answered from the floor (src/answer.ts): REQUEST is the need's
+  // { host, terminal, expect }. The daemon presses the key only while that prompt is still on the session's screen.
+  readonly property bool answerSupported: linked && (features ?? []).indexOf("answer") >= 0
+  property var answerAsks: ({})
+  function answerDialog(request, answer) {
+    if (!answerSupported || !request) { say("answering needs a connection to a newer June"); return; }
+    const id = rid();
+    if (send({ op: "answer", requestId: id, host: request.host, terminal: request.terminal, answer: answer, expect: request.expect })) {
+      const a = Object.assign({}, answerAsks); a[id] = answer; answerAsks = a;
+    }
+  }
   // A TODO from the desk's field, through the outbox as the chat's messages go, for June to file.
   function captureTask(text, where) {
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; try again in a moment"); return; }
@@ -1439,6 +1450,11 @@ ShellRoot {
       return;
     }
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if ((reply.type === "answer" || reply.type === "error") && reply.requestId !== undefined && answerAsks[reply.requestId] !== undefined) {
+      const a = Object.assign({}, answerAsks); const answer = a[reply.requestId]; delete a[reply.requestId]; answerAsks = a;
+      say(reply.type === "error" ? (reply.message || "not answered") : answer === "allow" ? "allowed once" : "denied");
+      return;
+    }
     if (reply.type === "archived" && reply.requestId === archivedPendingId) { archivedPendingId = ""; archived = reply.tasks ?? []; return; }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === archivedPendingId) { archivedPendingId = ""; archived = []; say(reply.message || "archive failed"); return; }
     if ((reply.type === "unarchive" || reply.type === "error") && reply.requestId !== undefined && restoreAsks[reply.requestId]) {
@@ -2059,6 +2075,8 @@ ShellRoot {
             deployNotice: root.deployNotice
             onDeploy: request => root.deploy(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
+            canAnswer: root.answerSupported
+            onAnswer: (request, answer) => root.answerDialog(request, answer)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
             dispatch: root.agentsBoard?.dispatch ?? null
             pending: root.pendingEdits
@@ -2266,6 +2284,8 @@ ShellRoot {
             deployNotice: root.deployNotice
             onDeploy: request => root.deploy(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
+            canAnswer: root.answerSupported
+            onAnswer: (request, answer) => root.answerDialog(request, answer)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
     dispatch: root.agentsBoard?.dispatch ?? null
     pending: root.pendingEdits

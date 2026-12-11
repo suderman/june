@@ -37,7 +37,7 @@ internal fun clickOf(w: JSONObject, go: () -> Unit): (() -> Unit)? =
 
 /** A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens. */
 @Composable
-internal fun NeedDocket(n: JSONObject, colours: Colours, page: () -> Unit, open: (String) -> Unit) {
+internal fun NeedDocket(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, open: (String) -> Unit) {
     val p = LocalPalette.current
     val urgent = n.optInt("level") == 1
     val kind = n.optString("kind")
@@ -53,8 +53,14 @@ internal fun NeedDocket(n: JSONObject, colours: Colours, page: () -> Unit, open:
             style = p.type.lettering.copy(color = p.surfaceInk.copy(alpha = 0.9f)),
         )
         val link = n.optString("link")
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.End) {
-            if (link.isNotEmpty() && link != "null") PressTab(n.optString("action"), { open(link) }, kind = if (urgent) Press.Primary else Press.Secondary, small = true)
+        // A permission prompt answered here, beside the terminal: the daemon presses only while it is on the screen.
+        val request = n.optJSONObject("answer")?.takeIf { answer != null }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            if (request != null) {
+                PressTab("Allow once", { answer!!(request, "allow") }, kind = Press.Primary, small = true)
+                PressTab("Deny", { answer!!(request, "deny") }, kind = Press.Secondary, small = true)
+            }
+            if (link.isNotEmpty() && link != "null") PressTab(n.optString("action"), { open(link) }, kind = if (urgent && request == null) Press.Primary else Press.Secondary, small = true)
         }
     }
 }

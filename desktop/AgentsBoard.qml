@@ -71,6 +71,9 @@ Item {
   property var deployNotice: ({ text: "", busy: false })
   signal deploy(var request)
   signal visit(string host, string terminal)
+  // A blocked session's permission prompt answered here ("allow" or "deny"), where the daemon can (canAnswer).
+  signal answer(var request, string answer)
+  property bool canAnswer: false
   onDeployNoticeChanged: if (deployAsked && !deployNotice.busy && (deployNotice.text ?? "") === "") { deployAsked = false; deployingHarness = ""; clankerDeploying = false; }
   readonly property var activeHost: (view.hosts ?? []).find(h => h.host === shownHost) ?? null
   // The pointer is over the board, so Esc puts its sheet away (shell.qml).
@@ -764,17 +767,26 @@ Item {
         color: Qt.alpha(Theme.surfaceInk, 0.9)
       }
       Item {
-        visible: (card.need.link ?? "") !== ""
+        visible: (card.need.link ?? "") !== "" || answering
+        readonly property bool answering: board.canAnswer && card.need.answer !== undefined
         x: 10
         width: parent.width - 20
         height: action.height
+        // Allow once or deny, beside the terminal: the daemon presses them only while this prompt is on its screen.
+        Row {
+          visible: parent.answering
+          spacing: 8
+          PressTab { text: "Allow once"; kind: "primary"; small: true; onClicked: board.answer(card.need.answer, "allow") }
+          PressTab { text: "Deny"; kind: "secondary"; small: true; onClicked: board.answer(card.need.answer, "deny") }
+        }
         // Here, not in an app: a session in the embedded terminal, a task on its sheet (Herdr and Emacs are a step on).
         PressTab {
           id: action
           readonly property bool session: String(card.need.link ?? "").startsWith("herdr:")
           anchors.right: parent.right
+          visible: (card.need.link ?? "") !== ""
           text: session ? "Open terminal" : "Open task"
-          kind: card.urgent ? "primary" : "secondary"
+          kind: card.urgent && !parent.answering ? "primary" : "secondary"
           small: true
           onClicked: session ? board.open(card.need.link) : board.show(card.need.task, card.need.link)
         }

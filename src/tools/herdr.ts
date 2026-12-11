@@ -214,6 +214,12 @@ export class Herdr {
 		return this.#run(argv, 15_000);
 	}
 
+	/** Press KEYS (hc names: 1, esc, enter) in TARGET on HOST; unlike a prompt, hc presses them into a dialog too. */
+	async keys(host: string, target: string, keys: readonly string[]): Promise<any> {
+		for (const k of keys) if (!/^[a-z0-9+]{1,12}$/.test(k)) throw new Error(`bad key ${k}`);
+		return this.#json(host, ["keys", await this.#address(host, target), ...keys, "--json"]);
+	}
+
 	/** Type TEXT into a local terminal and press Enter; hc refuses one that is blocked on a dialog. June's own terminal
 	 * client reports itself as app june, and June does not prompt herself. */
 	async prompt(target: string, text: string): Promise<any> {
@@ -243,6 +249,9 @@ export type AgentSummary = {
 	line?: string;
 	/** The last few lines of its screen above the input box, for a working or blocked session. */
 	tail?: string[];
+	/** The dialog a blocked session shows, as hc reads it: its app (claude-code), kind (permission, question) and what
+	 * it asks ("approve Bash: date > now.txt"). */
+	dialog?: { app: string; kind: string; msg: string };
 };
 
 function sameHost(address: string, prefix: string): boolean {
@@ -266,6 +275,8 @@ function summarize(host: string, prefix: string, row: any, full: Terminal | unde
 		...(labels["june.agent"] ? { rosterAgent: labels["june.agent"] } : {}),
 		...(full?.title ? { title: String(full.title).slice(0, 120) } : {}),
 		...(typeof full?.status_ms === "number" ? { changedAt: full.status_ms } : {}),
+		...(full?.status?.state === "blocked" && full.status.kind && full.status.msg
+			? { dialog: { app: String(full.status.app ?? ""), kind: String(full.status.kind), msg: String(full.status.msg).slice(0, 300) } } : {}),
 	};
 }
 

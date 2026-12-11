@@ -943,12 +943,16 @@ export function agentsView(agents, now, today, user, pending) {
 		if (n.kind === "blocked") {
 			const w = agents.workers.find((x) => x.host === n.worker?.host && x.terminal === n.worker?.terminal);
 			const card = w ? clankerAt(w) : undefined;
-			return {
+			const need = {
 				key: `blocked|${n.worker?.host}|${n.worker?.terminal}`, task: n.task ?? "", level: 1, kind: n.kind, label: "NEEDS PERMISSION", tag: "ALLOW?", mark: "!",
 				title: task?.title ?? w?.title ?? w?.cwd ?? "an agent", line: w?.line ?? (w?.tail?.length ? w.tail[w.tail.length - 1].trim() : undefined) ?? w?.title ?? "", harness: harnessOf(w?.agent),
 				name: card ? card.name : String(w?.agent ?? ""), state: task?.state ?? "",
 				where: `${n.worker?.host} · ${n.worker?.terminal}`, action: "Open in Herdr", link: w?.herdrLink ?? null,
 			};
+			// Claude Code's permission prompt is answered here (src/answer.ts), and says what it asks to do.
+			if (w?.dialog?.app === "claude-code" && w.dialog.kind === "permission")
+				Object.assign(need, { answer: { host: w.host, terminal: w.terminal, expect: w.dialog.msg }, line: w.dialog.msg.replace(/^approve /, "") });
+			return need;
 		}
 		const w = workerOf(n.task);
 		const card = w ? clankerAt(w) : rv.cards.find((c) => c.slug === taskAgent(task));

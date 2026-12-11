@@ -67,6 +67,7 @@ import { openTerminal } from "./terminal.ts";
 import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { archivedTasks } from "./archived.ts";
+import { answerDialog } from "./answer.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors } from "./editor.ts";
@@ -775,6 +776,15 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// The project a task came from, as the boards title it.
 				const titles = new Map((agenda?.value.projects ?? []).map((p) => [p.file, p.title]));
 				return send({ type: "archived", requestId: request.requestId, tasks: tasks.map((t) => ({ ...t, project: titles.get(t.from) ?? t.category })) });
+			}
+			case "answer": {
+				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("answer needs a host and terminal");
+				scope.log.info("board_answer", { host: request.host, terminal: request.terminal, answer: request.answer, device: device ?? "socket" });
+				await answerDialog(scope.boards.herdr, request.host, request.terminal, request.answer, request.expect);
+				send({ type: "answer", requestId: request.requestId, host: request.host, terminal: request.terminal, answer: request.answer });
+				// The floor shows it working again soon after, rather than at the next look.
+				void scope.boards.agents(0).catch(() => {});
+				return;
 			}
 			case "unarchive": {
 				scope.log.info("board_unarchive", { file: request.file, device: device ?? "socket" });

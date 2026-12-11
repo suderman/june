@@ -581,7 +581,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                 if (v != null && colours != null && !searching && lens == "activity") {
                     if (needs.isNotEmpty()) item { SectionRule("YOUR MOVE · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
                     else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
-                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }) { url -> open.openUri(url) } }
+                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }, if (link.answerSupported) link::answerDialog else null) { url -> open.openUri(url) } }
                     val working = v.optJSONArray("working").objects()
                     if (working.isNotEmpty()) item { SectionRule("AT WORK · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
                     if (sectionOpen("working")) for (w in working) item(key = "work|" + w.optString("key")) { WorkTile(w, colours, { visit(w) }) { show(w.optString("task"), "") } }

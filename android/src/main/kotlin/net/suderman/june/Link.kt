@@ -447,6 +447,19 @@ class Link(private val context: Context) {
     var archived: JSONArray? by mutableStateOf(null)
     private var archivedPendingId = ""
     private val restoreAsks = mutableSetOf<String>()
+    /** Whether the daemon answers a blocked session's permission prompt (src/answer.ts). */
+    var answerSupported: Boolean by mutableStateOf(false)
+        private set
+    private val answerAsks = mutableMapOf<String, String>()
+    /** Answer the prompt a floor need shows: REQUEST is its { host, terminal, expect }, ANSWER allow or deny. */
+    fun answerDialog(request: JSONObject, answer: String) {
+        if (!answerSupported || status !is LinkStatus.Linked) { notice = "needs a connection"; return }
+        val id = requestId()
+        val op = JSONObject().put("op", "answer").put("host", request.optString("host")).put("terminal", request.optString("terminal"))
+            .put("answer", answer).put("expect", request.optString("expect"))
+        if (send(op, id)) answerAsks[id] = answer
+    }
+
     /** Ask for the archived tasks (src/archived.ts), for the desk's ARCHIVED pick. */
     fun fetchArchived() {
         if (!archiveSupported || status !is LinkStatus.Linked) { archived = JSONArray(); return }
@@ -887,6 +900,7 @@ class Link(private val context: Context) {
                             editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
                             findSupported = (0 until features.length()).any { features.optString(it) == "find" }
                             archiveSupported = (0 until features.length()).any { features.optString(it) == "archive" }
+                            answerSupported = (0 until features.length()).any { features.optString(it) == "answer" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             headingRequests.clear()
                             latestHeading.clear()
@@ -1047,6 +1061,7 @@ class Link(private val context: Context) {
                         "june" -> junePage = reply.optJSONObject("page")
                         "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
+                        "answer" -> answerAsks.remove(reply.optString("requestId"))?.let { notice = if (it == "allow") "Allowed once" else "Denied" }
                         "archived" -> if (reply.optString("requestId") == archivedPendingId && archivedPendingId.isNotEmpty()) {
                             archivedPendingId = ""
                             archived = reply.optJSONArray("tasks") ?: JSONArray()
@@ -1096,6 +1111,8 @@ class Link(private val context: Context) {
                                 archivedPendingId = ""
                                 archived = JSONArray()
                                 notice = "Archive: " + reply.optString("message")
+                            } else if (reqId.isNotEmpty() && answerAsks.remove(reqId) != null) {
+                                notice = reply.optString("message").ifEmpty { "not answered" }
                             } else if (reqId.isNotEmpty() && restoreAsks.remove(reqId)) {
                                 notice = "Emacs: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == identityPendingId) {
