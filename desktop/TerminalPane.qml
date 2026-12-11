@@ -77,6 +77,9 @@ Item {
     const res = KeyNav.terminalKey(ev);
     if (!res) return !(ev.ctrl || ev.alt) && !(event.modifiers & Qt.MetaModifier);
     const canScroll = typeof screen.scroll === "function";
+    // A find left open (Enter in its field): n and p step through its matches, Esc ends it.
+    if (finding && res.action === "scrollPage") { seek(res.delta); return true; }
+    if (finding && res.action === "noop" && ev.key === "Escape") { closeFind(); return true; }
     switch (res.action) {
     case "noop": break;
     case "compose": compose.focusInput(); break;
@@ -182,8 +185,9 @@ Item {
     onLeave: pane.leave()
   }
 
-  // The find bar (Super+G): the match on show is the selection, scrolled into view; Enter goes older, Shift+Enter
-  // newer, Escape ends it and gives the grid the keyboard.
+  // The find bar (Super+G, or g in NORMAL): the match on show is the selection, scrolled into view; Enter goes older,
+  // Shift+Enter newer, Escape ends it and gives the grid the keyboard. In an agent's terminal Enter instead gives NORMAL
+  // the keyboard with the matches kept: n and p step older and newer, Esc ends it (Jon, 2026-12-10).
   property bool finding: false
   property var found: ({ total: 0, index: -1 })
   function openFind() {
@@ -227,7 +231,11 @@ Item {
       Keys.onPressed: event => {
         if (pane.appKey(event)) { event.accepted = true; return; }
         if (event.key === Qt.Key_Escape) { pane.closeFind(); event.accepted = true; }
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { pane.seek(event.modifiers & Qt.ShiftModifier ? -1 : 1); event.accepted = true; }
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          if (pane.modal && !(event.modifiers & Qt.ShiftModifier)) { pane.typing = false; screen.forceActiveFocus(); }
+          else pane.seek(event.modifiers & Qt.ShiftModifier ? -1 : 1);
+          event.accepted = true;
+        }
       }
     }
     Text {
