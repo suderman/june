@@ -306,11 +306,15 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Look
  * Each page's lenses, listed by a long press on its tab (Jon, 2026-12-11), as the desktop's NavBar lenses: another way
  * to the floor's and desk's lenses, and to June's chat, search (the calendar and search), her page and settings.
  */
-private val TabLenses = mapOf(
-    Tab.Agents to listOf("activity" to "activity", "crew" to "crew"),
-    Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "her page", "settings" to "settings"),
-    Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
-)
+// Lazy: Tab's entries read AgentsSections, declared further down this file, so naming them while the file's statics
+// are first set up found it still null and the app crashed on start (2026-12-11).
+private val TabLenses by lazy {
+    mapOf(
+        Tab.Agents to listOf("activity" to "activity", "crew" to "crew"),
+        Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "her page", "settings" to "settings"),
+        Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
+    )
+}
 
 /** A tab's lenses, over the tab; put away, it fades at once rather than sinking. */
 @Composable
