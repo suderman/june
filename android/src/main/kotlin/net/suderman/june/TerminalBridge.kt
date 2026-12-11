@@ -28,4 +28,6 @@ internal object TerminalBridge {
     @JvmStatic external fun nativeText(handle: Long): ByteArray
     /** TEXT (UTF-8) encoded as a paste: made safe, and bracketed when the program asked for it. */
     @JvmStatic external fun nativePaste(handle: Long, text: ByteArray): ByteArray
+    /** Find NEEDLE (UTF-8) as the desktop's find bar does: STEP 1 older, -1 newer, 0 stay; returns [total, index]. */
+    @JvmStatic external fun nativeFind(handle: Long, needle: ByteArray, step: Int): IntArray
 }

@@ -38,6 +38,8 @@ struct Session {
   GhosttyKeyEvent key = nullptr;
   GhosttyMouseEncoder mouse = nullptr;
   GhosttyMouseEvent wheel = nullptr;
+  // The find bar's search, made at its first use (nativeFind).
+  GhosttySearch search = nullptr;
   uint32_t cell_w = 1, cell_h = 1;
   std::vector<uint8_t> replies;
   std::mutex mutex;
@@ -101,6 +103,7 @@ struct Writer {
 
 void Free(Session* s) {
   if (s == nullptr) return;
+  ghostty_search_free(s->search);
   ghostty_mouse_event_free(s->wheel);
   ghostty_mouse_encoder_free(s->mouse);
   ghostty_key_event_free(s->key);
@@ -185,6 +188,45 @@ extern "C" JNIEXPORT void JNICALL Java_net_suderman_june_TerminalBridge_nativeSc
     sv.value.delta = delta;
   }
   ghostty_terminal_scroll_viewport(s->terminal, sv);
+}
+
+// Find NEEDLE (UTF-8) in the screen and its history, as the desktop's find bar does (desktop/native/terminal.cpp find):
+// STEP 1 the next match back (older), -1 the one after (newer), 0 keeps the place for a changed needle. The match on
+// show becomes the selection, which the snapshot marks, scrolled into view; an empty needle clears it. Returns
+// {total, index}, index -1 with none.
+extern "C" JNIEXPORT jintArray JNICALL Java_net_suderman_june_TerminalBridge_nativeFind(JNIEnv* env, jclass, jlong h, jbyteArray needle, jint step) {
+  jint out[2] = {0, -1};
+  auto* s = From(h);
+  jintArray result = env->NewIntArray(2);
+  if (s == nullptr || result == nullptr) return result;
+  std::lock_guard<std::mutex> lock(s->mutex);
+  if (s->search == nullptr && ghostty_search_new(nullptr, &s->search, s->terminal) != GHOSTTY_SUCCESS) s->search = nullptr;
+  if (s->search != nullptr) {
+    const jsize len = needle == nullptr ? 0 : env->GetArrayLength(needle);
+    std::vector<uint8_t> bytes(static_cast<size_t>(len));
+    if (len > 0) env->GetByteArrayRegion(needle, 0, len, reinterpret_cast<jbyte*>(bytes.data()));
+    const GhosttyString text{bytes.data(), bytes.size()};
+    ghostty_search_set(s->search, GHOSTTY_SEARCH_OPT_NEEDLE, bytes.empty() ? nullptr : &text);
+    bool chosen = false;
+    if (!bytes.empty()) {
+      ghostty_search_run(s->search);
+      size_t index = 0;
+      const bool placed = ghostty_search_get(s->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) == GHOSTTY_SUCCESS;
+      GhosttyResult r = GHOSTTY_SUCCESS;
+      if (step > 0 || !placed) r = ghostty_search_select_next(s->search);
+      else if (step < 0) r = ghostty_search_select_prev(s->search);
+      GhosttySelection match{};
+      if (r == GHOSTTY_SUCCESS && ghostty_search_get(s->search, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &match) == GHOSTTY_SUCCESS)
+        chosen = ghostty_terminal_set(s->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &match) == GHOSTTY_SUCCESS;
+      size_t total = 0;
+      ghostty_search_get(s->search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &total);
+      out[0] = static_cast<jint>(total);
+      if (chosen && ghostty_search_get(s->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) == GHOSTTY_SUCCESS) out[1] = static_cast<jint>(index);
+    }
+    if (!chosen) ghostty_terminal_set(s->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+  }
+  env->SetIntArrayRegion(result, 0, 2, out);
+  return result;
 }
 
 // A tap at cell (COL, ROW) as a left click (press and release), for a program that asked for the mouse (Emacs's

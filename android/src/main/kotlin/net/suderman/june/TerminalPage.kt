@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -363,6 +364,11 @@ internal fun TerminalPage(
     var closing by remember(target) { mutableStateOf(false) }
     // Whether the compose box has the keyboard; a tap on the terminal takes it back.
     var composing by remember { mutableStateOf(false) }
+    // Find in the terminal's output (the desktop's g, then n and p): opened from the long-press sheet, a bar under the
+    // line whose arrows step to the older and newer match, each highlighted and scrolled into view.
+    var finding by remember(target) { mutableStateOf(false) }
+    var findText by remember(target) { mutableStateOf("") }
+    var found by remember(target) { mutableStateOf(0 to -1) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(view) { view.onTap = { focus.clearFocus(true); stream.focus(true) } }
     // A pointer target over its whole area, so no tap falls through to the board beneath.
@@ -459,6 +465,32 @@ internal fun TerminalPage(
                     (if (target.isNotEmpty()) Links.open(context, target) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
                 }
             } else if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
+        }
+        if (finding) {
+            val field = remember { androidx.compose.ui.focus.FocusRequester() }
+            fun close() { view.find("", 0); finding = false; found = 0 to -1; focus.clearFocus(true) }
+            androidx.activity.compose.BackHandler { close() }
+            LaunchedEffect(Unit) { field.requestFocus(); if (findText.isNotEmpty()) found = view.find(findText, 0) }
+            Row(Modifier.fillMaxWidth().background(barBg).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(
+                    findText,
+                    { findText = it; found = view.find(it, 0) },
+                    Modifier.weight(1f).focusRequester(field),
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = ink, fontSize = 15.sp, fontFamily = FontFamily(androidx.compose.ui.text.font.Typeface(view.face))),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(ink),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { found = view.find(findText, 1) }),
+                    decorationBox = { inner -> Box { if (findText.isEmpty()) Text("find", color = muted, fontSize = 15.sp); inner() } },
+                )
+                Text(
+                    if (findText.isEmpty()) "" else if (found.first == 0) "no matches" else "${found.second + 1} of ${found.first}",
+                    Modifier.padding(horizontal = 6.dp), color = muted, fontSize = 12.sp, maxLines = 1,
+                )
+                BarIcon(OlderIcon, "Older match", ink) { found = view.find(findText, 1) }
+                BarIcon(NewerIcon, "Newer match", ink) { found = view.find(findText, -1) }
+                BarIcon(CloseIcon, "Close find", muted) { close() }
+            }
         }
         // The editor's buffers while its page is the one on show.
         if (editor) LaunchedEffect(active, link.buffersSupported) {
@@ -676,6 +708,7 @@ internal fun TerminalPage(
             text, view, palette, termBg, termFg, action, Modifier.matchParentSize(),
             canKill = attached && !closing,
             onKill = { copying = null; confirmClose = true },
+            onFind = { copying = null; finding = true },
             close = { copying = null },
             paste = { view.paste(it); copying = null },
             pasteFile = { uri -> take { Drops.read(context, listOf(uri)) }; copying = null },
@@ -708,6 +741,7 @@ private fun CopySheet(
     modifier: Modifier,
     canKill: Boolean,
     onKill: () -> Unit,
+    onFind: () -> Unit,
     close: () -> Unit,
     paste: (String) -> Unit,
     pasteFile: (android.net.Uri) -> Unit,
@@ -744,6 +778,7 @@ private fun CopySheet(
                     androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                 }
                 if (kotlin.math.abs(view.fontSp - TerminalView.DEFAULT_SP) > 0.3f) BarIcon(ResetZoomIcon, "Reset zoom", action) { resetZoom() }
+                BarIcon(FindIcon, "Find", action) { onFind() }
                 val item = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
                 // A copied image or file goes to the agent as a file; anything else pastes as text.
                 val uri = item?.uri?.takeIf { it.scheme == "content" }
@@ -822,6 +857,11 @@ private val CopyIcon by lazy { iconOf("CopyAll", "M16 1H4c-1.1 0-2 .9-2 2v14h2V3
 
 /** Frame-fit icon for resetting pinch-to-zoom font size back to default. */
 private val ResetZoomIcon by lazy { iconOf("ResetZoom", "M17 4h3c1.1 0 2 .9 2 2v2h-2V6h-3V4zM4 8V6h3V4H4c-1.1 0-2 .9-2 2v2h2zm16 8v2h-3v2h3c1.1 0 2-.9 2-2v-2h-2zM7 18H4v-2H2v2c0 1.1.9 2 2 2h3v-2zM18 8H6v8h12V8z") }
+
+/** Magnifier for finding in the terminal's output, and chevrons for its older and newer match. */
+private val FindIcon by lazy { iconOf("Find", "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z") }
+private val OlderIcon by lazy { iconOf("Older", "M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z") }
+private val NewerIcon by lazy { iconOf("Newer", "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z") }
 
 /** X icon for closing the copy sheet. */
 private val CloseIcon by lazy { iconOf("Close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }

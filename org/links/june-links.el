@@ -29,7 +29,7 @@
 (defgroup june-links nil "Open file links from June." :group 'org-link)
 
 (defcustom june-host (system-name)
-  "Host where June runs, whose files her links name outside ~/org."
+  "Host where June runs, whose files her links name."
   :type 'string
   :group 'june-links)
 
@@ -46,12 +46,12 @@ opens links in the selected frame instead."
 
 (defun june--file (path)
   "The file to visit for PATH from a link June wrote.
-~/org is the same tree on every device, so its files open here.  Any
-other path is a file on `june-host', over TRAMP from other devices."
-  (let ((org (file-name-as-directory (expand-file-name "~/org")))
-        (local (expand-file-name path)))
-    (cond ((file-in-directory-p local org) local)
-          ((string= (system-name) june-host) local)
+A file that is here at that path opens here, as one Syncthing keeps the
+same on every device does; any other is a file on `june-host', over
+TRAMP from other devices (Jon, 2026-12-10: no tree is assumed local)."
+  (let ((local (expand-file-name path)))
+    (cond ((string= (system-name) june-host) local)
+          ((file-exists-p local) local)
           (t (concat "/ssh:" june-host ":" path)))))
 
 (defun june--search (search)
@@ -203,9 +203,8 @@ one the link brought forward, so the frame is made after that."
 
 (defun june-open (path &optional search)
   "Open PATH from a link June wrote, then find SEARCH as an Org file link does.
-~/org is the same tree on every device, so its files open here.  Any other
-path is a file on `june-host', opened over TRAMP from other devices,
-including Android.  SEARCH is a heading (*Heading), custom ID (#id),
+A file that is here at that path opens here; any other is a file on
+`june-host', opened over TRAMP from other devices, including Android.  SEARCH is a heading (*Heading), custom ID (#id),
 line number, or text; nothing in it is evaluated.
 
 The file opens in June's frame (see `june-frame-name') in a tab of its

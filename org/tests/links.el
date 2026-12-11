@@ -39,12 +39,13 @@
           (june-open "/tmp/june-link-test.org" "")
           (should (equal opened "/tmp/june-link-test.org"))
           (cl-letf (((symbol-function 'system-name) (lambda () "another-host")))
+            (with-temp-file (expand-file-name "~/org/june-link-test.org") (insert "* Synced\n"))
             (june-open "~/org/june-link-test.org")
             (should (equal opened (expand-file-name "~/org/june-link-test.org")))
             (june-open "~/outside-org.org")
             (should (equal opened "/ssh:june-test-host:~/outside-org.org"))))))))
 
-(ert-deftest june-links-android-keeps-org-local-and-uses-tramp ()
+(ert-deftest june-links-open-what-is-here-and-the-rest-over-tramp ()
   (test-with-june-org
     (let ((featurep (symbol-function 'featurep))
           (june-host "june-test-host"))
@@ -53,12 +54,27 @@
                    (lambda (feature &optional subfeature)
                      (or (eq feature 'android) (funcall featurep feature subfeature))))
                   ((symbol-function 'system-name) (lambda () "android-phone")))
-          (june-open "~/org/june-link-test.org")
-          (should (equal opened (expand-file-name "~/org/june-link-test.org")))
-          (june-open "/tmp/june-link-test.org")
-          (should (equal opened "/ssh:june-test-host:/tmp/june-link-test.org"))
-          (june-open "~/outside-org.org")
-          (should (equal opened "/ssh:june-test-host:~/outside-org.org")))))))
+          (make-directory (expand-file-name "~/org") t)
+          (with-temp-file (expand-file-name "~/org/june-link-test.org") (insert "* Here\n"))
+          (with-temp-file (expand-file-name "~/outside-org.org") (insert "* Here too\n"))
+          (unwind-protect
+              (progn
+                ;; Here at that path, under ~/org or not: here.
+                (june-open "~/org/june-link-test.org")
+                (should (equal opened (expand-file-name "~/org/june-link-test.org")))
+                (june-open "~/outside-org.org")
+                (should (equal opened (expand-file-name "~/outside-org.org")))
+                ;; Not here, even under ~/org (not yet synced): on June's host.
+                (june-open "~/org/not-synced-yet.org")
+                (should (equal opened "/ssh:june-test-host:~/org/not-synced-yet.org"))
+                (june-open "/tmp/june-link-missing-here.org")
+                (should (equal opened "/ssh:june-test-host:/tmp/june-link-missing-here.org"))
+                ;; On June's host itself, always here.
+                (cl-letf (((symbol-function 'system-name) (lambda () "june-test-host")))
+                  (june-open "~/org/not-synced-yet.org")
+                  (should (equal opened (expand-file-name "~/org/not-synced-yet.org")))))
+            (delete-file (expand-file-name "~/org/june-link-test.org"))
+            (delete-file (expand-file-name "~/outside-org.org"))))))))
 
 (defconst test-june-project
   "* First\nBody\n* TODO Heading with spaces\n:PROPERTIES:\n:CUSTOM_ID: june-test\n:END:\nNeedle text\n** Scope\nThe outcome.\n*** Detail\nDeep.\n* Last\n")

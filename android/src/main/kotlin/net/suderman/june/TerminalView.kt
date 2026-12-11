@@ -201,6 +201,17 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         return replies
     }
 
+    /**
+     * Find NEEDLE in the screen and its history: STEP 1 the next match back, -1 the one after, 0 the first for a changed
+     * needle; the match on show is highlighted and scrolled into view, "" clears it. Returns (total, index), index -1
+     * with no match.
+     */
+    fun find(needle: String, step: Int): Pair<Int, Int> {
+        val r = synchronized(lock) { if (handle == 0L) intArrayOf(0, -1) else TerminalBridge.nativeFind(handle, needle.toByteArray(Charsets.UTF_8), step) }
+        postInvalidateOnAnimation()
+        return r[0] to r[1]
+    }
+
     /** The screen and its history as text. */
     fun text(): String = synchronized(lock) { if (handle == 0L) "" else String(TerminalBridge.nativeText(handle), Charsets.UTF_8) }
 
