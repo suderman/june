@@ -666,6 +666,7 @@ export function helpSections(surface, column, sheet) {
 		["[ / ]", "prev / next lens (June: day)"],
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
+		["Alt+h j k l", "h j k l from anywhere, typing included: in the terminal h / l leave and j / k scroll; in the editor only h / l, so Emacs keeps M-j and M-k"],
 		["Alt+← / →, Alt+b / f", "back / forward through where you have been, in the terminal and editor too (b / f in NORMAL, the mouse's back / forward, the bar's arrows; hold or right-click one for the list)"],
 		["n / p", "next / prev heading"],
 		["j / k", "step down / up"],

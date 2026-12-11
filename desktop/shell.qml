@@ -1734,6 +1734,7 @@ ShellRoot {
       else if (h.kind === "link" && h.url && root.openLink(h.url)) root.hide();
       else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
     }
+    function altNormal(key, text) { window.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
     function handleNormalKey(event) {
       const ev = root.keyEv(event);
       if (window.hints.length > 0) {
@@ -1950,6 +1951,12 @@ ShellRoot {
     // program (TerminalPane.appKey), and b and f do the same in NORMAL.
     Shortcut { sequences: ["Alt+Left", "Alt+B"]; onActivated: overlayHistory.back() }
     Shortcut { sequences: ["Alt+Right", "Alt+F"]; onActivated: overlayHistory.forward() }
+    // Alt+h, j, k and l: NORMAL's own keys from anywhere, a field being typed in too (Jon, 2026-12-11); the terminal and
+    // editor take them from their program instead (TerminalPane.appKey), so these stand aside while either is on show.
+    Shortcut { sequence: "Alt+H"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_H, "h") }
+    Shortcut { sequence: "Alt+J"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_J, "j") }
+    Shortcut { sequence: "Alt+K"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_K, "k") }
+    Shortcut { sequence: "Alt+L"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_L, "l") }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.
     Rectangle { anchors.fill: parent; color: Theme.backdrop; opacity: root.unfold }
@@ -2411,6 +2418,7 @@ ShellRoot {
       onZoom: step => root.zoomTerminal(step)
       onPage: n => root.overlayPageKey(n)
       onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
+      onMove: delta => window.moveFrom("editor", delta)
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
       buffers: root.editorBuffers

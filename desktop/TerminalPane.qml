@@ -115,6 +115,14 @@ Item {
     const k = event.key;
     if (mods === Qt.AltModifier && k >= Qt.Key_1 && k <= Qt.Key_5) { page(k - Qt.Key_0); return true; }
     if (mods === Qt.AltModifier && (k === Qt.Key_B || k === Qt.Key_F)) { history(k === Qt.Key_F ? 1 : -1); return true; }
+    // Alt+h and Alt+l: NORMAL's h and l, out to the page beside it, from the program too (Jon, 2026-12-11: Alt+hjkl
+    // everywhere, so the bar's pages are a key away from the editor as well). Alt+j and Alt+k scroll an agent's
+    // terminal as j and k do; the editor leaves them to Emacs.
+    if (mods === Qt.AltModifier && (k === Qt.Key_H || k === Qt.Key_L)) { normalKey({ action: "move", delta: k === Qt.Key_L ? 1 : -1 }); return true; }
+    if (modal && mods === Qt.AltModifier && (k === Qt.Key_J || k === Qt.Key_K)) {
+      if (typeof screen.scroll === "function") screen.scroll(k === Qt.Key_J ? 3 : -3);
+      return true;
+    }
     if (modal && mods === Qt.ShiftModifier && k === Qt.Key_Escape) { screen.press(Qt.Key_Escape, 0, ""); return true; }
     if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     if (k === Qt.Key_G) {

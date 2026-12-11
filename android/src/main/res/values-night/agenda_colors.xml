@@ -8,6 +8,7 @@
     <!-- The state keys (StateKey.kt): face, edge and shadow, and each state's symbol. -->
     <color name="agenda_key_face">#2C2836</color>
     <color name="agenda_key_edge">#3D3849</color>
+    <color name="agenda_key_sunk">#141119</color>
     <color name="agenda_key_shadow">#0A0910</color>
     <color name="agenda_key_tone_empty">#B7B0CC</color>
     <color name="agenda_key_tone_todo">#FF5C6C</color>

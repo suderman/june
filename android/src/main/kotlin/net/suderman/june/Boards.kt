@@ -54,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -107,8 +109,8 @@ val TabsHeight = 58.dp
  * The bottom bar: the five pages, on a rocker for back and forward (Nav.kt), which have no buttons of their own (Jon,
  * 2026-12-11: seven slots were cramped). Dragging the bar right uncovers a back arrow at its left, and left a forward
  * arrow at its right, whose ring fills as it comes; past ROCKER_REACH the arrow turns solid with a tick, and letting go
- * there steps. Held there, still, for ROCKER_HOLD the list of the places that way drops up from the arrow (MENU, the
- * nearest at its foot), and letting go leaves it open to pick one (onJump). With nowhere to go a side gives a little and
+ * there steps. Held there, still, for ROCKER_HOLD the list of the places that way rises over the bar on that side
+ * (HistoryList), and letting go leaves it open to pick one (onJump). With nowhere to go a side gives a little and
  * never arms. A tap on a page is a tap as before; TalkBack has the steps and lists as actions on the bar.
  */
 @Composable
@@ -191,7 +193,7 @@ fun Tabs(
                 )
             },
     ) {
-        // Underneath: each side's arrow, centred in the gap the bar leaves, and the anchor its list drops up from.
+        // Underneath: each side's arrow, centred in the gap the bar leaves.
         for (side in listOf(-1, 1)) {
             val gap = if (side < 0) maxOf(0f, shift) else maxOf(0f, -shift)
             val gapDp = with(density) { gap.toDp() }
@@ -200,25 +202,9 @@ fun Tabs(
                 contentAlignment = Alignment.Center,
             ) {
                 if (gap > 0.5f) RockerArrow(back = side < 0, progress = (gap / reach).coerceIn(0f, 1f), armed = armed == side, usable = usable(side), palette = palette)
-                val entries = if (listed == side) menu(side) else emptyList()
-                androidx.compose.material3.DropdownMenu(
-                    expanded = listed == side && entries.isNotEmpty(),
-                    onDismissRequest = { listed = 0 },
-                    containerColor = palette.page,
-                    modifier = Modifier.widthIn(max = 300.dp),
-                ) {
-                    for (e in entries) androidx.compose.material3.DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(e.title, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                if (e.detail.isNotEmpty()) Text(e.detail, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                        },
-                        onClick = { listed = 0; onJump(e.index) },
-                    )
-                }
             }
         }
+        HistoryList(listed, menu, palette, onDismiss = { listed = 0 }, onJump = { listed = 0; onJump(it) })
     Row(Modifier.fillMaxSize().graphicsLayer { translationX = shift }, verticalAlignment = Alignment.CenterVertically) {
         for (tab in Tab.entries) {
             val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
@@ -253,6 +239,50 @@ fun Tabs(
             }
         }
     }
+    }
+}
+
+/**
+ * The places back (SIDE -1) or forward (1) from MENU, the nearest at the foot, over the bar on that side. Put away,
+ * picked from or not, it whisks off toward its own side (Jon, 2026-12-11: the dropdown sank as it went).
+ */
+@Composable
+private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Look.Palette, onDismiss: () -> Unit, onJump: (Int) -> Unit) {
+    val entries = remember(side) { if (side != 0) menu(side) else emptyList() }
+    // What was last shown, kept while it leaves.
+    var kept by remember { mutableStateOf(-1 to emptyList<MenuEntry>()) }
+    if (side != 0 && entries.isNotEmpty() && kept != (side to entries)) kept = side to entries
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    shown.targetState = side != 0 && entries.isNotEmpty()
+    if (!shown.currentState && !shown.targetState) return
+    val (at, list) = kept
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val inset = with(density) { 8.dp.roundToPx() }
+    androidx.compose.ui.window.Popup(
+        alignment = if (at < 0) Alignment.BottomStart else Alignment.BottomEnd,
+        offset = androidx.compose.ui.unit.IntOffset(if (at < 0) inset else -inset, -with(density) { TabsHeight.roundToPx() }),
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = shown,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) +
+                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(160)) { it / 8 },
+            exit = androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(180)) { if (at < 0) -it - inset else it + inset } +
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+        ) {
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+            Column(
+                Modifier.widthIn(min = 180.dp, max = 300.dp).heightIn(max = 440.dp)
+                    .shadow(8.dp, shape).background(palette.page, shape).clip(shape)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 6.dp),
+            ) {
+                for (e in list) Column(Modifier.fillMaxWidth().clickable { onJump(e.index) }.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                    Text(e.title, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (e.detail.isNotEmpty()) Text(e.detail, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 

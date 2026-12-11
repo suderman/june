@@ -74,7 +74,7 @@
     <LinearLayout
         android:id="@+id/agenda_chips"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingTop="6dp"
@@ -84,9 +84,9 @@
         <TextView
             android:id="@+id/agenda_chip_agenda"
             android:layout_width="0dp"
-            android:layout_height="26dp"
+            android:layout_height="30dp"
             android:layout_marginEnd="4dp"
-            android:layout_weight="1.35"
+            android:layout_weight="1.6"
             android:background="@drawable/agenda_chip_off"
             android:gravity="center"
             android:maxLines="1"
@@ -95,94 +95,60 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <TextView
+        <ImageView
             android:id="@+id/agenda_chip_todo"
-            android:drawableStart="@drawable/agenda_key_todo"
-            android:drawablePadding="3dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
             android:layout_width="0dp"
-            android:layout_height="26dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/agenda_chip_off"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="TODO"
-            android:textColor="@color/agenda_muted"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:contentDescription="TODO"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/agenda_key_todo" />
 
-        <TextView
+        <ImageView
             android:id="@+id/agenda_chip_prog"
-            android:drawableStart="@drawable/agenda_key_prog"
-            android:drawablePadding="3dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
             android:layout_width="0dp"
-            android:layout_height="26dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/agenda_chip_off"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="PROG"
-            android:textColor="@color/agenda_muted"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:contentDescription="PROG"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/agenda_key_prog" />
 
-        <TextView
+        <ImageView
             android:id="@+id/agenda_chip_eval"
-            android:drawableStart="@drawable/agenda_key_eval"
-            android:drawablePadding="3dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
             android:layout_width="0dp"
-            android:layout_height="26dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/agenda_chip_off"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="EVAL"
-            android:textColor="@color/agenda_muted"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:contentDescription="EVAL"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/agenda_key_eval" />
 
-        <TextView
+        <ImageView
             android:id="@+id/agenda_chip_hold"
-            android:drawableStart="@drawable/agenda_key_hold"
-            android:drawablePadding="3dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
             android:layout_width="0dp"
-            android:layout_height="26dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/agenda_chip_off"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="HOLD"
-            android:textColor="@color/agenda_muted"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:contentDescription="HOLD"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/agenda_key_hold" />
 
-        <TextView
+        <ImageView
             android:id="@+id/agenda_chip_auto"
-            android:drawableStart="@drawable/agenda_key_auto"
-            android:drawablePadding="3dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
             android:layout_width="0dp"
-            android:layout_height="26dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/agenda_chip_off"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="AUTO"
-            android:textColor="@color/agenda_muted"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:contentDescription="AUTO"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/agenda_key_auto" />
     </LinearLayout>
 
     <ListView

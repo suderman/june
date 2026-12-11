@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The HOLD key pressed in, the widget's chosen view, as StateKey.kt draws a small one on paper (values-night: its neon colours). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="25.5"
+    android:viewportHeight="25.5">
+    <path android:pathData="M5.25,2.25 H21.75 A3,3 0 0,1 24.75,5.25 V21.75 A3,3 0 0,1 21.75,24.75 H5.25 A3,3 0 0,1 2.25,21.75 V5.25 A3,3 0 0,1 5.25,2.25 Z" android:fillColor="@color/agenda_key_sunk" android:strokeWidth="1.5" android:strokeColor="@color/agenda_key_edge" />
+    <group android:translateX="4.86" android:translateY="4.86" android:scaleX="0.72" android:scaleY="0.72">
+        <path android:pathData="M6.8,5 H9.2 A0.8,0.8 0 0,1 10,5.8 V18.2 A0.8,0.8 0 0,1 9.2,19 H6.8 A0.8,0.8 0 0,1 6,18.2 V5.8 A0.8,0.8 0 0,1 6.8,5 Z M14.8,5 H17.2 A0.8,0.8 0 0,1 18,5.8 V18.2 A0.8,0.8 0 0,1 17.2,19 H14.8 A0.8,0.8 0 0,1 14,18.2 V5.8 A0.8,0.8 0 0,1 14.8,5 Z" android:fillColor="@color/agenda_key_tone_hold" />
+    </group>
+</vector>

@@ -105,6 +105,14 @@ class AgendaWidget : AppWidgetProvider() {
             "HOLD" to R.drawable.agenda_key_hold,
             "DONE" to R.drawable.agenda_key_done,
         )
+        /** The view chips' keys pressed in, for the chosen one. */
+        private val PRESSED = mapOf(
+            "TODO" to R.drawable.agenda_key_todo_on,
+            "AUTO" to R.drawable.agenda_key_auto_on,
+            "PROG" to R.drawable.agenda_key_prog_on,
+            "EVAL" to R.drawable.agenda_key_eval_on,
+            "HOLD" to R.drawable.agenda_key_hold_on,
+        )
 
         private fun marks(context: Context) = context.getSharedPreferences("widget_states", Context.MODE_PRIVATE)
 
@@ -138,7 +146,8 @@ class AgendaWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             views.setOnClickPendingIntent(R.id.agenda_refresh, PendingIntent.getBroadcast(context, 2, Intent(context, AgendaWidget::class.java).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE))
             views.setOnClickPendingIntent(R.id.agenda_add, PendingIntent.getActivity(context, 4, Intent(context, QuickAddActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
-            // Quick-view chips right under the header: Agenda plus the five Org task states, switching in place on one tap.
+            // Quick-view chips right under the header: Agenda, then each Org state's key, switching in place on one tap. The
+            // chosen key is pressed in, as the app's are; Agenda is inked when chosen.
             val chips = listOf(
                 Triple(R.id.agenda_chip_agenda, "agenda", null),
                 Triple(R.id.agenda_chip_todo, "todo", "TODO"),
@@ -147,11 +156,13 @@ class AgendaWidget : AppWidgetProvider() {
                 Triple(R.id.agenda_chip_hold, "hold", "HOLD"),
                 Triple(R.id.agenda_chip_auto, "auto", "AUTO"),
             )
-            // A state's chip carries its key (the layout's drawableStart); the chosen one is inked whichever it is.
-            chips.forEachIndexed { idx, (chipId, viewId, _) ->
+            chips.forEachIndexed { idx, (chipId, viewId, stateKey) ->
                 val active = view.id == viewId
-                views.setInt(chipId, "setBackgroundResource", if (active) R.drawable.agenda_chip_on else R.drawable.agenda_chip_off)
-                views.setColorStateList(chipId, "setTextColor", if (active) R.color.agenda_paper else R.color.agenda_muted)
+                if (stateKey != null) views.setImageViewResource(chipId, (if (active) PRESSED else KEYS)[stateKey] ?: KEYS.getValue(""))
+                else {
+                    views.setInt(chipId, "setBackgroundResource", if (active) R.drawable.agenda_chip_on else R.drawable.agenda_chip_off)
+                    views.setColorStateList(chipId, "setTextColor", if (active) R.color.agenda_paper else R.color.agenda_muted)
+                }
                 val switchIntent = Intent(context, AgendaWidget::class.java).setAction(SWITCH)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)
                     .putExtra("view", viewId)
@@ -243,8 +254,10 @@ class AgendaWidget : AppWidgetProvider() {
                 val key = entry.optString("task")
                 val task = tasks.optJSONObject(key)
                 val v = RemoteViews(context.packageName, R.layout.agenda_row)
-                v.setViewVisibility(R.id.agenda_time, if (showTime) View.VISIBLE else View.GONE)
+                // The time at the row's right end, as the app's rows keep it, only when there is one.
+                v.setViewVisibility(R.id.agenda_time, if (showTime && time.isNotEmpty()) View.VISIBLE else View.GONE)
                 if (showTime) v.setTextViewText(R.id.agenda_time, time)
+                if (overdueRow) v.setColorStateList(R.id.agenda_time, "setTextColor", R.color.agenda_accent)
                 v.setTextViewText(R.id.agenda_title, task?.optString("title") ?: key)
                 val meta = listOf(what, if (includeProject) task?.optString("project") ?: "" else "").filter { it.isNotEmpty() }.joinToString(" · ")
                 if (meta.isEmpty()) {

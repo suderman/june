@@ -352,6 +352,13 @@ FloatingWindow {
   Shortcut { sequences: ["Alt+Left", "Alt+B"]; onActivated: windowHistory.back() }
   Shortcut { sequences: ["Alt+Right", "Alt+F"]; onActivated: windowHistory.forward() }
   Shortcut { sequence: "Alt+5"; onActivated: win.pageKey(5) }
+  // Alt+h, j, k and l: NORMAL's own keys from anywhere, a field being typed in too (Jon, 2026-12-11). The terminal and
+  // editor take them from their program instead (TerminalPane.appKey), so these stand aside while either is on show.
+  Shortcut { sequence: "Alt+H"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_H, "h") }
+  Shortcut { sequence: "Alt+J"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_J, "j") }
+  Shortcut { sequence: "Alt+K"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_K, "k") }
+  Shortcut { sequence: "Alt+L"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_L, "l") }
+  function altNormal(key, text) { win.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
     if (win.shell.pageOpen) { if (win.shell.identity.name !== "") win.shell.closeIdentity(); else win.shell.pageOpen = false; return true; }
@@ -889,6 +896,7 @@ FloatingWindow {
     onZoom: step => win.shell.zoomTerminal(step)
     onPage: n => win.pageKey(n)
     onHistory: d => { if (d < 0) windowHistory.back(); else windowHistory.forward(); }
+    onMove: delta => win.moveFrom("editor", delta)
     onOpenLink: url => win.shell.openLink(url, true)
     onGuiEditor: win.shell.launchApp("editor")
     buffers: win.shell.editorBuffers
