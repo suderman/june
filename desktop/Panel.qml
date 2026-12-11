@@ -810,7 +810,8 @@ Item {
         width: Math.min(implicitWidth, panel.m.textWidth - (thoughtBox.depth + 18) * 2)
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
-        text: thoughtBox.element ? thoughtBox.element.item.text : ""
+        // Its element can come before its item while the panel lays itself out.
+        text: thoughtBox.element?.item?.text ?? ""
         font.family: Theme.lettering
         font.italic: true
         font.pixelSize: 14
