@@ -445,8 +445,13 @@ internal fun SectionHead(title: String, state: String, depth: Int, open: Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(if (open) "▾" else "▸", Modifier.width(20.dp), style = p.type.row.copy(color = p.muted))
-        if (state.isNotEmpty()) StateKey(state, modifier = Modifier.padding(end = 8.dp))
-        Text(title, Modifier.weight(1f), style = (if (depth == 0) p.type.title.copy(fontSize = p.type.title.fontSize * 0.85f) else p.type.row).copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Stubs.kt StubRow).
+        val style = (if (depth == 0) p.type.title.copy(fontSize = p.type.title.fontSize * 0.85f) else p.type.row).copy(color = p.pageInk)
+        val capTop = rememberCapTop(style)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
+            if (state.isNotEmpty()) StateKey(state, modifier = Modifier.padding(end = 8.dp, top = capTop.top))
+            Text(title, Modifier.weight(1f), style = style, maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = capTop.measure)
+        }
         Progress(done, all, Modifier.padding(start = 8.dp))
     }
 }

@@ -29,6 +29,10 @@ Item {
   implicitHeight: Math.max(40, lines.implicitHeight + 16)
   // The middle of the title's first line, in the row.
   readonly property real firstLine: lines.y + titleText.lineHeight / 2
+  // The top of the title's capitals, where the key's top sits (Jon, 2026-12-10: centred on the line box, the key rode
+  // a little above the words).
+  readonly property real firstCap: lines.y + titleText.baselineOffset - titleMetrics.tightBoundingRect("H").height
+  FontMetrics { id: titleMetrics; font: titleText.font }
 
   Rectangle { visible: !stub.first; x: 10; width: stub.width - 20; height: 1; color: Theme.rule }
   Rectangle {
@@ -57,7 +61,7 @@ Item {
     id: key
     visible: stub.stateKey
     x: stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
-    y: Math.round(stub.firstLine - height / 2)
+    y: Math.round(stub.firstCap)
     size: 22
     orgState: stub.stamp
   }

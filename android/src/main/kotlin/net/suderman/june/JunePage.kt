@@ -158,13 +158,17 @@ private fun JuneLine(row: JSONObject, first: Boolean, keyed: Boolean, timed: Boo
         Modifier.fillMaxWidth().heightIn(min = 44.dp).then(if (opens) Modifier.clickable(onClick = onOpen) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (keyed) StateKey(row.optString("state"))
+        // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Stubs.kt StubRow).
+        val capTop = rememberCapTop(t.row)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        if (keyed) StateKey(row.optString("state"), modifier = Modifier.padding(top = capTop.top))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(row.optString("title"), style = t.row.copy(color = if (tone == "you") p.accent else p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(row.optString("title"), style = t.row.copy(color = if (tone == "you") p.accent else p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis, onTextLayout = capTop.measure)
             row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, style = t.meta.copy(color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis) }
             if (!timed) row.optString("meta").takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = t.meta.copy(color = if (tone == "you") p.accent else if (tone == "work") p.tone("AUTO") else p.surfaceMuted))
             }
+        }
         }
         if (timed) row.optString("meta").takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.widthIn(max = 96.dp), style = t.number.copy(color = p.surfaceMuted), textAlign = androidx.compose.ui.text.style.TextAlign.End) }
     }

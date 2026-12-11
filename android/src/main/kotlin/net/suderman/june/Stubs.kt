@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +63,37 @@ internal fun Pad(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
+ * Where a key beside a title sits so its top meets the top of the title's capitals: [measure] goes to the title's
+ * onTextLayout, and [top] is its first baseline less an H's height in STYLE's face.
+ */
+internal class CapTop(private val capPx: Float, private val density: androidx.compose.ui.unit.Density) {
+    var top by androidx.compose.runtime.mutableStateOf(0.dp)
+        private set
+    val measure: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { layout ->
+        top = with(density) { (layout.firstBaseline - capPx).coerceAtLeast(0f).toDp() }
+    }
+}
+
+@Composable
+internal fun rememberCapTop(style: androidx.compose.ui.text.TextStyle): CapTop {
+    val resolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val face by resolver.resolve(
+        style.fontFamily, style.fontWeight ?: androidx.compose.ui.text.font.FontWeight.Normal,
+        style.fontStyle ?: androidx.compose.ui.text.font.FontStyle.Normal,
+    )
+    return androidx.compose.runtime.remember(face, style.fontSize, density) {
+        val paint = android.graphics.Paint().apply {
+            typeface = face as? android.graphics.Typeface
+            textSize = with(density) { style.fontSize.toPx() }
+        }
+        val bounds = android.graphics.Rect()
+        paint.getTextBounds("H", 0, 1, bounds)
+        CapTop(bounds.height().toFloat(), density)
+    }
+}
+
+/**
  * A docket stub: one ruled line of a pad with its LEAD (a time or day) in a column, its ART (a clanker), title,
  * a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
  * the lead, as desktop/StubRow.qml and the task sheet keep it; STATEKEY asks for one on a row with no state too (an
@@ -81,12 +114,16 @@ internal fun StubRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadWidth > 0.dp) Text(lead, Modifier.width(leadWidth), style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted))
-        if (stateKey) StateKey(if (stamp in KEY_STATES) stamp else "")
-        art?.invoke()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = t.row.copy(color = p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (quote.isNotEmpty()) Text("“$quote”", style = t.lettering.copy(color = p.surfaceMuted, fontSize = t.meta.fontSize.times(1.1f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (meta.isNotEmpty()) Text(meta, style = t.meta.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The key's top at the top of the title's capitals, as the desktop's StubRow.qml keeps it (Jon, 2026-12-10).
+        val capTop = rememberCapTop(t.row)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+            if (stateKey) StateKey(if (stamp in KEY_STATES) stamp else "", modifier = Modifier.padding(top = capTop.top))
+            if (art != null) Box(Modifier.align(Alignment.CenterVertically)) { art() }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = t.row.copy(color = p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis, onTextLayout = capTop.measure)
+                if (quote.isNotEmpty()) Text("“$quote”", style = t.lettering.copy(color = p.surfaceMuted, fontSize = t.meta.fontSize.times(1.1f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (meta.isNotEmpty()) Text(meta, style = t.meta.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (trail.isNotEmpty()) Text(trail, style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1)
         if (stamp.isNotEmpty() && !stateKey) Stamp(stamp, p.tone(stamp))

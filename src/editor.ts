@@ -32,12 +32,12 @@ export function idLink(link: string): string | undefined {
 /**
  * The Lisp that opens PATH at SEARCH, or with PATH undefined only makes sure June's frame is there, or with ID the
  * heading that has that Org ID: all are quoted as Lisp strings (JSON's escapes are Lisp's), never read as code.
- * june-links.el beside the daemon is loaded first into an Emacs without its newest definition (june-open-terminal-id).
+ * june-links.el beside the daemon is loaded first into an Emacs without its newest definition (june--terminal-keys).
  */
 export function editForm(path: string | undefined, search: string, lisp = LISP, id?: string): string {
 	const q = (s: string) => JSON.stringify(s);
 	const open = id !== undefined ? `(june-open-terminal-id ${q(id)})` : `(june-open-terminal ${path === undefined ? "nil" : q(path)} ${q(search)})`;
-	return `(progn (unless (fboundp 'june-open-terminal-id) (load ${q(lisp)} nil t t)) ${open})`;
+	return `(progn (unless (fboundp 'june--terminal-keys) (load ${q(lisp)} nil t t)) ${open})`;
 }
 
 /**
@@ -46,8 +46,8 @@ export function editForm(path: string | undefined, search: string, lisp = LISP, 
  */
 export function buffersForm(switchTo: string | undefined, save: boolean, lisp = LISP, command?: EditorCommand): string {
 	const q = (s: string) => JSON.stringify(s);
-	// june-terminal-command is the newer of the two, so a daemon that has only june-terminal-buffers loads the file again.
-	const load = `(unless (fboundp 'june-terminal-command) (load ${q(lisp)} nil t t))`;
+	// The newest definition, so a daemon with an older june-links.el loads this one.
+	const load = `(unless (fboundp 'june--terminal-keys) (load ${q(lisp)} nil t t))`;
 	if (command) return `(progn ${load} (june-terminal-command ${q(command)}))`;
 	return `(progn ${load} (june-terminal-buffers ${switchTo ? q(switchTo) : "nil"} ${save ? "t" : "nil"}))`;
 }

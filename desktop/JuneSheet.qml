@@ -134,14 +134,16 @@ Sheet {
       horizontalAlignment: Text.AlignRight
       role: "number"; wrapMode: Text.Wrap; text: line.trail; color: Theme.surfaceMuted
     }
-    StateKey { id: key; visible: line.keyed; x: 10; y: 9; size: 22; orgState: line.row.state ?? "" }
+    // At the top of the title's capitals, as the boards' rows keep theirs (StubRow.qml).
+    StateKey { id: key; visible: line.keyed; x: 10; y: Math.round(words.y + lineTitle.baselineOffset - lineMetrics.tightBoundingRect("H").height); size: 22; orgState: line.row.state ?? "" }
+    FontMetrics { id: lineMetrics; font: lineTitle.font }
     Column {
       id: words
       x: line.keyed ? key.x + key.width + 10 : 12
       width: line.width - x - 12 - (trailText.visible ? trailText.width + 10 : 0)
       anchors.verticalCenter: parent.verticalCenter
       spacing: 1
-      Words { width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: line.row.title ?? ""; color: line.row.tone === "you" ? Theme.accent : Theme.surfaceInk }
+      Words { id: lineTitle; width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: line.row.title ?? ""; color: line.row.tone === "you" ? Theme.accent : Theme.surfaceInk }
       Words { visible: text !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight; text: line.row.detail ?? ""; color: Theme.surfaceInk }
       Words { visible: text !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: line.row.meta ?? ""; color: line.row.tone === "you" ? Theme.accent : line.row.tone === "work" ? Theme.tone("AUTO") : Theme.surfaceMuted }
     }

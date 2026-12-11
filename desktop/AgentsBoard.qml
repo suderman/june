@@ -137,9 +137,6 @@ Item {
   // A rename moves a task without an ID to a new key; its page follows.
   onNoticeChanged: if ((notice.from ?? "") !== "" && notice.from === detailKey) detailKey = notice.key
 
-  // Wide mode offers a direct Terminal shortcut in the board header; narrow mode puts it in the bottom bar.
-  property bool showLaunch: false
-  signal launchTerminal()
 
   // Opening a page counts as seeing a task's review or question, on every device.
   signal seen(string key)
@@ -447,18 +444,11 @@ Item {
         }
         Row {
           id: lenses
-          y: Math.max(0, names.implicitHeight - height)
+          // At the foot of the head band the three columns share, so the floor's tabs, June's day and the desk's tabs
+          // line up whatever each summary's length (Jon, 2026-12-10).
+          y: Math.max(0, parent.height - height)
           anchors.right: parent.right
           spacing: 8
-          Item {
-            id: termLaunch
-            visible: board.showLaunch
-            anchors.verticalCenter: parent.verticalCenter
-            width: 30; height: 30
-            Rectangle { anchors.fill: parent; radius: 7; color: Theme.pageInk; opacity: termHover.containsMouse ? 0.1 : 0 }
-            TabIcon { anchors.centerIn: parent; width: 20; height: 20; kind: "terminal"; on: false; ink: termHover.containsMouse ? Theme.pageInk : Theme.muted; paper: Theme.paper }
-            MouseArea { id: termHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.launchTerminal() }
-          }
           SectionBar {
             width: Theme.consoleLook ? 230 : 196
             height: 32

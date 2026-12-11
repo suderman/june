@@ -1710,14 +1710,14 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.equal(dispatchNormalKey({ text: "g" }, win), null, "bare g is left unassigned (Emacs Meow meaning)");
 	assert.deepEqual(dispatchNormalKey({ text: "j" }, win), { action: "step", delta: 1 });
 	assert.deepEqual(dispatchNormalKey({ text: "k" }, win), { action: "step", delta: -1 });
-	assert.deepEqual(dispatchNormalKey({ text: "n" }, win), { action: "page", delta: 1 });
-	assert.deepEqual(dispatchNormalKey({ text: "p" }, win), { action: "page", delta: -1 });
+	assert.deepEqual(dispatchNormalKey({ text: "n" }, win), { action: "jumpHeading", delta: 1 });
+	assert.deepEqual(dispatchNormalKey({ text: "p" }, win), { action: "jumpHeading", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: "N", shift: true }, win), { action: "page", delta: 1 });
 	assert.deepEqual(dispatchNormalKey({ text: "P", shift: true }, win), { action: "page", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: "h" }, win), { action: "moveColumn", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: "l" }, win), { action: "moveColumn", delta: 1 });
-	assert.deepEqual(dispatchNormalKey({ text: "[" }, win), { action: "jumpHeading", delta: -1 });
-	assert.deepEqual(dispatchNormalKey({ text: "]" }, win), { action: "jumpHeading", delta: 1 });
+	assert.deepEqual(dispatchNormalKey({ text: "[" }, win), { action: "lens", delta: -1 });
+	assert.deepEqual(dispatchNormalKey({ text: "]" }, win), { action: "lens", delta: 1 });
 	assert.deepEqual(dispatchNormalKey({ text: "/" }, win), { action: "search" });
 	assert.deepEqual(dispatchNormalKey({ text: "<" }, win), { action: "stepDay", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: ">" }, win), { action: "stepDay", delta: 1 });
@@ -1930,17 +1930,13 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.equal(K.taskDetailItems({ view: "task" }).at(-1).group, "view");
 
 	// Continuous horizontal navigation across columns + visual section bars.
-	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "crew", projectSection: "tasks", delta: -1 }), { column: "agents", section: "activity" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "crew" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: -1 }), { column: "terminal", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: 1 }), { column: "agents", section: "activity" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "projects", section: "agenda" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "tasks" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "tasks", delta: 1 }), { column: "projects", section: "projects" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "editor", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "state", delta: -1 }), { column: "projects", section: "agenda" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "chat", section: "" });
+	// h and l walk the pages as the navbar lays them out, keeping each page's lens (Jon, 2026-12-10); [ and ] step lenses.
+	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "crew", projectSection: "tasks", delta: -1 }), { column: "agents", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "terminal", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "projects", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "editor", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "tasks", delta: -1 }), { column: "chat", section: "" });
 
 	// Org-style sibling heading jump ([ / ]) across collapsible agenda days, agent activity sections, and scrollable sheets.
 	const ag = K.deskItems({
@@ -2186,8 +2182,8 @@ test("the terminal's NORMAL keys are June's until i or a, and h and l stop at th
 	assert.deepEqual(k("2"), { action: "head", n: 2 });
 	assert.equal(k("c", { ctrl: true }), null, "Ctrl and Alt keys are not June's here");
 	assert.equal(k("w"), null);
-	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: 1 }), { column: "agents", section: "crew" }, "l from the terminal lands on the floor's first lens");
+	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: 1 }), { column: "agents", section: "" }, "l from the terminal lands on the floor at its lens");
 	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: -1 }), { column: "terminal", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "editor", delta: -1 }), { column: "projects", section: "projects" });
+	assert.deepEqual(K.stepHorizontal({ column: "editor", delta: -1 }), { column: "projects", section: "" });
 	assert.equal(K.helpSections("window", "terminal", "")[0].title, "Terminal · NORMAL");
 });

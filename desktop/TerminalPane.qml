@@ -46,9 +46,8 @@ Item {
   property bool tooling: false
   // Modifiers (Qt's) the toolbar's Ctrl and Meta hold for the next key, from the toolbar or the keyboard.
   property int sticky: 0
-  // The toolbar's buffer commands, by name, and its cheatsheet button.
+  // The toolbar's buffer commands, by name.
   signal command(string name)
-  signal help()
   function tool(key, mods, text) {
     screen.press(key, mods | sticky, text);
     sticky = 0;
@@ -298,7 +297,11 @@ Item {
     onToggle: modifier => { pane.sticky ^= modifier; screen.forceActiveFocus(); }
     onKey: (key, mods, text) => pane.tool(key, mods, text)
     onCommand: name => { pane.sticky = 0; pane.command(name); screen.forceActiveFocus(); }
-    onHelp: pane.help()
+    onRaw: bytes => {
+      pane.sticky = 0;
+      stream.send(Array.from(bytes, c => c.charCodeAt(0)), false);
+      screen.forceActiveFocus();
+    }
   }
   TerminalCompose {
     id: compose

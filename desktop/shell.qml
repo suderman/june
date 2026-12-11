@@ -1726,6 +1726,12 @@ ShellRoot {
         if (boardsPaper.fits) root.overlayColumn = res.column; else root.overlayTab = res.column;
         return;
       }
+      if (res.action === "lens") {
+        if (window.activeColumn === "agents") activeAgentsBoard().cycleSection(res.delta);
+        else if (window.activeColumn === "projects") activeProjectsBoard().cycleSection(res.delta);
+        else masthead.stepDay(res.delta);
+        return;
+      }
       if (res.action === "jumpHeading") {
         if (window.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
         else if (window.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
@@ -2185,11 +2191,9 @@ ShellRoot {
     user: root.agentsBoard?.user ?? ""
     today: root.agendaBoard?.today ?? ""
           loaded: root.agentsBoard !== null
-          showLaunch: true
           keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onLaunchTerminal: root.openTerminal()
           onOpen: link => { if (root.openLink(link)) root.hide(); }
         }
       }
@@ -2233,11 +2237,9 @@ ShellRoot {
           loaded: root.agendaBoard !== null
           host: root.host
           generatedAt: root.agendaBoard?.generatedAt ?? 0
-          showLaunch: true
           keyboardFocused: root.overlayNormal && window.activeColumn === "projects"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onLaunchEditor: { if (root.openApp("editor")) root.hide(); }
           onOpen: link => { if (root.openLink(link)) root.hide(); }
         }
       }
@@ -2302,8 +2304,6 @@ ShellRoot {
       buffers: root.editorBuffers
       onBuffer: (name, save) => root.askBuffers(name, save)
       onEditorCommand: name => root.askBuffers("", false, name)
-      helpOpen: root.overlayHelp
-      onHelp: root.overlayHelp = !root.overlayHelp
       url: root.url
       token: () => root.terminalToken()
       open: root.editorOpen && root.shown

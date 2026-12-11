@@ -16,34 +16,18 @@ export function stepColumn(current, delta) {
 	return COLUMNS[next];
 }
 
+/** The pages in the navbar's order, which h and l walk as the phone's swipes do. */
+export const PAGES = ["terminal", "agents", "chat", "projects", "editor"];
+
 /**
- * Continuous horizontal navigation across columns and their visual sub-section bars:
- *   hosts ↔ clankers ↔ activity ↔ chat ↔ agenda ↔ tasks ↔ projects
- * Returns `{ column, section }` where `section === ""` means keep the target column's current section.
+ * h or l: the page beside COLUMN in the navbar's order, terminal | floor | June | desk | editor, entered at the lens it
+ * last showed (Jon, 2026-12-10: as the phone's swipes, not through the lenses, which [ and ] step). The terminal and the
+ * editor are the ends, where h and l stop. Returns `{ column, section: "" }`; the other arguments are kept for callers.
  */
-export function stepHorizontal({ column, agentSection, projectSection, delta }) {
-	const d = delta < 0 ? -1 : 1;
-	// The navbar's order, lenses included (Jon, 2026-12-10): terminal | floor crew, activity | June | desk agenda, tasks,
-	// projects | editor. A page is entered at its lens nearest where h or l came from; the terminal and the editor are
-	// the ends, where h and l stop.
-	if (column === "terminal") return d > 0 ? { column: "agents", section: AGENT_SECTIONS[0] } : { column: "terminal", section: "" };
-	if (column === "editor") return d < 0 ? { column: "projects", section: PROJECT_SECTIONS[PROJECT_SECTIONS.length - 1] } : { column: "editor", section: "" };
-	if (column === "agents") {
-		const i = AGENT_SECTIONS.indexOf(agentSection);
-		const cur = i >= 0 ? i : AGENT_SECTIONS.length - 1;
-		if (d < 0) return cur > 0 ? { column: "agents", section: AGENT_SECTIONS[cur - 1] } : { column: "terminal", section: "" };
-		if (cur < AGENT_SECTIONS.length - 1) return { column: "agents", section: AGENT_SECTIONS[cur + 1] };
-		return { column: "chat", section: "" };
-	}
-	if (column === "projects") {
-		const norm = projectSection === "state" ? "tasks" : projectSection;
-		const i = PROJECT_SECTIONS.indexOf(norm);
-		const cur = i >= 0 ? i : 0;
-		if (d > 0) return cur < PROJECT_SECTIONS.length - 1 ? { column: "projects", section: PROJECT_SECTIONS[cur + 1] } : { column: "editor", section: "" };
-		if (cur > 0) return { column: "projects", section: PROJECT_SECTIONS[cur - 1] };
-		return { column: "chat", section: "" };
-	}
-	return d < 0 ? { column: "agents", section: AGENT_SECTIONS[AGENT_SECTIONS.length - 1] } : { column: "projects", section: PROJECT_SECTIONS[0] };
+export function stepHorizontal({ column, delta }) {
+	const i = PAGES.indexOf(column);
+	const from = i >= 0 ? i : PAGES.indexOf("chat");
+	return { column: PAGES[Math.max(0, Math.min(PAGES.length - 1, from + (delta < 0 ? -1 : 1)))], section: "" };
 }
 
 /**
@@ -585,29 +569,6 @@ export function helpSections(surface, column, sheet) {
 			},
 		];
 	}
-	if (column === "editor") {
-		return [
-			{
-				title: "Editor · Emacs has the keys",
-				rows: [
-					["q", "back to the desk (Meow NORMAL)"],
-					["Super+[ / ]", "June's other terminals"],
-					["Super+= / -", "bigger / smaller text"],
-				],
-			},
-			{
-				title: "Toolbar",
-				rows: [
-					["Ctrl / Meta", "the next key with Control / Meta"],
-					["← / →", "previous / next buffer"],
-					["buffers / folder", "IBuffer / Dirvish"],
-					["magnifier", "search the buffer (C-s)"],
-					["keypad", "Meow's keypad (SPC)"],
-					["◀ ▲ ▼ ▶ ⇥ ↺ ↵", "arrows, Tab, Esc, Return"],
-				],
-			},
-		];
-	}
 	if (column === "terminal") {
 		return [
 			{
@@ -697,12 +658,13 @@ export function helpSections(surface, column, sheet) {
 	}
 	const nav = [
 		["i / a", "Insert mode (Esc back)"],
-		["h / l", "left / right through lenses and pages, out to terminal / editor"],
+		["h / l", "left / right through the pages, out to terminal / editor"],
+		["[ / ]", "prev / next lens (June: day)"],
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
-		["[ / ]", "prev / next heading"],
+		["n / p", "next / prev heading"],
 		["j / k", "step down / up"],
-		["n / p", "page down / up"],
+		["N / P", "page down / up"],
 		["Z", "bottom ↔ top"],
 		["Tab / o", "cycle fold / toggle one"],
 		["z", surface === "overlay" ? "shrink to mini June" : "toggle settings"],
@@ -715,8 +677,8 @@ export function helpSections(surface, column, sheet) {
 			title: "June",
 			rows: [
 				["k / j", "older / newer panel"],
-				["[ / ]", "prev / next turn (you)"],
-				["p / n", "page up / down"],
+				["p / n", "prev / next turn (you)"],
+				["P / N", "page up / down"],
 				["Tab", "toggle tool cards"],
 				["RET", "open artifact / link"],
 				["f", "hint links / files / tools"],
@@ -730,9 +692,10 @@ export function helpSections(surface, column, sheet) {
 			? {
 				title: "Floor",
 				rows: [
-					["[ / ]", "prev / next section"],
+					["[ / ]", "crew ↔ activity"],
+					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
-					["n / p", "page down / up"],
+					["N / P", "page down / up"],
 					["RET", "open docket / card / host"],
 					["Tab / S-Tab", "cycle fold (repeat: all)"],
 					["o", "toggle this heading"],
@@ -745,9 +708,10 @@ export function helpSections(surface, column, sheet) {
 			: {
 				title: "Desk",
 				rows: [
-					["[ / ]", "prev / next section"],
+					["[ / ]", "agenda / tasks / projects"],
+					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
-					["n / p", "page down / up"],
+					["N / P", "page down / up"],
 					["RET", "open task / all of a state"],
 					["i / a / /", "find or capture (Esc back)"],
 					["e / t", "editor / terminal"],
@@ -835,14 +799,18 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "1") return { action: "setColumn", column: "agents" };
 	if (text === "2") return { action: "setColumn", column: "chat" };
 	if (text === "3") return { action: "setColumn", column: "projects" };
-	if (text === "[") return { action: "jumpHeading", delta: -1 };
-	if (text === "]") return { action: "jumpHeading", delta: 1 };
+	// [ and ] step the page's lenses, its upper tabs (Jon, 2026-12-10), as they step the terminal's sessions; n and p
+	// took over their headings, and N and P page.
+	if (text === "[") return { action: "lens", delta: -1 };
+	if (text === "]") return { action: "lens", delta: 1 };
 	if (text === "z") return { action: "tradeSize" };
 	if (text === "Z" || (shift && key === "Z")) return { action: "toggleBottomTop" };
 	if (text === "j" || key === "Down") return { action: "step", delta: 1 };
 	if (text === "k" || key === "Up") return { action: "step", delta: -1 };
-	if (text === "n" || text === "N" || key === "PageDown") return { action: "page", delta: 1 };
-	if (text === "p" || text === "P" || key === "PageUp") return { action: "page", delta: -1 };
+	if (text === "n") return { action: "jumpHeading", delta: 1 };
+	if (text === "p") return { action: "jumpHeading", delta: -1 };
+	if (text === "N" || key === "PageDown") return { action: "page", delta: 1 };
+	if (text === "P" || key === "PageUp") return { action: "page", delta: -1 };
 	if (key === "Return" || key === "Enter") return { action: "activate" };
 	if (text === "f") return { action: "hint" };
 	if (text === "o") return { action: "fold" };

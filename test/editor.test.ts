@@ -16,7 +16,7 @@ test("a file: link gives its path and search, and nothing else is one", () => {
 
 test("the Lisp quotes the path and search as strings", () => {
 	const form = editForm('~/org/a "b".org', "*T\\ (x)", "/june/june-links.el");
-	assert.equal(form, String.raw`(progn (unless (fboundp 'june-open-terminal-id) (load "/june/june-links.el" nil t t)) (june-open-terminal "~/org/a \"b\".org" "*T\\ (x)"))`);
+	assert.equal(form, String.raw`(progn (unless (fboundp 'june--terminal-keys) (load "/june/june-links.el" nil t t)) (june-open-terminal "~/org/a \"b\".org" "*T\\ (x)"))`);
 });
 
 test("an id: link opens its heading by Org ID", () => {
@@ -24,7 +24,7 @@ test("an id: link opens its heading by Org ID", () => {
 	assert.equal(idLink('id:8b1a82ab")(shell-command "x'), undefined);
 	assert.equal(idLink("id:short"), undefined);
 	assert.equal(idLink("file:~/a.org"), undefined);
-	assert.equal(editForm(undefined, "", "/june/june-links.el", "8b1a82ab-1ca7"), String.raw`(progn (unless (fboundp 'june-open-terminal-id) (load "/june/june-links.el" nil t t)) (june-open-terminal-id "8b1a82ab-1ca7"))`);
+	assert.equal(editForm(undefined, "", "/june/june-links.el", "8b1a82ab-1ca7"), String.raw`(progn (unless (fboundp 'june--terminal-keys) (load "/june/june-links.el" nil t t)) (june-open-terminal-id "8b1a82ab-1ca7"))`);
 });
 
 /** A fake hc on kit, and a fake emacsclient that fails until FRAMEAFTER calls. */
@@ -67,7 +67,7 @@ test("a first link starts the editor terminal, then opens once its frame is ther
 	assert.equal(f.runs.length, 1, "the next link reuses the terminal");
 	// The Editor tab: no link, only the frame.
 	await edit(f.herdr, "kit", "", { run: f.run, lisp: "/l.el" });
-	assert.equal(f.clients.at(-1)![4], `(progn (unless (fboundp 'june-open-terminal-id) (load "/l.el" nil t t)) (june-open-terminal nil ""))`);
+	assert.equal(f.clients.at(-1)![4], `(progn (unless (fboundp 'june--terminal-keys) (load "/l.el" nil t t)) (june-open-terminal nil ""))`);
 	assert.equal(f.runs.length, 1);
 });
 
@@ -81,10 +81,10 @@ test("an editor that ends at once, or never shows a frame, says so", async () =>
 
 test("the editor's buffers come from one Lisp call whose buffer name is only a string, parsed from emacsclient's print", async () => {
 	const { buffers, buffersForm } = await import("../src/editor.ts");
-	assert.equal(buffersForm(undefined, false, "/l.el"), `(progn (unless (fboundp 'june-terminal-command) (load "/l.el" nil t t)) (june-terminal-buffers nil nil))`);
-	assert.equal(buffersForm('a") (kill-emacs', true, "/l.el"), String.raw`(progn (unless (fboundp 'june-terminal-command) (load "/l.el" nil t t)) (june-terminal-buffers "a\") (kill-emacs" t))`);
+	assert.equal(buffersForm(undefined, false, "/l.el"), `(progn (unless (fboundp 'june--terminal-keys) (load "/l.el" nil t t)) (june-terminal-buffers nil nil))`);
+	assert.equal(buffersForm('a") (kill-emacs', true, "/l.el"), String.raw`(progn (unless (fboundp 'june--terminal-keys) (load "/l.el" nil t t)) (june-terminal-buffers "a\") (kill-emacs" t))`);
 	// The toolbar's commands go by name; Emacs runs only its own list of them.
-	assert.equal(buffersForm(undefined, false, "/l.el", "files"), `(progn (unless (fboundp 'june-terminal-command) (load "/l.el" nil t t)) (june-terminal-command "files"))`);
+	assert.equal(buffersForm(undefined, false, "/l.el", "files"), `(progn (unless (fboundp 'june--terminal-keys) (load "/l.el" nil t t)) (june-terminal-command "files"))`);
 	const calls: string[][] = [];
 	const json = JSON.stringify([{ name: "one.org [June]", file: "~/org/one.org", modified: true, current: true }, { name: "*scratch*", file: "", modified: false, current: false }]);
 	const list = await buffers({ switch: "one.org [June]", lisp: "/l.el", run: async (argv) => { calls.push([...argv]); return JSON.stringify(json) + "\n"; } });

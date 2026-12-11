@@ -814,7 +814,7 @@ private fun CopySheet(
 
 /**
  * The editor's toolbar, Jon's own Emacs toolbar (suderman-toolbar.el) with its icons: sticky Ctrl and Meta, the previous
- * and next buffer, IBuffer, Dirvish, isearch (C-s), Meow's keypad (SPC), Tab and Esc. Keys go to Emacs through the
+ * and next buffer, IBuffer, Dirvish, isearch, Meow's keypad, Tab and Esc. Keys go to Emacs through the
  * terminal; the buffer commands run in June's terminal frame by name (june-terminal-commands).
  */
 @Composable
@@ -837,8 +837,10 @@ private fun EditorTools(
         tool(ToolNext, "Next buffer") { setCtrl(false); setAlt(false); command("next") }
         tool(ToolBuffers, "IBuffer") { setCtrl(false); setAlt(false); command("buffers") }
         tool(ToolFiles, "Dirvish") { setCtrl(false); setAlt(false); command("files") }
-        tool(ToolSearch, "Search the buffer") { view.press(38, 2, "s", 's'.code) }
-        tool(ToolKeypad, "Meow keypad") { view.press(63, 0, " ", ' '.code) }
+        // Escape sequences June's terminal Emacs decodes to its keypad and search (june--terminal-tool-keys), which
+        // must run from its own command loop.
+        tool(ToolSearch, "Search the buffer") { setCtrl(false); setAlt(false); view.onInput("\u001b[9002~".toByteArray(), false) }
+        tool(ToolKeypad, "Meow keypad") { setCtrl(false); setAlt(false); view.onInput("\u001b[9001~".toByteArray(), false) }
         tool(ToolTab, "Tab") { view.press(64, 0) }
         tool(ToolEscape, "Esc") { view.press(120, 0) }
     }

@@ -1,8 +1,8 @@
 // The editor's toolbar, where the other terminals have their compose bar and shaped as it is (Jon, 2026-12-10), with
 // the buttons of his own Emacs toolbar (suderman-toolbar.el, its icons from his config's assets/toolbar): Ctrl and Meta
-// for the next key, the previous and next buffer, IBuffer, Dirvish, isearch, Meow's keypad (SPC), the arrows, Tab, Esc
-// and Return, then June's cheatsheet, which ? cannot open while Emacs has the keys. Keys go to Emacs through the
-// terminal; the buffer commands run in June's terminal frame by name (june-terminal-commands).
+// for the next key, the previous and next buffer, IBuffer, Dirvish, isearch, Meow's keypad, Tab and Esc, as the phone's.
+// Keys go to Emacs through the terminal; the buffer commands run in June's terminal frame by name
+// (june-terminal-commands), and the keypad and search as escape sequences it decodes (june--terminal-tool-keys).
 import QtQuick
 import QtQuick.Shapes
 
@@ -17,7 +17,9 @@ Rectangle {
   // A key for Emacs: Qt's KEY with MODS, typing TEXT.
   signal key(int key, int mods, string text)
   signal command(string name)
-  signal help()
+  // Bytes for the program as they are: the keypad's and search's escape sequences, which June's terminal Emacs decodes
+  // to commands run from its own command loop (june--terminal-tool-keys).
+  signal raw(string bytes)
 
   readonly property real oneLine: Theme.barHeight
   height: oneLine
@@ -34,16 +36,10 @@ Rectangle {
     { name: "next", tip: "Next buffer", d: "M4 12h16M13 5l7 7-7 7", command: "next" },
     { name: "buffers", tip: "IBuffer", d: "M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3", command: "buffers" },
     { name: "files", tip: "Dirvish", d: "M2.5 6a2 2 0 0 1 2-2h4.5l2.5 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z", command: "files" },
-    { name: "search", tip: "Search the buffer (C-s)", d: "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5", key: Qt.Key_S, mods: Qt.ControlModifier, text: "s" },
-    { name: "keypad", tip: "Meow's keypad (SPC)", d: "M4.5 3h4A1.5 1.5 0 0 1 10 4.5v4A1.5 1.5 0 0 1 8.5 10h-4A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3ZM15.5 3h4A1.5 1.5 0 0 1 21 4.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 14 8.5v-4A1.5 1.5 0 0 1 15.5 3ZM4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 8.5 21h-4A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14ZM15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5Z", key: Qt.Key_Space, text: " " },
-    { name: "left", tip: "Left", d: "M16 6v12L7 12Z", key: Qt.Key_Left, text: "" },
-    { name: "up", tip: "Up", d: "M6 16h12L12 7Z", key: Qt.Key_Up, text: "" },
-    { name: "down", tip: "Down", d: "M6 8h12l-6 9Z", key: Qt.Key_Down, text: "" },
-    { name: "right", tip: "Right", d: "M8 6v12l9-6Z", key: Qt.Key_Right, text: "" },
+    { name: "search", tip: "Search the buffer", d: "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5", raw: "\u001b[9002~" },
+    { name: "keypad", tip: "Meow's keypad (SPC)", d: "M4.5 3h4A1.5 1.5 0 0 1 10 4.5v4A1.5 1.5 0 0 1 8.5 10h-4A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3ZM15.5 3h4A1.5 1.5 0 0 1 21 4.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 14 8.5v-4A1.5 1.5 0 0 1 15.5 3ZM4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 8.5 21h-4A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14ZM15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5Z", raw: "\u001b[9001~" },
     { name: "tab", tip: "Tab", d: "M5 6l6 6-6 6M18 5v14", key: Qt.Key_Tab, text: "\t" },
     { name: "escape", tip: "Esc", d: "M4 12a8 8 0 1 0 8-8M10.5 10.5 3.5 3.5M3.5 8.5v-5h5", key: Qt.Key_Escape, text: "" },
-    { name: "return", tip: "Return", d: "M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4", key: Qt.Key_Return, text: "\r" },
-    { name: "help", tip: "June's keys", d: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" },
   ]
 
   Row {
@@ -86,7 +82,7 @@ Rectangle {
             const t = press.modelData;
             if (t.mod) bar.toggle(t.mod);
             else if (t.command) bar.command(t.command);
-            else if (t.name === "help") bar.help();
+            else if (t.raw) bar.raw(t.raw);
             else bar.key(t.key, t.mods ?? 0, t.text ?? "");
           }
         }

@@ -197,6 +197,12 @@ FloatingWindow {
       if (win.layout.columns) win.focusColumn = res.column; else win.shell.windowTab = res.column;
       return;
     }
+    if (res.action === "lens") {
+      if (win.activeColumn === "agents") activeAgentsBoard().cycleSection(res.delta);
+      else if (win.activeColumn === "projects") activeProjectsBoard().cycleSection(res.delta);
+      else masthead.stepDay(res.delta);
+      return;
+    }
     if (res.action === "jumpHeading") {
       if (win.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
       else if (win.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
@@ -346,6 +352,7 @@ FloatingWindow {
 
     Masthead {
       id: masthead
+      band: win.headBand
       anchors.top: parent.top
       anchors.left: parent.left
       anchors.right: parent.right
@@ -677,11 +684,9 @@ FloatingWindow {
     user: win.shell.agentsBoard?.user ?? ""
     today: win.shell.agendaBoard?.today ?? ""
     loaded: win.shell.agentsBoard !== null
-    showLaunch: true
     keyboardFocused: win.normalMode && win.activeColumn === "agents"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-    onLaunchTerminal: win.shell.openTerminal(true)
     onOpen: link => win.shell.openLink(link, true)
   }
   ProjectsBoard {
@@ -712,11 +717,9 @@ FloatingWindow {
     loaded: win.shell.agendaBoard !== null
     host: win.shell.host
     generatedAt: win.shell.agendaBoard?.generatedAt ?? 0
-    showLaunch: true
     keyboardFocused: win.normalMode && win.activeColumn === "projects"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-    onLaunchEditor: win.shell.openEditor(true)
     onOpen: link => win.shell.openLink(link, true)
   }
 
@@ -812,8 +815,6 @@ FloatingWindow {
     buffers: win.shell.editorBuffers
     onBuffer: (name, save) => win.shell.askBuffers(name, save)
     onEditorCommand: name => win.shell.askBuffers("", false, name)
-    helpOpen: win.helpOpen
-    onHelp: win.helpOpen = !win.helpOpen
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 

@@ -471,7 +471,6 @@ Item {
         item.composing = Qt.binding(() => !overlay.editor);
         item.tooling = Qt.binding(() => overlay.editor);
         if (item.command) item.command.connect(name => overlay.editorCommand(name));
-        if (item.help) item.help.connect(() => overlay.help());
         item.held = Qt.binding(() => overlay.helpOpen);
         if (item.normalKey) item.normalKey.connect(res => overlay.normalKey(res));
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");

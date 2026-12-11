@@ -245,6 +245,35 @@ the newest frame on a terminal device; nil when there is none."
     (or (seq-find (lambda (frame) (frame-parameter frame 'june-terminal)) frames)
         (car frames))))
 
+;; The editor toolbar's keypad and search must run from the terminal's own command loop, since Meow's keypad
+;; and isearch read the keys that follow: run from June's daemon, they would return at once. So their buttons
+;; send private escape sequences, which the terminal decodes to these events.
+(defconst june--terminal-tool-keys
+  '(("\e[9001~" . june-keypad) ("\e[9002~" . june-search))
+  "Escape sequences June's editor toolbar sends, and the events they decode to.")
+
+(defun june-keypad ()
+  "Open Meow's keypad as the toolbar's keypad button does: Jon's toolbar's
+own command when it is there (keys described at once), else `meow-keypad'."
+  (interactive)
+  (let ((command (seq-find #'commandp '(suderman/tool-bar-keypad meow-keypad))))
+    (if command (call-interactively command) (user-error "No Meow keypad here"))))
+
+(defun june-search ()
+  "Search the buffer as the toolbar's search button does: Meow's purrsist
+isearch when it is there, else `isearch-forward'."
+  (interactive)
+  (call-interactively (or (seq-find #'commandp '(meow-purrsist-isearch)) #'isearch-forward)))
+
+(global-set-key [june-keypad] #'june-keypad)
+(global-set-key [june-search] #'june-search)
+
+(defun june--terminal-keys (frame)
+  "Decode the editor toolbar's escape sequences on FRAME's terminal."
+  (with-selected-frame frame
+    (dolist (key june--terminal-tool-keys)
+      (define-key input-decode-map (car key) (vector (cdr key))))))
+
 (defun june-open-terminal (path &optional search)
   "Open PATH at SEARCH as `june-open' does, in June's terminal frame.
 A heading shows narrowed in an indirect buffer.  The frame makes no tabs:
@@ -256,6 +285,7 @@ yet, so June's daemon can wait for the one it started."
                    (user-error "No terminal frame for June's links yet"))))
     (unless (frame-parameter frame 'june-terminal)
       (set-frame-parameter frame 'june-terminal t))
+    (june--terminal-keys frame)
     (when path
       (let* ((base (find-file-noselect (june--file path)))
              (buffer (june--prepare base search)))

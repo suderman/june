@@ -37,6 +37,9 @@ Item {
 
   // The boards' masthead role for her name, as the floor and the desk have theirs, and their summary's size under it.
   implicitHeight: name.implicitHeight + line.implicitHeight + 2
+  // The head band the wide window's three columns share (StripWindow headBand): the day sits at its foot, beside the
+  // floor's and the desk's tabs and as tall as they are.
+  property real band: 0
   height: implicitHeight
   // The calendar hangs below over the strip.
   z: 5
@@ -57,11 +60,10 @@ Item {
     id: dayPill
     visible: masthead.daysShown
     anchors.right: parent.right
-    anchors.top: parent.top
-    anchors.topMargin: 4
+    y: Math.max(masthead.implicitHeight, masthead.band) - height
     width: day.implicitWidth + 24
-    height: 30
-    radius: Theme.consoleLook ? 0 : 15
+    height: 32
+    radius: Theme.consoleLook ? 0 : 16
     color: Theme.surface
     border.color: Theme.rule
     border.width: 1.5
