@@ -26,12 +26,29 @@ const idle = { running: false, compacting: false };
 test("the rules list every expression with its frequency, the reaction poses, and the rules that keep faces honest", () => {
 	const rules = expressionRules(manifest);
 	assert.match(rules, /- indignant \(rare\): /);
-	assert.match(rules, /- smug-chin-on-hand \(smug\): chin on hand/);
+	assert.match(rules, /- smug-chin-on-hand \(smug(, looks to the side)?\): chin on hand/);
 	assert.doesNotMatch(rules, /working-typing-laptop/, "poses that show her at work are never a reaction");
 	assert.match(rules, /Pout is for when/);
 	assert.match(rules, /never wry, smug, or pout/);
 	assert.match(rules, /Never pick the pose the panel just before had/, "with poses, the variety rule covers them");
 	assert.doesNotMatch(expressionRules(undefined), /\bposes?\b/i, "without an avatar set, no poses to name");
+});
+
+test("a panel a worker's clanker opened asks for June's reaction to it, and prefers a pose looking toward it", () => {
+	const items = [
+		{ kind: "user", id: "1", source: "gui", text: "hi" },
+		{ kind: "assistant", id: "2", text: "hello", streaming: false, answers: "gui", expression: "warm" },
+		{ kind: "worker", id: "3#w0", text: "Fixed it, checks pass.", harness: "pi", title: "Fix", signal: "DONE" },
+		{ kind: "assistant", id: "4", text: "Look at you, Pi.", streaming: false, answers: "follow" },
+	] as never[];
+	const next = replyToPick(items, { running: false, compacting: false }, new Set())!;
+	assert.equal(next.reply.id, "4");
+	assert.match(next.said, /^A worker's clanker joined the panel and said, in its own balloon beside June: pi clanker \(task DONE\): «Fixed it, checks pass\.»/);
+	const request = pickRequest(next.said, next.reply.text, next.earlier);
+	assert.match(request, /reacting to the clanker/);
+	assert.match(request, /looks to the side, toward it, prefer that pose/);
+	assert.doesNotMatch(request, /wrote:\nA worker's clanker/, "not as if the user said it");
+	assert.equal(replyToPick([items[0], items[1], { kind: "assistant", id: "5", text: "and more", streaming: false, answers: "gui" }] as never[], { running: false, compacting: false }, new Set(["2"]))!.said, "hi", "without a clanker, what the user wrote");
 });
 
 test("a pick is a known expression, and a pose only when the set has it as a reaction", () => {

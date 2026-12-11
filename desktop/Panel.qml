@@ -435,6 +435,23 @@ Item {
     }
   }
 
+  // The clanker's sound effect by its head, in its robotic face, outlined like a comic's lettering.
+  Text {
+    objectName: "clankerSound"
+    readonly property var sound: panel.layout.companion ? panel.layout.companion.sound : null
+    visible: sound !== null && clanker.visible
+    text: sound ? sound.text : ""
+    x: sound ? sound.x - width / 2 : 0
+    y: sound ? sound.y - height / 2 : 0
+    rotation: sound ? sound.angle : 0
+    font.family: Theme.robot
+    font.pixelSize: sound ? sound.size : 20
+    font.bold: true
+    color: Clankers.clankerLook(panel.worker ? panel.worker.harness : "", Theme.neon).sound
+    style: Text.Outline
+    styleColor: Theme.neon ? "#0e0b18" : "#fffcf5"
+  }
+
   // Marks that reinforce her pose, drawn beside her face, never baked into the art; in a reveal they land a beat late.
   // The clanker's state may add one of its own, by its body.
   Repeater {
@@ -808,13 +825,13 @@ Item {
   // A worker's headline, in its own balloon, its tail to its clanker's eye: exactly the words the worker left.
   Component {
     id: workerSpeech
-    Balloon {
+    ClankerBalloon {
       property var element
       property var box
       maxWidth: panel.m.workerWidth
-      pixelSize: panel.newest ? 18 : 16
+      pixelSize: panel.newest ? 22 : 20
       tail: box ? (box.tail ?? null) : null
-      rich: false
+      harness: element ? element.harness : ""
       text: element ? element.text : ""
     }
   }

@@ -29,7 +29,7 @@ export function expressionRules(manifest: Manifest | undefined): string {
 		.join("\n");
 	const poses = Object.entries(manifest?.poses ?? {})
 		.filter(([, p]) => p.activity === undefined)
-		.map(([name, p]) => `- ${name} (${p.expression}): ${p.description ?? ""}`)
+		.map(([name, p]) => `- ${name} (${p.expression}${p.facing === "front" ? "" : ", looks to the side"}): ${p.description ?? ""}`)
 		.join("\n");
 	return `You choose June's face for one panel of a comic strip of her conversation with ${user()}. June is the character described above. Read ${user()}'s message and June's reply, and pick how she comes across in that reply.
 
@@ -85,18 +85,29 @@ export function replyToPick(items: readonly ViewItem[], state: Pick<ViewState, "
 		if (item.kind === "user" && !item.private) return null;
 		if (item.kind !== "assistant" || item.private || item.streaming || item.error || !item.text.trim()) continue;
 		if (item.expression !== undefined || done.has(item.id)) return null;
-		let said = "";
-		let j = i - 1;
-		for (; j >= 0; j--) {
-			const before = items[j]!;
-			if (before.kind === "user" && !before.private) {
-				said = before.text;
-				break;
-			}
-		}
+		const { said, j } = saidBefore(items, i);
 		return { reply: item, said, earlier: exchangesBefore(items, j, EARLIER), doing: doingBetween(items, j, i) };
 	}
 	return null;
+}
+
+/** How a panel a worker's clanker opened reads to the pass, in place of what the user wrote (Jon, 2026-12-11). */
+export const CLANKER_SAID = "A worker's clanker joined the panel";
+
+/**
+ * What came before the reply at `i`: the user's last message, or the clankers that spoke since it, which opened the
+ * panel; and the index of that message (-1 when none).
+ */
+function saidBefore(items: readonly ViewItem[], i: number): { said: string; j: number } {
+	const workers: string[] = [];
+	let j = i - 1;
+	for (; j >= 0; j--) {
+		const before = items[j]!;
+		if (before.kind === "user" && !before.private) break;
+		if (before.kind === "worker") workers.unshift(`${before.harness || "a"} clanker (task ${before.signal}): «${clip(before.text)}»`);
+	}
+	if (workers.length > 0) return { said: `${CLANKER_SAID} and said, in its own balloon beside June: ${workers.join("; ")}`, j };
+	return { said: j >= 0 ? (items[j] as Extract<ViewItem, { kind: "user" }>).text : "", j };
 }
 
 /** Up to `count` exchanges before index `end`, oldest first: each user message with June's last settled reply to it. */
@@ -148,7 +159,7 @@ export function pickRequest(said: string, reply: string, earlier: readonly Excha
 	const before = earlier.map((e) => `${user()}: ${e.said}\nJune${e.face ? ` (face: ${e.face}${e.pose ? `, pose: ${e.pose}` : ""})` : ""}: ${e.replied}`).join("\n\n");
 	const did = doing?.tools.length ? `\n\nWhile answering, June used: ${doing.tools.join("; ")}` : "";
 	const asides = doing?.asides.length ? `\n\nHer asides meanwhile: ${doing.asides.join(" / ")}` : "";
-	return `${before ? `Earlier, for context only:\n${before}${rangeNote(faces)}\n\nNow, the panel to choose for.\n` : rangeNote(faces) ? `${rangeNote(faces).trim()}\n\nNow, the panel to choose for.\n` : ""}${user()} wrote:\n${said || "(nothing: June spoke first)"}${did}${asides}\n\nJune replied:\n${reply}`;
+	return `${before ? `Earlier, for context only:\n${before}${rangeNote(faces)}\n\nNow, the panel to choose for.\n` : rangeNote(faces) ? `${rangeNote(faces).trim()}\n\nNow, the panel to choose for.\n` : ""}${said.startsWith(CLANKER_SAID) ? `${said}\nJune is reacting to the clanker as much as to its news: choose the face of her reaction to it (amused, exasperated, proud of it, skeptical, concerned, fond), not a plain listening face, and when a pose of that face looks to the side, toward it, prefer that pose.` : `${user()} wrote:\n${said || "(nothing: June spoke first)"}`}${did}${asides}\n\nJune replied:\n${reply}`;
 }
 
 /** The same merged inventory the clients see: the personal set wins names and the base fills the rest. */
@@ -242,9 +253,8 @@ export function startExpressions(options: {
 	const target = (id: string) => items.find((i): i is Assistant => i.kind === "assistant" && i.id === id && !i.private && !i.streaming && !i.error && Boolean(i.text.trim()));
 	const contextFor = (reply: Assistant): ArtContext => {
 		if (reply.artContext) return reply.artContext;
-		let j = items.indexOf(reply) - 1;
-		for (; j >= 0; j--) { const item = items[j]!; if (item.kind === "user" && !item.private) break; }
-		return { said: j >= 0 ? (items[j] as Extract<ViewItem, { kind: "user" }>).text : "", earlier: exchangesBefore(items, j, EARLIER) };
+		const { said, j } = saidBefore(items, items.indexOf(reply));
+		return { said, earlier: exchangesBefore(items, j, EARLIER) };
 	};
 	const write = async (reply: Assistant, choice: ArtTake, context: ArtContext, requestId?: string) => {
 		const data = { for: reply.id, ...choice, context, revision: randomUUID(), ...(requestId ? { requestId } : {}) };

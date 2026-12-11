@@ -8,18 +8,19 @@ import { HARNESSES, HARNESS_ALIASES } from "./shared/harnesses.mjs";
 
 /**
  * What each state shows, when the strip uses it, and the marks a client draws beside it (MARK_SHAPES in compose.mjs);
- * the art carries none, so a client may mirror it to face June.
+ * the art carries none, so a client may mirror it to face June. `sound` is its comic sound effect, lettered beside it in
+ * its own robotic face: a noise, never words.
  */
 export const CLANKER_STATES = {
-	idle: { meaning: "hovering, attentive; the fallback for any state without art", marks: [] },
-	reporting: { meaning: "holding up its checklist; its work is ready for review (EVAL)", marks: [] },
-	proud: { meaning: "arms up, eye smiling; its task is DONE", marks: ["sparkle"] },
-	asking: { meaning: "tilted, one claw raised, eye up; it asks the user something (EVAL with a question)", marks: [] },
-	sheepish: { meaning: "eye down and away, scratching its head; its task is on HOLD", marks: ["sweat"] },
-	alarmed: { meaning: "eye wide, arms flung out; it is blocked, waiting for a person", marks: ["emphasis"] },
-	working: { meaning: "eye narrowed, a wrench up; at work, or a progress report", marks: [] },
-	resting: { meaning: "lid shut, hovering low; idle between tasks", marks: [] },
-	dizzy: { meaning: "spiral eye, stars; its run failed or it gave up", marks: [] },
+	idle: { meaning: "hovering, attentive; the fallback for any state without art", marks: [], sound: "beep" },
+	reporting: { meaning: "holding up its checklist; its work is ready for review (EVAL)", marks: [], sound: "BEEP" },
+	proud: { meaning: "arms up, eye smiling; its task is DONE", marks: ["sparkle"], sound: "DING!" },
+	asking: { meaning: "tilted, one claw raised, eye up; it asks the user something (EVAL with a question)", marks: [], sound: "BLIP?" },
+	sheepish: { meaning: "eye down and away, scratching its head; its task is on HOLD", marks: ["sweat"], sound: "whrrr…" },
+	alarmed: { meaning: "eye wide, arms flung out; it is blocked, waiting for a person", marks: ["emphasis"], sound: "BZZT!" },
+	working: { meaning: "eye narrowed, a wrench up; at work, or a progress report", marks: [], sound: "CLANK" },
+	resting: { meaning: "lid shut, hovering low; idle between tasks", marks: [], sound: "zzz" },
+	dizzy: { meaning: "spiral eye, stars; its run failed or it gave up", marks: [], sound: "CLONK" },
 };
 
 /** The clanker for a harness without art of its own, or none named: gray. */
@@ -79,7 +80,8 @@ export function clankerArt(clankers, harness, state) {
 			const url = clankers.harnesses[name][want];
 			if (!url) continue;
 			const geometry = clankers.states[want] ?? DEFAULT_GEOMETRY;
-			return { url, harness: name, state: want, size: clankers.size, facing: clankers.facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body, marks: (CLANKER_STATES[want] ?? { marks: [] }).marks };
+			const meant = CLANKER_STATES[state] ?? CLANKER_STATES.idle;
+			return { url, harness: name, state: want, size: clankers.size, facing: clankers.facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body, marks: (CLANKER_STATES[want] ?? { marks: [] }).marks, sound: meant.sound };
 		}
 	}
 	return null;
@@ -89,4 +91,23 @@ export function clankerArt(clankers, harness, state) {
 export function clankerColours(harness) {
 	const entry = HARNESSES[harnessName(harness)];
 	return entry ? entry.colours : GENERIC.colours;
+}
+
+/** The colour of a white `#rrggbb` mixed toward `colour` by `amount` (0..1). */
+function tint(colour, amount, base) {
+	const from = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+	let out = "#";
+	for (let i = 0; i < 3; i++) out += Math.round(from(base, i) + (from(colour, i) - from(base, i)) * amount).toString(16).padStart(2, "0");
+	return out;
+}
+
+/**
+ * A clanker's balloon (Jon, 2026-12-11: its own style, clunky against June's): a pale screen in its harness's colour with
+ * dark ink, or in neon a dark screen lettered in its harness's light; `sound` is the colour of its sound effect.
+ */
+export function clankerLook(harness, dark) {
+	const c = clankerColours(harness);
+	return dark
+		? { fill: "#141a24", line: c.neon ?? c.eye, ink: c.neon ?? c.eye, sound: c.neon ?? c.eye }
+		: { fill: tint(c.eye, 0.2, "#ffffff"), line: "#1b1a1f", ink: "#15171c", sound: c.band };
 }

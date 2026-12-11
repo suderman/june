@@ -21,7 +21,7 @@
 }: let
   # The embedded terminal's QML module (terminal.nix): libghostty-vt, built for x86_64 with Zig's own binary.
   terminal = lib.optional stdenv.hostPlatform.isx86_64 (callPackage ./terminal.nix {});
-  fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew"];};
+  fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew" "VT323"];};
   src = lib.fileset.toSource {
     root = ../.;
     # The helper scripts too: attach.sh reads attachments and draft.sh keeps the unsent draft.

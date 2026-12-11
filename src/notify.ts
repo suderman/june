@@ -8,6 +8,19 @@ import { user } from "./user.ts";
 
 export type WorkerHeadline = { title: string; signal: string; headline: string; agent?: string; session?: string };
 
+/**
+ * What June reads of a worker's own headline (Jon, 2026-12-11): its clanker has already said it in her panel, in its own
+ * balloon, so she reacts to it rather than relaying it (clankerNote).
+ */
+export function clankerSaid(report: WorkerHeadline, indent = ""): string {
+	return `\n${indent}${report.agent ? `The ${report.agent} worker's` : "The worker's"} clanker already said this itself, in the panel beside you: «${report.headline}»`;
+}
+
+/** How June answers a clanker's line: in her own voice, to it as much as about it, adding only what it leaves out. */
+export function clankerNote(): string {
+	return `\n${user()} reads each clanker's line in its own balloon, so don't repeat it. React to the clanker and its news in your own voice (a line at the clanker itself is welcome: it is a clunky little robot, capable at its job), then add only what its line leaves out and what, if anything, needs ${user()}.`;
+}
+
 export type Notice = {
 	readonly requestId: string;
 	/** What June reads, starting with its tag, such as "[work] …". */

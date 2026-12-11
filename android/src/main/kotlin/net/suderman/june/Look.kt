@@ -38,6 +38,9 @@ object Look {
     /** Dela Gothic One: the masthead. */
     val display = FontFamily(Font(R.font.dela_gothic_one))
 
+    /** VT323: the clankers' pixel terminal lettering, clunky against June's hand. */
+    val robot = FontFamily(Font(R.font.vt323))
+
     /** The three ways the boards draw from one layout: printed paper and ink, late night neon, a text-only terminal. */
     enum class Kind { Paper, Neon, Console }
 

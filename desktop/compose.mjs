@@ -484,7 +484,8 @@ export function metrics(width) {
 	const textWidth = Math.floor(width - artZone + overlap - 2 * pad);
 	// A worker's clanker: wide, it hovers at the outer edge of the words, its balloon beside it; stacked, in June's band
 	// on her open side, its balloon above the band.
-	const companion = stacked ? Math.round(clamp(band * 0.82, 96, 150)) : Math.round(clamp(textWidth * 0.28, 96, 156));
+	// Its body, about 60% of its square, comes out about the size of June's head (Jon, 2026-12-11).
+	const companion = stacked ? Math.round(clamp(band, 110, 190)) : Math.round(clamp(textWidth * 0.42, 120, 230));
 	return {
 		stacked,
 		pad,
@@ -783,8 +784,8 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 			const cy = y + Math.max(0, e.h / 2 - size * eyeAt[1]);
 			mate = { x: cx, y: cy, size, index: placed.length };
 			placed.push({ x: bx, y: by, w: bw, h: e.h, worker: true });
-			// Below its claws and what they hold, though its hover glow may sit beside the next words.
-			y = Math.max(by + e.h, cy + size * 0.88) + m.gap;
+			// Below its body; the next words may cover the tips of its claws and what they hold (Jon, 2026-12-11: fine).
+			y = Math.max(by + e.h, cy + size * 0.74) + m.gap;
 			continue;
 		}
 		let x;
@@ -911,7 +912,13 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 			const mx = side === "left" ? body.x + body.w - markSize * (0.35 - i) : body.x - markSize * (0.65 + i);
 			marks.push({ kind, size: markSize, x: Math.round(clamp(mx, 2, width - markSize - 2)), y: Math.round(Math.max(2, body.y - markSize * 0.45)) });
 		}
-		mateOut = { x: Math.round(cx), y: Math.round(cy), size, mirror, eye: { x: Math.round(eye.x), y: Math.round(eye.y) }, body, marks };
+		// Its sound effect, lettered by its head on the side away from June, tilted, kept in the panel.
+		const outward = side === "left" ? 1 : -1;
+		const soundSize = Math.round(clamp(size * 0.2, 18, 28));
+		const sound = companion && companion.sound
+			? { text: companion.sound, size: soundSize, angle: -10 * outward, x: Math.round(clamp(eye.x + outward * size * 0.36, soundSize * 1.6, width - soundSize * 1.6)), y: Math.round(Math.max(soundSize * 0.7, cy + size * 0.08)) }
+			: null;
+		mateOut = { x: Math.round(cx), y: Math.round(cy), size, mirror, eye: { x: Math.round(eye.x), y: Math.round(eye.y) }, body, marks, sound };
 		const i = mate.index;
 		out[i].tail = aimTail(out[i], eye, body, side === "left" ? "right" : "left", out.filter((_, j) => j !== i), m.stacked);
 	}
@@ -955,6 +962,61 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 	}
 
 	return { width, height, side, framing, mirror, clip, band, desk, art, face, mouth, elements: out, marks, companion: mateOut, metrics: m, illustration: imageH > 0 };
+}
+
+/**
+ * A clanker's balloon and its tail as one SVG outline, the clunky counterpart of balloonPath: a box `w` by `h` with
+ * chamfered corners and zigzag top and bottom edges, and a tail kinked like a lightning bolt, its base `base` wide
+ * centred `at` along `edge`, ending at `tip`. The teeth bite inward, so the outline stays inside the box.
+ */
+export function clankerBalloonPath(w, h, tail) {
+	const c = 9;
+	const tooth = 4;
+	const step = 7;
+	const r = (n) => Math.round(n * 10) / 10;
+	const pts = [];
+	const edges = [
+		{ name: "top", from: [c, 0], to: [w - c, 0], out: [0, -1], zig: true },
+		{ name: "right", from: [w, c], to: [w, h - c], out: [1, 0], zig: false },
+		{ name: "bottom", from: [w - c, h], to: [c, h], out: [0, 1], zig: true },
+		{ name: "left", from: [0, h - c], to: [0, c], out: [-1, 0], zig: false },
+	];
+	for (const e of edges) {
+		const horizontal = e.from[1] === e.to[1];
+		const a = horizontal ? e.from[0] : e.from[1];
+		const b = horizontal ? e.to[0] : e.to[1];
+		const fixed = horizontal ? e.from[1] : e.from[0];
+		const point = (s, inward) => (horizontal ? [s, fixed - e.out[1] * inward] : [fixed - e.out[0] * inward, s]);
+		const t = tail && tail.edge === e.name ? tail : null;
+		const dir = b > a ? 1 : -1;
+		const lo = t ? t.at - t.base / 2 : 0;
+		const hi = t ? t.at + t.base / 2 : 0;
+		let pending = t !== null;
+		const bolt = () => {
+			// Base start and end in the order the outline runs, a kink on each side of the tail, both the same way.
+			const A = point(dir > 0 ? lo : hi, 0);
+			const B = point(dir > 0 ? hi : lo, 0);
+			const T = [t.tip.x, t.tip.y];
+			const half = t.base / 2;
+			const u = [(B[0] - A[0]) / (2 * half), (B[1] - A[1]) / (2 * half)];
+			const along = (P, f) => [P[0] + (T[0] - P[0]) * f + u[0] * half, P[1] + (T[1] - P[1]) * f + u[1] * half];
+			pts.push(A, along(A, 0.55), T, along(B, 0.45), B);
+			pending = false;
+		};
+		pts.push(point(a, 0));
+		const n = e.zig ? Math.max(2, 2 * Math.round(Math.abs(b - a) / (2 * step))) : 1;
+		for (let k = 1; k <= n; k++) {
+			const s = a + ((b - a) * k) / n;
+			const inside = t !== null && s > lo && s < hi;
+			if (inside) {
+				if (pending) bolt();
+				continue;
+			}
+			if (pending && (dir > 0 ? s >= hi : s <= lo)) bolt();
+			pts.push(point(s, e.zig && k < n && k % 2 === 1 ? tooth : 0));
+		}
+	}
+	return "M " + pts.map((p) => `${r(p[0])} ${r(p[1])}`).join(" L ") + " Z";
 }
 
 /**

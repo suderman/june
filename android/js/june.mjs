@@ -79,12 +79,14 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
 	const elements = laid.layout.elements.map((e, i) => {
 		const kind = sizes[i] ? sizes[i].kind : "";
 		if (!e) return e;
-		if (kind === "june" || kind === "worker") return Object.assign({}, e, { path: compose.balloonPath(e.w, e.h, e.tail ?? null) });
+		if (kind === "june") return Object.assign({}, e, { path: compose.balloonPath(e.w, e.h, e.tail ?? null) });
+		// A clanker's balloon in its own clunky style, in its harness's colours (clankers.mjs clankerLook).
+		if (kind === "worker") return Object.assign({}, e, { path: compose.clankerBalloonPath(e.w, e.h, e.tail ?? null), look: clankers.clankerLook(worker ? worker.harness : "", dark === true) });
 		if (kind === "thought") return Object.assign({}, e, { path: compose.cloudPath(e.w, e.h, 24, 5), trailDots: e.trail ? compose.TRAIL : [] });
 		if (kind === "burst") return Object.assign({}, e, { path: compose.jagged(e.w, e.h, 9) });
 		return e;
 	});
-	const mate = laid.layout.companion && companion ? Object.assign({}, laid.layout.companion, { url: companion.url }) : null;
+	const mate = laid.layout.companion && companion ? Object.assign({}, laid.layout.companion, { url: companion.url, look: clankers.clankerLook(worker.harness, dark === true) }) : null;
 	const out = Object.assign({}, laid.layout, { elements, companion: mate, pose: laid.pose, tint: tint(panel.id, dark === true), markShapes: compose.MARK_SHAPES });
 	out.scene = scene(panel, out, laid.pose, width, now ?? Date.now(), hourOverride ?? -1, sky ?? null, dark === true);
 	return out;

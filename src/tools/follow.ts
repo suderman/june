@@ -2,7 +2,7 @@
 // Herdr on a timer, without a model call, and tells June only when something changed that the user would want to hear,
 // or when a progress update the user asked for is due.
 import { defineDoc, defineTask, type Tx } from "@earendil-works/pi-durable";
-import { admitNotice, type Notice } from "../notify.ts";
+import { admitNotice, clankerNote, clankerSaid, type Notice } from "../notify.ts";
 import { appendParity, RUN_SIGNALS, runGoingOn, type SubscriptionMode, tell, toldSince } from "../run-news.ts";
 import type { Herdr } from "./herdr.ts";
 import { type Org, underAgentReview } from "./org.ts";
@@ -186,7 +186,7 @@ export function followNotice(input: FollowInput, seen: Observation, signal: stri
 		? { title: input.title, signal: signal === "asks" ? "EVAL" : signal, headline: seen.headline, ...seen.worker }
 		: undefined;
 	const workerLine = news ? `\nWorker headline${news.agent ? ` (${news.agent})` : ""}: ${news.headline}` : "";
-	return { requestId, content: `[follow] ${say}${workerLine}`, source: "follow", label: `${say}${workerLine}`, ...(news ? { follow: news } : {}) };
+	return { requestId, content: `[follow] ${say}${news ? clankerSaid(news) + clankerNote() : ""}`, source: "follow", label: `${say}${workerLine}`, ...(news ? { follow: news } : {}) };
 }
 
 /**

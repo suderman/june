@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, markWords, panelOf, panels, previewKind, readInput, shiftDay, stepDay, noteText, weekEnd, weekStrip } from "../desktop/strip.mjs";
-import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
+import { ACTIVITIES, FALLBACK, aimTail, clankerBalloonPath, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
 import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
@@ -20,7 +20,7 @@ import { fold } from "../src/transcript.ts";
 import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
-import { CLANKER_STATES, clankerArt, clankerColours, clankerState, mergeClankers, readClankers } from "../desktop/clankers.mjs";
+import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, mergeClankers, readClankers } from "../desktop/clankers.mjs";
 import { HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
@@ -2297,4 +2297,24 @@ test("the phone lays out the worker's clanker with its art's url", async () => {
 	assert.equal(laid.companion.url, "clankers/claude/proud.svg");
 	assert.ok(laid.elements[0].path.startsWith("M"), "an outline for the worker's balloon");
 	assert.deepEqual(laid.companion.marks.map((mark) => mark.kind), ["sparkle"]);
+});
+
+test("a clanker's balloon is its own: zigzag and chamfered, its tail a kinked bolt to the tip, in its harness's colours", () => {
+	const pointsOf = (d) => d.replace(/^M /, "").replace(/ Z$/, "").split(" L ").map((p) => p.split(" ").map(Number));
+	const plain = pointsOf(clankerBalloonPath(300, 84, null));
+	assert.ok(plain.every(([x, y]) => x >= 0 && x <= 300 && y >= 0 && y <= 84), "inside its box without a tail");
+	assert.ok(plain.filter(([, y]) => y === 4).length > 10, "teeth along the top");
+	for (const tail of [{ edge: "right", at: 40, base: 22, tip: { x: 340, y: 42 } }, { edge: "bottom", at: 150, base: 22, tip: { x: 170, y: 128 } }, { edge: "left", at: 30, base: 22, tip: { x: -36, y: 26 } }, { edge: "top", at: 240, base: 22, tip: { x: 236, y: -40 } }]) {
+		const pts = pointsOf(clankerBalloonPath(300, 84, tail));
+		assert.equal(pts.filter(([x, y]) => x === tail.tip.x && y === tail.tip.y).length, 1, `${tail.edge}: one tip`);
+		assert.equal(pts.filter(([x, y]) => x < 0 || x > 300 || y < 0 || y > 84).length, 3, `${tail.edge}: only the bolt leaves the box`);
+	}
+	const light = clankerLook("pi", false);
+	assert.notEqual(light.fill, clankerLook("claude", false).fill, "each harness its own screen");
+	assert.equal(clankerLook("hermes", false).fill, clankerLook("", false).fill, "the rest gray");
+	assert.equal(clankerLook("pi", true).ink, clankerColours("pi").neon, "neon: lettered in its light");
+	const l = plan({ width: 900, side: "left", pose: pose("idle-attentive"), elements: [{ kind: "worker", w: 300, h: 84 }], companion: clankerArt(CLANKERS, "pi", "proud") });
+	assert.equal(l.companion.sound.text, "DING!");
+	assert.ok(l.companion.sound.x > l.companion.eye.x, "on its side away from June");
+	assert.equal(clankerArt(CLANKERS, "pi", "alarmed").sound, "BZZT!");
 });

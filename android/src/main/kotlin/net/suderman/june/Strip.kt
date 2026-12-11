@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
@@ -750,6 +751,9 @@ private const val NOTE_CAP = 220f
 
 private val SOURCE_ALIASES = mapOf("kitty" to "tui", "apk" to "app", "telegram" to "tgm")
 
+/** A clanker's lettering: VT323, a pixel terminal face, set larger since it runs small. */
+private fun robotStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.robot, fontSize = (if (newest) 21 else 19).sp, color = color)
+
 private fun balloonStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
 private val noteMarker = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Look.noteLine)
 private val noteBody = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Look.noteInk)
@@ -843,11 +847,11 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, 58f)), e, words)
         }
         "worker" -> {
-            // A worker's headline, in a balloon as June's, beside its clanker (compose.mjs workerWidth).
+            // A worker's headline in its clanker's own balloon and pixel lettering (compose.mjs workerWidth).
             val text = AnnotatedString(e.optString("text"))
-            val style = balloonStyle(newest)
-            val words = min(natural(text, style) + 2, workerWidth - 44)
-            Measured(kind, ceil(max(words + 44, 120f)), ceil(max(height(text, style, words) + 28, 58f)), e, words)
+            val style = robotStyle(newest)
+            val words = min(natural(text, style) + 2, workerWidth - 36)
+            Measured(kind, ceil(max(words + 36, 120f)), ceil(max(height(text, style, words) + 30, 58f)), e, words)
         }
         "user" -> {
             val item = e.getJSONObject("item")
@@ -1032,6 +1036,16 @@ private fun CompanionView(at: JSONObject, avatar: Avatar, scene: JSONObject?) {
         value = if (url.isNotEmpty()) avatar.pose(url, target) else null
     }
     val picture = image ?: return
+    // Its sound effect by its head, in its robotic face, outlined like comic lettering.
+    at.optJSONObject("sound")?.let { sound ->
+        val size = sound.getDouble("size").toFloat()
+        val colour = Look.color(at.optJSONObject("look")?.optString("sound") ?: "#555555")
+        val style = TextStyle(fontFamily = Look.robot, fontSize = size.sp, fontWeight = FontWeight.Bold, color = colour, shadow = androidx.compose.ui.graphics.Shadow(Color(0xFFFFFCF5), blurRadius = 3f))
+        Text(sound.optString("text"), style = style, maxLines = 1, softWrap = false, modifier = Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+            layout(0, 0) { placeable.place(((sound.getDouble("x").toFloat() * density) - placeable.width / 2f).toInt(), ((sound.getDouble("y").toFloat() * density) - placeable.height / 2f).toInt()) }
+        }.graphicsLayer(rotationZ = sound.getDouble("angle").toFloat()))
+    }
     val figure = scene?.optJSONObject("figure")
     val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
     val filter = remember(grade, figure?.toString()) {
@@ -1324,8 +1338,9 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             }
         }
         "worker" -> {
-            Outline(box.optString("path"), palette.balloon, if (newest) 3f else 2.5f, palette.balloonLine)
-            Text(el.optString("text"), style = balloonStyle(newest, palette.balloonInk), modifier = Modifier.offset(max((e.w - e.textW) / 2, 22f).dp, 14.dp).width(e.textW.dp))
+            val look = box.optJSONObject("look")
+            Outline(box.optString("path"), Look.color(look?.optString("fill") ?: "#e8f4f2"), 2.5f, Look.color(look?.optString("line") ?: "#1b1a1f"))
+            Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")), modifier = Modifier.offset(18.dp, 15.dp).width(e.textW.dp))
         }
         "user" -> {
             val item = el.getJSONObject("item")

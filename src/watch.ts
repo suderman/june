@@ -11,7 +11,7 @@ import type { Conversation, Harness, RegistrySnapshot, TaskId } from "@earendil-
 import type { Logger } from "./runtime.ts";
 import type { Config } from "./config.ts";
 import { within } from "./heartbeat.ts";
-import { admitNotice, holdsNights, type Notice, type WorkerHeadline } from "./notify.ts";
+import { admitNotice, clankerNote, clankerSaid, holdsNights, type Notice, type WorkerHeadline } from "./notify.ts";
 import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news.ts";
 import { Follows } from "./tools/follow.ts";
 import type { Herdr, Run } from "./tools/herdr.ts";
@@ -318,10 +318,10 @@ const SAY: Record<string, string> = {
 
 export function message(pending: readonly Seen[]): string {
 	const lines = pending.map((p) => `- «${p.title}»${p.file ? ` (${p.file})` : ""} on ${p.host} ${SAY[p.signal] ?? `is ${p.signal}`}.` +
-		(p.report ? `\n  Worker headline${p.report.agent ? ` (${p.report.agent})` : ""}: ${p.report.headline}` : ""));
+		(p.report ? clankerSaid(p.report, "  ") : ""));
 	return [
 		`Dispatched tasks you did not queue changed since you last heard:`,
 		...lines,
 		`These are ${user()}'s own tasks, so leave their states alone. Read what matters with org_read_task, or herdr_read_agent for a blocked agent, then tell ${user()} in a line or two what came of each and what, if anything, needs them.`,
-	].join("\n");
+	].join("\n") + (pending.some((p) => p.report) ? clankerNote() : "");
 }

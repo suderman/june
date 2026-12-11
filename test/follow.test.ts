@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { clankerNote, clankerSaid } from "../src/notify.ts";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -204,7 +205,8 @@ test("follow carries only the worker's own headline, verbatim in the model input
 			await daemon.harness.commit((tx) => follow(tx, task, adopted, Number(daemon.root.id)), BG);
 			const reports = async () => (await daemon.root.context(BG)).entries.filter((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "follow");
 			await until(async () => (await reports()).length === 1 && faux.state.callCount === 1 && !(await daemon.status()).busy);
-			assert.equal(heard, `[follow] ${label}`);
+			assert.equal(heard, `[follow] ${say}${news ? clankerSaid(news) + clankerNote() : ""}`, "June hears that the clanker said it, and to react rather than repeat");
+			if (news) assert.ok(heard!.includes(`«${headline}»`), "verbatim");
 			assert.deepEqual((await reports())[0]!.data, { source: "follow", text: label, surface: "gui", ...(news ? { follow: news } : {}) });
 		});
 	}

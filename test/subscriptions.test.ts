@@ -216,7 +216,7 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 		throw new Error(`not settled at two follow notices: ${JSON.stringify({ follow: (await s.inputs("follow")).map((x) => x.data), status: await s.daemon.status(), heard: s.heard })}`);
 	});
 	const reports = await s.inputs("follow");
-	assert.match(s.heard.at(-1)!, /is now EVAL\. Read it with org_read_task[\s\S]*\nWorker headline \(pi\): Shipped it\.$/);
+	assert.match(s.heard.at(-1)!, /is now EVAL\. Read it with org_read_task[\s\S]*\nThe pi worker's clanker already said this itself, in the panel beside you: «Shipped it\.»\n[\s\S]*don't repeat it/);
 	assert.deepEqual((reports[1]!.data as { follow?: unknown }).follow, { title: "Ship the site", signal: "EVAL", headline: "Shipped it.", agent: "pi", session: SESSION });
 	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told;
 	assert.equal(told[`${id}:EVAL`]!.requestId, `run:kit:${(await s.doc()).log}:${finished.seq}`, "the request ID is the host, the log and the sequence number");
