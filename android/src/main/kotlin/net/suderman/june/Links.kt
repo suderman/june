@@ -26,9 +26,17 @@ object Links {
 
     fun opens(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://") || HERDR.matches(url) || FILE.matches(url) || ID.matches(url) || momentOf(url) != null
 
+    /** Open an app at its launcher entry; returns why it could not be, or null. */
+    fun launch(context: Context, pkg: String): String? {
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return "$pkg is not installed"
+        return runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+        }.exceptionOrNull()?.let { "Could not open $pkg: ${it.message}" }
+    }
+
     /** Open `url`; returns why it could not be, or null. */
     fun open(context: Context, url: String): String? = when {
-        HERDR.matches(url) -> if (Terminals.embedded(context)) embedded(context, url) else termux(context, url)
+        HERDR.matches(url) -> embedded(context, url)
         FILE.matches(url) -> emacs(context, url.removePrefix("file:"))
         url.startsWith("https://") || url.startsWith("http://") -> runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

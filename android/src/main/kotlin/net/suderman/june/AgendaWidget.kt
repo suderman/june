@@ -183,17 +183,12 @@ class AgendaWidget : AppWidgetProvider() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            fun openSlot(code: Int, slot: Swipes.AppSlot) = PendingIntent.getActivity(
-                context, code,
-                Intent(context, WidgetTapActivity::class.java).putExtra("action", "slot").putExtra("slot", slot.key)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            views.setOnClickPendingIntent(R.id.agenda_tab_terminal, openSlot(10, Swipes.AppSlot.Terminal))
+            // The outer two open June's Terminal and Editor pages, as her tabs do.
+            views.setOnClickPendingIntent(R.id.agenda_tab_terminal, openView(10, "terminal"))
             views.setOnClickPendingIntent(R.id.agenda_tab_agents, openView(11, "agents"))
             views.setOnClickPendingIntent(R.id.agenda_tab_chat, openView(12, "chat"))
             views.setOnClickPendingIntent(R.id.agenda_tab_projects, openView(13, "projects"))
-            views.setOnClickPendingIntent(R.id.agenda_tab_editor, openSlot(14, Swipes.AppSlot.Editor))
+            views.setOnClickPendingIntent(R.id.agenda_tab_editor, openView(14, "editor"))
             // Each row fills in its own task's link, and its pill the state picker; WidgetTapActivity takes both.
             views.setPendingIntentTemplate(R.id.agenda_list, PendingIntent.getActivity(context, 3,
                 Intent(context, WidgetTapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

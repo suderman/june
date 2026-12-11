@@ -368,7 +368,7 @@ class Link(private val context: Context) {
     var editorWanted by mutableStateOf(false)
     private var editPendingId = ""
     private var editPendingLink = ""
-    fun editorReady(): Boolean = editSupported && Terminals.embedded(context)
+    fun editorReady(): Boolean = editSupported
     /** Open FILELINK in June's terminal Emacs, or with "" only bring it up; false when it cannot, for Android Emacs. */
     fun editInTerminal(fileLink: String): Boolean {
         if (!editorReady()) return false
@@ -388,11 +388,12 @@ class Link(private val context: Context) {
     /**
      * The widget's Editor icon (june://editor): the Editor page as the tab opens it. June brought to the front is often
      * still reconnecting (her last socket may be closing yet still called linked), so unless she has already said she
-     * has no terminal Emacs it waits for the link, and opens the chosen Editor app only when she has none.
+     * has no terminal Emacs it waits for the link, and says so when she has none.
      */
+    private val NO_EDITOR = "June's host offers no terminal Emacs"
     fun wantEditor() {
         if (openEditor()) return
-        if (status is LinkStatus.Linked && !editSupported) Swipes.openSlot(context, Swipes.AppSlot.Editor)
+        if (status is LinkStatus.Linked && !editSupported) notice = NO_EDITOR
         else editorOnLink = true
     }
     /**
@@ -944,7 +945,7 @@ class Link(private val context: Context) {
                                 terminalOnLink?.let { terminalOnLink = null; openTerminal(it) }
                                 if (editorOnLink) {
                                     editorOnLink = false
-                                    if (!openEditor() && !editSupported) Swipes.openSlot(context, Swipes.AppSlot.Editor)
+                                    if (!openEditor() && !editSupported) notice = NO_EDITOR
                                 }
                                 avatarPath = greeting.optString("avatar").takeIf { it.isNotEmpty() }
                                 resetPending()

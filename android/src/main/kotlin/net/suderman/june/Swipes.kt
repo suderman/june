@@ -50,12 +50,6 @@ object Swipes {
         DOWN("down", "Swipe down"),
     }
 
-    /** Companion apps June opens from her tab bar and agenda widget. */
-    enum class AppSlot(val key: String, val name_: String, val settingLabel: String, val defaultPkg: String, val legacySwipeKey: String) {
-        Terminal("terminal", "Terminal", "Terminal app", "dev.herdr.app", "right"),
-        Editor("editor", "Editor", "Editor app", "org.gnu.emacs", "left"),
-    }
-
     /** What a swipe does: nothing, June full screen, or close June. */
     sealed interface Action {
         data object None : Action
@@ -66,24 +60,6 @@ object Swipes {
     private val defaults = mapOf(Direction.UP to Action.Full, Direction.DOWN to Action.Close)
 
     private fun prefs(context: Context) = context.getSharedPreferences("swipes", Context.MODE_PRIVATE)
-
-    /** The package chosen for Terminal or Editor, falling back to the app an old sideways swipe opened, then the default. */
-    fun app(context: Context, slot: AppSlot): String {
-        val p = prefs(context)
-        p.getString("slot:${slot.key}", null)?.let { return it }
-        val legacy = p.getString(slot.legacySwipeKey, null)
-        if (legacy != null && legacy.startsWith("app:")) return legacy.removePrefix("app:")
-        return slot.defaultPkg
-    }
-
-    fun setApp(context: Context, slot: AppSlot, pkg: String) {
-        prefs(context).edit().putString("slot:${slot.key}", pkg).apply()
-        AgendaWidget.updateAll(context)
-    }
-
-    fun appLabel(context: Context, pkg: String): String = runCatching {
-        context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault("$pkg (not installed)")
 
     fun get(context: Context, direction: Direction): Action = when (val saved = prefs(context).getString(direction.key, null)) {
         "none" -> Action.None
@@ -109,35 +85,6 @@ object Swipes {
         Action.None -> "nothing"
         Action.Full -> "June full screen"
         Action.Close -> "close June"
-    }
-
-    /** Open the app chosen for Terminal or Editor; returns why it could not be, or null. */
-    fun openSlot(context: Context, slot: AppSlot): String? =
-        // With terminals in June, Terminal is June's own page on the last terminal shown (june://terminal).
-        if (slot == AppSlot.Terminal && Terminals.embedded(context)) runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("june://terminal")).setClass(context, ConversationActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            )
-        }.exceptionOrNull()?.let { "June could not open it" }
-        else open(context, app(context, slot))
-
-    /** Open an app at its launcher entry; returns why it could not be, or null. */
-    fun open(context: Context, pkg: String): String? {
-        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return "$pkg is not installed"
-        return runCatching {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-        }.exceptionOrNull()?.let { "Could not open $pkg: ${it.message}" }
-    }
-
-    /** The launcher's apps other than June, one per package, as (package, label) by label: what settings offers. */
-    fun apps(context: Context): List<Pair<String, String>> {
-        val pm = context.packageManager
-        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .filter { it.first != context.packageName }
-            .distinctBy { it.first }
-            .sortedBy { it.second.lowercase() }
     }
 }
 

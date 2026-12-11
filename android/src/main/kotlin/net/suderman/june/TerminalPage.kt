@@ -52,36 +52,12 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /**
- * The phone's settings for terminals, and the last one shown: where agent terminals open (in June, or the external
- * Terminal app and Termux as before) and whether the key row shows. See "Settings and fallbacks" in
- * docs/interfaces.org.
+ * The phone's terminal settings, the font size, and the last terminal shown. Agent terminals always open inside June
+ * (since 2026-12-11, when Jon let the Terminal app and Termux choice and the key row go), Termux only for a session June
+ * cannot show. See "Settings and fallbacks" in docs/interfaces.org.
  */
 object Terminals {
     private fun prefs(context: Context) = context.getSharedPreferences("terminal", Context.MODE_PRIVATE)
-    /** Bumped when a setting changes so open screens recompose without restarting June. */
-    var version by mutableIntStateOf(0)
-        private set
-
-    /** Agent terminals open inside June by default; otherwise the Terminal app and Termux open them. */
-    fun embedded(context: Context): Boolean {
-        version
-        return prefs(context).getBoolean("embedded", true)
-    }
-    fun setEmbedded(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("embedded", on).apply()
-        version++
-    }
-
-    /** A row of Esc, Ctrl, Alt, Tab and arrows over the keyboard, for keyboards that lack them. */
-    fun keyRow(context: Context): Boolean {
-        version
-        return prefs(context).getBoolean("keyRow", false)
-    }
-    fun setKeyRow(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("keyRow", on).apply()
-        version++
-    }
-
     /** Terminal font size in sp, adjusted by pinch-to-zoom. */
     fun fontSize(context: Context): Float = prefs(context).getFloat("fontSp", TerminalView.DEFAULT_SP).coerceIn(TerminalView.MIN_SP, TerminalView.MAX_SP)
     fun setFontSize(context: Context, sp: Float) = prefs(context).edit().putFloat("fontSp", sp.coerceIn(TerminalView.MIN_SP, TerminalView.MAX_SP)).apply()
@@ -469,11 +445,11 @@ internal fun TerminalPage(
             }
             if (editor) {
                 if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
-                // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else the Editor app.
+                // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else Emacs itself.
                 BarIcon(OpenIcon, "Open in Emacs", ink) {
                     val file = shownBuffer?.optString("file").orEmpty()
                     val target = if (file.isNotEmpty()) "file:$file" else link.editorLink
-                    (if (target.isNotEmpty()) Links.open(context, target) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
+                    (if (target.isNotEmpty()) Links.open(context, target) else Links.launch(context, "org.gnu.emacs"))?.let { note = it }
                 }
             } else if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
         }
@@ -665,7 +641,6 @@ internal fun TerminalPage(
             }
             // Above the shared capsule's line when it draws the compose bar.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else 0.dp)) {
-                if (Terminals.keyRow(context) && WindowInsets.isImeVisible && !composing) KeyRow(view, barBg, ink, palette.busy, rule, ctrl, alt, setCtrl, setAlt)
                 // Subtle top hairline so the compose bar separates cleanly from the dark terminal behind it.
                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
                 // Without a shared capsule, the Muse-style rounded compose bar sits here: plus and quick recent
@@ -869,27 +844,6 @@ private val ToolSearch by lazy { strokeIcon("Search", "M17.5 10.5a7 7 0 1 1-14 0
 private val ToolKeypad by lazy { strokeIcon("Keypad", "M4.5 3h4A1.5 1.5 0 0 1 10 4.5v4A1.5 1.5 0 0 1 8.5 10h-4A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3ZM15.5 3h4A1.5 1.5 0 0 1 21 4.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 14 8.5v-4A1.5 1.5 0 0 1 15.5 3ZM4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 8.5 21h-4A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14ZM15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5Z") }
 private val ToolTab by lazy { strokeIcon("Tab", "M5 6l6 6-6 6M18 5v14") }
 private val ToolEscape by lazy { strokeIcon("Escape", "M4 12a8 8 0 1 0 8-8M10.5 10.5 3.5 3.5M3.5 8.5v-5h5") }
-
-@Composable
-private fun KeyRow(view: TerminalView, barBg: Color, off: Color, on: Color, rule: Color, ctrl: Boolean, alt: Boolean, setCtrl: (Boolean) -> Unit, setAlt: (Boolean) -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
-    Row(Modifier.fillMaxWidth().background(barBg).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-        @Composable
-        fun key(label: String, lit: Boolean = false, act: () -> Unit) = Text(
-            label, Modifier.weight(1f).clickable(onClick = act).padding(vertical = 12.dp), color = if (lit) on else off, fontSize = 14.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        key("esc") { view.press(120, 0) }
-        key("ctrl", ctrl) { setCtrl(!ctrl) }
-        key("alt", alt) { setAlt(!alt) }
-        key("tab") { view.press(64, 0) }
-        key("⇧tab") { view.press(64, 1) }
-        key("←") { view.press(76, 0) }
-        key("↓") { view.press(75, 0) }
-        key("↑") { view.press(78, 0) }
-        key("→") { view.press(77, 0) }
-    }
-}
 
 private fun statusColour(status: String, state: TerminalStream.State?, palette: Look.Palette): Color = when {
     state is TerminalStream.State.Closed -> palette.muted

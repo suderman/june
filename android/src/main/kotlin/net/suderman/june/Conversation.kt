@@ -321,10 +321,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday() }
     // The full screen's pages, side by side, the desktop's five: the terminal, the floor, the strip (June), the desk and
     // the editor (Boards.kt). A swipe moves the strip
-    // aside to show one; the assistant sheet keeps the strip alone. When agent terminals open in June, the Terminal page
+    // aside to show one; the assistant sheet keeps the strip alone. The Terminal page
     // comes first, left of the floor, as its tab does (see "Navigation" under "Embedded terminal" in docs/interfaces.org);
     // FIRST is the floor. The pager keeps its page across Android remaking the screen, and each board its place.
-    val first = if (Terminals.embedded(context)) 1 else 0
+    val first = 1
     val sections = AgentsSections.size
     val chatPage = sections
     // The desk's page follows the strip.
@@ -567,7 +567,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         )
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-                        LensSwitch(listOf("chat", "days"), if (onDays) 1 else 0) { i -> if (i == 0) juneToChat() else juneLens = "days" }
+                        // Days again, as on the desktop: the search put away and back to today (Jon, 2026-12-11).
+                        LensSwitch(listOf("chat", "days"), if (onDays) 1 else 0) { i ->
+                            when {
+                                i == 0 -> juneToChat()
+                                onDays -> { juneQuery = ""; juneFilter = ""; link.backToToday(); juneLens = "days" }
+                                else -> juneLens = "days"
+                            }
+                        }
                     }
                 }
                 // The month takes the strip's room while it shows, so it fits above the keyboard.

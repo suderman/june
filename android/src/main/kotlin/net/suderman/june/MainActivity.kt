@@ -9,18 +9,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,7 +56,7 @@ object Report {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("last", null) ?: "none yet"
 }
 
-/** The launcher entry: whether June holds the assistant role, a way into Default apps, and the last invocation's report. */
+/** June's settings (Status), the launcher entry: her connection, the header's swipes, the assistant role and this install. */
 class MainActivity : ComponentActivity() {
     // Bumped on every resume, so the status reads the role and report afresh after a trip to Settings.
     private var resumed by mutableIntStateOf(0)
@@ -68,9 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { Status(resumed) }
-            }
+            Status(resumed)
         }
     }
 
@@ -81,173 +75,153 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * June's settings, in her look (Jon, 2026-12-11: tidied, and the Terminal and Editor apps, the terminal choice and the
+ * key row gone): the connection, the header's swipes, the assistant role, and about this install, with the last
+ * invocation's report folded away under it.
+ */
 @Composable
 private fun Status(resumed: Int) {
     val context = LocalContext.current
-    var requestResult by remember { mutableStateOf("not tried") }
+    var requestResult by remember { mutableStateOf("") }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        requestResult = if (result.resultCode == android.app.Activity.RESULT_OK) "granted" else "not granted (result ${result.resultCode})"
+        requestResult = if (result.resultCode == android.app.Activity.RESULT_OK) "" else "Android did not grant it (result ${result.resultCode})"
     }
     val roles = context.getSystemService(RoleManager::class.java)
     val info = context.packageManager.getPackageInfo(context.packageName, 0)
     val held = remember(resumed, requestResult) { roles.isRoleHeld(RoleManager.ROLE_ASSISTANT) }
     val report = remember(resumed) { Report.last(context) }
-
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PairingForm()
-        SwipeSettings()
-        Button(onClick = { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }) { Text("Open Default apps") }
-        Button(onClick = {
-            try {
-                request.launch(roles.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
-            } catch (e: Exception) {
-                requestResult = "failed: $e"
+    var showReport by remember { mutableStateOf(false) }
+    val p = pagePalette()
+    val scheme = (if (p.dark) darkColorScheme() else androidx.compose.material3.lightColorScheme()).copy(
+        primary = p.accent, onPrimary = p.page, background = p.page, onBackground = p.pageInk, surface = p.page, onSurface = p.pageInk,
+        surfaceVariant = p.field, onSurfaceVariant = p.muted, outline = p.rule,
+    )
+    MaterialTheme(colorScheme = scheme) {
+        Surface(Modifier.fillMaxSize(), color = p.page, contentColor = p.pageInk) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(28.dp),
+            ) {
+                Section("Connection", p) { PairingForm(p) }
+                Section("Swipes on June's header", p) { SwipeSettings(p) }
+                Section("Assistant", p) {
+                    Setting("June is the assistant app", if (held) "yes" else "no", p)
+                    if (requestResult.isNotEmpty()) Text(requestResult, style = MaterialTheme.typography.bodySmall, color = p.accent)
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }) { Text("Default apps") }
+                        if (!held) Button(onClick = {
+                            try {
+                                request.launch(roles.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
+                            } catch (e: Exception) {
+                                requestResult = "The request failed: $e"
+                            }
+                        }) { Text("Make June the assistant") }
+                    }
+                }
+                Section("About", p) {
+                    Setting("Installed", stamp(info.firstInstallTime), p)
+                    Setting("Updated", stamp(info.lastUpdateTime), p)
+                    Setting("Last invocation", if (showReport) "hide" else "show", p) { showReport = !showReport }
+                    if (showReport) Text(report, Modifier.padding(top = 8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.muted)
+                }
             }
-        }) { Text("Request assistant role") }
-        Text(
-            listOf(
-                "Assistant role held: $held",
-                "Role request: $requestResult",
-                "Installed: ${Instant.ofEpochMilli(info.firstInstallTime)}",
-                "Updated: ${Instant.ofEpochMilli(info.lastUpdateTime)}",
-            ).joinToString("\n"),
-        )
-        Text("Last invocation:", style = MaterialTheme.typography.titleSmall)
-        Text(report, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
-/**
- * The Terminal and Editor apps June opens from her tab bar and agenda widget, followed by what a swipe up or down on
- * June's header does (Swipes.kt) in the sheet and the full screen.
- */
+/** A group of settings under its name, on a card. */
 @Composable
-private fun SwipeSettings() {
+private fun Section(title: String, p: Look.Palette, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title.uppercase(), style = p.type.label.copy(color = p.muted))
+        val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+        Column(
+            Modifier.fillMaxWidth().background(p.field, shape).border(1.dp, p.rule.copy(alpha = 0.5f), shape).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) { content() }
+    }
+}
+
+/** A setting's name and its value on one line; a tap does ON_TAP when given. */
+@Composable
+private fun Setting(name: String, value: String, p: Look.Palette, onTap: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = p.pageInk)
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = if (onTap != null) p.accent else p.muted)
+    }
+}
+
+private fun stamp(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+    .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", java.util.Locale.CANADA))
+
+/** What a swipe up or down on June's header does (Swipes.kt), in the sheet and the full screen. */
+@Composable
+private fun SwipeSettings(p: Look.Palette) {
     val context = LocalContext.current
     var changed by remember { mutableIntStateOf(0) }
-    var choosingSlot by remember { mutableStateOf<Swipes.AppSlot?>(null) }
-    var choosingDirection by remember { mutableStateOf<Swipes.Direction?>(null) }
-    Text("Apps", style = MaterialTheme.typography.titleMedium)
-    for (slot in Swipes.AppSlot.entries) {
-        val name = remember(changed) { Swipes.appLabel(context, Swipes.app(context, slot)) }
-        Row(Modifier.fillMaxWidth().clickable { choosingSlot = slot }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(slot.settingLabel, Modifier.weight(1f))
-            Text(name, color = MaterialTheme.colorScheme.primary)
-        }
-    }
-    // Where agent terminals open: inside June (TerminalPage.kt), or the Terminal app above and Termux for session links.
-    val embedded = remember(changed) { Terminals.embedded(context) }
-    Row(Modifier.fillMaxWidth().clickable { Terminals.setEmbedded(context, !embedded); changed++ }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Agent terminals", Modifier.weight(1f))
-        Text(if (embedded) "In June" else "Terminal app and Termux", color = MaterialTheme.colorScheme.primary)
-    }
-    val keyRow = remember(changed) { Terminals.keyRow(context) }
-    if (embedded) Row(Modifier.fillMaxWidth().clickable { Terminals.setKeyRow(context, !keyRow); changed++ }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Terminal key row", Modifier.weight(1f))
-        Text(if (keyRow) "Shown with the keyboard" else "Off", color = MaterialTheme.colorScheme.primary)
-    }
-    Text("Swipes on June's header", style = MaterialTheme.typography.titleMedium)
+    var choosing by remember { mutableStateOf<Swipes.Direction?>(null) }
     for (direction in Swipes.Direction.entries) {
         val name = remember(changed) { Swipes.label(context, Swipes.get(context, direction)) }
-        Row(Modifier.fillMaxWidth().clickable { choosingDirection = direction }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(direction.label, Modifier.weight(1f))
-            Text(name, color = MaterialTheme.colorScheme.primary)
-        }
+        Setting(direction.label, name, p) { choosing = direction }
     }
-    choosingSlot?.let { slot ->
-        val apps = remember { Swipes.apps(context) }
+    choosing?.let { direction ->
         AlertDialog(
-            onDismissRequest = { choosingSlot = null },
+            onDismissRequest = { choosing = null },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { choosingSlot = null }) { Text("Cancel") } },
-            title = { Text(slot.settingLabel) },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                    items(apps, key = { it.first }) { (pkg, label) ->
-                        Choice(label, pkg) {
-                            Swipes.setApp(context, slot, pkg)
-                            changed++
-                            choosingSlot = null
-                        }
-                    }
-                }
-            },
-        )
-    }
-    choosingDirection?.let { direction ->
-        val actions = listOf(Swipes.Action.None, Swipes.Action.Full, Swipes.Action.Close)
-        AlertDialog(
-            onDismissRequest = { choosingDirection = null },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { choosingDirection = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { choosing = null }) { Text("Cancel") } },
             title = { Text(direction.label) },
             text = {
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                    items(actions) { action ->
-                        Choice(Swipes.label(context, action), null) {
-                            Swipes.set(context, direction, action)
-                            changed++
-                            choosingDirection = null
-                        }
-                    }
+                Column {
+                    for (action in listOf(Swipes.Action.None, Swipes.Action.Full, Swipes.Action.Close)) Text(
+                        Swipes.label(context, action),
+                        Modifier.fillMaxWidth().clickable { Swipes.set(context, direction, action); changed++; choosing = null }.padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
             },
         )
     }
-}
-
-/** One choice in the swipe picker, with the app's icon when it is an app. */
-@Composable
-private fun Choice(label: String, pkg: String?, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val size = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.roundToPx() }
-    val icon = remember(pkg) {
-        pkg?.let { runCatching { context.packageManager.getApplicationIcon(it).toImage(size) }.getOrNull() }
-    }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Image(icon, null, Modifier.size(32.dp)) else Spacer(Modifier.size(32.dp))
-        Text(label, Modifier.padding(start = 12.dp))
-    }
-}
-
-private fun android.graphics.drawable.Drawable.toImage(px: Int): androidx.compose.ui.graphics.ImageBitmap {
-    val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
-    setBounds(0, 0, px, px)
-    draw(android.graphics.Canvas(bitmap))
-    return bitmap.asImageBitmap()
 }
 
 /**
  * Pairing: June's address and this phone's token from `june device add app` (or any name) on the daemon's host. The
- * token is shown only as whether one is saved; pasting a new one replaces it.
+ * token is shown only as whether one is saved; pasting a new one replaces it. Once paired, the form folds into one line,
+ * the address, opened by a tap (Jon, 2026-12-11: rarely touched, but still needed).
  */
 @Composable
-private fun PairingForm() {
+private fun PairingForm(p: Look.Palette) {
     val context = LocalContext.current
     val saved = remember { Pairing.load(context) }
     var url by remember { mutableStateOf(saved?.url.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var paired by remember { mutableStateOf(saved != null) }
-    Text("Pairing", style = MaterialTheme.typography.titleMedium)
-    Text(if (paired) "This phone has a token saved." else "Enter June’s address and the token from `june device add NAME`.")
+    var editing by remember { mutableStateOf(saved == null) }
+    Setting(
+        if (paired) "Paired with" else "Not paired",
+        if (editing && paired) "done" else url.removePrefix("wss://").removePrefix("ws://").trimEnd('/').ifEmpty { "set up" }, p,
+    ) { if (paired) editing = !editing }
+    if (editing) {
+    if (!paired) Text("Enter June’s address and the token from `june device add NAME`.", style = MaterialTheme.typography.bodyMedium, color = p.muted)
     OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("June's address") }, singleLine = true)
     OutlinedTextField(
         token, { token = it }, Modifier.fillMaxWidth(), label = { Text(if (paired) "New token" else "Token") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A new pairing lets a refused outbox go again.
-        Button(onClick = { Pairing.save(context, Pairing(url, token)); token = ""; paired = true; Delivery.paired(context) }, enabled = url.isNotBlank() && token.isNotBlank()) { Text("Save") }
+        Button(onClick = { Pairing.save(context, Pairing(url, token)); token = ""; paired = true; editing = false; Delivery.paired(context) }, enabled = url.isNotBlank() && token.isNotBlank()) { Text("Save") }
         OutlinedButton(onClick = { Pairing.clear(context); paired = false }, enabled = paired) { Text("Forget") }
+    }
     }
     // The outbox (Delivery.kt) in a file an older June cannot read: install an older build only while this says none.
     androidx.compose.runtime.LaunchedEffect(Unit) { Delivery.refresh(context) }
     val waiting = Delivery.entries.count { it.state != QueuedEntry.ACCEPTED }
     Text(
         if (waiting == 0) "Nothing waiting to send." else "$waiting ${if (waiting == 1) "message" else "messages"} waiting to send. Install an older June only once this says nothing waits.",
-        style = MaterialTheme.typography.bodySmall,
+        Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted,
     )
 }

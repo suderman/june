@@ -95,12 +95,12 @@ import org.json.JSONObject
  * AgentsSections). The outer two open June's terminal and editor, or the apps where the work is watched and edited.
  * The floor counts what needs the user.
  */
-private enum class Tab(val label: String, val page: Int?, val slot: Swipes.AppSlot?) {
-    Terminal("terminal", null, Swipes.AppSlot.Terminal),
-    Agents("floor", AgentsSections.size - 1, null),
-    Chat("june", AgentsSections.size, null),
-    Projects("desk", AgentsSections.size + 1, null),
-    Editor("editor", null, Swipes.AppSlot.Editor),
+private enum class Tab(val label: String, val page: Int?) {
+    Terminal("terminal", null),
+    Agents("floor", AgentsSections.size - 1),
+    Chat("june", AgentsSections.size),
+    Projects("desk", AgentsSections.size + 1),
+    Editor("editor", null),
 }
 
 /** Height of the bottom tab bar, shared with Sheet so content rests above it until the keyboard rises past it. */
@@ -226,11 +226,9 @@ fun Tabs(
                         }) else null,
                     ) {
                         tab.page?.let(onPage)
-                        // Terminal opens June's own terminal page when terminals open in June (Terminals.embedded), else its app.
-                        if (tab == Tab.Terminal && onTerminal != null && Terminals.embedded(context)) onTerminal()
-                        // Editor opens June's terminal Emacs, on her host, when she offers it; else its app.
-                        else if (tab == Tab.Editor && onEditor != null && onEditor()) Unit
-                        else tab.slot?.let { slot -> Swipes.openSlot(context, slot)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } }
+                        // Terminal opens June's own terminal page; Editor her terminal Emacs, on her host.
+                        if (tab == Tab.Terminal) onTerminal?.invoke()
+                        else if (tab == Tab.Editor) onEditor?.invoke()
                     }
                     .semantics {
                         contentDescription = tab.label
