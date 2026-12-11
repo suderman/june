@@ -2,10 +2,10 @@
 // window), the bar keeps the five as named pills, each pair under the column it switches (terminal and floor under the
 // floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
 // three columns (Jon, 2026-12-10). There the three columns' pills all show as on unless a terminal covers them.
-// Back and forward (History.qml) sit at the bar's outer ends, left of the terminal and right of the editor (Jon,
-// 2026-12-11, trying them there after a night either side of June): in the narrow bar as two more slots, seven in all,
-// and wide as two small pills wherever GROUPS puts "back" and "forward". A press and hold or a right-click on one opens
-// its menu (HistoryMenu.qml), the places that way, to jump straight to one.
+// Back and forward (History.qml) sit either side of June, where there is more room than at the bar's ends (Jon,
+// 2026-12-11, back from a morning at the ends): in the narrow bar as two more slots, seven in all, and wide as two small
+// pills beside June's, wherever GROUPS puts "back" and "forward". A press and hold or a right-click on one opens its
+// menu (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
 import QtQuick
 import QtQuick.Controls
 
@@ -66,8 +66,8 @@ Item {
     back: { kind: "back", tip: "Back (b, Alt+b, Alt+←) · hold or right-click for the list", nav: "back" },
     forward: { kind: "forward", tip: "Forward (f, Alt+f, Alt+→) · hold or right-click for the list", nav: "forward" },
   })
-  // The narrow bar's slots: the five pages, back and forward at either end.
-  readonly property var slots: [arrows.back, items[0], items[1], items[2], items[3], items[4], arrows.forward]
+  // The narrow bar's slots: the five pages, back and forward either side of June.
+  readonly property var slots: [items[0], items[1], arrows.back, items[2], arrows.forward, items[3], items[4]]
   function enabledNav(nav) { return nav === "back" ? canBack : nav === "forward" ? canForward : true; }
   function pick(item) {
     if (item.nav === "back") { if (canBack) bar.back(); }

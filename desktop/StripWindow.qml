@@ -804,9 +804,9 @@ FloatingWindow {
     anchors.bottomMargin: 8
     height: visible ? 48 : 0
     groups: [
-      { x: wideAgents.x, width: wideAgents.width, kinds: ["back", "terminal", "agents"] },
-      { x: column.x, width: column.width, kinds: ["chat"] },
-      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor", "forward"] },
+      { x: wideAgents.x, width: wideAgents.width, kinds: ["terminal", "agents"] },
+      { x: column.x, width: column.width, kinds: ["back", "chat", "forward"] },
+      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor"] },
     ]
     tab: win.focusColumn
     needs: win.shell.agentsView.needs.length

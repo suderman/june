@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +32,13 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -98,10 +104,12 @@ private enum class Tab(val label: String, val page: Int?, val slot: Swipes.AppSl
 val TabsHeight = 58.dp
 
 /**
- * The bottom bar: the five pages, with back and forward (Nav.kt) at its ends, left of the terminal and right of the
- * editor (Jon, 2026-12-11), seven slots in all, as the desktop's narrow bar has them (NavBar.qml); an arrow with nowhere
- * to go is dimmed and does nothing. A long press on an arrow opens its MENU, the places that way, the nearest at the
- * foot by the arrow, and a choice jumps there (onJump).
+ * The bottom bar: the five pages, on a rocker for back and forward (Nav.kt), which have no buttons of their own (Jon,
+ * 2026-12-11: seven slots were cramped). Dragging the bar right uncovers a back arrow at its left, and left a forward
+ * arrow at its right, whose ring fills as it comes; past ROCKER_REACH the arrow turns solid with a tick, and letting go
+ * there steps. Held there, still, for ROCKER_HOLD the list of the places that way drops up from the arrow (MENU, the
+ * nearest at its foot), and letting go leaves it open to pick one (onJump). With nowhere to go a side gives a little and
+ * never arms. A tap on a page is a tap as before; TalkBack has the steps and lists as actions on the bar.
  */
 @Composable
 fun Tabs(
@@ -110,52 +118,108 @@ fun Tabs(
     menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {}, onPage: (Int) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    @Composable
-    fun androidx.compose.foundation.layout.RowScope.Arrow(back: Boolean, usable: Boolean, go: () -> Unit) {
-        var open by remember { mutableStateOf(false) }
-        val entries = if (open) menu(if (back) -1 else 1) else emptyList()
-        Box(
-            Modifier.weight(1f).height(52.dp)
-                .combinedClickable(
-                    enabled = usable,
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
-                    onLongClick = { open = true },
-                    onClick = go,
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // How far the bar has rocked, in px: right (positive) uncovers back, left forward.
+    var shift by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var armed by remember { mutableStateOf(0) }
+    // The side whose list is open: -1 back, 1 forward.
+    var listed by remember { mutableStateOf(0) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val reach = with(density) { ROCKER_REACH.toPx() }
+    val latestBack by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val latestForward by androidx.compose.runtime.rememberUpdatedState(onForward)
+    val usable = { side: Int -> if (side < 0) canBack else canForward }
+    val rock = Modifier.pointerInput(canBack, canForward, reach) {
+        val give = 28.dp.toPx()
+        val still = 10.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var drag = 0f
+            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> change.consume(); drag = over } ?: return@awaitEachGesture
+            val id = start.id
+            fun place() {
+                // Right is back's side (-1), left forward's (1); a side with nowhere to go gives a little, and past the
+                // reach the bar follows at a third, so the arrow stays in view.
+                val side = if (drag > 0) -1 else 1
+                val d = kotlin.math.abs(drag)
+                val moved = if (!usable(side)) give * (1 - 1 / (1 + d / give / 2)) else if (d <= reach) d else reach + (d - reach) / 3
+                shift = if (drag > 0) moved else -moved
+                val now = if (usable(side) && d >= reach) side else 0
+                if (now != armed) {
+                    armed = now
+                    if (now != 0) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                }
+            }
+            place()
+            // Where the finger last settled while armed, and when: held there for ROCKER_HOLD, the list opens.
+            var anchor = drag
+            var since = start.uptimeMillis
+            while (true) {
+                val wait = if (armed != 0 && listed == 0) maxOf(1L, ROCKER_HOLD - (android.os.SystemClock.uptimeMillis() - since)) else Long.MAX_VALUE
+                val event = withTimeoutOrNull(wait) { awaitPointerEvent() }
+                if (event == null) {
+                    listed = armed
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    continue
+                }
+                val change = event.changes.firstOrNull { it.id == id } ?: break
+                if (!change.pressed) break
+                if (listed == 0) {
+                    drag += change.positionChange().x
+                    place()
+                    if (armed == 0 || kotlin.math.abs(drag - anchor) > still) { anchor = drag; since = change.uptimeMillis }
+                }
+                change.consume()
+            }
+            val step = if (listed == 0) armed else 0
+            armed = 0
+            scope.launch { androidx.compose.animation.core.animate(shift, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f)) { v, _ -> shift = v } }
+            if (step < 0) latestBack() else if (step > 0) latestForward()
+        }
+    }
+    val back = { if (canBack) onBack() }
+    val forward = { if (canForward) onForward() }
+    Box(
+        Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp).then(rock)
+            .semantics {
+                customActions = listOfNotNull(
+                    if (canBack) androidx.compose.ui.semantics.CustomAccessibilityAction("Back") { back(); true } else null,
+                    if (canForward) androidx.compose.ui.semantics.CustomAccessibilityAction("Forward") { forward(); true } else null,
+                    if (canBack) androidx.compose.ui.semantics.CustomAccessibilityAction("Places back") { listed = -1; true } else null,
+                    if (canForward) androidx.compose.ui.semantics.CustomAccessibilityAction("Places forward") { listed = 1; true } else null,
                 )
-                .semantics { contentDescription = if (back) "Back" else "Forward"; role = Role.Button },
-            contentAlignment = Alignment.Center,
-        ) {
-            val ink = palette.muted.copy(alpha = if (usable) 1f else 0.35f)
-            Canvas(Modifier.size(22.dp)) {
-                scale(size.width / 24f, pivot = Offset.Zero) {
-                    val xs = if (back) floatArrayOf(14.5f, 8.5f, 14.5f) else floatArrayOf(9.5f, 15.5f, 9.5f)
-                    drawPath(
-                        Path().apply { moveTo(xs[0], 6f); lineTo(xs[1], 12f); lineTo(xs[2], 18f) }, ink,
-                        style = Stroke(1.8f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+            },
+    ) {
+        // Underneath: each side's arrow, centred in the gap the bar leaves, and the anchor its list drops up from.
+        for (side in listOf(-1, 1)) {
+            val gap = if (side < 0) maxOf(0f, shift) else maxOf(0f, -shift)
+            val gapDp = with(density) { gap.toDp() }
+            Box(
+                Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).width(maxOf(gapDp, 44.dp)).height(52.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (gap > 0.5f) RockerArrow(back = side < 0, progress = (gap / reach).coerceIn(0f, 1f), armed = armed == side, usable = usable(side), palette = palette)
+                val entries = if (listed == side) menu(side) else emptyList()
+                androidx.compose.material3.DropdownMenu(
+                    expanded = listed == side && entries.isNotEmpty(),
+                    onDismissRequest = { listed = 0 },
+                    containerColor = palette.page,
+                    modifier = Modifier.widthIn(max = 300.dp),
+                ) {
+                    for (e in entries) androidx.compose.material3.DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(e.title, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                if (e.detail.isNotEmpty()) Text(e.detail, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        },
+                        onClick = { listed = 0; onJump(e.index) },
                     )
                 }
             }
-            androidx.compose.material3.DropdownMenu(
-                expanded = open && entries.isNotEmpty(),
-                onDismissRequest = { open = false },
-                containerColor = palette.page,
-                modifier = Modifier.widthIn(max = 300.dp),
-            ) {
-                for (e in entries) androidx.compose.material3.DropdownMenuItem(
-                    text = {
-                        androidx.compose.foundation.layout.Column {
-                            Text(e.title, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            if (e.detail.isNotEmpty()) Text(e.detail, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                    },
-                    onClick = { open = false; onJump(e.index) },
-                )
-            }
         }
-    }
-    Row(Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Arrow(back = true, usable = canBack, go = onBack)
+    Row(Modifier.fillMaxSize().graphicsLayer { translationX = shift }, verticalAlignment = Alignment.CenterVertically) {
         for (tab in Tab.entries) {
             val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
                 (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
@@ -188,7 +252,29 @@ fun Tabs(
                 )
             }
         }
-        Arrow(back = false, usable = canForward, go = onForward)
+    }
+    }
+}
+
+/** How far the bar rocks to arm a step, and how long it is held there, still, to open the list instead. */
+private val ROCKER_REACH = 72.dp
+private const val ROCKER_HOLD = 450L
+
+/** The arrow under the rocker: a ring that fills as the bar uncovers it, solid once a release would step. */
+@Composable
+private fun RockerArrow(back: Boolean, progress: Float, armed: Boolean, usable: Boolean, palette: Look.Palette) {
+    val ink = if (usable) palette.pageInk else palette.muted.copy(alpha = 0.35f)
+    Canvas(Modifier.size(34.dp).graphicsLayer { alpha = 0.3f + 0.7f * progress; scaleX = 0.75f + 0.25f * progress; scaleY = scaleX }) {
+        val r = size.minDimension / 2
+        val line = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        if (armed) drawCircle(ink, r)
+        else {
+            drawCircle(ink.copy(alpha = ink.alpha * 0.25f), r - line.width / 2, style = line)
+            drawArc(ink, -90f, 360f * progress, false, Offset(line.width / 2, line.width / 2), Size(size.width - line.width, size.height - line.width), style = line)
+        }
+        val u = size.width / 24f
+        val xs = if (back) floatArrayOf(13.5f, 9.5f, 13.5f) else floatArrayOf(10.5f, 14.5f, 10.5f)
+        drawPath(Path().apply { moveTo(xs[0] * u, 8f * u); lineTo(xs[1] * u, 12f * u); lineTo(xs[2] * u, 16f * u) }, if (armed) palette.page else ink, style = line)
     }
 }
 
