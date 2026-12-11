@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, panelOf, panels, previewKind, readInput, stepDay, noteText } from "../desktop/strip.mjs";
-import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
+import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
 import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
@@ -784,7 +784,16 @@ test("behind her: a cutaway while tools run, a calm ground or a rare face's effe
 	assert.equal(scene.nodes.length, 2, "the run's calls as a chain");
 	assert.equal(scene.nodes[1].fill, "#86e08f", "coloured by status");
 	assert.equal(backdrop(panels([user("u1"), june("a1", "thinking...")])[0], { live: true }).kind, "room", "no calls yet: her room");
-	assert.equal(backdrop(digging[0], { live: false }).kind, "room", "settled, the cutaway goes");
+	assert.equal(backdrop(digging[0], { live: false }).kind, "room", "settled, a run of two calls leaves her room");
+	const busy = panels([user("u1", "look around"), tool("t2", "notmuch_search", "query=x", "done"), tool("t3", "read", "path=/a/b.org", "done"), tool("t4", "work", "task=triage", "error"), june("a2", "Done.")]);
+	assert.equal(busy.length, 1);
+	assert.deepEqual(peakRun(busy[0]).map((t) => t.id), ["t2", "t3", "t4"], "the run before her words");
+	const runs = { elements: [{ kind: "tools", items: [tool("x1")] }, { kind: "june", text: "a" }, { kind: "tools", items: [tool("x2"), tool("x3")] }, { kind: "june", text: "b" }, { kind: "tools", items: [tool("x4")] }] };
+	assert.deepEqual(peakRun(runs).map((t) => t.id), ["x2", "x3"], "the busiest run between her words");
+	const kept = backdrop(busy[0], { live: false });
+	assert.deepEqual([kept.kind, kept.scene, kept.settled, kept.tools.length], ["cutaway", "delegating", true, 3], "settled, a run of three or more stays as its peak moment");
+	assert.equal(cutaway(kept, 600, 300).nodes[2].fill, "#ff8f80", "coloured by how its calls ended");
+	assert.equal(backdrop({ ...busy[0], elements: [...busy[0].elements.slice(0, -1), { ...busy[0].elements.at(-1), expression: "serious" }] }).kind, "calm", "a picked face's own effect still wins");
 
 	const faced = (expression) => panels([user("u1"), { ...june("a1", "ok"), expression }])[0];
 	assert.deepEqual(backdrop(faced("surprised")), { kind: "abstract", pattern: "focus" });
@@ -1253,6 +1262,10 @@ test("the strip is composed the same way on every client: sides and poses kept o
 	const settled = streaming.slice(0, 5).concat([{ kind: "assistant", id: "a3", text: "busy" }]);
 	assert.equal(composeStrip(panels(settled), { running: false }, poses, memory, true)[2].pose.id, memory.livePoses[live[2].id]);
 	assert.ok(composeStrip(panels(settled), { running: false }, poses, memory, false)[2].pose);
+	// Settled without a picked face after real work: she keeps working, not a listening stand-in.
+	const worked = [{ kind: "user", id: "u9", text: "dig" }, ...[1, 2, 3].map((k) => ({ kind: "tool", id: "t" + k, name: "read", summary: "x", status: "done" })), { kind: "assistant", id: "a9", text: "found it" }];
+	const working = composeStrip(panels(worked), { running: false }, poses, { sides: {}, poseIds: {}, livePoses: {} });
+	assert.equal(working[0].pose.id, choosePose(poses, { activity: "working", expression: "curious" }, "", working[0].id, null).id);
 });
 
 test("recorded art and legacy stand-ins survive view-window changes, inventory order, and later additions", () => {

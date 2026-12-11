@@ -44,6 +44,13 @@ class ConversationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // June's icon while her task began from a link or a notification (june://, ntfy) would stack a fresh screen, on
+        // chat, over the one she was on, since this activity launches in standard mode: finish it, and the screen under
+        // it shows as it was, as the launcher means (found testing june://back on gem, 2026-12-05).
+        if (!isTaskRoot && intent?.action == Intent.ACTION_MAIN && intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true) {
+            finish()
+            return
+        }
         // The unsent draft, from disk if the process is new, before the composer reads it.
         Outbox.open(this)
         link = Link(this)

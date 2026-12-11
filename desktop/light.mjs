@@ -5,7 +5,7 @@
 // face, or, while she works, a cutaway of the work itself drawn from her tool calls. QML imports it and
 // test/desktop.test.mjs runs it under Node, so it is plain JavaScript as QML's engine knows it: no Array.prototype.at,
 // Object.hasOwn, or object spread. See "Light and backgrounds" in docs/interfaces.org.
-import { hash, picked } from "./compose.mjs";
+import { PEAK_CALLS, hash, peakRun, picked } from "./compose.mjs";
 import { DELEGATING } from "./live.mjs";
 import { narrate } from "./strip.mjs";
 
@@ -203,6 +203,9 @@ function working(panel) {
  * What stands behind June in a panel. `live` says the panel is the one she is working in now. One of:
  * - `{ kind: "cutaway", scene: "delegating" | "digging", tools }` while tool calls run, from those calls alone;
  * - `{ kind: "calm" }` or `{ kind: "abstract", pattern }` for a reply whose picked face asks for one;
+ * - settled, the cutaway of its peak run (compose.mjs peakRun) when that run made PEAK_CALLS calls or more, with
+ *   `settled: true`: still, as every cutaway is drawn, its calls coloured by how they ended, so it reads as work done
+ *   rather than work running (Jon, 2026-12-11);
  * - `{ kind: "room" }` otherwise.
  */
 export function backdrop(panel, { live = false } = {}) {
@@ -214,6 +217,8 @@ export function backdrop(panel, { live = false } = {}) {
 	const face = picked(panel);
 	if (face && CALM.includes(face.expression)) return { kind: "calm" };
 	if (face && ABSTRACT[face.expression]) return { kind: "abstract", pattern: ABSTRACT[face.expression] };
+	const peak = peakRun(panel);
+	if (peak.length >= PEAK_CALLS) return { kind: "cutaway", scene: peak.some((t) => DELEGATING.includes(t.name)) ? "delegating" : "digging", tools: peak, settled: true };
 	return { kind: "room" };
 }
 

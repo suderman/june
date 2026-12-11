@@ -238,6 +238,25 @@ function pickedReply(panel) {
 	return "";
 }
 
+/** How many calls a run needs for a settled panel to keep it as its peak moment (light.mjs backdrop, composeStrip). */
+export const PEAK_CALLS = 3;
+
+/**
+ * A settled panel's peak moment (Jon, 2026-12-11: the digging and delegating went when a panel settled): its busiest
+ * run of tool calls between her words, the latest of equals, or [] when none.
+ */
+export function peakRun(panel) {
+	let best = [];
+	let run = [];
+	for (const e of panel.elements ?? []) {
+		if (e.kind === "june") {
+			if (run.length > 0 && run.length >= best.length) best = run;
+			run = [];
+		} else if (e.kind === "tools") for (const t of e.items ?? []) run.push(t);
+	}
+	return run.length > 0 && run.length >= best.length ? run : best;
+}
+
 /** A stand-in request for a panel: a failure gets exasperation, a reply in progress curiosity, the rest a listening face. */
 export function standIn(panel, live) {
 	if (panel.elements.some((e) => e.kind === "burst")) return { expression: "exasperated" };
@@ -291,7 +310,9 @@ export function composeStrip(panels, state, poses, memory, holding = false) {
 					: (face.pose ? find(face.pose) : null) ?? choosePose(pool, face, "", p.id, held)
 				: hold
 					? find(memory.livePoses[p.id])
-					: choosePose(pool, standIn(p, false), "", p.id, held);
+					// A settled panel with no picked face that did real work (a long run's earlier panels) keeps her
+					// working, its peak moment, rather than a listening stand-in.
+					: choosePose(pool, peakRun(p).length >= PEAK_CALLS && !p.elements.some((e) => e.kind === "burst") ? { activity: "working", expression: "curious" } : standIn(p, false), "", p.id, held);
 		if (live && pose) memory.livePoses[p.id] = pose.id;
 		if (!pose && !live) {
 			pose = choosePose(pool, standIn(p, false), "", p.id, held);
