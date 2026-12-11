@@ -2,6 +2,8 @@
 // window), the bar keeps the five as named pills, each pair under the column it switches (terminal and floor under the
 // floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
 // three columns (Jon, 2026-12-10). There the three columns' pills all show as on unless a terminal covers them.
+// Back and forward (History.qml) sit either side of June: in the narrow bar as two more slots, seven in all, and wide as
+// two small pills beside June's, wherever GROUPS puts "back" and "forward" (Jon, 2026-12-10).
 import QtQuick
 import QtQuick.Controls
 
@@ -19,6 +21,10 @@ Item {
   readonly property bool wide: groups.length > 0
   signal chooseTab(string name)
   signal launch(string app)
+  property bool canBack: false
+  property bool canForward: false
+  signal back()
+  signal forward()
 
   implicitHeight: 48
   height: 48
@@ -41,8 +47,21 @@ Item {
     opacity: 0.12
   }
 
+  readonly property var arrows: ({
+    back: { kind: "back", tip: "Back (Alt+←)", nav: "back" },
+    forward: { kind: "forward", tip: "Forward (Alt+→)", nav: "forward" },
+  })
+  // The narrow bar's slots: the five pages, back and forward either side of June.
+  readonly property var slots: [items[0], items[1], arrows.back, items[2], arrows.forward, items[3], items[4]]
+  function enabledNav(nav) { return nav === "back" ? canBack : nav === "forward" ? canForward : true; }
+  function pick(item) {
+    if (item.nav === "back") { if (canBack) bar.back(); }
+    else if (item.nav === "forward") { if (canForward) bar.forward(); }
+    else if (item.page) bar.chooseTab(item.page);
+    else if (item.app) bar.launch(item.app);
+  }
   readonly property var labels: ({ terminal: "terminal", agents: "floor", chat: "june", projects: "desk", editor: "editor" })
-  function itemOf(kind) { return items.find(i => i.kind === kind); }
+  function itemOf(kind) { return arrows[kind] ?? items.find(i => i.kind === kind); }
   function wideOn(kind) {
     if (terminalOn) return kind === "terminal";
     if (editorOn) return kind === "editor";
@@ -64,14 +83,17 @@ Item {
             id: pill
             required property string modelData
             readonly property var item: bar.itemOf(modelData)
-            readonly property bool on: bar.wideOn(modelData)
+            readonly property bool arrow: Boolean(item.nav)
+            readonly property bool usable: bar.enabledNav(item.nav)
+            readonly property bool on: !arrow && bar.wideOn(modelData)
             objectName: "navPill-" + modelData
-            width: pillRow.implicitWidth + 28; height: 38
+            opacity: usable ? 1 : 0.35
+            width: arrow ? 38 : pillRow.implicitWidth + 28; height: 38
             Rectangle {
               anchors.fill: parent
               radius: Theme.consoleLook ? 0 : 12
               color: Theme.pageInk
-              opacity: pill.on ? 0.1 : pillHover.containsMouse ? 0.06 : 0
+              opacity: pill.on ? 0.1 : pillHover.containsMouse && pill.usable ? 0.06 : 0
               border.width: Theme.consoleLook && pill.on ? 1 : 0
               border.color: Theme.pageInk
             }
@@ -88,9 +110,10 @@ Item {
                 paper: Theme.paper
               }
               Words {
+                visible: !pill.arrow
                 anchors.verticalCenter: parent.verticalCenter
                 role: "button"
-                text: bar.labels[pill.modelData]
+                text: bar.labels[pill.modelData] ?? ""
                 color: pill.on || pillHover.containsMouse ? Theme.pageInk : Theme.muted
               }
               Badge {
@@ -106,11 +129,8 @@ Item {
               id: pillHover
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                if (pill.item.page) bar.chooseTab(pill.item.page);
-                else if (pill.item.app) bar.launch(pill.item.app);
-              }
+              cursorShape: pill.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+              onClicked: bar.pick(pill.item)
             }
             ToolTip.visible: pillHover.containsMouse
             ToolTip.delay: 500
@@ -125,12 +145,15 @@ Item {
     visible: !bar.wide
     anchors.fill: parent
     Repeater {
-      model: bar.wide ? [] : bar.items
+      model: bar.wide ? [] : bar.slots
       delegate: Item {
         required property var modelData
         readonly property bool selected: bar.terminalOn ? modelData.kind === "terminal" : bar.editorOn ? modelData.kind === "editor" : Boolean(modelData.page) && bar.tab === modelData.page
-        width: bar.width / bar.items.length
+        readonly property bool usable: bar.enabledNav(modelData.nav)
+        objectName: "navSlot-" + modelData.kind
+        width: bar.width / bar.slots.length
         height: bar.height
+        opacity: usable ? 1 : 0.35
 
         Rectangle {
           anchors.centerIn: parent
@@ -138,13 +161,14 @@ Item {
           height: 36
           radius: 10
           color: Theme.pageInk
-          opacity: hover.containsMouse ? 0.08 : 0
+          opacity: hover.containsMouse && usable ? 0.08 : 0
         }
 
         TabIcon {
           anchors.centerIn: parent
-          width: 24
-          height: 24
+          // The arrows a little smaller than the pages' icons, so the five still read as the bar.
+          width: modelData.nav ? 20 : 24
+          height: modelData.nav ? 20 : 24
           kind: modelData.kind
           on: selected
           ink: selected || hover.containsMouse ? Theme.pageInk : Theme.muted
@@ -176,11 +200,8 @@ Item {
           id: hover
           anchors.fill: parent
           hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: {
-            if (modelData.page) bar.chooseTab(modelData.page);
-            else if (modelData.app) bar.launch(modelData.app);
-          }
+          cursorShape: usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onClicked: bar.pick(modelData)
         }
 
         ToolTip.visible: hover.containsMouse

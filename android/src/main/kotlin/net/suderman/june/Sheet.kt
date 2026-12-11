@@ -159,7 +159,10 @@ internal val LocalSheetCover = androidx.compose.runtime.staticCompositionLocalOf
 internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val cover = LocalSheetCover.current
-    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false, onBack = onDismiss)
+    // Back steps back through the screen's places (Nav.kt) when there is somewhere to go, which puts this sheet away
+    // when it was opened from the place before, and goes where the user came from when it was opened with a page.
+    val nav = LocalNav.current
+    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false) { if (nav == null || !nav.back()) onDismiss() }
     val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
     val token = remember { Any() }
     androidx.compose.runtime.DisposableEffect(cover, open) {

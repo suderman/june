@@ -1,5 +1,6 @@
 // One of June's five Muse-style navigation icons drawn on a 24-unit grid, matching the phone's Boards.kt tabIcon:
-// terminal (command prompt), agents (robot head), chat (June's moon and pearl), projects (checkbox), editor (pen on paper).
+// terminal (command prompt), agents (robot head), chat (June's moon and pearl), projects (checkbox), editor (pen on paper);
+// and back and forward through where the user has been (History.qml), a chevron each.
 import QtQuick
 
 Canvas {
@@ -118,6 +119,10 @@ Canvas {
       ctx.strokeStyle = icon.ink;
       ctx.stroke();
       poly(icon.ink, [17.94, 5.24, 20.06, 7.36]);
+    } else if (icon.kind === "back") {
+      poly(icon.ink, [14.5, 6, 8.5, 12, 14.5, 18]);
+    } else if (icon.kind === "forward") {
+      poly(icon.ink, [9.5, 6, 15.5, 12, 9.5, 18]);
     }
   }
 }

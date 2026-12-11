@@ -662,6 +662,7 @@ export function helpSections(surface, column, sheet) {
 		["[ / ]", "prev / next lens (June: day)"],
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
+		["Alt+← / →", "back / forward through where you have been (the mouse's back / forward too)"],
 		["n / p", "next / prev heading"],
 		["j / k", "step down / up"],
 		["N / P", "page down / up"],

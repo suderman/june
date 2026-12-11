@@ -35,6 +35,8 @@ class ConversationActivity : ComponentActivity() {
     companion object {
         /** Bumped when Jon summons June while this screen is in front (JuneSession): its text field takes focus. */
         var summoned by mutableIntStateOf(0)
+        /** Back and forward through the screen's places (Nav.kt), kept through the screen's being made again. */
+        val nav = Nav()
     }
 
     private lateinit var link: Link
@@ -87,11 +89,13 @@ class ConversationActivity : ComponentActivity() {
                             if (locked) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Unlock to talk to June", style = MaterialTheme.typography.headlineSmall) }
                             } else {
-                                Sheet(
-                                    link, settings = { startActivity(android.content.Intent(this@ConversationActivity, MainActivity::class.java)) },
-                                    header = Modifier.swipeHandle(swipe, allowed, act),
-                                    summoned = summoned,
-                                )
+                                androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav) {
+                                    Sheet(
+                                        link, settings = { startActivity(android.content.Intent(this@ConversationActivity, MainActivity::class.java)) },
+                                        header = Modifier.swipeHandle(swipe, allowed, act),
+                                        summoned = summoned,
+                                    )
+                                }
                             }
                         }
                     }

@@ -117,6 +117,16 @@ Item {
     Qt.callLater(focusScreen);
   }
 
+  // The session a step back or forward returns to (History.qml), shown as an asked one is, listed or not; its key, for
+  // the window's place.
+  function showTarget(t) {
+    target = t;
+    editing = "";
+    asked = true;
+    choosing = false;
+  }
+  readonly property string targetKey: target ? JSON.stringify({ host: target.host ?? "", terminal: target.terminal ?? "", link: target.link ?? "" }) : ""
+
   signal close()
   signal external(string host, string terminal, string link)
   signal unavailable()

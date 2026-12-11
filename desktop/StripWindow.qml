@@ -10,6 +10,7 @@ import Quickshell
 import "desktop.mjs" as Desktop
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
+import "history.mjs" as Hist
 
 FloatingWindow {
   id: win
@@ -310,6 +311,39 @@ FloatingWindow {
     win.shell.windowEditorOpen = false;
     if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
   }
+  // Where the window is, for back and forward (History.qml, history.mjs), as the overlay keeps its own (shell.qml).
+  readonly property var place: Object.assign({
+    page: win.shell.windowTerminalOpen ? "terminal" : win.shell.windowEditorOpen ? "editor" : win.layout.columns ? "columns" : win.tab,
+    focus: win.layout.columns ? win.focusColumn : "",
+    day: win.shell.past?.date ?? "",
+    juneSheet: win.shell.pageOpen ? "open" : "",
+    terminal: win.shell.windowTerminalOpen ? windowTerminal.targetKey : "",
+    terminalTask: win.shell.windowTerminalOpen ? windowTerminal.taskKey : "",
+  }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard()))
+  readonly property alias history: windowHistory
+  History {
+    id: windowHistory
+    place: win.place
+    layout: win.layout.columns ? "wide" : "narrow"
+    onRestore: p => win.goTo(p)
+  }
+  function goTo(p) {
+    if (p.page === "terminal") {
+      win.shell.openTerminal(true);
+      if (p.terminal) windowTerminal.showTarget(JSON.parse(p.terminal));
+      windowTerminal.taskKey = p.terminalTask ?? "";
+    } else if (p.page === "editor") {
+      if (win.shell.editorAsk) win.shell.showEditor(true); else win.shell.openEditor(true);
+    } else win.showPage(p.page === "columns" ? (p.focus || "chat") : p.page);
+    win.shell.pageOpen = p.juneSheet === "open";
+    if (win.layout.columns && p.focus) win.focusColumn = p.focus;
+    Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
+    if ((win.shell.past?.date ?? "") !== (p.day ?? "")) { if (p.day) win.shell.openDay(p.day); else win.shell.backToToday(); }
+    if (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen) win.keysBack();
+  }
+  // Back and forward, as a browser's; inside the terminal the program keeps Alt+← and Alt+→.
+  Shortcut { sequence: "Alt+Left"; onActivated: windowHistory.back() }
+  Shortcut { sequence: "Alt+Right"; onActivated: windowHistory.forward() }
   Shortcut { sequence: "Alt+5"; onActivated: win.pageKey(5) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
@@ -339,6 +373,15 @@ FloatingWindow {
   }
   Shortcut { sequences: ["Right", "PgDown"]; enabled: preview.paging || preview.stepping; onActivated: preview.next() }
   Shortcut { sequences: ["Left", "PgUp"]; enabled: preview.paging || preview.stepping; onActivated: preview.previous() }
+
+  // A mouse's back and forward buttons, anywhere in the window; other buttons pass on.
+  Item {
+    anchors.fill: parent
+    TapHandler {
+      acceptedButtons: Qt.BackButton | Qt.ForwardButton
+      onTapped: (point, button) => { if (button === Qt.BackButton) windowHistory.back(); else windowHistory.forward(); }
+    }
+  }
 
   // The column the strip lives in: the window's width, up to the desktop client's, centred on a wide window.
   Item {
@@ -625,6 +668,10 @@ FloatingWindow {
       needs: win.shell.agentsView.needs.length
       terminalOn: win.shell.windowTerminalOpen
       editorOn: win.shell.windowEditorOpen
+      canBack: windowHistory.canBack
+      canForward: windowHistory.canForward
+      onBack: windowHistory.back()
+      onForward: windowHistory.forward()
       onChooseTab: name => {
         // From the terminal, a tab only leaves it for that page.
         if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
@@ -736,13 +783,17 @@ FloatingWindow {
     height: visible ? 48 : 0
     groups: [
       { x: wideAgents.x, width: wideAgents.width, kinds: ["terminal", "agents"] },
-      { x: column.x, width: column.width, kinds: ["chat"] },
+      { x: column.x, width: column.width, kinds: ["back", "chat", "forward"] },
       { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor"] },
     ]
     tab: win.focusColumn
     needs: win.shell.agentsView.needs.length
     terminalOn: win.shell.windowTerminalOpen
     editorOn: win.shell.windowEditorOpen
+    canBack: windowHistory.canBack
+    canForward: windowHistory.canForward
+    onBack: windowHistory.back()
+    onForward: windowHistory.forward()
     onChooseTab: name => {
       if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
       else if (win.focusColumn === name) {
@@ -769,6 +820,7 @@ FloatingWindow {
   // The Terminal tab, over the whole window until closed (TerminalOverlay.qml): a page above the tab bar, which the wide
   // layout keeps too.
   TerminalOverlay {
+    id: windowTerminal
     anchors.fill: parent
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
     docked: true

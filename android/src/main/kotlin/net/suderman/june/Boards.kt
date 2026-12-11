@@ -96,11 +96,45 @@ private enum class Tab(val label: String, val page: Int?, val slot: Swipes.AppSl
 /** Height of the bottom tab bar, shared with Sheet so content rests above it until the keyboard rises past it. */
 val TabsHeight = 58.dp
 
+/**
+ * The bottom bar: the five pages, with back and forward (Nav.kt) either side of June, seven slots in all, as the
+ * desktop's narrow bar has them (NavBar.qml); an arrow with nowhere to go is dimmed and does nothing.
+ */
 @Composable
-fun Tabs(page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null, onPage: (Int) -> Unit) {
+fun Tabs(
+    page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null,
+    canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {}, onPage: (Int) -> Unit,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    @Composable
+    fun androidx.compose.foundation.layout.RowScope.Arrow(back: Boolean, usable: Boolean, go: () -> Unit) {
+        Box(
+            Modifier.weight(1f).height(52.dp)
+                .clickable(
+                    enabled = usable,
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                    onClick = go,
+                )
+                .semantics { contentDescription = if (back) "Back" else "Forward"; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            val ink = palette.muted.copy(alpha = if (usable) 1f else 0.35f)
+            Canvas(Modifier.size(22.dp)) {
+                scale(size.width / 24f, pivot = Offset.Zero) {
+                    val xs = if (back) floatArrayOf(14.5f, 8.5f, 14.5f) else floatArrayOf(9.5f, 15.5f, 9.5f)
+                    drawPath(
+                        Path().apply { moveTo(xs[0], 6f); lineTo(xs[1], 12f); lineTo(xs[2], 18f) }, ink,
+                        style = Stroke(1.8f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+                    )
+                }
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (tab in Tab.entries) {
+            if (tab == Tab.Chat) Arrow(back = true, usable = canBack, go = onBack)
+            if (tab == Tab.Projects) Arrow(back = false, usable = canForward, go = onForward)
             val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
                 (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
             Box(
@@ -383,22 +417,24 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     val colours = rememberColours(decisions)
     val open = LocalUriHandler.current
     val linked = link.status is LinkStatus.Linked
-    var lens by rememberSaveable { mutableStateOf("activity") }
+    // The lens and the open sheet are parts of the screen's place (Nav.kt), so back and forward put them back.
+    val nav = LocalNav.current ?: remember { Nav() }
+    var lens by nav.part("floor", "activity")
     var openSections by rememberSaveable { mutableStateOf("needs,working,reviewing,recent") }
     fun sectionOpen(id: String) = hasToken(openSections, id)
     fun toggleSection(id: String) { openSections = toggleToken(openSections, id) }
     // The task sheet.
-    var page by rememberSaveable { mutableStateOf("") }
+    var page by nav.part("floorTask")
     var pageFrom by rememberSaveable { mutableStateOf("") }
     // The clanker sheet: a card, a new one ("+"), or a clone of CLONEOF.
-    var rosterSlug by rememberSaveable { mutableStateOf("") }
-    var rosterCreating by rememberSaveable { mutableStateOf(false) }
+    var rosterSlug by nav.part("floorClanker")
+    var rosterCreating by nav.flag("floorNew")
     var rosterEditing by rememberSaveable { mutableStateOf(false) }
     var cloneOf by rememberSaveable { mutableStateOf("") }
     var clankerDeploying by rememberSaveable { mutableStateOf(false) }
     val closeClanker = { rosterCreating = false; rosterEditing = false; rosterSlug = ""; cloneOf = "" }
     // The host sheet, and the harness being deployed from it.
-    var hostKey by rememberSaveable { mutableStateOf("") }
+    var hostKey by nav.part("floorHost")
     var deploying by rememberSaveable { mutableStateOf("") }
     val closeAll = { page = ""; closeClanker(); hostKey = ""; deploying = "" }
     // The Floor tab tapped again: back to activity, sheets away.
@@ -775,9 +811,11 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { link.wantBoards() }
     val colours = rememberColours(decisions)
-    var day by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var pickState by rememberSaveable { mutableStateOf("") }
-    var pickArea by rememberSaveable { mutableStateOf("") }
+    // The rail's pick and the open task are parts of the screen's place (Nav.kt); the lens is Conversation's.
+    val nav = LocalNav.current ?: remember { Nav() }
+    var day by nav.int("deskDay")
+    var pickState by nav.part("deskState")
+    var pickArea by nav.part("deskArea")
     val user = link.agents?.optString("user") ?: ""
     val now = minute()
     val q = query.trim()
@@ -789,7 +827,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     }
     val open = LocalUriHandler.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var page by rememberSaveable { mutableStateOf("") }
+    var page by nav.part("deskTask")
     var seenReset by remember { mutableStateOf(reset) }
     LaunchedEffect(reset) {
         if (reset != seenReset) {

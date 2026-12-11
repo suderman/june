@@ -242,8 +242,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
 
     val palette = pagePalette()
     val leave = LocalLeave.current
+    // Where the full screen has been (Nav.kt), whose parts hold what makes a place; the assistant sheet's own, unused.
+    val places = LocalNav.current ?: remember { Nav() }
     // June's page (JunePage.kt), opened from the status line, which says who is waiting on whom (june-page.mjs presence).
-    var pageOpen by remember { mutableStateOf(false) }
+    var pageOpen by places.flag("juneSheet")
     var pageTab by remember { mutableStateOf("now") }
     val linked = link.status is LinkStatus.Linked
     // Asked for while this shows: every minute, every 15 seconds while the page is open, and soon after what she is doing changes.
@@ -294,7 +296,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The desk's page follows the strip.
     val projectPages = (chatPage + 1) until (chatPage + 1 + DeskPages)
     // The lens on show, switched in the desk's masthead like tabs.
-    var deskLens by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ProjectsSections[0]) }
+    var deskLens by places.part("desk", ProjectsSections[0])
     // The desk's find-or-capture field, shared by its three lenses; ENTER counts its search key. A find goes once the
     // words settle (board.mjs deskView shows "looking…" until it answers).
     var deskQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -359,6 +361,28 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (first == 1) pager.scrollToPage(0)
     }
     val pages = androidx.compose.runtime.rememberCoroutineScope()
+    // The place on show, recorded as it changes (Nav.kt): the settled page, the pages' parts, June's day and the
+    // terminal's session; a step back or forward goes to its page, day and session, the parts having moved already.
+    val pageNames = remember(editorRel) { mapOf(-1 to "terminal", 0 to "agents", chatPage to "chat", chatPage + 1 to "projects", editorRel to "editor") }
+    val firstNav by androidx.compose.runtime.rememberUpdatedState(first)
+    LaunchedEffect(places) {
+        androidx.compose.runtime.snapshotFlow {
+            places.parts.toMap() + mapOf(
+                "page" to (pageNames[pager.settledPage - firstNav] ?: ""),
+                "day" to (link.past?.date ?: ""),
+                "terminal" to (if (pager.settledPage - firstNav == -1) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
+            )
+        }.collect { places.take(it) }
+    }
+    LaunchedEffect(places.seq) {
+        if (places.seq == 0) return@LaunchedEffect
+        val t = places.target
+        t["terminal"]?.split("\t")?.takeIf { it.size == 3 }?.let { (host, terminal, l) -> link.terminal = TerminalTarget(host, terminal, l) }
+        val day = t["day"] ?: ""
+        if ((link.past?.date ?: "") != day) { if (day.isEmpty()) link.backToToday() else link.openDay(day) }
+        val rel = pageNames.entries.firstOrNull { it.value == t["page"] }?.key ?: return@LaunchedEffect
+        if (first + rel >= 0 && (rel != editorRel || editorOn)) settleOn(first + rel)
+    }
     // A link asked for a view (the agenda widget, a reminder): jump there; a plain tab jump clears itself so tapping it again works.
     LaunchedEffect(link.requested) {
         val r = link.requested ?: return@LaunchedEffect
@@ -387,7 +411,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The terminal page's heads and task strip (TerminalPage), in the floor's order, and the task its sheet shows.
     val terminalHeads = ready?.let { rememberTerminalHeads(link, it) } ?: emptyList()
     val terminalColours = ready?.let { rememberColours(it) }
-    var terminalTask by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var terminalTask by places.part("terminalTask")
     // Keep the pager mounted through an ordinary disconnect, even while a board is still loading.
     val boardsAvailable = link.status is LinkStatus.Linked || link.agenda != null || link.agents != null
     var hadBoards by remember(link.presentation) { mutableStateOf(false) }
@@ -404,6 +428,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 Tabs(
                     board, needs, palette, terminal = board < 0,
+                    canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() },
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
                     onTerminal = { if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
                     // The Editor tab: June's terminal Emacs, right of the projects board.
@@ -714,7 +739,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             // The floor's and the desk's fields are in the bar too, so it stays up while typing there.
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
-            androidx.activity.compose.BackHandler(enabled = board < 0 || board == editorRel) { pages.launch { settleOn(lastBoard) } }
+            // Back goes back through the places (Nav.kt); with nowhere before, from the terminal or the editor to the board
+            // last settled on, as it did. An open sheet's own Back (Sheet.kt DetailSheet) steps back the same way.
+            androidx.activity.compose.BackHandler(enabled = places.canBack || board < 0 || board == editorRel) {
+                if (!places.back()) pages.launch { settleOn(lastBoard) }
+            }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
             // sheet leaves over at its last view would otherwise carry on into the next board. Putting the sheet away
             // shows the board again, and its swipes with it.

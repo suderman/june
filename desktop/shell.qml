@@ -31,6 +31,7 @@ import "outbox.mjs" as Outbox
 import "readcache.mjs" as Cache
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
+import "history.mjs" as Hist
 
 ShellRoot {
   id: root
@@ -1642,6 +1643,38 @@ ShellRoot {
       if (out) window.enterNormal();
     }
     function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
+    // Where the overlay is, for back and forward (History.qml, history.mjs): its page, its boards' lenses, sheets and
+    // pick, June's day and the terminal's session. Wide, the three columns are one page, the one with the keys its focus.
+    readonly property var place: Object.assign({
+      page: root.terminalOpen ? "terminal" : root.editorOpen ? "editor" : boardsPaper.fits ? "columns" : root.overlayTab,
+      focus: boardsPaper.fits ? root.overlayColumn : "",
+      day: root.past?.date ?? "",
+      juneSheet: root.pageOpen ? "open" : "",
+      terminal: root.terminalOpen ? terminalOverlay.targetKey : "",
+      terminalTask: root.terminalOpen ? terminalOverlay.taskKey : "",
+    }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard()))
+    History {
+      id: overlayHistory
+      place: window.place
+      layout: boardsPaper.fits ? "wide" : "narrow"
+      onRestore: p => window.goTo(p)
+    }
+    // Back or forward to P: the page, then the boards, June's day and the session.
+    function goTo(p) {
+      if (p.page === "terminal") {
+        root.openTerminal();
+        if (p.terminal) terminalOverlay.showTarget(JSON.parse(p.terminal));
+        terminalOverlay.taskKey = p.terminalTask ?? "";
+      } else if (p.page === "editor") {
+        if (root.editorAsk) root.showEditor(false); else root.overlayPageKey(5);
+      } else root.overlayPage(p.page === "columns" ? (p.focus || "chat") : p.page);
+      root.pageOpen = p.juneSheet === "open";
+      if (boardsPaper.fits && p.focus) root.overlayColumn = p.focus;
+      Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
+      if ((root.past?.date ?? "") !== (p.day ?? "")) { if (p.day) root.openDay(p.day); else root.backToToday(); }
+      if (root.terminalOpen || root.editorOpen) return;
+      if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
+    }
     function activateFocusedPanel() {
       const p = list.focusedPanel();
       if (!p) return;
@@ -1867,10 +1900,21 @@ ShellRoot {
     Shortcut { sequence: "Alt+3"; onActivated: root.overlayPageKey(3) }
     Shortcut { sequence: "Alt+4"; onActivated: root.overlayPageKey(4) }
     Shortcut { sequence: "Alt+5"; onActivated: root.overlayPageKey(5) }
+    // Back and forward, as a browser's (Jon, 2026-12-10); inside the terminal the program keeps Alt+← and Alt+→.
+    Shortcut { sequence: "Alt+Left"; onActivated: overlayHistory.back() }
+    Shortcut { sequence: "Alt+Right"; onActivated: overlayHistory.forward() }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.
     Rectangle { anchors.fill: parent; color: Theme.backdrop; opacity: root.unfold }
     MouseArea { anchors.fill: parent; onClicked: root.hide() }
+    // A mouse's back and forward buttons, anywhere in the overlay; other buttons pass on.
+    Item {
+      anchors.fill: parent
+      TapHandler {
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onTapped: (point, button) => { if (button === Qt.BackButton) overlayHistory.back(); else overlayHistory.forward(); }
+      }
+    }
 
     // The strip in the middle of the screen, as the window and the phone have it, the boards either side.
     Item {
@@ -2086,6 +2130,10 @@ ShellRoot {
             needs: root.agentsView.needs.length
             terminalOn: root.terminalOpen
             editorOn: root.editorOpen
+            canBack: overlayHistory.canBack
+            canForward: overlayHistory.canForward
+            onBack: overlayHistory.back()
+            onForward: overlayHistory.forward()
             onChooseTab: name => {
               // From the terminal, a tab only leaves it for that page.
               if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }
