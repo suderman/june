@@ -36,9 +36,8 @@
     ];
   };
   config = runCommand "june-desktop-config" {} "cp -r ${src} $out";
-  # The system's fonts and the clankers' face, through fontconfig: Quickshell's Qt crashes in its garbage collector at
-  # start when one more font comes through FontLoader (2026-12-11, VT323 or any other). Only VT323: fontconfig would
-  # otherwise pick its own instance of the variable Shantell Sans over the one FontLoader gives June.
+  # The system's fonts and the clankers' face, through fontconfig rather than one more FontLoader. Only VT323:
+  # fontconfig would otherwise pick its own instance of the variable Shantell Sans over the one FontLoader gives June.
   robot = google-fonts.override {fonts = ["VT323"];};
   fontsConf = writeText "june-desktop-fonts.conf" ''
     <?xml version="1.0"?>
@@ -64,6 +63,9 @@ in
       # WebP, which finished avatar art is; Qt's own image formats stop at GIF, JPEG, and SVG.
       export QT_PLUGIN_PATH="${qt6.qtimageformats}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
       export QT_QUICK_CONTROLS_STYLE=Basic
+      # Qt's incremental garbage collector crashes Quickshell at start (QV4::MarkStack::drain during object creation,
+      # 2026-12-11, Qt 6.12.1), more or less often as the shell's heap grows; collecting in one pass does not.
+      export QV4_GC_TIMELIMIT=0
       unset QT_STYLE_OVERRIDE QT_QPA_PLATFORMTHEME
       export JUNE_DESKTOP_FONTS=${fonts}/share/fonts/truetype
       export FONTCONFIG_FILE=${fontsConf}
