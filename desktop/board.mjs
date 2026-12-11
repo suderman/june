@@ -1050,6 +1050,51 @@ export function heatOf(a) {
  * the clankers that live there; each harness's signed-in accounts with their weekly level, the next one a session
  * would spend ringed, and a note on the next one's reset or why none can be spent; and every clanker with its mood.
  */
+/**
+ * The floor's find (Jon, 2026-12-10): what on the floor answers to every word of QUERY, ignoring case, grouped as the
+ * floor shows it. Sessions, at work then resting, by title, clanker, harness, host and terminal, last words and
+ * project; clankers by name, harness and host; hosts by name and state; and the day's tasks (your move, earlier today,
+ * agent review) by title, clanker, state and last report, each once. A session opens its terminal, a clanker its card,
+ * a host its sheet and a task its page; KIND says which, as the floor's own rows do (keys.mjs agentsItems).
+ */
+export function floorFind(view, query) {
+	const words = String(query ?? "").toLowerCase().split(/\s+/).filter((w) => w !== "");
+	if (words.length === 0) return [];
+	const v = view ?? {};
+	const hit = (...parts) => {
+		const hay = parts.filter((x) => typeof x === "string").join(" ").toLowerCase();
+		return words.every((w) => hay.indexOf(w) >= 0);
+	};
+	const out = [];
+	const session = (w, working) => {
+		if (!hit(w.title, w.where, w.line, w.project, w.harness, w.status)) return;
+		out.push({
+			kind: "working", group: "sessions", key: `find:session:${w.key}`, title: w.title, harness: w.harness, mood: working ? "work" : "rest",
+			meta: [w.where, working ? w.age : w.status].filter((x) => x).join(" · "),
+			task: w.task ?? "", link: w.link ?? "", host: w.host ?? "", terminal: w.terminal ?? "",
+		});
+	};
+	for (const w of v.working ?? []) session(w, true);
+	for (const w of v.idle ?? []) session(w, false);
+	const crew = v.crew ?? {};
+	for (const c of crew.clankers ?? []) {
+		if (hit(c.name, c.where, c.harness)) out.push({ kind: "clanker", group: "clankers", key: `find:clanker:${c.slug}`, title: c.name, meta: c.where, harness: c.harness, mood: c.mood ?? "", slug: c.slug });
+	}
+	for (const h of crew.hosts ?? []) {
+		if (hit(h.host, h.state)) out.push({ kind: "host", group: "hosts", key: `find:host:${h.host}`, title: h.host, meta: [h.state, h.sessions].filter((x) => x).join(" · "), host: h.host });
+	}
+	const seen = new Set();
+	const task = (t, meta, stamp) => {
+		if (!t.task || seen.has(t.task) || !hit(t.title, t.name, t.line, stamp)) return;
+		seen.add(t.task);
+		out.push({ kind: "task", group: "tasks", key: `find:task:${t.task}`, title: t.title, meta, stamp, quote: t.line ?? "", task: t.task, link: t.link ?? "" });
+	};
+	for (const n of v.needs ?? []) task(n, n.label ? String(n.label).toLowerCase() : "", n.state ?? "");
+	for (const r of v.recent ?? []) task(r, r.when ? `${r.when} ago` : "", r.state ?? "");
+	for (const r of v.reviewing ?? []) task(r, r.who ?? "", "EVAL");
+	return out;
+}
+
 function crewView(agents, cards, hostRows, needs, now) {
 	const waiting = (host) => needs.filter((n) => n.kind === "blocked" && String(n.where).indexOf(`${host} · `) === 0).length;
 	const hosts = hostRows.map((h) => {

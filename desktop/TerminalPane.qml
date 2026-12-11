@@ -33,13 +33,18 @@ Item {
   signal openLink(string url)
   // q in June's terminal Emacs (TerminalStream.leave).
   signal leave()
+  // Alt+1 to 5: one of June's five pages (desktop.mjs PAGES), from inside the terminal as from anywhere else in her.
+  signal page(int n)
 
-  // The Super keys Jon's Herdr app gives the app rather than the program (modules/home/default/options/herdr in
-  // /etc/nixos): zoom, and the previous and next tab, here the previous and next agent.
+  // The keys June keeps rather than the program: Alt+1 to 5 for her pages (Jon, 2026-12-10: the terminal and editor
+  // took them, so there was no way out by key; M-1 to M-5 no longer reach the program as digit arguments), and the Super
+  // keys Jon's Herdr app gives the app (modules/home/default/options/herdr in /etc/nixos): zoom, and the previous and
+  // next tab, here the previous and next agent.
   function appKey(event) {
     const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
-    if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     const k = event.key;
+    if (mods === Qt.AltModifier && k >= Qt.Key_1 && k <= Qt.Key_5) { page(k - Qt.Key_0); return true; }
+    if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     if (k === Qt.Key_G) {
       // Find, as the Herdr app's Super+G: an older module has no find, and the key goes to the program.
       if (typeof screen.find !== "function") return false;

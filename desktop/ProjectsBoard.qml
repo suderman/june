@@ -22,8 +22,8 @@ Item {
   property string pickState: ""
   property string pickArea: ""
   // What the find field holds, and the daemon's last answer to a find (shell.qml found).
-  property alias findText: findInput.text
-  readonly property string query: findInput.text
+  property alias findText: field.text
+  readonly property string query: field.text
   property var found: null
   signal find(string query)
   signal capture(string text, string where)
@@ -112,7 +112,7 @@ Item {
     if (kind === "day") { mode = "agenda"; day = day === Number(value) ? 0 : Number(value); }
     else if (kind === "key") { mode = "tasks"; pickState = pickState === value ? "" : value; }
     else if (kind === "area") { mode = "projects"; pickArea = pickArea === value ? "" : value; }
-    findInput.text = "";
+    field.text = "";
     cursorIndex = 0;
     flick.contentY = 0;
   }
@@ -158,12 +158,12 @@ Item {
   // The desk's sections do not fold; Tab and z have nothing to do here.
   function foldCurrent() {}
   function cycleFold(globalOnly) {}
-  function focusFind() { findInput.forceActiveFocus(); findInput.selectAll(); }
+  function focusFind() { field.focusField(); }
   function captureNow() {
     const text = board.query.trim();
     if (text === "") return;
     board.capture(text, Board.captureWhere(board.view, board.agenda));
-    findInput.text = "";
+    field.text = "";
   }
   // The open task's neighbour on this board, as the rows list it: its page comes in from that side, and the cursor
   // follows, so closing the docket lands on the last task seen.
@@ -287,7 +287,7 @@ Item {
         height: 32
         sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "tasks" }, { id: "projects", label: "projects" }]
         current: board.query.trim() !== "" ? "" : board.mode
-        onPicked: id => { findInput.text = ""; if (id === board.mode) board.resetLens(); else board.setSection(id); }
+        onPicked: id => { field.text = ""; if (id === board.mode) board.resetLens(); else board.setSection(id); }
       }
     }
   }
@@ -495,74 +495,20 @@ Item {
   // Find or capture, at the bottom where the compose bar is in the chat: words find tasks in every lens, DONE too
   // (the daemon's find); Enter opens the first, or captures the words as a TODO when nothing was found; Ctrl+Enter
   // captures them anyway; Escape clears and lets go.
-  Rectangle {
+  FindField {
     id: field
     // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it.
     enabled: !taskSheet.open
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
-    implicitHeight: Theme.barHeight
-    height: implicitHeight
-    radius: Theme.consoleLook ? 0 : height / 2
-    color: Theme.surface
-    border.color: findInput.activeFocus || board.query !== "" ? Theme.edge : Theme.rule
-    border.width: findInput.activeFocus ? 1.5 : 1
-    Canvas {
-      id: glass
-      anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
-      width: 16; height: 16
-      onPaint: {
-        const ctx = getContext("2d");
-        ctx.reset();
-        ctx.strokeStyle = Theme.surfaceMuted;
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(7, 7, 5, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(11, 11); ctx.lineTo(15, 15); ctx.stroke();
-      }
-      Connections { target: Theme; function onSurfaceMutedChanged() { glass.requestPaint(); } }
+    placeholder: "find or capture…"
+    onAccepted: ctrl => {
+      // The first task found opens; with none found, the words are captured. While the find is still out, wait.
+      if (ctrl) { board.captureNow(); return; }
+      const first = board.navItems.find(it => it.kind === "row");
+      if (first) { board.activate(first); field.letGo(); board.findLeft(); }
+      else if (board.view.searching && !board.view.waiting) board.captureNow();
     }
-    TextField {
-      id: findInput
-      anchors { left: glass.right; leftMargin: 6; right: clear.visible ? clear.left : parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-      placeholderText: "find or capture…"
-      placeholderTextColor: Theme.surfaceMuted
-      color: Theme.surfaceInk
-      selectionColor: Qt.alpha(Theme.neon ? Theme.accent : Theme.edge, 0.3)
-      font.family: Theme.type.body.family
-      font.pixelSize: Theme.type.body.size
-      background: null
-      Accessible.name: "Find or capture"
-      Keys.onPressed: event => {
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
-          board.captureNow();
-          event.accepted = true;
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          // The first task found opens; with none found, the words are captured. While the find is still out, wait.
-          const first = board.navItems.find(it => it.kind === "row");
-          if (first) { board.activate(first); findInput.focus = false; board.findLeft(); }
-          else if (board.view.searching && !board.view.waiting) board.captureNow();
-          event.accepted = true;
-        } else if (event.key === Qt.Key_Escape) {
-          findInput.text = "";
-          findInput.focus = false;
-          board.findLeft();
-          event.accepted = true;
-        } else if (event.key === Qt.Key_Down) {
-          findInput.focus = false;
-          board.findLeft();
-          event.accepted = true;
-        }
-      }
-    }
-    Words {
-      id: clear
-      visible: board.query !== ""
-      anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
-      role: "button"
-      text: "×"
-      color: clearHover.hovered ? Theme.surfaceInk : Theme.surfaceMuted
-      HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-      TapHandler { onTapped: findInput.text = "" }
-      Accessible.name: "Clear search"
-    }
+    onEscaped: { field.text = ""; field.letGo(); board.findLeft(); }
+    onDown: { field.letGo(); board.findLeft(); }
   }
 }

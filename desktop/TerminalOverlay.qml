@@ -63,6 +63,8 @@ Item {
   // The grid's font size, kept by the shell; ZOOM asks it for a step (0: back to the default).
   property real fontSize: 14
   signal zoom(int step)
+  // Alt+1 to 5 inside the terminal: one of June's five pages (TerminalPane.page).
+  signal page(int n)
   signal openLink(string url)
   // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
@@ -383,6 +385,7 @@ Item {
         item.imageDirs = Qt.binding(() => overlay.imageDirs);
         item.fontSize = Qt.binding(() => overlay.fontSize);
         item.zoom.connect(step => overlay.zoom(step));
+        if (item.page) item.page.connect(n => overlay.page(n));
         item.stepAgent.connect(by => overlay.stepAgent(by));
         item.openLink.connect(url => overlay.openLink(url));
         if (item.leave) item.leave.connect(() => overlay.leave());

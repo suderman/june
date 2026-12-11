@@ -9,10 +9,10 @@ Item {
   property bool open: false
   signal dismissed()
   // Risen all the way and still: the board under it can stop drawing, so none of its changes repaint over the sheet.
-  readonly property bool covers: open && !pull.active && panel.y === panel.gap
+  readonly property bool covers: open && !pull.active && panel.shown === 1 && panel.pulled === 0
   default property alias content: body.data
 
-  visible: open || panel.y < height
+  visible: open || panel.shown > 0
   clip: true
 
   // The board above the sheet, dimmed; a click on it puts the sheet away.
@@ -32,8 +32,12 @@ Item {
     height: parent.height - gap + radius
     // How far the handle is dragged down; letting go far enough puts the sheet away, else it goes back.
     property real pulled: 0
-    y: (sheet.open ? gap : sheet.height) + pulled
-    Behavior on y { enabled: !pull.active; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    Behavior on pulled { enabled: !pull.active; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    // How far risen, 0 to 1: only opening and closing slide. A closed sheet whose board changes height (the narrow
+    // window's boards grow under the June rail on a tab change) stays out of sight instead of sliding to the new edge.
+    property real shown: sheet.open ? 1 : 0
+    Behavior on shown { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    y: sheet.height - (sheet.height - gap) * shown + pulled
     // Drawn as one layer, so nothing of the board under it shows through. The overlay's window is transparent, and
     // there the board's opaque parts were drawn over the sheet's.
     layer.enabled: sheet.visible

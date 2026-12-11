@@ -1930,15 +1930,15 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.equal(K.taskDetailItems({ view: "task" }).at(-1).group, "view");
 
 	// Continuous horizontal navigation across columns + visual section bars.
-	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "crew", projectSection: "tasks", delta: -1 }), { column: "agents", section: "activity" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "agents", section: "crew" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: -1 }), { column: "agents", section: "crew" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: -1 }), { column: "terminal", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: 1 }), { column: "agents", section: "activity" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "projects", section: "agenda" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "projects", section: "tasks" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "tasks", delta: 1 }), { column: "projects", section: "projects" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "projects", section: "projects" });
+	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "editor", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "state", delta: -1 }), { column: "projects", section: "agenda" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "chat", section: "" });
 

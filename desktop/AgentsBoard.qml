@@ -158,7 +158,16 @@ Item {
   readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
-  readonly property var navItems: KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections })
+  // The find field at the bottom (Jon, 2026-12-10): while it holds words, the floor shows what answers to them
+  // (board.mjs floorFind) in place of either lens, and the keys walk those rows.
+  property alias findText: findField.text
+  readonly property string query: findField.text.trim()
+  readonly property var found: Board.floorFind(board.view, query)
+  // The field gave its keys back: Escape, Down, or a row opened from it.
+  signal findLeft()
+  function focusFind() { findField.focusField(); }
+  onQueryChanged: { cursorIndex = 0; flick.contentY = 0; }
+  readonly property var navItems: query !== "" ? found : KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections })
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
   signal copyText(string text)
   signal restoreFocus()
@@ -218,8 +227,8 @@ Item {
     if (navItems.length === 0) return null;
     return navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))];
   }
-  function activateCurrent() {
-    const it = currentItem();
+  function activateCurrent() { activateItem(currentItem()); }
+  function activateItem(it) {
     if (!it) return;
     if (it.kind === "host") { board.hostKey = it.host; return; }
     if (it.kind === "clanker") { board.rosterNew = false; board.rosterSlug = it.slug; return; }
@@ -465,7 +474,7 @@ Item {
   Flickable {
     id: flick
     visible: top.visible
-    anchors { left: parent.left; right: parent.right; top: top.bottom; topMargin: 10; bottom: parent.bottom; bottomMargin: 8 }
+    anchors { left: parent.left; right: parent.right; top: top.bottom; topMargin: 10; bottom: findField.top; bottomMargin: 8 }
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -476,15 +485,57 @@ Item {
       spacing: 10
 
       // ---- HOSTS and their accounts; CLANKERS (CrewView) ----
+      // ---- FIND: what answers to the field's words, grouped ----
+      Column {
+        visible: board.query !== ""
+        width: parent.width
+        spacing: 10
+        Words {
+          visible: board.found.length === 0
+          width: parent.width
+          topPadding: 4
+          role: "lettering"
+          text: "Nothing on the floor answers to that."
+          color: Theme.muted
+        }
+        Repeater {
+          model: [["sessions", "SESSIONS"], ["clankers", "CLANKERS"], ["hosts", "HOSTS"], ["tasks", "TODAY'S TASKS"]]
+            .map(g => ({ name: g[1], rows: board.found.filter(r => r.group === g[0]) })).filter(g => g.rows.length > 0)
+          delegate: Column {
+            id: foundGroup
+            required property var modelData
+            width: column.width
+            spacing: 10
+            SectionRule { width: parent.width; text: foundGroup.modelData.name + " · " + foundGroup.modelData.rows.length }
+            Pad {
+              Repeater {
+                model: foundGroup.modelData.rows
+                delegate: StubRow {
+                  id: foundRow
+                  required property var modelData
+                  required property int index
+                  first: index === 0
+                  selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === modelData.key
+                  onSelectedChanged: if (selected) board.ensureVisible(foundRow)
+                  title: modelData.title; meta: modelData.meta ?? ""; stamp: modelData.stamp ?? ""; quote: modelData.quote ?? ""
+                  harness: modelData.harness ?? ""; artSize: 24
+                  onClicked: board.activateItem(modelData)
+                }
+              }
+            }
+          }
+        }
+      }
+
       Words {
-        visible: board.mode === "crew" && board.loaded && (board.view.hosts ?? []).length === 0
+        visible: board.query === "" && board.mode === "crew" && board.loaded && (board.view.hosts ?? []).length === 0
         width: parent.width
         role: "lettering"
         text: "No hosts reported yet."
         color: Theme.muted
       }
       CrewView {
-        visible: board.mode === "crew"
+        visible: board.query === "" && board.mode === "crew"
         width: parent.width
         view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
@@ -497,7 +548,7 @@ Item {
 
       // ---- ACTIVITY ----
       Column {
-        visible: board.mode === "activity"
+        visible: board.query === "" && board.mode === "activity"
         width: parent.width
         spacing: 10
 
@@ -649,6 +700,25 @@ Item {
         }
       }
     }
+  }
+
+  // Find, at the bottom where the chat's compose bar and the desk's find are: sessions, clankers, hosts and the day's
+  // tasks by their words. Return opens the first, Escape clears and lets go, Down hands the keys to the rows found.
+  FindField {
+    id: findField
+    visible: top.visible
+    // Under an open sheet it takes no clicks.
+    enabled: !board.sheetOpen
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
+    placeholder: "find a session, clanker or host…"
+    onAccepted: ctrl => {
+      if (board.found.length === 0) return;
+      board.activateItem(board.found[0]);
+      findField.letGo();
+      board.findLeft();
+    }
+    onEscaped: { findField.text = ""; findField.letGo(); board.findLeft(); }
+    onDown: { findField.letGo(); board.findLeft(); }
   }
 
   // A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens.

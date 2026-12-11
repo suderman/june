@@ -54,14 +54,15 @@ FloatingWindow {
     if (win.normalMode) normalCatcher.forceActiveFocus();
     else composer.focusInput();
   }
-  // The desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it lets go (findDone).
-  function focusDeskFind() {
+  // The floor's find or the desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it
+  // lets go (findDone).
+  function focusFind(column) {
     findFromNormal = true;
     normalMode = false;
     leader = false;
     helpOpen = false;
     clearHints();
-    activeProjectsBoard().focusFind();
+    (column === "agents" ? activeAgentsBoard() : activeProjectsBoard()).focusFind();
   }
   // The desk's find field let go: back to NORMAL when NORMAL took it there, else to whatever had the keys.
   property bool findFromNormal: false
@@ -179,7 +180,7 @@ FloatingWindow {
     if (res.action === "previewCopy") { if (preview.kind === "artifact" && preview.what?.text) { Quickshell.clipboardText = preview.what.text; win.shell.say("copied"); } return; }
     if (res.action === "previewExternal") { if (preview.kind !== "artifact" && preview.what?.url) { preview.close(); Qt.openUrlExternally(preview.what.url); } return; }
     // Insert mode goes to the column's own field: the desk's find or capture, else the compose bar.
-    if (res.action === "enterInsert") { if (win.activeColumn === "projects") win.focusDeskFind(); else win.enterInsert(); return; }
+    if (res.action === "enterInsert") { if (win.activeColumn === "projects" || win.activeColumn === "agents") win.focusFind(win.activeColumn); else win.enterInsert(); return; }
     if (res.action === "escape" || res.action === "quit") {
       if (preview.open) { preview.close(); return; }
       if (win.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
@@ -196,6 +197,8 @@ FloatingWindow {
         projectSection: pb.mode,
         delta: res.delta,
       });
+      // Past the floor's first lens and the desk's last: the terminal and the editor, as the navbar lays them out.
+      if (dest.column === "terminal" || dest.column === "editor") { win.pageKey(dest.column === "terminal" ? 1 : 5); return; }
       if (win.layout.columns) win.focusColumn = dest.column; else win.shell.windowTab = dest.column;
       if (dest.section !== "") {
         if (dest.column === "agents") ab.setSection(dest.section);
@@ -265,7 +268,7 @@ FloatingWindow {
       return;
     }
     // On the desk, / goes to its find field too.
-    if (res.action === "search" && win.activeColumn === "projects") { win.focusDeskFind(); return; }
+    if (res.action === "search" && (win.activeColumn === "projects" || win.activeColumn === "agents")) { win.focusFind(win.activeColumn); return; }
     if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
     if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
     if (res.action === "today") { win.shell.backToToday(); return; }
@@ -281,17 +284,23 @@ FloatingWindow {
   Shortcut { sequence: "Ctrl+P"; onActivated: strip.page(-1) }
   Shortcut { sequence: "Ctrl+W"; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
-  Shortcut { sequence: "Alt+1"; onActivated: win.shell.openTerminal(true) }
+  Shortcut { sequence: "Alt+1"; onActivated: win.pageKey(1) }
   // Floor, June and desk: a tab when narrow, the column's keys when wide (Jon, 2026-12-10: five pages either way).
-  Shortcut { sequence: "Alt+2"; onActivated: win.showPage("agents") }
-  Shortcut { sequence: "Alt+3"; onActivated: win.showPage("chat") }
-  Shortcut { sequence: "Alt+4"; onActivated: win.showPage("projects") }
+  Shortcut { sequence: "Alt+2"; onActivated: win.pageKey(2) }
+  Shortcut { sequence: "Alt+3"; onActivated: win.pageKey(3) }
+  Shortcut { sequence: "Alt+4"; onActivated: win.pageKey(4) }
+  // Alt+N, here or from inside the terminal or editor (their onPage): the terminal, floor, June, desk or editor.
+  function pageKey(n) {
+    if (n === 1) win.shell.openTerminal(true);
+    else if (n === 5) win.shell.openEditor(true);
+    else win.showPage(["agents", "chat", "projects"][n - 2]);
+  }
   function showPage(name) {
     win.shell.windowTerminalOpen = false;
     win.shell.windowEditorOpen = false;
     if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
   }
-  Shortcut { sequence: "Alt+5"; onActivated: win.shell.openEditor(true) }
+  Shortcut { sequence: "Alt+5"; onActivated: win.pageKey(5) }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
     if (win.shell.pageOpen) { if (win.shell.identity.name !== "") win.shell.closeIdentity(); else win.shell.pageOpen = false; return true; }
@@ -466,6 +475,7 @@ FloatingWindow {
       deployNotice: win.shell.deployNotice
       onDeploy: request => win.shell.deploy(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
+      onFindLeft: win.findDone()
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
@@ -650,6 +660,7 @@ FloatingWindow {
       deployNotice: win.shell.deployNotice
       onDeploy: request => win.shell.deploy(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
+      onFindLeft: win.findDone()
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
@@ -765,6 +776,7 @@ FloatingWindow {
     imageDirs: win.shell.screenshotDirs
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
+    onPage: n => win.pageKey(n)
     onOpenLink: url => win.shell.openLink(url, true)
     onUnavailable: win.shell.terminalUnavailable(true)
   }
@@ -785,6 +797,7 @@ FloatingWindow {
     imageDirs: win.shell.screenshotDirs
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
+    onPage: n => win.pageKey(n)
     onOpenLink: url => win.shell.openLink(url, true)
     onGuiEditor: win.shell.launchApp("editor")
     onUnavailable: win.shell.terminalUnavailable(true)

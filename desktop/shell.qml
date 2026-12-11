@@ -377,6 +377,12 @@ ShellRoot {
   }
   // The overlay's floor, June or desk (Alt+2 to 4): out of a terminal or editor over it, onto that tab when narrow, or
   // giving that column the keys when wide.
+  // Alt+N in the overlay, from its boards or from inside its terminal or editor: the terminal, floor, June, desk or editor.
+  function overlayPageKey(n) {
+    if (n === 1) openTerminal();
+    else if (n === 5) { if (openApp("editor")) hide(); }
+    else overlayPage(["agents", "chat", "projects"][n - 2]);
+  }
   function overlayPage(name) {
     terminalOpen = false;
     editorOpen = false;
@@ -1678,6 +1684,7 @@ ShellRoot {
           projectSection: pb.mode,
           delta: res.delta,
         });
+        if (dest.column === "terminal" || dest.column === "editor") { root.overlayPageKey(dest.column === "terminal" ? 1 : 5); return; }
         if (boardsPaper.fits) root.overlayColumn = dest.column; else root.overlayTab = dest.column;
         if (dest.section !== "") {
           if (dest.column === "agents") ab.setSection(dest.section);
@@ -1818,12 +1825,12 @@ ShellRoot {
     Shortcut { sequence: "Ctrl+N"; onActivated: list.page(1) }
     Shortcut { sequence: "Ctrl+P"; onActivated: list.page(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
-    Shortcut { sequence: "Alt+1"; onActivated: root.openTerminal() }
+    Shortcut { sequence: "Alt+1"; onActivated: root.overlayPageKey(1) }
     // Floor, June and desk: a tab when narrow, the column's keys when the boards stand beside the strip.
-    Shortcut { sequence: "Alt+2"; onActivated: root.overlayPage("agents") }
-    Shortcut { sequence: "Alt+3"; onActivated: root.overlayPage("chat") }
-    Shortcut { sequence: "Alt+4"; onActivated: root.overlayPage("projects") }
-    Shortcut { sequence: "Alt+5"; onActivated: if (root.openApp("editor")) root.hide() }
+    Shortcut { sequence: "Alt+2"; onActivated: root.overlayPageKey(2) }
+    Shortcut { sequence: "Alt+3"; onActivated: root.overlayPageKey(3) }
+    Shortcut { sequence: "Alt+4"; onActivated: root.overlayPageKey(4) }
+    Shortcut { sequence: "Alt+5"; onActivated: root.overlayPageKey(5) }
 
     // The backdrop dims as the strip unfolds; a click on it puts everything away.
     Rectangle { anchors.fill: parent; color: Theme.backdrop; opacity: root.unfold }
@@ -2228,6 +2235,7 @@ ShellRoot {
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
+      onPage: n => root.overlayPageKey(n)
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       url: root.url
       token: () => root.terminalToken()
@@ -2253,6 +2261,7 @@ ShellRoot {
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
+      onPage: n => root.overlayPageKey(n)
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
       url: root.url

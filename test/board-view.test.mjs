@@ -653,3 +653,21 @@ test("the boards may read a reply's new ID before its answer comes; the page mov
 	assert.equal(taskPage(tasks, "id:new", sending, "Jon", "2026-12-06", Date.now()).movedFrom, undefined, "asked by its own key: no move");
 	assert.equal(replying({ change: { action: "reply" }, done: true }), false, "an answered reply moved with its answer");
 });
+
+test("the floor's find matches every word across sessions, clankers, hosts and the day's tasks", async () => {
+	const { floorFind } = await import("../desktop/board.mjs");
+	const view = {
+		working: [{ key: "kit|t2n", title: "Bring the floor to the phone", where: "pax · claude · kit/t2n", line: "Building", project: "june", harness: "claude", age: "7 min", task: "a", link: "", host: "kit", terminal: "t2n" }],
+		idle: [{ key: "kit|t2p", title: "recall", where: "agy · kit/t2p", line: "", project: "", harness: "agy", status: "idle", task: "", link: "herdr:kit/agy:x", host: "kit", terminal: "t2p" }],
+		crew: { clankers: [{ slug: "pax", name: "pax", where: "claude · kit", harness: "claude", mood: "work" }], hosts: [{ host: "kit", state: "online", sessions: "2 working" }, { host: "bot", state: "online", sessions: "1 session" }] },
+		needs: [{ task: "a", title: "Bring the floor to the phone", name: "pax", line: "", label: "READY FOR YOUR REVIEW", state: "EVAL" }],
+		recent: [{ task: "b", title: "Five pages", name: "pax", line: "Alt keys", state: "EVAL", when: "49 min", link: "" }],
+		reviewing: [],
+	};
+	assert.deepEqual(floorFind(view, " "), [], "no words, no rows");
+	assert.deepEqual(floorFind(view, "kit").map((r) => r.key), ["find:session:kit|t2n", "find:session:kit|t2p", "find:clanker:pax", "find:host:kit"]);
+	assert.deepEqual(floorFind(view, "PAX phone").map((r) => [r.kind, r.group, r.key]), [["working", "sessions", "find:session:kit|t2n"], ["task", "tasks", "find:task:a"]], "every word, any case; a task once");
+	const s = floorFind(view, "recall")[0];
+	assert.deepEqual([s.link, s.host, s.terminal, s.mood, s.meta], ["herdr:kit/agy:x", "kit", "t2p", "rest", "agy · kit/t2p · idle"], "a session opens by its link or address");
+	assert.deepEqual(floorFind(view, "alt keys").map((r) => [r.task, r.meta, r.stamp]), [["b", "49 min ago", "EVAL"]]);
+});

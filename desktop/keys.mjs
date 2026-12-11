@@ -23,10 +23,12 @@ export function stepColumn(current, delta) {
  */
 export function stepHorizontal({ column, agentSection, projectSection, delta }) {
 	const d = delta < 0 ? -1 : 1;
+	// The navbar's order, lenses included (Jon, 2026-12-10): terminal | floor crew, activity | June | desk agenda, tasks,
+	// projects | editor. A page is entered at its lens nearest where h or l came from.
 	if (column === "agents") {
 		const i = AGENT_SECTIONS.indexOf(agentSection);
 		const cur = i >= 0 ? i : AGENT_SECTIONS.length - 1;
-		if (d < 0) return { column: "agents", section: AGENT_SECTIONS[Math.max(0, cur - 1)] };
+		if (d < 0) return cur > 0 ? { column: "agents", section: AGENT_SECTIONS[cur - 1] } : { column: "terminal", section: "" };
 		if (cur < AGENT_SECTIONS.length - 1) return { column: "agents", section: AGENT_SECTIONS[cur + 1] };
 		return { column: "chat", section: "" };
 	}
@@ -34,11 +36,11 @@ export function stepHorizontal({ column, agentSection, projectSection, delta }) 
 		const norm = projectSection === "state" ? "tasks" : projectSection;
 		const i = PROJECT_SECTIONS.indexOf(norm);
 		const cur = i >= 0 ? i : 0;
-		if (d > 0) return { column: "projects", section: PROJECT_SECTIONS[Math.min(PROJECT_SECTIONS.length - 1, cur + 1)] };
+		if (d > 0) return cur < PROJECT_SECTIONS.length - 1 ? { column: "projects", section: PROJECT_SECTIONS[cur + 1] } : { column: "editor", section: "" };
 		if (cur > 0) return { column: "projects", section: PROJECT_SECTIONS[cur - 1] };
 		return { column: "chat", section: "" };
 	}
-	return { column: d < 0 ? "agents" : "projects", section: "" };
+	return d < 0 ? { column: "agents", section: AGENT_SECTIONS[AGENT_SECTIONS.length - 1] } : { column: "projects", section: PROJECT_SECTIONS[0] };
 }
 
 /** Cycles a board's sub-sections cleanly with wrap-around for `[` (-1) and `]` (+1). */
@@ -604,9 +606,9 @@ export function helpSections(surface, column, sheet) {
 	}
 	const nav = [
 		["i / a", "Insert mode (Esc back)"],
-		["h / l", "left / right across bars"],
+		["h / l", "left / right through lenses and pages, out to terminal / editor"],
 		["1 / 2 / 3", "floor / june / desk"],
-		["Alt+1 … 5", "terminal / floor / june / desk / editor"],
+		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
 		["[ / ]", "prev / next heading"],
 		["j / k", "step down / up"],
 		["n / p", "page down / up"],
@@ -644,6 +646,7 @@ export function helpSections(surface, column, sheet) {
 					["Tab / S-Tab", "cycle fold (repeat: all)"],
 					["o", "toggle this heading"],
 					["C", "build a clanker (crew)"],
+					["i / a / /", "find sessions, clankers, hosts (Esc back)"],
 					["t / e", "terminal / editor"],
 					["q / Bksp", "close sheet"],
 				],
