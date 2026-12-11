@@ -53,8 +53,12 @@ FloatingWindow {
   function keysBack() {
     if (!win.visible) return;
     if (win.normalMode) normalCatcher.forceActiveFocus();
+    else if (masthead.onDays) win.enterNormal();
     else composer.focusInput();
   }
+  // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
+  function openJuneFind() { Qt.callLater(() => juneField.focusField()); }
+  function putAwayFind() { juneField.text = ""; juneFind.filter = ""; juneField.letGo(); }
   // The floor's find or the desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it
   // lets go (findDone).
   function focusFind(column) {
@@ -85,6 +89,8 @@ FloatingWindow {
     normalCatcher.forceActiveFocus();
   }
   function enterInsert() {
+    // Typing is talking to her: from the days lens, back to chat (Jon, 2026-12-11).
+    if (masthead.onDays) masthead.toChat();
     if (!win.layout.columns && win.tab !== "chat") win.shell.windowTab = "chat";
     normalMode = false;
     leader = false;
@@ -103,7 +109,7 @@ FloatingWindow {
   onClosed: shell.windowShown = false
   onTabChanged: {
     if (!win.layout.columns && win.tab !== "chat") enterNormal();
-    else if (win.visible && !win.normalMode) composer.focusInput();
+    else if (win.visible && !win.normalMode && !masthead.onDays) composer.focusInput();
   }
 
   Item {
@@ -317,7 +323,7 @@ FloatingWindow {
   function pageAgain(name) {
     if (name === "chat") {
       if (win.sheetOn("chat")) { masthead.closeBrowse(); win.shell.pageOpen = false; }
-      else win.shell.backToToday();
+      else masthead.toChat();
       return;
     }
     const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
@@ -331,7 +337,7 @@ FloatingWindow {
     win.showPage(page);
     if (page === "agents") activeAgentsBoard().setSection(lens);
     else if (page === "projects") activeProjectsBoard().setSection(lens);
-    else if (lens === "chat") win.shell.pageOpen = false;
+    else if (lens === "chat") { win.shell.pageOpen = false; masthead.toChat(); }
     else if (lens === "search") { win.shell.pageOpen = false; masthead.openBrowse(); }
     else { win.shell.pageTab = lens === "settings" ? "settings" : "now"; win.shell.pageOpen = true; }
   }
@@ -398,10 +404,11 @@ FloatingWindow {
   Connections {
     target: masthead
     function onBrowseOpenChanged() {
-      if (!masthead.browseOpen && win.visible) {
-        if (win.normalMode) normalCatcher.forceActiveFocus();
+      // Once whatever put it away is done: still in the days lens, or from NORMAL, NORMAL's keys; else the compose bar.
+      if (!masthead.browseOpen && win.visible) Qt.callLater(() => {
+        if (win.normalMode || masthead.onDays) win.enterNormal();
         else composer.focusInput();
-      }
+      });
     }
   }
   Shortcut {
@@ -457,12 +464,15 @@ FloatingWindow {
       quiet: win.shell.quiet
       browser: win.shell
       showDays: win.layout.columns || win.tab === "chat"
+      finding: juneFind.browsing && masthead.onDays
+      onFindWanted: win.openJuneFind()
+      onFindDone: win.putAwayFind()
     }
 
     // Her rail, over the chat: promised, watching, next look; it opens her page.
     JuneRail {
       id: juneRail
-      visible: win.shell.linked && (win.layout.columns || win.tab === "chat")
+      visible: win.shell.linked && (win.layout.columns || win.tab === "chat") && !masthead.onDays
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right
@@ -473,8 +483,24 @@ FloatingWindow {
       onOpened: win.shell.pageOpen = !win.shell.pageOpen
     }
 
+    // Her days lens's rail in its place: a week, the day on show marked.
+    JuneDays {
+      id: juneDays
+      visible: masthead.onDays && (win.layout.columns || win.tab === "chat")
+      anchors.top: masthead.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.leftMargin: 16
+      anchors.rightMargin: 16
+      anchors.topMargin: 6 + Math.max(0, win.headBand - masthead.height)
+      browser: win.shell
+      hits: juneFind.searching ? win.shell.hits : null
+      filter: juneFind.filter
+      onPicked: date => { if (juneFind.searching) juneFind.filter = juneFind.filter === date ? "" : date; else win.shell.openDay(date); }
+    }
+
     // Where the strip and boards start, under the masthead and her rail.
-    Item { id: toggles; anchors.top: juneRail.visible ? juneRail.bottom : masthead.bottom; height: 0 }
+    Item { id: toggles; anchors.top: juneRail.visible ? juneRail.bottom : juneDays.visible ? juneDays.bottom : masthead.bottom; height: 0 }
 
     // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
     JuneSheet {
@@ -660,6 +686,19 @@ FloatingWindow {
       Connections { target: win.shell; function onLanded(panel) { strip.land(panel); } }
     }
 
+    // Her search over the strip while it has the field or words (JuneFind.qml).
+    JuneFind {
+      id: juneFind
+      z: 2
+      visible: masthead.onDays && strip.visible && browsing
+      anchors.fill: strip
+      browser: win.shell
+      query: juneField.text
+      focused: juneField.focused
+      onChooseDay: date => { win.putAwayFind(); win.shell.openDay(date); }
+      onChooseHit: id => { win.putAwayFind(); win.shell.openMoment(id); }
+    }
+
     Toast {
       anchors.bottom: strip.bottom
       anchors.horizontalCenter: parent.horizontalCenter
@@ -681,9 +720,25 @@ FloatingWindow {
       onRemove: id => win.shell.deletePending(id)
     }
 
+    // Where the compose bar is, in the days lens: her search (JuneFind.qml), as the floor's and the desk's finds.
+    FindField {
+      id: juneField
+      objectName: "juneSearch"
+      visible: masthead.onDays && (win.layout.columns || win.tab === "chat")
+      anchors.left: composer.left
+      anchors.right: composer.right
+      anchors.bottom: composer.bottom
+      placeholder: "search what you and June said…"
+      takesUp: true
+      onAccepted: juneFind.openSelected()
+      onEscaped: win.putAwayFind()
+      onDown: juneFind.stepHit(1)
+      onUp: juneFind.stepHit(-1)
+    }
+
     Composer {
       id: composer
-      visible: win.layout.columns || win.tab === "chat"
+      visible: (win.layout.columns || win.tab === "chat") && !masthead.onDays
       normalMode: win.normalMode
       anchors.left: parent.left
       anchors.right: parent.right

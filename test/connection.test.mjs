@@ -700,23 +700,23 @@ Item {
 	assert.match(output, /Totals: 11 passed, 0 failed/);
 });
 
-test("Qt's masthead steps between days and its calendar and search open a day or a moment", { skip: !qml, timeout: 20000 }, async (t) => {
+test("Qt's June lenses: days opens on today with a week strip, steps and opens days, and its search finds and opens moments", { skip: !qml, timeout: 20000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-browse-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	await mkdir(join(dir, "ui"));
-	for (const file of ["Masthead.qml", "Browse.qml", "Words.qml", "strip.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
-	await mkdir(join(dir, "ui", "shared"));
-	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
-	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\nMasthead 1.0 Masthead.qml\nBrowse 1.0 Browse.qml\nWords 1.0 Words.qml\n");
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
 	await writeFile(join(dir, "tst_browse.qml"), `
 import QtQuick
 import QtTest
 import "ui"
 Item {
   id: root
-  width: 700; height: 600
+  width: 700; height: 720
   QtObject {
     id: fake
     property var days: [{ date: "2026-11-10", count: 3 }, { date: "2026-11-17", count: 9 }]
@@ -728,7 +728,7 @@ Item {
     property var calls: []
     function note(call) { calls = calls.concat([call]); }
     function listDays() { note("days"); }
-    function openDay(date) { note("day " + date); }
+    function openDay(date) { note("day " + date); past = date === today ? null : { date: date, items: [], at: "" }; }
     function openMoment(id) { note("at " + id); }
     function backToToday() { note("today"); past = null; }
     function search(words) {
@@ -737,58 +737,120 @@ Item {
       searchDone = true;
     }
   }
-  Masthead { id: masthead; x: 10; y: 10; width: 680; linked: true; browser: fake }
+  // Wired as the window wires them (StripWindow.qml).
+  Masthead {
+    id: masthead
+    x: 10; y: 10; width: 680
+    linked: true
+    browser: fake
+    finding: find.browsing && masthead.onDays
+    onFindWanted: field.focusField()
+    onFindDone: { field.text = ""; find.filter = ""; field.letGo(); }
+  }
+  JuneDays {
+    id: week
+    visible: masthead.onDays
+    x: 10; y: 80; width: 680
+    browser: fake
+    hits: find.searching ? fake.hits : null
+    filter: find.filter
+    onPicked: date => { if (find.searching) find.filter = date; else fake.openDay(date); }
+  }
+  JuneFind {
+    id: find
+    visible: masthead.onDays && browsing
+    x: 10; y: 160; width: 680; height: 480
+    browser: fake
+    query: field.text
+    focused: field.focused
+    onChooseDay: date => { masthead.closeBrowse(); fake.openDay(date); }
+    onChooseHit: id => { masthead.closeBrowse(); fake.openMoment(id); }
+  }
+  FindField {
+    id: field
+    visible: masthead.onDays
+    x: 10; y: 660; width: 680
+    takesUp: true
+    onAccepted: find.openSelected()
+    onEscaped: masthead.closeBrowse()
+    onDown: find.stepHit(1)
+    onUp: find.stepHit(-1)
+  }
   TestCase {
     name: "Browse"
     when: windowShown
-    function popup() { return findChild(masthead, "browse"); }
-    function init() { fake.past = null; fake.calls = []; }
-    function cleanup() { popup().close(); tryCompare(popup(), "visible", false); }
-    function test_today_steps_back() {
-      compare(findChild(masthead, "date").text, "today ▾");
-      compare(findChild(masthead, "laterDay").visible, false);
-      compare(findChild(masthead, "backToToday").visible, false);
-      mouseClick(findChild(masthead, "earlierDay"));
-      compare(fake.calls, ["day 2026-11-17"]);
+    function init() { masthead.toChat(); fake.past = null; fake.calls = []; }
+    function lenses() { return findChild(masthead, "juneLenses"); }
+    function test_days_opens_on_today() {
+      compare(masthead.onDays, false);
+      compare(field.visible, false);
+      mouseClick(lenses(), lenses().width * 0.75, lenses().height / 2);
+      compare(masthead.onDays, true);
+      compare(fake.past, null, "on today");
+      verify(fake.calls.indexOf("days") >= 0);
+      verify(field.visible);
+      compare(find.visible, false, "the day shows until the field is wanted");
+      verify(findChild(week, "week-2026-11-14") !== null);
+      verify(findChild(week, "week-2026-11-20") !== null);
     }
-    function test_past_day_steps_and_returns() {
-      fake.past = { date: "2026-11-10", items: [], at: "" };
-      // The row lays itself out again before the next frame; a click lands where it then shows.
-      waitForRendering(masthead);
-      compare(findChild(masthead, "date").text, "Tuesday, November 10 ▾");
-      compare(findChild(masthead, "earlierDay").visible, false, "nothing before the first day");
-      mouseClick(findChild(masthead, "laterDay"));
+    function test_week_opens_a_day_with_conversation() {
+      masthead.pickLens("days");
+      fake.calls = [];
+      waitForRendering(week);
+      mouseClick(findChild(week, "week-2026-11-16"));
+      compare(fake.calls, [], "a silent day does nothing");
+      mouseClick(findChild(week, "week-2026-11-17"));
       compare(fake.calls, ["day 2026-11-17"]);
-      mouseClick(findChild(masthead, "backToToday"));
+      mouseClick(lenses(), lenses().width * 0.25, lenses().height / 2);
       compare(fake.calls, ["day 2026-11-17", "today"]);
+      compare(masthead.onDays, false, "chat is today, live");
     }
-    function test_calendar_opens_a_day_with_conversation() {
-      mouseClick(findChild(masthead, "date"));
-      tryCompare(popup(), "opened", true);
-      compare(fake.calls, ["search ", "days"]);
-      verify(findChild(popup().contentItem, "monthName").text.indexOf("November") >= 0);
-      const silent = findChild(popup().contentItem, "day-2026-11-12");
+    function opened() { return fake.calls.filter(c => c.indexOf("day ") === 0); }
+    function test_step_back_enters_days() {
+      masthead.stepDay(-1);
+      compare(opened(), ["day 2026-11-17"]);
+      verify(masthead.onDays);
+      compare(findChild(masthead, "presence").text, "Tuesday, November 17 · 9 said");
+      masthead.stepDay(-1);
+      compare(opened(), ["day 2026-11-17", "day 2026-11-10"]);
+      tryVerify(() => findChild(week, "week-2026-11-10") !== null, 1000, "the strip follows the day to its week");
+      masthead.stepDay(-1);
+      compare(opened().length, 2, "nothing before the first day");
+    }
+    function test_month_opens_a_day() {
+      masthead.openBrowse();
+      tryVerify(() => find.visible);
+      verify(findChild(find, "monthName").text.indexOf("November") >= 0);
+      const silent = findChild(find, "day-2026-11-12");
       waitForRendering(silent);
       mouseClick(silent);
-      compare(fake.calls, ["search ", "days"], "a day without conversation does nothing");
-      const said = findChild(popup().contentItem, "day-2026-11-17");
-      mouseClick(said);
-      compare(fake.calls, ["search ", "days", "day 2026-11-17"]);
-      tryCompare(popup(), "visible", false);
+      verify(fake.calls.indexOf("day 2026-11-12") < 0, "a day without conversation does nothing");
+      mouseClick(findChild(find, "day-2026-11-17"));
+      compare(fake.calls[fake.calls.length - 1], "day 2026-11-17");
+      tryVerify(() => !find.visible, 1000, "the day shows again");
     }
-    function test_search_opens_a_moment() {
-      mouseClick(findChild(masthead, "date"));
-      tryCompare(popup(), "opened", true);
-      const field = findChild(popup().contentItem, "search");
-      field.forceActiveFocus();
+    function test_search_finds_and_opens_a_moment() {
+      masthead.openBrowse();
+      tryVerify(() => field.focused);
       keyClick(Qt.Key_B); keyClick(Qt.Key_O); keyClick(Qt.Key_A); keyClick(Qt.Key_T);
       tryVerify(() => fake.calls.indexOf("search boat") >= 0);
       compare(fake.calls.filter(c => c.indexOf("search b") === 0), ["search boat"], "one request once typing settles");
-      const hit = findChild(popup().contentItem, "hit-0");
-      verify(hit !== null);
-      waitForRendering(hit);
-      mouseClick(hit);
+      tryVerify(() => findChild(find, "hit-0") !== null);
+      compare(findChild(week, "week-2026-11-17").opacity, 1, "the week marks the day with hits");
+      verify(findChild(week, "week-2026-11-10") === null || findChild(week, "week-2026-11-10").opacity < 1);
+      keyClick(Qt.Key_Return);
       compare(fake.calls[fake.calls.length - 1], "at 38039");
+      compare(field.text, "", "opening a moment puts the search away");
+    }
+    function test_escape_puts_the_search_away() {
+      masthead.openBrowse();
+      tryVerify(() => field.focused);
+      keyClick(Qt.Key_B);
+      tryVerify(() => find.visible);
+      keyClick(Qt.Key_Escape);
+      compare(field.text, "");
+      tryVerify(() => !find.visible);
+      verify(masthead.onDays, "still in days");
     }
   }
 }
@@ -800,7 +862,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 6 passed, 0 failed/);
+	assert.match(output, /Totals: 8 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

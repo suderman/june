@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, panelOf, panels, previewKind, readInput, stepDay, noteText } from "../desktop/strip.mjs";
+import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, markWords, panelOf, panels, previewKind, readInput, shiftDay, stepDay, noteText, weekEnd, weekStrip } from "../desktop/strip.mjs";
 import { ACTIVITIES, FALLBACK, aimTail, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
@@ -1658,6 +1658,21 @@ test("browsing June's days: header names, calendar keys, stepping between days w
 	assert.equal(stepDay(days, "2026-11-10", 1, "2026-11-20"), "2026-11-17");
 	assert.equal(stepDay(days.slice(0, 2), "2026-11-17", 1, "2026-11-21"), "2026-11-21", "forward always reaches today, said or not");
 	assert.equal(stepDay(days, "2026-11-20", 1, "2026-11-20"), null);
+	assert.equal(shiftDay("2026-11-28", 5), "2026-12-03", "across a month");
+	// The days lens's week strip: the week ending on its last day, dots for how much was said, or with a search's hits.
+	const week = weekStrip(days, "2026-11-20", "2026-11-20", "2026-11-17");
+	assert.deepEqual(week.map((c) => c.date), ["2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"]);
+	assert.deepEqual(week[3], { date: "2026-11-17", weekday: "TUE", day: 17, dots: 4, today: false, picked: true, open: true });
+	assert.deepEqual(week.map((c) => c.open), [false, false, false, true, false, false, true], "a silent day opens nothing; today always does");
+	const found = weekStrip(days, "2026-11-20", "2026-11-20", "", [{ date: "2026-11-17" }, { date: "2026-11-17" }]);
+	assert.deepEqual(found.map((c) => c.dots), [0, 0, 0, 2, 0, 0, 0], "searching, the dots count hits");
+	assert.deepEqual(found.map((c) => c.open), [false, false, false, true, false, false, false], "and only a day with hits opens");
+	assert.equal(weekEnd("2026-11-20", "2026-11-17", "2026-11-20"), "2026-11-20", "a day on show keeps the week");
+	assert.equal(weekEnd("2026-11-20", "2026-11-10", "2026-11-20"), "2026-11-13", "an earlier day brings its week, with it near the middle");
+	assert.equal(weekEnd("2026-11-13", "2026-11-19", "2026-11-20"), "2026-11-20", "never past today");
+	assert.equal(markWords("the boat <leaves>\nat nine", "BOAT nine", "#ff0000"), 'the <font color="#ff0000"><b>boat</b></font> &lt;leaves&gt;<br>at <font color="#ff0000"><b>nine</b></font>');
+	assert.equal(markWords("a+b", "", "#000"), "a+b");
+	assert.equal(markWords("1+1 is (two)", "(two", "#000"), '1+1 is <font color="#000"><b>(two</b></font>)', "words are not patterns");
 	const items = [
 		{ kind: "user", id: "10", source: "gui", text: "where's the boat?" },
 		{ kind: "tool", id: "11", name: "read", summary: "", status: "done" },

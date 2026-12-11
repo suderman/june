@@ -307,8 +307,9 @@ ShellRoot {
   // A past day shows no live activity: what she is doing now belongs to today.
   readonly property string activity: past ? "" : Strip.activity(view.state, linked)
 
-  // Browsing June's history (Browse.qml): the days with conversation and the day it is now, from the daemon; the past
-  // day on show, fixed, or null for today's live view; and the latest search's hits. A day starts at June's wake.
+  // Browsing June's history in her days lens (JuneDays.qml, JuneFind.qml): the days with conversation and the day it
+  // is now, from the daemon; the past day on show, fixed, or null for today's live view; and the latest search's hits.
+  // A day starts at June's wake.
   property var days: []
   property string today: ""
   property var past: null
@@ -1647,8 +1648,12 @@ ShellRoot {
     function keysBack() {
       if (!root.shown) return;
       if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
+      else if (masthead.onDays) window.enterNormal();
       else composer.focusInput();
     }
+    // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
+    function openJuneFind() { Qt.callLater(() => overlayField.focusField()); }
+    function putAwayFind() { overlayField.text = ""; overlayFind.filter = ""; overlayField.letGo(); }
     function enterNormal() {
       root.overlayNormal = true;
       root.overlayLeader = false;
@@ -1657,6 +1662,8 @@ ShellRoot {
       overlayNormalCatcher.forceActiveFocus();
     }
     function enterInsert() {
+      // Typing is talking to her: from the days lens, back to chat.
+      if (masthead.onDays) masthead.toChat();
       if (!boardsPaper.fits && root.overlayTab !== "chat") root.overlayTab = "chat";
       root.overlayNormal = false;
       root.overlayLeader = false;
@@ -1688,7 +1695,7 @@ ShellRoot {
     function pageAgain(name) {
       if (name === "chat") {
         if (root.pageOpen || masthead.browseOpen) { masthead.closeBrowse(); root.pageOpen = false; }
-        else root.backToToday();
+        else masthead.toChat();
         return;
       }
       const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
@@ -1702,7 +1709,7 @@ ShellRoot {
       root.overlayPage(page);
       if (page === "agents") activeAgentsBoard().setSection(lens);
       else if (page === "projects") activeProjectsBoard().setSection(lens);
-      else if (lens === "chat") root.pageOpen = false;
+      else if (lens === "chat") { root.pageOpen = false; masthead.toChat(); }
       else if (lens === "search") { root.pageOpen = false; masthead.openBrowse(); }
       else { root.pageTab = lens === "settings" ? "settings" : "now"; root.pageOpen = true; }
       window.enterNormal();
@@ -1927,7 +1934,7 @@ ShellRoot {
       function onPageOpenChanged() { if (root.pageOpen && window.visible) { window.enterNormal(); Qt.callLater(() => { if (root.pageOpen) window.enterNormal(); }); } }
       function onOverlayTabChanged() {
         if (!boardsPaper.fits && root.overlayTab !== "chat") window.enterNormal();
-        else if (window.visible && !root.overlayNormal) composer.focusInput();
+        else if (window.visible && !root.overlayNormal && !masthead.onDays) composer.focusInput();
       }
     }
 
@@ -1942,10 +1949,10 @@ ShellRoot {
     Connections {
       target: masthead
       function onBrowseOpenChanged() {
-        if (!masthead.browseOpen && window.visible) {
-          if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
+        if (!masthead.browseOpen && window.visible) Qt.callLater(() => {
+          if (root.overlayNormal || masthead.onDays) window.enterNormal();
           else composer.focusInput();
-        }
+        });
       }
     }
     Shortcut {
@@ -2060,12 +2067,15 @@ ShellRoot {
             quiet: root.quiet
             browser: root
             showDays: boardsPaper.fits || root.overlayTab === "chat"
+            finding: overlayFind.browsing && masthead.onDays
+            onFindWanted: window.openJuneFind()
+            onFindDone: window.putAwayFind()
           }
 
           // Her rail, over the chat: promised, watching, next look; it opens her page.
           JuneRail {
             id: overlayRail
-            visible: root.linked && (boardsPaper.fits || root.overlayTab === "chat")
+            visible: root.linked && (boardsPaper.fits || root.overlayTab === "chat") && !masthead.onDays
             anchors.top: masthead.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -2074,6 +2084,22 @@ ShellRoot {
             anchors.topMargin: 6
             view: root.juneRail
             onOpened: root.pageOpen = !root.pageOpen
+          }
+
+          // Her days lens's rail in its place: a week, the day on show marked.
+          JuneDays {
+            id: overlayDays
+            visible: masthead.onDays && (boardsPaper.fits || root.overlayTab === "chat")
+            anchors.top: masthead.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.topMargin: 6
+            browser: root
+            hits: overlayFind.searching ? root.hits : null
+            filter: overlayFind.filter
+            onPicked: date => { if (overlayFind.searching) overlayFind.filter = overlayFind.filter === date ? "" : date; else root.openDay(date); }
           }
 
           // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
@@ -2165,7 +2191,7 @@ ShellRoot {
           StripList {
             id: list
             visible: boardsPaper.fits || root.overlayTab === "chat"
-            anchors.top: overlayRail.visible ? overlayRail.bottom : masthead.bottom
+            anchors.top: overlayRail.visible ? overlayRail.bottom : overlayDays.visible ? overlayDays.bottom : masthead.bottom
             anchors.bottom: parent.bottom
             // Its newest panel ends just above the compose bar, as live June's does, and the outbox above that.
             anchors.bottomMargin: page.height - (pendingList.visible ? pendingList.y : composer.y) + 8
@@ -2191,6 +2217,19 @@ ShellRoot {
             marked: root.markedPanel
             keyboardFocused: root.overlayNormal && window.activeColumn === "chat"
             Connections { target: root; function onLanded(panel) { list.land(panel); } }
+          }
+
+          // Her search over the strip while it has the field or words (JuneFind.qml).
+          JuneFind {
+            id: overlayFind
+            z: 2
+            visible: masthead.onDays && list.visible && browsing
+            anchors.fill: list
+            browser: root
+            query: overlayField.text
+            focused: overlayField.focused
+            onChooseDay: date => { window.putAwayFind(); root.openDay(date); }
+            onChooseHit: id => { window.putAwayFind(); root.openMoment(id); }
           }
 
           Toast {
@@ -2250,6 +2289,23 @@ ShellRoot {
 
       // The compose bar across the strip, where live June has hers: the strip grows up out of it and her newest panel,
       // and shrinks back down into them. In the narrow layout it sits on the tab bar.
+      // Where the compose bar is, in the days lens: her search (JuneFind.qml), as the floor's and the desk's finds.
+      FindField {
+        id: overlayField
+        objectName: "juneSearch"
+        visible: masthead.onDays && (boardsPaper.fits || root.overlayTab === "chat")
+        opacity: composer.opacity
+        anchors.left: composer.left
+        anchors.right: composer.right
+        anchors.bottom: composer.bottom
+        placeholder: "search what you and June said…"
+        takesUp: true
+        onAccepted: overlayFind.openSelected()
+        onEscaped: window.putAwayFind()
+        onDown: overlayFind.stepHit(1)
+        onUp: overlayFind.stepHit(-1)
+      }
+
       Composer {
         id: composer
         anchors.left: parent.left
@@ -2258,7 +2314,7 @@ ShellRoot {
         anchors.rightMargin: 16
         anchors.bottom: parent.bottom
         anchors.bottomMargin: boardsPaper.fits ? 22 : 10 + 46 + 8
-        visible: boardsPaper.fits || root.overlayTab === "chat"
+        visible: (boardsPaper.fits || root.overlayTab === "chat") && !masthead.onDays
         normalMode: root.overlayNormal
         // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
         opacity: root.cardSteady ? 1 : page.inputPhase

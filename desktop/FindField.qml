@@ -1,5 +1,6 @@
 // The find field at a board's bottom, where the compose bar is in the chat: a magnifier, the words, and × to clear.
-// The board decides what the words find and what its keys do: Return (CTRL with Ctrl held), Escape and Down are signals.
+// The board decides what the words find and what its keys do: Return (CTRL with Ctrl held), Escape, Down and Up are
+// signals; Up goes through untaken unless `up` is wanted (June's search walks its hits with it).
 import QtQuick
 import QtQuick.Controls
 
@@ -10,6 +11,9 @@ Rectangle {
   signal accepted(bool ctrl)
   signal escaped()
   signal down()
+  signal up()
+  property bool takesUp: false
+  readonly property bool focused: input.activeFocus
   function focusField() { input.forceActiveFocus(); input.selectAll(); }
   function letGo() { input.focus = false; }
 
@@ -48,6 +52,7 @@ Rectangle {
       if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) field.accepted((event.modifiers & Qt.ControlModifier) !== 0);
       else if (event.key === Qt.Key_Escape) field.escaped();
       else if (event.key === Qt.Key_Down) field.down();
+      else if (event.key === Qt.Key_Up && field.takesUp) field.up();
       else return;
       event.accepted = true;
     }

@@ -483,6 +483,60 @@ export function dateKey(date) {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** The "YYYY-MM-DD" `n` days from `date`, by the local calendar. */
+export function shiftDay(date, n) {
+	const [y, m, d] = date.split("-").map(Number);
+	return dateKey(new Date(y, m - 1, d + n));
+}
+
+/**
+ * June's week strip in her days lens (Jon, 2026-12-11), built as the desk's: the seven days ending on `end`, each with
+ * its weekday, date and up to five dots. The dots say how much was said that day, from the daemon's `days`, or with
+ * `hits` (a search's) how many hits it has. `picked` is the day marked; `open` says whether a tap does anything: a day
+ * with conversation and today, or while searching a day with hits.
+ */
+export function weekStrip(days, end, today, picked, hits) {
+	const said = new Map(days.map((d) => [d.date, d.count]));
+	const searching = Array.isArray(hits);
+	const found = new Map();
+	if (searching) for (const h of hits) found.set(h.date, (found.get(h.date) ?? 0) + 1);
+	const cells = [];
+	for (let i = -6; i <= 0; i++) {
+		const date = shiftDay(end, i);
+		const [y, m, d] = date.split("-").map(Number);
+		const count = said.get(date) ?? 0;
+		const hitCount = found.get(date) ?? 0;
+		cells.push({
+			date,
+			weekday: WEEKDAYS[new Date(y, m - 1, d).getDay()].slice(0, 3).toUpperCase(),
+			day: d,
+			dots: searching ? Math.min(5, hitCount) : count > 0 ? Math.min(5, Math.ceil(Math.log2(count + 1))) : 0,
+			today: date === today,
+			picked: date === picked,
+			open: searching ? hitCount > 0 : count > 0 || date === today,
+		});
+	}
+	return cells;
+}
+
+/** The week strip's last day once it must show `date`: `end` while it already does, else `date`'s, never past `today`. */
+export function weekEnd(end, date, today) {
+	if (date <= end && date > shiftDay(end, -7)) return end;
+	const ahead = shiftDay(date, 3);
+	return ahead > today ? today : ahead;
+}
+
+/** `text` as Qt StyledText with each of `query`'s words bold in `color`, the rest escaped and its line breaks kept. */
+export function markWords(text, query, color) {
+	const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+	const words = query.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+	if (words.length === 0) return esc(text);
+	return text
+		.split(new RegExp(`(${words.join("|")})`, "gi"))
+		.map((part, i) => (i % 2 === 1 ? `<font color="${color}"><b>${esc(part)}</b></font>` : esc(part)))
+		.join("");
+}
+
 /**
  * The day with conversation before (-1) or after (1) `date`, from the daemon's `days`, or null past either end. Today
  * counts as after every day, said or not, so stepping forward always reaches it.

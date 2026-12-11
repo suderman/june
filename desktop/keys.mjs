@@ -690,7 +690,7 @@ export function helpSections(surface, column, sheet) {
 				["m", "hint links / files / tools"],
 				["c", "copy focused panel"],
 				["/", "search history"],
-				["d", "calendar & search"],
+				["d", "days: month & search"],
 				["< / > / T", "prev / next day / today"],
 			],
 		}
