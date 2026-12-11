@@ -31,10 +31,14 @@ class Nav {
     /** The pages' parts of the place, by name; none for the default. */
     val parts = mutableStateMapOf<String, String>()
 
-    /** A page's part as a string with DEFAULT when it has none. */
+    /**
+     * A page's part as a string with DEFAULT when it has none. A sheet's view, the part named with View after it (a task
+     * sheet's tab, floorTaskView), belongs to what it shows: changing the sheet puts it away in the same step.
+     */
     fun part(name: String, default: String = ""): ReadWriteProperty<Any?, String> = object : ReadWriteProperty<Any?, String> {
         override fun getValue(thisRef: Any?, property: KProperty<*>): String = parts[name] ?: default
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) {
+            if ((parts[name] ?: default) != value) parts.remove(name + "View")
             if (value == default || value.isEmpty()) parts.remove(name) else parts[name] = value
         }
     }
@@ -176,8 +180,9 @@ class Nav {
             val d = place["deskDay"]?.toIntOrNull() ?: 0
             val days = if (d == 0) "" else (if (d > 0) "+$d" else "$d") + if (kotlin.math.abs(d) == 1) " day" else " days"
             val deskLens = join(place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
+            fun viewName(v: String?) = when (v) { "dialog" -> "sessions"; "properties" -> "properties"; else -> "" }
             val floorSheet = when {
-                has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens)
+                has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens, viewName(place["floorTaskView"]))
                 has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"
                 place["floorNew"] == "1" -> "New clanker" to "floor"
                 has("floorHost") -> place["floorHost"]!! to "floor · host"
@@ -188,7 +193,7 @@ class Nav {
                 place["page"] == "editor" -> "Editor" to ""
                 place["juneSheet"] == "1" -> "June's page" to day
                 place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
-                place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens) else "Desk" to deskLens
+                place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"])) else "Desk" to deskLens
                 else -> "June" to day.ifEmpty { "today" }
             }
             return place + mapOf("title" to line.first, "detail" to line.second)

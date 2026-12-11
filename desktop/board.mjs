@@ -1034,6 +1034,56 @@ export function agentsView(agents, now, today, user, pending) {
 }
 
 /**
+ * The crew rail's room (FloorRail.qml, the phone's Floor.kt FloorRail): MOVE heads waiting at the left, WALK pacing the
+ * middle, REST at the right, each HEAD wide with GAP between and MARGIN either side of the walkers. With room for all,
+ * each side steps a head and a gap. Crowded (Jon, 2026-12-11: three either side and two patrolling sat on each other),
+ * the sides fan together first, down to under half a head a step, their names put away, so each walker keeps a lane
+ * with room for its name (1.6 heads); a walker's name shows only with that room; walkers whose lanes are still
+ * narrower than a head and a gap stand side by side, centred, rather than pace into each other. Returns { step, named, laneStart, laneEnd, lane, pace, walkStep, walkStart, walkNamed }.
+ */
+export function railFit({ width, head, gap, margin = 8, move = 0, walk = 0, rest = 0 }) {
+	const full = head + gap;
+	const roomy = Math.max(full, head * 1.6);
+	const side = (n, step) => (n > 0 ? head + (n - 1) * step : 0);
+	const walkers = walk * roomy;
+	const fanned = Math.max(0, move - 1) + Math.max(0, rest - 1);
+	let step = full;
+	if (fanned > 0 && side(move, full) + side(rest, full) + walkers + 2 * margin > width) {
+		const room = width - walkers - 2 * margin - (move > 0 ? head : 0) - (rest > 0 ? head : 0);
+		step = Math.max(head * 0.45, Math.min(full, room / fanned));
+	}
+	const laneStart = side(move, step) + (move > 0 ? margin : 0);
+	const laneEnd = width - side(rest, step) - (rest > 0 ? margin : 0);
+	const span = Math.max(0, laneEnd - laneStart);
+	const lane = walk > 0 ? span / walk : 0;
+	const pace = walk > 0 && lane >= full;
+	const walkStep = pace ? lane : Math.max(head * 0.45, walk > 1 ? Math.min(full, (span - head) / (walk - 1)) : full);
+	const group = walk > 0 ? head + (walk - 1) * walkStep : 0;
+	return { step, named: step >= full, laneStart, laneEnd, lane, pace, walkStep, walkStart: pace ? laneStart : laneStart + (span - group) / 2, walkNamed: (pace ? lane : walkStep) >= roomy };
+}
+
+/**
+ * How full a host's cpu or memory is, for its meter's colour (Jon, 2026-12-11: low should be green, full or nearly red):
+ * "light" under 70%, "busy" under 90%, else "full"; "" unread.
+ */
+export function loadTone(level) {
+	if (typeof level !== "number" || level < 0) return "";
+	return level < 70 ? "light" : level < 90 ? "busy" : "full";
+}
+
+/**
+ * An account's caption under its bar, longest first, for the bar to take the first that fits (Jon, 2026-12-11: rather
+ * than "work cooling …", say "work 50%", in red while it cools): its label and weekly level, and while the five-hour
+ * window cools it, for how long.
+ */
+export function accountCaptions(label, level, cooling) {
+	const short = `${label} ${level >= 0 ? `${level}%` : "?"}`;
+	if (!cooling) return [short];
+	const wait = cooling.replace(/^cooling( · )?/, "");
+	return [...(wait ? [`${short} · cooling ${wait}`] : []), `${short} · cooling`, short];
+}
+
+/**
  * An account's five-hour window as heat (Jon, 2026-12-10): `heat` 0 to 100 as the window is used (-1 unread), its
  * `heatTone` ("cool", "warm", "hot"), and `cooling` with the time to its reset while the window keeps the account from
  * being spent (the roster's "5 hour at N%"), when the weekly quota left must wait for it.
@@ -1104,16 +1154,18 @@ function crewView(agents, cards, hostRows, needs, now) {
 		return {
 			key: h.host, host: h.host, ok: h.ok,
 			state: h.ok ? "online" : typeof raw.seenAt === "number" ? `asleep · ${since(raw.seenAt, now)}` : "out of reach",
-			sessions: words, cpu: h.cpu, mem: h.mem, memTotal: h.memTotal,
+			sessions: words, cpu: h.cpu, cpuTone: loadTone(h.cpu), mem: h.mem, memTotal: h.memTotal,
 			memText: h.mem >= 0 && h.memTotal > 0 ? `${h.mem}/${h.memTotal} GB` : "",
 			memLevel: h.mem >= 0 && h.memTotal > 0 ? Math.round((100 * h.mem) / h.memTotal) : -1,
+			memTone: loadTone(h.mem >= 0 && h.memTotal > 0 ? Math.round((100 * h.mem) / h.memTotal) : -1),
 			crew: cards.filter((c) => c.host === h.host).map((c) => ({ key: c.slug, slug: c.slug, name: c.name, harness: c.clanker })),
 		};
 	});
 	const accounts = (Array.isArray(agents.accounts) ? agents.accounts : []).map((row) => {
 		const accts = row.accounts.map((a) => {
 			const v = batteryView(a.usable || typeof a.weekly === "number" ? a : { reason: a.reason }, now);
-			return Object.assign({ key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.reason ?? "" }, heatOf(a));
+			const heat = heatOf(a);
+			return Object.assign({ key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.reason ?? "", captions: accountCaptions(a.label ?? a.account, v.batteryLevel, heat.cooling) }, heat);
 		});
 		const next = row.accounts.find((a) => a.next);
 		const known = accts.filter((a) => a.level >= 0);
@@ -1128,6 +1180,18 @@ function crewView(agents, cards, hostRows, needs, now) {
 		const hi = Math.max(...rest);
 		const spare = rest.length === 0 ? "" : `then ${rest.length} more ${rest.length === 1 ? "account" : "accounts"} with ${lo === hi ? lo : `${lo}–${hi}`}%`;
 		return { key: row.harness, harness: row.harness, clanker: harnessOf(row.harness), note, spare, accounts: accts };
+	});
+	// A harness spending the same provider accounts as one above it (pi spends codex's, Jon, 2026-12-11: "pi just repeats
+	// what codex says") is marked `repeats` with that one's name, and the accounts card leaves it out; a clanker's quota
+	// and a host's harnesses still find it.
+	const spending = (row) => {
+		const all = (agents.accounts.find((r) => r.harness === row.harness)?.accounts ?? []).map((a) => a.spends ?? "");
+		return all.length > 0 && all.every((s) => s !== "") ? all.slice().sort().join("|") : "";
+	};
+	accounts.forEach((row, i) => {
+		const key = spending(row);
+		const first = key ? accounts.slice(0, i).find((r) => spending(r) === key) : undefined;
+		if (first) row.repeats = first.harness;
 	});
 	const asking = new Set(needs.map((n) => n.name).filter((x) => x));
 	const clankers = cards.map((c) => ({

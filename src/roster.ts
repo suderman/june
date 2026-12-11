@@ -487,7 +487,9 @@ export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly
 }
 
 /** One account's level for the crew sheet: its weekly and five-hour quota left, or why none is known or usable. */
-export type AccountBattery = { account: string; label?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
+// SPENDS names the provider account behind the login ("openai 1"), so the boards can tell a harness that spends another's
+// accounts (pi spends codex's) and show those once.
+export type AccountBattery = { account: string; label?: string; spends?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
 
 /**
  * Every signed-in account of each harness with its level, in their configured order, for the crew sheet. NEXT marks
@@ -502,7 +504,7 @@ export function accountBatteries(logins: readonly SlotStatus[], quotas: readonly
 		const ranked = rank(clean.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now);
 		const next = ranked.find((r) => r.usable)?.slot;
 		const accounts = mine.map((slot): AccountBattery => {
-			const label = slot.label ? { label: slot.label } : {};
+			const label = { ...(slot.label ? { label: slot.label } : {}), spends: `${slot.provider} ${slot.number}` };
 			if (slot.problems.length) return { account: slot.name, ...label, usable: false, reason: slot.problems.join("; ") };
 			const r = ranked.find((x) => x.slot === slot.name)!;
 			const b = r.budget;

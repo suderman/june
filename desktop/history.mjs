@@ -106,6 +106,11 @@ export function dayName(day) {
 	return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : day || "";
 }
 
+// A task sheet's view as its tab names it; its first, task, needs no word.
+function viewName(view) {
+	return view === "dialog" ? "sessions" : view === "properties" ? "properties" : "";
+}
+
 function join(...parts) {
 	return parts.filter((p) => p !== undefined && p !== null && p !== "").join(" · ");
 }
@@ -125,12 +130,12 @@ export function describe(place, names = {}) {
 	const p = place;
 	const day = p.day ? dayName(p.day) : "";
 	const [kind, value] = splitSheet(p.floorSheet);
-	const floorSheet = kind === "task" ? { title: names.floorTask || "Task", detail: join("floor", p.floor) }
+	const floorSheet = kind === "task" ? { title: names.floorTask || "Task", detail: join("floor", p.floor, viewName(p.floorView)) }
 		: kind === "clanker" ? { title: value, detail: "floor · clanker" }
 		: kind === "new" ? { title: "New clanker", detail: "floor" }
 		: kind === "host" ? { title: value, detail: "floor · host" }
 		: null;
-	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p)) } : null;
+	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p), viewName(p.deskView)) } : null;
 	const floor = { title: "Floor", detail: p.floor || "activity" };
 	const desk = { title: "Desk", detail: deskLens(p) };
 	const june = { title: "June", detail: day || "today" };
@@ -149,13 +154,16 @@ export function describe(place, names = {}) {
 
 /**
  * The desktop boards' part of a place, from the floor (AB, AgentsBoard.qml) and the desk (PB, ProjectsBoard.qml): each
- * lens and open sheet, and the desk rail's pick. Read in a window's place binding, so it follows their properties.
+ * lens and open sheet, a task sheet's view (task, sessions or properties: Jon, 2026-12-11, its tabs are steps too), and
+ * the desk rail's pick. Read in a window's place binding, so it follows their properties.
  */
 export function boardsPlace(ab, pb) {
 	const floorSheet = !ab ? "" : ab.detailKey !== "" ? "task:" + ab.detailKey : ab.rosterNew ? "new" : ab.rosterSlug !== "" ? "clanker:" + ab.rosterSlug : ab.hostKey !== "" ? "host:" + ab.hostKey : "";
 	return {
 		floor: ab ? ab.mode : "",
 		floorSheet,
+		floorView: ab && ab.detailKey !== "" ? ab.detailView ?? "" : "",
+		deskView: pb && pb.detailKey !== "" ? pb.detailView ?? "" : "",
 		desk: pb ? pb.mode : "",
 		deskDay: pb && pb.day ? String(pb.day) : "",
 		deskState: pb ? pb.pickState : "",
@@ -173,6 +181,8 @@ export function restoreBoards(ab, pb, place) {
 		ab.rosterNew = kind === "new";
 		ab.rosterSlug = kind === "clanker" ? value : "";
 		ab.hostKey = kind === "host" ? value : "";
+		// After the task, whose change puts its sheet on the view it opens on.
+		if (kind === "task" && place.floorView && ab.detailView !== undefined) ab.detailView = place.floorView;
 	}
 	if (pb && place.desk) {
 		if (pb.mode !== place.desk) pb.setSection(place.desk);
@@ -180,6 +190,7 @@ export function restoreBoards(ab, pb, place) {
 		pb.pickState = place.deskState || "";
 		pb.pickArea = place.deskArea || "";
 		pb.detailKey = place.deskSheet || "";
+		if (place.deskSheet && place.deskView && pb.detailView !== undefined) pb.detailView = place.deskView;
 	}
 }
 

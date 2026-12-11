@@ -378,6 +378,7 @@ internal fun TaskDocket(
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
     actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
+    shownView: String = "", onView: (String) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -415,6 +416,13 @@ internal fun TaskDocket(
     val pager = androidx.compose.runtime.key(slot) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
     val view = views[pager.currentPage]
     LaunchedEffect(key, pager.settledPage) { LastViews[key] = views[pager.settledPage] }
+    // History (Nav.kt): the view settled on, when not the one it opened on, is part of the place, and a step back or
+    // forward that changes it turns the views there.
+    LaunchedEffect(key, pager.settledPage) { views[pager.settledPage].let { onView(if (it == opening) "" else it) } }
+    LaunchedEffect(key, shownView) {
+        val want = views.indexOf(shownView.ifEmpty { opening })
+        if (want >= 0 && want != pager.settledPage) pager.animateScrollToPage(want)
+    }
     val fold = remember(slot) { Fold(mutableFloatStateOf(0f)) }
     val scope = rememberCoroutineScope()
     // Going to the view already showing takes it back to its top, as the boards' sections do.

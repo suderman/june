@@ -74,18 +74,18 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
     val head = 46.dp
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth().height(RailHeight - 2.dp)) {
-            Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (h in move) RailHead(h, colours, head, onPick) }
-            Row(Modifier.align(Alignment.BottomEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (h in rest) RailHead(h, colours, head, onPick) }
-            // The middle the walkers pace: right of the waiting ones, left of the resting ones, a lane each.
-            val laneStart = (head + 4.dp) * move.size + 8.dp
-            val laneEnd = maxWidth - (head + 4.dp) * rest.size - 8.dp - head
-            if (walk.isNotEmpty() && laneEnd > laneStart) {
-                val lane = (laneEnd - laneStart) / walk.size
+            // Where each fits, as board.mjs railFit: crowded, the sides fan together, names put away, so each walker
+            // keeps a lane; walkers still without one stand side by side in the middle.
+            val fit = railFit(maxWidth.value, head.value, 4f, 8f, move.size, walk.size, rest.size)
+            move.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomStart).offset(x = (fit.step * i).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
+            rest.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomEnd).offset(x = -(fit.step * (rest.size - 1 - i)).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
+            if (walk.isNotEmpty()) {
                 val pace = rememberInfiniteTransition(label = "pace")
                 walk.forEachIndexed { i, h ->
                     val t by pace.animateFloat(0f, 1f, infiniteRepeatable(tween(5200 + i * 900), RepeatMode.Reverse), label = "walker$i")
-                    val x = laneStart + lane * i + (lane - head).coerceAtLeast(0.dp) * (if (moving) t else 0.5f)
-                    Box(Modifier.align(Alignment.BottomStart).offset(x = x)) { RailHead(h, colours, head, onPick) }
+                    val x = if (fit.pace) fit.laneStart + fit.lane * i + (fit.lane - head.value).coerceAtLeast(0f) * (if (moving) t else 0.5f)
+                        else fit.walkStart + fit.walkStep * i
+                    Box(Modifier.align(Alignment.BottomStart).offset(x = x.dp)) { RailHead(h, colours, head, onPick, fit.walkNamed) }
                 }
             }
         }
@@ -93,8 +93,32 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
     }
 }
 
+/** The crew rail's room, as board.mjs railFit (its tests state it), in dp. */
+internal data class RailFit(val step: Float, val named: Boolean, val laneStart: Float, val laneEnd: Float, val lane: Float, val pace: Boolean, val walkStep: Float, val walkStart: Float, val walkNamed: Boolean)
+
+internal fun railFit(width: Float, head: Float, gap: Float, margin: Float, move: Int, walk: Int, rest: Int): RailFit {
+    val full = head + gap
+    val roomy = maxOf(full, head * 1.6f)
+    fun side(n: Int, step: Float) = if (n > 0) head + (n - 1) * step else 0f
+    val walkers = walk * roomy
+    val fanned = maxOf(0, move - 1) + maxOf(0, rest - 1)
+    var step = full
+    if (fanned > 0 && side(move, full) + side(rest, full) + walkers + 2 * margin > width) {
+        val room = width - walkers - 2 * margin - (if (move > 0) head else 0f) - (if (rest > 0) head else 0f)
+        step = maxOf(head * 0.45f, minOf(full, room / fanned))
+    }
+    val laneStart = side(move, step) + if (move > 0) margin else 0f
+    val laneEnd = width - side(rest, step) - if (rest > 0) margin else 0f
+    val span = maxOf(0f, laneEnd - laneStart)
+    val lane = if (walk > 0) span / walk else 0f
+    val pace = walk > 0 && lane >= full
+    val walkStep = if (pace) lane else maxOf(head * 0.45f, if (walk > 1) minOf(full, (span - head) / (walk - 1)) else full)
+    val group = if (walk > 0) head + (walk - 1) * walkStep else 0f
+    return RailFit(step, step >= full, laneStart, laneEnd, lane, pace, walkStep, if (pace) laneStart else laneStart + (span - group) / 2, (if (pace) lane else walkStep) >= roomy)
+}
+
 @Composable
-private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit) {
+private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true) {
     val p = LocalPalette.current
     val mood = h.optString("mood")
     val mark = h.optString("mark")
@@ -104,7 +128,7 @@ private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONOb
     ) {
         Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood)
         Text(
-            h.optString("name"), style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = if (mood == "rest") p.muted else p.pageInk, fontWeight = if (mood == "alert") FontWeight.Bold else FontWeight.Medium),
+            if (named) h.optString("name") else "", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = if (mood == "rest") p.muted else p.pageInk, fontWeight = if (mood == "alert") FontWeight.Bold else FontWeight.Medium),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -208,11 +232,16 @@ internal fun AccountBars(accounts: List<JSONObject>) {
                     val hot = when (a.optString("heatTone")) { "hot" -> p.keyTone("TODO"); "warm" -> p.keyTone("HOLD"); else -> p.keyTone("AUTO") }
                     if (heat > 0) Box(Modifier.fillMaxWidth(heat / 100f).fillMaxSize().background(hot, shape))
                 }
-                Text(
-                    a.optString("label") + if (cooling.isNotEmpty()) " $cooling" else if (level >= 0) " $level%" else " ?",
-                    style = p.type.number.copy(fontSize = 9.sp, color = if (cooling.isNotEmpty() || a.optString("tone") == "low") p.keyTone("TODO") else p.surfaceMuted),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its name and level.
+                val style = p.type.number.copy(fontSize = 9.sp, color = if (cooling.isNotEmpty() || a.optString("tone") == "low") p.keyTone("TODO") else p.surfaceMuted)
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val captions = a.optJSONArray("captions")?.let { c -> (0 until c.length()).map { c.optString(it) } }?.takeIf { it.isNotEmpty() }
+                        ?: listOf(a.optString("label") + if (level >= 0) " $level%" else " ?")
+                    val room = constraints.maxWidth
+                    val caption = captions.firstOrNull { measurer.measure(it, style, maxLines = 1).size.width <= room } ?: captions.last()
+                    Text(caption, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -255,9 +284,9 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
         }
         val cpu = h.optInt("cpu", -1)
         if (h.optBoolean("ok") && cpu >= 0) {
-            Meter("cpu", cpu, "$cpu%")
+            Meter("cpu", cpu, "$cpu%", h.optString("cpuTone"))
             val mem = h.optInt("memLevel", -1)
-            if (mem >= 0) Meter("mem", mem, h.optString("memText"))
+            if (mem >= 0) Meter("mem", mem, h.optString("memText"), h.optString("memTone"))
         }
         val crew = h.optJSONArray("crew").objects()
         if (crew.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -273,12 +302,14 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Meter(label: String, level: Int, text: String) {
+private fun Meter(label: String, level: Int, text: String, tone: String) {
     val p = LocalPalette.current
+    // By how full it is (board.mjs loadTone): green, then yellow, red near full.
+    val fill = p.keyTone(when (tone) { "full" -> "TODO"; "busy" -> "HOLD"; else -> "PROG" })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.width(30.dp), style = p.type.number.copy(color = p.surfaceMuted))
         Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 3.dp)).background(p.surfaceInk.copy(alpha = 0.12f))) {
-            if (level > 0) Box(Modifier.fillMaxWidth(level.coerceAtMost(100) / 100f).fillMaxSize().background(p.accent))
+            if (level > 0) Box(Modifier.fillMaxWidth(level.coerceAtMost(100) / 100f).fillMaxSize().background(fill))
         }
         Text(text, Modifier.widthIn(min = 72.dp), style = p.type.number.copy(color = p.surfaceMuted), textAlign = TextAlign.End, maxLines = 1)
     }

@@ -299,7 +299,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }) {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "") {
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
         val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
@@ -360,6 +360,10 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
         from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip,
+        // Its view, when moved from the one it opened on, is part of the place (Nav.kt, VIEW_PART): a step back or
+        // forward through history turns it too (Jon, 2026-12-11).
+        shownView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.parts?.get(viewPart) ?: "",
+        onView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.let { nav -> { v: String -> if (v.isEmpty()) nav.parts.remove(viewPart) else nav.parts[viewPart] = v } } ?: { _: String -> },
         actions = DocketActions(
             edit = { _, change, undo -> link.editTask(k, change, undo) },
             undo = { link.taskUndo?.let { link.editTask(k, it) } },
@@ -614,7 +618,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     }
                     if (clankers.isEmpty()) item { Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted)) }
                     else item(key = "grid") { ClankerGrid(clankers, colours) { c -> openClanker(c.optString("slug")) } }
-                    val accounts = crew?.optJSONArray("accounts").objects()
+                    // A harness that spends another's accounts (board.mjs crewView repeats) is that one's row again: left out.
+                    val accounts = crew?.optJSONArray("accounts").objects().filter { it.optString("repeats").isEmpty() }
                     if (accounts.isNotEmpty()) {
                         item { SectionRule("ACCOUNTS · WEEKLY QUOTA LEFT") }
                         item(key = "accounts") { AccountsCard(accounts, colours) }
@@ -637,7 +642,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             val shownTask = keptWhileClosing(page)
             DetailSheet(page.isNotEmpty(), { page = "" }) {
                 val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
-                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip) }
+                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView") }
             }
             // The clanker sheet: its card, its form, or where it deploys.
             val shownClanker = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
@@ -970,7 +975,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         val shown = keptWhileClosing(page)
         val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }
         if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
-            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip)
+            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip, "deskTaskView")
         }
     }
     }

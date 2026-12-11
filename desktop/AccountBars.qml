@@ -55,12 +55,18 @@ Row {
           color: bars.heatColor(acct.modelData.heatTone)
         }
       }
+      // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its name and level.
       Words {
+        id: caption
         width: parent.width
         elide: Text.ElideRight
         role: "number"
         font.pixelSize: 10
-        text: acct.modelData.label + ((acct.modelData.cooling ?? "") !== "" ? " " + acct.modelData.cooling : acct.modelData.level >= 0 ? " " + acct.modelData.level + "%" : " ?")
+        FontMetrics { id: captionMetrics; font: caption.font }
+        text: {
+          const all = acct.modelData.captions ?? [acct.modelData.label + (acct.modelData.level >= 0 ? " " + acct.modelData.level + "%" : " ?")];
+          return all.find(c => captionMetrics.advanceWidth(c) <= width) ?? all[all.length - 1];
+        }
         color: (acct.modelData.cooling ?? "") !== "" || acct.modelData.tone === "low" ? Theme.keyTone("TODO") : Theme.surfaceMuted
       }
     }

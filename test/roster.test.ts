@@ -576,11 +576,11 @@ test("the crew sheet lists every signed-in account in order with its own level, 
 	assert.deepEqual(rows.map((r) => r.harness), ["codex"], "harnesses with a signed-in account only");
 	const [a1, a2, a3, a4, a5] = rows[0]!.accounts;
 	assert.deepEqual(rows[0]!.accounts.map((a) => a.account), ["codex1", "codex2", "codex3", "codex4", "codex5"], "configured order, signed-out accounts left off");
-	assert.deepEqual(a1, { account: "codex1", label: "home", usable: true, weekly: 70, hours: 48, five: 90, fiveHours: 3 }, "with when its five-hour window resets");
-	assert.deepEqual(a2, { account: "codex2", usable: true, weekly: 20, hours: 2, five: 80, fiveHours: 3, next: true }, "the best rate is the one a new session spends");
+	assert.deepEqual(a1, { account: "codex1", label: "home", spends: "openai 1", usable: true, weekly: 70, hours: 48, five: 90, fiveHours: 3 }, "with when its five-hour window resets");
+	assert.deepEqual(a2, { account: "codex2", spends: "openai 2", usable: true, weekly: 20, hours: 2, five: 80, fiveHours: 3, next: true }, "the best rate is the one a new session spends");
 	assert.equal(a3!.usable, false);
 	assert.match(a3!.reason!, /5 hour/, "a gated account says why, and keeps its level for display");
 	assert.equal(a3!.weekly, 60);
-	assert.deepEqual(a4, { account: "codex4", usable: false, reason: "no wrapper on PATH; run june accounts apply" });
-	assert.deepEqual(a5, { account: "codex5", usable: false, reason: "no fresh quota" }, "an unread account is listed, unread");
+	assert.deepEqual(a4, { account: "codex4", spends: "openai 4", usable: false, reason: "no wrapper on PATH; run june accounts apply" });
+	assert.deepEqual(a5, { account: "codex5", spends: "openai 5", usable: false, reason: "no fresh quota" }, "an unread account is listed, unread");
 });

@@ -7,6 +7,8 @@ import QtQuick
 
 Column {
   id: crew
+  // A host's cpu and memory meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
+  function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("PROG"); }
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
   property string selected: ""
@@ -68,7 +70,8 @@ Column {
     visible: (crew.view.accounts ?? []).length > 0
     width: crew.width
     Repeater {
-      model: crew.view.accounts ?? []
+      // A harness that spends another's accounts (board.mjs crewView repeats) is that one's row again: left out.
+      model: (crew.view.accounts ?? []).filter(r => !r.repeats)
       delegate: Column {
         id: harnessRow
         required property var modelData
@@ -121,10 +124,10 @@ Column {
         columns: 3; columnSpacing: 8; rowSpacing: 5
         verticalItemAlignment: Grid.AlignVCenter
         Words { width: 30; role: "number"; text: "cpu"; color: Theme.surfaceMuted }
-        Meter { width: hostCard.width - 24 - 30 - 92 - 16; level: hostCard.modelData.cpu; fill: Theme.accent }
+        Meter { width: hostCard.width - 24 - 30 - 92 - 16; level: hostCard.modelData.cpu; fill: crew.loadColor(hostCard.modelData.cpuTone) }
         Words { width: 92; role: "number"; text: hostCard.modelData.cpu + "%"; color: Theme.surfaceMuted }
         Words { width: 30; role: "number"; text: "mem"; color: Theme.surfaceMuted; visible: hostCard.modelData.memLevel >= 0 }
-        Meter { width: hostCard.width - 24 - 30 - 92 - 16; level: hostCard.modelData.memLevel; fill: Theme.accent; visible: hostCard.modelData.memLevel >= 0 }
+        Meter { width: hostCard.width - 24 - 30 - 92 - 16; level: hostCard.modelData.memLevel; fill: crew.loadColor(hostCard.modelData.memTone); visible: hostCard.modelData.memLevel >= 0 }
         Words { width: 92; role: "number"; text: hostCard.modelData.memText; color: Theme.surfaceMuted; visible: hostCard.modelData.memLevel >= 0 }
       }
       Flow {

@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** The phone's back and forward (Nav.kt) by the rules desktop/history.mjs keeps, as test/nav-history.test.mjs states them. */
 class NavTest {
@@ -102,5 +104,18 @@ class NavTest {
         assertEquals("Write docs" to "desk · tasks", t(at("projects", "desk" to "tasks", "deskTask" to "id:b"), deskTask = "Write docs"))
         assertEquals("pax (kit)" to "terminal", t(at("terminal"), terminal = "pax (kit)"))
         assertEquals("Editor" to "", t(at("editor")))
+    }
+
+    @Test fun aSheetsViewGoesWithItsTaskInOneStep() {
+        val n = Nav()
+        var task by n.part("floorTask")
+        task = "id:a"
+        n.parts["floorTaskView"] = "dialog"
+        task = "id:b"
+        assertEquals(null, n.parts["floorTaskView"])
+        n.parts["floorTaskView"] = "properties"
+        task = "id:b"
+        assertEquals("properties", n.parts["floorTaskView"])
+        assertEquals("Fix it" to "floor · activity · sessions", Nav.describe(at("agents", "floorTask" to "id:a", "floorTaskView" to "dialog"), floorTask = "Fix it").let { it["title"] to it["detail"] })
     }
 }

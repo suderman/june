@@ -1,8 +1,10 @@
 // The floor's patrol rail: the clankers that want the user hover at its left with their marks, the ones at work
 // pace their own lanes across the middle, and named clankers at rest settle low on the right with their eyes shut.
 // Each opens what it is for: a session its terminal, a waiting task its page (picked). With reduced motion asked for,
-// or while hidden, the walkers stand still in their lanes.
+// or while hidden, the walkers stand still in their lanes. Crowded, the sides fan together and the walkers that still
+// lack a lane stand side by side (board.mjs railFit).
 import QtQuick
+import "board.mjs" as Board
 
 Item {
   id: rail
@@ -13,11 +15,14 @@ Item {
   implicitHeight: Theme.railHeight
 
   readonly property real size: 40
+  readonly property real gap: 10
   readonly property real ground: height - 16
-  // The middle the walkers pace: right of the waiting ones, left of the resting ones.
-  readonly property real laneStart: moveRow.width + 24
-  readonly property real laneEnd: width - restRow.width - 24 - size
   readonly property var walk: heads.walk ?? []
+  // Where each fits (board.mjs railFit): the sides' step, the middle the walkers pace, right of the waiting ones and
+  // left of the resting ones, and whether they pace or stand.
+  readonly property var fit: Board.railFit({ width: width - 4, head: size, gap: gap, margin: 16, move: (heads.move ?? []).length, walk: walk.length, rest: (heads.rest ?? []).length })
+  readonly property real laneStart: fit.laneStart + 2
+  readonly property real laneEnd: fit.laneEnd + 2 - size
 
   // The rule under it, as the desk's keys and June's rail have theirs.
   Rectangle { x: 0; y: rail.height - height; width: rail.width; height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
@@ -27,9 +32,11 @@ Item {
     property var spec
     property int facing: 1
     property real bob: 0
+    // Fanned or standing close, the names would sit on each other: put away.
+    property bool named: true
     // Under the pointer it holds still, so a walker can be clicked.
     readonly property bool hovered: hoverHead.hovered
-    width: Math.max(rail.size, label.implicitWidth); height: rail.size + 16
+    width: named ? Math.max(rail.size, label.implicitWidth) : rail.size; height: rail.size + 16
     HoverHandler { id: hoverHead }
     Clanker {
       id: art
@@ -45,6 +52,7 @@ Item {
     }
     Words {
       id: label
+      visible: head.named
       anchors.horizontalCenter: parent.horizontalCenter
       y: rail.size + 2
       role: "label"
@@ -66,17 +74,18 @@ Item {
   Row {
     id: moveRow
     x: 2; y: rail.ground - rail.size - 4
-    spacing: 10
-    Repeater { model: rail.heads.move ?? []; delegate: Head { required property var modelData; spec: modelData } }
+    spacing: rail.fit.named ? rail.gap : rail.fit.step - rail.size
+    Repeater { model: rail.heads.move ?? []; delegate: Head { required property var modelData; spec: modelData; named: rail.fit.named } }
   }
   Row {
     id: restRow
     anchors.right: parent.right; anchors.rightMargin: 2
     y: rail.ground - rail.size - 4
-    spacing: 8
-    Repeater { model: rail.heads.rest ?? []; delegate: Head { required property var modelData; spec: modelData } }
+    spacing: rail.fit.named ? rail.gap : rail.fit.step - rail.size
+    Repeater { model: rail.heads.rest ?? []; delegate: Head { required property var modelData; spec: modelData; named: rail.fit.named } }
   }
-  // Each walker has its own lane, so two never cross: the middle split evenly, the walker pacing its share.
+  // Each walker has its own lane, so two never cross: the middle split evenly, the walker pacing its share; with lanes
+  // narrower than a head, they stand side by side in the middle.
   Repeater {
     model: rail.walk
     delegate: Head {
@@ -89,12 +98,13 @@ Item {
       readonly property real from: rail.laneStart + index * laneWidth
       readonly property real to: from + Math.max(0, laneWidth - rail.size - 8)
       property real t: 0.5
-      x: from + (to - from) * t
+      named: rail.fit.walkNamed
+      x: rail.fit.pace ? from + (to - from) * t : 2 + rail.fit.walkStart + index * rail.fit.walkStep
       y: rail.ground - rail.size - 4
       facing: forward ? 1 : -1
       property bool forward: true
       SequentialAnimation on t {
-        running: rail.moving && walker.to > walker.from
+        running: rail.moving && rail.fit.pace && walker.to > walker.from
         paused: running && walker.hovered
         loops: Animation.Infinite
         ScriptAction { script: walker.forward = true }

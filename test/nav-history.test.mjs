@@ -1,7 +1,7 @@
 // Back and forward (desktop/history.mjs), the rules the phone's Nav.kt keeps too.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMIT, back, canBack, canForward, dayName, describe, forward, jump, menu, record, same, settle, start } from "../desktop/history.mjs";
+import { LIMIT, back, boardsPlace, canBack, canForward, dayName, describe, forward, jump, menu, record, restoreBoards, same, settle, start } from "../desktop/history.mjs";
 
 const at = (page, more = {}) => Object.assign({ page, floor: "activity", desk: "agenda", day: "" }, more);
 const walk = (...places) => places.reduce((h, p) => record(h, p), start());
@@ -80,7 +80,7 @@ test("a window's boards give their lenses, sheets and pick, and are put back so"
 	const { boardsPlace, restoreBoards } = await import("../desktop/history.mjs");
 	const floor = { mode: "activity", detailKey: "", rosterNew: false, rosterSlug: "", hostKey: "", setSection(m) { this.mode = m; this.detailKey = ""; this.rosterSlug = ""; this.hostKey = ""; } };
 	const desk = { mode: "agenda", day: 0, pickState: "", pickArea: "", detailKey: "", setSection(m) { this.mode = m; this.detailKey = ""; } };
-	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "", deskSheet: "" });
+	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", floorView: "", deskView: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "", deskSheet: "" });
 	restoreBoards(floor, desk, { floor: "crew", floorSheet: "clanker:pax", desk: "tasks", deskState: "EVAL", deskSheet: "id:abc" });
 	assert.equal(floor.mode, "crew");
 	assert.equal(floor.rosterSlug, "pax");
@@ -131,4 +131,19 @@ test("a place is titled by what it shows most closely", () => {
 	assert.deepEqual(t(at("columns", { focus: "chat", deskSheet: "id:b" }), { deskTask: "Write docs" }), ["Write docs", "desk · agenda"]);
 	assert.deepEqual(t(at("columns", { focus: "chat" })), ["June", "floor activity · desk agenda"]);
 	assert.equal(dayName("2026-01-31"), "Jan 31");
+});
+
+test("a task sheet's tab is part of the place, and its menu line says which", () => {
+	assert.equal(same(at("agents", { floorSheet: "task:id:a", floorView: "task" }), at("agents", { floorSheet: "task:id:a", floorView: "dialog" })), false);
+	assert.deepEqual([describe(at("agents", { floorSheet: "task:id:a", floorView: "dialog" }), { floorTask: "Fix it" }).detail], ["floor · activity · sessions"]);
+	assert.deepEqual([describe(at("projects", { desk: "tasks", deskSheet: "id:b", deskView: "properties" }), { deskTask: "Docs" }).detail], ["desk · tasks · properties"]);
+	assert.equal(describe(at("agents", { floorSheet: "task:id:a", floorView: "task" })).detail, "floor · activity");
+});
+
+test("boards put back a task sheet's view after its task", () => {
+	const log = [];
+	const ab = { mode: "activity", setSection() {}, set detailKey(v) { log.push("key " + v); this._k = v; }, get detailKey() { return this._k ?? ""; }, set detailView(v) { log.push("view " + v); }, get detailView() { return "task"; }, rosterNew: false, rosterSlug: "", hostKey: "" };
+	restoreBoards(ab, null, { floor: "activity", floorSheet: "task:id:a", floorView: "dialog" });
+	assert.deepEqual(log, ["key id:a", "view dialog"]);
+	assert.equal(boardsPlace(ab, null).floorView, "task");
 });

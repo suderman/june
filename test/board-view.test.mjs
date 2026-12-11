@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -238,6 +238,12 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(heatOf({ usable: true, five: 25 }), { heat: 75, heatTone: "warm", cooling: "" });
 	assert.deepEqual(heatOf({ usable: false, five: 0, fiveHours: 1.4, reason: "5 hour at 0%" }), { heat: 100, heatTone: "hot", cooling: "cooling · 1h" }, "overheated: it waits for the five-hour reset");
 	assert.deepEqual(heatOf({ usable: false, five: 40, reason: "weekly at 0%" }).cooling, "", "out of weekly quota is not heat");
+	// A cooling account's caption keeps its name and level when the wait does not fit (Jon, 2026-12-11).
+	assert.deepEqual(accountCaptions("work", 49, "cooling · 1h"), ["work 49% · cooling 1h", "work 49% · cooling", "work 49%"]);
+	assert.deepEqual(accountCaptions("work", 49, "cooling"), ["work 49% · cooling", "work 49%"]);
+	assert.deepEqual(accountCaptions("home", -1, ""), ["home ?"]);
+	// A host's meters: green when light, red near full.
+	assert.deepEqual([loadTone(-1), loadTone(0), loadTone(30), loadTone(70), loadTone(89), loadTone(90), loadTone(100)], ["", "light", "light", "busy", "busy", "full", "full"]);
 	assert.deepEqual(heatOf({ usable: true }), { heat: -1, heatTone: "", cooling: "" });
 });
 
@@ -670,4 +676,33 @@ test("the floor's find matches every word across sessions, clankers, hosts and t
 	const s = floorFind(view, "recall")[0];
 	assert.deepEqual([s.link, s.host, s.terminal, s.mood, s.meta], ["herdr:kit/agy:x", "kit", "t2p", "rest", "agy · kit/t2p · idle"], "a session opens by its link or address");
 	assert.deepEqual(floorFind(view, "alt keys").map((r) => [r.task, r.meta, r.stamp]), [["b", "49 min ago", "EVAL"]]);
+});
+
+test("a harness that spends another's accounts is that one's row again, left out of the accounts card", () => {
+	const acct = (account, spends, weekly) => ({ account, spends, usable: true, weekly, hours: 20 });
+	const agents = {
+		workers: [], hosts: [], tasks: {}, needs: [], queued: [], recent: [], reviewing: [], roster: [],
+		accounts: [
+			{ harness: "codex", accounts: [acct("codex1", "openai 1", 49), acct("codex2", "openai 2", 50)] },
+			{ harness: "pi", accounts: [acct("pi1", "openai 1", 49), acct("pi2", "openai 2", 50)] },
+			{ harness: "agy", accounts: [acct("agy1", "google 1", 39)] },
+			{ harness: "claude", accounts: [acct("claude1", undefined, 90)] },
+		],
+	};
+	const v = agentsView(agents, Date.UTC(2026, 11, 11, 12), "2026-12-11", "Alex");
+	assert.deepEqual(v.crew.accounts.map((r) => [r.harness, r.repeats ?? ""]), [["codex", ""], ["pi", "codex"], ["agy", ""], ["claude", ""]], "pi spends codex's; an older daemon's rows without spends are each kept");
+});
+
+test("the crew rail fans its sides together when crowded so walkers keep a lane, and walkers without one stand", () => {
+	const roomy = railFit({ width: 700, head: 46, gap: 4, move: 2, walk: 2, rest: 2 });
+	assert.deepEqual([roomy.step, roomy.named, roomy.pace, roomy.walkNamed], [50, true, true, true], "room for all: a head and a gap each, walkers pacing");
+	const crowded = railFit({ width: 360, head: 46, gap: 4, move: 3, walk: 2, rest: 3 });
+	assert.ok(crowded.step < 50 && crowded.step >= 46 * 0.45, "three either side fan together");
+	assert.equal(crowded.named, false, "fanned, their names go");
+	assert.equal(crowded.pace, true, "so the two walkers each keep a lane");
+	assert.ok(crowded.lane >= 46 * 1.6 && crowded.walkNamed, "with room for their names");
+	const packed = railFit({ width: 340, head: 46, gap: 4, move: 4, walk: 3, rest: 4 });
+	assert.equal(packed.pace, false, "too few lanes: the walkers stand");
+	assert.ok(packed.walkStart >= packed.laneStart && packed.walkStart + 46 + 2 * packed.walkStep <= packed.laneEnd + 1, "side by side within the middle");
+	assert.equal(railFit({ width: 300, head: 46, gap: 4, walk: 1 }).pace, true, "one walker alone paces the whole rail");
 });
