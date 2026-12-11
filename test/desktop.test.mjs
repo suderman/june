@@ -2162,3 +2162,10 @@ test("Ctrl+click finds the link in what it clicked", async () => {
 	assert.equal(linkIn("ftp://x"), null);
 	assert.equal(linkIn(""), null);
 });
+
+test("the phone's bundle has the shared code its floor, June's rail and the terminal's heads call", async () => {
+	const phone = await import("../android/js/june.mjs");
+	for (const [ns, fn] of [["board", "agentsView"], ["board", "floorFind"], ["heading", "orgRows"], ["page", "rail"], ["terminal", "terminalAgents"], ["terminal", "floorAgents"]]) {
+		assert.equal(typeof phone[ns]?.[fn], "function", `${ns}.${fn}`);
+	}
+});

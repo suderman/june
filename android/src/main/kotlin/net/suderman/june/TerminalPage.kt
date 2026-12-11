@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -156,6 +157,38 @@ private fun agentsOf(link: Link): List<Agent> {
     }.let(::sortAgents)
 }
 
+/**
+ * The sessions as the terminal's heads show them, in the floor's order (desktop terminal.mjs terminalAgents and
+ * floorAgents, as the desktop's TerminalOverlay has them): wanting the user, at work, at rest, then the rest, each with
+ * its target, name, mood and mark, and its task's key, state, title and project.
+ */
+@Composable
+internal fun rememberTerminalHeads(link: Link, decisions: Decisions): List<JSONObject> {
+    val view = rememberAgentsView(link, decisions)
+    val heads by androidx.compose.runtime.produceState(emptyList<JSONObject>(), link.agents, view) {
+        val agents = link.agents
+        value = if (agents == null) emptyList() else runCatching {
+            val list = org.json.JSONArray(decisions.call("terminal.terminalAgents", agents))
+            org.json.JSONArray(decisions.call("terminal.floorAgents", list, view ?: JSONObject.NULL)).objects()
+        }.getOrDefault(value)
+    }
+    return heads
+}
+
+/** A head's session, to open (terminal.mjs terminalAgents target). */
+internal fun headTarget(h: JSONObject): TerminalTarget {
+    val t = h.optJSONObject("target") ?: JSONObject()
+    return TerminalTarget(t.optString("host"), t.optString("terminal"), t.optString("link"))
+}
+
+/** Whether a head is the session on show: by session link when there is one, else by host and terminal. */
+internal fun headIs(h: JSONObject, t: TerminalTarget): Boolean {
+    val at = headTarget(h)
+    val session = h.optString("session")
+    return (t.link.isNotEmpty() && (at.link == t.link || (session.isNotEmpty() && t.link.contains(":$session")))) ||
+        (t.terminal.isNotEmpty() && at.host == t.host && at.terminal == t.terminal)
+}
+
 /** The first agent the board lists, for the Terminal tab before any terminal was shown. */
 fun firstTerminal(link: Link): TerminalTarget? = agentsOf(link).firstOrNull()?.target
 
@@ -185,7 +218,10 @@ class TerminalBar {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false) {
+internal fun TerminalPage(
+    link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false,
+    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val termColors = remember(palette.kind, palette.dark) { TerminalColors.of(palette) }
     var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting) }
@@ -386,6 +422,42 @@ fun TerminalPage(link: Link, target: TerminalTarget, palette: Look.Palette, acti
                     }
                 }
             }
+        }
+        // The sessions as clanker heads, in the floor's order; the one on show is lit, and a tap switches to it. Under
+        // them, the shown session's task strip raises its task in a sheet over the terminal (as the desktop's).
+        if (!editor && heads.isNotEmpty() && colours != null) androidx.compose.foundation.lazy.LazyRow(
+            Modifier.fillMaxWidth().background(barBg).padding(vertical = 4.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(heads.size, key = { i -> headTarget(heads[i]).key }) { i ->
+                val h = heads[i]
+                val chosen = headIs(h, target)
+                val pill = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(17.dp)
+                Row(
+                    Modifier.heightIn(min = 36.dp).clip(pill).background(if (chosen) pillBg else Color.Transparent)
+                        .border(1.dp, if (chosen) rule else Color.Transparent, pill)
+                        .clickable { if (!chosen) link.openTerminal(headTarget(h)) }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    val mark = h.optString("mark")
+                    Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"))
+                    Text(h.optString("name"), color = if (chosen) ink else muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1)
+                }
+            }
+        }
+        val shownHead = heads.firstOrNull { headIs(it, target) }
+        val shownTask = shownHead?.optString("task").orEmpty()
+        if (!editor && onTask != null && shownHead != null && shownTask.isNotEmpty() && link.task(shownTask) != null) Row(
+            Modifier.fillMaxWidth().background(barBg).padding(horizontal = 10.dp).padding(bottom = 4.dp).clip(RoundedCornerShape(if (palette.console) 0.dp else 6.dp))
+                .background(pillBg.copy(alpha = 0.6f)).clickable { view.hideKeyboard(); onTask(shownTask) }.heightIn(min = 36.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StateKey(shownHead.optString("state"), 18.dp)
+            val project = shownHead.optString("project")
+            if (project.isNotEmpty()) Text(project, color = muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            Text(shownHead.optString("taskTitle"), Modifier.weight(1f), color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("task ›", color = palette.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
         // Files another app shared, waiting for Jon to send them here or switch first; and how sending is going.

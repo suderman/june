@@ -6,8 +6,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -41,7 +53,7 @@ import org.json.JSONObject
  * and saved only over the version they opened (src/june-page.ts).
  */
 @Composable
-fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: String, onTab: (String) -> Unit, settings: @Composable () -> Unit, modifier: Modifier = Modifier) {
+fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: String, onTab: (String) -> Unit, settings: @Composable () -> Unit, modifier: Modifier = Modifier, framed: Boolean = true) {
     val p = palette
     val minute by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() } }
     val tabs by produceState(JSONArray(), link.items, link.state, link.junePage, minute) {
@@ -52,7 +64,8 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
     val file = link.identity
     val fileOpen = current.optString("id") == "identity" && file.optString("name").isNotEmpty()
     val shape = if (p.console) RectangleShape else RoundedCornerShape(10.dp)
-    Column(modifier.fillMaxWidth().background(p.field, shape).border(1.dp, p.rule, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
+    // In a sheet (framed off) the sheet is its frame; under a status line, a card of its own.
+    Column(modifier.fillMaxWidth().then(if (framed) Modifier.background(p.field, shape).border(1.dp, p.rule, shape).padding(horizontal = 12.dp, vertical = 10.dp) else Modifier)) {
         // The tabs, scrolling sideways on a narrow screen; what waits on the user is counted in its colour.
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (t in all) {
@@ -96,6 +109,62 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
                 }
             }
         }
+    }
+}
+
+/**
+ * June's rail under her masthead, as the desktop's JuneRail.qml draws it (june-page.mjs rail): what she has promised and
+ * how many of those wait on the user, the tasks she watches as their transport keys (a "?" on one waiting on the user),
+ * and when she next looks of her own accord. As tall as the floor's rail and the desk's (RailHeight); a tap anywhere on
+ * it opens her page.
+ */
+@Composable
+internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Unit) {
+    val p = palette
+    val label = p.type.label.copy(color = p.muted)
+    Column(Modifier.fillMaxWidth().semantics { role = Role.Button }.clickable(onClick = onOpen)) {
+        Row(Modifier.fillMaxWidth().height(RailHeight - 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("PROMISED", style = label)
+                    Text("${rail.optInt("promised")}", style = p.type.title.copy(color = p.pageInk))
+                }
+                val you = rail.optInt("you")
+                if (you > 0) Text(
+                    "$you " + if (you == 1) "waits on you" else "wait on you", Modifier.padding(start = 6.dp, bottom = 3.dp),
+                    style = p.type.meta.copy(color = p.accent), maxLines = 2,
+                )
+            }
+            Box(Modifier.width(1.dp).height(34.dp).background(p.rule.copy(alpha = 0.5f)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val following = rail.optInt("following")
+                Text("WATCHING $following", style = label)
+                // As many keys as the width holds; the rest are counted.
+                BoxWithConstraints(Modifier.fillMaxWidth().height(30.dp)) {
+                    val all = rail.optJSONArray("watching").objects()
+                    val fits = ((maxWidth - 30.dp) / 29.dp).toInt().coerceAtLeast(1)
+                    val shown = all.take(fits)
+                    val more = rail.optInt("more") + (all.size - shown.size)
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (following == 0) Text("nothing", style = p.type.meta.copy(color = p.muted))
+                        for (w in shown) Box(Modifier.size(26.dp, 30.dp)) {
+                            StateKey(w.optString("state"), 22.dp, Modifier.align(Alignment.CenterStart))
+                            val mark = w.optString("mark")
+                            if (mark.isNotEmpty()) Text(
+                                mark, Modifier.offset(x = 13.dp, y = (-1).dp).size(15.dp).background(p.accent, if (p.console) RectangleShape else CircleShape),
+                                style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 10.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = p.page, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                            )
+                        }
+                        if (more > 0) Text("+$more", Modifier.padding(start = 4.dp), style = p.type.number.copy(color = p.muted))
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("NEXT LOOK", style = label)
+                Text(rail.optString("nextLook").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 2.dp).background(if (p.console) p.line else p.rule))
     }
 }
 

@@ -369,6 +369,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (was != now && was in projectPages && now in projectPages) projectsReset++
     }
     val ready = decisions
+    // The terminal page's heads and task strip (TerminalPage), in the floor's order, and the task its sheet shows.
+    val terminalHeads = ready?.let { rememberTerminalHeads(link, it) } ?: emptyList()
+    val terminalColours = ready?.let { rememberColours(it) }
+    var terminalTask by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     // Keep the pager mounted through an ordinary disconnect, even while a board is still loading.
     val boardsAvailable = link.status is LinkStatus.Linked || link.agenda != null || link.agents != null
     var hadBoards by remember(link.presentation) { mutableStateOf(false) }
@@ -409,36 +413,46 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
         ) {
-        // The status line and June's page under it: pinned across Agents, Chat and Projects, sliding out with the Agents
-        // board when the Terminal page comes in so the Terminal page never changes height or forces a resize.
-        val statusHeader: @Composable (Modifier) -> Unit = { mod ->
-            Column(mod.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
-                    if (header != null) Box(
-                        Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(width = 36.dp, height = 4.dp)
-                            .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
-                    )
-                    Row(Modifier.fillMaxWidth().padding(top = if (header != null) 8.dp else 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // June's masthead, shaped as the floor's and the desk's (Jon's redesign; desktop Masthead.qml): her name, and
+        // under it one live line of who is waiting on whom (june-page.mjs presence), both opening her page; the day on
+        // show on the right; and her rail under it (JuneRail), which opens her page too. It is the chat page's alone, as
+        // on the desktop, where the floor and the desk have their own; what needs the user is the floor tab's badge.
+        val rail by produceState<org.json.JSONObject?>(null, ready, link.junePage, linked) {
+            val d = ready
+            while (d != null && linked) {
+                value = runCatching { org.json.JSONObject(d.call("page.rail", link.junePage ?: org.json.JSONObject.NULL, org.json.JSONObject.NULL, System.currentTimeMillis().toDouble())) }.getOrNull()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+        val juneHead: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
+                if (header != null) Box(
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(width = 36.dp, height = 4.dp)
+                        .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp).clickable(enabled = linked && ready != null) { pageOpen = true }) {
+                        Text((if (palette.console) "$ " else "") + "june", style = palette.type.masthead.copy(color = palette.pageInk))
                         val you = presence?.optBoolean("you") == true
                         Text(
-                            (presence?.optString("text")?.takeIf { linked } ?: statusLine(link)) + if (linked) (if (pageOpen) "  ▴" else "  ▾") else "",
-                            style = palette.type.meta.copy(color = if (you || !linked) palette.accent else if (pageOpen) palette.pageInk else palette.muted),
+                            presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
+                            style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).heightIn(min = 40.dp).clickable(enabled = linked && ready != null) { pageOpen = !pageOpen }.padding(vertical = 10.dp),
-                        )
-                        // What needs the user on the Agents board, a tap away.
-                        val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
-                        if (linked && needs > 0) Text(
-                            "$needs need${if (needs == 1) "s" else ""} you", style = palette.type.meta.copy(color = palette.page, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                            modifier = Modifier.padding(start = 10.dp).background(palette.accent, if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(50))
-                                .clickable { pageOpen = false; link.openAgents() }.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
+                    if (link.today.isNotEmpty() || link.days.isNotEmpty() || linked) DaySwitch(link, palette, browsing) { browsing = !browsing }
                 }
-                // June's page, under the status line while it is open.
-                val d = ready
-                if (pageOpen && linked && d != null) JunePage(
-                    link, d, palette, pageTab, { pageTab = it },
+                rail?.takeIf { linked }?.let { r -> Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { pageOpen = true } } }
+            }
+        }
+        // Her page, as a sheet over the chat (the desktop's JuneSheet): what she does behind the scenes, her identity
+        // files, and this device's settings.
+        val juneSheet: @Composable () -> Unit = {
+            val d = ready
+            androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+                DetailSheet(pageOpen && linked && d != null, { pageOpen = false }) {
+                    if (d != null) JunePage(
+                        link, d, palette, pageTab, { pageTab = it },
                     settings = {
                         // This device's settings: the look here, and everything else on the settings screen.
                         val on = LookChoice.console
@@ -451,11 +465,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             modifier = Modifier.heightIn(min = 40.dp).clickable { pageOpen = false; settings() }.padding(vertical = 10.dp),
                         )
                     },
-                    modifier = Modifier.padding(bottom = 8.dp).heightIn(max = 480.dp),
-                )
+                        modifier = Modifier.fillMaxSize(),
+                        framed = false,
+                    )
+                }
             }
         }
-        if (!boards) statusHeader(Modifier)
         // The strip, with its day picker above it, which is the strip's alone.
         val stripPage: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier) {
@@ -467,9 +482,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         if (!link.checking) content.place(0, 0)
                     }
                 }) {
-                    if (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked) {
-                        DayBar(link, palette, browsing) { browsing = !browsing }
-                    }
+                    juneHead()
                     androidx.compose.runtime.key(link.presentation) {
                         if (browsing && (link.today.isNotEmpty() || link.days.isNotEmpty() || link.status is LinkStatus.Linked)) {
                             Browse(link, palette, close = { browsing = false }, modifier = Modifier.weight(1f).fillMaxWidth())
@@ -666,8 +679,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 layout(constraints.maxWidth, placeable.height) { placeable.place(-margin, 0) }
             }
             val density = androidx.compose.ui.platform.LocalDensity.current
-            var headerPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-            val headerDp = with(density) { headerPx.toDp() }
             var bottomBarPx by remember { androidx.compose.runtime.mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
             val pos = pager.currentPage + pager.currentPageOffsetFraction - first
             val agentsEnd = (AgentsSections.size - 1).toFloat()
@@ -700,12 +711,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val sheetOpen = coverOf(pager.currentPage).open.isNotEmpty()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().then(edgeToEdge), beyondViewportPageCount = 1, userScrollEnabled = !sheetOpen) { page ->
-                    val inset = Modifier.fillMaxSize().padding(top = headerDp, bottom = barDp, start = 16.dp, end = 16.dp)
+                    val inset = Modifier.fillMaxSize().padding(bottom = barDp, start = 16.dp, end = 16.dp)
                     // The boards span their page, keeping the margins inside, so a sheet over them reaches both edges.
                     val full = with(density) { bottomBarPx.toDp() }
-                    val boardArea = Modifier.fillMaxSize().padding(top = headerDp, bottom = if (page == pager.currentPage) full * (1f - covered) else barDp)
+                    val boardArea = Modifier.fillMaxSize().padding(bottom = if (page == pager.currentPage) full * (1f - covered) else barDp)
                     when (page - first) {
-                        -1 -> {
+                        -1 -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalPalette provides palette) { Box(Modifier.fillMaxSize()) {
                             // The terminal asked for, else the last one shown, else the first agent the board lists.
                             val target = link.terminal ?: Terminals.last(context) ?: firstTerminal(link)
                             // One page per terminal: its view and stream belong to that target.
@@ -714,11 +725,30 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                     Text("Terminals need a connection", color = palette.muted, fontSize = 14.sp)
                                 }
                             } else if (target != null) androidx.compose.runtime.key(target) {
-                                TerminalPage(link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar)
+                                TerminalPage(
+                                    link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar,
+                                    heads = terminalHeads, colours = terminalColours, onTask = { terminalTask = it },
+                                )
                             } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
                             }
-                        }
+                            // The session's task over the terminal, outside the terminal's own key so it stays up while
+                            // its flips move the terminal along: sideways steps through the sessions' tasks in the heads'
+                            // order, the terminal following, so putting the sheet away lands on the last one seen.
+                            val d = ready
+                            val c = terminalColours
+                            val shownTask = keptWhileClosing(terminalTask)
+                            DetailSheet(terminalTask.isNotEmpty(), { terminalTask = "" }) {
+                                val order = terminalHeads.map { it.optString("task") }.filter { it.isNotEmpty() }
+                                val flip: (Int) -> Boolean = { delta ->
+                                    flipTarget(order, terminalTask, delta) { link.task(it) != null }?.also { next ->
+                                        terminalTask = next
+                                        terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
+                                    } != null
+                                }
+                                if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip) }
+                            }
+                        } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset, query = floorQuery, enter = floorEnter) }
                         }
@@ -747,14 +777,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 Text("Starting Emacs…", color = palette.muted, fontSize = 14.sp)
                             }
                         }
-                        else -> stripPage(inset)
+                        else -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
+                            Box(Modifier.fillMaxSize()) { stripPage(inset); juneSheet() }
+                        }
                     }
                 }
-                if (headerReveal > 0.001f) statusHeader(
-                    Modifier.align(Alignment.TopStart)
-                        .onSizeChanged { headerPx = it.height }
-                        .graphicsLayer { translationX = (1f - headerReveal) * (size.width + 32.dp.toPx()) },
-                )
                 // Continuous bottom bar: one shared capsule morphing smoothly between Agents sub-nav, Chat compose bar,
                 // and Projects sub-nav in 1:1 lockstep with the pager (and sliding in from the right past Terminal).
                 if (showBottomBar) {
@@ -889,7 +916,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                 }
             }
-        } else stripPage(Modifier.weight(1f).fillMaxWidth())
+        } else Box(Modifier.weight(1f).fillMaxWidth()) { stripPage(Modifier.fillMaxSize()); juneSheet() }
         if (link.notice.isNotEmpty()) Text(link.notice, color = Color(0xFFFFD36B), fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
         if (!boards) {
             chatAttachments()

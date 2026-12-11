@@ -12,9 +12,10 @@ import * as light from "../../desktop/light.mjs";
 import * as live from "../../desktop/live.mjs";
 import * as scenery from "../../desktop/scenery.mjs";
 import * as page from "../../desktop/june-page.mjs";
+import * as terminal from "../../desktop/terminal.mjs";
 import * as strip from "../../desktop/strip.mjs";
 
-export { board, compose, heading, light, live, looks, page, scenery, strip };
+export { board, compose, heading, light, live, looks, page, scenery, strip, terminal };
 
 // Per-screen live presentation state; settled choices come from the recorded take or stable legacy derivation.
 const memory = { sides: {}, poseIds: {}, livePoses: {} };

@@ -1,6 +1,9 @@
 package net.suderman.june
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +85,34 @@ fun DayBar(link: Link, palette: Look.Palette, browsing: Boolean, toggle: () -> U
         )
         if (after != null) Text("›", fontSize = 20.sp, color = palette.pageInk, modifier = Modifier.clickable { link.openDay(after) }.padding(horizontal = 6.dp))
         if (past != null) Text("back to today", fontSize = 14.sp, color = palette.muted, modifier = Modifier.clickable { link.backToToday() }.padding(vertical = 4.dp))
+    }
+}
+
+/**
+ * The day on show in June's masthead, as the desktop's: ‹ to the day before with conversation, the day (today, or the
+ * past day in the accent) to open the calendar and search, › to the day after, and back to today from a past day.
+ */
+@Composable
+internal fun DaySwitch(link: Link, palette: Look.Palette, browsing: Boolean, toggle: () -> Unit) {
+    val p = palette
+    val past = link.past
+    val current = past?.date ?: link.today
+    val days = if (link.status is LinkStatus.Linked) link.days.map { it.first } else link.cachedDayDates
+    val before = if (current.isEmpty()) days.maxOrNull() else stepDay(days, current, -1, link.today)
+    val after = if (past == null) null else stepDay(days, current, 1, link.today)
+    val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
+    Row(
+        Modifier.clip(shape).border(1.5.dp, p.line, shape).heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("‹", fontSize = 18.sp, color = if (before != null) p.pageInk else p.muted.copy(alpha = 0.3f), modifier = Modifier.clickable(enabled = before != null) { before?.let(link::openDay) }.padding(horizontal = 10.dp, vertical = 4.dp))
+        Text(
+            (if (past != null) dayLabel(current, link.today) else "today") + if (browsing) " ▴" else " ▾",
+            style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = if (past != null) p.accent else p.pageInk),
+            modifier = Modifier.clickable(onClick = toggle).padding(end = 10.dp, top = 8.dp, bottom = 8.dp),
+        )
+        if (after != null) Text("›", fontSize = 18.sp, color = p.pageInk, modifier = Modifier.clickable { link.openDay(after) }.padding(end = 10.dp, top = 4.dp, bottom = 4.dp))
+        if (past != null) Text("today", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = p.muted), modifier = Modifier.clickable { link.backToToday() }.padding(end = 10.dp, top = 8.dp, bottom = 8.dp))
     }
 }
 

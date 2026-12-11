@@ -181,7 +181,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, o
 }
 
 @Composable
-private fun rememberColours(decisions: Decisions): Colours? {
+internal fun rememberColours(decisions: Decisions): Colours? {
     val colours by produceState<Colours?>(null, decisions) { value = runCatching { Colours(JSONObject(decisions.call("board.colours"))) }.getOrNull() }
     return colours
 }
@@ -195,7 +195,7 @@ private fun minute(): Long {
 }
 
 /** A task by key from either board, for its page. */
-private fun Link.task(key: String): JSONObject? = boardTask(key) ?: editedTask(key)
+internal fun Link.task(key: String): JSONObject? = boardTask(key) ?: editedTask(key)
 
 private fun Link.boardTask(key: String): JSONObject? =
     agents?.optJSONObject("tasks")?.optJSONObject(key) ?: agenda?.optJSONObject("tasks")?.optJSONObject(key) ?: movedTask(key)?.also { t ->
@@ -242,7 +242,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-private fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }) {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }) {
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
         val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
@@ -330,7 +330,7 @@ fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section
 
 /** The agents board as board.mjs agentsView shapes it, moving with the minute. */
 @Composable
-private fun rememberAgentsView(link: Link, decisions: Decisions): JSONObject? {
+internal fun rememberAgentsView(link: Link, decisions: Decisions): JSONObject? {
     LaunchedEffect(Unit) { link.wantBoards() }
     val now = minute()
     val view by produceState<JSONObject?>(null, link.agents, link.agenda, now, link.pending, link.status is LinkStatus.Linked) {
@@ -363,7 +363,7 @@ private fun OnReset(reset: Int, action: () -> Unit) {
 
 /** What a sheet shows: KEY while it is open, else the last one, so the sheet keeps its page while it slides away. */
 @Composable
-private fun keptWhileClosing(key: String): String {
+internal fun keptWhileClosing(key: String): String {
     var last by remember { mutableStateOf(key) }
     SideEffect { if (key.isNotEmpty()) last = key }
     return key.ifEmpty { last }
