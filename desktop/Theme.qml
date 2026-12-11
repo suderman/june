@@ -115,7 +115,8 @@ Singleton {
   })
 
   readonly property string lettering: consoleLook ? "monospace" : "Shantell Sans"
-  // The clankers' lettering: a pixel terminal face, clunky against June's hand.
+  // The clankers' lettering: a pixel terminal face, clunky against June's hand. It comes through fontconfig
+  // (nix/desktop.nix), not a FontLoader.
   readonly property string robot: "VT323"
   readonly property string display: consoleLook ? "monospace" : "Dela Gothic One"
   readonly property string caption: consoleLook ? "monospace" : "Zen Kaku Gothic New"

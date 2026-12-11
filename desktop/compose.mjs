@@ -914,7 +914,7 @@ export function plan({ width, side, pose, elements, framing: hint, mirror: allow
 		}
 		// Its sound effect, lettered by its head on the side away from June, tilted, kept in the panel.
 		const outward = side === "left" ? 1 : -1;
-		const soundSize = Math.round(clamp(size * 0.2, 18, 28));
+		const soundSize = Math.round(clamp(size * 0.24, 26, 40));
 		const sound = companion && companion.sound
 			? { text: companion.sound, size: soundSize, angle: -10 * outward, x: Math.round(clamp(eye.x + outward * size * 0.36, soundSize * 1.6, width - soundSize * 1.6)), y: Math.round(Math.max(soundSize * 0.7, cy + size * 0.08)) }
 			: null;

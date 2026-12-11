@@ -12,6 +12,7 @@
   callPackage,
   runCommand,
   writeShellApplication,
+  writeText,
   quickshell,
   qt6,
   systemd,
@@ -35,6 +36,16 @@
     ];
   };
   config = runCommand "june-desktop-config" {} "cp -r ${src} $out";
+  # The system's fonts and the strip's, through fontconfig: Quickshell's Qt crashes in its garbage collector at start
+  # when one more font comes through FontLoader (2026-12-11, VT323 or any other), so the clankers' face comes this way.
+  fontsConf = writeText "june-desktop-fonts.conf" ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+      <dir>${fonts}/share/fonts/truetype</dir>
+    </fontconfig>
+  '';
   # The base avatar set: labelled placeholder poses, until June's art exists.
   art = lib.fileset.toSource {
     root = ../templates/avatar;
@@ -53,6 +64,7 @@ in
       export QT_QUICK_CONTROLS_STYLE=Basic
       unset QT_STYLE_OVERRIDE QT_QPA_PLATFORMTHEME
       export JUNE_DESKTOP_FONTS=${fonts}/share/fonts/truetype
+      export FONTCONFIG_FILE=${fontsConf}
       # A personal avatar set comes first: one named in JUNE_DESKTOP_ART, else June's data directory's when this machine
       # has it (synced, or the daemon's own host). Without either, the desktop client loads the daemon's set over HTTP. The base
       # set fills the rest.

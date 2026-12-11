@@ -12,7 +12,7 @@ Item {
   property string text: ""
   property string harness: ""
   property real maxWidth: 400
-  property int pixelSize: 21
+  property int pixelSize: 28
   property var tail: null
   readonly property var look: Clankers.clankerLook(harness, Theme.neon)
 
