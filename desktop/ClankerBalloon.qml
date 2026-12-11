@@ -1,6 +1,7 @@
-// A clanker's speech balloon (Jon, 2026-12-11): its own clunky style against June's, a pale screen in its harness's
-// colour with zigzag edges, chamfered corners and a lightning-kinked tail, lettered in a pixel terminal face. Plain
-// text, exactly the worker's words. `tail` comes from the layout engine, as for June's Balloon.
+// A clanker's speech balloon (Jon, 2026-12-11): its own clunky style against June's, zigzag edges, chamfered corners
+// and a lightning-kinked tail, lettered in a pixel terminal face. In the light look it is a dot-matrix printout faintly
+// in its harness's colour, with tractor-feed holes and green-bar stripes; in neon, a dark screen. Plain text, exactly
+// the worker's words. `tail` comes from the layout engine, as for June's Balloon.
 import QtQuick
 import QtQuick.Shapes
 import "compose.mjs" as Compose
@@ -16,7 +17,7 @@ Item {
   property var tail: null
   readonly property var look: Clankers.clankerLook(harness, Theme.neon)
 
-  readonly property real padX: 18
+  readonly property real padX: 24
   readonly property real padY: 15
   readonly property real w: Math.ceil(Math.max(words.width + padX * 2, 120))
   readonly property real h: Math.ceil(Math.max(words.height + padY * 2, 58))
@@ -34,6 +35,45 @@ Item {
       fillColor: balloon.look.fill
       joinStyle: ShapePath.MiterJoin
       PathSvg { path: Compose.clankerBalloonPath(balloon.w, balloon.h, balloon.tail) }
+    }
+  }
+
+  // The printout: its stripes aligned to the words, then the feed holes behind their perforations.
+  FontMetrics { id: metrics; font: words.font }
+  readonly property var paper: look.stripe ? Compose.clankerPaper(w, h, words.y, metrics.lineSpacing) : null
+
+  Repeater {
+    model: balloon.paper ? balloon.paper.stripes : []
+    Rectangle { x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h; color: balloon.look.stripe }
+  }
+
+  Shape {
+    objectName: "clankerPaper"
+    visible: balloon.paper !== null
+    width: balloon.w
+    height: balloon.h
+    ShapePath {
+      strokeColor: balloon.look.perforation ?? "transparent"
+      strokeWidth: 1
+      strokeStyle: ShapePath.DashLine
+      dashPattern: [2, 3]
+      fillColor: "transparent"
+      PathSvg { path: balloon.paper ? balloon.paper.perforations : "" }
+    }
+  }
+
+  Repeater {
+    model: balloon.paper ? balloon.paper.holes : []
+    Rectangle {
+      readonly property real r: balloon.paper.hole
+      x: modelData.x - r
+      y: modelData.y - r
+      width: r * 2
+      height: r * 2
+      radius: r
+      color: balloon.look.hole
+      border.color: balloon.look.ring
+      border.width: 1
     }
   }
 

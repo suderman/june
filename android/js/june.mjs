@@ -81,7 +81,12 @@ export function layout(panel, width, sizes, now, hourOverride, sky, dark) {
 		if (!e) return e;
 		if (kind === "june") return Object.assign({}, e, { path: compose.balloonPath(e.w, e.h, e.tail ?? null) });
 		// A clanker's balloon in its own clunky style, in its harness's colours (clankers.mjs clankerLook).
-		if (kind === "worker") return Object.assign({}, e, { path: compose.clankerBalloonPath(e.w, e.h, e.tail ?? null), look: clankers.clankerLook(worker ? worker.harness : "", dark === true) });
+		if (kind === "worker") {
+			const look = clankers.clankerLook(worker ? worker.harness : "", dark === true);
+			// On printer paper in the light look, its stripes aligned to the words Strip.kt sets 15 down, `line` apart.
+			const paper = look.stripe ? compose.clankerPaper(e.w, e.h, 15, sizes[i].line || 0) : null;
+			return Object.assign({}, e, { path: compose.clankerBalloonPath(e.w, e.h, e.tail ?? null), look, paper });
+		}
 		if (kind === "thought") return Object.assign({}, e, { path: compose.cloudPath(e.w, e.h, 24, 5), trailDots: e.trail ? compose.TRAIL : [] });
 		if (kind === "burst") return Object.assign({}, e, { path: compose.jagged(e.w, e.h, 9) });
 		return e;

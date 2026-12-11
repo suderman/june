@@ -1025,6 +1025,28 @@ export function clankerBalloonPath(w, h, tail) {
 }
 
 /**
+ * The printout a clanker's balloon is on in the light look (Jon, 2026-12-11: it read as dot-matrix paper, so lean in):
+ * tractor-feed holes down both sides behind dashed perforations at `margin`, and green-bar stripes two lines deep,
+ * aligned to its words, which start at `top` with lines `line` apart. All inside the balloon's outline.
+ */
+export function clankerPaper(w, h, top, line) {
+	const margin = 16;
+	const holes = [];
+	for (let y = 14; y <= h - 12; y += 13) holes.push({ x: 8, y }, { x: w - 8, y });
+	const stripes = [];
+	const band = 2 * line;
+	if (band > 0) {
+		for (let k = Math.floor((5 - top) / band); top + k * band < h - 5; k++) {
+			if (((k % 2) + 2) % 2 !== 1) continue;
+			const y0 = Math.max(5, top + k * band);
+			const y1 = Math.min(h - 5, top + (k + 1) * band);
+			if (y1 > y0) stripes.push({ x: margin, y: Math.round(y0 * 10) / 10, w: w - 2 * margin, h: Math.round((y1 - y0) * 10) / 10 });
+		}
+	}
+	return { margin, hole: 3.2, holes, stripes, perforations: `M ${margin - 0.5} 5 L ${margin - 0.5} ${h - 5} M ${w - margin + 0.5} 5 L ${w - margin + 0.5} ${h - 5}` };
+}
+
+/**
  * A June balloon and its tail as one SVG outline, so the tail joins without a seam: a rounded rectangle `w` by `h`
  * from the origin, the tail's base `base` wide centred `at` along `edge` (top, right, bottom, or left), ending at `tip`.
  */

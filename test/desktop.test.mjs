@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, markWords, panelOf, panels, previewKind, readInput, shiftDay, stepDay, noteText, weekEnd, weekStrip } from "../desktop/strip.mjs";
-import { ACTIVITIES, FALLBACK, aimTail, clankerBalloonPath, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
+import { ACTIVITIES, FALLBACK, aimTail, clankerBalloonPath, clankerPaper, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
 import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
@@ -2317,4 +2317,15 @@ test("a clanker's balloon is its own: zigzag and chamfered, its tail a kinked bo
 	assert.equal(l.companion.sound.text, "DING!");
 	assert.ok(l.companion.sound.x > l.companion.eye.x, "on its side away from June");
 	assert.equal(clankerArt(CLANKERS, "pi", "alarmed").sound, "BZZT!");
+});
+
+test("in the light look a clanker's balloon is a printout: feed holes down both sides and green-bar stripes two lines deep, all inside it", () => {
+	const paper = clankerPaper(260, 120, 15, 24);
+	assert.ok(paper.holes.length >= 14 && paper.holes.every(({ x, y }) => (x === 8 || x === 252) && y >= 14 && y <= 108), "holes in both feed strips");
+	assert.deepEqual(paper.stripes.map(({ y, h }) => [y, h]), [[5, 10], [63, 48]], "every other two lines from its words, clipped to the paper");
+	assert.ok(paper.stripes.every(({ x, w }) => x === 16 && w === 228), "between the perforations");
+	assert.match(paper.perforations, /^M 15\.5 5 L 15\.5 115 M 244\.5 5 L 244\.5 115$/);
+	assert.deepEqual(clankerPaper(260, 120, 15, 0).stripes, [], "no stripes without a line height");
+	assert.ok(clankerLook("pi", false).stripe, "paper in the light look");
+	assert.equal(clankerLook("pi", true).stripe, undefined, "a screen in neon");
 });

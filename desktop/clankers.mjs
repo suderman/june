@@ -102,12 +102,13 @@ function tint(colour, amount, base) {
 }
 
 /**
- * A clanker's balloon (Jon, 2026-12-11: its own style, clunky against June's): a pale screen in its harness's colour with
- * dark ink, or in neon a dark screen lettered in its harness's light; `sound` is the colour of its sound effect.
+ * A clanker's balloon (Jon, 2026-12-11: its own style, clunky against June's): printer paper faintly in its harness's
+ * colour with dark ink, its stripes, holes and perforations a little deeper (compose.mjs clankerPaper); or in neon a
+ * dark screen lettered in its harness's light, with no paper. `sound` is the colour of its sound effect.
  */
 export function clankerLook(harness, dark) {
 	const c = clankerColours(harness);
 	return dark
 		? { fill: "#141a24", line: c.neon ?? c.eye, ink: c.neon ?? c.eye, sound: c.neon ?? c.eye }
-		: { fill: tint(c.eye, 0.2, "#ffffff"), line: "#1b1a1f", ink: "#15171c", sound: c.band };
+		: { fill: tint(c.eye, 0.1, "#ffffff"), line: "#1b1a1f", ink: "#15171c", sound: c.band, stripe: tint(c.eye, 0.24, "#ffffff"), hole: tint(c.eye, 0.32, "#ffffff"), ring: tint(c.eye, 0.75, "#ffffff"), perforation: tint(c.eye, 0.5, "#ffffff") };
 }

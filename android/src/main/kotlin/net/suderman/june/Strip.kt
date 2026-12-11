@@ -740,6 +740,8 @@ private class Measured(
     val textW: Float = 0f, val markerW: Float = 0f, val labelTop: Float = 0f,
     // A user's note whose words run past NOTE_CAP: they show cut, faded, with "Show all".
     val capped: Boolean = false,
+    // A clanker's lines apart, for the stripes of its printout (compose.mjs clankerPaper).
+    val line: Float = 0f,
 )
 
 /**
@@ -850,8 +852,8 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             // A worker's headline in its clanker's own balloon and pixel lettering (compose.mjs workerWidth).
             val text = AnnotatedString(e.optString("text"))
             val style = robotStyle(newest)
-            val words = min(natural(text, style) + 2, workerWidth - 36)
-            Measured(kind, ceil(max(words + 36, 120f)), ceil(max(height(text, style, words) + 30, 58f)), e, words)
+            val words = min(natural(text, style) + 2, workerWidth - 48)
+            Measured(kind, ceil(max(words + 48, 120f)), ceil(max(height(text, style, words) + 30, 58f)), e, words, line = height(AnnotatedString("X"), style, 1000f))
         }
         "user" -> {
             val item = e.getJSONObject("item")
@@ -935,7 +937,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         val elements = panel.getJSONArray("elements")
         List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density, workerWidth) }
     }
-    val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()) })
+    val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()).apply { if (it.line > 0f) put("line", it.line.toDouble()) } })
     val skyText = sky?.toString()
     val layout by produceState<JSONObject?>(null, key, width, sizes.toString(), artVersion, now / 60_000, skyText, palette.neon) {
         value = runCatching { JSONObject(decisions.call("layout", panel, width.toDouble(), sizes, now.toDouble(), -1, sky, palette.neon)) }
@@ -1323,6 +1325,34 @@ private fun Outline(d: String, fill: Color, stroke: Float, line: Color = Look.in
     }
 }
 
+/** A clanker's printout in the light look: green-bar stripes, dashed perforations and tractor-feed holes (compose.mjs clankerPaper). */
+@Composable
+private fun Printout(paper: JSONObject, look: JSONObject) {
+    val stripe = Look.color(look.optString("stripe"))
+    val hole = Look.color(look.optString("hole"))
+    val ring = Look.color(look.optString("ring"))
+    val perforation = Look.color(look.optString("perforation"))
+    val perforations = remember(paper.optString("perforations")) { path(paper.optString("perforations")) }
+    Canvas(Modifier.fillMaxSize()) {
+        scale(density, density, pivot = Offset.Zero) {
+            val stripes = paper.optJSONArray("stripes") ?: JSONArray()
+            for (i in 0 until stripes.length()) {
+                val s = stripes.getJSONObject(i)
+                drawRect(stripe, Offset(s.getDouble("x").toFloat(), s.getDouble("y").toFloat()), Size(s.getDouble("w").toFloat(), s.getDouble("h").toFloat()))
+            }
+            drawPath(perforations, perforation, style = Stroke(width = 1f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2f, 3f))))
+            val r = paper.optDouble("hole", 3.2).toFloat()
+            val holes = paper.optJSONArray("holes") ?: JSONArray()
+            for (i in 0 until holes.length()) {
+                val h = holes.getJSONObject(i)
+                val at = Offset(h.getDouble("x").toFloat(), h.getDouble("y").toFloat())
+                drawCircle(hole, r, at)
+                drawCircle(ring, r, at, style = Stroke(width = 1f))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: Look.Palette) {
     val el = e.element
@@ -1340,7 +1370,8 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
         "worker" -> {
             val look = box.optJSONObject("look")
             Outline(box.optString("path"), Look.color(look?.optString("fill") ?: "#e8f4f2"), 2.5f, Look.color(look?.optString("line") ?: "#1b1a1f"))
-            Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")), modifier = Modifier.offset(18.dp, 15.dp).width(e.textW.dp))
+            box.optJSONObject("paper")?.let { paper -> if (look != null) Printout(paper, look) }
+            Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")), modifier = Modifier.offset(24.dp, 15.dp).width(e.textW.dp))
         }
         "user" -> {
             val item = el.getJSONObject("item")
