@@ -452,9 +452,11 @@ internal fun TerminalPage(
             }
             if (editor) {
                 if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
-                // The step out: the task it last opened in Android Emacs, else the Editor app.
+                // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else the Editor app.
                 BarIcon(OpenIcon, "Open in Emacs", ink) {
-                    (if (link.editorLink.isNotEmpty()) Links.open(context, link.editorLink) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
+                    val file = shownBuffer?.optString("file").orEmpty()
+                    val target = if (file.isNotEmpty()) "file:$file" else link.editorLink
+                    (if (target.isNotEmpty()) Links.open(context, target) else Swipes.openSlot(context, Swipes.AppSlot.Editor))?.let { note = it }
                 }
             } else if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
         }

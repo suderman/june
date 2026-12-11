@@ -306,7 +306,14 @@ Item {
           icon: "external"
           label: "Open in Emacs"
           visible: overlay.editing !== "" || overlay.editor
-          onClicked: overlay.editing !== "" ? overlay.openLink("external:" + overlay.editing) : overlay.guiEditor()
+          // The buffer on show's file, at the same path here (~/org syncs), else the link it was asked to show, else
+          // GUI Emacs as it starts.
+          onClicked: {
+            const file = overlay.editor ? (overlay.shownBuffer?.file ?? "") : "";
+            if (file !== "") overlay.openLink("external:file:" + file);
+            else if (overlay.editing !== "") overlay.openLink("external:" + overlay.editing);
+            else overlay.guiEditor();
+          }
         }
         LineButton {
           objectName: "terminalHerdr"
