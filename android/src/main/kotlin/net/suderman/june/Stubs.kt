@@ -30,12 +30,6 @@ import org.json.JSONObject
 internal fun clickOf(w: JSONObject, go: () -> Unit): (() -> Unit)? =
     if (w.optString("task").isNotEmpty() || w.optString("link").let { it.isNotEmpty() && it != "null" }) go else null
 
-/** A start ("tomorrow 04:30", "Thu 18:00", "now") as a day over a time, for a stub's left column. */
-internal fun whenLead(at: String): String {
-    val m = Regex("""^(.*)\s(\d{1,2}:\d{2})$""").find(at) ?: return if (at.startsWith("waits")) "waits" else at
-    return m.groupValues[1] + "\n" + m.groupValues[2]
-}
-
 /** A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens. */
 @Composable
 internal fun NeedDocket(n: JSONObject, colours: Colours, page: () -> Unit, open: (String) -> Unit) {

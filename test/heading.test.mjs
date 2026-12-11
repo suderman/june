@@ -327,5 +327,6 @@ test("a clanker's directives read as Org: headings at their own level, blocks un
 	const rows = orgRows("You are *wrench*.\n\n- one\n- two\n\n** Voice\nA drawl.\n* Top\n#+begin_src sh\nls\n#+end_src\n** Dialog\nnot a Dialog here");
 	assert.deepEqual(rows.map((r) => r.kind === "heading" ? `${r.level}:${r.title}` : r.block.kind), ["para", "list", "2:Voice", "para", "1:Top", "src", "2:Dialog", "para"]);
 	assert.deepEqual(orgRows(""), []);
+	assert.deepEqual(rows[0].block.runs, [{ kind: "text", text: "You are " }, { kind: "bold", text: "wrench" }, { kind: "text", text: "." }], "with runs, as the phone draws them");
 	assert.equal(runsHtml(inlineRuns("=a<b= *b* /c/ _d_ [[https://x.org][x]]")), "<tt>a&lt;b</tt> <b>b</b> <i>c</i> <u>d</u> <a href=\"https://x.org\">x</a>");
 });

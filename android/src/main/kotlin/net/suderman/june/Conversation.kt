@@ -268,11 +268,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     // The calendar and search, in place of the strip while open (Browse.kt).
     var browsing by remember { mutableStateOf(false) }
-    // The full screen's pages, side by side: the agents board's three pages on the left (hosts, clankers, then activity
-    // beside the strip), the strip in the middle, the projects board on the right (Boards.kt). A swipe moves the strip
+    // The full screen's pages, side by side, the desktop's five: the terminal, the floor, the strip (June), the desk and
+    // the editor (Boards.kt). A swipe moves the strip
     // aside to show one; the assistant sheet keeps the strip alone. When agent terminals open in June, the Terminal page
-    // comes first, left of hosts, as its tab does (see "Navigation" under "Embedded terminal" in docs/interfaces.org);
-    // FIRST is the hosts page. The pager keeps its page across Android remaking the screen, and each board its place.
+    // comes first, left of the floor, as its tab does (see "Navigation" under "Embedded terminal" in docs/interfaces.org);
+    // FIRST is the floor. The pager keeps its page across Android remaking the screen, and each board its place.
     val first = if (Terminals.embedded(context)) 1 else 0
     val sections = AgentsSections.size
     val chatPage = sections
@@ -717,7 +717,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             }
                         }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
-                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset) }
+                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], Modifier.fillMaxSize().padding(top = headerDp), reset = agentsReset) }
                         }
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) {
@@ -797,31 +797,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         ) {
                             Box(
                                 Modifier.weight(1f)
+                                    // The floor has nothing in the capsule (its lenses are in its masthead): it fades
+                                    // away as the floor comes, and the floor reaches down to the tabs.
+                                    .graphicsLayer { alpha = 1f - agentsWeight }
                                     .heightIn(min = 46.dp)
                                     .clip(capsuleShape)
                                     .background(palette.field, capsuleShape)
                                     .border(1.dp, palette.rule, capsuleShape),
                                 contentAlignment = Alignment.BottomCenter,
                             ) {
-                                if (agentsWeight > 0.001f) {
-                                    val clankers = link.agents?.optJSONArray("roster")?.length() ?: 0
-                                    val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
-                                    SectionBar(
-                                        listOf("hosts", if (clankers > 0) "clankers $clankers" else "clankers", "activity"),
-                                        pos.coerceIn(0f, agentsEnd),
-                                        palette,
-                                        badges = mapOf(AgentsSections.indexOf("activity") to needs),
-                                        modifier = Modifier.graphicsLayer {
-                                            translationX = ((agentsEnd - pos).coerceAtMost(0f) + (-pos).coerceAtLeast(0f)) * (size.width + 16.dp.toPx())
-                                            alpha = kotlin.math.sqrt(agentsWeight)
-                                        },
-                                        framed = false,
-                                    ) { i ->
-                                        if (agentsWeight > 0.5f) {
-                                            if (board == i) agentsReset++ else pages.launch { pager.animateScrollToPage(first + i) }
-                                        }
-                                    }
-                                }
                                 if (terminalWeight > 0.001f) terminalBarContent?.invoke(
                                     Modifier
                                         .layout { measurable, constraints ->

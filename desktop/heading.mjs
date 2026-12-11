@@ -266,15 +266,15 @@ export function runsHtml(runs) {
 
 /**
  * An Org body that is not a task's (a clanker's directives), as rows to draw: each heading in it with its level, then
- * its blocks (readBlocks), in reading order.
+ * its blocks (readBlocks, with their runs as a task's page has them), in reading order.
  */
 export function orgRows(text) {
 	const read = readHeading("* body\n" + String(text ?? "").replace(/^(\*+) /gm, "*$1 "));
 	if (!read) return [];
-	const out = read.body.map((block) => ({ kind: "block", block }));
+	const out = withRuns(read.body).map((block) => ({ kind: "block", block }));
 	const walk = (s) => {
 		out.push({ kind: "heading", level: s.level - 1, title: s.title });
-		for (const block of s.blocks) out.push({ kind: "block", block });
+		for (const block of withRuns(s.blocks)) out.push({ kind: "block", block });
 		for (const c of s.children) walk(c);
 	};
 	for (const s of read.sections) walk(s);

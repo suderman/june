@@ -80,16 +80,16 @@ import org.json.JSONObject
  */
 
 /**
- * The bar of icons along the bottom, as Muse has it: Herdr's terminal, the agents, the chat (the strip), the projects
- * and Emacs, left to right. The three middle ones are the pager's pages, in the same order: the agents take three
- * (hosts, clankers, activity; AgentsSections), and their tab goes to activity, beside the strip. The outer two open
- * the apps where the work is watched and edited. Agents counts what needs the user.
+ * The bar of icons along the bottom, as Muse has it: the terminal, the floor, June, the desk and the editor, left to
+ * right, the desktop's five pages. The three middle ones are the pager's pages, in the same order (the floor's is
+ * AgentsSections). The outer two open June's terminal and editor, or the apps where the work is watched and edited.
+ * The floor counts what needs the user.
  */
 private enum class Tab(val label: String, val page: Int?, val slot: Swipes.AppSlot?) {
     Terminal("terminal", null, Swipes.AppSlot.Terminal),
-    Agents("agents", AgentsSections.size - 1, null),
-    Chat("chat", AgentsSections.size, null),
-    Projects("projects", AgentsSections.size + 1, null),
+    Agents("floor", AgentsSections.size - 1, null),
+    Chat("june", AgentsSections.size, null),
+    Projects("desk", AgentsSections.size + 1, null),
     Editor("editor", null, Swipes.AppSlot.Editor),
 }
 
@@ -318,17 +318,13 @@ val BoardMargin = 16.dp
 
 /** The projects board's sections, left to right, each a page of the pager right of the strip; agenda, beside it, is the default. */
 
-/** The agents section's tabs, left to right, each a page of the pager (Conversation.kt); activity, beside the strip, is the default. */
-val AgentsSections = listOf("hosts", "clankers", "activity")
+/** The floor's pages of the pager (Conversation.kt): one, its lenses switched in its masthead (FloorLenses). */
+val AgentsSections = listOf("floor")
 
 @Composable
 fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        when (section) {
-            "hosts" -> HostsPage(link, decisions, modifier, reset)
-            "clankers" -> ClankersPage(link, decisions, modifier, reset)
-            else -> ActivityPage(link, decisions, modifier, reset)
-        }
+        FloorPage(link, decisions, modifier, reset)
     }
 }
 
@@ -373,19 +369,40 @@ private fun keptWhileClosing(key: String): String {
     return key.ifEmpty { last }
 }
 
+/**
+ * The floor (Jon's redesign of 2026-12-09), as desktop/AgentsBoard.qml draws it from board.mjs agentsView: its name and
+ * summary with its lenses, crew and activity, switched in its masthead as the desk switches its own; the patrol rail of
+ * clankers, fixed over both; then activity (what needs the user, the sessions at work as tiles, the resting ones, what
+ * was reported today and what is under agent review) or the crew (the clankers' grid with build, each harness's
+ * accounts, and the hosts). A task, a clanker or a host opens in a sheet over it.
+ */
 @Composable
-private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int) {
+private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int) {
     val p = LocalPalette.current
     val v = rememberAgentsView(link, decisions)
     val colours = rememberColours(decisions)
     val open = LocalUriHandler.current
-    var openSections by rememberSaveable { mutableStateOf("needs,working,queued,reviewing,recent") }
+    val linked = link.status is LinkStatus.Linked
+    var lens by rememberSaveable { mutableStateOf("activity") }
+    var openSections by rememberSaveable { mutableStateOf("needs,working,reviewing,recent") }
     fun sectionOpen(id: String) = hasToken(openSections, id)
     fun toggleSection(id: String) { openSections = toggleToken(openSections, id) }
+    // The task sheet.
     var page by rememberSaveable { mutableStateOf("") }
     var pageFrom by rememberSaveable { mutableStateOf("") }
-    OnReset(reset) { page = "" }
-    // A rename moves a task without an ID to a new key; its page follows.
+    // The clanker sheet: a card, a new one ("+"), or a clone of CLONEOF.
+    var rosterSlug by rememberSaveable { mutableStateOf("") }
+    var rosterCreating by rememberSaveable { mutableStateOf(false) }
+    var rosterEditing by rememberSaveable { mutableStateOf(false) }
+    var cloneOf by rememberSaveable { mutableStateOf("") }
+    var clankerDeploying by rememberSaveable { mutableStateOf(false) }
+    val closeClanker = { rosterCreating = false; rosterEditing = false; rosterSlug = ""; cloneOf = "" }
+    // The host sheet, and the harness being deployed from it.
+    var hostKey by rememberSaveable { mutableStateOf("") }
+    var deploying by rememberSaveable { mutableStateOf("") }
+    val closeAll = { page = ""; closeClanker(); hostKey = ""; deploying = "" }
+    // The Floor tab tapped again: back to activity, sheets away.
+    OnReset(reset) { closeAll(); lens = "activity" }
     LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
     // June's page asked for a task she follows (Link.openAgents): its page, when the board has it.
     LaunchedEffect(link.requested) {
@@ -395,97 +412,6 @@ private fun ActivityPage(link: Link, decisions: Decisions, modifier: Modifier, r
             link.requested = null
         }
     }
-    // A row with a task opens its page; one without opens where it can.
-    val show: (String, String) -> Unit = { task, target ->
-        if (task.isNotEmpty() && link.task(task) != null) {
-            page = task
-            // A task opened before comes back on the view it was left on, as on the projects board.
-            pageFrom = if (LastViews[task] != null) "reopen" else ""
-            // Opening a page counts as seeing a task's review or question, on every device.
-            if (v?.optJSONArray("needs").objects().any { it.optString("task") == task && it.optString("kind") != "blocked" }) link.markSeen(task)
-        } else if (target.isNotEmpty() && target != "null") open.openUri(target)
-    }
-    val shown = keptWhileClosing(page)
-    Box(modifier.clipToBounds()) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AgentsWaiting(link, v) }
-            if (v != null && colours != null) {
-            val needs = v.optJSONArray("needs").objects()
-            if (needs.isNotEmpty()) item { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
-            else item { Text("Nothing needs you.", Modifier.padding(top = 6.dp), style = p.type.lettering.copy(color = p.muted)) }
-            if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }) { url -> open.openUri(url) } }
-            val working = v.optJSONArray("working").objects()
-            if (working.isNotEmpty()) item { SectionRule("WORKING · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
-            if (sectionOpen("working") && working.isNotEmpty()) item(key = "working") {
-                Pad {
-                    working.forEachIndexed { i, w ->
-                        StubRow(w.optString("title"), w.optString("where"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 32) }, onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
-                    }
-                }
-            }
-            val queued = v.optJSONArray("queued").objects()
-            if (queued.isNotEmpty()) item { SectionRule("QUEUED · ${queued.size}", expanded = sectionOpen("queued"), onClick = { toggleSection("queued") }) }
-            if (sectionOpen("queued") && queued.isNotEmpty()) item(key = "queued") {
-                Pad {
-                    queued.forEachIndexed { i, q ->
-                        StubRow(q.optString("title"), q.optString("who"), lead = whenLead(q.optString("when")), leadWidth = 68.dp, first = i == 0) { show(q.optString("task"), q.optString("link")) }
-                    }
-                }
-            }
-            val reviewing = v.optJSONArray("reviewing").objects()
-            if (reviewing.isNotEmpty()) item { SectionRule("IN AGENT REVIEW · ${reviewing.size}", expanded = sectionOpen("reviewing"), onClick = { toggleSection("reviewing") }) }
-            if (sectionOpen("reviewing") && reviewing.isNotEmpty()) item(key = "reviewing") {
-                Pad { reviewing.forEachIndexed { i, r -> StubRow(r.optString("title"), r.optString("who"), stamp = "EVAL", first = i == 0) { show(r.optString("task"), r.optString("link")) } } }
-            }
-            val idle = v.optJSONArray("idle").objects()
-            if (idle.isNotEmpty()) item { SectionRule("IDLE · ${idle.size}", expanded = sectionOpen("idle"), onClick = { toggleSection("idle") }) }
-            if (sectionOpen("idle") && idle.isNotEmpty()) item(key = "idle") {
-                Pad {
-                    idle.forEachIndexed { i, w ->
-                        StubRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 26, claws = false) }, onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
-                    }
-                }
-            }
-            val recent = v.optJSONArray("recent").objects()
-            if (recent.isNotEmpty()) item { SectionRule("REPORTED TODAY · ${recent.size}", expanded = sectionOpen("recent"), onClick = { toggleSection("recent") }) }
-            if (sectionOpen("recent") && recent.isNotEmpty()) item(key = "recent") {
-                Pad {
-                    recent.take(6).forEachIndexed { i, r ->
-                        StubRow(r.optString("title"), r.optString("when").let { if (it.isEmpty()) "" else "$it ago" }, stamp = r.optString("state"), quote = r.optString("line"), first = i == 0) { show(r.optString("task"), r.optString("link")) }
-                    }
-                }
-            }
-            val down = v.optJSONArray("down").strings()
-            if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
-            }
-            item { Spacer(Modifier.height(16.dp)) }
-        }
-        // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
-        val order = if (v == null) emptyList() else buildList {
-            if (sectionOpen("needs")) v.optJSONArray("needs").objects().forEach { add(it.optString("task")) }
-            for (s in listOf("working", "queued", "reviewing", "idle", "recent")) if (sectionOpen(s))
-                v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
-        }
-        if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
-            val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
-            if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
-                TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClankersPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int) {
-    val p = LocalPalette.current
-    val v = rememberAgentsView(link, decisions)
-    val colours = rememberColours(decisions)
-    var ranked by rememberSaveable { mutableStateOf(false) }
-    var rosterSlug by rememberSaveable { mutableStateOf("") }
-    var rosterCreating by rememberSaveable { mutableStateOf(false) }
-    var rosterEditing by rememberSaveable { mutableStateOf(false) }
-    val close = { rosterCreating = false; rosterEditing = false; rosterSlug = "" }
-    OnReset(reset, close)
     var seenRosterDone by remember { mutableStateOf(link.rosterDone.first) }
     LaunchedEffect(link.rosterDone) {
         val (seq, slug) = link.rosterDone
@@ -493,110 +419,183 @@ private fun ClankersPage(link: Link, decisions: Decisions, modifier: Modifier, r
             seenRosterDone = seq
             rosterCreating = false
             rosterEditing = false
+            cloneOf = ""
             rosterSlug = slug
         }
     }
-    val roster = v?.optJSONArray("roster").objects()
-    val rosterHosts = v?.optJSONArray("rosterHosts").strings()
-    val opened = rosterCreating || rosterSlug.isNotEmpty()
-    // Choosing where the card's clanker deploys, in its sheet.
-    var clankerDeploying by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(opened) { if (!opened) clankerDeploying = false }
-    // The sheet keeps the card it showed while it slides away: "+" while creating, else its slug.
-    val shown = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
-    Box(modifier.clipToBounds()) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AgentsWaiting(link, v) }
-            if (v != null && colours != null) {
-                val canRank = v.optBoolean("rosterHasStats")
-                val cards = if (ranked && canRank) v.optJSONArray("rosterLeaderboard").objects() else roster
-                item {
-                    SquadList(cards, ranked && canRank, canRank, colours, onRank = { ranked = !ranked },
-                        onEnlist = if (link.status is LinkStatus.Linked) { { rosterSlug = ""; rosterCreating = true; rosterEditing = true } } else null,
-                        onOpen = { c -> rosterCreating = false; rosterEditing = false; rosterSlug = c.optString("slug") })
-                }
-            }
-            item { Spacer(Modifier.height(16.dp)) }
+    LaunchedEffect(hostKey) { if (hostKey.isEmpty()) deploying = "" }
+    val clankerOpen = rosterCreating || rosterSlug.isNotEmpty()
+    LaunchedEffect(clankerOpen) { if (!clankerOpen) clankerDeploying = false }
+    // A row with a task opens its page; one without opens where it can.
+    val show: (String, String) -> Unit = { task, target ->
+        if (task.isNotEmpty() && link.task(task) != null) {
+            page = task
+            // A task opened before comes back on the view it was left on, as on the desk.
+            pageFrom = if (LastViews[task] != null) "reopen" else ""
+            // Opening a page counts as seeing a task's review or question, on every device.
+            if (v?.optJSONArray("needs").objects().any { it.optString("task") == task && it.optString("kind") != "blocked" }) link.markSeen(task)
+        } else if (target.isNotEmpty() && target != "null") open.openUri(target)
+    }
+    // A session opens in its terminal: by its Herdr link, else by its host and terminal (the user's own sessions have
+    // no link), else its task.
+    val visit: (JSONObject) -> Unit = { w ->
+        val target = w.optString("link")
+        when {
+            target.isNotEmpty() && target != "null" -> open.openUri(target)
+            w.optString("terminal").isNotEmpty() -> link.openTerminal(TerminalTarget(w.optString("host"), w.optString("terminal")))
+            else -> show(w.optString("task"), "")
         }
-        if (colours != null) DetailSheet(opened, close) {
-            val creating = shown == "+"
-            val card = if (creating) null else roster.firstOrNull { it.optString("slug") == shown }
-            val amend = rosterEditing && !creating
-            // While editing a card, Back returns to the card; otherwise it puts the sheet away.
-            androidx.activity.compose.BackHandler(enabled = opened && amend) { rosterEditing = false }
-            if (clankerDeploying && card != null) {
-                DeployPicker(link, "${card.optString("name")} on ${card.optString("host")}", v?.optJSONArray("places").strings(), { clankerDeploying = false }) { dir ->
-                    link.deploy("", "", card.optString("slug"), dir)
+    }
+    // A head on the rail: one asking about a task opens the task; any other its session.
+    val pickHead: (JSONObject) -> Unit = { h -> if (h.optString("mood") == "alert" && h.optString("task").isNotEmpty() && h.optString("mark") != "!") show(h.optString("task"), h.optString("link")) else visit(h) }
+    val openClanker: (String) -> Unit = { slug -> hostKey = ""; rosterCreating = false; rosterEditing = false; cloneOf = ""; rosterSlug = slug }
+    val build = { hostKey = ""; rosterSlug = ""; cloneOf = ""; rosterCreating = true; rosterEditing = true }
+    val clone: (String) -> Unit = { slug -> hostKey = ""; rosterSlug = ""; cloneOf = slug; rosterCreating = true; rosterEditing = true }
+    val roster = v?.optJSONArray("roster").objects()
+    val crew = v?.optJSONObject("crew")
+    val needs = v?.optJSONArray("needs").objects()
+    Box(modifier.clipToBounds()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = BoardMargin)) {
+            // The masthead: the floor's name and summary, and its lenses.
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk))
+                    val summary = v?.optString("summary") ?: ""
+                    if (summary.isNotEmpty()) Text(summary, style = p.type.meta.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                return@DetailSheet
+                LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size)) { i ->
+                    if (FloorLenses[i] == lens) closeAll() else { closeAll(); lens = FloorLenses[i] }
+                }
             }
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (amend || (!rosterEditing && card != null)) item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (amend) BackLink("card", { rosterEditing = false }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                        if (!rosterEditing && card != null && link.status is LinkStatus.Linked) {
-                            // A clanker at work is visited, in its terminal; an idle one is deployed somewhere first.
-                            val at = card.optString("terminal")
-                            if (at.contains('/')) PressTab("visit", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
-                            else PressTab("deploy", { link.deployNotice = ""; clankerDeploying = true }, small = true, enabled = card.optJSONArray("problems").strings().isEmpty())
-                            PressTab("edit card", { rosterEditing = true }, small = true)
+            AgentsWaiting(link, v)
+            if (v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead) }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Spacer(Modifier.height(0.dp)) }
+                if (v != null && colours != null && lens == "activity") {
+                    if (needs.isNotEmpty()) item { SectionRule("YOUR MOVE · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
+                    else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
+                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }) { url -> open.openUri(url) } }
+                    val working = v.optJSONArray("working").objects()
+                    if (working.isNotEmpty()) item { SectionRule("AT WORK · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
+                    if (sectionOpen("working")) for (w in working) item(key = "work|" + w.optString("key")) { WorkTile(w, colours, { visit(w) }) { show(w.optString("task"), "") } }
+                    val idle = v.optJSONArray("idle").objects()
+                    if (idle.isNotEmpty()) item { SectionRule("RESTING · ${idle.size}", expanded = sectionOpen("idle"), onClick = { toggleSection("idle") }) }
+                    if (sectionOpen("idle") && idle.isNotEmpty()) item(key = "idle") {
+                        Pad {
+                            idle.forEachIndexed { i, w ->
+                                StubRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") }, onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
+                            }
                         }
                     }
+                    val recent = v.optJSONArray("recent").objects()
+                    if (recent.isNotEmpty()) item { SectionRule("EARLIER TODAY · ${recent.size}", expanded = sectionOpen("recent"), onClick = { toggleSection("recent") }) }
+                    if (sectionOpen("recent") && recent.isNotEmpty()) item(key = "recent") {
+                        Pad {
+                            recent.take(6).forEachIndexed { i, r ->
+                                StubRow(r.optString("title"), r.optString("when").let { if (it.isEmpty()) "" else "$it ago" }, stamp = r.optString("state"), quote = r.optString("line"), first = i == 0) { show(r.optString("task"), r.optString("link")) }
+                            }
+                        }
+                    }
+                    val reviewing = v.optJSONArray("reviewing").objects()
+                    if (reviewing.isNotEmpty()) item { SectionRule("IN AGENT REVIEW · ${reviewing.size}", expanded = sectionOpen("reviewing"), onClick = { toggleSection("reviewing") }) }
+                    if (sectionOpen("reviewing") && reviewing.isNotEmpty()) item(key = "reviewing") {
+                        Pad { reviewing.forEachIndexed { i, r -> StubRow(r.optString("title"), r.optString("who"), stamp = "EVAL", first = i == 0) { show(r.optString("task"), r.optString("link")) } } }
+                    }
+                    val down = v.optJSONArray("down").strings()
+                    if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
                 }
-                item {
-                    if (rosterEditing) EnlistForm(
-                        card, rosterHosts, colours, link.rosterBusy, link.rosterNotice,
-                        onSave = { e ->
-                            val payload = JSONObject().put("action", "save").put("name", e.name).put("host", e.host).put("harness", e.harness)
-                                .put("model", e.model).put("effort", e.effort).put("instructions", e.instructions)
-                            if (card != null) payload.put("original", card.optString("slug"))
-                            link.editRoster(payload)
-                        },
-                        onDischarge = { card?.let { link.editRoster(JSONObject().put("action", "delete").put("slug", it.optString("slug"))) } },
-                    ) else if (card == null) Text("That clanker is gone.", style = p.type.lettering.copy(color = p.muted))
-                    else EnlistmentCard(card, colours)
+                if (v != null && colours != null && lens == "crew") {
+                    val clankers = crew?.optJSONArray("clankers").objects()
+                    item {
+                        SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ build", build, small = true) }
+                    }
+                    if (clankers.isEmpty()) item { Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted)) }
+                    else item(key = "grid") { ClankerGrid(clankers, colours) { c -> openClanker(c.optString("slug")) } }
+                    val accounts = crew?.optJSONArray("accounts").objects()
+                    if (accounts.isNotEmpty()) {
+                        item { SectionRule("ACCOUNTS · WEEKLY QUOTA LEFT") }
+                        item(key = "accounts") { AccountsCard(accounts, colours) }
+                    }
+                    val hosts = crew?.optJSONArray("hosts").objects()
+                    item { SectionRule(crew?.optString("title")?.ifEmpty { null } ?: "HOSTS · ${hosts.size}") }
+                    if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }
+                    for (h in hosts) item(key = "host|" + h.optString("host")) { HostCard(h, colours) { closeClanker(); hostKey = h.optString("host") } }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
-    }
-}
-
-/** The hosts work goes to (board.mjs agentsView hosts): reachable or not, their sessions, the clankers that work there. */
-@Composable
-private fun HostsPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int) {
-    val p = LocalPalette.current
-    val v = rememberAgentsView(link, decisions)
-    val colours = rememberColours(decisions)
-    val open = LocalUriHandler.current
-    var hostKey by rememberSaveable { mutableStateOf("") }
-    // The harness being deployed from the host's page, or "": its sheet then shows where to.
-    var deploying by rememberSaveable { mutableStateOf("") }
-    OnReset(reset) { hostKey = ""; deploying = "" }
-    val hosts = v?.optJSONArray("hosts").objects()
-    val shown = keptWhileClosing(hostKey)
-    LaunchedEffect(hostKey) { if (hostKey.isEmpty()) deploying = "" }
-    Box(modifier.clipToBounds()) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AgentsWaiting(link, v) }
-            if (v != null && colours != null) {
-                item { SectionRule("HOSTS · ${hosts.size}") }
-                if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }
-                else item(key = "hosts") {
-                    Pad {
-                        hosts.forEachIndexed { i, h ->
-                            StubRow(h.optString("host"), h.optString("meta"), stamp = if (h.optBoolean("ok")) "" else "OFFLINE", first = i == 0) { hostKey = h.optString("host") }
+        if (colours != null) {
+            // The task sheet.
+            val order = if (v == null) emptyList() else buildList {
+                if (sectionOpen("needs")) needs.forEach { add(it.optString("task")) }
+                for (s in listOf("working", "idle", "recent", "reviewing")) if (sectionOpen(s))
+                    v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
+            }.filter { it.isNotEmpty() }
+            val shownTask = keptWhileClosing(page)
+            DetailSheet(page.isNotEmpty(), { page = "" }) {
+                val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
+                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip) }
+            }
+            // The clanker sheet: its card, its form, or where it deploys.
+            val shownClanker = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
+            DetailSheet(clankerOpen, closeClanker) {
+                val creating = shownClanker == "+"
+                val card = if (creating) null else roster.firstOrNull { it.optString("slug") == shownClanker }
+                val template = if (creating && cloneOf.isNotEmpty()) roster.firstOrNull { it.optString("slug") == cloneOf } else null
+                val amend = rosterEditing && !creating
+                // While editing a card, Back returns to the card; otherwise it puts the sheet away.
+                androidx.activity.compose.BackHandler(enabled = clankerOpen && amend) { rosterEditing = false }
+                if (clankerDeploying && card != null) {
+                    DeployPicker(link, "${card.optString("name")} on ${card.optString("host")}", v?.optJSONArray("places").strings(), { clankerDeploying = false }) { dir ->
+                        link.deploy("", "", card.optString("slug"), dir)
+                    }
+                    return@DetailSheet
+                }
+                val orders = card?.optString("instructions") ?: ""
+                val directives by produceState(emptyList<JSONObject>(), orders) {
+                    value = if (orders.isBlank()) emptyList() else runCatching { org.json.JSONArray(decisions.call("heading.orgRows", orders)).objects() }.getOrDefault(emptyList())
+                }
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (amend || (!rosterEditing && card != null)) item {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (amend) BackLink("card", { rosterEditing = false }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                            if (!rosterEditing && card != null && linked) {
+                                PressTab("clone", { clone(card.optString("slug")) }, small = true)
+                                // A clanker at work is visited, in its terminal; an idle one is deployed somewhere first.
+                                val at = card.optString("terminal")
+                                if (at.contains('/')) PressTab("visit", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
+                                else PressTab("deploy", { link.deployNotice = ""; clankerDeploying = true }, small = true, enabled = card.optJSONArray("problems").strings().isEmpty())
+                                PressTab("edit card", { rosterEditing = true }, small = true)
+                            }
                         }
                     }
+                    item {
+                        if (rosterEditing) EnlistForm(
+                            card, v?.optJSONArray("rosterHosts").strings(), colours, link.rosterBusy, link.rosterNotice,
+                            onSave = { e ->
+                                val payload = JSONObject().put("action", "save").put("name", e.name).put("host", e.host).put("harness", e.harness)
+                                    .put("model", e.model).put("effort", e.effort).put("instructions", e.instructions)
+                                if (card != null) payload.put("original", card.optString("slug"))
+                                link.editRoster(payload)
+                            },
+                            onDischarge = { card?.let { link.editRoster(JSONObject().put("action", "delete").put("slug", it.optString("slug"))) } },
+                            template = template,
+                        ) else if (card == null) Text("That clanker is gone.", style = p.type.lettering.copy(color = p.muted))
+                        else EnlistmentCard(card, colours, directives) { url -> open.openUri(url) }
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
-        }
-        if (colours != null) DetailSheet(hostKey.isNotEmpty(), { hostKey = "" }) {
-            val h = hosts.firstOrNull { it.optString("host") == shown }
-            if (h == null) Text("That host is no longer on the board.", style = p.type.lettering.copy(color = p.muted))
-            else if (deploying.isNotEmpty()) DeployPicker(link, "$deploying on $shown", v?.optJSONArray("places").strings(), { deploying = "" }) { dir -> link.deploy(shown, deploying, "", dir) }
-            else HostDetail(h, colours, { url -> open.openUri(url) }, link.status is LinkStatus.Linked) { harness -> link.deployNotice = ""; deploying = harness }
+            // The host sheet, its clankers as the crew grid's tiles.
+            val hosts = v?.optJSONArray("hosts").objects()
+            val shownHost = keptWhileClosing(hostKey)
+            DetailSheet(hostKey.isNotEmpty(), { hostKey = "" }) {
+                val h = hosts.firstOrNull { it.optString("host") == shownHost }
+                val tiles = crew?.optJSONArray("clankers").objects().filter { it.optString("host") == shownHost }
+                if (h == null) Text("That host is no longer on the board.", style = p.type.lettering.copy(color = p.muted))
+                else if (deploying.isNotEmpty()) DeployPicker(link, "$deploying on $shownHost", v?.optJSONArray("places").strings(), { deploying = "" }) { dir -> link.deploy(shownHost, deploying, "", dir) }
+                else HostDetail(h, colours, { url -> open.openUri(url) }, linked, tiles, { slug -> openClanker(slug) }) { harness -> link.deployNotice = ""; deploying = harness }
+            }
         }
     }
 }
@@ -644,7 +643,7 @@ private fun DeployPicker(link: Link, what: String, places: List<String>, onBack:
 /** One host's page in its sheet: whether it answers and its load, its harnesses with the quota each would spend, its
  * sessions (each opens where it runs), and its clankers. */
 @Composable
-private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, linked: Boolean, onDeploy: (String) -> Unit) {
+private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, linked: Boolean, tiles: List<JSONObject>, onClanker: (String) -> Unit, onDeploy: (String) -> Unit) {
     val p = LocalPalette.current
     val ok = h.optBoolean("ok")
     val sessions = h.optJSONArray("sessions").objects()
@@ -695,7 +694,9 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
             }
         }
         item { SectionRule("CLANKERS · ${clankers.size}") }
-        item { Text(clankers.joinToString(", ").ifEmpty { "None work here." }, style = p.type.lettering.copy(color = if (clankers.isEmpty()) p.muted else p.pageInk)) }
+        // As the crew grid draws them, each opening its card.
+        if (tiles.isNotEmpty()) item(key = "tiles") { ClankerGrid(tiles, colours) { c -> onClanker(c.optString("slug")) } }
+        else item { Text(clankers.joinToString(", ").ifEmpty { "None work here." }, style = p.type.lettering.copy(color = if (clankers.isEmpty()) p.muted else p.pageInk)) }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
@@ -809,7 +810,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                         style = p.type.meta.copy(color = p.muted),
                     )
                 }
-                LensSwitch(ProjectsSections.indexOf(lens), onLens)
+                LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), onPick = onLens)
             }
         }
         val label = when {
@@ -867,28 +868,6 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip)
         }
     }
-    }
-}
-
-/** The lens switch in the desk's masthead: agenda, open, projects, the one showing filled. */
-@Composable
-private fun LensSwitch(at: Int, onPick: (Int) -> Unit) {
-    val p = LocalPalette.current
-    val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(17.dp)
-    Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape)) {
-        ProjectsLabels.forEachIndexed { i, word ->
-            val on = i == at
-            Box(
-                Modifier.heightIn(min = 40.dp).semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
-                    .background(if (on) (if (p.console) p.pageInk else if (p.neon) p.chipFill else p.pageInk) else Color.Transparent).padding(horizontal = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (p.console && on) "[$word]" else word,
-                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = if (on) (if (p.neon) p.chipInk else p.page) else p.muted),
-                )
-            }
-        }
     }
 }
 

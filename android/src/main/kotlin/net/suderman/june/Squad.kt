@@ -77,10 +77,11 @@ internal class Colours(json: JSONObject) {
  * is drawn in light lines on a dark body; the console has no art, only a glyph.
  */
 @Composable
-internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true) {
+internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "") {
     val p = LocalPalette.current
     if (p.console) {
-        Text("(o)", style = p.type.number.copy(color = p.muted), modifier = Modifier.width(size.dp))
+        // The glyph follows its mood, as desktop/Clanker.qml's: (!) wanting the user, (-) at rest.
+        Text(if (mood == "alert" || mark.isNotEmpty()) "(!)" else if (mood == "rest") "(-)" else "(o)", style = p.type.number.copy(color = if (mood == "alert" || mark.isNotEmpty()) markColour else p.muted), modifier = Modifier.width(size.dp))
         return
     }
     val (eye, band) = colours.clanker(harness)
@@ -100,7 +101,9 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
                 if (p.neon) drawCircle(ink.copy(alpha = 0.18f), 23f, Offset(32f, 31f), style = Stroke(5f))
                 drawCircle(body, 20f, Offset(32f, 31f)); drawCircle(ink, 20f, Offset(32f, 31f), style = line)
                 drawOval(band, Offset(17f, 40.5f), Size(30f, 9f)); drawOval(ink, Offset(17f, 40.5f), Size(30f, 9f), style = line)
-                drawCircle(if (p.neon) Color(0xFF0E0B18) else ink, 10f, Offset(34f, 28f)); drawCircle(eye, 7f, Offset(34f, 28f)); drawCircle(Look.balloon, 2.2f, Offset(31f, 25f))
+                // At rest its lid is down: the eye a closed line.
+                if (mood == "rest") drawLine(ink, Offset(26f, 29f), Offset(42f, 29f), 2.5f, StrokeCap.Round)
+                else { drawCircle(if (p.neon) Color(0xFF0E0B18) else ink, 10f, Offset(34f, 28f)); drawCircle(eye, 7f, Offset(34f, 28f)); drawCircle(Look.balloon, 2.2f, Offset(31f, 25f)) }
             }
         }
         if (mark.isNotEmpty()) Text(
@@ -181,37 +184,6 @@ private fun ClassLine(card: JSONObject, colours: Colours, modifier: Modifier = M
     )
 }
 
-/** One enlisted clanker in the squad list: portrait, name and service number, class and loadout, energy. */
-@Composable
-internal fun EnlistCard(card: JSONObject, colours: Colours, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().inked(lift = 3.dp).semantics { role = Role.Button }.clickable(onClick = onClick).padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (p.console) Text("(o)", style = p.type.number.copy(color = p.muted))
-        else Portrait(card.optString("clanker"), colours, "", Modifier.size(64.dp), 50)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(card.optString("name"), Modifier.weight(1f), style = p.type.name.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val stamp = card.optString("stamp")
-                if (stamp.isNotEmpty()) Stamp(stamp, p.statusTone(stamp), Modifier.padding(end = 6.dp))
-                Text(card.optString("serviceNo"), style = p.type.number.copy(color = p.surfaceMuted))
-            }
-            ClassLine(card, colours)
-            val energy = card.optString("energyText")
-            if (energy.isNotEmpty()) Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val known = card.optInt("batteryLevel", -1) >= 0
-                EnergyGauge(card.optInt("batteryLevel", -1), card.optString("batteryTone", "unknown"), card.optString("gauge"), cell = 6.dp)
-                // Its pool, level, reset and any wait in full: a narrow screen wraps it between phrases.
-                Text(energy, style = p.type.meta.copy(color = if (known) p.surfaceInk else p.surfaceMuted, fontWeight = if (known) FontWeight.Bold else FontWeight.Medium), maxLines = 6, overflow = TextOverflow.Ellipsis)
-            }
-            val stats = card.optString("statsLine")
-            if (stats.isNotEmpty()) Text(stats, style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /** A docket's or card's header band: a small-caps LABEL on screentone, and a number at the right. */
 @Composable
 internal fun Band(label: String, number: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
@@ -258,7 +230,7 @@ internal fun FieldValue(text: String, muted: Boolean = false, mono: Boolean = fa
 
 /** The clanker's full card: portrait, name, host, harness, model, quota, directives, history. */
 @Composable
-internal fun EnlistmentCard(card: JSONObject, colours: Colours) {
+internal fun EnlistmentCard(card: JSONObject, colours: Colours, directives: List<JSONObject> = emptyList(), open: (String) -> Unit = {}) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().inked(lift = 4.dp)) {
         Band("Clanker card", card.optString("serviceNo"))
@@ -298,10 +270,17 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours) {
     Spacer(Modifier.height(4.dp))
     SectionRule("DIRECTIVES")
     val orders = card.optString("instructions")
-    Text(
+    val style = (if (orders.length > 280) p.type.body else p.type.lettering)
+    // As Org reads them (heading.mjs orgRows; Jon, 2026-12-10): headings, paragraphs with their markup, lists, blocks.
+    if (directives.isNotEmpty()) Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (r in directives) {
+            if (r.optString("kind") == "heading") Text(r.optString("title"), Modifier.padding(top = 4.dp), style = p.type.row.copy(color = p.surfaceInk))
+            else r.optJSONObject("block")?.let { OrgBlocks(listOf(it), p.surfaceInk, p.surfaceMuted, style, open, null) }
+        }
+    } else Text(
         orders.ifEmpty { "No directives." },
         Modifier.fillMaxWidth().inked(lift = 2.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-        style = (if (orders.length > 280) p.type.body else p.type.lettering).copy(color = if (orders.isEmpty()) p.surfaceMuted else p.surfaceInk),
+        style = style.copy(color = if (orders.isEmpty()) p.surfaceMuted else p.surfaceInk),
     )
     if (card.optInt("runs", 0) > 0) {
         SectionRule("HISTORY")
@@ -331,18 +310,20 @@ internal data class Enlistment(val name: String, val host: String, val harness: 
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EnlistForm(card: JSONObject?, hosts: List<String>, colours: Colours, busy: Boolean, notice: String, onSave: (Enlistment) -> Unit, onDischarge: () -> Unit) {
+internal fun EnlistForm(card: JSONObject?, hosts: List<String>, colours: Colours, busy: Boolean, notice: String, onSave: (Enlistment) -> Unit, onDischarge: () -> Unit, template: JSONObject? = null) {
     val p = LocalPalette.current
-    val key = card?.optString("slug") ?: "__new__"
+    // A clone (TEMPLATE, with no CARD): a new card with its fields filled in but the name, which the new clanker needs its own of.
+    val from = card ?: template
+    val key = card?.optString("slug") ?: template?.optString("slug")?.let { "__clone__$it" } ?: "__new__"
     var name by remember(key) { mutableStateOf(card?.optString("name") ?: "") }
-    var host by remember(key) { mutableStateOf(card?.optString("host")?.ifEmpty { null } ?: hosts.firstOrNull().orEmpty()) }
-    var harness by remember(key) { mutableStateOf(card?.optString("harness")?.takeIf { it in colours.harnesses } ?: "claude") }
-    var model by remember(key) { mutableStateOf(card?.optString("model") ?: "") }
-    var effort by remember(key) { mutableStateOf(card?.optString("effort") ?: if (card == null) "high" else "") }
-    var orders by remember(key) { mutableStateOf(card?.optString("instructions") ?: "") }
+    var host by remember(key) { mutableStateOf(from?.optString("host")?.ifEmpty { null } ?: hosts.firstOrNull().orEmpty()) }
+    var harness by remember(key) { mutableStateOf(from?.optString("harness")?.takeIf { it in colours.harnesses } ?: "claude") }
+    var model by remember(key) { mutableStateOf(from?.optString("model") ?: "") }
+    var effort by remember(key) { mutableStateOf(from?.optString("effort") ?: if (from == null) "high" else "") }
+    var orders by remember(key) { mutableStateOf(from?.optString("instructions") ?: "") }
     var discharging by remember(key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().inked(lift = 4.dp)) {
-        Band(if (card == null) "Clanker card · new" else "Clanker card · edit", card?.optString("serviceNo") ?: "")
+        Band(if (card != null) "Clanker card · edit" else if (template != null) "Clanker card · clone of ${template.optString("name")}" else "Clanker card · new", card?.optString("serviceNo") ?: "")
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!p.console) Portrait(harness, colours, "", Modifier.size(64.dp), 50)
             Column(Modifier.weight(1f)) {
@@ -378,15 +359,3 @@ internal fun EnlistForm(card: JSONObject?, hosts: List<String>, colours: Colours
     }
 }
 
-/** The clankers list (each clankers/<slug>/CARD.org): the count, create, the history order, and each card. */
-@Composable
-internal fun SquadList(cards: List<JSONObject>, ranked: Boolean, canRank: Boolean, colours: Colours, onRank: () -> Unit, onEnlist: (() -> Unit)?, onOpen: (JSONObject) -> Unit) {
-    val p = LocalPalette.current
-    SectionRule((if (ranked) "HISTORY" else "CLANKERS") + " · ${cards.size}") {
-        // The console's brackets make the words wider, so its labels are shorter.
-        if (canRank) PressTab(if (ranked) (if (p.console) "name" else "by name") else (if (p.console) "history" else "by history"), onRank, kind = Press.Quiet, small = true)
-        if (onEnlist != null) PressTab("+ create", onEnlist, small = true)
-    }
-    if (cards.isEmpty()) Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted))
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (c in cards) EnlistCard(c, colours) { onOpen(c) } }
-}

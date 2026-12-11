@@ -1,0 +1,315 @@
+package net.suderman.june
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONObject
+
+/**
+ * The floor's parts on the phone, as desktop/AgentsBoard.qml, FloorRail.qml, ClankerTile.qml, AccountBars.qml and
+ * CrewView.qml draw them from board.mjs agentsView: the patrol rail, an at-work tile, a clanker's tile in the crew grid,
+ * a harness's accounts, and a host's card. The page that puts them together is Boards.kt FloorPage.
+ */
+
+/** The rails under the floor's and the desk's heads share one height, as the desktop's do (Theme.railHeight). */
+internal val RailHeight = 70.dp
+
+/** The floor's lenses, as its masthead switches them; activity, beside the chat, is the default. */
+internal val FloorLenses = listOf("crew", "activity")
+
+/**
+ * The patrol rail: who wants the user at its left with their marks, who works pacing the middle, named clankers at rest
+ * on the right with their eyes shut. Each opens what it is for (PICK). With animations off, the walkers stand still.
+ */
+@Composable
+internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject) -> Unit) {
+    val p = LocalPalette.current
+    val move = rail?.optJSONArray("move").objects()
+    val walk = rail?.optJSONArray("walk").objects()
+    val rest = rail?.optJSONArray("rest").objects()
+    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val head = 46.dp
+    Column {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(RailHeight - 2.dp)) {
+            Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (h in move) RailHead(h, colours, head, onPick) }
+            Row(Modifier.align(Alignment.BottomEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (h in rest) RailHead(h, colours, head, onPick) }
+            // The middle the walkers pace: right of the waiting ones, left of the resting ones, a lane each.
+            val laneStart = (head + 4.dp) * move.size + 8.dp
+            val laneEnd = maxWidth - (head + 4.dp) * rest.size - 8.dp - head
+            if (walk.isNotEmpty() && laneEnd > laneStart) {
+                val lane = (laneEnd - laneStart) / walk.size
+                val pace = rememberInfiniteTransition(label = "pace")
+                walk.forEachIndexed { i, h ->
+                    val t by pace.animateFloat(0f, 1f, infiniteRepeatable(tween(5200 + i * 900), RepeatMode.Reverse), label = "walker$i")
+                    val x = laneStart + lane * i + (lane - head).coerceAtLeast(0.dp) * (if (moving) t else 0.5f)
+                    Box(Modifier.align(Alignment.BottomStart).offset(x = x)) { RailHead(h, colours, head, onPick) }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 2.dp).background(if (p.console) p.line else p.rule))
+    }
+}
+
+@Composable
+private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit) {
+    val p = LocalPalette.current
+    val mood = h.optString("mood")
+    val mark = h.optString("mark")
+    Column(
+        Modifier.width(width).semantics { role = Role.Button }.clickable { onPick(h) }.padding(bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood)
+        Text(
+            h.optString("name"), style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = if (mood == "rest") p.muted else p.pageInk, fontWeight = if (mood == "alert") FontWeight.Bold else FontWeight.Medium),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * A session at work: its clanker, name, harness and terminal, how long it has worked, its task's title, its own last
+ * words and its screen's last lines, then a strip with the task's key that opens the task. The tile opens the session
+ * (OPEN); the strip opens the task (TASK).
+ */
+@Composable
+internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: () -> Unit) {
+    val p = LocalPalette.current
+    val harness = w.optString("harness")
+    Column(Modifier.fillMaxWidth().inked(lift = 3.dp).semantics { role = Role.Button }.clickable(onClick = open)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Clanker(harness, colours, 22, claws = false, mood = "work")
+            Text(w.optString("name").ifEmpty { w.optString("agent") }, style = p.type.number.copy(color = if (p.console) p.surfaceInk else colours.frame(harness, p)), maxLines = 1)
+            Text("· ${w.optString("agent")} · ${w.optString("host")}/${w.optString("terminal")}", Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val age = w.optString("age")
+            if (age.isNotEmpty()) Text((if (p.console) "" else "● ") + age, style = p.type.number.copy(color = p.tone("AUTO")), maxLines = 1)
+        }
+        Text(w.optString("title"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = p.type.row.copy(color = p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val line = w.optString("line")
+        if (line.isNotEmpty()) Text(
+            "“$line”", Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
+            style = p.type.lettering.copy(color = p.surfaceInk.copy(alpha = 0.9f)),
+        )
+        // Its screen's last lines, in the terminal's own face, a line each cut at the box's edge.
+        val tail = w.optJSONArray("tail").strings().takeLast(4)
+        if (tail.isNotEmpty()) Column(
+            Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(p.corner(6.dp))
+                .background(if (p.console) p.surfaceInk.copy(alpha = 0.06f) else if (p.neon) Color(0xFF0E0B18) else Color(0xFF1B1A1F)).padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            for (t in tail) Text(t, style = p.type.number.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp, color = if (p.console) p.surfaceMuted else Color(0xFFC9C3DA)), maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
+        }
+        if (w.optString("task").isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { role = Role.Button }.clickable(onClick = task).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StateKey(w.optString("state"), 18.dp)
+                Text(w.optString("project"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("task ›", style = p.type.label.copy(color = p.accent))
+            }
+        } else Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** A clanker in the crew grid (crewView clankers): its figure, name and place, ringed when broken. */
+@Composable
+internal fun ClankerTile(c: JSONObject, colours: Colours, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val mood = c.optString("mood")
+    Column(
+        modifier.height(84.dp).inked(edge = if (c.optBoolean("problem")) p.keyTone("TODO") else null, lift = 1.dp, width = 1.5.dp)
+            .semantics { role = Role.Button }.clickable(onClick = onClick).padding(horizontal = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Clanker(c.optString("harness"), colours, 34, if (mood == "alert") "!" else "", p.tone("TODO"), claws = false, mood = mood)
+        Text(c.optString("name"), style = p.type.label.copy(letterSpacing = 0.sp, color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(c.optString("where"), style = p.type.number.copy(fontSize = 9.sp, color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/** Clanker tiles four to a row, the last row's room kept so every tile has one width. */
+@Composable
+internal fun ClankerGrid(cards: List<JSONObject>, colours: Colours, onOpen: (JSONObject) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (row in cards.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (c in row) ClankerTile(c, colours, Modifier.weight(1f)) { onOpen(c) }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/**
+ * A harness's signed-in accounts side by side, each a bar of its weekly quota left with its name and level, the one a
+ * new session would spend ringed; under each a thin strip of its five-hour window as heat. One the window has stopped
+ * is cooling: its bar dims and its label says for how long.
+ */
+@Composable
+internal fun AccountBars(accounts: List<JSONObject>) {
+    val p = LocalPalette.current
+    val shape = if (p.console) RectangleShape else RoundedCornerShape(2.dp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (a in accounts) {
+            val level = a.optInt("level", -1)
+            val cooling = a.optString("cooling")
+            val tone = when (a.optString("tone")) { "high" -> p.keyTone("PROG"); "mid" -> p.keyTone("HOLD"); "low" -> p.keyTone("TODO"); else -> p.muted }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(8.dp).clip(shape).background(p.surfaceInk.copy(alpha = 0.12f))
+                        .then(if (a.optBoolean("next")) Modifier.border(1.5.dp, p.surfaceInk, shape) else Modifier),
+                ) {
+                    if (level > 0) Box(Modifier.fillMaxWidth(level / 100f).fillMaxSize().padding(if (a.optBoolean("next")) 1.5.dp else 0.dp).background(tone.copy(alpha = if (cooling.isNotEmpty()) 0.35f else 1f), shape))
+                }
+                val heat = a.optInt("heat", -1)
+                if (heat >= 0) Box(Modifier.fillMaxWidth().height(3.dp).clip(shape).background(p.surfaceInk.copy(alpha = 0.08f))) {
+                    val hot = when (a.optString("heatTone")) { "hot" -> p.keyTone("TODO"); "warm" -> p.keyTone("HOLD"); else -> p.keyTone("AUTO") }
+                    if (heat > 0) Box(Modifier.fillMaxWidth(heat / 100f).fillMaxSize().background(hot, shape))
+                }
+                Text(
+                    a.optString("label") + if (cooling.isNotEmpty()) " $cooling" else if (level >= 0) " $level%" else " ?",
+                    style = p.type.number.copy(fontSize = 9.sp, color = if (cooling.isNotEmpty() || a.optString("tone") == "low") p.keyTone("TODO") else p.surfaceMuted),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Each harness's accounts in one card, with what the ring and the strip mean under it. */
+@Composable
+internal fun AccountsCard(rows: List<JSONObject>, colours: Colours) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().inked(lift = 2.dp, width = 1.5.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEachIndexed { i, r ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(r.optString("harness"), style = p.type.number.copy(fontWeight = FontWeight.Bold, color = if (p.console) p.surfaceInk else colours.frame(r.optString("clanker"), p)))
+                Text(r.optString("note"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+            }
+            AccountBars(r.optJSONArray("accounts").objects())
+        }
+    }
+    Text(
+        "Ringed: the account a new session would use. The strip under each: its five-hour window used; full, it cools until that resets.",
+        Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted),
+    )
+}
+
+/** A host's card (crewView hosts): whether it answers, its sessions, its load, and the clankers that live there. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().inked(lift = 2.dp, width = 1.5.dp).semantics { role = Role.Button }.clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).background(if (h.optBoolean("ok")) p.keyTone("PROG") else p.keyTone("HOLD"), CircleShape))
+            Text(h.optString("host"), style = p.type.row.copy(color = p.surfaceInk))
+            Text(h.optString("state"), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1)
+            Text(h.optString("sessions"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+        }
+        val cpu = h.optInt("cpu", -1)
+        if (h.optBoolean("ok") && cpu >= 0) {
+            Meter("cpu", cpu, "$cpu%")
+            val mem = h.optInt("memLevel", -1)
+            if (mem >= 0) Meter("mem", mem, h.optString("memText"))
+        }
+        val crew = h.optJSONArray("crew").objects()
+        if (crew.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (c in crew) {
+                val shape = if (p.console) RectangleShape else RoundedCornerShape(50)
+                Text(
+                    c.optString("name"), Modifier.border(1.dp, p.rule, shape).padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = p.type.number.copy(color = if (p.console) p.surfaceInk else colours.frame(c.optString("harness"), p)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Meter(label: String, level: Int, text: String) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.width(30.dp), style = p.type.number.copy(color = p.surfaceMuted))
+        Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 3.dp)).background(p.surfaceInk.copy(alpha = 0.12f))) {
+            if (level > 0) Box(Modifier.fillMaxWidth(level.coerceAtMost(100) / 100f).fillMaxSize().background(p.accent))
+        }
+        Text(text, Modifier.widthIn(min = 72.dp), style = p.type.number.copy(color = p.surfaceMuted), textAlign = TextAlign.End, maxLines = 1)
+    }
+}
+
+/**
+ * The floor's or the desk's lens switch in its masthead: the lenses by name, the one showing filled; BADGES puts a count
+ * beside a lens (what needs the user, beside activity).
+ */
+@Composable
+internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = emptyMap(), onPick: (Int) -> Unit) {
+    val p = LocalPalette.current
+    val shape = if (p.console) RectangleShape else RoundedCornerShape(17.dp)
+    Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape)) {
+        labels.forEachIndexed { i, word ->
+            val on = i == at
+            Row(
+                Modifier.heightIn(min = 40.dp).semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
+                    .background(if (on) (if (p.console) p.pageInk else if (p.neon) p.chipFill else p.pageInk) else Color.Transparent).padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    if (p.console && on) "[$word]" else word,
+                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = if (on) (if (p.neon) p.chipInk else p.page) else p.muted),
+                )
+                val n = badges[i] ?: 0
+                if (n > 0) Text(
+                    "$n", Modifier.background(p.accent, if (p.console) RectangleShape else CircleShape).padding(horizontal = 5.dp),
+                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.page),
+                )
+            }
+        }
+    }
+}
