@@ -28,6 +28,7 @@ Item {
   // The day picker is the strip's: off while a narrow window shows a board instead.
   property bool showDays: true
   function openBrowse() { if (masthead.daysShown) calendar.open(); }
+  function closeBrowse() { calendar.close(); }
   function stepDay(delta) {
     if (!masthead.daysShown || day.b === null) return;
     if (delta < 0 && day.before !== "") day.b.openDay(day.before);
@@ -91,7 +92,16 @@ Item {
         color: day.b !== null && day.b.past ? Theme.accent : Theme.muted
         anchors.verticalCenter: parent.verticalCenter
         MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: calendar.opened ? calendar.close() : calendar.open() }
-        Browse { id: calendar; objectName: "browse"; browser: masthead.browser ?? ({}); y: date.height + 8 }
+        Browse {
+          id: calendar
+          objectName: "browse"
+          browser: masthead.browser ?? ({})
+          // Under the day pill, its right edge on the pill's, so it opens into June's column.
+          parent: dayPill
+          lane: masthead.width
+          x: dayPill.width - width
+          y: dayPill.height + 6
+        }
       }
       Text {
         objectName: "laterDay"

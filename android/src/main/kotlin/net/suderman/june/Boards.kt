@@ -337,7 +337,8 @@ private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, palette:
         ) {
             val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
             Column(Modifier.width(168.dp).shadow(8.dp, shape).background(palette.page, shape).clip(shape).padding(vertical = 6.dp)) {
-                for ((key, name) in lenses) Text(
+                // The page's own lens at the foot, nearest the bar, and the others above it (Jon, 2026-12-11).
+                for ((key, name) in lenses.asReversed()) Text(
                     name, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.fillMaxWidth().clickable { onPick(key) }.padding(horizontal = 18.dp, vertical = 13.dp),
                 )

@@ -1685,6 +1685,8 @@ ShellRoot {
     function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
     // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
     function openLens(page, lens) {
+      // Any choice but search puts the calendar and search away.
+      if (lens !== "search") masthead.closeBrowse();
       root.overlayPage(page);
       if (page === "agents") activeAgentsBoard().setSection(lens);
       else if (page === "projects") activeProjectsBoard().setSection(lens);

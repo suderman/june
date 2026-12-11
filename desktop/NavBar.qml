@@ -61,9 +61,10 @@ Item {
     menuPage = page;
     historyMenu.parent = item;
     historyMenu.alignRight = false;
-    historyMenu.startAt = 0;
+    // The page's own lens at the foot, nearest the bar, and the others above it (Jon, 2026-12-11).
+    historyMenu.startAt = -1;
     historyMenu.menuWidth = 180;
-    historyMenu.entries = list.map((l, i) => ({ index: i, title: l[1], detail: "" }));
+    historyMenu.entries = list.map((l, i) => ({ index: i, title: l[1], detail: "" })).reverse();
     historyMenu.open();
     return true;
   }

@@ -21,11 +21,15 @@ Popup {
   }
   readonly property bool searching: field.text.trim() !== ""
 
-  width: 340
+  // In June's lane (Jon, 2026-12-11): as wide as her column allows, LANE, right-aligned under the day pill that opens it,
+  // never over the desk; in the look's own colours, paper, neon or console, as the history menu's.
+  property real lane: 340
+  width: Math.min(340, lane)
   padding: 12
+  margins: 8
   focus: true
   closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-  background: Rectangle { radius: 6; color: Theme.cardFill; border.color: Theme.cardLine; border.width: 1.5 }
+  background: Rectangle { radius: Theme.consoleLook ? 0 : 6; color: Theme.surface; border.color: Theme.edge; border.width: Theme.consoleLook ? 1 : 1.5 }
 
   onAboutToShow: {
     const shown = browser.past ? browser.past.date : browser.today;
@@ -60,9 +64,9 @@ Popup {
       width: parent.width
       placeholderText: "search what you and June said"
       font.family: Theme.caption; font.pixelSize: 13
-      color: Theme.cardInk
-      placeholderTextColor: Theme.cardLine
-      background: Rectangle { radius: 4; color: "transparent"; border.color: Theme.cardLine; border.width: 1 }
+      color: Theme.surfaceInk
+      placeholderTextColor: Theme.surfaceMuted
+      background: Rectangle { radius: 4; color: "transparent"; border.color: Theme.rule; border.width: 1 }
       onTextEdited: { browse.selectedHit = 0; settle.restart(); }
       Keys.onPressed: event => {
         const hits = browse.browser.hits ?? [];
@@ -90,19 +94,19 @@ Popup {
         Text {
           objectName: "earlierMonth"
           anchors.left: parent.left
-          text: "‹"; font.pixelSize: 18; color: Theme.cardInk
+          text: "‹"; font.pixelSize: 18; color: Theme.surfaceInk
           MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: browse.step(-1) }
         }
         Text {
           objectName: "monthName"
           anchors.centerIn: parent
           text: grid.title
-          font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 13; color: Theme.cardInk
+          font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 13; color: Theme.surfaceInk
         }
         Text {
           objectName: "laterMonth"
           anchors.right: parent.right
-          text: "›"; font.pixelSize: 18; color: Theme.cardInk
+          text: "›"; font.pixelSize: 18; color: Theme.surfaceInk
           MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: browse.step(1) }
         }
       }
@@ -113,7 +117,7 @@ Popup {
           required property string shortName
           text: shortName
           horizontalAlignment: Text.AlignHCenter
-          font.family: Theme.caption; font.pixelSize: 11; color: Theme.cardLine
+          font.family: Theme.caption; font.pixelSize: 11; color: Theme.surfaceMuted
         }
       }
       MonthGrid {
@@ -133,14 +137,14 @@ Popup {
           readonly property bool current: key === (browse.browser.past ? browse.browser.past.date : browse.browser.today)
           objectName: "day-" + key
           radius: 4
-          color: current ? Theme.cardLine : "transparent"
+          color: current ? Qt.alpha(Theme.surfaceInk, 0.14) : "transparent"
           opacity: model.month === grid.month ? 1 : 0.35
           Text {
             anchors.centerIn: parent
             text: cell.model.day
             font.family: Theme.caption; font.pixelSize: 13
             font.weight: cell.said ? Font.Bold : Font.Normal
-            color: cell.said ? Theme.cardInk : Theme.cardLine
+            color: cell.said ? Theme.surfaceInk : Theme.surfaceMuted
           }
           // A dot under a day with conversation.
           Rectangle {
@@ -149,7 +153,7 @@ Popup {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 2
             width: 4; height: 4; radius: 2
-            color: Theme.cardBusy
+            color: Theme.accent
           }
           MouseArea {
             anchors.fill: parent
@@ -193,7 +197,7 @@ Popup {
           Text {
             width: parent.width
             text: Strip.dayLabel(hit.modelData.date, browse.browser.today) + " · " + new Date(hit.modelData.at).toLocaleTimeString(Qt.locale("en_CA"), "HH:mm") + " · " + (hit.modelData.kind === "user" ? "you" : "June")
-            font.family: Theme.caption; font.pixelSize: 11; color: Theme.cardBusy
+            font.family: Theme.caption; font.pixelSize: 11; color: Theme.accent
           }
           Text {
             width: parent.width
@@ -201,7 +205,7 @@ Popup {
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight
-            font.family: Theme.caption; font.pixelSize: 12; color: Theme.cardInk
+            font.family: Theme.caption; font.pixelSize: 12; color: Theme.surfaceInk
           }
         }
         MouseArea {
@@ -214,7 +218,7 @@ Popup {
         width: results.width
         topPadding: 6
         text: browse.browser.hits.length === 0 ? (browse.browser.searchDone ? "nothing found" : "searching…") : browse.browser.hitsMore ? "older hits left out; add words to narrow it" : ""
-        font.family: Theme.caption; font.pixelSize: 11; color: Theme.cardLine
+        font.family: Theme.caption; font.pixelSize: 11; color: Theme.surfaceMuted
       }
     }
   }

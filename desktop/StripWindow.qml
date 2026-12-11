@@ -309,6 +309,8 @@ FloatingWindow {
   }
   // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
   function openLens(page, lens) {
+    // Any choice but search puts the calendar and search away (Jon, 2026-12-11: it stayed open).
+    if (lens !== "search") masthead.closeBrowse();
     win.showPage(page);
     if (page === "agents") activeAgentsBoard().setSection(lens);
     else if (page === "projects") activeProjectsBoard().setSection(lens);
@@ -317,6 +319,7 @@ FloatingWindow {
     else { win.shell.pageTab = lens === "settings" ? "settings" : "now"; win.shell.pageOpen = true; }
   }
   function showPage(name) {
+    masthead.closeBrowse();
     win.shell.windowTerminalOpen = false;
     win.shell.windowEditorOpen = false;
     if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
