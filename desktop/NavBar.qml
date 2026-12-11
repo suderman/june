@@ -1,7 +1,8 @@
 // The five-icon Muse-style bottom bar for narrow desktop windows and overlays: terminal, floor, June, desk, editor. The three middle icons switch tabs; the outer two focus or launch Herdr and Emacs. Given GROUPS (the wide
 // window), the bar keeps the five as named pills, each pair under the column it switches (terminal and floor under the
 // floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
-// three columns (Jon, 2026-12-10). There the three columns' pills all show as on unless a terminal covers them.
+// three columns (Jon, 2026-12-10). There only the column with the keys shows as on, as the focus rail above it does
+// (Jon, 2026-12-11: all three lit just because they were visible was confusing), unless a terminal covers them.
 // Back and forward (History.qml) sit either side of June, where there is more room than at the bar's ends (Jon,
 // 2026-12-11, back from a morning at the ends), smaller than the pages, so they read as June's pair and not as more
 // tabs: wide, two small pills beside June's, wherever GROUPS puts "back" and "forward"; narrow, tucked close either
@@ -112,7 +113,7 @@ Item {
   function wideOn(kind) {
     if (terminalOn) return kind === "terminal";
     if (editorOn) return kind === "editor";
-    return kind === "agents" || kind === "chat" || kind === "projects";
+    return kind === bar.tab;
   }
 
   Repeater {
