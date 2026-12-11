@@ -66,6 +66,7 @@ import { createHerdrExtension, Herdr, type Run, runProcess } from "./tools/herdr
 import { openTerminal } from "./terminal.ts";
 import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
+import { archivedTasks } from "./archived.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors } from "./editor.ts";
@@ -133,7 +134,7 @@ export type DaemonOptions = {
 	readonly boards?: Boards;
 	/** June's :live: tags with a test's timing and edits; without it they follow the daemon's own boards only. */
 	readonly liveClock?: { tickMs: number; settleMs: number; now: () => number; edits?: LiveEdits };
-	readonly edits?: Pick<TaskEdits, "apply">;
+	readonly edits?: Pick<TaskEdits, "apply" | "restore">;
 	/** Tests catch the daemon's pushes to phones. */
 	readonly pushPost?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 	/** Tests answer notmuch themselves. */
@@ -543,7 +544,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply">; org: Pick<Org, "page" | "findTasks">;
+type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks">;
 	/** The Org root the boards' task files are relative to. */
 	orgRoot?: string;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
@@ -766,6 +767,21 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 					return { ...(task ? { key: task.key } : {}), ...rest, project: task?.project ?? fileTitle ?? basename(r.file, ".org") };
 				});
 				return send({ type: "find", requestId: request.requestId, query: request.query, results, more: found.more });
+			}
+			case "archived": {
+				if (scope.orgRoot === undefined) throw new Error("No Org root to read archives from");
+				const limit = Math.max(1, Math.min(200, Math.floor(Number(request.limit ?? 50)) || 50));
+				const [tasks, agenda] = await Promise.all([archivedTasks(scope.orgRoot, limit), boards().agenda().catch(() => undefined)]);
+				// The project a task came from, as the boards title it.
+				const titles = new Map((agenda?.value.projects ?? []).map((p) => [p.file, p.title]));
+				return send({ type: "archived", requestId: request.requestId, tasks: tasks.map((t) => ({ ...t, project: titles.get(t.from) ?? t.category })) });
+			}
+			case "unarchive": {
+				scope.log.info("board_unarchive", { file: request.file, device: device ?? "socket" });
+				const text = await scope.edits.restore(request.file, request.heading);
+				send({ type: "unarchive", requestId: request.requestId, file: request.file, heading: request.heading, text: text.trim() });
+				void scope.boards.refresh();
+				return;
 			}
 			case "deploy": {
 				const done = await deploy(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });

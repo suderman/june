@@ -1,6 +1,9 @@
 package net.suderman.june
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,7 +109,10 @@ internal fun StubRow(
     title: String, meta: String = "", lead: String = "", leadWidth: Dp = 0.dp, stamp: String = "", quote: String = "", overdue: Boolean = false,
     first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null,
     /** A time at the row's right end, as the desk puts them, so the key keeps the left; empty takes no room. */
-    trail: String = "", onClick: (() -> Unit)?,
+    trail: String = "",
+    /** A button at the row's right end, such as an archived task's restore; empty draws none. */
+    action: String = "", onAction: (() -> Unit)? = null,
+    onClick: (() -> Unit)?,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -128,6 +134,12 @@ internal fun StubRow(
             }
         }
         if (trail.isNotEmpty()) Text(trail, style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1)
+        if (action.isNotEmpty() && onAction != null) Text(
+            action,
+            Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 8.dp)).border(1.dp, p.line, RoundedCornerShape(if (p.console) 0.dp else 8.dp))
+                .clickable(onClick = onAction).padding(horizontal = 10.dp, vertical = 10.dp),
+            style = t.meta.copy(color = p.pageInk), maxLines = 1,
+        )
         if (stamp.isNotEmpty() && !stateKey) Stamp(stamp, p.tone(stamp))
     }
 }

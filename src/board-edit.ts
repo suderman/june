@@ -34,6 +34,8 @@ export type TaskEdit =
 	}
 	| { action: "schedule" | "deadline"; when: string }
 	| { action: "title"; title: string }
+	/** A DONE task to the archive.org beside its file (org-edit archive). */
+	| { action: "archive" }
 	/** Tick or untick the checklist item on LINE of the heading as the page read it (heading line 0), at REVISION. */
 	| { action: "checkbox"; line: number; text: string; checked: boolean; revision: string };
 
@@ -173,6 +175,10 @@ export class TaskEdits {
 					}
 					return this.#edit(edit.action, file, heading, this.#when(when));
 				}
+				case "archive": {
+					if (task.state !== "DONE") throw new Error("Only a DONE task is archived");
+					return this.#edit("archive", file, heading);
+				}
 				case "checkbox": {
 					const { line, text, checked, revision } = edit;
 					if (!Number.isSafeInteger(line) || line < 1 || typeof text !== "string" || typeof checked !== "boolean" || !/^[0-9a-f]{64}$/.test(String(revision)))
@@ -184,6 +190,14 @@ export class TaskEdits {
 			}
 		})();
 		return warning === undefined ? { text, key } : { text, key, warning };
+	}
+
+	/** The user's restore of an archived task: HEADING from FILE, an archive.org under the Org root, back to its file. */
+	async restore(file: string, heading: string): Promise<string> {
+		if (typeof file !== "string" || !/(^|\/)archive\.org$/.test(file) || file.split("/").includes("..") || file.startsWith("/"))
+			throw new Error("restore takes an archive.org under the Org root");
+		if (typeof heading !== "string" || heading.trim() === "" || /[\n\r]/.test(heading)) throw new Error("restore needs the task's heading");
+		return this.#edit("restore", join(this.#config.org.root, file), heading);
 	}
 
 	#when(when: string): string {

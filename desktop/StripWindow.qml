@@ -568,6 +568,10 @@ FloatingWindow {
       agents: win.shell.agentsBoard
       found: win.shell.found
       onFind: query => win.shell.findTasks(query)
+      archived: win.shell.archived
+      archive: win.shell.archiveSupported
+      onWantArchived: win.shell.fetchArchived()
+      onRestore: (file, heading) => win.shell.restoreTask(file, heading)
       onCapture: (text, where) => win.shell.captureTask(text, where)
       onFindLeft: win.findDone()
     notice: win.shell.taskNotice
@@ -760,6 +764,10 @@ FloatingWindow {
     agents: win.shell.agentsBoard
     found: win.shell.found
     onFind: query => win.shell.findTasks(query)
+    archived: win.shell.archived
+    archive: win.shell.archiveSupported
+    onWantArchived: win.shell.fetchArchived()
+    onRestore: (file, heading) => win.shell.restoreTask(file, heading)
     onCapture: (text, where) => win.shell.captureTask(text, where)
     onFindLeft: win.findDone()
     notice: win.shell.taskNotice

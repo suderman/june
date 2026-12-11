@@ -1209,6 +1209,22 @@ ShellRoot {
     const id = rid();
     if (send({ op: "find", requestId: id, query: query })) findPendingId = id;
   }
+  // The desk's archived tasks (src/archived.ts), asked for when its ARCHIVED is picked: null while asked; and restores.
+  readonly property bool archiveSupported: linked && (features ?? []).indexOf("archive") >= 0
+  property var archived: null
+  property string archivedPendingId: ""
+  property var restoreAsks: ({})
+  function fetchArchived() {
+    if (!archiveSupported) { archived = []; return; }
+    archived = null;
+    const id = rid();
+    if (send({ op: "archived", requestId: id })) archivedPendingId = id;
+  }
+  function restoreTask(file, heading) {
+    if (!archiveSupported) { say("restoring needs a connection to a newer June"); return; }
+    const id = rid();
+    if (send({ op: "unarchive", requestId: id, file: file, heading: heading })) { const a = Object.assign({}, restoreAsks); a[id] = true; restoreAsks = a; }
+  }
   // A TODO from the desk's field, through the outbox as the chat's messages go, for June to file.
   function captureTask(text, where) {
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; try again in a moment"); return; }
@@ -1423,6 +1439,14 @@ ShellRoot {
       return;
     }
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if (reply.type === "archived" && reply.requestId === archivedPendingId) { archivedPendingId = ""; archived = reply.tasks ?? []; return; }
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === archivedPendingId) { archivedPendingId = ""; archived = []; say(reply.message || "archive failed"); return; }
+    if ((reply.type === "unarchive" || reply.type === "error") && reply.requestId !== undefined && restoreAsks[reply.requestId]) {
+      const a = Object.assign({}, restoreAsks); delete a[reply.requestId]; restoreAsks = a;
+      if (reply.type === "error") say(reply.message || "restore failed");
+      else { say("restored: " + String(reply.text ?? "").replace(/^\*+\s+(?:(?:TODO|AUTO|PROG|EVAL|HOLD|DONE)\s+)?/, "")); fetchArchived(); }
+      return;
+    }
     if (reply.type === "find" && reply.requestId === findPendingId) { findPendingId = ""; found = { query: reply.query, results: reply.results ?? [], more: reply.more === true }; return; }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === findPendingId) { findPendingId = ""; say(reply.message || "find failed"); return; }
     if (reply.type === "error" && reply.requestId !== undefined && headingAsks[reply.requestId] !== undefined) {
@@ -2065,6 +2089,10 @@ ShellRoot {
             agents: root.agentsBoard
             found: root.found
             onFind: query => root.findTasks(query)
+            archived: root.archived
+            archive: root.archiveSupported
+            onWantArchived: root.fetchArchived()
+            onRestore: (file, heading) => root.restoreTask(file, heading)
             onCapture: (text, where) => root.captureTask(text, where)
             notice: root.taskNotice
             dispatch: root.agentsBoard?.dispatch ?? null
@@ -2281,6 +2309,10 @@ ShellRoot {
           agents: root.agentsBoard
           found: root.found
           onFind: query => root.findTasks(query)
+          archived: root.archived
+          archive: root.archiveSupported
+          onWantArchived: root.fetchArchived()
+          onRestore: (file, heading) => root.restoreTask(file, heading)
           onCapture: (text, where) => root.captureTask(text, where)
     notice: root.taskNotice
     dispatch: root.agentsBoard?.dispatch ?? null

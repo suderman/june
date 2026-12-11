@@ -439,6 +439,19 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	assert.deepEqual(todo.sections.map((s) => [s.label, s.rows.length, s.more]), [["TO DO · 9", 9, ""]], "a state picked shows all of it alone");
 	assert.equal(todo.rail[0].on, true);
 	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["TO DO · 8", "QUEUED · 2", "IN PROGRESS · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
+	// Where the daemon archives, ARCHIVED ends the lens, a pick away; picked, the archived tasks the daemon sent.
+	const now = new Date(2026, 10, 21, 10, 0).getTime();
+	const shelf = deskView(agenda, { lens: "tasks", archive: true, now });
+	assert.deepEqual(shelf.sections.at(-1), { id: "archived", label: "ARCHIVED", alert: false, more: "show ›", pick: "key:ARCHIVED", rows: [] });
+	assert.equal(deskView(agenda, { lens: "tasks", archive: true, state: "TODO" }).sections.some((s) => s.id === "archived"), false, "not under another pick");
+	const asking = deskView(agenda, { lens: "tasks", archive: true, state: "ARCHIVED", archived: null, now });
+	assert.deepEqual(asking.sections.map((s) => [s.label, s.more, s.rows.length]), [["ARCHIVED", "looking…", 0]]);
+	assert.ok(asking.rail.every((c) => !c.on));
+	const archived = [{ file: "work/acme/site/archive.org", line: 2, heading: "id:a1", state: "DONE", title: "Ship the page", from: "work/acme/site/site.org", category: "site", project: "Site", archivedAt: now - 3 * 86400000 }];
+	const shown = deskView(agenda, { lens: "tasks", archive: true, state: "ARCHIVED", archived, now }).sections;
+	assert.deepEqual(shown.map((s) => [s.label, s.more, s.pick]), [["ARCHIVED · 1", "close", "key:ARCHIVED"]]);
+	assert.deepEqual(shown[0].rows[0], { key: "archived|work/acme/site/archive.org|2", task: "", state: "DONE", showKey: true, title: "Ship the page", meta: "Site", lead: "3 d ago",
+		link: "file:~/org/work/acme/site/archive.org::2", restore: { file: "work/acme/site/archive.org", heading: "id:a1" } }, "it opens in Emacs and restores by how org-edit names it");
 });
 
 test("a task repeating every day has a row on each day, each with its own key", () => {

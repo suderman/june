@@ -49,7 +49,7 @@
         ("ping" (princ "pong"))
         ("edit"
          (let ((command (pop command-line-args-left)))
-           (unless (member command '("todo" "schedule" "deadline" "date" "update-task" "reschedule-task" "reassign-task" "pause-task" "remove-dependencies" "reply" "checkbox" "live"
+           (unless (member command '("todo" "schedule" "deadline" "date" "update-task" "reschedule-task" "reassign-task" "pause-task" "remove-dependencies" "reply" "checkbox" "live" "archive" "restore"
                                      "queue-task" "create-project" "add-task" "add-heading" "add-note" "plan"))
              (error "not a resident Org command: %s" command))
            (funcall (intern (concat "org-edit-" command)))))

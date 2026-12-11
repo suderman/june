@@ -26,6 +26,12 @@ Item {
   readonly property string query: field.text
   property var found: null
   signal find(string query)
+  // The archived tasks (shell.qml archived), asked for when ARCHIVED is picked; whether the daemon has them at all.
+  property var archived: null
+  property bool archive: false
+  signal wantArchived()
+  signal restore(string file, string heading)
+  onPickStateChanged: if (pickState === "ARCHIVED") wantArchived()
   signal capture(string text, string where)
   // The field gave its keys back: Escape, or a row opened from it.
   signal findLeft()
@@ -66,7 +72,8 @@ Item {
 
   readonly property var view: Board.deskView(board.agenda, {
     lens: board.mode, day: board.day, state: board.pickState, area: board.pickArea,
-    query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now()
+    query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now(),
+    archived: board.archived, archive: board.archive
   })
   readonly property var navItems: KeyNav.deskItems(board.view)
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
@@ -436,6 +443,8 @@ Item {
                 overdue: modelData.overdue ?? false
                 opens: (modelData.task ?? "") !== "" || (modelData.link ?? "") !== ""
                 onClicked: board.show(modelData)
+                action: modelData.restore ? "restore" : ""
+                onActionClicked: board.restore(modelData.restore.file, modelData.restore.heading)
               }
             }
           }

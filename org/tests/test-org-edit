@@ -712,6 +712,61 @@ out=$(run checkbox "$form_file" id:forms-2 "{\"revision\":\"$(form_rev Ordered)\
 check "an ORDERED list's blocked tick is refused, not reported saved" has "$out" "Org kept line 6"
 check "the blocked box stays as it was" line "$form_file" '^- \[ \] Second$'
 
+# The user's archive and restore from June's desk: a DONE task to the archive.org beside its file, as Emacs archives,
+# and back where it was.
+mkdir -p "$HOME/org/work/acme/site"
+live_file="$HOME/org/work/acme/site/site.org"
+archive_file="$HOME/org/work/acme/site/archive.org"
+cat >"$live_file" <<'EOF'
+#+TITLE: Site
+
+Preamble.
+
+* TODO Keep me
+* DONE Ship the page
+CLOSED: [2026-12-01 Tue 10:00]
+:PROPERTIES:
+:ID:       arch-1
+:END:
+Notes on shipping.
+** DONE A step
+* DONE Not yet
+:PROPERTIES:
+:ID:       arch-2
+:END:
+** TODO Open step
+* Parent
+** DONE Nested
+:PROPERTIES:
+:ID:       arch-3
+:END:
+EOF
+cp "$live_file" "$fixture/arch-before"
+out=$(run archive "$live_file" id:arch-2)
+check "archive refuses a task with an open task under it" has "$out" "Open step under it is still open"
+out=$(run archive "$live_file" "Keep me")
+check "archive refuses a task that is not DONE" has "$out" "only a DONE task is archived"
+check "refused archives write nothing" bash -c "cmp -s '$live_file' '$fixture/arch-before' && [ ! -s '$archive_file' ]"
+out=$(run archive "$live_file" id:arch-1)
+check "archive prints the heading" has "$out" '^\* DONE Ship the page'
+check "archive takes the task and its subtree from the file" bash -c "! grep -q 'Ship the page\|A step\|shipping' '$live_file' && grep -q '^\* TODO Keep me$' '$live_file'"
+check "archive moves it to archive.org beside the file, with Org's context and no header" bash -c "awk '/^\*/{print; exit}' '$archive_file' | grep -q '^\* DONE Ship the page' && grep -q '^:ARCHIVE_FILE: ~/org/work/acme/site/site.org$' '$archive_file' && grep -q '^:ARCHIVE_TIME:' '$archive_file' && grep -q '^\*\* DONE A step$' '$archive_file' && grep -q '^Notes on shipping\.$' '$archive_file'"
+run archive "$live_file" id:arch-3 >/dev/null
+check "a nested task is archived with its outline path" bash -c "grep -q '^:ARCHIVE_OLPATH: Parent$' '$archive_file' && grep -q '^\* DONE Nested$' '$archive_file'"
+out=$(run archive "$archive_file" id:arch-1)
+check "archive refuses an archive.org" has "$out" "not a writable live Org file"
+check "archive releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
+
+out=$(run restore "$archive_file" id:arch-1)
+check "restore prints the heading" has "$out" '^\* DONE Ship the page'
+check "restore puts a top-level task first after the preamble" bash -c "awk '/^\*/{print; exit}' '$live_file' | grep -q '^\* DONE Ship the page$' && grep -q '^Preamble\.$' '$live_file'"
+check "restore keeps its body and subtree, without ARCHIVE_ properties" bash -c "grep -q '^Notes on shipping\.$' '$live_file' && grep -q '^\*\* DONE A step$' '$live_file' && ! grep -q 'ARCHIVE_' <(awk '/Ship the page/,/A step/' '$live_file') && grep -q '^:ID:       arch-1$' '$live_file'"
+check "restore takes it out of the archive" bash -c "! grep -q 'Ship the page' '$archive_file'"
+run restore "$archive_file" id:arch-3 >/dev/null
+check "restore returns a nested task under its old parent" bash -c "awk '/^\* Parent$/{p=1; next} p && /^\*\* DONE Nested$/{f=1} END{exit !f}' '$live_file' && ! grep -q 'Nested' '$archive_file'"
+out=$(run restore "$live_file" id:arch-1)
+check "restore takes only from an archive.org" has "$out" "restore takes a task from an archive.org"
+
 cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 # Existing command docstrings exceed Emacs's width limit; check code warnings.
 compile=$(emacs -Q --batch -L "$org/dispatch" -L "$fixture" -l "$fixture/org-edit.el" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" "$fixture/org-author.el" 2>&1 | grep -v '^Loading' || true)

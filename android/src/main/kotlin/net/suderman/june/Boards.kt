@@ -847,10 +847,13 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val user = link.agents?.optString("user") ?: ""
     val now = minute()
     val q = query.trim()
-    val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, lens, day, pickState, pickArea, q, now) {
+    // The archived tasks are asked for when picked, each time, so a restore or an archive elsewhere shows.
+    LaunchedEffect(pickState, lens, link.status is LinkStatus.Linked) { if (pickState == "ARCHIVED" && lens == "tasks") link.fetchArchived() }
+    val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, lens, day, pickState, pickArea, q, now) {
         val agenda = link.agenda
         val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
             .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now)
+            .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
         value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
     }
     val open = LocalUriHandler.current
@@ -949,11 +952,14 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                     Pad {
                         rows.forEachIndexed { i, e ->
                             val harness = e.optString("harness")
+                            val restore = e.optJSONObject("restore")
                             StubRow(
                                 // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
                                 e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
                                 stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), overdue = e.optBoolean("overdue"), first = i == 0,
                                 art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
+                                action = if (restore != null) "restore" else "",
+                                onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },
                             ) { show(e) }
                         }
                     }

@@ -1369,6 +1369,115 @@ the --2d in <... +1w --2d>; this writes the rest back on the planning line."
 
 (defalias 'org-edit-plan #'org-dispatch-plan)
 
+;;; Archive
+
+;; The user's archive and restore from June's desk. A DONE task moves to the archive.org beside its file, as the user's
+;; Emacs archives (`org-archive-location' "archive.org::", no file header), and back.
+
+(require 'org-archive)
+
+(defun org-edit--live-or-error (file)
+  "Error unless FILE is a live Org file the user's desk may change."
+  (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org" "archive.org"))
+            (string-match-p "/archive/\\|\\.sync-conflict-" file)
+            (org-edit--protected-p file))
+    (error "not a writable live Org file: %s" file)))
+
+(defun org-edit-archive ()
+  "Move FILE HEADING, a DONE task with no open task under it, to archive.org
+beside FILE, with Org's ARCHIVE_ context. Prints the heading."
+  (pcase-let ((`(,file ,heading) (org-edit--args 2 "archive FILE HEADING")))
+    (when (org-edit--worker-p) (error "archiving is the user's, not a coding worker's"))
+    (setq file (file-truename file))
+    (org-edit--live-or-error file)
+    (let* ((org-archive-location "archive.org::")
+           (org-archive-file-header-format nil)
+           (org-archive-mark-done nil)
+           (org-archive-subtree-save-file-p nil)
+           (org-loop-over-headlines-in-active-region nil)
+           (create-lockfiles t) (file-precious-flag t)
+           (archive (find-file-noselect (expand-file-name "archive.org" (file-name-directory file)) t))
+           printed)
+      (unwind-protect
+          (progn
+            (org-edit--at
+             file heading
+             (lambda ()
+               (org-back-to-heading t)
+               (unless (equal (org-get-todo-state) "DONE")
+                 (error "only a DONE task is archived; this one is %s" (or (org-get-todo-state) "without a state")))
+               (let ((end (save-excursion (org-end-of-subtree t t))))
+                 (save-excursion
+                   (forward-line 1)
+                   (while (re-search-forward org-heading-regexp end t)
+                     (when (member (org-get-todo-state) org-not-done-keywords)
+                       (error "%s under it is still open; finish or move it first" (org-get-heading t t t t))))))
+               (setq printed (buffer-substring-no-properties (line-beginning-position) (line-end-position)))
+               (with-current-buffer archive
+                 (when (and buffer-file-name (file-exists-p buffer-file-name) (not (verify-visited-file-modtime)))
+                   (error "%s changed on disk; read it again before retrying" buffer-file-name)))
+               (org-archive-subtree)
+               ;; The archive is written first: a failed save of the file leaves the task in both, never in neither.
+               (with-current-buffer archive (save-buffer)))
+             t)
+            (princ (concat printed "\n")))
+        (kill-buffer archive)))))
+
+(defun org-edit-restore ()
+  "Move ARCHIVE HEADING, a task in an archive.org, back to the file it came
+from (its ARCHIVE_FILE, beside the archive): as the last child of its old
+parent when that is one heading there, else first after the file's preamble.
+Its ARCHIVE_ properties go; its state stays. Prints the heading."
+  (pcase-let ((`(,archive ,heading) (org-edit--args 2 "restore ARCHIVE HEADING")))
+    (when (org-edit--worker-p) (error "restoring is the user's, not a coding worker's"))
+    (setq archive (file-truename archive))
+    (unless (and (equal (file-name-nondirectory archive) "archive.org") (file-regular-p archive))
+      (error "restore takes a task from an archive.org"))
+    (let ((buffer (find-file-noselect archive t)) (create-lockfiles t) (file-precious-flag t) printed)
+      (unwind-protect
+          (with-current-buffer buffer
+            (org-mode)
+            (let ((found (org-edit--headings heading)))
+              (cond ((null found) (error "no heading %S in %s" heading archive))
+                    ((cdr found) (error "%d headings %S in %s; give its id:" (length found) heading archive)))
+              (goto-char (car found))
+              (org-back-to-heading t)
+              (let* ((from (org-entry-get nil "ARCHIVE_FILE"))
+                     (olpath (org-entry-get nil "ARCHIVE_OLPATH"))
+                     (beg (point)))
+                (unless (and from (file-regular-p from)) (error "the file it came from, %s, is gone" (or from "unnamed")))
+                (setq from (file-truename from))
+                (unless (file-equal-p (file-name-directory from) (file-name-directory archive))
+                  (error "%s is not beside %s" from archive))
+                (org-edit--live-or-error from)
+                (dolist (p '("ARCHIVE_TIME" "ARCHIVE_FILE" "ARCHIVE_OLPATH" "ARCHIVE_CATEGORY" "ARCHIVE_TODO" "ARCHIVE_ITAGS"))
+                  (org-entry-delete nil p))
+                (setq printed (buffer-substring-no-properties (line-beginning-position) (line-end-position)))
+                (let* ((end (save-excursion (org-end-of-subtree t t) (point)))
+                       (tree (let ((text (buffer-substring-no-properties beg end)))
+                               (if (string-suffix-p "\n" text) text (concat text "\n"))))
+                       (live (find-file-noselect from t)))
+                  (unwind-protect
+                      (with-current-buffer live
+                        (org-mode)
+                        (let* ((parent (and olpath (not (string-empty-p olpath))
+                                            (ignore-errors (org-find-olp (split-string olpath "/") t))))
+                               (level (if parent (1+ (save-excursion (goto-char parent) (org-current-level))) 1)))
+                          (goto-char (if parent
+                                         (save-excursion (goto-char parent) (org-end-of-subtree t t) (point))
+                                       (save-excursion (goto-char (point-min))
+                                                       (if (re-search-forward org-outline-regexp-bol nil t)
+                                                           (line-beginning-position) (point-max)))))
+                          (unless (bolp) (insert "\n"))
+                          (org-paste-subtree level tree))
+                        ;; The live file first: a failed save of the archive leaves the task in both, never in neither.
+                        (save-buffer))
+                    (kill-buffer live))
+                  (delete-region beg end)
+                  (save-buffer))))
+            (princ (concat printed "\n")))
+        (kill-buffer buffer)))))
+
 (require 'org-author)
 
 (provide 'org-edit)

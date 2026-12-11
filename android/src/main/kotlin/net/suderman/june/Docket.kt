@@ -671,6 +671,13 @@ internal fun TaskDocket(
                                 else -> StateKey(s, 34.dp, label = "") { setState(s) }
                             }
                         }
+                        // A DONE task goes to the archive.org beside its file; the desk's ARCHIVED list restores it.
+                        if (state == "DONE" && !locked) Text(
+                            if (p.console) "[archive]" else "ARCHIVE",
+                            Modifier.heightIn(min = 44.dp).semantics { role = Role.Button }.clickable { editor = ""; edit(JSONObject().put("action", "archive"), null) }
+                                .border(1.dp, p.line, p.corner(6.dp)).padding(horizontal = 12.dp, vertical = 12.dp),
+                            style = t.button.copy(color = p.pageInk),
+                        )
                         Text(
                             when {
                                 locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."

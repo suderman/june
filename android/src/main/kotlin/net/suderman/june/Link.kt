@@ -440,6 +440,27 @@ class Link(private val context: Context) {
     /** The desk's last find: { query, results, more }, as the daemon answers it; null before any. */
     var found: JSONObject? by mutableStateOf(null)
     private var findPendingId = ""
+    /** Whether the daemon archives and restores tasks (src/protocol.ts archive); an older one does not. */
+    var archiveSupported: Boolean by mutableStateOf(false)
+        private set
+    /** The desk's archived tasks, newest first, as the daemon last answered; null while asked or before. */
+    var archived: JSONArray? by mutableStateOf(null)
+    private var archivedPendingId = ""
+    private val restoreAsks = mutableSetOf<String>()
+    /** Ask for the archived tasks (src/archived.ts), for the desk's ARCHIVED pick. */
+    fun fetchArchived() {
+        if (!archiveSupported || status !is LinkStatus.Linked) { archived = JSONArray(); return }
+        archived = null
+        val id = requestId()
+        if (send(JSONObject().put("op", "archived"), id)) archivedPendingId = id
+    }
+    /** Restore an archived task: HEADING from FILE, an archive.org, back to the file it came from. */
+    fun restoreTask(file: String, heading: String) {
+        if (!archiveSupported || status !is LinkStatus.Linked) { notice = "needs a connection"; return }
+        val id = requestId()
+        if (send(JSONObject().put("op", "unarchive").put("file", file).put("heading", heading), id)) restoreAsks.add(id)
+    }
+
     /** Find tasks in every lens, DONE too, for the desk's field; without the daemon's find, nothing is found. */
     fun findTasks(query: String) {
         if (!findSupported || status !is LinkStatus.Linked) {
@@ -865,6 +886,7 @@ class Link(private val context: Context) {
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
                             editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
                             findSupported = (0 until features.length()).any { features.optString(it) == "find" }
+                            archiveSupported = (0 until features.length()).any { features.optString(it) == "archive" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             headingRequests.clear()
                             latestHeading.clear()
@@ -1025,6 +1047,14 @@ class Link(private val context: Context) {
                         "june" -> junePage = reply.optJSONObject("page")
                         "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
+                        "archived" -> if (reply.optString("requestId") == archivedPendingId && archivedPendingId.isNotEmpty()) {
+                            archivedPendingId = ""
+                            archived = reply.optJSONArray("tasks") ?: JSONArray()
+                        }
+                        "unarchive" -> if (restoreAsks.remove(reply.optString("requestId"))) {
+                            notice = "Restored: " + reply.optString("text").replace(Regex("^\\*+\\s+(?:(?:TODO|AUTO|PROG|EVAL|HOLD|DONE)\\s+)?"), "").ifEmpty { "the task" }
+                            fetchArchived()
+                        }
                         "find" -> if (reply.optString("requestId") == findPendingId && findPendingId.isNotEmpty()) {
                             findPendingId = ""
                             found = JSONObject().put("query", reply.optString("query")).put("results", reply.optJSONArray("results") ?: JSONArray()).put("more", reply.optBoolean("more"))
@@ -1062,6 +1092,12 @@ class Link(private val context: Context) {
                             } else if (reqId.isNotEmpty() && reqId == findPendingId) {
                                 findPendingId = ""
                                 notice = reply.optString("message").ifEmpty { "find failed" }
+                            } else if (reqId.isNotEmpty() && reqId == archivedPendingId) {
+                                archivedPendingId = ""
+                                archived = JSONArray()
+                                notice = "Archive: " + reply.optString("message")
+                            } else if (reqId.isNotEmpty() && restoreAsks.remove(reqId)) {
+                                notice = "Emacs: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == identityPendingId) {
                                 identityPendingId = ""
                                 identity = JSONObject(identity.toString()).put("busy", false).put("notice", reply.optString("message"))

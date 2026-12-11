@@ -151,8 +151,11 @@ const COUNT_WORDS = { PROG: "in progress", EVAL: "review", HOLD: "on hold", AUTO
  * - agenda: the week as days (weekday, date, a dot per entry by state); the overdue, then every day from the one picked.
  * - open: the open states with their counts; each state's first few tasks and "all N ›", or every task of the one picked.
  * - projects: the areas with their project counts; the projects by last change, in the area picked.
+ * Where the daemon archives (OPTS.archive), the open lens ends with ARCHIVED, which picks the archived tasks (state "ARCHIVED"): the daemon's `archived` reply,
+ * newest first, each row opening its heading in Emacs and carrying `restore` ({ file, heading }) for its restore button.
  * OPTS: { lens: "agenda" | "tasks" | "projects", day (index into the week), state, area, query, found (the daemon's last
- * find reply), pending, user, agents (the agents board, to mark tasks a session is working on), now }.
+ * find reply), archived (its last archived reply's tasks, or null while asked), pending, user, agents (the agents
+ * board, to mark tasks a session is working on), now }.
  * Every row has a key, title, meta and lead; task rows a task key, state and showKey (the asterisk for none); a link
  * opens what has no task page in Emacs; `harness` marks a task a working session holds.
  */
@@ -211,7 +214,7 @@ export function deskView(agenda, opts) {
 			out.sections = sections;
 		}
 	} else if (lens === "tasks") {
-		const picked = DESK_LISTS.some((l) => l[0] === o.state) ? o.state : "";
+		const picked = DESK_LISTS.some((l) => l[0] === o.state) || o.state === "ARCHIVED" ? o.state : "";
 		const now = o.now ?? Date.now();
 		const lists = DESK_LISTS.map(([state, title, word]) => {
 			let rows = stateRows(agenda, state, o.pending, o.user);
@@ -230,12 +233,19 @@ export function deskView(agenda, opts) {
 			return { state, title, word, rows };
 		});
 		out.rail = lists.map((l) => ({ id: `key:${l.state}`, kind: "key", on: l.state === picked, state: l.state, top: "", big: String(l.rows.length), word: l.word }));
-		if (query === "") {
+		if (query === "" && picked === "ARCHIVED") {
+			const tasks = Array.isArray(o.archived) ? o.archived : null;
+			const rows = (tasks ?? []).map((t) => ({ key: `archived|${t.file}|${t.line}`, task: "", state: t.state ?? "", showKey: true, title: t.title,
+				meta: t.project ?? "", lead: `${since(t.archivedAt, now)} ago`, link: `file:~/org/${t.file}::${t.line}`, restore: { file: t.file, heading: t.heading } }));
+			out.sections = [{ id: "archived", label: tasks ? `ARCHIVED · ${rows.length}` : "ARCHIVED", alert: false, more: tasks ? "close" : "looking…", pick: "key:ARCHIVED", rows }];
+		} else if (query === "") {
 			out.sections = lists.filter((l) => l.rows.length > 0 && (picked === "" || l.state === picked)).map((l) => {
 				const all = picked !== "" || l.rows.length <= PREVIEW;
 				return { id: `st|${l.state}`, label: `${l.title} · ${l.rows.length}`, alert: false, more: all ? "" : `all ${l.rows.length} ›`, pick: all ? "" : `key:${l.state}`,
 					rows: (all ? l.rows : l.rows.slice(0, PREVIEW)).map((r) => marked(Object.assign(r, { showKey: true, lead: r.lead ?? "" }))) };
 			});
+			// The archived tasks are a pick away, asked for only then.
+			if (picked === "" && o.archive === true) out.sections.push({ id: "archived", label: "ARCHIVED", alert: false, more: "show ›", pick: "key:ARCHIVED", rows: [] });
 		}
 	} else {
 		const picked = AREAS.some((a) => a[0] === o.area) ? o.area : "";

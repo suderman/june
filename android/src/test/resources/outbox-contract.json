@@ -527,7 +527,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     },
     {
@@ -545,7 +546,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": true,
    "outcome": {
@@ -592,7 +594,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     },
     {
@@ -610,7 +613,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": true,
    "outcome": {
@@ -635,7 +639,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     },
     {
@@ -658,7 +663,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": true,
    "outcome": {
@@ -700,7 +706,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     },
     {
@@ -719,7 +726,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": true,
    "outcome": {
@@ -753,7 +761,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     }
    ],
@@ -767,7 +776,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": true,
    "outcome": {
@@ -811,7 +821,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     }
    ],
@@ -824,7 +835,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": false,
    "outcome": {
@@ -854,7 +866,8 @@
       "heading",
       "edit",
       "find",
-      "buffers"
+      "buffers",
+      "archive"
      ]
     },
     {
@@ -872,7 +885,8 @@
     "heading",
     "edit",
     "find",
-    "buffers"
+    "buffers",
+    "archive"
    ],
    "sent": true,
    "outcome": {

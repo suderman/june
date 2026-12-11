@@ -1083,6 +1083,12 @@ Item {
                   onClicked: page.send(modelData.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: modelData.state })
                 }
               }
+              // A DONE task goes to the archive.org beside its file; the desk's ARCHIVED list restores it.
+              PressTab {
+                visible: page.orgState === "DONE" && !page.locked
+                text: "Archive"; kind: "secondary"; small: true
+                onClicked: { page.send({ action: "archive" }); page.back(); }
+              }
             }
           }
           Words {

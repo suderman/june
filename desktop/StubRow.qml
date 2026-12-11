@@ -24,7 +24,10 @@ Item {
   property bool first: false
   property bool opens: true
   property bool selected: false
+  // A button at the row's right end, such as an archived task's restore; empty draws none.
+  property string action: ""
   signal clicked()
+  signal actionClicked()
   width: parent ? parent.width : 0
   implicitHeight: Math.max(40, lines.implicitHeight + 16)
   // The middle of the title's first line, in the row.
@@ -77,7 +80,7 @@ Item {
   Column {
     id: lines
     x: stub.harness !== "" ? art.x + art.width + 8 : key.visible ? key.x + key.width + 10 : stub.leadWidth > 0 ? 10 + stub.leadWidth + 8 : 10
-    width: stub.width - x - (stamped.visible ? stamped.width + 18 : 10) - (trailText.visible ? trailText.width + 10 : 0)
+    width: stub.width - x - (stamped.visible ? stamped.width + 18 : 10) - (trailText.visible ? trailText.width + 10 : 0) - (actionButton.visible ? actionButton.width + 10 : 0)
     anchors.verticalCenter: parent.verticalCenter
     spacing: 1
     Words { id: titleText; width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: stub.title }
@@ -87,8 +90,8 @@ Item {
   Words {
     id: trailText
     visible: stub.trail !== ""
-    anchors.right: stamped.visible ? stamped.left : parent.right
-    anchors.rightMargin: stamped.visible ? 8 : 10
+    anchors.right: actionButton.visible ? actionButton.left : stamped.visible ? stamped.left : parent.right
+    anchors.rightMargin: actionButton.visible || stamped.visible ? 8 : 10
     anchors.verticalCenter: parent.verticalCenter
     role: "number"
     text: stub.trail
@@ -104,4 +107,20 @@ Item {
     tone: Theme.tone(stub.stamp)
   }
   MouseArea { id: hover; anchors.fill: parent; enabled: stub.opens; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: stub.clicked() }
+  // Over the row's own click, so it takes its own.
+  Rectangle {
+    id: actionButton
+    visible: stub.action !== ""
+    anchors.right: stamped.visible ? stamped.left : parent.right
+    anchors.rightMargin: stamped.visible ? 8 : 10
+    anchors.verticalCenter: parent.verticalCenter
+    width: actionText.implicitWidth + 20
+    height: actionText.implicitHeight + 10
+    radius: Theme.consoleLook ? 0 : 6
+    color: actionHover.containsMouse ? Qt.alpha(Theme.accent, 0.12) : "transparent"
+    border.color: Theme.rule
+    border.width: 1.5
+    Words { id: actionText; anchors.centerIn: parent; role: "meta"; text: stub.action; color: Theme.chipInk }
+    MouseArea { id: actionHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: stub.actionClicked() }
+  }
 }

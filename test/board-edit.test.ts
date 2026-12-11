@@ -40,6 +40,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await edits.apply(task({ state: undefined }), { action: "state", state: "TODO" }, "r12");
 	await edits.apply(task({ state: "HOLD" }), { action: "state", state: "" }, "r13");
 	await edits.apply(task({ state: "EVAL" }), { action: "checkbox", line: 6, text: "Sticks", checked: true, revision: "d".repeat(64) }, "r14");
+	await edits.apply(task({ state: "DONE" }), { action: "archive" }, "r15");
+	await edits.restore("work/demo/archive.org", "id:t1");
 	assert.deepEqual(calls, [
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
 		["todo", file, "id:t1", "AUTO", "--expect", "EVAL", "--request", "r2", "--host", "cog", "--agent", "claude", "--who", "Alex", "--note", "Handed to claude on cog from June's board."],
@@ -58,6 +60,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["todo", file, "id:t1", "TODO", "--expect", "NONE"],
 		["todo", file, "id:t1", "NONE", "--expect", "HOLD"],
 		["checkbox", file, "id:t1", JSON.stringify({ revision: "d".repeat(64), line: 6, text: "Sticks", checked: true })],
+		["archive", file, "id:t1"],
+		["restore", join(config.org.root, "work/demo/archive.org"), "id:t1"],
 	]);
 	assert.equal(headingOf(task({ id: undefined, path: ["A", "B"] })), "A / B / Hand off");
 	const refused: [TaskEdit, Partial<Task>, RegExp][] = [
@@ -95,9 +99,14 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "state", state: "PROG" }, { state: "DONE" }, /DONE does not go to PROG/, ],
 		[{ action: "reply", text: "x", close: true, resume: true }, {}, /resumes the task or closes it/],
 		[{ action: "reply", text: "x", close: true, expect: "DONE" }, { state: "DONE" }, /DONE does not go to DONE/],
+		[{ action: "archive" }, { state: "EVAL" }, /Only a DONE task is archived/],
+		[{ action: "archive" }, { state: "DONE", protected: true, file: "asana.org" }, /only TODO or DONE/],
 	];
 	for (const [edit, extra, error] of refused) await assert.rejects(edits.apply(task(extra), edit, "r"), error);
-	assert.equal(calls.length, 17, "a refused edit runs nothing; undoing PROG to DONE goes back");
+	await assert.rejects(edits.restore("work/demo/demo.org", "id:t1"), /an archive.org under the Org root/);
+	await assert.rejects(edits.restore("../elsewhere/archive.org", "id:t1"), /an archive.org under the Org root/);
+	await assert.rejects(edits.restore("work/demo/archive.org", "a\nb"), /needs the task's heading/);
+	assert.equal(calls.length, 19, "a refused edit runs nothing; undoing PROG to DONE goes back");
 });
 
 test("a board edit reports org-edit's own words, and says when the dispatcher held the file too long", async () => {
