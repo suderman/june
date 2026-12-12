@@ -107,6 +107,16 @@ test("the proven pipelines load, render completely, and record what proved them"
 	assert.equal(seedsOf(character)[0], 4002);
 	assert.ok(!JSON.stringify(character).includes("${"), "nothing left unfilled");
 	assert.ok(!JSON.stringify(renderPipeline(loadPipeline("alpha-toonout"), { image: "a.png" }, { prefix: "o" })).includes("${"));
+	const object = renderPipeline(loadPipeline("object"), { seed: "120101", positive: "p", negative: "n" }, { prefix: "o" });
+	assert.deepEqual(object["9"].inputs.model, ["1", 0], "text alone: no reference board");
+	assert.ok(!Object.values(object).some((n) => n.class_type === "AnimaRefAdapter" || n.class_type === "LoadImage"));
+	assert.equal(object["6"].inputs.width, 1024);
+	const referenced = renderPipeline(loadPipeline("object-ref"), { seed: "120201", positive: "p", negative: "n", reference: "generic-ref.png" }, { prefix: "o" });
+	assert.equal(referenced["4"].inputs.image, "generic-ref.png");
+	assert.deepEqual(referenced["5"].inputs.image, ["4", 0], "one reference, straight to the adapter");
+	assert.equal(referenced["5"].inputs.ref_guidance, 2.5);
+	assert.deepEqual(referenced["9"].inputs.model, ["5", 0]);
+	assert.ok(!JSON.stringify(object).includes("${") && !JSON.stringify(referenced).includes("${"));
 	const repair = renderPipeline(loadPipeline("masked-repair"), { seed: "5", positive: "p", negative: "n", image: "i.png", mask: "m.png", denoise: "0.6" }, { prefix: "o" });
 	assert.equal(repair["9"].inputs.denoise, 0.6);
 	assert.deepEqual(repair["17"].inputs.mask, ["15", 0], "the mask stays connected");

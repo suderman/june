@@ -1,0 +1,20 @@
+{
+ "status": "experimental",
+ "summary": "A thing or creature on a plain background from text alone, on June's model and sampler, with no character reference: props, and the clankers' first designs.",
+ "graph": "graph.json",
+ "main": "11",
+ "parameters": {
+  "seed": {
+   "type": "number"
+  },
+  "positive": {},
+  "negative": {},
+  "width": {
+   "default": 1024
+  },
+  "height": {
+   "default": 1024
+  }
+ },
+ "evidence": "The graph of the 2026-11-04 outfit props (seeds 6001-6005, 768x768), as a pipeline on 2026-12-11 for the clankers' design."
+}

@@ -1,0 +1,25 @@
+{
+ "status": "experimental",
+ "summary": "A thing or creature on a plain background, from fresh noise, conditioned on one reference image through the Ref Adapter: a clanker from its concept or an approved design.",
+ "graph": "graph.json",
+ "main": "11",
+ "parameters": {
+  "seed": {
+   "type": "number"
+  },
+  "positive": {},
+  "negative": {},
+  "width": {
+   "default": 1024
+  },
+  "height": {
+   "default": 1024
+  },
+  "reference": {},
+  "ref_guidance": {
+   "default": 2.5,
+   "type": "number"
+  }
+ },
+ "evidence": "Added 2026-12-11 for the clankers' reference renderings; the adapter's README recommends a single reference."
+}
