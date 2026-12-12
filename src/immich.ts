@@ -14,15 +14,18 @@ export function immichFrom(env: Readonly<Record<string, string | undefined>>): I
 	return url && key ? { url, key } : undefined;
 }
 
-type Face = { person?: { name?: string } | null; boundingBoxX1?: number };
 /** The photo's exact match in the library and its metadata. */
 export type Original = { takenAt: string; place?: string; albums: string[] };
-/** What a scan found: named people left to right, how many faces it could not name, and the original if found. */
+/** What a scan found: named people, how many faces it could not name, and the original if found. */
 export type Seen = { names: string[]; unknown: number; original?: Original };
 
-const ASSET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** Look up one exact match. An ordinary miss returns empty results, and a failed lookup returns undefined. */
+function photoText(value: unknown): string | undefined {
+	if (typeof value === "string" && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return value.trim();
+}
+
+/** Look up one exact match. A face lookup failure can still return verified capture metadata. */
 export async function scan(
 	immich: Immich,
 	image: ImageContent,
@@ -57,7 +60,7 @@ export async function scan(
 		if (count !== 1 || nextPage != null || nextCursor != null) return { names: [], unknown: 0 };
 		const asset = items[0];
 		const id = asset?.id;
-		if (typeof id !== "string" || !ASSET_ID.test(id) || asset.checksum !== checksum || asset.isTrashed !== false || asset.type !== "IMAGE") {
+		if (typeof id !== "string" || !UUID_V4.test(id) || asset.checksum !== checksum || asset.isTrashed !== false || asset.type !== "IMAGE") {
 			throw new Error("Immich metadata search: result does not match the requested photo");
 		}
 
@@ -65,13 +68,27 @@ export async function scan(
 		const date = asset.exifInfo?.dateTimeOriginal ?? asset.fileCreatedAt;
 		const takenAt = typeof date === "string" ? Date.parse(date) : NaN;
 		if (Number.isFinite(takenAt)) {
-			const place = [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].filter(Boolean).join(", ");
+			const place = [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].map(photoText).filter(Boolean).join(", ");
 			original = { takenAt: new Date(takenAt).toISOString(), ...(place ? { place } : {}), albums: [] };
 		}
-		const faces: Face[] = await read(`/faces?id=${id}`);
+		const faces: unknown = await read(`/faces?id=${id}`);
 		if (!Array.isArray(faces)) throw new Error("Immich face lookup: invalid result");
-		const named = faces.filter((face) => face.person?.name).sort((a, b) => (a.boundingBoxX1 ?? 0) - (b.boundingBoxX1 ?? 0));
-		return { names: [...new Set(named.map((face) => face.person!.name!))], unknown: faces.length - named.length, ...(original ? { original } : {}) };
+		const faceIds = new Set<string>();
+		const names = new Set<string>();
+		let unknown = 0;
+		for (const face of faces) {
+			const faceId = typeof face?.id === "string" ? face.id.toLowerCase() : "";
+			if (!UUID_V4.test(faceId) || faceIds.has(faceId)) {
+				throw new Error("Immich face lookup: invalid or repeated face ID");
+			}
+			faceIds.add(faceId);
+			const name = face.person === null ? "" : photoText(face.person?.name);
+			if (name === undefined) throw new Error("Immich face lookup: invalid person record");
+			if (name) names.add(name);
+			else unknown++;
+		}
+		// Immich reports positions in its edited view, which can differ from the attachment.
+		return { names: [...names].sort(), unknown, ...(original ? { original } : {}) };
 	} catch (error) {
 		options.warn?.(error as Error);
 		return original ? { names: [], unknown: 0, original } : undefined;
@@ -115,7 +132,7 @@ export function seenNote(seen: Seen | undefined, user: string, which?: number, n
 	const faces = (n: number) => (n === 1 ? "one face" : `${n} faces`);
 	const lines: string[] = [];
 	if (seen.names.length > 0) {
-		const names = seen.names.length === 1 ? seen.names[0] : `${seen.names.slice(0, -1).join(", ")} and ${seen.names.at(-1)}, left to right`;
+		const names = seen.names.length === 1 ? seen.names[0] : `${seen.names.slice(0, -1).join(", ")} and ${seen.names.at(-1)}`;
 		const rest = seen.unknown === 0 ? "" : `, plus ${faces(seen.unknown)} it does not know`;
 		lines.push(`[${user}'s photo library recognized in ${where}: ${names}${rest}.]`);
 	} else if (seen.unknown > 0) lines.push(`[${user}'s photo library found ${faces(seen.unknown)} in ${where} that it does not know.]`);

@@ -17,6 +17,15 @@ const asset = { id: assetId, checksum, isTrashed: false, type: "IMAGE" };
 const searchBody = { filter: { checksum: { eq: checksum }, trashedAt: { eq: null }, type: { eq: "IMAGE" } }, size: 2, withExif: true };
 const empty = { names: [], unknown: 0 };
 
+function face(number: number, name: string | null, boundingBoxX1: number) {
+	return {
+		id: `abe312f4-785d-4c31-a58f-${String(number).padStart(12, "0")}`,
+		person: name === null ? null : { name },
+		boundingBoxX1,
+		boundingBoxX2: boundingBoxX1 + 40,
+	};
+}
+
 function matches(items: unknown[], nextCursor: string | null = null) {
 	return { assets: { count: items.length, items, nextCursor, nextPage: null } };
 }
@@ -46,19 +55,74 @@ test("an exact checksum match uses its EXIF and already-recognized faces in one 
 	const fake = server({
 		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre", state: "Alberta" } }])),
 		faces: Response.json([
-			{ person: { name: "Sam" }, boundingBoxX1: 800 },
-			{ person: null, boundingBoxX1: 400 },
-			{ person: { name: "Mum" }, boundingBoxX1: 200 },
-			{ person: { name: "Sam" }, boundingBoxX1: 900 },
+			face(1, "Sam", 800),
+			face(2, null, 400),
+			face(3, " Mum ", 200),
+			face(4, "Sam", 900),
+			face(5, "  ", 300),
 		]),
 	});
 	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), {
-		names: ["Mum", "Sam"], unknown: 1, original: { takenAt, place: "Sundre, Alberta", albums: [] },
+		names: ["Mum", "Sam"], unknown: 2, original: { takenAt, place: "Sundre, Alberta", albums: [] },
 	});
 	assert.deepEqual(fake.calls, [
 		{ method: "POST", path: "/api/search/metadata", key: "secret", body: JSON.stringify(searchBody) },
 		{ method: "GET", path: `/api/faces?id=${assetId}`, key: "secret", body: undefined },
 	]);
+});
+
+test("face names carry no left-to-right claim when Immich mirrors an edit", async () => {
+	const faces = [face(1, "Mum", 20), face(2, "Sam", 80), face(3, null, 190)];
+	const mirrored = faces.map((row) => ({ ...row, boundingBoxX1: 300 - row.boundingBoxX2, boundingBoxX2: 300 - row.boundingBoxX1 })).reverse();
+	for (const [isEdited, records] of [[false, faces], [true, mirrored]] as const) {
+		const fake = server({ search: Response.json(matches([{ ...asset, isEdited }])), faces: Response.json(records) });
+		const seen = await scan(immich, image, { fetch: fake.fetch });
+		assert.deepEqual(seen, { names: ["Mum", "Sam"], unknown: 1 });
+		assert.equal(seenNote(seen, "Alex"), "[Alex's photo library recognized in this photo: Mum and Sam, plus one face it does not know.]");
+	}
+});
+
+test("malformed or repeated face records give no names or counts and retain valid EXIF", async (t) => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	const verified = { takenAt, place: "Sundre, Canada", albums: [] };
+	const known = face(1, "Sam", 20);
+	const unassigned = face(2, null, 80);
+	const cases = [
+		["non-object entries", [false, 17, {}, "not a face"]],
+		["missing ID", [{ person: null }]],
+		["invalid ID", [{ ...unassigned, id: "nope" }]],
+		["numeric name", [{ ...unassigned, person: { name: 37 } }]],
+		["multiline name", [{ ...unassigned, person: { name: "Sam\nMum" } }]],
+		["missing person", [{ ...unassigned, person: undefined }]],
+		["missing name", [{ ...unassigned, person: {} }]],
+		["duplicate ID", [{ ...known, id: known.id.toUpperCase() }]],
+	] as const;
+	for (const [name, records] of cases) {
+		await t.test(name, async () => {
+			const fake = server({
+				search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre", country: "Canada" } }])),
+				faces: Response.json([known, unassigned, ...records]),
+			});
+			const warnings: string[] = [];
+			const seen = await scan(immich, image, { fetch: fake.fetch, warn: (error) => warnings.push(error.message) });
+			assert.deepEqual(seen, { ...empty, original: verified });
+			assert.equal(warnings.length, 1);
+		});
+	}
+});
+
+test("EXIF place uses only nonblank single-line strings and can keep the date alone", async () => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	const fake = server({
+		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: {}, state: ["Alberta"], country: " Canada " } }])),
+	});
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), {
+		...empty, original: { takenAt, place: "Canada", albums: [] },
+	});
+	const noPlace = server({
+		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: 123, state: "  ", country: "a\nb" } }])),
+	});
+	assert.deepEqual(await scan(immich, image, { fetch: noPlace.fetch }), { ...empty, original: { takenAt, albums: [] } });
 });
 
 test("misses and ambiguous matches return no note and make only the checksum lookup", async (t) => {
@@ -131,7 +195,7 @@ test("repeated and overlapping lookups keep a match separate from a miss", async
 		assert.equal(init?.method, "GET");
 		assert.equal(init?.body, undefined);
 		faces++;
-		return Response.json([{ person: { name: "Sam" } }]);
+		return Response.json([face(1, "Sam", 20)]);
 	};
 	const results = await Promise.all([scan(immich, image, { fetch }), scan(immich, distinct, { fetch }), scan(immich, image, { fetch })]);
 	assert.deepEqual(results, [{ names: ["Sam"], unknown: 0 }, empty, { names: ["Sam"], unknown: 0 }]);
@@ -170,7 +234,7 @@ test("checksum search and face redirects never reach the loopback destination", 
 
 test("the note names who the library recognized, and says nothing for a failed or empty scan", () => {
 	assert.equal(seenNote({ names: ["Sam"], unknown: 0 }, "Alex"), "[Alex's photo library recognized in this photo: Sam.]");
-	assert.equal(seenNote({ names: ["Sam", "Mum", "Nathan"], unknown: 1 }, "Alex", 2), "[Alex's photo library recognized in photo 2: Sam, Mum and Nathan, left to right, plus one face it does not know.]");
+	assert.equal(seenNote({ names: ["Sam", "Mum", "Nathan"], unknown: 1 }, "Alex", 2), "[Alex's photo library recognized in photo 2: Sam, Mum and Nathan, plus one face it does not know.]");
 	assert.equal(seenNote({ names: [], unknown: 2 }, "Alex"), "[Alex's photo library found 2 faces in this photo that it does not know.]");
 	assert.equal(seenNote({ names: [], unknown: 0 }, "Alex"), undefined);
 	assert.equal(seenNote(undefined, "Alex"), undefined);
@@ -217,7 +281,7 @@ test("when a photo was taken reads as today, yesterday, or a dated weekday, in l
 	assert.equal(takenWhen(new Date(2026, 10, 11, 13, 16).toISOString(), now), "yesterday at 13:16");
 	assert.equal(takenWhen(new Date(2026, 10, 9, 8, 5).toISOString(), now), "on Monday, 2026-11-09 at 08:05");
 	const note = seenNote({ names: ["Mum", "Sam"], unknown: 0, original: { takenAt: new Date(2026, 10, 11, 13, 16).toISOString(), place: "Heritage Pointe, Alberta, Canada", albums: ["Fall"] } }, "Alex", undefined, now);
-	assert.equal(note, "[Alex's photo library recognized in this photo: Mum and Sam, left to right.]\n[The library matched this photo to one taken yesterday at 13:16 in Heritage Pointe, Alberta, Canada, in the album \"Fall\".]");
+	assert.equal(note, "[Alex's photo library recognized in this photo: Mum and Sam.]\n[The library matched this photo to one taken yesterday at 13:16 in Heritage Pointe, Alberta, Canada, in the album \"Fall\".]");
 	assert.equal(seenNote({ names: [], unknown: 0, original: { takenAt: new Date(2026, 10, 12, 19, 42).toISOString(), albums: [] } }, "Alex", undefined, now), "[The library matched this photo to one taken today at 19:42.]", "a photo without faces can still be dated");
 });
 

@@ -107,6 +107,7 @@ test("a retry is answered before validation, saving and Immich, across a restart
 	// A fake Immich that already knows one face and accepts only the read-only routes.
 	const checksum = createHash("sha1").update(Buffer.from(PNG, "base64")).digest("base64");
 	const asset = { id: randomUUID(), checksum, isTrashed: false, type: "IMAGE" };
+	const face = { id: randomUUID(), person: { name: "Sam" } };
 	const calls: string[] = [];
 	const immich = createServer(async (req, res) => {
 		res.setHeader("content-type", "application/json");
@@ -119,7 +120,7 @@ test("a retry is answered before validation, saving and Immich, across a restart
 			if (lookup.filter?.checksum?.eq !== checksum) return res.writeHead(400).end();
 			return res.end(JSON.stringify({ assets: { count: 1, items: [asset], nextCursor: null, nextPage: null } }));
 		}
-		if (req.method === "GET" && req.url === `/api/faces?id=${asset.id}`) return res.end(JSON.stringify([{ person: { name: "Sam" } }]));
+		if (req.method === "GET" && req.url === `/api/faces?id=${asset.id}`) return res.end(JSON.stringify([face]));
 		return res.writeHead(405).end();
 	});
 	await new Promise<void>((resolve) => immich.listen(0, "127.0.0.1", resolve));
