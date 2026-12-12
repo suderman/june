@@ -2314,6 +2314,22 @@ test("a worker's printout stretches out over June's head when the panel leaves r
 	assert.equal(m.workerWide, m.workerWidth, "stacked, it already spans the panel");
 });
 
+test("a clanker's sound effect stays inside the panel and off its antenna's ball, even pushed in from the edge", () => {
+	for (const [state, sound] of [["reporting", "BEEP"], ["proud", "DING!"], ["alarmed", "BZZT!"], ["sheepish", "whrrr…"]]) for (const width of [312, 360, 494, 620, 786, 843, 1000]) for (const side of ["left", "right"]) {
+		const companion = Object.assign({}, clankerArt(CLANKERS, "claude", state), { sound });
+		const m = metrics(width);
+		const l = plan({ width, side, pose: pose("idle-attentive"), elements: [{ kind: "worker", w: m.workerWidth, h: 150 }, { kind: "june", w: m.textWidth, h: 300 }], companion });
+		const c = l.companion;
+		const s = c.sound;
+		const half = sound.length * s.size * 0.27;
+		const ball = { x: c.x + c.size * 0.5, y: c.y + c.size * 0.115, r: c.size * 0.045 };
+		const at = `${state} ${width} ${side}`;
+		assert.ok(!(Math.abs(s.x - ball.x) < half + ball.r && Math.abs(s.y - ball.y) < s.size / 2 + ball.r), `${at}: off the ball`);
+		assert.ok(s.x - half >= 0 && s.x + half <= width && s.y - s.size / 2 >= 0, `${at}: inside the panel`);
+		assert.ok(s.size >= 18, `${at}: still readable`);
+	}
+});
+
 test("the phone lays out the worker's clanker with its art's url", async () => {
 	const phone = await import("../android/js/june.mjs?clankers");
 	phone.setArt(manifest, null);

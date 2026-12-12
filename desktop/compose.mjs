@@ -942,9 +942,28 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 		// Its sound effect, lettered by its head on the side away from June, tilted, kept in the panel.
 		const outward = side === "left" ? 1 : -1;
 		const soundSize = Math.round(clamp(size * 0.24, 26, 40));
-		const sound = companion && companion.sound
-			? { text: companion.sound, size: soundSize, angle: -10 * outward, x: Math.round(clamp(eye.x + outward * size * 0.36, soundSize * 1.6, width - soundSize * 1.6)), y: Math.round(Math.max(soundSize * 0.7, cy + size * 0.08)) }
-			: null;
+		let sound = null;
+		if (companion && companion.sound) {
+			// Lettered about half an em a character; kept clear of its antenna's ball (art/clankers.mjs: centred, 0.115
+			// down its square), which a panel's edge would otherwise push the word onto. Pushed in, it rises over the ball.
+			// At the panel's top it cannot rise, so it letters smaller between the ball and the edge.
+			let letter = soundSize;
+			const halfOf = (size) => companion.sound.length * size * 0.27 + 4;
+			const ball = { x: cx + size * 0.5, y: cy + size * 0.115, r: size * 0.06 };
+			let half = halfOf(letter);
+			let x = clamp(eye.x + outward * size * 0.36, half + 6, width - half - 6);
+			let y = Math.max(letter * 0.7, cy + size * 0.08);
+			const onBall = (x, y) => Math.abs(x - ball.x) < half + ball.r && Math.abs(y - ball.y) < letter * 0.5 + ball.r;
+			if (onBall(x, y)) y = Math.max(letter * 0.55, ball.y - ball.r - letter * 0.5 - 2);
+			if (onBall(x, y)) {
+				const room = outward > 0 ? width - 4 - (ball.x + ball.r) : ball.x - ball.r - 4;
+				letter = Math.round(clamp((room / 2 - 4) / (companion.sound.length * 0.27), 18, letter));
+				half = halfOf(letter);
+				x = outward > 0 ? Math.min(width - half - 2, ball.x + ball.r + half) : Math.max(half + 2, ball.x - ball.r - half);
+				y = Math.max(letter * 0.7, cy + size * 0.08);
+			}
+			sound = { text: companion.sound, size: letter, angle: -10 * outward, x: Math.round(x), y: Math.round(y) };
+		}
 		mateOut = { x: Math.round(cx), y: Math.round(cy), size, mirror, eye: { x: Math.round(eye.x), y: Math.round(eye.y) }, body, marks, sound };
 		const i = mate.index;
 		out[i].tail = aimTail(out[i], eye, body, side === "left" ? "right" : "left", out.filter((_, j) => j !== i), m.stacked);
