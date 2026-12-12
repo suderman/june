@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { loadConfig, paths } from "../src/config.ts";
 import { init } from "../src/init.ts";
 import { createSettings } from "../src/runtime.ts";
+import { modelWindows } from "../src/daemon.ts";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import { ask, openTestDaemon, tempDir } from "./helpers.ts";
 
@@ -233,6 +234,21 @@ test("each configured model compacts at the cap against its own window, not the 
 	assert.equal(settings.compaction?.modelOverrides?.["p/focus"]?.reserveTokens, 72_000, "a 272K model compacts at 200K, not before every request");
 	assert.equal(settings.compaction?.modelOverrides?.["p/small"]?.reserveTokens, 16_384, "a model under the cap keeps pi-durable's default reserve");
 	assert.equal(createSettings({ contextCap: 200_000, contextWindow: 128_000, windows: { "p/focus": 272_000 } }).compaction, undefined);
+});
+
+test("every model the registry knows gets its own window, so one switched to at runtime compacts at the cap too", () => {
+	const listed = [
+		{ provider: "p", id: "chat", contextWindow: 500_000 },
+		{ provider: "p", id: "runtime", contextWindow: 272_000 },
+		{ provider: "p", id: "unsized", contextWindow: 0 },
+	];
+	const registry = {
+		getModels: () => listed as never,
+		getModel: (provider: string, id: string) => (provider === "q" && id === "hidden" ? ({ provider, id, contextWindow: 128_000 } as never) : (listed.find((m) => m.provider === provider && m.id === id) as never)),
+	};
+	const windows = modelWindows({ chat: { provider: "p", modelId: "chat", thinkingLevel: "off" }, focus: { provider: "q", modelId: "hidden", thinkingLevel: "off" } }, registry);
+	assert.deepEqual(windows, { "p/chat": 500_000, "p/runtime": 272_000, "q/hidden": 128_000 });
+	assert.equal(createSettings({ contextCap: 200_000, contextWindow: 500_000, windows }).compaction?.modelOverrides?.["p/runtime"]?.reserveTokens, 72_000);
 });
 
 test("a deadline without a time reminds at 09:00 unless the config names another time, or null for none", async (t) => {

@@ -605,13 +605,18 @@ export function pollFollowing(read: () => Promise<Followed[]>, everyMs: number, 
 }
 
 /** What June is doing, for clients: the first of thinking, working, and watching that holds. */
-/** Each configured model's context window by "provider/modelId", for the ones the registry knows. */
-function modelWindows(models: Config["model"], registry: { getModel(provider: string, modelId: string): { contextWindow: number } | undefined }): Record<string, number> {
+/** The context window of every chat model the registry knows, and of each configured one, by "provider/modelId", so any
+ * model June runs, including one switched to at runtime, compacts against its own window. */
+export function modelWindows(
+	models: Config["model"],
+	registry: Pick<Models, "getModels" | "getModel">,
+): Record<string, number> {
 	const windows: Record<string, number> = {};
+	for (const m of registry.getModels()) if (m.contextWindow > 0) windows[`${m.provider}/${m.id}`] = m.contextWindow;
 	for (const m of Object.values(models)) {
 		if (!m) continue;
 		const known = registry.getModel(m.provider, m.modelId);
-		if (known) windows[`${m.provider}/${m.modelId}`] = known.contextWindow;
+		if (known && known.contextWindow > 0) windows[`${m.provider}/${m.modelId}`] = known.contextWindow;
 	}
 	return windows;
 }
