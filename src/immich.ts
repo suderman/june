@@ -22,7 +22,21 @@ export type Seen = { names: string[]; unknown: number; original?: Original };
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function photoText(value: unknown): string | undefined {
-	if (typeof value === "string" && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return value.trim();
+	if (typeof value !== "string" || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return undefined;
+	if (/^\p{White_Space}*$/u.test(value)) return "";
+	// Joiners and other format characters can be meaningful within international text.
+	if (/[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{M}\u2800]/u.test(value)) return value.trim();
+}
+
+function captureTimestamp(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const day = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.exec(value)?.[1];
+	if (!day) return undefined;
+	// Validate the calendar day before applying the offset, since Date rolls some invalid days forward.
+	const midnight = new Date(`${day}T00:00:00.000Z`);
+	if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return undefined;
+	const instant = new Date(value);
+	return Number.isFinite(instant.getTime()) ? instant.toISOString() : undefined;
 }
 
 /** Look up one exact match. A face lookup failure can still return verified capture metadata. */
@@ -65,11 +79,10 @@ export async function scan(
 		}
 
 		// The identity-checked search result already contains EXIF. Immich's album GET updates thumbnails.
-		const date = asset.exifInfo?.dateTimeOriginal ?? asset.fileCreatedAt;
-		const takenAt = typeof date === "string" ? Date.parse(date) : NaN;
-		if (Number.isFinite(takenAt)) {
+		const takenAt = captureTimestamp(asset.exifInfo?.dateTimeOriginal ?? asset.fileCreatedAt);
+		if (takenAt) {
 			const place = [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].map(photoText).filter(Boolean).join(", ");
-			original = { takenAt: new Date(takenAt).toISOString(), ...(place ? { place } : {}), albums: [] };
+			original = { takenAt, ...(place ? { place } : {}), albums: [] };
 		}
 		const faces: unknown = await read(`/faces?id=${id}`);
 		if (!Array.isArray(faces)) throw new Error("Immich face lookup: invalid result");

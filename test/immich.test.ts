@@ -93,6 +93,9 @@ test("malformed or repeated face records give no names or counts and retain vali
 		["invalid ID", [{ ...unassigned, id: "nope" }]],
 		["numeric name", [{ ...unassigned, person: { name: 37 } }]],
 		["multiline name", [{ ...unassigned, person: { name: "Sam\nMum" } }]],
+		["bidi control only", [{ ...unassigned, person: { name: " \u202e " } }]],
+		["joiner and variation selector only", [{ ...unassigned, person: { name: "\u200d\ufe0f" } }]],
+		["byte-order mark only", [{ ...unassigned, person: { name: "\ufeff" } }]],
 		["missing person", [{ ...unassigned, person: undefined }]],
 		["missing name", [{ ...unassigned, person: {} }]],
 		["duplicate ID", [{ ...known, id: known.id.toUpperCase() }]],
@@ -123,6 +126,58 @@ test("EXIF place uses only nonblank single-line strings and can keep the date al
 		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: 123, state: "  ", country: "a\nb" } }])),
 	});
 	assert.deepEqual(await scan(immich, image, { fetch: noPlace.fetch }), { ...empty, original: { takenAt, albums: [] } });
+});
+
+test("Immich keeps international names and places and drops invisible-only place components", async () => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	const name = "می\u200cنا";
+	const city = "Sa\u0303o Paulo";
+	const fake = server({
+		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city, state: "\u202e", country: "  Brasil  " } }])),
+		faces: Response.json([face(1, name, 20)]),
+	});
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), {
+		names: [name], unknown: 0, original: { takenAt, place: `${city}, Brasil`, albums: [] },
+	});
+	const invisible = server({
+		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: "\u2800", state: "\u200b", country: "\u0301" } }])),
+	});
+	assert.deepEqual(await scan(immich, image, { fetch: invisible.fetch }), { ...empty, original: { takenAt, albums: [] } });
+});
+
+test("impossible calendar days and invalid timestamps do not become capture metadata", async () => {
+	for (const invalid of [
+		"2023-02-30T12:00:00.000Z",
+		"1900-02-29T12:00:00Z",
+		"2026-04-31T23:40:00-04:00",
+		"2024-13-10T12:00:00Z",
+		"2024-02-29T24:00:00Z",
+		"2024-02-29T14:00:00+24:00",
+		"2024-02-29T14:00:00",
+	]) {
+		const fake = server({
+			search: Response.json(matches([{
+				...asset,
+				fileCreatedAt: "2024-03-01T00:00:00Z",
+				exifInfo: { dateTimeOriginal: invalid, city: "Fixture City" },
+			}])),
+			faces: Response.json([face(1, "Sam", 20)]),
+		});
+		assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), { names: ["Sam"], unknown: 0 }, invalid);
+	}
+	const fallback = server({ search: Response.json(matches([{ ...asset, fileCreatedAt: "2023-02-30T12:00:00Z" }])) });
+	assert.deepEqual(await scan(immich, image, { fetch: fallback.fetch }), empty);
+});
+
+test("capture timestamps preserve leap days, fractional seconds and zone offsets", async () => {
+	for (const [fields, takenAt] of [
+		[{ exifInfo: { dateTimeOriginal: "2000-02-29T00:15:00.123456+05:30" } }, "2000-02-28T18:45:00.123Z"],
+		[{ exifInfo: { dateTimeOriginal: "2024-02-29T23:59:59.999-07:00" } }, "2024-03-01T06:59:59.999Z"],
+		[{ exifInfo: { dateTimeOriginal: null }, fileCreatedAt: "2024-02-29T12:00:00Z" }, "2024-02-29T12:00:00.000Z"],
+	] as const) {
+		const fake = server({ search: Response.json(matches([{ ...asset, ...fields }])) });
+		assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), { ...empty, original: { takenAt, albums: [] } });
+	}
 });
 
 test("misses and ambiguous matches return no note and make only the checksum lookup", async (t) => {
