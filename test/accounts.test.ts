@@ -73,6 +73,16 @@ test("apply makes account folders that keep their own login and share the rest, 
 	const again = apply(config, p);
 	assert.match(again.problems.join("\n"), /claude2: history\.jsonl is the folder's own copy/);
 	assert.equal(readFileSync(join(claude2, "history.jsonl"), "utf8"), "mine");
+	// The problem carries a command that sets the copy aside, a SQLite database with its -wal and -shm; the next apply links it.
+	writeFileSync(join(home, ".claude/state.sqlite"), "");
+	for (const f of ["state.sqlite", "state.sqlite-wal", "state.sqlite-shm"]) writeFileSync(join(claude2, f), f);
+	for (const problem of apply(config, p).problems) execFileSync("sh", ["-c", problem.slice(problem.indexOf(": cd ") + 2)]);
+	const day = new Date();
+	const aside = `.aside-${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+	for (const f of ["history.jsonl", "state.sqlite", "state.sqlite-wal", "state.sqlite-shm"]) assert.equal(existsSync(join(claude2, f + aside)), true, `${f} set aside`);
+	assert.deepEqual(apply(config, p).problems, []);
+	assert.equal(readlinkSync(join(claude2, "state.sqlite")), join(home, ".claude/state.sqlite"));
+	assert.equal(readlinkSync(join(claude2, "history.jsonl")), join(home, ".claude/history.jsonl"));
 	// Dropping an account removes its wrapper and link but keeps its folder and login.
 	const fewer = apply(accountsConfig({ claude: 1, pi: 1, agy: 1 }), p, () => undefined);
 	assert.deepEqual(fewer.removed, ["claude2"]);

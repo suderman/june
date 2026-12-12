@@ -218,6 +218,16 @@ const exists = (path: string) => {
 	}
 };
 
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+/** A command that renames an account folder's own copy of `entry` to ENTRY.aside-DATE, with a SQLite database's -wal and -shm. */
+function asideCommand(dir: string, entry: string, now = new Date()): string {
+	const names = /\.(sqlite|db)$/.test(entry) ? [entry, `${entry}-wal`, `${entry}-shm`] : [entry];
+	const suffix = `.aside-${localDay(now)}`;
+	return `cd ${shellQuote(dir)} && for f in ${names.map(shellQuote).join(" ")}; do [ -e "$f" ] && [ ! -L "$f" ] && mv -n "$f" "$f${suffix}"; done`;
+}
+
 /** The one Antigravity login in the shared keyring item, as agy stores it there; undefined when there is none. */
 export type Keyring = () => string | undefined;
 const systemKeyring: Keyring = () => {
@@ -254,7 +264,7 @@ export function apply(config: AccountsConfig, p: Places = places(), keyring: Key
 					const link = join(dstDir, entry);
 					if (isLinkTo(link, target)) continue;
 					if (exists(link)) {
-						result.problems.push(`${slot.name}: ${entry} is the folder's own copy, not shared; move it aside to share ${target}`);
+						result.problems.push(`${slot.name}: ${entry} is the folder's own copy, not shared; once nothing runs as ${slot.name}, share ${target} by moving it aside, then run june accounts apply: ${asideCommand(dstDir, entry)}`);
 						continue;
 					}
 					symlinkSync(target, link);
