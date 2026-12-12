@@ -12,7 +12,8 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { orgToMarkdown } from "../src/org.ts";
 import { plain } from "../src/plain.ts";
 import { fold } from "../src/transcript.ts";
-import { compactingStatus, daysText, programStatus, localCommand, openTuiLink, previousDay, searchText, Transcript } from "../src/tui.ts";
+import { compactingStatus, daysText, programStatus, localCommand, openTuiLink, previousDay, searchText, Transcript, TranscriptView } from "../src/tui.ts";
+import type { ViewItem } from "../src/transcript.ts";
 
 test("terminal clicks use desktop file routing, session jumps and web opening, links only ever arguments", async () => {
 	const calls: string[][] = [];
@@ -189,6 +190,41 @@ test("June's Org replies render as Markdown in the terminal, leaving paths and M
 	);
 	assert.equal(orgToMarkdown("queued in =~/org/work/emacs.org=."), "queued in `~/org/work/emacs.org`.", "verbatim may start with the other marker");
 	assert.equal(orgToMarkdown("set =a b= then =c=, not ==x=="), "set `a b` then `c`, not ==x==", "each span ends at its own marker");
+});
+
+test("the terminal keeps each reply's Markdown while a reply streams, drawing what fresh components would", () => {
+	const reply = (id: string, text: string, streaming = false): ViewItem => ({ kind: "assistant", id, text, streaming, answers: "" });
+	const fresh = (items: ViewItem[]) => {
+		const t = new Transcript();
+		t.items = items;
+		const v = new TranscriptView();
+		v.update(t);
+		return v.render(60);
+	};
+	const markdowns = (v: TranscriptView) => v.children.filter((c) => c.constructor.name === "Markdown");
+	const older = "* Earlier\nA *settled* reply with =code= and a list:\n- one\n- two\n\n#+begin_src sh\necho hi\n#+end_src";
+	const t = new Transcript();
+	const view = new TranscriptView();
+	const words = "Streaming a long answer, one word at a time, across paragraphs.\n\nSecond paragraph with *bold* and a [[https://a.ca][link]].".split(" ");
+	let first: unknown[] | undefined;
+	for (let n = 1; n <= words.length; n++) {
+		t.items = [reply("a1", older), { kind: "user", id: "u1", source: "tui", text: "go on" }, reply("live", words.slice(0, n).join(" "), true)];
+		view.update(t);
+		assert.deepEqual(view.render(60), fresh(t.items), `step ${n} draws as fresh components do`);
+		const now = markdowns(view);
+		if (first) assert.ok(now.every((md, i) => md === first![i]), "the same Markdown components carry on");
+		first ??= now;
+	}
+	// The run settles: the live reply gives way to its stored one, and the settled reply keeps its component.
+	t.items = [reply("a1", older), reply("a2", words.join(" "))];
+	view.update(t);
+	assert.deepEqual(view.render(60), fresh(t.items));
+	assert.equal(markdowns(view)[0], first![0]);
+	// Two items with one id each show their own text.
+	t.items = [reply("same", "first text"), reply("same", "second text")];
+	view.update(t);
+	const shown = view.render(60).join("\n");
+	assert.match(shown, /first text[\s\S]*second text/);
 });
 
 test("a watch, work, follow, or heartbeat notice shows only June's words, whether it came through Telegram or the terminal", () => {

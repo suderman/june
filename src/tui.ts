@@ -211,7 +211,11 @@ class Wrapped implements Component {
 	invalidate() {}
 }
 
-function component(item: Item): Component[] {
+/** Makes the Markdown that draws an item's text; the transcript view keeps one per item, so it can reuse its work. */
+type MarkdownFor = (id: string, text: string) => Markdown;
+const freshMarkdown: MarkdownFor = (_id, text) => new Markdown(text, 0, 0, markdownTheme);
+
+function component(item: Item, markdown: MarkdownFor): Component[] {
 	switch (item.kind) {
 		case "user": {
 			const tag = item.source === "tui" ? "" : c.muted(`${item.source} `);
@@ -223,7 +227,7 @@ function component(item: Item): Component[] {
 			const parts: Component[] = [new Line()];
 			for (const line of item.thinking?.split("\n") ?? []) parts.push(new Line(c.italic(c.muted(`∴ ${line}`))));
 			// June writes Org; the terminal draws Markdown. A moment she links opens on a click, or by the /at it names.
-			if (item.text) parts.push(new Markdown(orgToMarkdown(item.text).replace(/\]\(june:at\/(\d+)\)/g, "](june:at/$1) (/at $1)"), 0, 0, markdownTheme));
+			if (item.text) parts.push(markdown(item.id, orgToMarkdown(item.text).replace(/\]\(june:at\/(\d+)\)/g, "](june:at/$1) (/at $1)")));
 			if (item.streaming && parts.length === 1) parts.push(new Line(c.muted("…")));
 			if (item.error) parts.push(new Line(c.err(`! ${item.error}`)));
 			return parts;
@@ -304,9 +308,29 @@ export class Transcript {
 	}
 }
 
-class TranscriptView extends Container {
+/**
+ * The transcript as components, rebuilt on every change. Each assistant item keeps its Markdown between rebuilds: an
+ * unchanged one returns its cached lines, and a streaming one lexes and wraps only the blocks that changed (Pi 1.10),
+ * rather than every message being parsed again on each streamed word or compaction tick.
+ */
+export class TranscriptView extends Container {
+	#markdown = new Map<string, { md: Markdown; text: string }>();
+
 	update(transcript: Transcript) {
 		this.clear();
+		const kept = new Map<string, { md: Markdown; text: string }>();
+		const markdown: MarkdownFor = (id, text) => {
+			// Two items with one id would share a component and both show the last text, so a repeat gets its own.
+			if (kept.has(id)) return freshMarkdown(id, text);
+			const held = this.#markdown.get(id) ?? { md: freshMarkdown(id, text), text };
+			// setText drops the cached lines even for the same text, so only a change calls it.
+			if (held.text !== text) {
+				held.md.setText(text);
+				held.text = text;
+			}
+			kept.set(id, held);
+			return held.md;
+		};
 		const past = transcript.past;
 		if (past) {
 			this.addChild(new Line(c.accent(`── ${dayLabel(past.date)} · /today returns`)));
@@ -314,9 +338,10 @@ class TranscriptView extends Container {
 		} else if (transcript.earlier) this.addChild(new Line(c.muted("── earlier days: /day yesterday · /day lists them · /search WORDS")));
 		for (const item of transcript.shown()) {
 			if (past?.at !== undefined && item.id === past.at) this.addChild(new Line(c.accent("▶ the moment")));
-			for (const part of component(item)) this.addChild(part);
+			for (const part of component(item, markdown)) this.addChild(part);
 		}
 		if (past?.more) this.addChild(new Line(c.muted(`── ${past.more} more that day · /day ${past.date}`)));
+		this.#markdown = kept;
 	}
 }
 

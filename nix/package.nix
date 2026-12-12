@@ -35,7 +35,7 @@ in
     pname = "june";
     version = (lib.importJSON ../package.json).version;
     inherit src nodejs;
-    npmDepsHash = "sha256-U8E/Iav4HiPcLZKNGH8l5ZRIOdI9Qt27Q3BhZJp08ag=";
+    npmDepsHash = "sha256-S/f4L3UtZcdkNAzgTWqd7Jbl1qT5E98dXj53C+/GGtQ=";
     nativeBuildInputs = [makeWrapper];
 
     # Node runs the TypeScript sources directly; typecheck instead of building.
