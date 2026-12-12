@@ -46,9 +46,35 @@ test("a panel a worker's clanker opened asks for June's reaction to it, and pref
 	assert.match(next.said, /^A worker's clanker joined the panel and said, in its own balloon beside June: pi clanker \(task DONE\): «Fixed it, checks pass\.»/);
 	const request = pickRequest(next.said, next.reply.text, next.earlier);
 	assert.match(request, /reacting to the clanker/);
-	assert.match(request, /looks to the side, toward it, prefer that pose/);
+	assert.match(request, /prefer a pose of that face marked with a clanker, or failing that one that looks to the side, toward it/);
 	assert.doesNotMatch(request, /wrote:\nA worker's clanker/, "not as if the user said it");
 	assert.equal(replyToPick([items[0], items[1], { kind: "assistant", id: "5", text: "and more", streaming: false, answers: "gui" }] as never[], { running: false, compacting: false }, new Set(["2"]))!.said, "hi", "without a clanker, what the user wrote");
+});
+
+test("a pose with a clanker in it answers only a panel a clanker joined, and comes first there among its face's poses", () => {
+	const pose = { size: [10, 10] as [number, number], face: [0.1, 0.1, 0.3, 0.3] as [number, number, number, number], mouth: [0.25, 0.35] as [number, number], facing: "right" as const };
+	const set: Manifest = {
+		...manifest,
+		poses: {
+			"warm-mug": { ...pose, file: "p/m.svg", expression: "warm", description: "holding a mug" },
+			"warm-cheek": { ...pose, file: "p/c.svg", expression: "warm", description: "hand on cheek" },
+			"warm-patting-clanker": { ...pose, file: "p/p.svg", expression: "warm", description: "patting a clanker", companion: [0.55, 0.4, 0.44, 0.34] },
+		},
+	};
+	const rules = expressionRules(set);
+	assert.match(rules, /- warm-patting-clanker \(warm, with a clanker only\): patting a clanker/);
+	assert.match(rules, /pick one only for a panel a clanker joined/);
+	assert.doesNotMatch(expressionRules(manifest), /with a clanker only/, "no such rule without such a pose");
+	for (let i = 0; i < 12; i++) {
+		const random = () => i / 12;
+		for (const side of ["left", "right"] as const) {
+			assert.notEqual(resolvePick({ expression: "warm" }, set, undefined, 1000, random, side).pose, "warm-patting-clanker", "never without a clanker");
+			assert.equal(resolvePick({ expression: "warm" }, set, undefined, 1000, random, side, [], true).pose, "warm-patting-clanker", "first with one");
+		}
+	}
+	const named = resolvePick({ expression: "warm", pose: "warm-patting-clanker" }, set, undefined, 1000, () => 0, "left");
+	assert.ok(named.pose && named.pose !== "warm-patting-clanker", "named without a clanker, another pose of its face");
+	assert.equal(resolvePick({ expression: "warm", pose: "warm-mug" }, set, undefined, 1000, () => 0, "left", [], true).pose, "warm-mug", "a pose the pass names still wins");
 });
 
 test("a pick is a known expression, and a pose only when the set has it as a reaction", () => {

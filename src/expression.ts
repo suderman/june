@@ -29,7 +29,7 @@ export function expressionRules(manifest: Manifest | undefined): string {
 		.join("\n");
 	const poses = Object.entries(manifest?.poses ?? {})
 		.filter(([, p]) => p.activity === undefined)
-		.map(([name, p]) => `- ${name} (${p.expression}${p.facing === "front" ? "" : ", looks to the side"}): ${p.description ?? ""}`)
+		.map(([name, p]) => `- ${name} (${p.expression}${p.companion ? ", with a clanker only" : p.facing === "front" ? "" : ", looks to the side"}): ${p.description ?? ""}`)
 		.join("\n");
 	return `You choose June's face for one panel of a comic strip of her conversation with ${user()}. June is the character described above. Read ${user()}'s message and June's reply, and pick how she comes across in that reply.
 
@@ -43,7 +43,7 @@ Rules:
 - Faces of the earlier panels are shown, and how often she has shown each face lately. A strip that keeps the same few faces reads flat: when a face she has not shown lately fits the panel as well as a frequent one, choose it. Never trade the right face for variety.
 ${poses ? "- Never pick the pose the panel just before had when another pose of the face you chose fits; one picture twice in a row reads as a stuck strip.\n" : ""}- Pout is for when ${user()} wins a joke or an argument, not when June does.
 - When her reply drops the teasing (bad news, worry, serious or family matters), choose serious or gentle, never wry, smug, or pout.
-${poses ? "- Optionally pick one pose whose expression matches, when its action fits the panel (a mug, a pen, a pointing hand); null otherwise, and the strip rotates her poses itself.\n" : ""}Reply with JSON only: {"expression": "<name>"${poses ? ', "pose": "<name>" or null' : ""}}`;
+${poses ? "- Optionally pick one pose whose expression matches, when its action fits the panel (a mug, a pen, a pointing hand); null otherwise, and the strip rotates her poses itself.\n" : ""}${poses.includes("with a clanker only") ? "- A pose marked \"with a clanker only\" shows her with a worker's clanker beside her: pick one only for a panel a clanker joined, and there prefer one whose action fits her reaction to it.\n" : ""}Reply with JSON only: {"expression": "<name>"${poses ? ', "pose": "<name>" or null' : ""}}`;
 }
 
 /** The model's answer as a pick: a known expression, and a pose only when the set has it. Null for anything else. */
@@ -159,7 +159,7 @@ export function pickRequest(said: string, reply: string, earlier: readonly Excha
 	const before = earlier.map((e) => `${user()}: ${e.said}\nJune${e.face ? ` (face: ${e.face}${e.pose ? `, pose: ${e.pose}` : ""})` : ""}: ${e.replied}`).join("\n\n");
 	const did = doing?.tools.length ? `\n\nWhile answering, June used: ${doing.tools.join("; ")}` : "";
 	const asides = doing?.asides.length ? `\n\nHer asides meanwhile: ${doing.asides.join(" / ")}` : "";
-	return `${before ? `Earlier, for context only:\n${before}${rangeNote(faces)}\n\nNow, the panel to choose for.\n` : rangeNote(faces) ? `${rangeNote(faces).trim()}\n\nNow, the panel to choose for.\n` : ""}${said.startsWith(CLANKER_SAID) ? `${said}\nJune is reacting to the clanker as much as to its news: choose the face of her reaction to it (amused, exasperated, proud of it, skeptical, concerned, fond), not a plain listening face, and when a pose of that face looks to the side, toward it, prefer that pose.` : `${user()} wrote:\n${said || "(nothing: June spoke first)"}`}${did}${asides}\n\nJune replied:\n${reply}`;
+	return `${before ? `Earlier, for context only:\n${before}${rangeNote(faces)}\n\nNow, the panel to choose for.\n` : rangeNote(faces) ? `${rangeNote(faces).trim()}\n\nNow, the panel to choose for.\n` : ""}${said.startsWith(CLANKER_SAID) ? `${said}\nJune is reacting to the clanker as much as to its news: choose the face of her reaction to it (amused, exasperated, proud of it, skeptical, concerned, fond), not a plain listening face, and prefer a pose of that face marked with a clanker, or failing that one that looks to the side, toward it.` : `${user()} wrote:\n${said || "(nothing: June spoke first)"}`}${did}${asides}\n\nJune replied:\n${reply}`;
 }
 
 /** The same merged inventory the clients see: the personal set wins names and the base fills the rest. */
@@ -194,9 +194,10 @@ function standsOn(pose: Pose, side: "left" | "right"): boolean {
  * stand on that side win; an explicit valid pose that cannot gives way to one of its expression that can, and only
  * when none can does the side follow the pose.
  */
-export function resolvePick(pick: FacePick, manifest: Manifest | undefined, previous?: Assistant, selectedAt = Date.now(), random = Math.random, held?: "left" | "right", recent: readonly string[] = []): FacePick & { side: "left" | "right"; selectedAt: number } {
+export function resolvePick(pick: FacePick, manifest: Manifest | undefined, previous?: Assistant, selectedAt = Date.now(), random = Math.random, held?: "left" | "right", recent: readonly string[] = [], clanker = false): FacePick & { side: "left" | "right"; selectedAt: number } {
 	let side: "left" | "right" = held ?? (previous?.side === "left" ? "right" : "left");
-	const poses = Object.entries(manifest?.poses ?? {}).filter(([, p]) => !p.activity && (p.added === undefined || Date.parse(p.added) <= selectedAt));
+	// A pose with a clanker in it (`companion`) answers only a panel a clanker joined, and there comes first in its face.
+	const poses = Object.entries(manifest?.poses ?? {}).filter(([, p]) => !p.activity && (clanker || !p.companion) && (p.added === undefined || Date.parse(p.added) <= selectedAt));
 	const preferred = poses.filter(([id]) => manifest?.personal?.includes(id));
 	const requested = poses.find(([id]) => id === pick.pose);
 	const personal = preferred.filter(([, p]) => p.expression === (requested?.[1].expression ?? pick.expression));
@@ -212,7 +213,8 @@ export function resolvePick(pick: FacePick, manifest: Manifest | undefined, prev
 		const own = preferred.filter(([, p]) => p.expression === expression);
 		const fitting = standingArt.length && expression === requested?.[1].expression ? standingArt : own.length ? own : poses.filter(([, p]) => p.expression === expression);
 		const standing = fitting.filter(([, p]) => standsOn(p, side));
-		const choices = standing.length ? standing : explicit ? [explicit] : fitting;
+		const withIt = clanker ? standing.filter(([, p]) => p.companion) : [];
+		const choices = withIt.length ? withIt : standing.length ? standing : explicit ? [explicit] : fitting;
 		const fresh = choices.filter(([id]) => id !== previous?.pose);
 		const pool = fresh.length ? fresh : choices;
 		// The pose she has gone longest without, at random among those tied: one never shown lately before all.
@@ -296,7 +298,7 @@ export function startExpressions(options: {
 			if (chosen === null) log.warn("expression_unparsed", { reply: next.reply.id });
 			else if (!stopped && target(next.reply.id)?.artVersion === next.reply.artVersion && target(next.reply.id)?.text === next.reply.text) {
 				const previous = items.slice(0, items.indexOf(next.reply)).findLast((i): i is Assistant => i.kind === "assistant" && !!i.pose);
-				await write(target(next.reply.id)!, { ...resolvePick(chosen, options.manifest(), previous, Date.now(), Math.random, undefined, recent.poses), take: 0 }, { said: next.said, earlier: next.earlier });
+				await write(target(next.reply.id)!, { ...resolvePick(chosen, options.manifest(), previous, Date.now(), Math.random, undefined, recent.poses, next.said.startsWith(CLANKER_SAID)), take: 0 }, { said: next.said, earlier: next.earlier });
 				log.info("expression", { reply: next.reply.id, expression: chosen.expression, ...(chosen.pose ? { pose: chosen.pose } : {}), ms: Date.now() - started });
 			}
 		} catch (error) {
@@ -363,7 +365,7 @@ export function startExpressions(options: {
 					// Another take keeps the side the panel has shown: its own, or for an unpicked reply the one the clients derive.
 					const before = items.slice(0, items.indexOf(reply)).findLast((i): i is Assistant => i.kind === "assistant" && !!i.pose);
 					const side = reply.side ?? (before?.side === "left" ? "right" : "left");
-					choice = { ...resolvePick(picked, options.manifest(), reply, Date.now(), Math.random, side, recent.poses), take: Math.max(...takes.map((t) => t.take)) + 1, previous: current.take };
+					choice = { ...resolvePick(picked, options.manifest(), reply, Date.now(), Math.random, side, recent.poses, context.said.startsWith(CLANKER_SAID)), take: Math.max(...takes.map((t) => t.take)) + 1, previous: current.take };
 				}
 				const live = target(id);
 				if (stopped || !live || (live.artVersion ?? "") !== revision || live.text !== reply.text) throw new Error("That panel changed while June chose its face");

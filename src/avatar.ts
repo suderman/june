@@ -97,6 +97,11 @@ export type Pose = {
 	/** Gestures away from her face, as fractions of the image, the primary one marked: the strip keeps it in view. */
 	gestures?: { name: string; box: [number, number, number, number]; primary?: boolean }[];
 	/**
+	 * Where a worker's clanker goes when she reacts to it in person (under her palm, at her fingertip), as fractions of
+	 * the image; its square fits inside. Such a pose answers only a panel a clanker joined, and the strip keeps it in view.
+	 */
+	companion?: [number, number, number, number];
+	/**
 	 * The box of her drawn figure (its opaque pixels) as fractions of the image, written at ingest. A tall panel uses its
 	 * bottom, where her boots end, so she never floats on the canvas's empty space below them; the image's bottom without it.
 	 */
@@ -266,6 +271,10 @@ function poseErrors(data: unknown, options: { base?: boolean }): string[] {
 			if (!Array.isArray(p.gestures) || p.gestures.length === 0 || !p.gestures.every(ok)) errors.push(`${at}: gestures must list {name, box: [x, y, width, height] inside the image as fractions, primary}`);
 			else if (p.gestures.filter((g) => g.primary).length > 1) errors.push(`${at}: at most one gesture is primary`);
 		}
+		const companion = p?.companion;
+		if (companion !== undefined && (!Array.isArray(companion) || companion.length !== 4 || !companion.every(fraction) || !(companion[2]! > 0 && companion[3]! > 0) || companion[0]! + companion[2]! > 1.0005 || companion[1]! + companion[3]! > 1.0005))
+			errors.push(`${at}: companion must be [x, y, width, height] inside the image, as fractions`);
+		else if (companion !== undefined && p?.activity !== undefined) errors.push(`${at}: a pose with a clanker is a reaction, not an activity`);
 		const figure = p?.figure;
 		if (figure !== undefined && (!Array.isArray(figure) || figure.length !== 4 || !figure.every(fraction) || !(figure[2]! > 0 && figure[3]! > 0) || figure[0]! + figure[2]! > 1.0005 || figure[1]! + figure[3]! > 1.0005))
 			errors.push(`${at}: figure must be [x, y, width, height] inside the image, as fractions`);

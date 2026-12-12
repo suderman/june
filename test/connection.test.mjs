@@ -1067,7 +1067,7 @@ test("Qt draws a worker's clanker beside June, saying its own headline, at deskt
 	const clankers = mergeClankers([readClankers(manifest, base)]);
 	const items = [
 		{ kind: "worker", id: "w#w0", text: "Docs tidied, and the two dead links in the README fixed.", harness: "pi", title: "Tidy the docs", signal: "EVAL" },
-		{ kind: "assistant", id: "r", text: "Pi's done with the docs. Have a look when you get a minute.", streaming: false, answers: "follow", expression: "warm" },
+		{ kind: "assistant", id: "r", text: "Pi's done with the docs. Have a look when you get a minute.", streaming: false, answers: "follow", expression: "serious" },
 	];
 	const strip = composeStrip(panels(items), { running: false }, readPoses(manifest, base), { sides: {}, poseIds: {}, livePoses: {} });
 	// A long report and a long answer: a tall panel with June down at its desk, so the printout spans her side above her.
@@ -1076,6 +1076,13 @@ test("Qt draws a worker's clanker beside June, saying its own headline, at deskt
 		{ kind: "assistant", id: "r2", text: Array(9).fill("Pax took the brief seriously, and the puns land. Check the look and the sign-off before I schedule it.").join(" "), streaming: false, answers: "follow", expression: "laughing" },
 	];
 	const tall = composeStrip(panels(long), { running: false }, readPoses(manifest, base), { sides: { "w#w1": "left" }, poseIds: {}, livePoses: {} });
+	// June fond of it: the base set's pose for patting a clanker, which the layout puts under her palm.
+	const fond = [
+		{ kind: "worker", id: "w#w2", text: "Docs tidied, and the two dead links fixed.", harness: "pi", title: "Docs", signal: "DONE" },
+		{ kind: "assistant", id: "r3", text: "Good work, little one.", streaming: false, answers: "follow", expression: "warm", pose: "warm-patting-clanker", side: "left" },
+	];
+	const patted = composeStrip(panels(fond), { running: false }, readPoses(manifest, base), { sides: {}, poseIds: {}, livePoses: {} });
+	assert.equal(patted[0].pose.id, "warm-patting-clanker");
 	const shots = process.env.JUNE_TEST_SHOTS ?? "";
 	await writeFile(join(dir, "tst_clanker.qml"), `
 import QtQuick
@@ -1083,14 +1090,20 @@ import QtTest
 import "ui"
 Item {
   id: root
-  width: 900; height: 900
+  width: 1800; height: 1400
   readonly property var scenery: ({ rooms: [], plates: [], props: [], clankers: ${JSON.stringify(clankers)} })
   readonly property string panelJson: ${JSON.stringify(JSON.stringify(strip[0]))}
   readonly property string tallJson: ${JSON.stringify(JSON.stringify(tall[0]))}
+  readonly property string pattedJson: ${JSON.stringify(JSON.stringify(patted[0]))}
   Column {
     Panel { id: wide; width: 900; json: root.panelJson; scenery: root.scenery }
     Panel { id: narrow; width: 360; json: root.panelJson; scenery: root.scenery }
     Panel { id: over; width: 587; json: root.tallJson; scenery: root.scenery }
+  }
+  Column {
+    x: 900
+    Panel { id: patWide; width: 900; json: root.pattedJson; scenery: root.scenery }
+    Panel { id: patNarrow; width: 360; json: root.pattedJson; scenery: root.scenery }
   }
   TestCase {
     name: "Clanker"
@@ -1119,6 +1132,24 @@ Item {
           wait(100);
           let saved = false;
           panel.grabToImage(r => { saved = r.saveToFile("${shots}/clanker-" + panel.width + ".png"); });
+          tryVerify(() => saved);
+        }
+      }
+    }
+    function test_patted_under_her_palm() {
+      for (const panel of [patWide, patNarrow]) {
+        tryVerify(() => panel.sizes.length === 2 && panel.sizes[0].h > 0);
+        tryVerify(() => panel.layout.companion && panel.layout.companion.posed === true, 5000, "in the pose's box");
+        const clanker = findChild(panel, "clanker");
+        tryVerify(() => clanker.status === Image.Ready, 5000);
+        compare(clanker.x, panel.layout.companion.x);
+        if ("${shots}") {
+          clanker.layer.enabled = false;
+          // The software renderer draws no MultiEffect: her ungraded figure for the picture.
+          findChild(panel, "juneFigure").visible = true;
+          wait(300);
+          let saved = false;
+          panel.grabToImage(r => { saved = r.saveToFile("${shots}/patted-" + panel.width + ".png"); });
           tryVerify(() => saved);
         }
       }

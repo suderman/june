@@ -84,6 +84,13 @@ function readGestures(list) {
 	return out;
 }
 
+/** A pose's gestures with its clanker's box among them, so framing keeps it in view: primary unless one already is. */
+function withCompanion(gestures, box) {
+	if (!box) return gestures;
+	const it = { name: "companion", box, primary: !gestures.some((g) => g.primary) };
+	return it.primary ? [it, ...gestures] : [...gestures, it];
+}
+
 /** A box in fractions of the image ([x, y, w, h] inside it) as { x, y, w, h }; null when absent or malformed. */
 function readBox(b) {
 	if (!Array.isArray(b) || b.length !== 4 || !b.every(fraction) || !(b[2] > 0 && b[3] > 0) || b[0] + b[2] > 1.0005 || b[1] + b[3] > 1.0005) return null;
@@ -130,7 +137,10 @@ export function readPoses(manifest, base) {
 			framings: framings.length > 0 ? framings : [...USUAL],
 			marks: Array.isArray(p.marks) ? p.marks.filter((m) => MARKS.includes(m)) : [],
 			faceMarks,
-			gestures: readGestures(p.gestures),
+			gestures: withCompanion(readGestures(p.gestures), readBox(p.companion)),
+			// Where a worker's clanker goes when she reacts to it in person (under her palm, at her fingertip): such a
+			// pose answers only a panel with a clanker, which the layout puts there (plan).
+			companion: readBox(p.companion),
 			figure: readBox(p.figure),
 			added: typeof p.added === "string" && !Number.isNaN(Date.parse(p.added)) ? Date.parse(p.added) : null,
 			special: p.special === true,
@@ -166,6 +176,8 @@ export function mergePoses(sets) {
  */
 export function choosePose(poses, request = {}, avoid = "", seed = "", side = null) {
 	if (poses.length === 0) return null;
+	// A pose with a clanker in it (=companion=) answers only a panel a worker's clanker joined, and there comes first.
+	if (!request.companion) poses = poses.filter((p) => !p.companion).length > 0 ? poses.filter((p) => !p.companion) : poses;
 	if (request.pose) {
 		const named = poses.find((p) => p.id === request.pose);
 		if (named) return named;
@@ -187,7 +199,8 @@ export function choosePose(poses, request = {}, avoid = "", seed = "", side = nu
 	for (const expression of chain(request.expression ?? "idle")) {
 		const fits = reactions.filter((p) => p.expression === expression);
 		if (fits.length === 0) continue;
-		return pick(fits);
+		const withIt = request.companion ? fits.filter((p) => p.companion && (!side || standsOn(p, side))) : [];
+		return pick(withIt.length > 0 ? withIt : fits);
 	}
 	return reactions[0] ?? poses[0];
 }
@@ -298,24 +311,27 @@ export function composeStrip(panels, state, poses, memory, holding = false) {
 		// daemon will record for this reply (resolvePick in expression.ts); else, with no record before it, from its id.
 		const held = recorded?.side ?? (anchor === null ? null : anchor === "left" ? "right" : "left");
 		const hold = !live && !face && i === panels.length - 1 && holding && memory.livePoses[p.id] !== undefined;
-		const find = (id) => poses.find((x) => x.id === id) ?? null;
+		// A panel a worker's clanker joined may show her reacting to it in person (a pose's =companion=).
+		const clanker = p.elements.some((e) => e.kind === "worker");
+		const find = (id) => poses.find((x) => x.id === id && (clanker || !x.companion)) ?? null;
+		const ask = (request) => (clanker ? Object.assign({}, request, { companion: true }) : request);
 		// A settled panel chooses only among poses in the set when it happened, so adding art never changes it.
 		const time = selectionMoment(p);
 		const pool = poses.filter((x) => availableAt(x, time));
 		let pose = live
-			? choosePose(poses, doing ? { activity: doing, expression: "curious" } : standIn(p, true), previousPose, p.id, held)
+			? choosePose(poses, doing ? { activity: doing, expression: "curious" } : ask(standIn(p, true)), previousPose, p.id, held)
 			: face
 				? continued
-					? choosePose(pool, { expression: face.expression }, previousPose, p.id, held)
-					: (face.pose ? find(face.pose) : null) ?? choosePose(pool, face, "", p.id, held)
+					? choosePose(pool, ask({ expression: face.expression }), previousPose, p.id, held)
+					: (face.pose ? find(face.pose) : null) ?? choosePose(pool, ask(face), "", p.id, held)
 				: hold
 					? find(memory.livePoses[p.id])
 					// A settled panel with no picked face that did real work (a long run's earlier panels) keeps her
 					// working, its peak moment, rather than a listening stand-in.
-					: choosePose(pool, peakRun(p).length >= PEAK_CALLS && !p.elements.some((e) => e.kind === "burst") ? { activity: "working", expression: "curious" } : standIn(p, false), "", p.id, held);
+					: choosePose(pool, peakRun(p).length >= PEAK_CALLS && !p.elements.some((e) => e.kind === "burst") ? { activity: "working", expression: "curious" } : ask(standIn(p, false)), "", p.id, held);
 		if (live && pose) memory.livePoses[p.id] = pose.id;
 		if (!pose && !live) {
-			pose = choosePose(pool, standIn(p, false), "", p.id, held);
+			pose = choosePose(pool, ask(standIn(p, false)), "", p.id, held);
 			if (pose) memory.poseIds[p.id] = pose.id;
 		}
 		// The pose yields only when none that can stand on her side answers the request.
@@ -367,6 +383,7 @@ export function availableAt(pose, time) {
 /** How much of a pose's primary gesture must be seen, and how small her face may grow to show it, as shares. */
 export const GESTURE_SHOWN = 0.7;
 export const GESTURE_FACE = 0.75;
+export const COMPANION_FACE = 0.6;
 // Jon approved a standing portrait with 47% of the board visible. Cropped standing art keeps a recognisable part
 // of its gesture, without sacrificing the face to show the whole prop. Full-action and other portraits stay stricter.
 export const STANDING_CROP_SHOWN = 0.4;
@@ -435,7 +452,10 @@ export function panelLayout({ panel, width, sizes, companion = null }) {
 	const shown = pose.framings.includes("full") ? STANDING_CROP_SHOWN : GESTURE_SHOWN;
 	const restricted = pose.framings.every((f) => f === "bust" || f === "waist");
 	const seen = (layout) => (restricted ? pose.gestures.every((_, i) => gestureShown(layout, pose, i) >= shown) : gestureShown(layout, pose) >= shown);
-	const fits = (layout) => (layout.face?.h ?? 0) >= faceH * GESTURE_FACE && seen(layout);
+	// A pose made for a clanker may frame her smaller to keep it in view: it is the point of the panel.
+	const faceShare = pose.companion && companion ? COMPANION_FACE : GESTURE_FACE;
+	// Such a pose counts only with the clanker in it, never with its hand on empty air and the clanker in its usual slot.
+	const fits = (layout) => (layout.face?.h ?? 0) >= faceH * faceShare && seen(layout) && (faceShare !== COMPANION_FACE || layout.companion?.posed === true);
 	if (fits(first)) return { layout: first, pose };
 	const from = Math.max(0, USUAL.indexOf(natural.framing));
 	for (const framing of USUAL.slice(from).filter((f) => pose.framings.includes(f) && f !== first.framing)) {
@@ -729,7 +749,21 @@ export function aimTrail(box, face, obstacles = []) {
  * follows the words; the art is framed into it, or into an inset at the top when the words run long.
  */
 export function plan(args) {
+	// A pose made for a clanker (=companion=) puts it where her hand or look is: kept when it comes out in view, clear
+	// enough of the words; otherwise the clanker takes its usual slot.
 	const narrow = planOnce(args);
+	if (args.companion && args.pose?.companion) {
+		// As tall as the panel would be with the clanker in its own slot, so she is drawn as large.
+		const posed = planOnce(Object.assign({}, args, { posed: true, atLeast: narrow.height }));
+		if (posedFits(posed)) return posed;
+		// Words on it: within their column's slack, they keep clear of its body. Her framing stays as it was.
+		const c = posed.companion;
+		if (c && c.posed) {
+			const clear = args.side === "left" ? c.body.x + c.body.w + posed.metrics.gap : c.body.x - posed.metrics.gap;
+			const moved = planOnce(Object.assign({}, args, { posed: true, atLeast: narrow.height, clear }));
+			if (posedFits(moved)) return moved;
+		}
+	}
 	// A worker's balloon measured at metrics' workerWide too (`wide`, { w, h }) stretches out over June's side when the
 	// panel has room, as a printout would: when it then clears her head, the marks above it and her hands. Otherwise,
 	// as when her head is up beside it, it keeps to the words' column.
@@ -748,7 +782,18 @@ export function plan(args) {
 	return ok ? wide : narrow;
 }
 
-function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMirror = true, illustration = false, zoom = false, companion = null, wideWorker = false }) {
+/** Whether a posed clanker (plan) shows: its body in her clip and the panel, little of it under words. */
+function posedFits(l) {
+	const c = l.companion;
+	if (!c || !c.posed) return false;
+	const within = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+	const view = { x: Math.max(0, l.clip.x), y: Math.max(0, l.clip.y), w: Math.min(l.width, l.clip.x + l.clip.w) - Math.max(0, l.clip.x), h: Math.min(l.height, l.clip.y + l.clip.h) - Math.max(0, l.clip.y) };
+	if (within(c.body, view) < 0.9 * c.body.w * c.body.h) return false;
+	const covered = l.elements.filter(Boolean).reduce((sum, e) => sum + within(c.body, e), 0);
+	return covered <= 0.25 * c.body.w * c.body.h;
+}
+
+function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMirror = true, illustration = false, zoom = false, companion = null, wideWorker = false, posed = false, atLeast = 0, clear = null }) {
 	const m = metrics(width);
 	// A worker's clanker: its square, and its eye and body as fractions of it (clankerArt), placed with its balloon.
 	const pal = { size: m.companion, balloonWidth: wideWorker ? m.workerWide : m.workerWidth };
@@ -800,7 +845,7 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 			i++;
 			continue;
 		}
-		if (e.kind === "worker" && companion && !m.stacked) {
+		if (e.kind === "worker" && companion && !m.stacked && !posed) {
 			// Its clanker at the outer edge of the words, facing in, its balloon beside it toward June, level with its eye.
 			const size = pal.size;
 			const bw = Math.min(e.w, pal.balloonWidth);
@@ -816,13 +861,17 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 			continue;
 		}
 		let x;
-		if (e.kind === "user" || e.kind === "card" || e.kind === "worker") x = outer(w);
+		// Posed, its clanker is beside her: its balloon starts at her side of the words, so its tail reaches it.
+		if (e.kind === "worker" && posed) x = inner(w, 0);
+		else if (e.kind === "user" || e.kind === "card" || e.kind === "worker") x = outer(w);
 		else if (e.kind === "burst") x = textLeft + (m.textWidth - w) / 2;
 		else {
 			const shift = e.kind === "thought" ? 30 : e.kind === "june" ? stagger : 0;
 			x = inner(w, Math.min(shift, m.textWidth - w));
 			if (e.kind === "june") stagger = stagger === 0 ? 22 : 0;
 		}
+		// Posed, the words keep clear of its clanker's body (`clear`, an edge) as far as their column allows.
+		if (clear !== null && e.kind !== "burst") x = side === "left" ? Math.max(x, Math.min(clear, textRight - w)) : Math.min(x, Math.max(clear - w, textLeft));
 		placed.push({ x, y, w, h: e.h, june: e.kind === "june", thought: e.kind === "thought", worker: e.kind === "worker" });
 		// Without its art (a set from before the clankers), its balloon stands alone at the outer edge, as a note does.
 		if (e.kind === "worker" && companion) mate = { x: 0, y: 0, size: pal.size, index: placed.length - 1, stacked: true };
@@ -832,7 +881,7 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 	const bandLast = bandTop < 0;
 	if (bandLast) placeBand();
 	const contentBottom = placed.length > 0 && !bandLast ? y - m.gap : m.pad;
-	const height = Math.round(m.stacked ? (bandLast ? bandTop + m.band : Math.max(bandTop + m.band + 60, contentBottom + m.pad + 6)) : Math.max(m.minHeight, contentBottom + m.pad + 6, imageH + 8));
+	const height = Math.round(m.stacked ? (bandLast ? bandTop + m.band : Math.max(bandTop + m.band + 60, contentBottom + m.pad + 6)) : Math.max(m.minHeight, atLeast, contentBottom + m.pad + 6, imageH + 8));
 
 	let art = null;
 	let clip = { x: 0, y: 0, w: width, h: height, inset: false };
@@ -919,28 +968,56 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 		art = framed.image;
 		face = framed.face;
 		mouth = framed.mouth;
+		// Posed beside the words: she slides out, her far side cropped, until the clanker's box clears them, never so far
+		// that her face leaves the panel.
+		if (posed && pose.companion && !m.stacked && !imageH && companion) {
+			const b = pose.companion;
+			const left = art.x + (mirror ? 1 - b.x - b.w : b.x) * art.w;
+			const over = side === "left" ? left + b.w * art.w - (textLeft - m.gap) : textRight + m.gap - left;
+			const room = side === "left" ? face.x - m.pad : width - m.pad - face.x - face.w;
+			const d = Math.max(0, Math.min(over, room)) * (side === "left" ? -1 : 1);
+			if (d !== 0) {
+				art = Object.assign({}, art, { x: art.x + d });
+				face = Object.assign({}, face, { x: face.x + d });
+				mouth = Object.assign({}, mouth, { x: mouth.x + d });
+			}
+		}
 	}
 
 	const out = placed.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), w: p.w, h: p.h }));
 	// The worker's clanker, facing June: stacked, it hovers in her band on her open side, under its balloon.
 	let mateOut = null;
 	if (mate) {
-		const size = mate.size;
-		const cx = m.stacked ? (side === "left" ? width - m.pad - size : m.pad) : mate.x;
-		const cy = m.stacked ? bandTop + Math.round((m.band - size) / 2) : mate.y;
-		const mirror = (side === "left") === ((companion && companion.facing) !== "left");
-		const fx = (f, w) => (mirror ? 1 - f - w : f);
+		let size = mate.size;
+		let cx = m.stacked ? (side === "left" ? width - m.pad - size : m.pad) : mate.x;
+		let cy = m.stacked ? bandTop + Math.round((m.band - size) / 2) : mate.y;
+		const there = posed && art && pose && pose.companion;
+		if (there) {
+			// Posed: the largest square in the pose's box, mirrored with her.
+			const b = pose.companion;
+			const bx = art.x + (mirror ? 1 - b.x - b.w : b.x) * art.w;
+			const by = art.y + b.y * art.h;
+			const bw = b.w * art.w;
+			const bh = b.h * art.h;
+			size = Math.round(Math.min(bw, bh));
+			cx = bx + (bw - size) / 2;
+			cy = by + (bh - size) / 2;
+		}
+		// Facing June from whichever side of her face it is on.
+		const right = face ? cx + size / 2 > face.x + face.w / 2 : side === "left";
+		const turned = right === ((companion && companion.facing) !== "left");
+		const fx = (f, w) => (turned ? 1 - f - w : f);
 		const eye = { x: cx + fx(eyeAt[0], 0) * size, y: cy + eyeAt[1] * size };
 		const body = { x: cx + fx(bodyAt[0], bodyAt[2]) * size, y: cy + bodyAt[1] * size, w: bodyAt[2] * size, h: bodyAt[3] * size };
 		const marks = [];
 		const markSize = Math.round(clamp(size * 0.3, 22, 40));
 		for (const [i, kind] of ((companion && companion.marks) || []).slice(0, 1).entries()) {
 			// Above its body on the outside, away from June.
-			const mx = side === "left" ? body.x + body.w - markSize * (0.35 - i) : body.x - markSize * (0.65 + i);
+			const mx = right ? body.x + body.w - markSize * (0.35 - i) : body.x - markSize * (0.65 + i);
 			marks.push({ kind, size: markSize, x: Math.round(clamp(mx, 2, width - markSize - 2)), y: Math.round(Math.max(2, body.y - markSize * 0.45)) });
 		}
 		// Its sound effect, lettered by its head on the side away from June, tilted, kept in the panel.
-		const outward = side === "left" ? 1 : -1;
+		const outward = right ? 1 : -1;
 		const soundSize = Math.round(clamp(size * 0.24, 26, 40));
 		let sound = null;
 		if (companion && companion.sound) {
@@ -954,6 +1031,11 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 			let x = clamp(eye.x + outward * size * 0.36, half + 6, width - half - 6);
 			let y = Math.max(letter * 0.7, cy + size * 0.08);
 			const onBall = (x, y) => Math.abs(x - ball.x) < half + ball.r && Math.abs(y - ball.y) < letter * 0.5 + ball.r;
+			// Posed, the words are on its far side from her: it letters over its antenna instead.
+			if (there) {
+				x = clamp(ball.x, half + 6, width - half - 6);
+				y = Math.max(letter * 0.55, ball.y - ball.r - letter * 0.5 - 4);
+			}
 			if (onBall(x, y)) y = Math.max(letter * 0.55, ball.y - ball.r - letter * 0.5 - 2);
 			if (onBall(x, y)) {
 				const room = outward > 0 ? width - 4 - (ball.x + ball.r) : ball.x - ball.r - 4;
@@ -964,15 +1046,18 @@ function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMir
 			}
 			sound = { text: companion.sound, size: letter, angle: -10 * outward, x: Math.round(x), y: Math.round(y) };
 		}
-		mateOut = { x: Math.round(cx), y: Math.round(cy), size, mirror, eye: { x: Math.round(eye.x), y: Math.round(eye.y) }, body, marks, sound };
+		mateOut = { x: Math.round(cx), y: Math.round(cy), size, mirror: turned, eye: { x: Math.round(eye.x), y: Math.round(eye.y) }, body, marks, sound };
+		if (there) mateOut.posed = true;
 		const i = mate.index;
-		out[i].tail = aimTail(out[i], eye, body, side === "left" ? "right" : "left", out.filter((_, j) => j !== i), m.stacked);
+		out[i].tail = aimTail(out[i], eye, body, eye.x > out[i].x + out[i].w / 2 ? "right" : "left", out.filter((_, j) => j !== i), m.stacked);
 	}
 	// What her hands are doing (the pose's gestures, as gestureShown places them) is no place for a tail: a tail across
 	// the mug she holds hides the action the art is for. A gesture at her mouth, such as a sip, cannot be avoided, and
 	// stays open to tails.
 	const held = art && mouth
 		? (pose.gestures ?? [])
+				// The clanker's own box is not a hand: its body, where it is drawn, is already in a tail's way.
+				.filter((g) => g.name !== "companion")
 				.map((g) => ({ x: art.x + (mirror ? 1 - g.box.x - g.box.w : g.box.x) * art.w, y: art.y + g.box.y * art.h, w: g.box.w * art.w, h: g.box.h * art.h }))
 				.filter((g) => !(mouth.x >= g.x && mouth.x <= g.x + g.w && mouth.y >= g.y && mouth.y <= g.y + g.h))
 		: [];

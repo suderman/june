@@ -295,6 +295,7 @@ Item {
     // outline. She takes the room's grade more gently, so her face stays readable at any hour.
     Item {
       id: figure
+      objectName: "juneFigure"
       anchors.fill: parent
       visible: false
       layer.enabled: true

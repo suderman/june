@@ -2330,6 +2330,58 @@ test("a clanker's sound effect stays inside the panel and off its antenna's ball
 	}
 });
 
+test("a pose made for a clanker answers only a panel a clanker joined, and there wins its face", () => {
+	const pat = pose("warm-patting-clanker");
+	assert.deepEqual(pat.companion, { x: 0.56, y: 0.431, w: 0.44, h: 0.338 });
+	assert.equal(pat.gestures[0].name, "companion", "framing keeps its box in view");
+	assert.equal(pat.gestures[0].primary, true);
+	for (const seed of ["a", "b", "c", "d", "e"]) {
+		assert.notEqual(choosePose(POSES, { expression: "warm" }, "", seed).id, "warm-patting-clanker", "never without a clanker");
+		assert.equal(choosePose(POSES, { expression: "warm", companion: true }, "", seed).id, "warm-patting-clanker", "first with one");
+		assert.equal(choosePose(POSES, { expression: "exasperated", companion: true }, "", seed).id, "exasperated-pointing-clanker");
+	}
+	assert.notEqual(choosePose(POSES, { pose: "warm-patting-clanker", expression: "warm" }).id, "warm-patting-clanker", "named without a clanker, another of its face");
+	const report = [
+		{ kind: "worker", id: "w#w0", text: "Docs tidied.", harness: "pi", title: "Docs", signal: "DONE" },
+		{ kind: "assistant", id: "r", text: "Good work, little one.", streaming: false, answers: "follow", expression: "warm" },
+	];
+	assert.equal(composeStrip(panels(report), { running: false }, POSES, { sides: {}, poseIds: {}, livePoses: {} })[0].pose.id, "warm-patting-clanker", "a worker's panel");
+	const chat = [user("u", "hi"), { ...june("r2", "Good to see you."), expression: "warm", pose: "warm-patting-clanker", side: "left" }];
+	assert.notEqual(composeStrip(panels(chat), { running: false }, POSES, { sides: {}, poseIds: {}, livePoses: {} })[0].pose.id, "warm-patting-clanker", "not in a panel without one, even named");
+});
+
+test("a pose made for a clanker puts it in its box, facing June, the words clear of it and its balloon's tail at its eye", () => {
+	const companion = clankerArt(CLANKERS, "pi", "proud");
+	for (const id of ["warm-patting-clanker", "exasperated-pointing-clanker"]) for (const width of [360, 600, 900]) for (const side of ["left", "right"]) {
+		const p = pose(id);
+		const m = metrics(width);
+		const sizes = [{ kind: "worker", w: Math.min(330, m.workerWidth), h: 90 }, { kind: "june", w: Math.min(300, m.textWidth), h: 110 }];
+		const { layout: l } = panelLayout({ panel: { side, pose: p, elements: [{ kind: "worker" }, { kind: "june" }] }, width, sizes, companion });
+		const c = l.companion;
+		const at = `${id} ${width} ${side}`;
+		assert.equal(c.posed, true, `${at}: posed`);
+		const b = p.companion;
+		const box = { x: l.art.x + (l.mirror ? 1 - b.x - b.w : b.x) * l.art.w, y: l.art.y + b.y * l.art.h, w: b.w * l.art.w, h: b.h * l.art.h };
+		assert.ok(inside({ x: c.x, y: c.y, w: c.size, h: c.size }, { x: box.x - 1, y: box.y - 1, w: box.w + 2, h: box.h + 2 }), `${at}: in its box`);
+		assert.ok(inside(c.body, { x: 0, y: 0, w: width, h: l.height }), `${at}: its body in the panel`);
+		assert.ok(!overlaps(c.body, l.face), `${at}: clear of her face`);
+		assert.ok(l.face.x >= 0 && l.face.x + l.face.w <= width, `${at}: her face in the panel`);
+		const toward = c.eye.x > l.face.x + l.face.w / 2;
+		assert.equal(toward, side === "left", `${at}: on her open side`);
+		assert.equal(c.mirror, toward === (companion.facing !== "left"), `${at}: facing her`);
+		for (const e of l.elements) assert.ok(!overlaps(c.body, e), `${at}: the words clear of it`);
+		const tail = l.elements[0].tail;
+		assert.ok(tail, `${at}: its balloon has a tail`);
+		const tip = { x: l.elements[0].x + tail.tip.x, y: l.elements[0].y + tail.tip.y };
+		assert.ok(Math.hypot(tip.x - c.eye.x, tip.y - c.eye.y) < Math.hypot(l.elements[0].x + l.elements[0].w / 2 - c.eye.x, l.elements[0].y + l.elements[0].h / 2 - c.eye.y), `${at}: toward its eye`);
+	}
+	// Its box out of view: the clanker keeps its usual slot.
+	const lost = Object.assign({}, pose("warm-patting-clanker"), { companion: { x: 0.6, y: 0.95, w: 0.4, h: 0.05 }, gestures: [] });
+	const l = plan({ width: 900, side: "left", pose: lost, elements: [{ kind: "worker", w: 300, h: 90 }, { kind: "june", w: 300, h: 110 }], companion });
+	assert.equal(l.companion.posed, undefined);
+	assert.equal(l.companion.size, metrics(900).companion);
+});
+
 test("the phone lays out the worker's clanker with its art's url", async () => {
 	const phone = await import("../android/js/june.mjs?clankers");
 	phone.setArt(manifest, null);

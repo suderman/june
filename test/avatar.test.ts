@@ -107,6 +107,9 @@ test("a bad pose names each problem, and a base set's poses need an idle one", (
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { waving: { ...good, added: "yesterday" } } }), /added must be an ISO 8601 time/);
 	assert.doesNotThrow(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { waving: { ...good, figure: [0.263, 0.051, 0.479, 0.748] } } }), "where her drawn figure lies");
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { waving: { ...good, figure: [0.5, 0.5, 0.8, 0.1] } } } as never), /figure must be/);
+	assert.doesNotThrow(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { patting: { ...good, companion: [0.56, 0.43, 0.44, 0.34] } } }), "where a clanker goes beside her");
+	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { patting: { ...good, companion: [0.7, 0.43, 0.44, 0.34] } } } as never), /companion must be/);
+	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { patting: { ...good, activity: "working", companion: [0.5, 0.4, 0.4, 0.3] } } } as never), /a pose with a clanker is a reaction/);
 	assert.deepEqual(POSE_ACTIVITIES, ["thinking", "working", "watching"]);
 	assert.throws(
 		() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { "idle-working": { ...good, expression: "idle", activity: "working" } } }, { base: true }),
