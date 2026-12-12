@@ -37,35 +37,37 @@ export function harnessName(agent) {
 	return HARNESS_ALIASES[name] ?? name;
 }
 
-/**
- * A set's clankers from its manifest, files as urls under `base`, or null when it has none: { size, facing, states,
- * harnesses: { name: { state: url } } }.
- */
+const DEFAULT_GEOMETRY = { eye: [0.5, 0.44], body: [0.2, 0.18, 0.6, 0.6] };
+
+/** A set's clankers, with each image's URL and geometry under its harness and state, or null when absent. */
 export function readClankers(manifest, base) {
 	const c = manifest && manifest.clankers;
 	if (!c || typeof c.harnesses !== "object" || c.harnesses === null) return null;
+	const size = Array.isArray(c.size) ? c.size : [400, 400];
+	const facing = c.facing === "left" ? "left" : "right";
 	const harnesses = {};
 	for (const name of Object.keys(c.harnesses)) {
 		const set = c.harnesses[name] ?? {};
 		harnesses[name] = {};
-		for (const state of Object.keys(set)) if (set[state] && typeof set[state].file === "string") harnesses[name][state] = base + set[state].file;
+		for (const state of Object.keys(set)) {
+			const file = set[state]?.file;
+			if (typeof file !== "string") continue;
+			const geometry = c.states?.[state] ?? DEFAULT_GEOMETRY;
+			harnesses[name][state] = { url: base + file, size, facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body };
+		}
 	}
-	return { size: Array.isArray(c.size) ? c.size : [400, 400], facing: c.facing === "left" ? "left" : "right", states: c.states ?? {}, harnesses };
+	return { harnesses };
 }
 
-/** Sets' clankers merged, the first set winning each harness's state; the first set's geometry. Null when none has any. */
+/** Merge each harness's states in priority order, keeping the winning image's metadata. */
 export function mergeClankers(sets) {
 	const present = sets.filter((s) => s);
 	if (present.length === 0) return null;
 	const harnesses = {};
 	for (const set of present.slice().reverse())
 		for (const name of Object.keys(set.harnesses)) harnesses[name] = Object.assign({}, harnesses[name] ?? {}, set.harnesses[name]);
-	const states = {};
-	for (const set of present.slice().reverse()) Object.assign(states, set.states);
-	return { size: present[0].size, facing: present[0].facing, states, harnesses };
+	return { harnesses };
 }
-
-const DEFAULT_GEOMETRY = { eye: [0.5, 0.44], body: [0.2, 0.18, 0.6, 0.6] };
 
 /**
  * A worker's clanker in `state`, from merged clankers: its harness's art, else the generic set's, in that state, else
@@ -77,11 +79,10 @@ export function clankerArt(clankers, harness, state) {
 	const order = [own, GENERIC.name].filter((name, i, all) => name && all.indexOf(name) === i && clankers.harnesses[name]);
 	for (const want of [state, "idle"]) {
 		for (const name of order) {
-			const url = clankers.harnesses[name][want];
-			if (!url) continue;
-			const geometry = clankers.states[want] ?? DEFAULT_GEOMETRY;
+			const art = clankers.harnesses[name][want];
+			if (!art?.url) continue;
 			const meant = CLANKER_STATES[state] ?? CLANKER_STATES.idle;
-			return { url, harness: name, state: want, size: clankers.size, facing: clankers.facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body, marks: (CLANKER_STATES[want] ?? { marks: [] }).marks, sound: meant.sound };
+			return Object.assign({}, art, { harness: name, state: want, marks: (CLANKER_STATES[want] ?? { marks: [] }).marks, sound: meant.sound });
 		}
 	}
 	return null;

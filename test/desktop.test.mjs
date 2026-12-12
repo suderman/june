@@ -2232,6 +2232,16 @@ test("the terminal's NORMAL keys are June's until i or a, and h and l stop at th
 // Clankers in the comic (desktop/clankers.mjs): a worker's own headline brings its clanker into the panel June answers in.
 const worker = (id, text = "Docs tidied.", harness = "pi", signal = "EVAL") => ({ kind: "worker", id, text, harness, title: "Tidy the docs", signal });
 const CLANKERS = mergeClankers([readClankers(manifest, "file:///set/")]);
+const PERSONAL_CLANKERS = { clankers: {
+	size: [1024, 1024],
+	facing: "left",
+	states: { reporting: { eye: [0.42, 0.35], body: [0.26, 0.21, 0.47, 0.51] } },
+	harnesses: {
+		generic: { reporting: { file: "generic/reporting.png" } },
+		pi: { reporting: { file: "pi/reporting.png" } },
+		pax: { idle: { file: "pax/idle.png" } },
+	},
+} };
 
 test("a worker's headline opens its own panel, its clanker's state from the task's signal, and June's answer joins it", () => {
 	const strip = panels([user("1"), june("2"), worker("3#w0", "Build fixed.", "claude-code", "DONE"), june("4", "Well done.")]);
@@ -2251,10 +2261,30 @@ test("the base set has every clanker state for the gray generic set and every ha
 	assert.deepEqual(clankerArt(CLANKERS, "pi", "proud").marks, ["sparkle"]);
 	assert.equal(clankerArt(CLANKERS, "", "reporting").harness, "generic", "no Herdr link: the generic clanker");
 	assert.equal(clankerArt(CLANKERS, "hermes", "reporting").url, "file:///set/clankers/generic/reporting.svg", "a harness without art: generic");
-	const own = mergeClankers([{ size: [400, 400], facing: "right", states: {}, harnesses: { pi: { idle: "mine/pi.png" } } }, readClankers(manifest, "base/")]);
-	assert.equal(clankerArt(own, "pi", "proud").url, "base/clankers/pi/proud.svg", "the base set's state before another set's idle");
-	assert.equal(clankerArt(own, "pi", "idle").url, "mine/pi.png", "the first set wins its state");
 	assert.equal(clankerArt(null, "pi", "idle"), null);
+});
+
+test("a clanker's selected image keeps its source's facing, size and geometry", () => {
+	const personal = readClankers(PERSONAL_CLANKERS, "mine/");
+	const base = readClankers(manifest, "base/");
+	const mixed = mergeClankers([personal, base]);
+	for (const [design, state, url, source] of [
+		["pi", "reporting", "mine/pi/reporting.png", PERSONAL_CLANKERS.clankers],
+		["pi", "working", "base/clankers/pi/working.svg", manifest.clankers],
+		["opencode", "reporting", "base/clankers/opencode/reporting.svg", manifest.clankers],
+		["pax", "reporting", "mine/generic/reporting.png", PERSONAL_CLANKERS.clankers],
+		["pax", "idle", "mine/pax/idle.png", PERSONAL_CLANKERS.clankers],
+	]) {
+		const art = clankerArt(mixed, design, state);
+		const { eye = [0.5, 0.44], body = [0.2, 0.18, 0.6, 0.6] } = source.states[state] ?? {};
+		assert.deepEqual([art.url, art.facing, art.size, art.eye, art.body], [url, source.facing, source.size, eye, body], `${design} ${state}`);
+	}
+	const minimal = readClankers({ clankers: { harnesses: { pi: { idle: { file: "idle.png" } } } } }, "older/");
+	const idle = clankerArt(mergeClankers([minimal, personal, base]), "pi", "unknown");
+	assert.deepEqual([idle.url, idle.state, idle.facing, idle.size, idle.eye, idle.body], [
+		"older/idle.png", "idle", "right", [400, 400], [0.5, 0.44], [0.2, 0.18, 0.6, 0.6],
+	]);
+	assert.equal(clankerArt(mergeClankers([base, personal]), "pi", "reporting").url, "base/clankers/pi/reporting.svg");
 });
 
 test("a worker's clanker hovers clear of June and the words, facing her, its balloon's tail at its eye, at desktop and phone widths", () => {
@@ -2392,6 +2422,20 @@ test("the phone lays out the worker's clanker with its art's url", async () => {
 	assert.equal(laid.companion.url, "clankers/claude/proud.svg");
 	assert.ok(laid.elements[0].path.startsWith("M"), "an outline for the worker's balloon");
 	assert.deepEqual(laid.companion.marks.map((mark) => mark.kind), ["sparkle"]);
+
+	phone.setArt(manifest, PERSONAL_CLANKERS);
+	for (const [harness, signal, url, facing] of [
+		["pi", "EVAL", "daemon:pi/reporting.png", "left"],
+		["pi", "PROG", "clankers/pi/working.svg", "right"],
+		["opencode", "EVAL", "clankers/opencode/reporting.svg", "right"],
+	]) {
+		const [mixed] = phone.panels([worker("4#w0", "Docs tidied.", harness, signal), june("5", "Well done.")], { running: false }, false);
+		for (const width of [900, 360]) for (const side of ["left", "right"]) {
+			const result = phone.layout(Object.assign({}, mixed, { side }), width, sizes, 0, -1, null, false);
+			assert.equal(result.companion.url, url);
+			assert.equal(result.companion.mirror, side !== facing, `${harness} ${signal} at ${width} on the ${side}`);
+		}
+	}
 });
 
 test("a clanker's balloon is its own: zigzag and chamfered, its tail a kinked bolt to the tip, in its harness's colours", () => {
