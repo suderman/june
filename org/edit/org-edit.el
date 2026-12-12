@@ -431,7 +431,13 @@ Coding workers must not set AUTO; that permission lives in instructions."
              (org-id-get-create)
              ;; The drawer decides where and how it runs; tags are left as they are.
              (if agent
-                 (org-entry-put nil "AGENT" agent)
+                 ;; AGENTS wins over AGENT in the dispatcher, so a new agent replaces
+                 ;; the whole list; a different worker also starts fresh.
+                 (let ((old (or (org-entry-get nil "AGENTS") (org-entry-get nil "AGENT"))))
+                   (unless (equal (split-string (or old "")) (list agent))
+                     (org-edit--retire-sessions))
+                   (org-entry-delete nil "AGENTS")
+                   (org-entry-put nil "AGENT" agent))
                (unless (or (org-entry-get nil "AGENT") (org-entry-get nil "AGENTS"))
                  (org-entry-put nil "AGENT" (org-dispatch--default "agent" "pi"))))
              (org-entry-put nil "HOST" host)
@@ -474,6 +480,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
            (setq result `((id . ,(org-entry-get nil "ID"))
                           (title . ,(org-get-heading t t t t))
                           (host . ,host)
+                          (agents . ,(vconcat (split-string (or (org-entry-get nil "AGENTS") (org-entry-get nil "AGENT") ""))))
                           (depends . ,(vconcat (split-string (or (org-entry-get nil "DEPENDS") ""))))
                           (written . ,(if replay :false t)))))))
      request))
@@ -1129,6 +1136,21 @@ The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
     (error "resolve the file's Syncthing conflict copies first"))
   file)
 
+(defun org-edit--retire-sessions ()
+  "Keep the task's linked sessions from receiving work again.
+The dispatcher resumes the newest linked session of the chosen harness, so a
+new worker would otherwise reopen another clanker's session. They stay linked."
+  (let ((section (org-dispatch--section-bounds "Sessions")) sessions)
+    (when section
+      (save-excursion
+        (goto-char (car section))
+        (while (re-search-forward "herdr:[^/ \n]+/[^: \n]+:\\([0-9a-f-]\\{36\\}\\)" (cdr section) t)
+          (push (match-string 1) sessions))))
+    (when sessions
+      (org-entry-put nil "JUNE_STOP_SESSIONS"
+        (string-join (delete-dups (append (split-string (or (org-entry-get nil "JUNE_STOP_SESSIONS") ""))
+                                          (nreverse sessions))) " ")))))
+
 (defun org-edit-reassign-task ()
   "Change who runs a queued AUTO task: JSON with revision, request, note and agents.
 Writes AGENTS in place of AGENT under the dispatcher lock, appends the change to
@@ -1167,18 +1189,7 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
            ;; says one thing, as a newly queued roster task does.
            (org-entry-put nil "AGENTS" (string-join agents " "))
            (org-entry-delete nil "AGENT")
-           ;; The dispatcher resumes the newest linked session of the chosen harness.
-           ;; A new worker starts fresh rather than reopening another clanker's session.
-           (let ((section (org-dispatch--section-bounds "Sessions")) sessions)
-             (when section
-               (save-excursion
-                 (goto-char (car section))
-                 (while (re-search-forward "herdr:[^/ \n]+/[^: \n]+:\\([0-9a-f-]\\{36\\}\\)" (cdr section) t)
-                   (push (match-string 1) sessions))))
-             (when sessions
-               (org-entry-put nil "JUNE_STOP_SESSIONS"
-                 (string-join (delete-dups (append (split-string (or (org-entry-get nil "JUNE_STOP_SESSIONS") ""))
-                                                   (nreverse sessions))) " "))))
+           (org-edit--retire-sessions)
            (org-entry-delete nil "JUNE_REASSIGN")
            (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--append "Dialog" (org-dispatch--entry "June"

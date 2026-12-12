@@ -1297,6 +1297,29 @@ test("reassign changes only who runs a queued task: a future one cannot launch e
 	assert.match(await readFile(f.project, "utf8"), /Reassigned from pax to claude pi\./);
 });
 
+test("resuming with a new agent replaces the whole worker list, so the dispatcher wakes that agent and starts it fresh", { skip: !hasEmacs }, async (t) => {
+	const f = await reassignFixture();
+	t.after(f.cleanup);
+	const original = removableTask("EVAL").replace(":AGENT: pi\n", ":AGENTS: pi pax\n:AGENT: pax\n");
+	await writeFile(f.project, original);
+	const resume = { file: request.file, heading: "id:resume123", expected: "EVAL" as const, host: "kit" };
+	const result = await f.dispatch.resume({ ...resume, agent: "pax", note: "Jon asked Pax to take over from pi.", key: "inst:handoff1" }, idleHerdr);
+	assert.deepEqual([result.written, result.agents], [true, ["pax"]], "the result names who will run it");
+	const changed = await readFile(f.project, "utf8");
+	assert.doesNotMatch(changed, /^:AGENTS:/m, "the stale list no longer outranks the chosen agent");
+	assert.match(changed, /^:AGENT: +pax$/m);
+	assert.match(changed, /^:JUNE_STOP_SESSIONS: +01a1176c-3aa6-7717-a4c6-eaa0aa0a0833$/m, "the new worker does not reopen the earlier session");
+	assert.match(changed, /^- \[\[herdr:kit\/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@w9:p1\]\[old run\]\]$/m, "which stays linked");
+	const roster = execFileSync("emacs", ["-Q", "--batch", "-l", f.options.env.ORG_DISPATCH_EL, "--eval",
+		`(prin1 (mapcar (lambda (task) (plist-get task :roster)) (org-dispatch--tasks (list ${JSON.stringify(f.project)}))))`], f.options).trim();
+	assert.equal(roster, '(("pax"))');
+
+	await writeFile(f.project, removableTask("EVAL"));
+	const same = await f.dispatch.resume({ ...resume, agent: "pi", note: "Jon asked pi to continue.", key: "inst:handoff2" }, idleHerdr);
+	assert.deepEqual(same.agents, ["pi"]);
+	assert.doesNotMatch(await readFile(f.project, "utf8"), /^:JUNE_STOP_SESSIONS:/m, "the same agent may resume its own session");
+});
+
 test("reassign refuses claimed, active, remote, stale and unknown cases without writing", { skip: !hasEmacs }, async (t) => {
 	const f = await reassignFixture();
 	t.after(f.cleanup);
