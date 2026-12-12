@@ -1,6 +1,7 @@
 // Recognize faces in a byte-identical asset already in the user's Immich library. The search sends a checksum
 // only, and names come from Immich's existing face assignments. A watch pings the server so lookups can skip it
-// while it is down.
+// while it is down. The checksum is of the original file a client read before shrinking the picture, when the client
+// sent one (submit's `imageSources`), else of the attached bytes.
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -39,29 +40,63 @@ function captureTimestamp(value: unknown): string | undefined {
 	return Number.isFinite(instant.getTime()) ? instant.toISOString() : undefined;
 }
 
-/** Look up one exact match. A face lookup failure can still return verified capture metadata. */
+const SHA1_HEX = /^[0-9a-f]{40}$/;
+
+/**
+ * Each image's source checksum from a submit's `imageSources`, as Immich's base64 SHA-1, or undefined where there is
+ * none. An absent field is no sources. A field that is not one null or `{ sha1 }` per image throws, and the caller then
+ * looks up the attached bytes as for a client that sent none, so a damaged field never pairs a photo with another's.
+ */
+export function imageSources(value: unknown, count: number): (string | undefined)[] {
+	if (value === undefined) return Array.from({ length: count }, () => undefined);
+	if (!Array.isArray(value) || value.length !== count) throw new Error("imageSources must have one entry per image");
+	return value.map((source) => {
+		if (source === null) return undefined;
+		if (typeof source !== "object" || Array.isArray(source) || Object.keys(source).length !== 1 || typeof source.sha1 !== "string" || !SHA1_HEX.test(source.sha1)) {
+			throw new Error("imageSources entries must be null or { sha1 } with 40 lowercase hex digits");
+		}
+		return Buffer.from(source.sha1, "hex").toString("base64");
+	});
+}
+
+/**
+ * Look up one exact match. A face lookup failure can still return verified capture metadata. `source` is the original
+ * file's checksum (from imageSources); without it the attached bytes are looked up.
+ */
 export async function scan(
 	immich: Immich,
 	image: ImageContent,
-	options: { fetch?: typeof fetch; warn?: (error: Error) => void } = {},
+	options: { fetch?: typeof fetch; warn?: (error: Error) => void; source?: string } = {},
 ): Promise<Seen | undefined> {
 	const get = options.fetch ?? fetch;
 	const read = async (path: "/search/metadata" | `/faces?id=${string}`, body?: string) => {
 		const method = body === undefined ? "GET" : "POST";
-		const response = await get(`${immich.url}/api${path}`, {
-			method,
-			redirect: "error",
-			headers: { "x-api-key": immich.key, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
-			body,
-			signal: AbortSignal.timeout(10_000),
-		});
-		if (response.redirected) throw new Error(`Immich ${method} ${path.split("?")[0]}: redirected response`);
-		if (response.status !== 200) throw new Error(`Immich ${method} ${path.split("?")[0]}: HTTP ${response.status}`);
-		return readJson(response);
+		const where = `Immich ${method} ${path.split("?")[0]}`;
+		let response: Response;
+		try {
+			response = await get(`${immich.url}/api${path}`, {
+				method,
+				redirect: "error",
+				headers: { "x-api-key": immich.key, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+				body,
+				signal: AbortSignal.timeout(10_000),
+			});
+		} catch (error) {
+			throw new Error(`${where}: ${failure(error, "request failed")}`);
+		}
+		if (response.redirected) throw new Error(`${where}: redirected response`);
+		if (response.status !== 200) throw new Error(`${where}: HTTP ${response.status}`);
+		let text: string;
+		try {
+			text = await response.text();
+		} catch (error) {
+			throw new Error(`${where}: ${failure(error, "response read failed")}`);
+		}
+		return readJson(text);
 	};
 	let original: Original | undefined;
 	try {
-		const checksum = createHash("sha1").update(Buffer.from(image.data, "base64")).digest("base64");
+		const checksum = options.source ?? createHash("sha1").update(Buffer.from(image.data, "base64")).digest("base64");
 		const found = await read("/search/metadata", JSON.stringify({
 			filter: { checksum: { eq: checksum }, trashedAt: { eq: null }, type: { eq: "IMAGE" } },
 			size: 2,
@@ -108,9 +143,32 @@ export async function scan(
 	}
 }
 
-async function readJson(response: Response): Promise<any> {
-	const text = await response.text();
-	const value = JSON.parse(text);
+/**
+ * What kind of transport or body-read failure this was, from a fixed list. The error's own text is never used: it reaches
+ * the daemon's log, and an error raised while reading or relaying a response can quote what it carried.
+ */
+function failure(error: unknown, otherwise: string): string {
+	try {
+		const { name, cause } = (error ?? {}) as { name?: unknown; cause?: { message?: unknown } };
+		if (name === "TimeoutError") return "timed out";
+		if (name === "AbortError") return "aborted";
+		// Native fetch's refusal under redirect: "error" (Node 22 and 24).
+		if (cause?.message === "unexpected redirect") return "redirect refused";
+	} catch {
+		// A thrown value whose properties throw is classified no further.
+	}
+	return otherwise;
+}
+
+function readJson(text: string): any {
+	// JSON.parse's errors quote the text around the fault, which can hold a checksum or other response content, and
+	// they reach the daemon's log; so each failure here gets a fixed message.
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		throw new Error("Immich response is not valid JSON");
+	}
 	// JSON.parse keeps the last repeated key, including on the nested asset with the ID and checksum.
 	const objects: Set<string>[] = [];
 	for (const [token, key] of text.matchAll(/("(?:[^"\\]|\\.)*")\s*:?|[{}]/g)) {
@@ -118,6 +176,7 @@ async function readJson(response: Response): Promise<any> {
 		else if (token === "}") objects.pop();
 		else if (token.endsWith(":")) {
 			const keys = objects.at(-1)!;
+			// The whole text parsed above, so each of its keys parses too.
 			const name = JSON.parse(key);
 			if (keys.has(name)) throw new Error("Immich response has repeated JSON fields");
 			keys.add(name);

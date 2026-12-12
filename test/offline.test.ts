@@ -101,6 +101,117 @@ test("the device's clock is checked for type only, and a wrong clock is correcte
 	assert.deepEqual([lateBy(40 * M), lateBy(2 * H), lateBy(50 * H)], ["40 min", "2 h", "2 d 2 h"]);
 });
 
+test("each picture's original checksum reaches only the read-only Immich lookup, in order, and a damaged or absent list looks up the attached bytes", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	// Two synthetic originals the library holds; what the client attaches is a smaller re-encoding with other bytes.
+	const sha1 = (bytes: Buffer, encoding: "hex" | "base64") => createHash("sha1").update(bytes).digest(encoding);
+	const originalA = Buffer.from("synthetic original A, 4032x3024, before the phone shrank it");
+	const originalB = Buffer.from("synthetic original B, 4032x3024, before the phone shrank it");
+	const resized = sha1(Buffer.from(PNG, "base64"), "base64");
+	const [hexA, hexB, b64A, b64B] = [sha1(originalA, "hex"), sha1(originalB, "hex"), sha1(originalA, "base64"), sha1(originalB, "base64")];
+	assert.notEqual(b64A, resized);
+	const library = new Map([
+		[b64A, { asset: { id: randomUUID(), checksum: b64A, isTrashed: false, type: "IMAGE" }, name: "Sam" }],
+		[b64B, { asset: { id: randomUUID(), checksum: b64B, isTrashed: false, type: "IMAGE" }, name: "Mum" }],
+	]);
+	const looked: string[] = [];
+	const routes: string[] = [];
+	// Once set, Immich answers B's lookup and every face read with broken JSON that holds B's checksum or a private marker,
+	// and drops the connection partway through its answer about the attached bytes.
+	let broken = false;
+	const immich = createServer(async (req, res) => {
+		res.setHeader("content-type", "application/json");
+		if (req.method === "GET" && req.url === "/api/server/ping") return res.end(JSON.stringify({ res: "pong" }));
+		routes.push(`${req.method} ${String(req.url).replace(/id=.*/, "id=")}`);
+		if (req.method === "POST" && req.url === "/api/search/metadata") {
+			const chunks: Buffer[] = [];
+			for await (const chunk of req) chunks.push(chunk);
+			const checksum = JSON.parse(Buffer.concat(chunks).toString()).filter?.checksum?.eq;
+			looked.push(checksum);
+			const hit = library.get(checksum);
+			if (broken && checksum === b64B) return res.end(`{"assets":{"count":1,"items":[{"checksum":x${b64B}}]}}`);
+			if (broken && checksum === resized) {
+				res.writeHead(200, { "content-length": "1000" });
+				return res.write(`{"assets":{"items":[{"checksum":"${b64B}","name":"PRIVATE-MARKER"`, () => res.destroy());
+			}
+			return res.end(JSON.stringify({ assets: { count: hit ? 1 : 0, items: hit ? [hit.asset] : [], nextCursor: null, nextPage: null } }));
+		}
+		const hit = [...library.values()].find((h) => req.method === "GET" && req.url === `/api/faces?id=${h.asset.id}`);
+		if (hit && broken) return res.end(`[{"id":"${randomUUID()}","person":{"name":PRIVATE-MARKER ${hit.name}}}]`);
+		if (hit) return res.end(JSON.stringify([{ id: randomUUID(), person: { name: hit.name } }]));
+		return res.writeHead(405).end();
+	});
+	await new Promise<void>((resolve) => immich.listen(0, "127.0.0.1", resolve));
+	t.after(() => immich.close());
+	const secrets = { IMMICH_URL: `http://127.0.0.1:${(immich.address() as { port: number }).port}`, IMMICH_API_KEY: "test" };
+	const asked: string[] = [];
+	const faux = fauxProvider({ models: [{ id: "faux-1", input: ["text", "image"] }] });
+	faux.setResponses(Array.from({ length: 4 }, () => (ctx: TranscriptContext) => (asked.push(JSON.stringify(ctx.messages.filter((m) => m.role === "user").at(-1))), fauxAssistantMessage("ok"))));
+	const logged: string[] = [];
+	const daemon = await openTestDaemon({ ...tmp, faux, secrets, logSink: (_level, line) => logged.push(line) });
+	t.after(() => daemon.close());
+	await until(async () => (await readdir(tmp.paths.state)).includes("immich.json") && (await import("node:fs")).readFileSync(join(tmp.paths.state, "immich.json"), "utf8").includes('"up":true'));
+	const send = async (requestId: string, extra: Record<string, unknown>) => {
+		const reply = await request(tmp.paths.socket, { op: "submit", requestId, text: "who?", images: [IMAGE, IMAGE, IMAGE], source: "app", whenBusy: "followUp", ...extra });
+		assert.equal(reply.type, "accepted", JSON.stringify(reply));
+		await until(async () => asked.length > 0 && !(await daemon.status()).busy);
+		const prompt = asked.at(-1)!;
+		asked.length = 0;
+		const lookups = looked.splice(0);
+		return { prompt, lookups };
+	};
+
+	// Sources for the first and third pictures, none for the second (a screenshot): each lookup asks about its own photo.
+	const sourced = await send("out-src1", { imageSources: [{ sha1: hexA }, null, { sha1: hexB }] });
+	assert.deepEqual(sourced.lookups.sort(), [b64A, b64B, resized].sort());
+	assert.match(sourced.prompt, /recognized in photo 1: Sam\./);
+	assert.match(sourced.prompt, /recognized in photo 3: Mum\./);
+	assert.doesNotMatch(sourced.prompt, /photo 2/);
+	// Reordered pictures carry their checksums with them.
+	const reordered = await send("out-src2", { imageSources: [{ sha1: hexB }, { sha1: hexA }, null] });
+	assert.match(reordered.prompt, /recognized in photo 1: Mum\./);
+	assert.match(reordered.prompt, /recognized in photo 2: Sam\./);
+	// A list that does not pair one entry with each picture is dropped whole: the attached bytes are looked up, as for
+	// an older client, and the message still goes.
+	for (const [id, imageSources] of [["out-bad1", [{ sha1: hexA }]], ["out-bad2", [{ sha1: hexA.toUpperCase() }, null, null]], ["out-bad3", [{ sha1: hexA, extra: 1 }, null, null]], ["out-bad4", { sha1: hexA }]] as const) {
+		faux.setResponses([(ctx: TranscriptContext) => (asked.push(JSON.stringify(ctx.messages.filter((m) => m.role === "user").at(-1))), fauxAssistantMessage("ok"))]);
+		const damaged = await send(id, { imageSources });
+		assert.deepEqual(damaged.lookups, [resized, resized, resized], id);
+		assert.doesNotMatch(damaged.prompt, /recognized/, id);
+	}
+	assert.equal(logged.filter((line) => line.includes("immich_sources_ignored")).length, 4);
+	// An older client sends no list: the attached bytes, as before.
+	faux.setResponses([(ctx: TranscriptContext) => (asked.push(JSON.stringify(ctx.messages.filter((m) => m.role === "user").at(-1))), fauxAssistantMessage("ok"))]);
+	assert.deepEqual((await send("out-legacy", {})).lookups, [resized, resized, resized]);
+
+	// Broken JSON and a dropped connection from Immich log fixed warnings that quote neither checksums nor response text,
+	// and A's verified date survives its broken face read. The failed scans mark Immich down, so this comes last.
+	Object.assign(library.get(b64A)!.asset, { fileCreatedAt: "2020-05-17T02:13:05.000Z" });
+	broken = true;
+	faux.setResponses([(ctx: TranscriptContext) => (asked.push(JSON.stringify(ctx.messages.filter((m) => m.role === "user").at(-1))), fauxAssistantMessage("ok"))]);
+	const malformed = await send("out-broken", { imageSources: [{ sha1: hexA }, { sha1: hexB }, null] });
+	assert.match(malformed.prompt, /matched this photo to one taken/);
+	assert.doesNotMatch(malformed.prompt, /recognized|PRIVATE|MARKER/);
+	const failures = logged.filter((line) => line.includes("immich_scan_failed"));
+	assert.deepEqual(failures.map((line) => line.replace(/^.*immich_scan_failed /, "")).sort(), [
+		'error="Immich POST /search/metadata: response read failed"',
+		'error="Immich response is not valid JSON"',
+		'error="Immich response is not valid JSON"',
+	], failures.join("\n"));
+	assert.ok(!failures.some((line) => [b64B, hexB].some((c) => [...Array(c.length - 5).keys()].some((i) => line.includes(c.slice(i, i + 6))))), "no checksum fragment in the warnings");
+	assert.ok(!logged.some((line) => /PRIVATE|MARKER/.test(line)), "no response text in the log");
+
+	// Only the read-only routes, and the checksums stay out of the model's input, the conversation's records and the log.
+	assert.ok(routes.every((r) => r === "POST /api/search/metadata" || r === "GET /api/faces?id="), routes.join(", "));
+	const records = JSON.stringify((await daemon.root.context(BG)).entries);
+	for (const secret of [hexA, hexB, b64A, b64B, hexA.toUpperCase()]) {
+		assert.ok(!records.includes(secret), "not in Durable");
+		assert.ok(!logged.some((line) => line.includes(secret)), "not in the log");
+	}
+	assert.ok(!sourced.prompt.includes(hexA) && !reordered.prompt.includes(hexB), "not in the prompt");
+});
+
 test("a retry is answered before validation, saving and Immich, across a restart, after a lost acknowledgement and a switch to a text-only model", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -24,6 +25,43 @@ test("attach.sh reads a picture as a small JPEG, any other file as itself, and s
 	assert.equal(Buffer.from(items[0].data, "base64").subarray(0, 2).toString("hex"), "ffd8", "the picture is a JPEG now");
 	assert.equal(Buffer.from(items[1].data, "base64").toString(), "buy milk\n");
 	assert.deepEqual(refused, [`${join(dir, "gone.pdf")}: not found`]);
+});
+
+test("attach.sh gives a picture its original file's checksum, which the shrunk JPEG does not share, and a pasted screenshot none", { skip: !tools }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-attach-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	// A synthetic 2400x1600 original with EXIF, made here, so the shrink changes its size and bytes.
+	const original = join(dir, "IMG_0001.jpg");
+	await run("magick", ["-size", "2400x1600", "gradient:red-blue", "-quality", "92", original]);
+	const plain = join(dir, "no extension");
+	await writeFile(plain, PNG);
+	const { readFile } = await import("node:fs/promises");
+	const sha1 = async (path) => createHash("sha1").update(await readFile(path)).digest("hex");
+	const runtime = join(dir, "runtime");
+	await run("mkdir", ["-m", "700", runtime]);
+	const [cmd, ...args] = readCommand(script, [original, plain, join(dir, "notes.txt")]);
+	await writeFile(join(dir, "notes.txt"), "milk\n");
+	const out = (await run(cmd, args, { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, XDG_RUNTIME_DIR: runtime } })).stdout;
+	const { items } = parse(out);
+	assert.deepEqual(items.map((i) => [i.kind, i.name, i.sha1]), [["picture", "IMG_0001.jpg", await sha1(original)], ["picture", "no extension.jpg", await sha1(plain)], ["file", "notes.txt", undefined]]);
+	assert.notEqual(createHash("sha1").update(Buffer.from(items[0].data, "base64")).digest("hex"), items[0].sha1, "the attachment is a re-encoding");
+	assert.deepEqual(await readdir(runtime), [], "the private copy is gone");
+	// A screenshot from the clipboard has no original file, so no checksum.
+	const bin = join(dir, "bin");
+	await run("mkdir", [bin]);
+	// The build sandbox has no /usr/bin/env: the fake names this bash itself.
+	const bash = (await run("bash", ["-c", "command -v bash"])).stdout.trim();
+	await writeFile(join(bin, "wl-paste"), `#!${bash}\nif [[ $1 == --list-types ]]; then echo image/png; else base64 -d <<<'${PNG.toString("base64")}'; fi\n`, { mode: 0o755 });
+	const pasted = parse((await run("bash", [script, "paste"], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })).stdout).items;
+	assert.deepEqual(pasted.map((i) => [i.kind, i.name, i.sha1]), [["picture", "screenshot.jpg", undefined]]);
+});
+
+test("a picture line's checksum is kept only when it is 40 lowercase hex digits, and a file line's never", () => {
+	const hex = "a".repeat(40);
+	const { items } = parse(`picture\ta.jpg\timage/jpeg\t3\tAAAA\t${hex}\npicture\tb.jpg\timage/jpeg\t3\tAAAA\t${hex.toUpperCase()}\npicture\tc.jpg\timage/jpeg\t3\tAAAA\t${hex}0\nfile\td.txt\ttext/plain\t3\tAAAA\t${hex}\n`);
+	assert.deepEqual(items.map((i) => [i.name, i.sha1]), [["a.jpg", hex], ["b.jpg", undefined], ["c.jpg", undefined], ["d.txt", undefined]]);
+	assert.deepEqual(payload(admit([], items).outbox).images[0], { type: "image", data: "AAAA", mimeType: "image/jpeg" }, "never in the images the model sees");
+	assert.deepEqual(replyPayload(items.slice(0, 1)), [{ name: "a.jpg", mimeType: "image/jpeg", data: "AAAA" }], "never in a task reply");
 });
 
 test("lines become attachments; a file too big is refused in words", () => {

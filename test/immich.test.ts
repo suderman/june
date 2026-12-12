@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { immichFrom, scan, seenNote, takenWhen, watchImmich } from "../src/immich.ts";
+import { createHash } from "node:crypto";
+import { imageSources, immichFrom, scan, seenNote, takenWhen, watchImmich } from "../src/immich.ts";
 import { TimelineFold } from "../src/timeline.ts";
 
 const image = { type: "image" as const, data: Buffer.from("jpeg bytes").toString("base64"), mimeType: "image/jpeg" };
@@ -69,6 +70,43 @@ test("an exact checksum match uses its EXIF and already-recognized faces in one 
 		{ method: "POST", path: "/api/search/metadata", key: "secret", body: JSON.stringify(searchBody) },
 		{ method: "GET", path: `/api/faces?id=${assetId}`, key: "secret", body: undefined },
 	]);
+});
+
+test("a client's source checksums are one null or 40-hex sha1 per image, as Immich's base64, and anything else is refused whole", () => {
+	const hex = createHash("sha1").update("synthetic original").digest("hex");
+	const b64 = createHash("sha1").update("synthetic original").digest("base64");
+	assert.deepEqual(imageSources(undefined, 2), [undefined, undefined]);
+	assert.deepEqual(imageSources([{ sha1: hex }, null], 2), [b64, undefined]);
+	for (const bad of [null, "x", [], [{ sha1: hex }], [{ sha1: hex }, null, null], [{ sha1: hex.toUpperCase() }, null], [{ sha1: hex.slice(1) }, null], [{ sha1: `${hex}0` }, null], [{ sha1: b64 }, null], [{ sha1: hex, size: 1 }, null], [[hex], null], [hex, null], [{}, null], [undefined, null]]) {
+		assert.throws(() => imageSources(bad, 2), /imageSources/, JSON.stringify(bad));
+	}
+});
+
+test("an original's checksum is looked up instead of the resized attachment's, and only an asset with that checksum matches", async () => {
+	const original = Buffer.from("synthetic 4032x3024 original the client read before shrinking it");
+	const source = createHash("sha1").update(original).digest("base64");
+	assert.notEqual(source, checksum, "the resized JPEG's digest differs from its original's");
+	const takenAt = "2019-07-04T20:23:11.000Z";
+	const found = { id: assetId, checksum: source, isTrashed: false, type: "IMAGE", exifInfo: { dateTimeOriginal: takenAt, city: "Sundre" } };
+	const fake = server({ search: Response.json(matches([found])), faces: Response.json([face(1, "Sam", 10)]) });
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, source }), { names: ["Sam"], unknown: 0, original: { takenAt, place: "Sundre", albums: [] } });
+	assert.deepEqual(JSON.parse(String(fake.calls[0]!.body)), { ...searchBody, filter: { ...searchBody.filter, checksum: { eq: source } } });
+	assert.equal(fake.calls.length, 2);
+
+	// Immich answering with another photo, such as the resized copy's own checksum, gives nothing and reads no faces.
+	for (const other of [{ ...found, checksum }, { ...found, checksum: source.toLowerCase() }]) {
+		const warned: Error[] = [];
+		const mismatch = server({ search: Response.json(matches([other])) });
+		assert.equal(await scan(immich, image, { fetch: mismatch.fetch, source, warn: (e) => warned.push(e) }), undefined);
+		assert.deepEqual(mismatch.calls.map((c) => c.path), ["/api/search/metadata"]);
+		assert.match(String(warned[0]?.message), /does not match the requested photo/);
+	}
+	// A miss or two matches for the original give no note.
+	for (const items of [[], [found, { ...found, id: otherId }]]) {
+		const fake2 = server({ search: Response.json(matches(items)) });
+		assert.deepEqual(await scan(immich, image, { fetch: fake2.fetch, source }), empty);
+		assert.equal(fake2.calls.length, 1);
+	}
 });
 
 test("face names carry no left-to-right claim when Immich mirrors an edit", async () => {
@@ -234,6 +272,134 @@ test("lookup failures leave any already verified metadata available", async () =
 	const gone = server({ faces: new Response(null, { status: 404 }) });
 	assert.equal(await scan(immich, image, { fetch: gone.fetch }), undefined, "with neither faces nor a date a failed match adds no note");
 	assert.equal(await scan(immich, image, { fetch: async () => { throw new Error("fixture timeout"); } }), undefined);
+});
+
+test("malformed Immich JSON warns with a fixed message that quotes no checksum or response content", async (t) => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	// A synthetic original's checksum, as a client sends it in imageSources, and markers standing in for private text.
+	const sourceHex = createHash("sha1").update("synthetic original before resizing").digest("hex");
+	const source = Buffer.from(sourceHex, "hex").toString("base64");
+	const fixed = ["Immich response is not valid JSON"];
+	const leaks = (warnings: string[]) => warnings.some((w) => /PRIVATE|MARKER/.test(w) || [source, sourceHex].some((c) => [...Array(c.length - 5).keys()].some((i) => w.includes(c.slice(i, i + 6)))));
+	const searches: [string, string][] = [
+		["leading text", `PRIVATE-MARKER ${source}`],
+		["unquoted checksum", `{"assets":{"count":1,"items":[{"checksum":x${source}}],"nextCursor":null}}`],
+		["text after an element", `{"assets":{"count":1,"items":[{"checksum":"${source}"} PRIVATE-MARKER]}}`],
+		["truncated", `{"assets":{"count":1,"items":[{"checksum":"${source}`],
+		["error page", `<html>PRIVATE-MARKER ${source}</html>`],
+	];
+	for (const [name, body] of searches) {
+		await t.test(`metadata search: ${name}`, async () => {
+			const fake = server({ search: new Response(body) });
+			const warnings: string[] = [];
+			assert.equal(await scan(immich, image, { fetch: fake.fetch, source, warn: (error) => warnings.push(error.message) }), undefined);
+			assert.deepEqual(fake.calls.map(({ path }) => path), ["/api/search/metadata"]);
+			assert.deepEqual(warnings, fixed);
+			assert.equal(leaks(warnings), false);
+		});
+	}
+	const sourced = { ...asset, checksum: source, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre" } };
+	const id = face(1, null, 0).id;
+	const faces: [string, string][] = [
+		["unquoted name", `[{"id":"${id}","person":{"name":PRIVATE-MARKER}}]`],
+		["truncated name", `[{"id":"${id}","person":{"name":"PRIVATE-MARKER`],
+		["text after the list", `[{"id":"${id}","person":null}] PRIVATE-MARKER ${source}`],
+	];
+	for (const [name, body] of faces) {
+		await t.test(`face lookup: ${name}`, async () => {
+			const fake = server({ search: Response.json(matches([sourced])), faces: new Response(body) });
+			const warnings: string[] = [];
+			assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, source, warn: (error) => warnings.push(error.message) }), {
+				...empty, original: { takenAt, place: "Sundre", albums: [] },
+			});
+			assert.deepEqual(fake.calls.map(({ method, path }) => `${method} ${path}`), ["POST /api/search/metadata", `GET /api/faces?id=${assetId}`]);
+			assert.deepEqual(warnings, fixed);
+			assert.equal(leaks(warnings), false);
+		});
+	}
+});
+
+test("transport and response-read failures warn with a fixed kind, never the error's own text", async (t) => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	const sourceHex = createHash("sha1").update("synthetic original before resizing").digest("hex");
+	const source = Buffer.from(sourceHex, "hex").toString("base64");
+	const secret = `PRIVATE-MARKER ${source} ${sourceHex}`;
+	const leaks = (warnings: string[]) => warnings.some((w) => /PRIVATE|MARKER/.test(w) || [source, sourceHex].some((c) => [...Array(c.length - 5).keys()].some((i) => w.includes(c.slice(i, i + 6)))));
+	// A body that sends part of a response, then fails with an error quoting it.
+	const broken = (error: unknown) => new Response(new ReadableStream({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode(`{"assets":{"items":[{"checksum":"${source}"`));
+			controller.error(error);
+		},
+	}));
+	const hostile = { get name() { throw new Error(secret); }, message: secret };
+	const thrown: [string, unknown, string][] = [
+		["plain error", new Error(secret), "request failed"],
+		["error with a cause", new TypeError(secret, { cause: new Error(secret) }), "request failed"],
+		["non-error value", secret, "request failed"],
+		["undefined", undefined, "request failed"],
+		["properties that throw", hostile, "request failed"],
+		["timeout", new DOMException(secret, "TimeoutError"), "timed out"],
+		["abort", new DOMException(secret, "AbortError"), "aborted"],
+		["refused redirect", new TypeError(secret, { cause: new Error("unexpected redirect") }), "redirect refused"],
+	];
+	for (const [name, error, kind] of thrown) {
+		await t.test(`metadata request: ${name}`, async () => {
+			const calls: string[] = [];
+			const fetch = (async (input: string) => { calls.push(String(input)); throw error; }) as unknown as typeof globalThis.fetch;
+			const warnings: string[] = [];
+			assert.equal(await scan(immich, image, { fetch, source, warn: (e) => warnings.push(e.message) }), undefined);
+			assert.equal(calls.length, 1);
+			assert.deepEqual(warnings, [`Immich POST /search/metadata: ${kind}`]);
+			assert.equal(leaks(warnings), false);
+		});
+	}
+	for (const [name, error, kind] of [["stream error", new Error(secret), "response read failed"], ["stream timeout", new DOMException(secret, "TimeoutError"), "timed out"], ["stream non-error", secret, "response read failed"]] as const) {
+		await t.test(`metadata body: ${name}`, async () => {
+			const fake = server({ search: broken(error) });
+			const warnings: string[] = [];
+			assert.equal(await scan(immich, image, { fetch: fake.fetch, source, warn: (e) => warnings.push(e.message) }), undefined);
+			assert.deepEqual(fake.calls.map(({ path }) => path), ["/api/search/metadata"]);
+			assert.deepEqual(warnings, [`Immich POST /search/metadata: ${kind}`]);
+			assert.equal(leaks(warnings), false);
+		});
+	}
+	const sourced = { ...asset, checksum: source, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre" } };
+	const kept = { ...empty, original: { takenAt, place: "Sundre", albums: [] } };
+	await t.test("face request fails: the verified date and place stay", async () => {
+		const calls: string[] = [];
+		const fetch = (async (input: string, init?: RequestInit) => {
+			calls.push(`${init?.method} ${new URL(input).pathname}`);
+			if (init?.method === "POST") return Response.json(matches([sourced]));
+			throw new Error(secret);
+		}) as unknown as typeof globalThis.fetch;
+		const warnings: string[] = [];
+		assert.deepEqual(await scan(immich, image, { fetch, source, warn: (e) => warnings.push(e.message) }), kept);
+		assert.deepEqual(calls, ["POST /api/search/metadata", "GET /api/faces"]);
+		assert.deepEqual(warnings, ["Immich GET /faces: request failed"]);
+	});
+	await t.test("face body fails: the verified date and place stay", async () => {
+		const fake = server({ search: Response.json(matches([sourced])), faces: broken(new Error(secret)) });
+		const warnings: string[] = [];
+		assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, source, warn: (e) => warnings.push(e.message) }), kept);
+		assert.deepEqual(warnings, ["Immich GET /faces: response read failed"]);
+		assert.equal(leaks(warnings), false);
+	});
+	await t.test("native fetch refusing a loopback redirect", async () => {
+		const looked: string[] = [];
+		const redirector = createServer((req, res) => {
+			looked.push(`${req.method} ${req.url}`);
+			res.writeHead(302, { location: `/elsewhere?${encodeURIComponent(secret)}` }).end();
+		});
+		redirector.listen(0, "127.0.0.1");
+		await once(redirector, "listening");
+		t.after(() => redirector.close());
+		const local = { url: `http://127.0.0.1:${(redirector.address() as { port: number }).port}`, key: "k" };
+		const warnings: string[] = [];
+		assert.equal(await scan(local, image, { source, warn: (e) => warnings.push(e.message) }), undefined);
+		assert.deepEqual(looked, ["POST /api/search/metadata"], "the redirect is not followed");
+		assert.deepEqual(warnings, ["Immich POST /search/metadata: redirect refused"]);
+	});
 });
 
 test("repeated and overlapping lookups keep a match separate from a miss", async () => {

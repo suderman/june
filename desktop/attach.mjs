@@ -20,15 +20,26 @@ export function pasteCommand(script) {
 	return ["bash", script, "paste"];
 }
 
-/** The lines a command printed, as attachments ({ kind, name, mimeType, size, data }) and refusals in words. */
+/** A picture's original checksum as kept and sent (submit's `imageSources`): 40 lowercase hex digits, else "". */
+export function sha1Of(value) {
+	return typeof value === "string" && /^[0-9a-f]{40}$/.test(value) ? value : "";
+}
+
+/**
+ * The lines a command printed, as attachments ({ kind, name, mimeType, size, data }, and `sha1` for a picture read from
+ * its original file) and refusals in words.
+ */
 export function parse(output) {
 	const items = [];
 	const refused = [];
 	for (const line of String(output).split("\n")) {
 		const [kind, ...rest] = line.split("\t");
 		if (kind === "picture" || kind === "file") {
-			const [name, mimeType, size, data] = rest;
-			if (data) items.push({ kind, name, mimeType, size: Number(size) || Math.floor((data.length * 3) / 4), data });
+			const [name, mimeType, size, data, source] = rest;
+			const sha1 = kind === "picture" ? sha1Of(source) : "";
+			const item = { kind, name, mimeType, size: Number(size) || Math.floor((data ? data.length * 3 : 0) / 4), data };
+			if (sha1) item.sha1 = sha1;
+			if (data) items.push(item);
 		} else if (kind === "big") refused.push(`${rest[0]}: over 20 MiB`);
 		else if (kind === "gone") refused.push(`${rest[0]}: not found`);
 	}

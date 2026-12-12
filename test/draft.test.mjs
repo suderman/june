@@ -56,6 +56,21 @@ test("a saved draft reads back without attachments whose bytes are gone, and a b
 	assert.deepEqual(parse(""), { text: "", items: [] });
 });
 
+test("a picture's original checksum outlasts a restart of the draft, and a malformed one or one on a file is dropped", () => {
+	const hex = "0123456789abcdef0123456789abcdef01234567";
+	const outbox = keyed([
+		{ kind: "picture", name: "a.jpg", mimeType: "image/jpeg", size: 3, data: "AAAA", sha1: hex },
+		{ kind: "picture", name: "b.jpg", mimeType: "image/jpeg", size: 3, data: "BBBB" },
+		{ kind: "file", name: "c.txt", mimeType: "text/plain", size: 3, data: "CCCC", sha1: hex },
+	]);
+	const saved = JSON.parse(index("x", outbox));
+	assert.deepEqual(saved.items.map((i) => i.sha1), [hex, undefined, undefined]);
+	const files = outbox.map((a) => `file\t${a.key}\t${a.data}`).join("\n");
+	assert.deepEqual(parse(`draft\t${index("x", outbox)}\n${files}\n`).items.map((i) => [i.name, i.sha1]), [["a.jpg", hex], ["b.jpg", undefined], ["c.txt", undefined]]);
+	const damaged = JSON.stringify({ v: 1, text: "x", items: [{ key: "k", kind: "picture", name: "d.jpg", mimeType: "image/jpeg", size: 3, sha1: hex.toUpperCase() }] });
+	assert.deepEqual(parse(`draft\t${damaged}\nfile\tk\tAAAA\n`).items[0].sha1, undefined);
+});
+
 test("words typed before the saved draft loaded go after it, on their own line", () => {
 	const saved = { text: "saved", items: [{ key: "a" }] };
 	assert.deepEqual(restore(saved, "", []), { text: "saved", outbox: [{ key: "a" }] });

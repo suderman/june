@@ -5,16 +5,23 @@
 #   attach.sh paste         the clipboard: a picture (a screenshot) as one line, or files copied in a file manager as
 #                           `read` prints them; exits 1 when it holds neither, so the composer pastes words instead
 #
-# Lines: `picture\tNAME\timage/jpeg\tSIZE\tBASE64` (shrunk to at most 2000 px, the most the model sees), `file\tNAME\t
-# TYPE\tSIZE\tBASE64`, `big\tNAME\tTYPE\tSIZE` for a file over 20 MiB, `gone\tPATH` for one not there.
+# Lines: `picture\tNAME\timage/jpeg\tSIZE\tBASE64[\tSHA1]` (shrunk to at most 2000 px, the most the model sees; SHA1 is
+# the original file's checksum, from the same bytes that were shrunk, for June's read-only Immich lookup, and a pasted
+# screenshot has none), `file\tNAME\tTYPE\tSIZE\tBASE64`, `big\tNAME\tTYPE\tSIZE` for a file over 20 MiB, `gone\tPATH` for
+# one not there.
 set -uo pipefail
 
 max_file=$((20 * 1024 * 1024))
 
 shrink() { magick "$1" -auto-orient -resize '2000x2000>' -quality 88 jpg:- 2>/dev/null | base64 -w0; }
 
+# A picture's original, read once into a private copy (keeping its extension for ImageMagick), so its checksum and the
+# shrunk picture come from the same bytes even if the file changes meanwhile.
+copy=""
+trap '[[ -n $copy ]] && rm -f -- "$copy"' EXIT
+
 read_paths() {
-	local f name mime size data
+	local f name mime size data sha1 suffix
 	for f; do
 		if [[ ! -f $f ]]; then printf 'gone\t%s\n' "$f"; continue; fi
 		name=$(basename -- "$f")
@@ -22,9 +29,25 @@ read_paths() {
 		size=$(stat -c %s -- "$f")
 		case $mime in
 		image/png | image/jpeg | image/webp | image/gif | image/bmp | image/heic | image/heif | image/avif | image/tiff)
-			data=$(shrink "${f}[0]")
+			sha1=""
+			suffix=""
+			[[ $name == ?*.* ]] && suffix=".${name##*.}"
+			if copy=$(mktemp --suffix="$suffix" "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/june-attach.XXXXXXXX") && cat -- "$f" >"$copy"; then
+				sha1=$(sha1sum <"$copy")
+				sha1=${sha1%% *}
+				data=$(shrink "${copy}[0]")
+			else
+				sha1=""
+				data=$(shrink "${f}[0]")
+			fi
+			[[ -n $copy ]] && rm -f -- "$copy"
+			copy=""
 			if [[ -n $data ]]; then
-				printf 'picture\t%s\timage/jpeg\t%s\t%s\n' "${name%.*}.jpg" "$size" "$data"
+				if [[ $sha1 =~ ^[0-9a-f]{40}$ ]]; then
+					printf 'picture\t%s\timage/jpeg\t%s\t%s\t%s\n' "${name%.*}.jpg" "$size" "$data" "$sha1"
+				else
+					printf 'picture\t%s\timage/jpeg\t%s\t%s\n' "${name%.*}.jpg" "$size" "$data"
+				fi
 				continue
 			fi
 			;;

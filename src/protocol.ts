@@ -70,8 +70,11 @@ export type Request =
 	 * nothing else. `kind: "capture"` is a TODO captured from a widget or the desk, without the old "Add a TODO for me:" prefix,
 	 * and its `where` what the desk showed when it was captured (one line, at most 120 characters), a hint for filing it. The
 	 * clock fields say when the user wrote it (see written.ts); a daemon whose hello lists "written" reads them.
+	 * `imageSources`, sent only to a daemon whose hello lists "image-sources", has one entry per image, in order: the
+	 * SHA-1 (40 lowercase hex digits) of the original file the client read before shrinking that picture, or null.
+	 * The daemon uses it only for the read-only Immich lookup (src/immich.ts) and never shows it to the model.
 	 */
-	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; where?: string; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
+	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; imageSources?: ({ sha1: string } | null)[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; where?: string; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
 	| { op: "command"; requestId: string; name: string; args?: string }
 	/** Display-only art changes, conditional on the revision shown by the client. */
 	| { op: "retake" | "restore" | "advance"; requestId: string; reply: string; revision: string }
@@ -136,9 +139,9 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
  * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `answer` (a blocked session's
- * permission prompt answered from the floor).
+ * permission prompt answered from the floor), `image-sources` (submit's `imageSources`).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 

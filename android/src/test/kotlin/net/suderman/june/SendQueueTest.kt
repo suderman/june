@@ -202,6 +202,41 @@ class SendQueueTest {
     }
 
     @Test
+    fun `a picture's original checksum is kept with it through the draft, the queue and Edit, and a malformed one is dropped`() {
+        val hexA = "a9993e364706816aba3e25717850c26c9cd0d89d" // SHA-1 of "abc"
+        val hexB = "2".repeat(40)
+        assertEquals(hexA, DraftStore.sha1("abc".toByteArray()))
+        assertEquals(hexA, DraftStore.sha1(hexA))
+        for (bad in listOf(hexA.uppercase(), hexA.drop(1), hexA + "0", "", null)) assertNull(bad, DraftStore.sha1(bad))
+        assertTrue("abc".toByteArray().contentEquals(DraftStore.readAtMost("abc".byteInputStream(), 3)))
+        assertNull("an original over the limit is not read whole", DraftStore.readAtMost("abcd".byteInputStream(), 3))
+
+        // The draft on disk.
+        val draft = DraftStore(tmp.newFolder())
+        listOf("p1", "f1", "p2", "p3").forEach { draft.put(it, byteArrayOf(1)) }
+        draft.save("who?", listOf(
+            DraftFile("p1", "IMG_1.jpg", "image/jpeg", true, null, hexA),
+            DraftFile("f1", "n.txt", "text/plain", false, null, hexB),
+            DraftFile("p2", "screen", "image/jpeg", true, null, null),
+            DraftFile("p3", "IMG_2.jpg", "image/jpeg", true, 7L, "NOT-A-CHECKSUM"),
+        ))
+        assertEquals(listOf(hexA, null, null, null), draft.load().files.map { it.sha1 })
+        val damaged = DraftStore.parse(JSONObject().put("v", 1).put("text", "").put("items", JSONArray().put(JSONObject().put("key", "p1").put("picture", true).put("sha1", hexA.uppercase()))).toString())
+        assertNull(damaged!!.files.single().sha1)
+
+        // The queue on disk, and Edit taking an entry back.
+        val dir = tmp.newFolder()
+        val files = listOf(QueuedFile("p1", "IMG_1.jpg", "image/jpeg", true, hexA), QueuedFile("f1", "n.txt", "text/plain", false, hexB), QueuedFile("p2", "IMG_2.jpg", "image/jpeg", true, hexB))
+        SendQueue(dir).add("out-s", "chat", "who?", files.map { it to byteArrayOf(1) }, WrittenClock(1, "UTC", 3, 4))
+        assertEquals(listOf(hexA, null, hexB), SendQueue(dir).entries().single().files.map { it.sha1 })
+        val (taken, bytes) = SendQueue(dir).take("out-s")!!
+        assertEquals(listOf(hexA, null, hexB), taken.files.map { it.sha1 })
+        assertEquals(listOf(hexA, null, hexB), bytes.map { it.first.sha1 })
+        val read = SendQueue.entryOf(JSONObject(SendQueue.entryJson(taken).toString().replace(hexA, hexA.uppercase())))!!
+        assertEquals(listOf(null, null, hexB), read.files.map { it.sha1 })
+    }
+
+    @Test
     fun `concurrent Sends and passes deliver every entry exactly once, in no lost or doubled state`() {
         val dir = tmp.newFolder()
         val pool = Executors.newFixedThreadPool(6)
