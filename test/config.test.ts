@@ -226,6 +226,15 @@ test("a model that sends no response headers for a minute is given up on, so the
 	assert.equal(createSettings({ contextCap: 1000, contextWindow: 4000 }).stream?.timeoutMs, 60_000);
 });
 
+test("each configured model compacts at the cap against its own window, not the chat model's", () => {
+	const settings = createSettings({ contextCap: 200_000, contextWindow: 500_000, windows: { "p/chat": 500_000, "p/focus": 272_000, "p/small": 128_000 } });
+	assert.equal(settings.compaction?.reserveTokens, 300_000);
+	assert.equal(settings.compaction?.modelOverrides?.["p/chat"]?.reserveTokens, 300_000);
+	assert.equal(settings.compaction?.modelOverrides?.["p/focus"]?.reserveTokens, 72_000, "a 272K model compacts at 200K, not before every request");
+	assert.equal(settings.compaction?.modelOverrides?.["p/small"]?.reserveTokens, 16_384, "a model under the cap keeps pi-durable's default reserve");
+	assert.equal(createSettings({ contextCap: 200_000, contextWindow: 128_000, windows: { "p/focus": 272_000 } }).compaction, undefined);
+});
+
 test("a deadline without a time reminds at 09:00 unless the config names another time, or null for none", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

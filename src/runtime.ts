@@ -63,13 +63,20 @@ export const silentLogger: Logger = { debug() {}, info() {}, warn() {}, error() 
  * `stream.timeoutMs` bounds the wait for a model's response headers, not the answer: the OpenAI and Anthropic SDKs clear it
  * once headers arrive, and cliproxyapi sends them in a few seconds even before thinking. Without it Node waits five minutes
  * on a stalled request before the harness retries. */
-export function createSettings(options: { contextCap?: number; contextWindow?: number } = {}): HarnessSettings {
-	const { contextCap: cap, contextWindow: window } = options;
-	const capped = cap !== undefined && window !== undefined && cap < window;
+export function createSettings(options: { contextCap?: number; contextWindow?: number; windows?: Readonly<Record<string, number>> } = {}): HarnessSettings {
+	const { contextCap: cap, contextWindow: window, windows = {} } = options;
+	// pi-durable reserves the same tokens below every model's window, so each other model June runs gets the reserve its own
+	// window needs: a 272K focus model under a 500K chat model's 300K reserve would compact before every request.
+	const policy = (w: number) =>
+		cap !== undefined && cap < w
+			? { reserveTokens: w - cap, keepRecentTokens: Math.min(20_000, Math.floor(cap / 3)), backgroundTokens: Math.min(32_768, Math.floor(cap / 4)) }
+			: { reserveTokens: 16_384, keepRecentTokens: 20_000, backgroundTokens: 32_768 };
+	const general = cap !== undefined && window !== undefined && cap < window ? policy(window) : undefined;
+	const overrides = general ? Object.fromEntries(Object.entries(windows).map(([key, w]) => [key, policy(w)])) : {};
 	return {
 		stream: { timeoutMs: 60_000 },
 		progress: { partialIntervalMs: 300, outputIntervalMs: 500 },
-		...(capped ? { compaction: { reserveTokens: window - cap, keepRecentTokens: Math.min(20_000, Math.floor(cap / 3)), backgroundTokens: Math.min(32_768, Math.floor(cap / 4)) } } : {}),
+		...(general ? { compaction: { ...general, ...(Object.keys(overrides).length ? { modelOverrides: overrides } : {}) } } : {}),
 	};
 }
 

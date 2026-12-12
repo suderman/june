@@ -237,7 +237,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			{
 				models: options.models,
 				registry,
-				settings: createSettings({ contextCap: config.contextCap, contextWindow: resolved.contextWindow }),
+				settings: createSettings({ contextCap: config.contextCap, contextWindow: resolved.contextWindow, windows: modelWindows(config.model, options.models) }),
 				env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? workdir }),
 				onReport: (report) => log.warn("durable_report", { kind: report.kind, error: String((report.error as Error)?.message ?? report.error) }),
 			},
@@ -605,6 +605,17 @@ export function pollFollowing(read: () => Promise<Followed[]>, everyMs: number, 
 }
 
 /** What June is doing, for clients: the first of thinking, working, and watching that holds. */
+/** Each configured model's context window by "provider/modelId", for the ones the registry knows. */
+function modelWindows(models: Config["model"], registry: { getModel(provider: string, modelId: string): { contextWindow: number } | undefined }): Record<string, number> {
+	const windows: Record<string, number> = {};
+	for (const m of Object.values(models)) {
+		if (!m) continue;
+		const known = registry.getModel(m.provider, m.modelId);
+		if (known) windows[`${m.provider}/${m.modelId}`] = known.contextWindow;
+	}
+	return windows;
+}
+
 export function activityOf(state: Pick<ViewState, "running" | "compacting" | "background" | "following">): ViewState["activity"] {
 	if (state.running || state.compacting) return "thinking";
 	if (state.background > 0) return "working";
