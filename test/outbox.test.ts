@@ -240,6 +240,27 @@ test("the daemon admits each desktop submit once, keeps its request id as ref, a
 	for (const { about, frame } of deskFrames) assert.equal(inputs.find((d) => d.ref === frame.requestId)?.source, "gui", about);
 });
 
+test("the desktop's outbox keeps each picture's original checksum through the list on disk, and sends it only to a daemon that reads it", () => {
+	const pic = "iVBORw0KGgo=";
+	const [hexA, hexB] = ["1".repeat(40), "2".repeat(40)];
+	const files = [
+		{ key: "k1", kind: "picture", name: "a.jpg", mimeType: "image/jpeg", size: 8, data: pic, sha1: hexA },
+		{ key: "k2", kind: "file", name: "n.txt", mimeType: "text/plain", size: 8, data: pic, sha1: hexB },
+		{ key: "k3", kind: "picture", name: "s.jpg", mimeType: "image/jpeg", size: 8, data: pic, sha1: "not a checksum" },
+		{ key: "k4", kind: "picture", name: "b.jpg", mimeType: "image/jpeg", size: 8, data: pic, sha1: hexB },
+	];
+	const e = desk<DeskEntry>("entry", "out-s", "who?", files, "steer", 1000, "America/Edmonton");
+	const saved = desk<string>("index", [e], false);
+	const data = files.map((f) => `file\tout-s\t${f.key}\t${pic}`).join("\n");
+	const back = desk<{ list: DeskEntry[] }>("parse", `outbox\t${saved}\n${data}\n`).list;
+	assert.deepEqual(back, [e], "a restart keeps the checksums");
+	const sources = (features: string[]) => (desk<Frame>("frame", { ...(back[0] as object), state: "sending" }, features, 2000) as Record<string, unknown>).imageSources;
+	assert.deepEqual(sources(["written", "image-sources"]), [{ sha1: hexA }, null, { sha1: hexB }], "pictures' order, files apart, a malformed one null");
+	assert.equal(sources(["written"]), undefined, "an older daemon gets none");
+	const none = desk<DeskEntry>("entry", "out-t", "x", [{ ...files[0], sha1: undefined }], "steer", 1000, "");
+	assert.equal((desk<Frame>("frame", none, ["image-sources"], 2000) as Record<string, unknown>).imageSources, undefined, "no list when no picture has one");
+});
+
 test("the desktop reads a hello's features as a plain list, whatever shape the list took", () => {
 	assert.deepEqual(desk("featuresOf", { features: ["written", "hidden"] }), ["written", "hidden"]);
 	// A Qt 6.12 sequence from a QML var signal: array-like, not an Array.

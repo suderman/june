@@ -8,8 +8,11 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 
-/** An attachment of a queued message: its bytes are in the entry's own folder, named by [key]. */
-data class QueuedFile(val key: String, val name: String, val mimeType: String, val picture: Boolean)
+/**
+ * An attachment of a queued message: its bytes are in the entry's own folder, named by [key]. [sha1] is a picture's
+ * original file's checksum (DraftFile), sent as `imageSources` to a daemon that lists `image-sources`.
+ */
+data class QueuedFile(val key: String, val name: String, val mimeType: String, val picture: Boolean, val sha1: String? = null)
 
 /**
  * One message or widget capture waiting for June, or delivered (see "Offline clients" in docs/interfaces.org). [id] is
@@ -316,7 +319,10 @@ class SendQueue(private val dir: File) {
 
         fun entryJson(e: QueuedEntry): JSONObject = JSONObject()
             .put("v", VERSION).put("id", e.id).put("kind", e.kind).put("text", e.text)
-            .put("files", JSONArray(e.files.map { f -> JSONObject().put("key", f.key).put("name", f.name).put("mimeType", f.mimeType).put("picture", f.picture) }))
+            .put("files", JSONArray(e.files.map { f ->
+                JSONObject().put("key", f.key).put("name", f.name).put("mimeType", f.mimeType).put("picture", f.picture)
+                    .apply { if (f.picture) DraftStore.sha1(f.sha1)?.let { put("sha1", it) } }
+            }))
             .put("writtenAt", e.writtenAt).put("writtenZone", e.writtenZone).put("boot", e.boot).put("elapsed", e.elapsed)
             .put("whenBusy", e.whenBusy).put("state", e.state).put("attempts", e.attempts).put("error", e.error)
             .put("deliveredAt", e.deliveredAt).put("submissionId", e.submissionId).put("doneAt", e.doneAt)
@@ -333,7 +339,9 @@ class SendQueue(private val dir: File) {
                 (0 until files.length()).mapNotNull { i ->
                     val f = files.optJSONObject(i) ?: return@mapNotNull null
                     val key = f.optString("key")
-                    if (!DraftStore.valid(key)) null else QueuedFile(key, f.optString("name", "file"), f.optString("mimeType", "application/octet-stream"), f.optBoolean("picture"))
+                    val picture = f.optBoolean("picture")
+                    if (!DraftStore.valid(key)) null else QueuedFile(key, f.optString("name", "file"), f.optString("mimeType", "application/octet-stream"), picture,
+                        if (picture) DraftStore.sha1(f.optString("sha1")) else null)
                 },
                 o.optLong("writtenAt"), o.optString("writtenZone"), o.optInt("boot", -1), o.optLong("elapsed", -1),
                 o.optString("whenBusy", "steer").takeIf { it == "steer" || it == "followUp" } ?: "followUp",
@@ -381,6 +389,9 @@ class SendQueue(private val dir: File) {
             val pictures = entry.files.filter { it.picture }
             val files = entry.files.filterNot { it.picture }
             if (pictures.isNotEmpty()) request.put("images", JSONArray(pictures.map { JSONObject().put("type", "image").put("data", b64.encodeToString(data(it))).put("mimeType", it.mimeType) }))
+            // Each picture's original checksum, in the same order, only to a daemon that reads it and only when one is known.
+            val sources = pictures.map { DraftStore.sha1(it.sha1) }
+            if ("image-sources" in features && sources.any { it != null }) request.put("imageSources", JSONArray(sources.map { s -> s?.let { JSONObject().put("sha1", it) } ?: JSONObject.NULL }))
             if (files.isNotEmpty()) request.put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("mimeType", it.mimeType).put("data", b64.encodeToString(data(it))) }))
             return request
         }

@@ -6,6 +6,7 @@
 
 export const VERSION = 1;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const SHA1 = /^[0-9a-f]{40}$/;
 
 /** A fresh attachment key, safe as a file name. */
 export function newKey() {
@@ -23,7 +24,12 @@ export function index(text, outbox) {
 	return JSON.stringify({
 		v: VERSION,
 		text,
-		items: outbox.map((a) => ({ key: a.key, kind: a.kind, name: a.name, mimeType: a.mimeType, size: a.size })),
+		items: outbox.map((a) => {
+			const item = { key: a.key, kind: a.kind, name: a.name, mimeType: a.mimeType, size: a.size };
+			// A picture's original checksum (attach.mjs), kept so a restored draft still finds it in Immich.
+			if (a.kind === "picture" && SHA1.test(a.sha1 ?? "")) item.sha1 = a.sha1;
+			return item;
+		}),
 	});
 }
 
@@ -69,7 +75,11 @@ export function parse(output) {
 	if (!saved || saved.v !== VERSION || typeof saved.text !== "string") return { text: "", items: [] };
 	const items = (Array.isArray(saved.items) ? saved.items : [])
 		.filter((a) => a && KEY.test(a.key) && (a.kind === "picture" || a.kind === "file") && data[a.key])
-		.map((a) => ({ key: a.key, kind: a.kind, name: String(a.name ?? "file"), mimeType: String(a.mimeType ?? ""), size: Number(a.size) || 0, data: data[a.key] }));
+		.map((a) => {
+			const item = { key: a.key, kind: a.kind, name: String(a.name ?? "file"), mimeType: String(a.mimeType ?? ""), size: Number(a.size) || 0, data: data[a.key] };
+			if (a.kind === "picture" && typeof a.sha1 === "string" && SHA1.test(a.sha1)) item.sha1 = a.sha1;
+			return item;
+		});
 	return { text: saved.text, items };
 }
 

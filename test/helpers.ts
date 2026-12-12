@@ -116,6 +116,8 @@ export async function openTestDaemon(options: {
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
 	boards?: Boards;
 	edits?: Pick<TaskEdits, "apply"> & Partial<Pick<TaskEdits, "restore">>;
+	/** Each log line the daemon writes, for a test that checks what it logs; none by default. */
+	logSink?: (level: string, line: string) => void;
 }): Promise<Daemon> {
 	const models = createModels();
 	models.setProvider(options.faux.provider);
@@ -124,7 +126,7 @@ export async function openTestDaemon(options: {
 		config: testConfig(options.dir, options.config),
 		paths: options.paths,
 		models,
-		log: createLogger({ sink: () => {} }),
+		log: createLogger({ sink: options.logSink ?? (() => {}) }),
 		extensions: options.extensions ?? [],
 		// Never the developer's shell: HASS_URL and HASS_TOKEN there would reach a real Home Assistant.
 		env: {},

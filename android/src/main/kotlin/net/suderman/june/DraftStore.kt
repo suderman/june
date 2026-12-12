@@ -6,8 +6,11 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** An attachment as the draft folder describes it; its bytes are in their own file, named by [key]. */
-class DraftFile(val key: String, val name: String, val mimeType: String, val picture: Boolean, val mediaId: Long?)
+/**
+ * An attachment as the draft folder describes it; its bytes are in their own file, named by [key]. [sha1] is a picture's
+ * original file's checksum, read before it was shrunk, for June's Immich lookup (submit's `imageSources`).
+ */
+class DraftFile(val key: String, val name: String, val mimeType: String, val picture: Boolean, val mediaId: Long?, val sha1: String? = null)
 
 /**
  * The unsent draft on disk, in the app's private files (filesDir/draft/): the words and each attachment's description in
@@ -69,12 +72,35 @@ class DraftStore(private val dir: File) {
 
         fun valid(key: String) = KEY.matches(key)
 
+        private val SHA1 = Regex("^[0-9a-f]{40}$")
+
+        /** A picture's source checksum as kept and sent: 40 lowercase hex digits, or null for anything else. */
+        fun sha1(value: String?): String? = value?.takeIf { SHA1.matches(it) }
+
+        /** The SHA-1 of [bytes] as 40 lowercase hex digits, as Immich keeps a managed upload's checksum (in base64). */
+        fun sha1(bytes: ByteArray): String = java.security.MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }
+
+        /** All of [input] when it is at most [max] bytes, else null. */
+        fun readAtMost(input: java.io.InputStream, max: Long): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) return out.toByteArray()
+                total += n
+                if (total > max) return null
+                out.write(buffer, 0, n)
+            }
+        }
+
         fun json(text: String, attached: List<DraftFile>): String = JSONObject()
             .put("v", VERSION)
             .put("text", text)
             .put("items", JSONArray(attached.map { a ->
                 JSONObject().put("key", a.key).put("name", a.name).put("mimeType", a.mimeType).put("picture", a.picture)
                     .apply { if (a.mediaId != null) put("mediaId", a.mediaId) }
+                    .apply { if (a.picture) sha1(a.sha1)?.let { put("sha1", it) } }
             }))
             .toString()
 
@@ -86,8 +112,9 @@ class DraftStore(private val dir: File) {
                 val a = items.optJSONObject(i) ?: return@mapNotNull null
                 val key = a.optString("key")
                 if (!valid(key)) return@mapNotNull null
-                DraftFile(key, a.optString("name", "file"), a.optString("mimeType", "application/octet-stream"), a.optBoolean("picture"),
-                    if (a.has("mediaId")) a.optLong("mediaId") else null)
+                val picture = a.optBoolean("picture")
+                DraftFile(key, a.optString("name", "file"), a.optString("mimeType", "application/octet-stream"), picture,
+                    if (a.has("mediaId")) a.optLong("mediaId") else null, if (picture) sha1(a.optString("sha1")) else null)
             }
             return Saved(o.optString("text"), attached)
         }

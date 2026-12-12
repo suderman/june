@@ -53,7 +53,11 @@ Item {
     const e = keeper.hold(id);
     if (e === null) return false;
     before = { draft: host.draft, outbox: host.outbox };
-    const items = e.files.map(f => ({ key: f.key, kind: f.picture ? "picture" : "file", name: f.name, mimeType: f.mimeType, size: f.size, data: f.data }));
+    const items = e.files.map(f => {
+      const item = { key: f.key, kind: f.picture ? "picture" : "file", name: f.name, mimeType: f.mimeType, size: f.size, data: f.data };
+      if (f.picture && f.sha1) item.sha1 = f.sha1;
+      return item;
+    });
     const back = Draft.restore({ text: e.text, items: rekeyed(items) }, host.draft, host.outbox);
     host.outbox = back.outbox;
     host.draft = back.text;

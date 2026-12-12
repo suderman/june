@@ -14,11 +14,12 @@ import java.io.ByteArrayOutputStream
 
 /**
  * A picture or file waiting to go with the next message: pictures as base64 JPEG, files as they are. [key] names its
- * bytes in the draft folder (DraftStore).
+ * bytes in the draft folder (DraftStore). [sha1] is a picture's original file's checksum, taken from the bytes it was
+ * shrunk from, for June's read-only Immich lookup; null when there was no original file to read (camera, screen).
  */
 class Attachment(
     val name: String, val mimeType: String, val data: String, val thumb: Bitmap?, val mediaId: Long? = null,
-    val key: String = java.util.UUID.randomUUID().toString(),
+    val key: String = java.util.UUID.randomUUID().toString(), val sha1: String? = null,
 ) {
     val picture get() = thumb != null
 }
@@ -41,6 +42,8 @@ object Outbox {
     const val MAX_BASE64 = 30L * 1024 * 1024
     /** Pictures go at most this long on their long side, as the screen offer does; the daemon fits them to the model. */
     private const val LONG_SIDE = 1568
+    /** The largest original read whole to take its checksum; a bigger one is shrunk from its Uri without one. */
+    private const val MAX_SOURCE_BYTES = 64L * 1024 * 1024
     private const val SAVE_DELAY_MS = 500L
 
     private var words by mutableStateOf("")
@@ -99,12 +102,12 @@ object Outbox {
 
     /** Edit on a queued or failed message: its words and attachments come back into the draft, after what is there. */
     fun restore(text: String, attachments: List<Pair<QueuedFile, ByteArray>>) {
-        for ((f, bytes) in attachments) add(Attachment(f.name, f.mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP), if (f.picture) thumb(bytes) else null))
+        for ((f, bytes) in attachments) add(Attachment(f.name, f.mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP), if (f.picture) thumb(bytes) else null, sha1 = if (f.picture) f.sha1 else null))
         if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$draft\n$text"
     }
 
     /** What Send hands the outbox: each attachment's description and bytes, in the draft's order. */
-    fun queued(): List<Pair<QueuedFile, ByteArray>> = items.map { QueuedFile(it.key, it.name, it.mimeType, it.picture) to Base64.decode(it.data, Base64.NO_WRAP) }
+    fun queued(): List<Pair<QueuedFile, ByteArray>> = items.map { QueuedFile(it.key, it.name, it.mimeType, it.picture, if (it.picture) it.sha1 else null) to Base64.decode(it.data, Base64.NO_WRAP) }
 
     private var store: DraftStore? = null
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -123,7 +126,7 @@ object Outbox {
         val restored = saved.files.mapNotNull { f ->
             runCatching {
                 val bytes = s.bytes(f.key)
-                Attachment(f.name, f.mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP), if (f.picture) thumb(bytes) else null, f.mediaId, f.key)
+                Attachment(f.name, f.mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP), if (f.picture) thumb(bytes) else null, f.mediaId, f.key, f.sha1)
             }.onFailure { Log.w(TAG, "draft attachment unreadable: $it") }.getOrNull()
         }
         val typed = words
@@ -158,7 +161,7 @@ object Outbox {
         val s = store ?: return null
         main.removeCallbacks(later)
         val text = words
-        val attached = items.map { DraftFile(it.key, it.name, it.mimeType, it.picture, it.mediaId) }
+        val attached = items.map { DraftFile(it.key, it.name, it.mimeType, it.picture, it.mediaId, it.sha1) }
         return writer.submit { runCatching { s.save(text, attached) }.onFailure { Log.w(TAG, "draft not saved: $it") } }
     }
 
@@ -217,15 +220,19 @@ object Outbox {
 
     /** A picture as JPEG at most LONG_SIDE on its long side, with a small thumbnail for the strip above the input. */
     fun picture(context: Context, uri: Uri, name: String, mediaId: Long? = null): Attachment {
-        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        // The checksum and the picture come from one read of the original, so June's Immich lookup asks about exactly
+        // the bytes that were shrunk (src/immich.ts). An original too big to hold is shrunk from its Uri, without one.
+        val original = context.contentResolver.openInputStream(uri)?.use { DraftStore.readAtMost(it, MAX_SOURCE_BYTES) }
+        val source = original?.let { ImageDecoder.createSource(java.nio.ByteBuffer.wrap(it)) } ?: ImageDecoder.createSource(context.contentResolver, uri)
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val scale = minOf(1f, LONG_SIDE.toFloat() / maxOf(info.size.width, info.size.height))
             if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
         }
-        return picture(bitmap, name, mediaId)
+        return picture(bitmap, name, mediaId, original?.let { DraftStore.sha1(it) })
     }
 
-    fun picture(bitmap: Bitmap, name: String, mediaId: Long? = null): Attachment {
+    fun picture(bitmap: Bitmap, name: String, mediaId: Long? = null, sha1: String? = null): Attachment {
         val soft = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
         val scale = minOf(1f, LONG_SIDE.toFloat() / maxOf(soft.width, soft.height))
         val sized = if (scale < 1f) Bitmap.createScaledBitmap(soft, (soft.width * scale).toInt(), (soft.height * scale).toInt(), true) else soft
@@ -233,7 +240,7 @@ object Outbox {
         sized.compress(Bitmap.CompressFormat.JPEG, 82, out)
         val t = 120f / maxOf(sized.width, sized.height)
         val thumb = Bitmap.createScaledBitmap(sized, maxOf(1, (sized.width * t).toInt()), maxOf(1, (sized.height * t).toInt()), true)
-        return Attachment(name, "image/jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), thumb, mediaId)
+        return Attachment(name, "image/jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), thumb, mediaId, sha1 = sha1)
     }
 
     private fun describe(context: Context, uri: Uri): Pair<String, Long?> {

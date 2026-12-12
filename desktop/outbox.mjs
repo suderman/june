@@ -30,6 +30,7 @@ export const MAX_FRAME = 32 * 1024 * 1024 - 64 * 1024;
 const ID = /^out-[A-Za-z0-9-]{1,64}$/;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const ZONE = /^[A-Za-z0-9_+\-/]{1,64}$/;
+const SHA1 = /^[0-9a-f]{40}$/;
 const STATES = [QUEUED, SENDING, ACCEPTED, FAILED, DONE];
 
 export const valid = (id) => typeof id === "string" && ID.test(id);
@@ -67,6 +68,13 @@ export function newId() {
 /** The longest hint a capture carries about where it was made. */
 export const WHERE_MAX = 120;
 
+/** An entry's attachment: a picture keeps its original file's checksum (attach.mjs) when it has a well-formed one. */
+function attached(f, picture, extra) {
+	const out = Object.assign({ key: f.key, name: String(f.name ?? "file"), mimeType: String(f.mimeType ?? "application/octet-stream"), picture }, extra);
+	if (picture && typeof f.sha1 === "string" && SHA1.test(f.sha1)) out.sha1 = f.sha1;
+	return out;
+}
+
 /**
  * A new entry for what Jon sent: his words, the compose bar's attachments ({ key, kind, name, mimeType, size, data }),
  * Enter (steer) or Shift+Enter (followUp), and when and where he pressed Send. The desktop keeps no monotonic age: a
@@ -79,7 +87,7 @@ export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, k
 		id,
 		kind,
 		text,
-		files: attachments.map((a) => ({ key: a.key, name: String(a.name ?? "file"), mimeType: String(a.mimeType ?? "application/octet-stream"), picture: a.kind === "picture" || a.picture === true, size: Number(a.size) || 0, data: a.data })),
+		files: attachments.map((a) => attached(a, a.kind === "picture" || a.picture === true, { size: Number(a.size) || 0, data: a.data })),
 		writtenAt,
 		writtenZone: ZONE.test(writtenZone ?? "") ? writtenZone : "",
 		whenBusy: whenBusy === "followUp" ? "followUp" : "steer",
@@ -208,7 +216,7 @@ export function index(list, refused) {
 		v: VERSION,
 		refused: refused ? "refused" : "",
 		entries: list.map((e) => {
-			const saved = copy(e, { files: e.files.map((f) => ({ key: f.key, name: f.name, mimeType: f.mimeType, picture: f.picture, size: f.size })) });
+			const saved = copy(e, { files: e.files.map((f) => attached(f, f.picture, { size: f.size })) });
 			return saved;
 		}),
 	});
@@ -224,7 +232,7 @@ function entryOf(o) {
 		id: o.id,
 		kind: o.kind,
 		text: typeof o.text === "string" ? o.text : "",
-		files: (Array.isArray(o.files) ? o.files : []).filter((f) => f && KEY.test(f.key)).map((f) => ({ key: f.key, name: String(f.name ?? "file"), mimeType: String(f.mimeType ?? "application/octet-stream"), picture: f.picture === true, size: num(f.size) })),
+		files: (Array.isArray(o.files) ? o.files : []).filter((f) => f && KEY.test(f.key)).map((f) => attached(f, f.picture === true, { size: num(f.size) })),
 		writtenAt: num(o.writtenAt),
 		writtenZone: ZONE.test(o.writtenZone ?? "") ? o.writtenZone : "",
 		whenBusy: o.whenBusy === "steer" ? "steer" : "followUp",
@@ -307,6 +315,9 @@ export function frame(e, features, now) {
 	const pictures = e.files.filter((f) => f.picture);
 	const files = e.files.filter((f) => !f.picture);
 	if (pictures.length > 0) request.images = pictures.map((f) => ({ type: "image", data: f.data, mimeType: f.mimeType }));
+	// Each picture's original checksum, in the same order, only to a daemon that reads it and only when one is known.
+	const sources = pictures.map((f) => (typeof f.sha1 === "string" && SHA1.test(f.sha1) ? { sha1: f.sha1 } : null));
+	if (features.indexOf("image-sources") >= 0 && sources.some((s) => s !== null)) request.imageSources = sources;
 	if (files.length > 0) request.files = files.map((f) => ({ name: f.name, mimeType: f.mimeType, data: f.data }));
 	return request;
 }

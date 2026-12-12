@@ -507,6 +507,218 @@
     "at": 1795950000100,
     "received": 1795950002100
    }
+  },
+  {
+   "about": "pictures read from their original files, to a daemon that lists image-sources: each picture's original checksum in the pictures' order, null for one with none (a screen), and files apart",
+   "entry": {
+    "id": "out-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "kind": "chat",
+    "text": "Who is this?",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1,
+    "files": [
+     {
+      "key": "picA",
+      "name": "IMG_0001.jpg",
+      "mimeType": "image/jpeg",
+      "picture": true,
+      "sha1": "cecbd5498cd95fcceaa989b06779a71aff3ccff2"
+     },
+     {
+      "key": "note1",
+      "name": "note.txt",
+      "mimeType": "text/plain",
+      "picture": false
+     },
+     {
+      "key": "shot1",
+      "name": "screen from Maps",
+      "mimeType": "image/png",
+      "picture": true
+     },
+     {
+      "key": "picB",
+      "name": "IMG_0002.jpg",
+      "mimeType": "image/jpeg",
+      "picture": true,
+      "sha1": "4b81c40cb16ade41144e72dd8c3c50e191927907"
+     }
+    ]
+   },
+   "data": {
+    "picA": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+    "note1": "bWlsaywgZWdncw==",
+    "shot1": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+    "picB": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized",
+    "image-sources"
+   ],
+   "clock": {
+    "now": 1795950002000,
+    "boot": 12,
+    "elapsed": 5002000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "source": "app",
+    "text": "Who is this?",
+    "whenBusy": "steer",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795950002000,
+    "writtenZone": "America/Edmonton",
+    "age": 2000,
+    "images": [
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/jpeg"
+     },
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/png"
+     },
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/jpeg"
+     }
+    ],
+    "imageSources": [
+     {
+      "sha1": "cecbd5498cd95fcceaa989b06779a71aff3ccff2"
+     },
+     null,
+     {
+      "sha1": "4b81c40cb16ade41144e72dd8c3c50e191927907"
+     }
+    ],
+    "files": [
+     {
+      "name": "note.txt",
+      "mimeType": "text/plain",
+      "data": "bWlsaywgZWdncw=="
+     }
+    ]
+   },
+   "received": 1795950002100,
+   "written": {
+    "at": 1795950000100,
+    "received": 1795950002100,
+    "zone": "America/Edmonton"
+   }
+  },
+  {
+   "about": "the same pictures to a daemon whose hello does not list image-sources: no checksums leave the device, the pictures go as before",
+   "entry": {
+    "id": "out-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "kind": "chat",
+    "text": "Who is this?",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1,
+    "files": [
+     {
+      "key": "picA",
+      "name": "IMG_0001.jpg",
+      "mimeType": "image/jpeg",
+      "picture": true,
+      "sha1": "cecbd5498cd95fcceaa989b06779a71aff3ccff2"
+     },
+     {
+      "key": "note1",
+      "name": "note.txt",
+      "mimeType": "text/plain",
+      "picture": false
+     },
+     {
+      "key": "shot1",
+      "name": "screen from Maps",
+      "mimeType": "image/png",
+      "picture": true
+     },
+     {
+      "key": "picB",
+      "name": "IMG_0002.jpg",
+      "mimeType": "image/jpeg",
+      "picture": true,
+      "sha1": "4b81c40cb16ade41144e72dd8c3c50e191927907"
+     }
+    ]
+   },
+   "data": {
+    "picA": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+    "note1": "bWlsaywgZWdncw==",
+    "shot1": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+    "picB": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"
+   },
+   "features": [
+    "written",
+    "capture",
+    "hidden",
+    "unauthorized"
+   ],
+   "clock": {
+    "now": 1795950002000,
+    "boot": 12,
+    "elapsed": 5002000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "source": "app",
+    "text": "Who is this?",
+    "whenBusy": "steer",
+    "writtenAt": 1795950000000,
+    "sendingAt": 1795950002000,
+    "writtenZone": "America/Edmonton",
+    "age": 2000,
+    "images": [
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/jpeg"
+     },
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/png"
+     },
+     {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC",
+      "mimeType": "image/jpeg"
+     }
+    ],
+    "files": [
+     {
+      "name": "note.txt",
+      "mimeType": "text/plain",
+      "data": "bWlsaywgZWdncw=="
+     }
+    ]
+   },
+   "received": 1795950002100,
+   "written": {
+    "at": 1795950000100,
+    "received": 1795950002100,
+    "zone": "America/Edmonton"
+   }
   }
  ],
  "exchanges": [
@@ -529,7 +741,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     },
     {
@@ -549,7 +762,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": true,
    "outcome": {
@@ -598,7 +812,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     },
     {
@@ -618,7 +833,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": true,
    "outcome": {
@@ -645,7 +861,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     },
     {
@@ -670,7 +887,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": true,
    "outcome": {
@@ -714,7 +932,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     },
     {
@@ -735,7 +954,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": true,
    "outcome": {
@@ -771,7 +991,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     }
    ],
@@ -787,7 +1008,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": true,
    "outcome": {
@@ -833,7 +1055,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     }
    ],
@@ -848,7 +1071,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": false,
    "outcome": {
@@ -880,7 +1104,8 @@
       "find",
       "buffers",
       "archive",
-      "answer"
+      "answer",
+      "image-sources"
      ]
     },
     {
@@ -900,7 +1125,8 @@
     "find",
     "buffers",
     "archive",
-    "answer"
+    "answer",
+    "image-sources"
    ],
    "sent": true,
    "outcome": {
