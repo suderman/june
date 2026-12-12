@@ -445,4 +445,44 @@
               (should (string-suffix-p "--title Task --state HOLD --note stopped" (car lines)))))
         (delete-directory bin t)))))
 
+;; An interactive session leaves PROG with no dispatcher run behind it; June parks it so the task can be handed on.
+(ert-deftest stop-parks-a-prog-task-no-run-owns-without-touching-a-terminal ()
+  (dolist (left '(none finished))
+    (test-with-stop
+      (org-dispatch--edit test-stop-file test-stop-id (lambda () (org-set-tags nil)))
+      (if (eq left 'none)
+          (org-dispatch--drop-state test-stop-id)
+        (org-dispatch--save-state (plist-put (car (org-dispatch--states)) :status "finished")))
+      (let ((revision (test-stop-revision)))
+        (should-error (test-stop (make-string 64 ?0)))
+        (test-stop revision)
+        (should-not test-stop-calls)
+        (org-dispatch--edit test-stop-file test-stop-id
+         (lambda ()
+           (should (equal (org-get-todo-state) "HOLD"))
+           (should (equal (org-entry-get nil "JUNE_STOPPED") "test:stop"))
+           (should (equal (org-entry-get nil "DEPENDS") "id:keep"))
+           (should (string-search "Body stays." (org-dispatch--subtree-text)))
+           (should (string-search "no dispatcher run owns" (org-dispatch--subtree-text)))
+           (should (string-search "Jon asked to stop Claude and use pi." (org-dispatch--subtree-text)))
+           ;; Resume may follow: the receipt is confirmed and no worker is pending.
+           (org-dispatch--check-stopped-task)))
+        ;; A replay with the same key confirms and changes nothing.
+        (let ((text (with-temp-buffer (insert-file-contents test-stop-file) (buffer-string))))
+          (test-stop revision)
+          (should (equal text (with-temp-buffer (insert-file-contents test-stop-file) (buffer-string)))))
+        (should-not test-stop-calls)))))
+
+(ert-deftest stop-refuses-a-prog-task-a-run-may-still-own ()
+  ;; The :auto: tag or a live run means a dispatcher owns it: the normal checks apply.
+  (test-with-stop
+    (org-dispatch--drop-state test-stop-id)
+    (should-error (test-stop))
+    (org-dispatch--edit test-stop-file test-stop-id (lambda () (org-set-tags nil)))
+    (dolist (status '("starting" "launch-uncertain"))
+      (org-dispatch--save-state (list :id test-stop-id :file test-stop-file :status status :run "run-x"))
+      (should-error (test-stop)))
+    (org-dispatch--edit test-stop-file test-stop-id (lambda () (should (equal (org-get-todo-state) "PROG"))))
+    (should-not test-stop-calls)))
+
 (ert-run-tests-batch-and-exit)

@@ -66,7 +66,7 @@ June reads Org with ripgrep and writes only through =org-edit= and the dispatche
 - park a queued AUTO task that has not started at HOLD so she can change its Scope or approvals and requeue it herself, when the user changes what it should do (=org_pause_task=);
 - withdraw the question an EVAL task still puts to the user once the user settled it elsewhere or work they directed made it moot, leaving the task EVAL for review (=org_withdraw_question=);
 - queue a plan of connected tasks, each waiting on its prerequisites through =:DEPENDS:=, and follow every one (=org_queue_plan=);
-- park a running local dispatcher task at HOLD when the user asks, then interrupt its exact worker, or kill that one terminal when it does not stop, before any separately authorized reassignment (=org_stop_task=);
+- park a running local dispatcher task at HOLD when the user asks, then interrupt its exact worker, or kill that one terminal when it does not stop, before any separately authorized reassignment, or park a PROG task no dispatcher run owns, as an interactive session leaves it, touching no terminal (=org_stop_task=);
 - resume an existing TODO, EVAL, or HOLD task when the user asks, optionally adding prerequisites it waits on; a stopped run gets a fresh worker, and unconfirmed stops cannot resume (=org_resume_task=). A note that names only clankers other than the task's own is refused unless she passes =agent=, so a handover in words cannot wake the old clanker;
 - remove selected prerequisites when the user asks, pausing AUTO at HOLD before a separate authorized resume (=org_remove_dependencies=);
 - follow any task the user names, with a progress update every few minutes while it is PROG (=org_follow_task=);

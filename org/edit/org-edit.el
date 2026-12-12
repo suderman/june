@@ -481,10 +481,12 @@ Coding workers must not set AUTO; that permission lives in instructions."
 
 (defun org-edit-stop-task ()
   "Park a dispatcher task, then stop its exact worker and record the result.
-The wrapper holds the launch lock. A failed stop stays parked and cannot resume."
+The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
+A PROG task no dispatcher run owns, such as one an interactive session left,
+is parked at HOLD with the same receipt and touches no terminal."
   (let* ((args command-line-args-left)
          (file (pop args)) (heading (pop args))
-         revision request note state replay confirmed result outcome
+         revision request note state replay confirmed result outcome unowned
          (create-lockfiles t) (file-precious-flag t))
     (setq command-line-args-left nil)
     (unless (and file heading (string-match-p "\\`id:[[:alnum:]][[:alnum:]-]*\\'" heading))
@@ -527,7 +529,20 @@ The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
            (setq request (org-entry-get nil "JUNE_STOP_REQUEST"))))
          (setq replay (equal request (org-entry-get nil "JUNE_STOP_REQUEST"))
                confirmed (and replay (equal request (org-entry-get nil "JUNE_STOPPED"))))
-         (unless confirmed
+         ;; No dispatcher run owns the task: no :auto: tag, and no run starting, running, stopping or uncertain.
+         (setq unowned (and (not confirmed) (not replay) (equal (org-get-todo-state) "PROG")
+                            (not (member "auto" (org-get-tags nil t)))
+                            (or (null state) (member (plist-get state :status) '("finished" "stopped")))))
+         (when unowned
+           (unless (equal revision (secure-hash 'sha256 (encode-coding-string
+                                    (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
+             (error "task revision changed; read the task and Dialog again"))
+           (org-entry-put nil "JUNE_STOP_REQUEST" request)
+           (org-entry-put nil "JUNE_STOPPED" request)
+           (org-todo "HOLD")
+           (org-dispatch--append "Dialog" (org-dispatch--entry
+             "June" (concat "Stop requested for a PROG task no dispatcher run owns; parked at HOLD without touching any terminal. An interactive session still on it has to stop by itself. " note))))
+         (unless (or confirmed unowned)
            (unless (and state (equal (plist-get state :id) id)
                         (equal (plist-get state :file) (plist-get task :file))
                         (plist-get state :session) (plist-get state :terminal)
@@ -577,7 +592,8 @@ The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
             (when (and (equal (plist-get old :stop-request) request)
                        (equal (plist-get old :status) "stopping"))
               (org-dispatch--save-state (plist-put old :status "stopped")))))))
-    (unless confirmed
+    (when unowned (setq outcome "unowned"))
+    (unless (or confirmed unowned)
       (setq outcome (org-dispatch--interrupt-session state))
       ;; Re-read after waiting; never overwrite a concurrent worker or editor save.
       (org-edit--at
