@@ -2,7 +2,7 @@
 // written time beside June's receipt time, widget captures, hidden ranges that reach attached views and /attached/,
 // and an explicit unauthorized frame only for a refused token or a revocation.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -104,18 +104,23 @@ test("the device's clock is checked for type only, and a wrong clock is correcte
 test("a retry is answered before validation, saving and Immich, across a restart, after a lost acknowledgement and a switch to a text-only model", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
-	// A fake Immich that knows one face; each upload is a scan.
-	let scans = 0;
-	const immich = createServer((req, res) => {
+	// A fake Immich that already knows one face and accepts only the read-only routes.
+	const checksum = createHash("sha1").update(Buffer.from(PNG, "base64")).digest("base64");
+	const asset = { id: randomUUID(), checksum, isTrashed: false, type: "IMAGE" };
+	const calls: string[] = [];
+	const immich = createServer(async (req, res) => {
 		res.setHeader("content-type", "application/json");
-		if (req.url === "/api/server/ping") return res.end(JSON.stringify({ res: "pong" }));
-		if (req.method === "POST" && req.url === "/api/assets") {
-			scans++;
-			return res.writeHead(201).end(JSON.stringify({ id: randomUUID(), status: "created" }));
+		if (req.method === "GET" && req.url === "/api/server/ping") return res.end(JSON.stringify({ res: "pong" }));
+		calls.push(`${req.method} ${req.url}`);
+		if (req.method === "POST" && req.url === "/api/search/metadata") {
+			const chunks: Buffer[] = [];
+			for await (const chunk of req) chunks.push(chunk);
+			const lookup = JSON.parse(Buffer.concat(chunks).toString());
+			if (lookup.filter?.checksum?.eq !== checksum) return res.writeHead(400).end();
+			return res.end(JSON.stringify({ assets: { count: 1, items: [asset], nextCursor: null, nextPage: null } }));
 		}
-		if (req.url?.startsWith("/api/faces")) return res.end(JSON.stringify([{ person: { name: "Sam" } }]));
-		if (req.url === "/api/search/smart") return res.end(JSON.stringify({ assets: { items: [] } }));
-		res.end("");
+		if (req.method === "GET" && req.url === `/api/faces?id=${asset.id}`) return res.end(JSON.stringify([{ person: { name: "Sam" } }]));
+		return res.writeHead(405).end();
 	});
 	await new Promise<void>((resolve) => immich.listen(0, "127.0.0.1", resolve));
 	t.after(() => immich.close());
@@ -136,7 +141,10 @@ test("a retry is answered before validation, saving and Immich, across a restart
 	assert.ok((db.prepare(`SELECT record FROM ${table}`).all() as { record: string }[]).some((row) => String(row.record).includes("app:out-7f3a")), "committed before accepted");
 	db.close();
 	await until(async () => !(await daemon.status()).busy);
-	assert.equal(scans, 1);
+	const scanCalls = ["POST /api/search/metadata", `GET /api/faces?id=${asset.id}`];
+	assert.deepEqual(calls, scanCalls);
+	const timeline = (await request(tmp.paths.socket, { op: "timeline", kinds: ["user"] })) as Extract<Reply, { type: "timeline" }>;
+	assert.match(timeline.items[0]?.text ?? "", /\[1 image: Sam\]/);
 	const inbox = join(tmp.paths.state, "inbox");
 	const saved = async () => (await readdir(inbox, { recursive: true })).filter((f) => String(f).endsWith("note.txt")).length;
 	assert.equal(await saved(), 1);
@@ -158,7 +166,7 @@ test("a retry is answered before validation, saving and Immich, across a restart
 	await until(() => answers.some((r) => r.type === "settled"));
 	waiting.close();
 	assert.deepEqual(answers, [{ type: "accepted", requestId: "out-7f3a", submissionId: id }, { type: "settled", requestId: "out-7f3a", status: "done", text: "Sam with the groceries" }]);
-	assert.equal(scans, 1, "no second Immich scan");
+	assert.deepEqual(calls, scanCalls, "no second Immich scan");
 	assert.equal(await saved(), 1, "no second save");
 	assert.equal(second.state.callCount, 0, "nothing new reached the model");
 	assert.equal((await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input").length, 1, "one message");

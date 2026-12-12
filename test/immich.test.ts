@@ -9,27 +9,30 @@ import { immichFrom, scan, seenNote, takenWhen, watchImmich } from "../src/immic
 import { TimelineFold } from "../src/timeline.ts";
 
 const image = { type: "image" as const, data: Buffer.from("jpeg bytes").toString("base64"), mimeType: "image/jpeg" };
+const checksum = "LuQJyTCFDNov86PxfG5Ao/+i3WA="; // SHA-1 of the fixture bytes, encoded as Immich returns it.
 const immich = { url: "https://photos.test", key: "secret" };
 const assetId = "11725156-99ee-4661-928f-6ad645292968";
 const otherId = "d236f35d-6b08-4d84-a228-bbac359406c0";
+const asset = { id: assetId, checksum, isTrashed: false, type: "IMAGE" };
+const searchBody = { filter: { checksum: { eq: checksum }, trashedAt: { eq: null }, type: { eq: "IMAGE" } }, size: 2, withExif: true };
+const empty = { names: [], unknown: 0 };
 
-/** A stand-in Immich: `faces` answers each poll in turn, the last one repeating. */
-function server(faces: unknown[][], options: { upload?: Response; asset?: Response; poll?: number; similar?: unknown[]; notReady?: number; albums?: number | unknown[] } = {}) {
-	const calls: { method: string; path: string; key: string | null; body?: unknown }[] = [];
-	let poll = 0;
-	const fake = (async (input: string, init: RequestInit) => {
-		const url = new URL(input);
-		const method = init.method ?? "GET";
-		calls.push({ method, path: url.pathname + url.search, key: new Headers(init.headers).get("x-api-key"), body: init.body });
-		const json = (status: number, body: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status });
-		if (method === "POST" && url.pathname === "/api/assets") return options.upload ?? json(201, { id: assetId, status: "created" });
-		if (method === "GET" && url.pathname === `/api/assets/${assetId}`) return options.asset ?? json(404, {});
-		if (method === "GET" && url.pathname === "/api/faces") return options.poll ? json(options.poll, {}) : json(200, faces[Math.min(poll++, faces.length - 1)]);
-		if (method === "POST" && url.pathname === "/api/search/smart") return (options.notReady ?? 0) > 0 && options.notReady!-- > 0 ? json(400, {}) : json(200, { assets: { items: [{ id: assetId }, ...(options.similar ?? [])] } });
-		if (method === "GET" && url.pathname === "/api/albums") return typeof options.albums === "number" ? json(options.albums, {}) : json(200, options.albums ?? []);
-		return json(404, {});
-	}) as unknown as typeof fetch;
-	return { calls, fetch: fake };
+function matches(items: unknown[], nextCursor: string | null = null) {
+	return { assets: { count: items.length, items, nextCursor, nextPage: null } };
+}
+
+function server(options: { search?: Response; faces?: Response } = {}) {
+	const calls: { method: string; path: string; key: string | null; body?: BodyInit | null }[] = [];
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const url = new URL(String(input));
+		const path = url.pathname + url.search;
+		const method = init?.method ?? "GET";
+		calls.push({ method, path, key: new Headers(init?.headers).get("x-api-key"), body: init?.body });
+		if (method === "POST" && path === "/api/search/metadata") return options.search ?? Response.json(matches([asset]));
+		if (method === "GET" && path === `/api/faces?id=${assetId}`) return options.faces ?? Response.json([]);
+		throw new Error(`Unexpected request: ${method} ${path}`);
+	};
+	return { calls, fetch };
 }
 
 test("immich is configured only with both its address and key", () => {
@@ -38,159 +41,131 @@ test("immich is configured only with both its address and key", () => {
 	assert.equal(immichFrom({ IMMICH_API_KEY: "k" }), undefined);
 });
 
-test("a scan uploads an archived asset, waits for every face to be named, and leaves the asset in place", async () => {
-	const named = (name: string | null, x: number) => ({ person: name === null ? null : { name }, boundingBoxX1: x });
-	const fake = server([[], [named("Nathan", 900), named(null, 400)], [named("Nathan", 900), named("Sam", 400), named("Mum", 650)]]);
-	const seen = await scan(immich, image, { fetch: fake.fetch, pollMs: 1 });
-	assert.deepEqual(seen, { names: ["Sam", "Mum", "Nathan"], unknown: 0 }, "no recent original, so none is claimed");
-	assert.ok(fake.calls.every((call) => call.key === "secret"), "every call carries the key");
-	const upload = fake.calls[0]!;
-	assert.equal(upload.method, "POST");
-	assert.equal((upload.body as FormData).get("visibility"), "archive", "kept out of the timeline while it exists");
-	assert.equal(fake.calls.filter((call) => call.path.startsWith("/api/faces")).length, 3, "it waits through detection and recognition");
-	assert.deepEqual(fake.calls.map(({ method }) => method), ["POST", "GET", "GET", "GET", "POST"]);
-	const last = fake.calls.at(-1)!;
-	assert.equal(last.path, "/api/search/smart");
-	assert.deepEqual(JSON.parse(String(last.body)), { queryAssetId: assetId, size: 3, withExif: true, visibility: "timeline" }, "it looks for the original in the timeline");
-});
-
-test("a duplicate reads faces and exact metadata without deleting the library asset", async () => {
+test("an exact checksum match uses its EXIF and already-recognized faces in one read each", async () => {
 	const takenAt = "2020-05-17T02:13:05.000Z";
-	const fake = server([[{ person: { name: "Sam" } }]], {
-		upload: Response.json({ id: assetId, status: "duplicate" }),
-		asset: Response.json({ id: assetId, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre" } }),
-		albums: [{ albumName: "Spring" }],
+	const fake = server({
+		search: Response.json(matches([{ ...asset, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre", state: "Alberta" } }])),
+		faces: Response.json([
+			{ person: { name: "Sam" }, boundingBoxX1: 800 },
+			{ person: null, boundingBoxX1: 400 },
+			{ person: { name: "Mum" }, boundingBoxX1: 200 },
+			{ person: { name: "Sam" }, boundingBoxX1: 900 },
+		]),
 	});
-	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, pollMs: 1 }), {
-		names: ["Sam"], unknown: 0, original: { takenAt, place: "Sundre", albums: ["Spring"] },
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), {
+		names: ["Mum", "Sam"], unknown: 1, original: { takenAt, place: "Sundre, Alberta", albums: [] },
 	});
-	assert.deepEqual(fake.calls.map(({ method, path }) => `${method} ${path}`), [
-		"POST /api/assets",
-		`GET /api/faces?id=${assetId}`,
-		`GET /api/assets/${assetId}`,
-		`GET /api/albums?assetId=${assetId}`,
+	assert.deepEqual(fake.calls, [
+		{ method: "POST", path: "/api/search/metadata", key: "secret", body: JSON.stringify(searchBody) },
+		{ method: "GET", path: `/api/faces?id=${assetId}`, key: "secret", body: undefined },
 	]);
 });
 
-test("a duplicate still supplies names if Immich refuses the asset metadata", async () => {
-	const fake = server([[{ person: { name: "Sam" } }]], {
-		upload: Response.json({ id: assetId, status: "duplicate" }),
-		asset: new Response(null, { status: 403 }),
-	});
-	const warnings: string[] = [];
-	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, pollMs: 1, warn: (error) => warnings.push(error.message) }), {
-		names: ["Sam"], unknown: 0,
-	});
-	assert.equal(fake.calls.at(-1)?.path, `/api/assets/${assetId}`);
-	assert.ok(fake.calls.every((call) => call.method !== "DELETE"));
-	assert.deepEqual(warnings, [`Immich GET /assets/${assetId}: HTTP 403`]);
-});
-
-test("a duplicate uses metadata only when the response identifies the same asset", async (t) => {
-	const date = "2020-05-17T02:13:05.000Z";
-	const assets = [
-		["different ID", Response.json({ id: otherId, fileCreatedAt: date })],
-		["missing ID", Response.json({ fileCreatedAt: date })],
-		["repeated ID", new Response(`{"id":"${otherId}","id":"${assetId}","fileCreatedAt":"${date}"}`)],
-	] as const;
-	for (const [name, asset] of assets) {
+test("misses and ambiguous matches return no note and make only the checksum lookup", async (t) => {
+	for (const [name, result] of [
+		["miss", matches([])],
+		["two matches", matches([asset, { ...asset, id: otherId }])],
+		["more results", matches([asset], "opaque-next-cursor")],
+	] as const) {
 		await t.test(name, async () => {
-			const fake = server([[{ person: { name: "Sam" } }]], {
-				upload: Response.json({ id: assetId, status: "duplicate" }),
-				asset,
-			});
-			assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, pollMs: 1 }), { names: ["Sam"], unknown: 0 });
-			assert.deepEqual(fake.calls.map(({ path }) => path), ["/api/assets", `/api/faces?id=${assetId}`, `/api/assets/${assetId}`]);
+			const fake = server({ search: Response.json(result) });
+			assert.deepEqual(await scan(immich, image, { fetch: fake.fetch }), empty);
+			assert.deepEqual(fake.calls.map(({ path }) => path), ["/api/search/metadata"]);
 		});
 	}
 });
 
-test("Immich scan refuses upload and metadata redirects before contacting the destination", async (t) => {
+test("malformed search responses and unbound asset records stop before faces or metadata are used", async (t) => {
+	const json = JSON.stringify(matches([asset]));
+	const cases: [string, Response][] = [
+		["unrelated checksum", Response.json(matches([{ ...asset, checksum: "another-checksum", fileCreatedAt: "2020-05-01" }]))],
+		["missing checksum", Response.json(matches([{ ...asset, checksum: undefined }]))],
+		["invalid ID", Response.json(matches([{ ...asset, id: `${assetId}?extra` }]))],
+		["trashed asset", Response.json(matches([{ ...asset, isTrashed: true }]))],
+		["wrong asset type", Response.json(matches([{ ...asset, type: "VIDEO" }]))],
+		["repeated asset ID", new Response(json.replace(`"id":"${assetId}"`, `"id":"${otherId}","\\u0069d":"${assetId}"`))],
+		["repeated checksum", new Response(json.replace(`"checksum":"${checksum}"`, `"checksum":"other","checksum":"${checksum}"`))],
+		["invalid count", Response.json({ assets: { items: [asset], count: 0, nextCursor: null } })],
+		["missing cursor support", Response.json({ assets: { items: [asset], count: 1 } })],
+		["malformed JSON", new Response("{")],
+		["unsupported lookup", new Response(null, { status: 404 })],
+		["missing permission", new Response(null, { status: 403 })],
+		["unexpected HTTP creation status", Response.json(matches([asset]), { status: 201 })],
+	];
+	for (const [name, search] of cases) {
+		await t.test(name, async () => {
+			const fake = server({ search });
+			const warnings: string[] = [];
+			assert.equal(await scan(immich, image, { fetch: fake.fetch, warn: (error) => warnings.push(error.message) }), undefined);
+			assert.deepEqual(fake.calls.map(({ path }) => path), ["/api/search/metadata"]);
+			assert.equal(warnings.length, 1);
+		});
+	}
+});
+
+test("lookup failures leave any already verified metadata available", async () => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	const fake = server({ search: Response.json(matches([{ ...asset, fileCreatedAt: takenAt }])), faces: new Response(null, { status: 404 }) });
+	const warnings: string[] = [];
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, warn: (error) => warnings.push(error.message) }), {
+		...empty, original: { takenAt, albums: [] },
+	});
+	assert.deepEqual(fake.calls.map(({ path }) => path), ["/api/search/metadata", `/api/faces?id=${assetId}`]);
+	assert.deepEqual(warnings, ["Immich GET /faces: HTTP 404"]);
+	const gone = server({ faces: new Response(null, { status: 404 }) });
+	assert.equal(await scan(immich, image, { fetch: gone.fetch }), undefined, "with neither faces nor a date a failed match adds no note");
+	assert.equal(await scan(immich, image, { fetch: async () => { throw new Error("fixture timeout"); } }), undefined);
+});
+
+test("repeated and overlapping lookups keep a match separate from a miss", async () => {
+	const distinct = { ...image, data: Buffer.from("other bytes").toString("base64") };
+	let lookups = 0;
+	let faces = 0;
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		if (new URL(String(input)).pathname === "/api/search/metadata" && init?.method === "POST") {
+			lookups++;
+			const payload = JSON.parse(String(init.body));
+			return Response.json(matches(payload.filter.checksum.eq === checksum ? [asset] : []));
+		}
+		assert.equal(String(input), `${immich.url}/api/faces?id=${assetId}`);
+		assert.equal(init?.method, "GET");
+		assert.equal(init?.body, undefined);
+		faces++;
+		return Response.json([{ person: { name: "Sam" } }]);
+	};
+	const results = await Promise.all([scan(immich, image, { fetch }), scan(immich, distinct, { fetch }), scan(immich, image, { fetch })]);
+	assert.deepEqual(results, [{ names: ["Sam"], unknown: 0 }, empty, { names: ["Sam"], unknown: 0 }]);
+	assert.deepEqual({ lookups, faces }, { lookups: 3, faces: 2 });
+});
+
+test("checksum search and face redirects never reach the loopback destination", async (t) => {
 	const calls: string[] = [];
 	const redirects: string[] = [];
-	let redirectUpload = true;
+	let redirectSearch = true;
 	const destination = createServer((req, res) => {
 		redirects.push(req.method ?? "");
-		res.writeHead(201).end(JSON.stringify({ status: "created", id: otherId }));
+		req.resume();
+		res.end(JSON.stringify(matches([asset])));
 	});
+	t.after(() => { destination.closeAllConnections(); destination.close(); });
 	destination.listen(0, "127.0.0.1");
 	await once(destination, "listening");
-	t.after(() => { destination.closeAllConnections(); destination.close(); });
 	const location = `http://127.0.0.1:${(destination.address() as { port: number }).port}/other`;
 	const origin = createServer((req, res) => {
-		const path = req.url ?? "";
-		calls.push(`${req.method} ${path}`);
+		calls.push(`${req.method} ${req.url}`);
 		req.resume();
-		if (path === "/api/assets" && !redirectUpload) return res.end(JSON.stringify({ status: "duplicate", id: assetId }));
-		if (path.startsWith("/api/faces?")) return res.end(JSON.stringify([{ person: { name: "Sam" } }]));
+		if (!redirectSearch && req.url === "/api/search/metadata") return res.end(JSON.stringify(matches([asset])));
 		res.writeHead(307, { location }).end();
 	});
+	t.after(() => { origin.closeAllConnections(); origin.close(); });
 	origin.listen(0, "127.0.0.1");
 	await once(origin, "listening");
-	t.after(() => { origin.closeAllConnections(); origin.close(); });
 	const target = { ...immich, url: `http://127.0.0.1:${(origin.address() as { port: number }).port}` };
-	assert.equal(await scan(target, image, { pollMs: 1 }), undefined);
-	redirectUpload = false;
-	assert.deepEqual(await scan(target, image, { pollMs: 1 }), { names: ["Sam"], unknown: 0 });
+	assert.equal(await scan(target, image), undefined);
+	redirectSearch = false;
+	assert.equal(await scan(target, image), undefined);
 	assert.deepEqual(redirects, []);
-	assert.deepEqual(calls, ["POST /api/assets", "POST /api/assets", `GET /api/faces?id=${assetId}`, `GET /api/assets/${assetId}`]);
-});
-
-test("a duplicate remains read-only when face lookup fails", async () => {
-	const fake = server([[]], { upload: Response.json({ id: assetId, status: "duplicate" }), poll: 500 });
-	assert.equal(await scan(immich, image, { fetch: fake.fetch, pollMs: 1 }), undefined);
-	assert.deepEqual(fake.calls.map(({ method }) => method), ["POST", "GET"]);
-});
-
-test("ambiguous or malformed upload responses do not trigger any lookup", async (t) => {
-	const uploads: [string, Response][] = [
-		["missing status", Response.json({ id: assetId }, { status: 201 })],
-		["unknown status", Response.json({ id: assetId, status: "replaced" }, { status: 201 })],
-		["created with duplicate HTTP status", Response.json({ id: assetId, status: "created" })],
-		["duplicate with creation HTTP status", Response.json({ id: assetId, status: "duplicate" }, { status: 201 })],
-		["missing ID", Response.json({ status: "created" }, { status: 201 })],
-		["invalid ID", Response.json({ id: `${assetId}/extra`, status: "created" }, { status: 201 })],
-		["non-string ID", Response.json({ id: [assetId], status: "created" }, { status: 201 })],
-		["malformed JSON", new Response("{", { status: 201 })],
-		["repeated status", new Response(`{"id":"${assetId}","status":"duplicate","status":"created"}`, { status: 201 })],
-		["repeated ID with escaped key", new Response(`{"id":"${otherId}","\\u0069d":"${assetId}","status":"created"}`, { status: 201 })],
-		["empty upload response", new Response(null, { status: 204 })],
-	];
-	for (const [name, upload] of uploads) {
-		await t.test(name, async () => {
-			const fake = server([[]], { upload });
-			assert.equal(await scan(immich, image, { fetch: fake.fetch, pollMs: 1, waitMs: 5 }), undefined);
-			assert.deepEqual(fake.calls.map(({ method }) => method), ["POST"]);
-		});
-	}
-});
-
-test("a picture without faces ends the wait early, and a face still unnamed counts as unknown", async () => {
-	const screenshot = server([[]]);
-	const started = Date.now();
-	assert.deepEqual(await scan(immich, image, { fetch: screenshot.fetch, pollMs: 1, noFacesMs: 30, unnamedMs: 1_000, waitMs: 5_000 }), { names: [], unknown: 0 });
-	assert.ok(Date.now() - started < 500, "a screenshot does not wait for faces that never come");
-	const stranger = server([[{ person: null, boundingBoxX1: 5 }]]);
-	const begun = Date.now();
-	assert.deepEqual(await scan(immich, image, { fetch: stranger.fetch, pollMs: 1, noFacesMs: 10, unnamedMs: 40, waitMs: 5_000 }), { names: [], unknown: 1 });
-	assert.ok(Date.now() - begun < 500, "nor for a name a stranger will never get");
-});
-
-test("a face Immich cannot name is counted once the wait runs out", async () => {
-	const fake = server([[{ person: { name: "Sam" }, boundingBoxX1: 10 }, { person: null, boundingBoxX1: 50 }]]);
-	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, pollMs: 1, waitMs: 20 }), { names: ["Sam"], unknown: 1 });
-	assert.ok(fake.calls.every((call) => call.method === "GET" || call.method === "POST"));
-});
-
-test("a failed scan leaves the archive alone even when upload succeeded", async () => {
-	const warnings: string[] = [];
-	const refused = server([[]], { upload: new Response(null, { status: 401 }) });
-	assert.equal(await scan(immich, image, { fetch: refused.fetch, warn: (error) => warnings.push(error.message) }), undefined);
-	assert.deepEqual(refused.calls.map(({ method }) => method), ["POST"]);
-	const broken = server([[]], { poll: 500 });
-	assert.equal(await scan(immich, image, { fetch: broken.fetch, pollMs: 1, warn: (error) => warnings.push(error.message) }), undefined);
-	assert.deepEqual(broken.calls.map(({ method }) => method), ["POST", "GET"]);
-	assert.deepEqual(warnings, ["Immich POST /assets: HTTP 401", "Immich GET /faces: HTTP 500"]);
+	assert.deepEqual(calls, ["POST /api/search/metadata", "POST /api/search/metadata", `GET /api/faces?id=${assetId}`]);
 });
 
 test("the note names who the library recognized, and says nothing for a failed or empty scan", () => {
@@ -236,31 +211,14 @@ test("the watch counts Immich down until a ping answers, records each check, and
 	assert.match(JSON.parse(await readFile(file, "utf8")).error, /ECONNREFUSED/);
 });
 
-test("a recent, most similar photo counts as the original, with when, where, and its albums", async () => {
-	const yesterday = new Date(Date.now() - 86_400_000).toISOString();
-	const exif = { dateTimeOriginal: yesterday, city: "Heritage Pointe", state: "Alberta", country: "Canada" };
-	const found = server([[{ person: { name: "Sam" }, boundingBoxX1: 1 }]], { notReady: 2, similar: [{ id: "o1", exifInfo: exif }, { id: "old", exifInfo: { dateTimeOriginal: "2020-05-17T02:13:05Z" } }], albums: [{ albumName: "Fall" }] });
-	const seen = await scan(immich, image, { fetch: found.fetch, pollMs: 1 });
-	assert.deepEqual(seen, { names: ["Sam"], unknown: 0, original: { takenAt: yesterday, place: "Heritage Pointe, Alberta, Canada", albums: ["Fall"] } }, "it waits out the missing embedding and skips the scan itself");
-	assert.equal(found.calls.find((call) => call.path.startsWith("/api/albums"))!.path, "/api/albums?assetId=o1");
-
-	const stale = server([[]], { similar: [{ id: "old", exifInfo: { dateTimeOriginal: "2020-05-17T02:13:05Z", city: "Sundre" } }] });
-	assert.deepEqual(await scan(immich, image, { fetch: stale.fetch, pollMs: 1, waitMs: 5 }), { names: [], unknown: 0 }, "an old photo of the same place is not the original");
-
-	const warnings: string[] = [];
-	const noAlbums = server([[]], { similar: [{ id: "o1", exifInfo: { dateTimeOriginal: yesterday } }], albums: 403 });
-	assert.deepEqual(await scan(immich, image, { fetch: noAlbums.fetch, pollMs: 1, waitMs: 5, warn: (error) => warnings.push(error.message) }), { names: [], unknown: 0, original: { takenAt: yesterday, albums: [] } }, "albums it may not read cost only the albums");
-	assert.deepEqual(warnings, ["Immich GET /albums: HTTP 403"]);
-});
-
 test("when a photo was taken reads as today, yesterday, or a dated weekday, in local time", () => {
 	const now = new Date(2026, 10, 12, 22, 0);
 	assert.equal(takenWhen(new Date(2026, 10, 12, 19, 42).toISOString(), now), "today at 19:42");
 	assert.equal(takenWhen(new Date(2026, 10, 11, 13, 16).toISOString(), now), "yesterday at 13:16");
 	assert.equal(takenWhen(new Date(2026, 10, 9, 8, 5).toISOString(), now), "on Monday, 2026-11-09 at 08:05");
 	const note = seenNote({ names: ["Mum", "Sam"], unknown: 0, original: { takenAt: new Date(2026, 10, 11, 13, 16).toISOString(), place: "Heritage Pointe, Alberta, Canada", albums: ["Fall"] } }, "Alex", undefined, now);
-	assert.equal(note, "[Alex's photo library recognized in this photo: Mum and Sam, left to right.]\n[It looks like a photo in the library taken yesterday at 13:16 in Heritage Pointe, Alberta, Canada, in the album \"Fall\".]");
-	assert.equal(seenNote({ names: [], unknown: 0, original: { takenAt: new Date(2026, 10, 12, 19, 42).toISOString(), albums: [] } }, "Alex", undefined, now), "[It looks like a photo in the library taken today at 19:42.]", "a photo without faces can still be dated");
+	assert.equal(note, "[Alex's photo library recognized in this photo: Mum and Sam, left to right.]\n[The library matched this photo to one taken yesterday at 13:16 in Heritage Pointe, Alberta, Canada, in the album \"Fall\".]");
+	assert.equal(seenNote({ names: [], unknown: 0, original: { takenAt: new Date(2026, 10, 12, 19, 42).toISOString(), albums: [] } }, "Alex", undefined, now), "[The library matched this photo to one taken today at 19:42.]", "a photo without faces can still be dated");
 });
 
 test("the timeline shows when and where the original was taken", () => {
