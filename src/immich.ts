@@ -1,8 +1,8 @@
 // Who is in a photo the user sends, by name, from their own Immich library, before June sees the photo. Chat models
 // are wary of naming people from a photo, children above all, and on 2026-11-12 June named a family member in a fresh
 // photo about half the time at best; given the names Immich matched, she used them every time. The photo is uploaded
-// as an archived asset, Immich's face recognition matches it against the people the user has named, and the asset is
-// deleted for good. Nothing leaves the user's network. With IMMICH_URL and IMMICH_API_KEY unset it does nothing, and
+// as an archived asset and Immich matches faces against the people the user has named. Only an asset created by the
+// scan is deleted. Nothing leaves the user's network. With IMMICH_URL and IMMICH_API_KEY unset it does nothing, and
 // any failure or a slow scan just leaves the names out. A watch pings Immich every few minutes so a photo never waits
 // on a server that is down, and the delete runs after June has the photo.
 import { writeFileSync } from "node:fs";
@@ -18,7 +18,7 @@ export function immichFrom(env: Readonly<Record<string, string | undefined>>): I
 }
 
 type Face = { person?: { name?: string } | null; boundingBoxX1?: number };
-/** The photo's original in the library, when one taken recently looks like it: when, where, and its albums. */
+/** The photo's original in the library, an exact match or a recent lookalike: when, where, and its albums. */
 export type Original = { takenAt: string; place?: string; albums: string[] };
 /** What a scan found: named people left to right, how many faces it could not name, and the original if found. */
 export type Seen = { names: string[]; unknown: number; original?: Original };
@@ -28,9 +28,10 @@ export type Seen = { names: string[]; unknown: number; original?: Original };
  * old photo of the same spot can come first when the original has not been backed up yet; that one is left out.
  */
 const ORIGINAL_DAYS = 7;
+const ASSET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
- * Scan one image: upload, wait until every face Immich found has a person (or `waitMs` passes), and delete the asset.
+ * Scan one image: upload, wait for faces to be named, and delete the asset if this scan created it.
  * Undefined when the scan failed; `{ names: [], unknown: 0 }` when it found no faces.
  */
 export async function scan(
@@ -45,7 +46,7 @@ export async function scan(
 	const noFacesMs = options.noFacesMs ?? 2_500;
 	const unnamedMs = options.unnamedMs ?? 6_000;
 	const pollMs = options.pollMs ?? 1_000;
-	const call: Call = async (method, path, body, type) => {
+	const request = async (method: string, path: string, body?: BodyInit, type?: string) => {
 		const response = await get(`${immich.url}/api${path}`, {
 			method,
 			headers: { "x-api-key": immich.key, accept: "application/json", ...(type ? { "content-type": type } : {}) },
@@ -53,10 +54,13 @@ export async function scan(
 			signal: AbortSignal.timeout(10_000),
 		});
 		if (!response.ok) throw new Error(`Immich ${method} ${path.split("?")[0]}: HTTP ${response.status}`);
-		const text = await response.text();
+		return response;
+	};
+	const call: Call = async (...args) => {
+		const text = await (await request(...args)).text();
 		return text ? JSON.parse(text) : undefined;
 	};
-	let id: string | undefined;
+	let temporaryId: string | undefined;
 	try {
 		const now = new Date().toISOString();
 		const form = new FormData();
@@ -65,7 +69,15 @@ export async function scan(
 		form.set("visibility", "archive");
 		const extension = image.mimeType.split("/")[1] ?? "jpg";
 		form.set("assetData", new Blob([Buffer.from(image.data, "base64")], { type: image.mimeType }), `june-scan.${extension}`);
-		id = String((await call("POST", "/assets", form)).id);
+		const response = await request("POST", "/assets", form);
+		const { id, status } = (await response.json()) ?? {};
+		// A duplicate response refers to a library asset. Cleanup needs both creation signals from this upload.
+		const created = response.status === 201 && status === "created";
+		const duplicate = response.status === 200 && status === "duplicate";
+		if (response.redirected || (!created && !duplicate) || typeof id !== "string" || !ASSET_ID.test(id)) {
+			throw new Error("Immich POST /assets: invalid upload result");
+		}
+		if (created) temporaryId = id;
 		const started = Date.now();
 		const until = started + waitMs;
 		let faces: Face[] = [];
@@ -78,42 +90,45 @@ export async function scan(
 			if ((faces.length === 0 && waited >= noFacesMs) || waited >= unnamedMs || Date.now() >= until) break;
 		}
 		const named = faces.filter((face) => face.person?.name).sort((a, b) => (a.boundingBoxX1 ?? 0) - (b.boundingBoxX1 ?? 0));
-		const original = await findOriginal(call, id, until, pollMs, options.warn);
+		const original = await findOriginal(call, id, duplicate, until, pollMs, options.warn);
 		return { names: [...new Set(named.map((face) => face.person!.name!))], unknown: faces.length - named.length, ...(original ? { original } : {}) };
 	} catch (error) {
 		options.warn?.(error as Error);
 		return undefined;
 	} finally {
 		// Not awaited: June need not wait for the cleanup. A failed delete leaves an archived june-scan asset behind.
-		if (id !== undefined) void call("DELETE", "/assets", JSON.stringify({ ids: [id], force: true }), "application/json").catch((error) => options.warn?.(error as Error));
+		if (temporaryId !== undefined) void call("DELETE", "/assets", JSON.stringify({ ids: [temporaryId], force: true }), "application/json").catch((error) => options.warn?.(error as Error));
 	}
 }
 
 type Call = (method: string, path: string, body?: BodyInit, type?: string) => Promise<any>;
 
 /**
- * The scan's original: the most similar photo in the library's timeline, if it was taken in the last ORIGINAL_DAYS.
- * The scan's image embedding may not exist yet, which Immich answers with HTTP 400, so it retries until `until`. A
- * failure here costs only the original, never the names.
+ * Read the exact match for a duplicate. For a new upload, search for a recent lookalike in the timeline. The new
+ * asset's embedding may take time, so retry HTTP 400 until `until`. A metadata failure costs only the original.
  */
-async function findOriginal(call: Call, id: string, until: number, pollMs: number, warn?: (error: Error) => void): Promise<Original | undefined> {
+async function findOriginal(call: Call, id: string, duplicate: boolean, until: number, pollMs: number, warn?: (error: Error) => void): Promise<Original | undefined> {
 	try {
-		let hits: any[] = [];
-		for (;;) {
-			try {
-				const found = await call("POST", "/search/smart", JSON.stringify({ queryAssetId: id, size: 3, withExif: true, visibility: "timeline" }), "application/json");
-				hits = (found?.assets?.items ?? []).filter((asset: any) => asset?.id !== id);
-				break;
-			} catch (error) {
-				if (!/HTTP 400$/.test((error as Error).message) || Date.now() >= until) throw error;
-				await new Promise((resolve) => setTimeout(resolve, pollMs));
+		let asset;
+		if (duplicate) {
+			asset = await call("GET", `/assets/${id}`);
+		} else {
+			for (;;) {
+				try {
+					const found = await call("POST", "/search/smart", JSON.stringify({ queryAssetId: id, size: 3, withExif: true, visibility: "timeline" }), "application/json");
+					asset = (found?.assets?.items ?? []).find((hit: any) => hit?.id !== id);
+					break;
+				} catch (error) {
+					if (!/HTTP 400$/.test((error as Error).message) || Date.now() >= until) throw error;
+					await new Promise((resolve) => setTimeout(resolve, pollMs));
+				}
 			}
 		}
-		const top = hits[0];
-		const takenAt = top?.exifInfo?.dateTimeOriginal ?? top?.fileCreatedAt;
-		if (!takenAt || !(Date.now() - Date.parse(takenAt) < ORIGINAL_DAYS * 86_400_000)) return undefined;
-		const place = [top.exifInfo?.city, top.exifInfo?.state, top.exifInfo?.country].filter(Boolean).join(", ");
-		const albums = ((await call("GET", `/albums?assetId=${encodeURIComponent(top.id)}`).catch((error: Error) => (warn?.(error), []))) ?? []).map((album: any) => String(album.albumName)).filter(Boolean);
+		const takenAt = Date.parse(asset?.exifInfo?.dateTimeOriginal ?? asset?.fileCreatedAt);
+		if (!Number.isFinite(takenAt) || (!duplicate && Date.now() - takenAt >= ORIGINAL_DAYS * 86_400_000)) return undefined;
+		const place = [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].filter(Boolean).join(", ");
+		const albumAssetId = duplicate ? id : asset.id;
+		const albums = ((await call("GET", `/albums?assetId=${encodeURIComponent(albumAssetId)}`).catch((error: Error) => (warn?.(error), []))) ?? []).map((album: any) => String(album.albumName)).filter(Boolean);
 		return { takenAt: new Date(takenAt).toISOString(), ...(place ? { place } : {}), albums };
 	} catch (error) {
 		warn?.(error as Error);

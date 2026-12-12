@@ -8,9 +8,10 @@ import { TimelineFold } from "../src/timeline.ts";
 
 const image = { type: "image" as const, data: Buffer.from("jpeg bytes").toString("base64"), mimeType: "image/jpeg" };
 const immich = { url: "https://photos.test", key: "secret" };
+const assetId = "11725156-99ee-4661-928f-6ad645292968";
 
 /** A stand-in Immich: `faces` answers each poll in turn, the last one repeating. */
-function server(faces: unknown[][], options: { upload?: number; poll?: number; similar?: unknown[]; notReady?: number; albums?: number | unknown[] } = {}) {
+function server(faces: unknown[][], options: { upload?: Response; asset?: Response; poll?: number; similar?: unknown[]; notReady?: number; albums?: number | unknown[] } = {}) {
 	const calls: { method: string; path: string; key: string | null; body?: unknown }[] = [];
 	let poll = 0;
 	const fake = (async (input: string, init: RequestInit) => {
@@ -18,10 +19,11 @@ function server(faces: unknown[][], options: { upload?: number; poll?: number; s
 		const method = init.method ?? "GET";
 		calls.push({ method, path: url.pathname + url.search, key: new Headers(init.headers).get("x-api-key"), body: init.body });
 		const json = (status: number, body: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status });
-		if (method === "POST" && url.pathname === "/api/assets") return options.upload ? json(options.upload, { message: "no" }) : json(201, { id: "a1", status: "created" });
+		if (method === "POST" && url.pathname === "/api/assets") return options.upload ?? json(201, { id: assetId, status: "created" });
+		if (method === "GET" && url.pathname === `/api/assets/${assetId}`) return options.asset ?? json(404, {});
 		if (method === "GET" && url.pathname === "/api/faces") return options.poll ? json(options.poll, {}) : json(200, faces[Math.min(poll++, faces.length - 1)]);
 		if (method === "DELETE" && url.pathname === "/api/assets") return json(204, undefined);
-		if (method === "POST" && url.pathname === "/api/search/smart") return (options.notReady ?? 0) > 0 && options.notReady!-- > 0 ? json(400, {}) : json(200, { assets: { items: [{ id: "a1" }, ...(options.similar ?? [])] } });
+		if (method === "POST" && url.pathname === "/api/search/smart") return (options.notReady ?? 0) > 0 && options.notReady!-- > 0 ? json(400, {}) : json(200, { assets: { items: [{ id: assetId }, ...(options.similar ?? [])] } });
 		if (method === "GET" && url.pathname === "/api/albums") return typeof options.albums === "number" ? json(options.albums, {}) : json(200, options.albums ?? []);
 		return json(404, {});
 	}) as unknown as typeof fetch;
@@ -46,8 +48,67 @@ test("a scan uploads an archived asset, waits for every face to be named, reads 
 	assert.equal(fake.calls.filter((call) => call.path.startsWith("/api/faces")).length, 3, "it waits through detection and recognition");
 	const last = fake.calls.at(-1)!;
 	assert.equal(last.method, "DELETE");
-	assert.deepEqual(JSON.parse(String(last.body)), { ids: ["a1"], force: true }, "and deletes the asset for good");
-	assert.deepEqual(JSON.parse(String(fake.calls.find((call) => call.path === "/api/search/smart")!.body)), { queryAssetId: "a1", size: 3, withExif: true, visibility: "timeline" }, "it looks for the original in the timeline");
+	assert.deepEqual(JSON.parse(String(last.body)), { ids: [assetId], force: true }, "and deletes the asset for good");
+	assert.deepEqual(JSON.parse(String(fake.calls.find((call) => call.path === "/api/search/smart")!.body)), { queryAssetId: assetId, size: 3, withExif: true, visibility: "timeline" }, "it looks for the original in the timeline");
+});
+
+test("a duplicate reads faces and exact metadata without deleting the library asset", async () => {
+	const takenAt = "2020-05-17T02:13:05.000Z";
+	const fake = server([[{ person: { name: "Sam" } }]], {
+		upload: Response.json({ id: assetId, status: "duplicate" }),
+		asset: Response.json({ id: assetId, exifInfo: { dateTimeOriginal: takenAt, city: "Sundre" } }),
+		albums: [{ albumName: "Spring" }],
+	});
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, pollMs: 1 }), {
+		names: ["Sam"], unknown: 0, original: { takenAt, place: "Sundre", albums: ["Spring"] },
+	});
+	assert.deepEqual(fake.calls.map(({ method, path }) => `${method} ${path}`), [
+		"POST /api/assets",
+		`GET /api/faces?id=${assetId}`,
+		`GET /api/assets/${assetId}`,
+		`GET /api/albums?assetId=${assetId}`,
+	]);
+});
+
+test("a duplicate still supplies names if Immich refuses the asset metadata", async () => {
+	const fake = server([[{ person: { name: "Sam" } }]], {
+		upload: Response.json({ id: assetId, status: "duplicate" }),
+		asset: new Response(null, { status: 403 }),
+	});
+	const warnings: string[] = [];
+	assert.deepEqual(await scan(immich, image, { fetch: fake.fetch, pollMs: 1, warn: (error) => warnings.push(error.message) }), {
+		names: ["Sam"], unknown: 0,
+	});
+	assert.equal(fake.calls.at(-1)?.path, `/api/assets/${assetId}`);
+	assert.ok(fake.calls.every((call) => call.method !== "DELETE"));
+	assert.deepEqual(warnings, [`Immich GET /assets/${assetId}: HTTP 403`]);
+});
+
+test("a duplicate remains read-only when face lookup fails", async () => {
+	const fake = server([[]], { upload: Response.json({ id: assetId, status: "duplicate" }), poll: 500 });
+	assert.equal(await scan(immich, image, { fetch: fake.fetch, pollMs: 1 }), undefined);
+	assert.deepEqual(fake.calls.map(({ method }) => method), ["POST", "GET"]);
+});
+
+test("ambiguous or malformed uploads authorize no cleanup", async (t) => {
+	const uploads: [string, Response][] = [
+		["missing status", Response.json({ id: assetId }, { status: 201 })],
+		["unknown status", Response.json({ id: assetId, status: "replaced" }, { status: 201 })],
+		["created with duplicate HTTP status", Response.json({ id: assetId, status: "created" })],
+		["duplicate with creation HTTP status", Response.json({ id: assetId, status: "duplicate" }, { status: 201 })],
+		["missing ID", Response.json({ status: "created" }, { status: 201 })],
+		["invalid ID", Response.json({ id: `${assetId}/extra`, status: "created" }, { status: 201 })],
+		["non-string ID", Response.json({ id: [assetId], status: "created" }, { status: 201 })],
+		["malformed JSON", new Response("{", { status: 201 })],
+		["empty upload response", new Response(null, { status: 204 })],
+	];
+	for (const [name, upload] of uploads) {
+		await t.test(name, async () => {
+			const fake = server([[]], { upload });
+			assert.equal(await scan(immich, image, { fetch: fake.fetch, pollMs: 1, waitMs: 5 }), undefined);
+			assert.deepEqual(fake.calls.map(({ method }) => method), ["POST"]);
+		});
+	}
 });
 
 test("a picture without faces ends the wait early, and a face still unnamed counts as unknown", async () => {
@@ -69,7 +130,7 @@ test("a face Immich cannot name is counted once the wait runs out", async () => 
 
 test("a failed scan says nothing and still deletes what it uploaded", async () => {
 	const warnings: string[] = [];
-	const refused = server([[]], { upload: 401 });
+	const refused = server([[]], { upload: new Response(null, { status: 401 }) });
 	assert.equal(await scan(immich, image, { fetch: refused.fetch, warn: (error) => warnings.push(error.message) }), undefined);
 	assert.ok(!refused.calls.some((call) => call.method === "DELETE"), "nothing was uploaded, so nothing to delete");
 	const broken = server([[]], { poll: 500 });
