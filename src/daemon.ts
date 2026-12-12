@@ -82,6 +82,7 @@ import { createOrgExtension, Org } from "./tools/org.ts";
 import { states } from "./task-states.ts";
 import { type LiveEdits, LiveTags } from "./live.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
+import { Browser, createBrowserExtension } from "./tools/browser.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
@@ -148,6 +149,8 @@ export type DaemonOptions = {
 	readonly subscriptionsClock?: { now: () => Date; tickMs: number };
 	/** Tests shorten the runner channel's quota pushes and command ping. */
 	readonly runnerTiming?: { quotaEveryMs?: number; pingMs?: number };
+	/** The agent browser's DevTools endpoint for the browser tool, from code only; http://127.0.0.1:9222 by default. */
+	readonly browserEndpoint?: string;
 };
 
 export type Daemon = {
@@ -173,6 +176,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const org = new Org(config.org.root, undefined, config.topology?.zone);
 		const herdr = new Herdr(config.herdr);
 		const phones = new Phones();
+		const browser = new Browser(options.browserEndpoint ? { endpoint: options.browserEndpoint } : {});
 		let boards: Boards | undefined;
 		// The host runner's Org engine when one runs here with the same settings (src/host.ts), else the daemon's own.
 		const orgWorker = new PreferredEngine({
@@ -191,6 +195,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const created = new CreatedTasks(paths.database);
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),
+			createBrowserExtension(browser, `${paths.state}/inbox`),
 			createCodingExtension(),
 			createOrgExtension(config, org),
 			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created),
@@ -519,6 +524,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				stopInbox();
 				stopImages();
 				immich?.watch.stop();
+				browser.close();
 				await harness.close(BG);
 				rmSync(paths.socket, { force: true });
 				lock.release();
