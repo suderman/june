@@ -11,11 +11,14 @@ import { ask, openTestDaemon, routed, tempDir, until } from "./helpers.ts";
 
 // A fake DevTools endpoint: tabs with a small accessibility tree, laid out one control per row, answering the commands
 // the browser tool sends and recording every Input event, so a test can show a refused action sent none.
-type Control = { id: number; role: string; name: string; value?: string; attrs?: string[]; disabled?: boolean };
-type Tab = { id: string; url: string; title: string; loader: string; controls: Control[]; text?: string[]; frames?: string[]; cover?: number; focus?: number };
+type Control = { id: number; role: string; name: string; value?: string; attrs?: string[]; disabled?: boolean; heading?: string };
+// `scrollY` scrolls the page: quads and input stay in viewport pixels, the hit test takes page pixels, as in Chromium.
+// `stall` names commands the tab never answers, and `noLoad` keeps a navigation from ever finishing.
+type Tab = { id: string; url: string; title: string; loader: string; controls: Control[]; text?: string[]; frames?: string[]; cover?: number; focus?: number; scrollY?: number; stall?: string[]; noLoad?: boolean };
 
 async function fakeBrowser(tabs: Tab[], options: { redirect?: boolean; wsHost?: string; onInput?: (method: string, params: any, socket: WebSocket, n: number) => boolean | void } = {}) {
 	const inputs: { tab: string; method: string; params: any }[] = [];
+	const navigations: string[] = [];
 	const sockets = new Set<WebSocket>();
 	const wss = new WebSocketServer({ noServer: true });
 	let port = 0;
@@ -53,6 +56,7 @@ async function fakeBrowser(tabs: Tab[], options: { redirect?: boolean; wsHost?: 
 					properties: [...(tab.focus === c.id ? [{ name: "focused", value: { value: true } }] : []), ...(c.disabled ? [{ name: "disabled", value: { value: true } }] : [])],
 					backendDOMNodeId: c.id,
 				});
+				if (tab.stall?.includes(method)) return;
 				if (method.startsWith("Input.")) {
 					inputs.push({ tab: tab.id, method, params });
 					if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") tab.focus = Math.floor(params.y / 40);
@@ -64,8 +68,18 @@ async function fakeBrowser(tabs: Tab[], options: { redirect?: boolean; wsHost?: 
 						return reply({ frameTree: { frame: { id: "F", loaderId: tab.loader, url: tab.url }, childFrames: (tab.frames ?? []).map((u) => ({ frame: { url: u } })) } });
 					case "Accessibility.getFullAXTree": {
 						const texts = (tab.text ?? []).map((t, i) => ({ nodeId: `t${i}`, parentId: "root", role: { value: "StaticText" }, name: { value: t } }));
-						const kids = [...texts, ...tab.controls.map(ax)];
-						return reply({ nodes: [{ nodeId: "root", role: { value: "RootWebArea" }, name: { value: tab.title }, childIds: kids.map((k) => k.nodeId) }, ...kids] });
+						// A control with a heading sits inside it, after the heading's own text, as <h2><a>Docs</a></h2> does.
+						const nested = tab.controls.flatMap((c) => {
+							if (c.heading === undefined) return [ax(c)];
+							const h = `h${c.id}`;
+							return [
+								{ nodeId: h, parentId: "root", role: { value: "heading" }, name: { value: c.heading }, childIds: [`${h}t`, `n${c.id}`] },
+								{ nodeId: `${h}t`, parentId: h, role: { value: "StaticText" }, name: { value: c.heading } },
+								{ ...ax(c), parentId: h },
+							];
+						});
+						const top = [...texts, ...nested].filter((n) => n.parentId === "root");
+						return reply({ nodes: [{ nodeId: "root", role: { value: "RootWebArea" }, name: { value: tab.title }, childIds: top.map((k) => k.nodeId) }, ...texts, ...nested] });
 					}
 					case "Accessibility.getPartialAXTree": {
 						const c = control(params.backendNodeId);
@@ -82,13 +96,15 @@ async function fakeBrowser(tabs: Tab[], options: { redirect?: boolean; wsHost?: 
 						return control(params.backendNodeId) ? reply({ quads: [[10, y - 10, 110, y - 10, 110, y + 10, 10, y + 10]] }) : fail("Could not compute content quads.");
 					}
 					case "Page.getLayoutMetrics":
-						return reply({ cssLayoutViewport: { clientWidth: 1000, clientHeight: 800 } });
+						return reply({ cssLayoutViewport: { clientWidth: 1000, clientHeight: 800, pageX: 0, pageY: tab.scrollY ?? 0 } });
 					case "DOM.getNodeForLocation":
-						return reply({ backendNodeId: tab.cover ?? Math.floor(params.y / 40) });
+						return reply({ backendNodeId: tab.cover ?? Math.floor((params.y - (tab.scrollY ?? 0)) / 40) });
 					case "Page.navigate":
+						navigations.push(params.url);
 						tab.url = params.url;
 						tab.loader = `L${Number(tab.loader.slice(1)) + 1}`;
 						reply({ frameId: "F", loaderId: tab.loader });
+						if (tab.noLoad) return;
 						return ws.send(JSON.stringify({ method: "Page.loadEventFired", params: { timestamp: 1 } }));
 					case "Page.captureScreenshot":
 						return reply({ data: "/9j/AAAA" });
@@ -103,6 +119,7 @@ async function fakeBrowser(tabs: Tab[], options: { redirect?: boolean; wsHost?: 
 	return {
 		endpoint: `http://127.0.0.1:${port}`,
 		inputs,
+		navigations,
 		sockets,
 		close: () => {
 			for (const s of sockets) s.terminate();
@@ -352,4 +369,115 @@ test("a click cut off by a restart is not sent again", async (t) => {
 	daemon = await openTestDaemon({ ...tmp, faux: next, extensions: [createBrowserExtension(browser)] });
 	assert.match((await ask(tmp.paths.socket, "Click Add.", "click", "cli")).text!, /may have gone through/);
 	assert.equal(pressed, 1);
+});
+
+test("a control below the fold is hit-tested in page pixels and clicked in viewport pixels", async (t) => {
+	const tabA = desk();
+	tabA.scrollY = 1900;
+	const fake = await fakeBrowser([tabA]);
+	t.after(fake.close);
+	const browser = new Browser({ endpoint: fake.endpoint });
+	const look = await browser.inspect(TAB_A);
+	assert.match(await browser.click(TAB_A, refOf(look, "Add")), /Clicked r\d+ \(button "Add"\)/);
+	const pressed = fake.inputs.find((i) => i.params.type === "mousePressed")!;
+	assert.deepEqual([pressed.params.x, pressed.params.y], [60, 80], "input stays in viewport pixels");
+	// Something really covering it is still refused.
+	tabA.cover = 9;
+	fake.inputs.length = 0;
+	await assert.rejects(browser.click(TAB_A, refOf(await browser.inspect(TAB_A), "Add")), /obscured_target/);
+	assert.deepEqual(fake.inputs, []);
+});
+
+test("a text filter never hides a challenge from the refusal", async (t) => {
+	// A neutral title, the check only in the body, and a button whose label the filter matches.
+	const quiet: Tab = { id: TAB_A, url: "https://shop.example/", title: "Shop", loader: "L1", text: ["Please verify you are human to continue."], controls: [{ id: 2, role: "button", name: "Proceed" }] };
+	const fake = await fakeBrowser([quiet]);
+	t.after(fake.close);
+	const browser = new Browser({ endpoint: fake.endpoint, sleep: async () => {} });
+	const filtered = await browser.inspect(TAB_A, "Proceed");
+	assert.match(filtered, /bot or human check/);
+	await assert.rejects(browser.click(TAB_A, refOf(filtered, "Proceed")), /refused: This page is a bot or human check/);
+	await browser.inspect(TAB_A);
+	const again = await browser.inspect(TAB_A, "Proceed");
+	await assert.rejects(browser.click(TAB_A, refOf(again, "Proceed")), /refused: This page is a bot or human check/);
+	await assert.rejects(browser.key(TAB_A, "Escape", undefined), /refused: This page is a bot or human check/);
+	assert.deepEqual(fake.inputs, []);
+});
+
+test("a link that is a heading's text gets a ref, and keys need a look at the tab first", async (t) => {
+	const tabA = desk();
+	tabA.controls.push({ id: 6, role: "link", name: "Docs", heading: "Docs" });
+	const fake = await fakeBrowser([tabA]);
+	t.after(fake.close);
+	const browser = new Browser({ endpoint: fake.endpoint });
+	await assert.rejects(browser.key(TAB_A, "Escape", undefined), /refused: Inspect the tab before acting on it/);
+	assert.deepEqual(fake.inputs, []);
+	const look = await browser.inspect(TAB_A);
+	assert.match(look, /\| ## Docs\n\| \[r\d+\] link "Docs"/);
+	assert.match(await browser.click(TAB_A, refOf(look, "Docs")), /Clicked r\d+ \(link "Docs"\)/);
+});
+
+test("a stop or shutdown ends a stalled load, picture or pause at once and frees the queue", async (t) => {
+	const stalled: Tab = { ...desk(), noLoad: true };
+	const shop: Tab = { id: TAB_B, url: "https://shop.example/", title: "Shop", loader: "L1", controls: [{ id: 3, role: "textbox", name: "Search" }], stall: ["Page.captureScreenshot"] };
+	const fake = await fakeBrowser([stalled, shop]);
+	t.after(fake.close);
+	const browser = new Browser({ endpoint: fake.endpoint, timeoutMs: 60_000 });
+	const quick = async (promise: Promise<unknown>, pattern: RegExp) => {
+		const started = Date.now();
+		await assert.rejects(promise, pattern);
+		assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started} ms`);
+	};
+
+	const stop = new AbortController();
+	const loading = browser.run(stop.signal, () => browser.navigate(TAB_A, "http://127.0.0.1:8080/next", stop.signal));
+	await until(() => fake.navigations.length === 1);
+	setTimeout(() => stop.abort(), 50);
+	await quick(loading, /uncertain: The action broke off/);
+	assert.match(await browser.run(undefined, () => browser.list()), /Desk/, "the queue moved on");
+
+	const shot = new AbortController();
+	const picture = browser.run(shot.signal, () => browser.screenshot(TAB_B, shot.signal));
+	setTimeout(() => shot.abort(), 100);
+	await quick(picture, /not_dispatched: Stopped before acting/);
+
+	// On someone else's site every pause can be long; a shutdown ends one mid-typing and what waits behind it.
+	const slow = new Browser({ endpoint: fake.endpoint, sleep: () => new Promise(() => {}) });
+	const look = await slow.inspect(TAB_B);
+	const typing = slow.run(undefined, () => slow.type(TAB_B, refOf(look, "Search"), "abc"));
+	const behind = slow.run(undefined, () => slow.list());
+	await until(() => fake.inputs.some((i) => i.params.type === "mouseMoved"));
+	slow.close();
+	await quick(typing, /uncertain: The action broke off/);
+	await quick(behind, /unavailable: June is shutting down/);
+	assert.ok(!fake.inputs.some((i) => i.method === "Input.dispatchKeyEvent"), "no key went after the stop");
+});
+
+test("through June: /stop ends a stalled browser call at once, and it is not sent again", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const fake = await fakeBrowser([{ ...desk(), noLoad: true }]);
+	t.after(fake.close);
+	const browser = new Browser({ endpoint: fake.endpoint, timeoutMs: 60_000 });
+	t.after(() => browser.close());
+	const faux = fauxProvider();
+	faux.setResponses([fauxAssistantMessage([fauxToolCall("browser", { action: "navigate", tab: TAB_A, url: "http://127.0.0.1:8080/slow" })], { stopReason: "toolUse" }), fauxAssistantMessage("Stopped.")]);
+	let daemon = await openTestDaemon({ ...tmp, faux, extensions: [createBrowserExtension(browser)] });
+	t.after(() => daemon.close());
+	const { Client } = await import("../src/protocol.ts");
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	await client.request({ op: "submit", requestId: "slow", text: "Open the slow page.", source: "cli" });
+	await until(() => fake.navigations.length === 1);
+	const started = Date.now();
+	await client.request({ op: "command", requestId: "s", name: "stop" });
+	await until(async () => !(await daemon.status()).busy, 5_000);
+	assert.ok(Date.now() - started < 3_000, `stop took ${Date.now() - started} ms`);
+	assert.match(await browser.run(undefined, () => browser.list()), /Desk/, "the browser queue is free");
+	await daemon.close();
+	const next = fauxProvider();
+	next.setResponses([fauxAssistantMessage("Nothing to resume.")]);
+	daemon = await openTestDaemon({ ...tmp, faux: next, extensions: [createBrowserExtension(browser)] });
+	assert.equal((await ask(tmp.paths.socket, "Anything left?")).text, "Nothing to resume.");
+	assert.equal(fake.navigations.length, 1, "the stopped navigation was not sent again");
 });
