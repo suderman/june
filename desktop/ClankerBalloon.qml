@@ -12,35 +12,43 @@ Item {
 
   property string text: ""
   property string harness: ""
+  // Measured at both: `w`, `h` within maxWidth and `wideW`, `wideH` within wideWidth (compose.mjs workerWidth and
+  // workerWide); drawn at drawWidth, the width the layout chose, or its own `w` before it has one.
   property real maxWidth: 400
+  property real wideWidth: maxWidth
+  property real drawWidth: 0
   property int pixelSize: 24
   property var tail: null
   readonly property var look: Clankers.clankerLook(harness, Theme.neon)
 
   readonly property real padX: 24
   readonly property real padY: 15
-  readonly property real w: Math.ceil(Math.max(words.width + padX * 2, 120))
-  readonly property real h: Math.ceil(Math.max(words.height + padY * 2, 58))
+  readonly property real w: Math.ceil(Math.max(narrowWords.width + padX * 2, 120))
+  readonly property real h: Math.ceil(Math.max(narrowWords.height + padY * 2, 58))
+  readonly property real wideW: Math.ceil(Math.max(wideWords.width + padX * 2, 120))
+  readonly property real wideH: Math.ceil(Math.max(wideWords.height + padY * 2, 58))
+  readonly property real drawnW: drawWidth > 0 ? drawWidth : w
+  readonly property real drawnH: Math.ceil(Math.max(words.height + padY * 2, 58))
 
-  width: w
-  height: h
+  width: drawnW
+  height: drawnH
 
   Shape {
-    width: balloon.w
-    height: balloon.h
+    width: balloon.drawnW
+    height: balloon.drawnH
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
       strokeColor: balloon.look.line
       strokeWidth: 2.5
       fillColor: balloon.look.fill
       joinStyle: ShapePath.MiterJoin
-      PathSvg { path: Compose.clankerBalloonPath(balloon.w, balloon.h, balloon.tail) }
+      PathSvg { path: Compose.clankerBalloonPath(balloon.drawnW, balloon.drawnH, balloon.tail) }
     }
   }
 
   // The printout: its stripes aligned to the words, then the feed holes behind their perforations.
   FontMetrics { id: metrics; font: words.font }
-  readonly property var paper: look.stripe ? Compose.clankerPaper(w, h, words.y, metrics.lineSpacing) : null
+  readonly property var paper: look.stripe ? Compose.clankerPaper(drawnW, drawnH, words.y, metrics.lineSpacing) : null
 
   Repeater {
     model: balloon.paper ? balloon.paper.stripes : []
@@ -50,8 +58,8 @@ Item {
   Shape {
     objectName: "clankerPaper"
     visible: balloon.paper !== null
-    width: balloon.w
-    height: balloon.h
+    width: balloon.drawnW
+    height: balloon.drawnH
     ShapePath {
       strokeColor: balloon.look.perforation ?? "transparent"
       strokeWidth: 1
@@ -85,12 +93,32 @@ Item {
     font: words.font
   }
 
+  // The words as they would wrap at each width, for the layout to choose between.
+  TextEdit {
+    id: narrowWords
+    visible: false
+    width: Math.min(natural.implicitWidth + 2, balloon.maxWidth - balloon.padX * 2)
+    wrapMode: TextEdit.Wrap
+    textFormat: TextEdit.PlainText
+    text: balloon.text
+    font: words.font
+  }
+  TextEdit {
+    id: wideWords
+    visible: false
+    width: Math.min(natural.implicitWidth + 2, balloon.wideWidth - balloon.padX * 2)
+    wrapMode: TextEdit.Wrap
+    textFormat: TextEdit.PlainText
+    text: balloon.text
+    font: words.font
+  }
+
   TextEdit {
     id: words
     objectName: "clankerWords"
     x: balloon.padX
-    y: (balloon.h - height) / 2
-    width: Math.min(natural.implicitWidth + 2, balloon.maxWidth - balloon.padX * 2)
+    y: (balloon.drawnH - height) / 2
+    width: Math.min(natural.implicitWidth + 2, balloon.drawnW - balloon.padX * 2)
     readOnly: true
     selectByMouse: true
     wrapMode: TextEdit.Wrap

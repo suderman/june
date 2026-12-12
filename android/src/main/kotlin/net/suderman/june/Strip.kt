@@ -742,6 +742,8 @@ private class Measured(
     val capped: Boolean = false,
     // A clanker's lines apart, for the stripes of its printout (compose.mjs clankerPaper).
     val line: Float = 0f,
+    // A clanker's balloon as wide as it may go, over June's head when there is room (compose.mjs workerWide, plan).
+    val wideW: Float = 0f, val wideH: Float = 0f,
 )
 
 /**
@@ -828,7 +830,7 @@ private fun callMark(call: JSONObject) = when (call.optString("status")) {
 }
 
 /** Measure one element as the desktop client's Panel.qml sizes it, in dp: the width its words take, padding, and minimums. */
-private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: TextMeasurer, density: Density, workerWidth: Float = textWidth): Measured {
+private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: TextMeasurer, density: Density, workerWidth: Float = textWidth, workerWide: Float = workerWidth): Measured {
     fun natural(text: AnnotatedString, style: TextStyle) = measurer.measure(text, style).size.width / density.density
     fun height(text: AnnotatedString, style: TextStyle, width: Float, lines: Int = Int.MAX_VALUE) =
         measurer.measure(text, style, maxLines = lines, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = max(1, (width * density.density).toInt()))).size.height / density.density
@@ -853,7 +855,11 @@ private fun measure(e: JSONObject, newest: Boolean, textWidth: Float, measurer: 
             val text = AnnotatedString(e.optString("text"))
             val style = robotStyle(newest)
             val words = min(natural(text, style) + 2, workerWidth - 48)
-            Measured(kind, ceil(max(words + 48, 120f)), ceil(max(height(text, style, words) + 30, 58f)), e, words, line = height(AnnotatedString("X"), style, 1000f))
+            val wide = min(natural(text, style) + 2, workerWide - 48)
+            Measured(
+                kind, ceil(max(words + 48, 120f)), ceil(max(height(text, style, words) + 30, 58f)), e, words, line = height(AnnotatedString("X"), style, 1000f),
+                wideW = ceil(max(wide + 48, 120f)), wideH = ceil(max(height(text, style, wide) + 30, 58f)),
+            )
         }
         "user" -> {
             val item = e.getJSONObject("item")
@@ -932,12 +938,16 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     val density = LocalDensity.current
     val textWidth = m.getDouble("textWidth").toFloat()
     val workerWidth = m.optDouble("workerWidth", textWidth.toDouble()).toFloat()
+    val workerWide = m.optDouble("workerWide", workerWidth.toDouble()).toFloat()
     val key = panel.toString()
     val measured = remember(key, width, newest) {
         val elements = panel.getJSONArray("elements")
-        List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density, workerWidth) }
+        List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density, workerWidth, workerWide) }
     }
-    val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()).apply { if (it.line > 0f) put("line", it.line.toDouble()) } })
+    val sizes = JSONArray(measured.map { JSONObject().put("kind", it.kind).put("w", it.w.toDouble()).put("h", it.h.toDouble()).apply {
+        if (it.line > 0f) put("line", it.line.toDouble())
+        if (it.wideW > 0f) put("wide", JSONObject().put("w", it.wideW.toDouble()).put("h", it.wideH.toDouble()))
+    } })
     val skyText = sky?.toString()
     val layout by produceState<JSONObject?>(null, key, width, sizes.toString(), artVersion, now / 60_000, skyText, palette.neon) {
         value = runCatching { JSONObject(decisions.call("layout", panel, width.toDouble(), sizes, now.toDouble(), -1, sky, palette.neon)) }
@@ -1371,7 +1381,9 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             val look = box.optJSONObject("look")
             Outline(box.optString("path"), Look.color(look?.optString("fill") ?: "#e8f4f2"), 2.5f, Look.color(look?.optString("line") ?: "#1b1a1f"))
             box.optJSONObject("paper")?.let { paper -> if (look != null) Printout(paper, look) }
-            Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")), modifier = Modifier.offset(24.dp, 15.dp).width(e.textW.dp))
+            // At the width the layout chose: its own, or wider over June's head.
+            val words = max(e.textW, box.optDouble("w", e.w.toDouble()).toFloat() - 48)
+            Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")), modifier = Modifier.offset(24.dp, 15.dp).width(words.dp))
         }
         "user" -> {
             val item = el.getJSONObject("item")

@@ -1070,6 +1070,12 @@ test("Qt draws a worker's clanker beside June, saying its own headline, at deskt
 		{ kind: "assistant", id: "r", text: "Pi's done with the docs. Have a look when you get a minute.", streaming: false, answers: "follow", expression: "warm" },
 	];
 	const strip = composeStrip(panels(items), { running: false }, readPoses(manifest, base), { sides: {}, poseIds: {}, livePoses: {} });
+	// A long report and a long answer: a tall panel with June down at its desk, so the printout spans her side above her.
+	const long = [
+		{ kind: "worker", id: "w#w1", text: "Alyse's sleigh-the-halls card is built and checked offline on kit, still on GIFT_LINK_PENDING, and waiting for Jon's copy and visual review.", harness: "claude", title: "Card", signal: "EVAL" },
+		{ kind: "assistant", id: "r2", text: Array(9).fill("Pax took the brief seriously, and the puns land. Check the look and the sign-off before I schedule it.").join(" "), streaming: false, answers: "follow", expression: "laughing" },
+	];
+	const tall = composeStrip(panels(long), { running: false }, readPoses(manifest, base), { sides: { "w#w1": "left" }, poseIds: {}, livePoses: {} });
 	const shots = process.env.JUNE_TEST_SHOTS ?? "";
 	await writeFile(join(dir, "tst_clanker.qml"), `
 import QtQuick
@@ -1080,9 +1086,11 @@ Item {
   width: 900; height: 900
   readonly property var scenery: ({ rooms: [], plates: [], props: [], clankers: ${JSON.stringify(clankers)} })
   readonly property string panelJson: ${JSON.stringify(JSON.stringify(strip[0]))}
+  readonly property string tallJson: ${JSON.stringify(JSON.stringify(tall[0]))}
   Column {
     Panel { id: wide; width: 900; json: root.panelJson; scenery: root.scenery }
     Panel { id: narrow; width: 360; json: root.panelJson; scenery: root.scenery }
+    Panel { id: over; width: 587; json: root.tallJson; scenery: root.scenery }
   }
   TestCase {
     name: "Clanker"
@@ -1113,6 +1121,24 @@ Item {
           panel.grabToImage(r => { saved = r.saveToFile("${shots}/clanker-" + panel.width + ".png"); });
           tryVerify(() => saved);
         }
+      }
+    }
+    function test_printout_over_her_head() {
+      tryVerify(() => over.sizes.length === 2 && over.sizes[0].h > 0 && over.sizes[0].wide !== undefined);
+      verify(over.sizes[0].wide.h < over.sizes[0].h, "shorter when wider");
+      const said = over.layout.elements[0];
+      tryVerify(() => over.layout.elements[0].w === over.m.workerWide, 5000, "spans her side above her head");
+      const words = findChild(over, "clankerWords");
+      tryVerify(() => Math.abs(words.parent.width - over.layout.elements[0].w) < 1, 5000, "drawn at the layout's width");
+      verify(over.layout.elements[0].y + over.layout.elements[0].h < over.layout.face.y, "above her face");
+      if ("${shots}") {
+        const clanker = findChild(over, "clanker");
+        tryVerify(() => clanker.status === Image.Ready, 5000);
+        clanker.layer.enabled = false;
+        wait(100);
+        let saved = false;
+        over.grabToImage(r => { saved = r.saveToFile("${shots}/clanker-" + over.width + ".png"); });
+        tryVerify(() => saved);
       }
     }
   }

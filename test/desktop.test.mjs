@@ -2288,6 +2288,32 @@ test("a worker's clanker hovers clear of June and the words, facing her, its bal
 	}
 });
 
+test("a worker's printout stretches out over June's head when the panel leaves room above it, and keeps to the words beside her face", () => {
+	const companion = clankerArt(CLANKERS, "claude", "reporting");
+	const lay = (width, side, between = true) => {
+		const m = metrics(width);
+		const sizes = [{ kind: "worker", w: m.workerWidth, h: 290, wide: { w: m.workerWide, h: 150 } }, ...(between ? [{ kind: "shown", w: 70, h: 80 }] : []), { kind: "june", w: m.textWidth, h: 370 }];
+		return { m, l: plan({ width, side, pose: pose("idle-attentive"), elements: sizes, companion }) };
+	};
+	for (const side of ["left", "right"]) {
+		const { m, l } = lay(587, side);
+		const b = l.elements[0];
+		assert.equal(b.w, m.workerWide, `${side}: wide over her head`);
+		assert.equal(b.h, 150, `${side}: at its wide height`);
+		assert.ok(b.y + b.h < l.face.y - l.face.h * 0.5, `${side}: above her hair`);
+		assert.ok(b.x >= m.pad - 1 && b.x + b.w <= 587 - m.pad + 1, `${side}: inside the panel`);
+		assert.ok(!overlaps(b, l.companion.body), `${side}: clear of its clanker`);
+		assert.ok(b.tail, `${side}: its tail still at its clanker`);
+	}
+	for (const width of [826, 700]) {
+		const { m, l } = lay(width, "left", false);
+		assert.equal(l.elements[0].w, m.workerWidth, `${width}: her head beside it, it keeps to the words`);
+		assert.equal(l.elements[0].h, 290);
+	}
+	const m = metrics(360);
+	assert.equal(m.workerWide, m.workerWidth, "stacked, it already spans the panel");
+});
+
 test("the phone lays out the worker's clanker with its art's url", async () => {
 	const phone = await import("../android/js/june.mjs?clankers");
 	phone.setArt(manifest, null);

@@ -502,6 +502,8 @@ export function metrics(width) {
 		companion,
 		// Its balloon may cross the clear margin of the clanker's square, and the tip of an arm (Jon, 2026-12-11: fine).
 		workerWidth: stacked ? textWidth : textWidth - Math.round(companion * (1 - CLANKER_INSET)) - 12,
+		// As wide as it may grow out over June's side, used when it then clears her head (plan; Jon, 2026-12-11).
+		workerWide: stacked ? textWidth : width - 2 * pad - (companion - Math.round(companion * CLANKER_INSET)) - 12,
 		minHeight: Math.round(clamp(width * 0.27, 140, 230)),
 		// Past this the art stops growing with the panel and sits in an inset at the top instead.
 		maxArt: Math.round(clamp(width * 0.62, 240, 480)),
@@ -726,10 +728,30 @@ export function aimTrail(box, face, obstacles = []) {
  * balloon after it), `card` (several tools, beside the next balloon when both fit), and `burst`. The panel's height
  * follows the words; the art is framed into it, or into an inset at the top when the words run long.
  */
-export function plan({ width, side, pose, elements, framing: hint, mirror: allowMirror = true, illustration = false, zoom = false, companion = null }) {
+export function plan(args) {
+	const narrow = planOnce(args);
+	// A worker's balloon measured at metrics' workerWide too (`wide`, { w, h }) stretches out over June's side when the
+	// panel has room, as a printout would: when it then clears her head, the marks above it and her hands. Otherwise,
+	// as when her head is up beside it, it keeps to the words' column.
+	const i = args.companion ? args.elements.findIndex((e) => e.kind === "worker" && e.wide) : -1;
+	if (i < 0 || narrow.metrics.stacked || !narrow.face || args.elements[i].wide.h >= args.elements[i].h) return narrow;
+	const elements = args.elements.map((e, j) => (j === i ? Object.assign({}, e, e.wide) : e));
+	const wide = planOnce(Object.assign({}, args, { elements, wideWorker: true }));
+	const box = wide.elements[i];
+	const f = wide.face;
+	if (!f || !wide.companion) return narrow;
+	const head = { x: f.x - f.w * 0.3, y: f.y - f.h * 0.5, w: f.w * 1.6, h: f.h * 1.5 };
+	const clear = (r) => box.y + box.h + wide.metrics.gap <= r.y || box.x >= r.x + r.w || box.x + box.w <= r.x;
+	const art = wide.art;
+	const hands = art ? (args.pose.gestures ?? []).map((g) => ({ x: art.x + (wide.mirror ? 1 - g.box.x - g.box.w : g.box.x) * art.w, y: art.y + g.box.y * art.h, w: g.box.w * art.w, h: g.box.h * art.h })) : [];
+	const ok = clear(head) && wide.marks.every(clear) && hands.every(clear) && !(wide.clip.inset && !clear(wide.clip));
+	return ok ? wide : narrow;
+}
+
+function planOnce({ width, side, pose, elements, framing: hint, mirror: allowMirror = true, illustration = false, zoom = false, companion = null, wideWorker = false }) {
 	const m = metrics(width);
 	// A worker's clanker: its square, and its eye and body as fractions of it (clankerArt), placed with its balloon.
-	const pal = { size: m.companion, balloonWidth: m.workerWidth };
+	const pal = { size: m.companion, balloonWidth: wideWorker ? m.workerWide : m.workerWidth };
 	const eyeAt = companion && companion.eye ? companion.eye : [0.5, 0.44];
 	const bodyAt = companion && companion.body ? companion.body : [0.2, 0.18, 0.6, 0.6];
 	let mate = null;

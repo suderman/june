@@ -113,7 +113,10 @@ Item {
     for (let i = 0; i < elements.count; i++) {
       const slot = elements.itemAt(i);
       const item = slot ? slot.item : null;
-      out.push({ kind: slot ? slot.kind : "june", w: item ? item.w : 0, h: item ? item.h : 0 });
+      const size = { kind: slot ? slot.kind : "june", w: item ? item.w : 0, h: item ? item.h : 0 };
+      // A worker's balloon measured as wide as it may go too, for when it fits over June's head (compose.mjs plan).
+      if (item && item.wideW !== undefined) size.wide = { w: item.wideW, h: item.wideH };
+      out.push(size);
     }
     sizes = out;
     measured = true;
@@ -534,6 +537,7 @@ Item {
         ignoreUnknownSignals: true
         function onWChanged() { Qt.callLater(panel.measure); }
         function onHChanged() { Qt.callLater(panel.measure); }
+        function onWideHChanged() { Qt.callLater(panel.measure); }
       }
     }
   }
@@ -829,6 +833,8 @@ Item {
       property var element
       property var box
       maxWidth: panel.m.workerWidth
+      wideWidth: panel.m.workerWide
+      drawWidth: box ? box.w : 0
       pixelSize: panel.newest ? 25 : 23
       tail: box ? (box.tail ?? null) : null
       harness: element ? element.harness : ""
