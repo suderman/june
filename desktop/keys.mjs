@@ -629,6 +629,7 @@ export function helpSections(surface, column, sheet) {
 					["R", "rename title"],
 					["e / t", "editor / terminal"],
 					["u / c", "undo / copy focused"],
+					["y", "copy the last reply"],
 				],
 			},
 		];

@@ -118,6 +118,8 @@ Item {
   }
   // Every task the board names, by key, and how the user signs Dialog, for a task's page; the page open, or "".
   property var tasks: ({})
+  // The agents board's live sessions, each with its last reply, for the task page (board.mjs lastReply).
+  property var workers: []
   property string user: ""
   property string today: ""
   property string detailKey: ""
@@ -328,7 +330,7 @@ Item {
       id: detailPage
       onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""
-      detail: board.shownTask !== "" ? Board.taskPage(board.tasks, board.shownTask, board.pending, board.user, board.today, Date.now()) : null
+      detail: board.shownTask !== "" ? Board.taskPage(board.tasks, board.shownTask, board.pending, board.user, board.today, Date.now(), board.workers) : null
       today: board.today
       undo: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? (board.notice.undo ?? null) : null
       dispatch: board.dispatch

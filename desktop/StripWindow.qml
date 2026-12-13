@@ -632,6 +632,7 @@ FloatingWindow {
     replyAttach: win.shell.replyAttach
     onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
+    workers: win.shell.agentsBoard?.workers ?? []
     user: win.shell.agentsBoard?.user ?? ""
     today: win.shell.agendaBoard?.today ?? ""
       loaded: win.shell.agentsBoard !== null
@@ -867,6 +868,7 @@ FloatingWindow {
     replyAttach: win.shell.replyAttach
     onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
+    workers: win.shell.agentsBoard?.workers ?? []
     user: win.shell.agentsBoard?.user ?? ""
     today: win.shell.agendaBoard?.today ?? ""
     loaded: win.shell.agentsBoard !== null

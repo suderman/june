@@ -225,7 +225,7 @@ Item {
       id: detailPage
       onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""
-      detail: board.shownTask !== "" ? Board.taskPage(board.agenda?.tasks, board.shownTask, board.pending, board.user, board.agenda?.today ?? "", Date.now()) : null
+      detail: board.shownTask !== "" ? Board.taskPage(board.agenda?.tasks, board.shownTask, board.pending, board.user, board.agenda?.today ?? "", Date.now(), board.agents?.workers ?? []) : null
       today: board.agenda?.today ?? ""
       undo: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? (board.notice.undo ?? null) : null
       dispatch: board.dispatch

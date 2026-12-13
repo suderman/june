@@ -569,12 +569,12 @@ export function pendingTask(task, change, user, busy) {
 }
 
 /** The page for the task a board names by KEY, with the user's edit on its way: what TaskDetail and the phone's
- * TaskPage draw. PENDING is { [key]: { change, done, from } }. */
-export function taskPage(tasks, key, pending, user, today, now) {
+ * TaskPage draw. PENDING is { [key]: { change, done, from } }; WORKERS, the agents board's, give it its last reply. */
+export function taskPage(tasks, key, pending, user, today, now, workers) {
 	const found = findTask(tasks, key);
 	const t = found ?? movedTask(tasks, key, pending);
 	if (!t) return null;
-	const detail = taskDetail(t, user, today, now, landedEntry(t, key, pending ? (pending[t.key] ?? pending[key]) : undefined));
+	const detail = taskDetail(t, user, today, now, landedEntry(t, key, pending ? (pending[t.key] ?? pending[key]) : undefined), workers);
 	// The key it had, so the open page keeps its own state (view, place, draft, files) across the move.
 	if (!found) return Object.assign(detail, { movedFrom: pending[key].from });
 	// Or the boards read the ID a reply on its way gave it before its answer came: the same move, found the other way.
@@ -645,6 +645,29 @@ export function agoWords(at, now) {
 	if (!Number.isFinite(at)) return "";
 	const s = since(at, now);
 	return (/ d$/.test(s) ? s.replace(/ d$/, s === "1 d" ? " day" : " days") : s) + " ago";
+}
+
+/**
+ * The last reply on TASK: what its live sessions (WORKERS, the agents board's, each with the `said` the daemon read
+ * from its session file) said when their latest turn ended, the newest of them, with who said it and how long ago.
+ * A session is the task's when the boards joined it to the task or the task's Sessions link it. Null when none has
+ * said anything yet, or when the daemon is older than replies.
+ */
+export function lastReply(workers, task, now) {
+	if (!task || !Array.isArray(workers)) return null;
+	const linked = new Set((task.sessions ?? []).map((l) => /:([0-9a-f-]{36})/.exec(l)?.[1]).filter(Boolean));
+	let best = null;
+	for (const w of workers) {
+		if (!w?.said?.text || !(w.taskKey === task.key || (w.session && linked.has(w.session)))) continue;
+		if (best === null || (w.said.at ?? 0) > (best.said.at ?? 0)) best = w;
+	}
+	if (best === null) return null;
+	const at = best.said.at;
+	return {
+		text: best.said.text, at: at ?? 0, ago: Number.isFinite(at) ? agoWords(at, now ?? Date.now()) : "",
+		who: best.rosterAgent || best.agent, harness: harnessOf(best.agent), host: best.host, terminal: best.terminal,
+		working: best.status === "working", link: best.herdrLink ?? "",
+	};
 }
 
 /** The agent a task's newest Herdr link names, pi or claude, else its AGENT. */
@@ -1292,7 +1315,7 @@ function lastAgentEntry(dialog, user) {
 	return "";
 }
 
-export function taskDetail(task, user, today, now, pending) {
+export function taskDetail(task, user, today, now, pending, workers) {
 	if (!task) return null;
 	task = applyEntry(task, pending, user);
 	const sessions = task.sessions ?? [];
@@ -1322,6 +1345,8 @@ export function taskDetail(task, user, today, now, pending) {
 		agents,
 		askedAgo: task.asked !== undefined ? agoWords(stampMs(task.asked), now ?? Date.now()) : "",
 		herdr: sessions.length ? sessions[sessions.length - 1] : null,
+		// What its live session said when its latest turn ended (lastReply), for the sessions view to show and copy.
+		reply: lastReply(workers, task, now),
 		docket: docketNo(task.key),
 		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), text: e.text, blocks: dialogBlocks(e.text) })),
 		// The entry to lead with when the task asks the user: the agent's latest.

@@ -451,7 +451,16 @@ internal fun TerminalPage(
                     val target = if (file.isNotEmpty()) "file:$file" else link.editorLink
                     (if (target.isNotEmpty()) Links.open(context, target) else Links.launch(context, "org.gnu.emacs"))?.let { note = it }
                 }
-            } else if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
+            } else {
+                // What the session said when its latest turn ended (the daemon reads it from its session file), whole
+                // and without tool calls, onto the clipboard: easier on a phone than selecting it from the screen.
+                val said = here?.worker?.optJSONObject("said")?.optString("text").orEmpty()
+                if (said.isNotEmpty()) BarIcon(CopyIcon, "Copy the last reply", ink) {
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
+                    android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
+            }
         }
         if (finding) {
             val field = remember { androidx.compose.ui.focus.FocusRequester() }

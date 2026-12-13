@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -725,4 +725,23 @@ test("the crew rail fans its sides together when crowded so walkers keep a lane,
 	assert.equal(packed.pace, false, "too few lanes: the walkers stand");
 	assert.ok(packed.walkStart >= packed.laneStart && packed.walkStart + 46 + 2 * packed.walkStep <= packed.laneEnd + 1, "side by side within the middle");
 	assert.equal(railFit({ width: 300, head: 46, gap: 4, walk: 1 }).pace, true, "one walker alone paces the whole rail");
+});
+
+test("a task's last reply is the newest its live sessions gave, by the boards' join or its Sessions links", () => {
+	const S1 = "0a1b2c3d-0000-4000-8000-000000000001";
+	const S2 = "0a1b2c3d-0000-4000-8000-000000000002";
+	const task = { key: "id:t", title: "Fix it", state: "PROG", sessions: [`herdr:kit/codex:${S2}@t9`], dialog: [] };
+	const now = Date.parse("2026-12-13T12:00:00Z");
+	const workers = [
+		{ host: "kit", terminal: "t1", agent: "claude", status: "done", taskKey: "id:t", session: S1, rosterAgent: "bolt", herdrLink: `herdr:kit/claude:${S1}@t1`, said: { text: "Older.", at: now - 3_600_000 } },
+		{ host: "kit", terminal: "t9", agent: "codex", status: "working", session: S2, said: { text: "Newer, **with** markdown.", at: now - 120_000 } },
+		{ host: "kit", terminal: "t3", agent: "pi", status: "done", taskKey: "id:other", said: { text: "Another task's.", at: now } },
+		{ host: "kit", terminal: "t4", agent: "pi", status: "done", taskKey: "id:t" },
+	];
+	assert.deepEqual(lastReply(workers, task, now), { text: "Newer, **with** markdown.", at: now - 120_000, ago: "2 min ago", who: "codex", harness: "codex", host: "kit", terminal: "t9", working: true, link: "" });
+	assert.equal(lastReply(workers.slice(0, 1), task, now)?.who, "bolt", "a clanker is named for itself");
+	assert.equal(lastReply([], task, now), null);
+	assert.equal(lastReply(undefined, task, now), null, "an older daemon's board has no replies");
+	assert.equal(taskPage({ "id:t": task }, "id:t", {}, "Jon", "2026-12-13", now, workers)?.reply?.text, "Newer, **with** markdown.");
+	assert.equal(taskPage({ "id:t": task }, "id:t", {}, "Jon", "2026-12-13", now)?.reply, null);
 });

@@ -13,6 +13,7 @@ import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
 import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
+import { SAID_AGENTS, type Said } from "./said.ts";
 import { orgTime } from "./tools/org.ts";
 
 const REPO = dirname(import.meta.dirname);
@@ -535,6 +536,8 @@ export class Boards {
 	#cpu = new Map<string, CpuSample & { at: number }>();
 	/** Each host's agy accounts' pinned models (parseAgySettings), read at most once a minute; undefined when unread. */
 	#agy = new Map<string, { at: number; settings?: Record<string, string | null> }>();
+	/** Each live session's last reply by host/terminal, and the status change it was read at (src/said.ts). */
+	#said = new Map<string, { stamp: string; said?: Said }>();
 	#roster?: { logins: SlotStatus[]; quotas: Quota[] };
 	#agendaRun?: Promise<Held<Agenda>>;
 	#workersRun?: Promise<void>;
@@ -838,6 +841,7 @@ export class Boards {
 							const screen = await Promise.resolve().then(() => herdr.read(host, w.terminal, 40)).catch(() => undefined);
 							return screen === undefined ? w : { ...w, ...narration(screen) };
 						}));
+						await this.#readSaid(host, workers);
 						return { host, ok: true, workers, ...(load ? { load } : {}) };
 					} catch (error) {
 						return { host, ok: false, error: (error as Error).message.slice(0, 200), workers: [] as AgentSummary[] };
@@ -858,6 +862,30 @@ export class Boards {
 				this.#workersRun = undefined;
 			}
 		})());
+	}
+
+	/**
+	 * Give HOST's WORKERS their last replies, in place. A session's file is read again only when its status, session or
+	 * program changed since the last read and it is not mid-turn, so a quiet floor costs nothing; a mid-turn session
+	 * keeps the reply it gave last. A failed read is tried again at the next look.
+	 */
+	async #readSaid(host: string, workers: AgentSummary[]): Promise<void> {
+		const stamp = (w: AgentSummary) => `${w.status}:${w.changedAt ?? ""}:${w.session ?? ""}:${w.pid ?? ""}`;
+		const live = new Set(workers.map((w) => `${host}/${w.terminal}`));
+		for (const key of this.#said.keys()) if (key.startsWith(`${host}/`) && !live.has(key)) this.#said.delete(key);
+		const due = workers.filter((w) => SAID_AGENTS.has(w.agent) && w.status !== "working" && this.#said.get(`${host}/${w.terminal}`)?.stamp !== stamp(w));
+		if (due.length > 0) {
+			const read = await this.#o.herdr.said(host, due.map((w) => ({ key: w.terminal, agent: w.agent, session: w.session, pid: w.pid })))
+				.catch((error) => { this.#o.log.warn("said_failed", { host, error: (error as Error).message.slice(0, 200) }); return undefined; });
+			if (read !== undefined) for (const w of due) {
+				const said = read.get(w.terminal);
+				this.#said.set(`${host}/${w.terminal}`, { stamp: stamp(w), ...(said ? { said } : {}) });
+			}
+		}
+		for (const w of workers) {
+			const said = this.#said.get(`${host}/${w.terminal}`)?.said;
+			if (said) w.said = said;
+		}
 	}
 
 	/** HOST's agy settings, read again once a minute old; a failed read leaves them unknown until the next. */

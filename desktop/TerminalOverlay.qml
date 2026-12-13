@@ -677,7 +677,7 @@ Item {
       backLabel: ""
       onFlip: delta => overlay.flipTask(delta)
       keyboardFocused: sheetKeys.activeFocus
-      detail: overlay.shownTask !== "" ? Board.taskPage(overlay.tasks, overlay.shownTask, overlay.shell?.pendingEdits ?? ({}), overlay.shell?.agentsBoard?.user ?? "", overlay.shell?.agendaBoard?.today ?? "", Date.now()) : null
+      detail: overlay.shownTask !== "" ? Board.taskPage(overlay.tasks, overlay.shownTask, overlay.shell?.pendingEdits ?? ({}), overlay.shell?.agentsBoard?.user ?? "", overlay.shell?.agendaBoard?.today ?? "", Date.now(), overlay.shell?.agentsBoard?.workers ?? []) : null
       today: overlay.shell?.agendaBoard?.today ?? ""
       readonly property var taskNotice: overlay.shell?.taskNotice ?? ({ key: "" })
       readonly property bool noticed: taskNotice.key === overlay.shownTask || taskNotice.key === (detail?.key ?? "")

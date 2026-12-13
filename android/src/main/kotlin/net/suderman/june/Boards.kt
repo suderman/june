@@ -487,7 +487,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         val task = link.task(key)
         val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
         value = if (task == null) null else runCatching {
-            JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held))
+            JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held, link.agents?.optJSONArray("workers")))
         }.getOrNull()
     }
     val open = LocalUriHandler.current

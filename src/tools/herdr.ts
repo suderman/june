@@ -6,6 +6,7 @@ import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { HARNESS_ALIASES } from "../../shared/harnesses.mjs";
 import type { Config } from "../config.ts";
+import { parseSaid, SAID_SCRIPT, saidArgs, type Said, type SaidAsk } from "../said.ts";
 
 /** A terminal address (t7), a name, or a session label value; never a path or an option. */
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -33,7 +34,7 @@ export type Terminal = {
 	cwd?: string;
 	title?: string;
 	turn?: number;
-	foreground?: { name?: string; cwd?: string } | null;
+	foreground?: { name?: string; cwd?: string; pid?: number } | null;
 	/** When the status last changed, in Unix milliseconds. */
 	status_ms?: number;
 };
@@ -209,6 +210,22 @@ export class Herdr {
 		return this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, `sh -c '${script}'`], 10_000);
 	}
 
+	/** The last replies of HOST's sessions in ASKS, from their session files (src/said.ts); read as load is. */
+	async said(host: string, asks: readonly SaidAsk[]): Promise<Map<string, Said | undefined>> {
+		const args = saidArgs(asks);
+		if (args.length === 0) return new Map();
+		const agents = new Map(asks.map((a) => [a.key, a.agent]));
+		let out: string;
+		if (host === this.#config.host) out = await this.#run(["sh", "-c", SAID_SCRIPT, "sh", ...args], 15_000);
+		else if (await this.#native(host)) out = await this.#run(["hc", "exec", "--on", host, "--timeout", "15", "sh", "-c", SAID_SCRIPT, "sh", ...args], 20_000);
+		else {
+			const remote = this.#config.hosts[host];
+			if (remote === undefined) throw new Error(`Unknown host ${host}; known: ${this.hosts().join(", ")}`);
+			out = await this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, `sh -c '${SAID_SCRIPT}' sh ${args.join(" ")}`], 20_000);
+		}
+		return parseSaid(out, agents);
+	}
+
 	async read(host: string, target: string, lines: number): Promise<string> {
 		const { argv } = await this.#argv(host, ["read", await this.#address(host, target), "--lines", String(lines)]);
 		return this.#run(argv, 15_000);
@@ -252,6 +269,10 @@ export type AgentSummary = {
 	/** The dialog a blocked session shows, as hc reads it: its app (claude-code), kind (permission, question) and what
 	 * it asks ("approve Bash: date > now.txt"). */
 	dialog?: { app: string; kind: string; msg: string };
+	/** Its foreground program's process, which finds a Claude session's file when it has no session label. */
+	pid?: number;
+	/** What it said when its latest turn ended, from its session file (src/said.ts); the board adds it. */
+	said?: Said;
 };
 
 function sameHost(address: string, prefix: string): boolean {
@@ -275,6 +296,7 @@ function summarize(host: string, prefix: string, row: any, full: Terminal | unde
 		...(labels["june.agent"] ? { rosterAgent: labels["june.agent"] } : {}),
 		...(full?.title ? { title: String(full.title).slice(0, 120) } : {}),
 		...(typeof full?.status_ms === "number" ? { changedAt: full.status_ms } : {}),
+		...(typeof full?.foreground?.pid === "number" ? { pid: full.foreground.pid } : {}),
 		...(full?.status?.state === "blocked" && full.status.kind && full.status.msg
 			? { dialog: { app: String(full.status.app ?? ""), kind: String(full.status.kind), msg: String(full.status.msg).slice(0, 300) } } : {}),
 	};

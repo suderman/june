@@ -183,6 +183,20 @@ Item {
   }
   function settleScroll() { scrollSettle.stop(); scrollWanted = -1; restoringScroll = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
+  // The last reply (board.mjs lastReply): opened past its fold, and "copied" for a moment after a copy.
+  property bool replyOpen: false
+  property bool replyCopied: false
+  readonly property string replyKey: detail?.key ?? ""
+  onReplyKeyChanged: { replyOpen = false; replyCopied = false; }
+  function copyReply() {
+    const text = detail?.reply?.text ?? "";
+    if (text === "") return false;
+    copyText(text);
+    replyCopied = true;
+    replyCopiedTimer.restart();
+    return true;
+  }
+  Timer { id: replyCopiedTimer; interval: 1500; onTriggered: page.replyCopied = false }
   readonly property bool hasDialog: org !== null ? org.dialog !== null : (detail?.dialog ?? []).length > 0
   // The Task view's rows: the heading's text, then each section (closed ones keep their children out), and the
   // checklist items among them, which the keyboard steps through.
@@ -757,6 +771,7 @@ Item {
     if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.open("edit:" + page.detail.emacs); return true; }
     if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.open(page.detail.herdr); return true; }
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
+    if (t === "y" && page.copyReply()) return true;
     if (t === "c" && page.detail) {
       let out = "";
       if (cur && cur.kind === "asked" && page.asked) out = page.asked.text ?? "";
@@ -1491,6 +1506,67 @@ Item {
               }
             }
           }
+        }
+      }
+
+      // The last reply: what the task's live session said when its latest turn ended (board.mjs lastReply), read from
+      // its session file without tool calls or thinking, to read here and copy whole (the button, or y).
+      SectionRule {
+        id: replyRule
+        // Not `reply`: that is the Dialog composer's id on this page.
+        readonly property var said: page.detail?.reply ?? null
+        visible: page.view === "dialog" && said !== null
+        text: said === null ? "" : "LAST REPLY · " + String(said.who).toUpperCase() + (said.ago !== "" ? " · " + said.ago.toUpperCase() : "") + (said.working ? " · AT WORK AGAIN" : "")
+        Item {
+          implicitWidth: copyWords.implicitWidth + 16
+          implicitHeight: copyWords.implicitHeight + 8
+          Accessible.role: Accessible.Button
+          Accessible.name: "Copy the last reply"
+          Inked { anchors.fill: parent; radius: 4; edge: copyArea.containsMouse ? Theme.accent : Theme.edge; lift: 0; lineWidth: 1.25 }
+          Words { id: copyWords; anchors.centerIn: parent; role: "label"; text: page.replyCopied ? "copied" : (Theme.consoleLook ? "[copy]" : "copy"); color: Theme.pageInk }
+          MouseArea { id: copyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.copyReply() }
+        }
+      }
+      Item {
+        id: replyCard
+        visible: replyRule.visible
+        width: column.width
+        // Folded past about a dozen lines; a click opens or folds it.
+        readonly property real line: replyText.spec.line
+        readonly property real foldedHeight: line * 12
+        readonly property bool more: replyText.contentHeight > foldedHeight + line
+        height: (more && !page.replyOpen ? foldedHeight : replyText.contentHeight) + 22 + (more ? moreWords.implicitHeight + 4 : 0)
+        Inked { anchors.fill: parent; radius: 4; edge: Theme.edge; fill: Theme.surface; lift: 2; lineWidth: 2 }
+        MouseArea { anchors.fill: parent; enabled: replyCard.more; cursorShape: Qt.PointingHandCursor; onClicked: page.replyOpen = !page.replyOpen }
+        Item {
+          x: 12; y: 10
+          width: parent.width - 24
+          height: replyCard.more && !page.replyOpen ? replyCard.foldedHeight : replyText.contentHeight
+          clip: true
+          Words {
+            id: replyText
+            width: parent.width
+            role: "body"
+            wrapMode: Text.Wrap
+            textFormat: Text.MarkdownText
+            // Markdown's lists and paragraphs keep their own spacing, which a fixed line height would squeeze.
+            lineHeightMode: Text.ProportionalHeight
+            lineHeight: 1.1
+            text: replyRule.said?.text ?? ""
+            color: Theme.surfaceInk
+            linkColor: Theme.tone("PROG")
+            onLinkActivated: link => page.open(link)
+            HoverHandler { enabled: replyText.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
+          }
+        }
+        Words {
+          id: moreWords
+          visible: replyCard.more
+          anchors.right: parent.right; anchors.rightMargin: 12
+          anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+          role: "label"
+          text: page.replyOpen ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
+          color: Theme.muted
         }
       }
 

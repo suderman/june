@@ -2167,6 +2167,7 @@ ShellRoot {
             replyAttach: root.replyAttach
             onWantHeading: key => root.fetchHeading(key)
             tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
+            workers: root.agentsBoard?.workers ?? []
             user: root.agentsBoard?.user ?? ""
             today: root.agendaBoard?.today ?? ""
             loaded: root.agentsBoard !== null
@@ -2409,6 +2410,7 @@ ShellRoot {
     replyAttach: root.replyAttach
     onWantHeading: key => root.fetchHeading(key)
     tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
+    workers: root.agentsBoard?.workers ?? []
     user: root.agentsBoard?.user ?? ""
     today: root.agendaBoard?.today ?? ""
           loaded: root.agentsBoard !== null

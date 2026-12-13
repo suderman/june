@@ -988,8 +988,11 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
             Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.5.dp).background(p.rule))
         }
     }
+    // What the task's live session said when its latest turn ended (board.mjs lastReply), above everything else.
+    val reply = d.optJSONObject("reply")?.takeIf { it.optString("text").isNotEmpty() }
     if (thread.isEmpty()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            if (reply != null) ReplyCard(reply, d.optString("key"))
             sessionsHead()
             Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (p.console) "-- no dialog --" else "No conversation yet", style = p.type.title.copy(color = p.pageInk))
@@ -1003,7 +1006,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val asks = if (d.optBoolean("asked")) thread.lastOrNull { it.optString("kind") == "message" && it.optJSONObject("who")?.optString("kind") == "agent" } else null
     // Read from the top, oldest first, as the Task view is; the composer follows the newest message. The end: the last
     // item, the composer when there is one.
-    val end = thread.size + (if (sessions != null) 1 else 0) - (if (composer != null) 0 else 1)
+    val end = thread.size + (if (sessions != null) 1 else 0) + (if (reply != null) 1 else 0) - (if (composer != null) 0 else 1)
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
     LaunchedEffect(toNewest) {
         if (toNewest) {
@@ -1023,6 +1026,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
         val keys = HashMap<String, Int>()
+        if (reply != null) item(key = "reply") { ReplyCard(reply, d.optString("key")) }
         if (sessions != null) item(key = "sessions") { sessionsHead() }
         val keyed = thread.map { item ->
             val k = item.optString("kind") + "|" + item.optString("key")
@@ -1038,6 +1042,37 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         }
         // The reply composer after the newest message, reached by scrolling like the messages above it.
         if (composer != null) item(key = "composer") { composer() }
+    }
+}
+
+/**
+ * The last reply (board.mjs lastReply): what the task's live session said when its latest turn ended, whole, read from
+ * its session file without tool calls or thinking. Copy puts all of it on the clipboard; the words fold past a dozen
+ * lines and open with a tap. TASK keeps it folded again for another task.
+ */
+@Composable
+private fun ReplyCard(reply: JSONObject, task: String) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    var open by remember(task) { mutableStateOf(false) }
+    var more by remember(task) { mutableStateOf(false) }
+    val text = reply.optString("text")
+    val title = listOfNotNull("LAST REPLY", reply.optString("who").uppercase().ifEmpty { null }, reply.optString("ago").uppercase().ifEmpty { null },
+        if (reply.optBoolean("working")) "AT WORK AGAIN" else null).joinToString(" · ")
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        SectionRule(title) { PressTab("copy", { copy(context, "last reply", text) }, Modifier.padding(start = 8.dp), small = true) }
+        Column(
+            Modifier.fillMaxWidth().padding(top = 4.dp).inked(lift = 2.dp)
+                .then(if (more || open) Modifier.clickable { open = !open } else Modifier)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text, style = p.type.body.copy(color = p.surfaceInk), maxLines = if (open) Int.MAX_VALUE else 12, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!open) more = it.hasVisualOverflow },
+            )
+            if (more || open) Text(if (open) (if (p.console) "[less]" else "less ▴") else (if (p.console) "[more]" else "more ▾"),
+                Modifier.align(Alignment.End).padding(top = 4.dp), style = p.type.label.copy(color = p.muted))
+        }
     }
 }
 
