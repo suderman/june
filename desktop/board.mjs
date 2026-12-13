@@ -708,25 +708,130 @@ export function taskThreads(workers, task) {
 	return out;
 }
 
+const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]);
+// Links a thread may open: the web, files, and June's own herdr: and id: links; anything else shows its words only.
+const OPENABLE = /^(https?:|file:|herdr:|id:|mailto:)/;
+
 /**
- * A thread (the daemon's thread reply: items oldest first) as rows to draw, the newest SHOW of them: the user's words,
- * the agent's (final marks the words that ended a turn), and tool calls folded into one line. HIDDEN counts the rows
- * left above, for a "show earlier" control; EARLIER says the session has turns before what was read.
+ * An agent's Markdown as Qt rich text for a selectable thread bubble (SelectableWords.qml), since Qt's own Markdown in
+ * a TextEdit drops the space between paragraphs: paragraphs, # headings in bold, - * + and 1. lists (nested by
+ * indent), ``` blocks and | tables monospaced, > quotes, and inline **bold**, *italic*, _italic_, `code` and
+ * [words](url). Everything else is escaped, so nothing an agent writes can inject markup.
+ */
+export function mdHtml(text) {
+	const inline = (line) => {
+		const held = [];
+		const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
+		let out = String(line).replace(/[\u0000-\u0002]/g, "");
+		out = out.replace(/`([^`\n]+)`/g, (_, body) => hold(`<code style="font-family:monospace">${escapeHtml(body)}</code>`));
+		out = out.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, label, url) => hold(OPENABLE.test(url) ? `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>` : escapeHtml(label)));
+		out = out.replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_, a, b) => `\u0001b${a ?? b}\u0002b`);
+		out = out.replace(/(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g, (_, pre, body) => `${pre}\u0001i${body}\u0002i`);
+		out = out.replace(/(^|[^\w_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\w_])/g, (_, pre, body) => `${pre}\u0001i${body}\u0002i`);
+		return escapeHtml(out)
+			.replace(/\u0001([bi])/g, (_, f) => (f === "b" ? "<b>" : "<i>"))
+			.replace(/\u0002([bi])/g, (_, f) => (f === "b" ? "</b>" : "</i>"))
+			.replace(/\u0000(\d+)\u0000/g, (_, n) => held[Number(n)]);
+	};
+	const P = '<p style="margin-top:0px; margin-bottom:8px">';
+	const out = [];
+	let para = [];
+	const lists = [];
+	let item = null;
+	const closeItem = () => { if (item !== null) { out.push(`<li style="margin-bottom:3px">${item}</li>`); item = null; } };
+	const closeLists = (depth) => { closeItem(); while (lists.length > depth) out.push(lists.pop() === "ol" ? "</ol>" : "</ul>"); };
+	const closePara = () => { if (para.length > 0) { out.push(P + para.join(" ") + "</p>"); para = []; } };
+	const lines = String(text ?? "").split("\n");
+	for (let i = 0; i < lines.length; i++) {
+		const raw = lines[i];
+		if (/^\s*```/.test(raw)) {
+			closePara(); closeLists(0);
+			const body = [];
+			while (++i < lines.length && !/^\s*```/.test(lines[i])) body.push(escapeHtml(lines[i]));
+			out.push(`<pre style="margin-top:0px; margin-bottom:8px">${body.join("\n")}</pre>`);
+			continue;
+		}
+		if (raw.trim() === "") { closePara(); if (lists.length > 0 && !/^\s*([-*+]|\d+[.)])\s/.test(lines[i + 1] ?? "")) closeLists(0); continue; }
+		const listed = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(raw);
+		if (listed) {
+			closePara();
+			const depth = Math.floor(listed[1].replace(/\t/g, "  ").length / 2) + 1;
+			const kind = /\d/.test(listed[2]) ? "ol" : "ul";
+			closeItem();
+			while (lists.length > depth || (lists.length === depth && lists[depth - 1] !== kind)) out.push(lists.pop() === "ol" ? "</ol>" : "</ul>");
+			while (lists.length < depth) { lists.push(kind); out.push(kind === "ol" ? '<ol style="margin-top:0px; margin-bottom:8px">' : '<ul style="margin-top:0px; margin-bottom:8px">'); }
+			item = inline(listed[3]);
+			continue;
+		}
+		if (item !== null && /^\s{2,}\S/.test(raw)) { item += " " + inline(raw.trim()); continue; }
+		closeLists(0);
+		const heading = /^(#{1,6})\s+(.*)$/.exec(raw);
+		if (heading) { closePara(); out.push(`<p style="margin-top:4px; margin-bottom:6px"><b>${inline(heading[2])}</b></p>`); continue; }
+		if (/^\s*\|/.test(raw)) { closePara(); out.push(`<p style="margin-top:0px; margin-bottom:0px; font-family:monospace">${escapeHtml(raw)}</p>`); continue; }
+		para.push(inline(raw.replace(/^\s{0,3}>\s?/, "")));
+	}
+	closePara();
+	closeLists(0);
+	// The last paragraph keeps no space under it, so a bubble's padding is even.
+	if (out.length > 0) out[out.length - 1] = out[out.length - 1].replace(/^(<(?:p|pre) style="[^"]*)margin-bottom:\d+px/, "$1margin-bottom:0px");
+	return out.join("");
+}
+
+/**
+ * A thread (the daemon's thread reply: items oldest first) as rows to draw, a turn at a time (Jon, 2026-12-13: the
+ * reply is what he reads, and the work under it should not bury it): the user's words ("you"), then the agent's
+ * narration and tool calls folded into one "work" row, then the words that ended the turn ("said", a card). A turn
+ * the user's next words closed without marked final words ends on its last words; the newest turn, still going,
+ * ends on its work row, marked live, with its latest note. The newest SHOW rows; HIDDEN counts those left above, for
+ * a "show earlier" control; EARLIER says the session has turns before what was read.
  */
 export function threadRows(thread, now, show) {
 	const items = Array.isArray(thread?.items) ? thread.items : [];
-	const limit = Math.max(1, show ?? 40);
-	const from = Math.max(0, items.length - limit);
-	const rows = items.slice(from).map((item, i) => {
-		const ago = Number.isFinite(item.at) ? agoWords(item.at, now ?? Date.now()) : "";
-		if (item.kind === "tools") {
-			const names = item.names ?? [];
-			const words = item.count === 1 ? `ran ${names[0] ?? "a tool"}` : `${item.count} tool calls · ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`;
-			return { key: String(from + i), kind: "tools", text: words, final: false, ago };
+	const ago = (at) => (Number.isFinite(at) ? agoWords(at, now ?? Date.now()) : "");
+	const out = [];
+	let work = [];
+	let workKey = "";
+	const flush = (live) => {
+		if (work.length === 0) return;
+		const notes = work.filter((w) => w.kind === "said");
+		const tools = work.filter((w) => w.kind === "tools");
+		const count = tools.reduce((n, t) => n + (t.count ?? 1), 0);
+		const names = [];
+		for (const t of tools) for (const n of t.names ?? []) if (names.indexOf(n) < 0) names.push(n);
+		const parts = [];
+		if (notes.length > 0) parts.push(notes.length === 1 ? "1 note" : `${notes.length} notes`);
+		if (count > 0) parts.push(`${count === 1 ? "1 tool call" : `${count} tool calls`} · ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`);
+		const steps = work.map((w) => (w.kind === "tools"
+			? { kind: "tools", text: w.count === 1 ? `ran ${w.names?.[0] ?? "a tool"}` : `${w.count} tool calls · ${(w.names ?? []).join(", ")}` }
+			: { kind: "note", text: String(w.text ?? "") }));
+		out.push({ key: workKey, kind: "work", text: parts.join(" · "), steps, last: notes.length > 0 ? String(notes[notes.length - 1].text ?? "") : "", live: live === true, final: false, ago: ago(work[0].at) });
+		work = [];
+	};
+	items.forEach((item, i) => {
+		if (item.kind === "you") {
+			// Closed without marked final words: its last words are the turn's answer.
+			const lastSaid = work.map((w) => w.kind).lastIndexOf("said");
+			if (lastSaid >= 0) {
+				const answer = work[lastSaid];
+				const answerKey = work[lastSaid].key;
+				work = work.slice(0, lastSaid).concat(work.slice(lastSaid + 1));
+				flush(false);
+				out.push({ key: answerKey, kind: "said", text: String(answer.text ?? ""), final: true, ago: ago(answer.at) });
+			} else flush(false);
+			out.push({ key: String(i), kind: "you", text: String(item.text ?? ""), final: false, ago: ago(item.at) });
+		} else if (item.kind === "said" && item.final === true) {
+			flush(false);
+			out.push({ key: String(i), kind: "said", text: String(item.text ?? ""), final: true, ago: ago(item.at) });
+		} else {
+			if (work.length === 0) workKey = String(i);
+			work.push(Object.assign({}, item, { key: String(i) }));
 		}
-		return { key: String(from + i), kind: item.kind === "you" ? "you" : "said", text: String(item.text ?? ""), final: item.final === true, ago };
 	});
-	return { rows, hidden: from, earlier: thread?.earlier === true };
+	flush(true);
+	const limit = Math.max(1, show ?? 40);
+	const from = Math.max(0, out.length - limit);
+	return { rows: out.slice(from), hidden: from, earlier: thread?.earlier === true };
 }
 
 /** The agent a task's newest Herdr link names, pi or claude, else its AGENT. */

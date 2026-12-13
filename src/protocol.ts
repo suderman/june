@@ -108,8 +108,9 @@ export type Request =
 	 * its herdr: link names by AGENT and SESSION.
 	 */
 	| { op: "thread"; requestId: string; host: string; terminal?: string; agent?: string; session?: string }
-	/** The user's words typed into the live agent session in TERMINAL on HOST, which must still run AGENT. */
-	| { op: "say"; requestId: string; host: string; terminal: string; agent: string; text: string }
+	/** The user's words typed into the live agent session in TERMINAL on HOST, which must still run AGENT; FILES go beside
+	 * the terminal first, their paths after the words. */
+	| { op: "say"; requestId: string; host: string; terminal: string; agent: string; text: string; files?: FileAttachment[] }
 	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
 	| { op: "june"; requestId: string }
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */

@@ -486,11 +486,12 @@ class Link(private val context: Context) {
         threads = threads + (key to value)
         threadAgain.remove(key)?.let { fetchThread(it) }
     }
-    /** Type TEXT into the live session T; DONE(ok, why not) once the daemon has, or refused. */
-    fun sayTo(t: JSONObject, text: String, done: (Boolean, String) -> Unit) {
+    /** Type TEXT into the live session T, FILES beside it; DONE(ok, why not) once the daemon has, or refused. */
+    fun sayTo(t: JSONObject, text: String, files: JSONArray, done: (Boolean, String) -> Unit) {
         if (!threadSupported || status !is LinkStatus.Linked || !t.optBoolean("live")) { done(false, "needs a connection"); return }
         val id = requestId()
         val op = JSONObject().put("op", "say").put("host", t.optString("host")).put("terminal", t.optString("terminal")).put("agent", t.optString("agent")).put("text", text)
+        if (files.length() > 0) op.put("files", files)
         if (send(op, id)) sayAsks[id] = t to done else done(false, "not connected")
     }
 

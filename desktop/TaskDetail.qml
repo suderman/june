@@ -168,7 +168,8 @@ Item {
     if (slot === scrollSlot) return;
     scrollSlot = slot;
     restoringScroll = true;
-    scrollWanted = scrollMemo[slot] ?? 0;
+    // A session's thread opens at its newest message, as a chat does.
+    scrollWanted = scrollMemo[slot] ?? (view === "dialog" && threadList.length > 0 ? 1e9 : 0);
     applyScroll();
     // The view's rows lay out over the next frames; each growth moves it closer, until the place is reached or the
     // reader scrolls.
@@ -188,6 +189,8 @@ Item {
   property var threads: null
   property int threadPick: 0
   property int threadShow: 40
+  // The turns whose work the user opened, by row key.
+  property var openWork: ({})
   readonly property var threadList: detail?.threads ?? []
   readonly property int threadIndex: Math.max(0, Math.min(threadPick, threadList.length - 1))
   readonly property var thread: threadList.length > 0 ? threadList[threadIndex] : null
@@ -210,7 +213,20 @@ Item {
   readonly property string threadWant: thread !== null && thread.readable && view === "dialog" && visible ? thread.key + "|" + thread.stamp : ""
   onThreadWantChanged: if (threadWant !== "" && threads) Qt.callLater(() => { if (page.thread !== null) page.threads.fetchThread(page.thread); })
   readonly property string threadKey: thread?.key ?? ""
-  onThreadKeyChanged: { threadShow = 40; sayNote = ""; }
+  onThreadKeyChanged: { threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; }
+  // A chat follows its newest message while the reader is at the end: the first rows read, and new ones after them.
+  readonly property int threadCount: view === "dialog" ? threadView.rows.length : 0
+  property int threadSeen: 0
+  onThreadCountChanged: {
+    const atEnd = flick.contentY >= flick.contentHeight - flick.height - 160;
+    if (threadCount > 0 && (threadSeen === 0 || (threadCount > threadSeen && atEnd))) {
+      restoringScroll = true;
+      scrollWanted = 1e9;
+      applyScroll();
+      scrollSettle.restart();
+    }
+    threadSeen = threadCount;
+  }
   // The composer's words go to the live session unless the task asks in Dialog or the user picked Dialog.
   property string replyTo: ""
   readonly property bool toSession: thread !== null && thread.live && (replyTo === "session" || (replyTo === "" && asked === null))
@@ -518,20 +534,26 @@ Item {
   readonly property string replyOver: Attach.tooManyReplyFiles(replyFiles.length)
   // One reply at a time: while an edit of this task is on its way, the next waits, so a refusal brings back the one
   // that was refused and nothing sent after it is lost.
-  readonly property bool canReply: toSession ? reply.text.trim() !== "" && !saying : (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy && replyOver === ""
+  readonly property bool canReply: toSession ? (reply.text.trim() !== "" || replyFiles.length > 0) && !saying && !replyReading && replyOver === "" : (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy && replyOver === ""
   function sendReply(resume) {
     const text = reply.text;
     if (!canReply || !detail) return;
     if (toSession) {
       // Typed into the session's terminal; refused, the words come back to the composer.
+      // Files go beside its terminal, their paths after the words (src/daemon.ts say).
       const t = thread;
+      const key = detail.key ?? "";
+      const files = replyFiles;
       saying = true;
       sayNote = "sending to " + t.who + "…";
       reply.text = "";
-      threads.sayTo(t, text, (ok, message) => {
+      if (attach) attach.set(key, []);
+      threads.sayTo(t, text, Attach.replyPayload(files), (ok, message) => {
         page.saying = false;
         page.sayNote = ok ? "" : message;
-        if (!ok) reply.text = reply.text.trim() === "" ? text : text + "\n\n" + reply.text;
+        if (ok) return;
+        reply.text = reply.text.trim() === "" ? text : text + "\n\n" + reply.text;
+        if (attach && files.length > 0) attach.set(key, files.concat(page.replyFiles));
       });
       return;
     }
@@ -1638,52 +1660,101 @@ Item {
       }
       Repeater {
         model: page.view === "dialog" && page.thread !== null ? page.threadView.rows : []
-        delegate: Item {
+        delegate: Column {
           id: row
           required property var modelData
           readonly property bool you: modelData.kind === "you"
-          readonly property bool tools: modelData.kind === "tools"
-          readonly property bool card: you || modelData.final
+          readonly property bool work: modelData.kind === "work"
+          readonly property bool opened: page.openWork[modelData.key] ?? false
           width: column.width
-          height: rowText.contentHeight + (card ? 20 : 0) + rowMeta.height + (tools ? 0 : 2)
-          Inked {
-            visible: row.card
-            x: row.you ? parent.width - width : 0
-            y: rowMeta.height + 2
-            width: row.you ? Math.min(parent.width, Math.max(rowText.implicitWidth, 40) + 24) : parent.width
-            height: rowText.contentHeight + 20
-            radius: 4
-            edge: row.you ? Theme.noteLine : Theme.edge
-            fill: row.you ? Theme.noteFill : Theme.surface
-            lift: row.you ? 0 : 2
-            lineWidth: row.you ? 1.25 : 2
+          spacing: 2
+          // A chat's bubbles (Jon, 2026-12-13: as chatting with an agent in Telegram): the user's words on the right,
+          // the agent's answers on the left, each as wide as its words need, its time under it.
+          Item {
+            visible: !row.work
+            width: parent.width
+            height: rowText.height + 18
+            readonly property real most: parent.width * (row.you ? 0.8 : 0.9)
+            Text { id: rowNatural; visible: false; text: rowText.text; font: rowText.font; textFormat: row.you ? Text.PlainText : Text.RichText }
+            Inked {
+              id: bubble
+              x: row.you ? parent.width - width : 0
+              width: Math.min(parent.most, rowNatural.implicitWidth + 28)
+              height: parent.height
+              radius: 10
+              edge: row.you ? Theme.noteLine : Theme.edge
+              fill: row.you ? Theme.noteFill : Theme.surface
+              lift: row.you ? 0 : 2
+              lineWidth: row.you ? 1.25 : 1.5
+            }
+            SelectableWords {
+              id: rowText
+              x: bubble.x + 14
+              y: 9
+              width: bubble.width - 28
+              markdown: !row.you
+              source: row.work ? "" : row.modelData.text
+              color: row.you ? Theme.noteInk : Theme.surfaceInk
+              onLink: link => page.open(link)
+            }
           }
           Words {
-            id: rowMeta
+            visible: !row.work && row.modelData.ago !== ""
             anchors.right: row.you ? parent.right : undefined
+            leftPadding: row.you ? 0 : 4; rightPadding: row.you ? 4 : 0
             role: "meta"
-            text: (row.you ? "you" : row.tools ? "" : page.thread?.who ?? "") + (row.modelData.ago !== "" && !row.tools ? " · " + row.modelData.ago : "")
-            visible: !row.tools
-            height: visible ? implicitHeight : 0
+            text: row.modelData.ago
             color: Theme.muted
           }
+          // A turn's work: its narration and tool calls on one line that opens; the newest, still going, shows its
+          // latest note under it.
           Words {
-            id: rowText
-            readonly property real room: row.card ? column.width - 24 : column.width
-            x: row.you ? parent.width - width - 12 : row.card ? 12 : 0
-            y: rowMeta.height + 2 + (row.card ? 10 : 0)
-            width: row.you ? Math.min(room, implicitWidth) : room
-            role: row.tools ? "meta" : "body"
+            visible: row.work
+            width: parent.width
+            topPadding: 2; bottomPadding: 2
+            role: "meta"
             wrapMode: Text.Wrap
-            textFormat: row.you || row.tools ? Text.PlainText : Text.MarkdownText
-            lineHeightMode: Text.ProportionalHeight
-            lineHeight: 1.1
-            text: row.tools ? (Theme.consoleLook ? "> " : "∴ ") + row.modelData.text : row.modelData.text
-            color: row.you ? Theme.noteInk : row.tools || !row.modelData.final ? Theme.muted : Theme.surfaceInk
-            linkColor: Theme.tone("PROG")
-            onLinkActivated: link => page.open(link)
-            HoverHandler { enabled: rowText.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
+            text: (row.opened ? (Theme.consoleLook ? "[-] " : "▾ ") : (Theme.consoleLook ? "[+] " : "▸ ")) + (row.modelData.live ? "working" : "worked") + " · " + row.modelData.text
+            color: workArea.containsMouse ? Theme.accent : Theme.muted
+            MouseArea {
+              id: workArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { const m = Object.assign({}, page.openWork); m[row.modelData.key] = !row.opened; page.openWork = m; }
+            }
           }
+          Words {
+            visible: row.work && row.modelData.live && !row.opened && row.modelData.last !== ""
+            width: parent.width
+            leftPadding: 14
+            role: "body"
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: row.modelData.last ?? ""
+            color: Theme.muted
+          }
+          Column {
+            visible: row.work && row.opened
+            width: parent.width
+            leftPadding: 14
+            spacing: 4
+            Repeater {
+              model: row.work && row.opened ? row.modelData.steps : []
+              delegate: SelectableWords {
+                required property var modelData
+                width: row.width - 14
+                markdown: modelData.kind === "note"
+                role: modelData.kind === "note" ? "body" : "meta"
+                source: modelData.kind === "note" ? modelData.text : (Theme.consoleLook ? "> " : "∴ ") + modelData.text
+                color: Theme.muted
+                onLink: link => page.open(link)
+              }
+            }
+          }
+          Item { width: 1; height: 4 }
         }
       }
 
@@ -1744,7 +1815,7 @@ Item {
         width: column.width
         // The To June bar, as a reply: Ctrl+Enter sends, Enter adds a line; + and Ctrl+V add files and screenshots.
         memo: true
-        canAttach: page.attach !== null && !page.toSession
+        canAttach: page.attach !== null
         selected: page.keyboardFocused && page.activeItemKey === "reply"
         onSelectedChanged: if (selected) page.ensureVisible(reply)
         // A file, a screenshot or another line makes it taller; the field stays in view while it is being written.

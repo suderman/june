@@ -137,3 +137,15 @@ test("say types into a terminal on another hc machine, and never into June's own
 	await assert.rejects(herdr.say("cog", "t1", "Hi"), /not on hc's network/);
 	await assert.rejects(herdr.say("bot", "t3; rm", "Hi"));
 });
+
+test("put sends a file beside a terminal on another hc machine and says where it landed", async () => {
+	const calls: string[][] = [];
+	const herdr = new Herdr({ host: "kit", hosts: {}, allowPrompt: false }, async (argv) => {
+		calls.push([...argv]);
+		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "bot", state: "connected" }] });
+		return JSON.stringify({ bytes: 5, path: "/home/jon/.local/state/herdr-core/default/files/t3/shot.png" });
+	});
+	assert.equal(await herdr.put("bot", "t3", "/tmp/x/0-shot.png"), "/home/jon/.local/state/herdr-core/default/files/t3/shot.png");
+	assert.deepEqual(calls.at(-1), ["hc", "put", "bot/t3", "/tmp/x/0-shot.png", "--json"]);
+	await assert.rejects(herdr.put("cog", "t1", "/tmp/x"), /not on hc's network/);
+});

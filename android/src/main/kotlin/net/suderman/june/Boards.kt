@@ -556,7 +556,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
                 supported = { link.threadSupported },
                 of = { link.threads[it] },
                 fetch = { link.fetchThread(it) },
-                say = { t, text, done -> link.sayTo(t, text, done) },
+                say = { t, text, files, done -> link.sayTo(t, text, files, done) },
                 rows = { t, show -> JSONObject(decisions.call("board.threadRows", t, System.currentTimeMillis(), show)) },
             ),
         ),

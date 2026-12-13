@@ -252,6 +252,14 @@ export class Herdr {
 		return this.say(this.#config.host, target, text);
 	}
 
+	/** Send the local FILE beside TARGET on HOST (hc put), on its machine; where it landed there. */
+	async put(host: string, target: string, file: string): Promise<string> {
+		if (!(await this.#native(host))) throw new Error(`${host} is not on hc's network; June can send files only to terminals there`);
+		const landed = await this.#json(host, ["put", await this.#address(host, target), file, "--json"], 60_000);
+		if (typeof landed?.path !== "string") throw new Error("hc put did not say where the file landed");
+		return landed.path;
+	}
+
 	/** Type TEXT into TARGET on HOST, here or on another hc machine, and press Enter, as prompt does. */
 	async say(host: string, target: string, text: string): Promise<any> {
 		if (!(await this.#native(host))) throw new Error(`${host} is not on hc's network; June can type only into terminals there`);

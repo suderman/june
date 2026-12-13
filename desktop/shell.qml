@@ -1261,11 +1261,13 @@ ShellRoot {
     const again = threadAgain[t.key];
     if (again) { delete threadAgain[t.key]; fetchThread(again); }
   }
-  // DONE(ok, message) once the daemon has typed TEXT into the live session T, or refused.
-  function sayTo(t, text, done) {
+  // DONE(ok, message) once the daemon has typed TEXT into the live session T, FILES beside it, or refused.
+  function sayTo(t, text, files, done) {
     if (!threadSupported || !t || !t.live) { done(false, "answering a session needs a connection to a newer June"); return; }
     const id = rid();
-    if (!send({ op: "say", requestId: id, host: t.host, terminal: t.terminal, agent: t.agent, text: text })) { done(false, "not connected"); return; }
+    const request = { op: "say", requestId: id, host: t.host, terminal: t.terminal, agent: t.agent, text: text };
+    if ((files ?? []).length > 0) request.files = files;
+    if (!send(request)) { done(false, "not connected"); return; }
     const a = Object.assign({}, sayAsks); a[id] = { t: t, done: done }; sayAsks = a;
   }
   // A TODO from the desk's field, through the outbox as the chat's messages go, for June to file.

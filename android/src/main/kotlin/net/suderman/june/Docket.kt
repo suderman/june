@@ -146,7 +146,7 @@ internal class Threads(
     val supported: () -> Boolean,
     val of: (String) -> JSONObject?,
     val fetch: (JSONObject) -> Unit,
-    val say: (JSONObject, String, (Boolean, String) -> Unit) -> Unit,
+    val say: (JSONObject, String, org.json.JSONArray, (Boolean, String) -> Unit) -> Unit,
     val rows: suspend (JSONObject?, Int) -> JSONObject?,
 )
 
@@ -533,15 +533,24 @@ internal fun TaskDocket(
     val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads, toSession, { replyTo = it }) else null
     val sayToSession: () -> Unit = {
         val words = reply.trim()
-        if (session != null && threads != null && words.isNotEmpty() && !saying) {
+        // Files go beside its terminal, their paths after the words (src/daemon.ts say).
+        val files = pending.toList()
+        if (session != null && threads != null && (words.isNotEmpty() || files.isNotEmpty()) && !saying && files.size <= ReplyFiles) {
             saying = true
             sayNote = "sending to ${session.optString("who")}…"
             onReply("")
-            threads.say(session, words) { ok, why ->
+            pending.clear()
+            val payload = org.json.JSONArray().apply {
+                for (f in files) put(JSONObject().put("name", replyFileName(f.name, f.mimeType)).put("mimeType", f.mimeType).put("data", f.data))
+            }
+            threads.say(session, words, payload) { ok, why ->
                 saying = false
                 sayNote = if (ok) "" else why
-                // Refused: the words come back ahead of anything written since.
-                if (!ok) onReply(if (reply.isBlank()) words else words + "\n\n" + reply)
+                // Refused: the words and files come back ahead of anything written or attached since.
+                if (!ok) {
+                    onReply(if (reply.isBlank()) words else words + "\n\n" + reply)
+                    pending.addAll(0, files)
+                }
             }
         }
     }
@@ -1078,6 +1087,11 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     }
     // A new message (a reply sent here, or one written elsewhere, or the session's next words) comes into view when the
     // reader is near the newest. A reader who scrolled back up meanwhile stays where they are.
+    // A session's thread opens at its newest message, as a chat does, once its rows first arrive.
+    var landed by remember(sessionKey) { mutableStateOf(false) }
+    LaunchedEffect(sessionKey, rowList.isNotEmpty()) {
+        if (!landed && rowList.isNotEmpty()) { landed = true; list.scrollToItem(maxOf(0, end)) }
+    }
     val count = thread.size + rowList.size
     var seen by remember { mutableStateOf(count) }
     LaunchedEffect(count) {
@@ -1091,7 +1105,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         if (sessions != null) item(key = "sessions") { sessionsHead() }
         if (sv != null && s != null) {
             item(key = "thread-head") { ThreadHead(sv, note, hidden, lastFinal) { show += 40 } }
-            items(rowList, key = { "row|$sessionKey|" + it.optString("key") }) { ThreadRow(it, s.optString("who"), open) }
+            items(rowList, key = { "row|$sessionKey|" + it.optString("kind") + it.optString("key") }) { ThreadRow(it, open) }
             if (s.optBoolean("live") && composer != null) item(key = "thread-target") { ThreadTarget(sv) }
         }
         if (dialogHead > 0) item(key = "dialog-head") {
@@ -1139,35 +1153,59 @@ private fun ThreadHead(sv: SessionView, note: String, hidden: Int, lastFinal: St
     }
 }
 
-/** One row of a session's thread: the user's words as a note on the right, the agent's (a card when they ended a turn), or its tool calls in a line. */
+/**
+ * One row of a session's thread (board.mjs threadRows), as a chat (Jon, 2026-12-13: as chatting with an agent in
+ * Telegram): the user's words in a bubble on the right, the agent's answer in one on the left, each as wide as its words
+ * need with its time under it, both selectable; between them a turn's work on one line that opens, the newest, still
+ * going, with its latest note.
+ */
 @Composable
-private fun ThreadRow(row: JSONObject, who: String, open: (String) -> Unit) {
+private fun ThreadRow(row: JSONObject, open: (String) -> Unit) {
     val p = LocalPalette.current
     val kind = row.optString("kind")
     val text = row.optString("text")
     val ago = row.optString("ago")
-    if (kind == "tools") {
-        Text((if (p.console) "> " else "∴ ") + text, Modifier.padding(vertical = 4.dp), style = p.type.meta.copy(color = p.muted))
+    val linkInk = if (p.neon) p.accent else p.tone("PROG")
+    val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0x14000000)
+    val md: (String) -> androidx.compose.ui.text.AnnotatedString = {
+        orgText(it, code = p.surfaceInk, link = linkInk, markdown = true,
+            terminal = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill))
+    }
+    if (kind == "work") {
+        var opened by remember(row.optString("key")) { mutableStateOf(false) }
+        val live = row.optBoolean("live")
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(
+                (if (opened) (if (p.console) "[-] " else "▾ ") else (if (p.console) "[+] " else "▸ ")) + (if (live) "working" else "worked") + " · " + text,
+                Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable { opened = !opened }.padding(vertical = 8.dp), style = p.type.meta.copy(color = p.muted),
+            )
+            val last = row.optString("last")
+            if (live && !opened && last.isNotEmpty()) Text(last, Modifier.padding(start = 14.dp), style = p.type.body.copy(color = p.muted), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (opened) androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (step in row.optJSONArray("steps").objects()) {
+                        if (step.optString("kind") == "note") Text(remember(step) { md(step.optString("text")) }, style = p.type.body.copy(color = p.muted))
+                        else Text((if (p.console) "> " else "∴ ") + step.optString("text"), style = p.type.meta.copy(color = p.muted))
+                    }
+                }
+            }
+        }
         return
     }
     val you = kind == "you"
-    val final = row.optBoolean("final")
+    val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * (if (you) 0.8f else 0.9f)).dp
+    val shown = remember(text, p, you) { if (you) androidx.compose.ui.text.AnnotatedString(text) else md(text) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = if (you) Alignment.End else Alignment.Start) {
-        Text((if (you) "you" else who) + if (ago.isNotEmpty()) " · $ago" else "", Modifier.padding(bottom = 2.dp), style = p.type.meta.copy(color = p.muted))
-        val linkInk = if (p.neon) p.accent else p.tone("PROG")
-        val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0x14000000)
-        val shown = remember(text, p, you) {
-            if (you) androidx.compose.ui.text.AnnotatedString(text)
-            else orgText(text, code = p.surfaceInk, link = linkInk, markdown = true,
-                terminal = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill))
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(
+                shown,
+                Modifier.widthIn(max = most)
+                    .inked(shape = RoundedCornerShape(12.dp), edge = if (you) p.noteLine else null, fill = if (you) p.noteFill else p.surface, lift = if (you) 0.dp else 2.dp, width = if (you) 1.25.dp else 1.5.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                style = p.type.body.copy(color = if (you) p.noteInk else p.surfaceInk),
+            )
         }
-        when {
-            you -> Text(shown, Modifier.widthIn(max = 320.dp).inked(edge = p.noteLine, fill = p.noteFill, lift = 0.dp, width = 1.25.dp).padding(horizontal = 12.dp, vertical = 8.dp), style = p.type.body.copy(color = p.noteInk))
-            final -> androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(shown, Modifier.fillMaxWidth().inked(lift = 2.dp).padding(horizontal = 12.dp, vertical = 10.dp), style = p.type.body.copy(color = p.surfaceInk))
-            }
-            else -> Text(shown, style = p.type.body.copy(color = p.muted))
-        }
+        if (ago.isNotEmpty()) Text(ago, Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp), style = p.type.meta.copy(color = p.muted))
     }
 }
 
@@ -1237,8 +1275,8 @@ private fun Composer(
     LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
     // Files still being read hold the reply back, so none is left behind; more than one reply carries, until removed.
     val over = tooManyFiles(pending.size)
-    // Words for a live session (TO, who it is) go into its terminal: no files, and the task's own edits do not hold them.
-    val ready = if (to.isNotEmpty()) text.isNotBlank() else (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0 && over.isEmpty()
+    // Words for a live session (TO, who it is) go into its terminal, files beside it; the task's own edits do not hold them.
+    val ready = (text.isNotBlank() || pending.isNotEmpty()) && (to.isNotEmpty() || !busy) && picks.reading == 0 && over.isEmpty()
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (pending.isNotEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1270,7 +1308,7 @@ private fun Composer(
             onSend = { if (ready) { picks.note = ""; send(false) } },
             onRecentImage = { picks.recent() },
             onFocusChange = onFocus,
-            attach = photos != null && to.isEmpty(),
+            attach = photos != null,
         ) { dismiss ->
             androidx.compose.material3.DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
                 dismiss()

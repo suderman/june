@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, mdHtml, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -768,25 +768,49 @@ test("a task's sessions are its live ones, newest change first, then the ones it
 	assert.deepEqual(taskThreads([], null), []);
 });
 
-test("a thread's rows are its newest items, tools as one line, with how many are left above", () => {
+test("a thread's rows go a turn at a time: the user's words, the work folded, then the answer", () => {
 	const now = Date.parse("2026-12-13T12:00:00Z");
 	const items = [
-		{ kind: "you", text: "Fix it", at: now - 120_000 },
+		{ kind: "you", text: "Fix it", at: now - 300_000 },
+		{ kind: "said", text: "Looking.", at: now - 290_000 },
 		{ kind: "tools", count: 1, names: ["Bash"] },
 		{ kind: "tools", count: 6, names: ["Bash", "Edit", "Read", "Grep", "Write"] },
-		{ kind: "said", text: "Fixed.", at: now - 60_000, final: true },
+		{ kind: "said", text: "Fixed.", at: now - 240_000, final: true },
+		{ kind: "you", text: "And this?", at: now - 180_000 },
+		{ kind: "tools", count: 2, names: ["Read"] },
+		{ kind: "said", text: "Also fixed.", at: now - 120_000 },
+		{ kind: "you", text: "Thanks", at: now - 60_000 },
+		{ kind: "said", text: "Checking once more.", at: now - 30_000 },
+		{ kind: "tools", count: 1, names: ["Bash"] },
 	];
 	const all = threadRows({ items, earlier: true }, now, 40);
-	assert.deepEqual(all.rows.map((r) => [r.kind, r.text, r.final, r.ago]), [
-		["you", "Fix it", false, "2 min ago"],
-		["tools", "ran Bash", false, ""],
-		["tools", "6 tool calls · Bash, Edit, Read, Grep, …", false, ""],
-		["said", "Fixed.", true, "1 min ago"],
+	assert.deepEqual(all.rows.map((r) => [r.kind, r.text, r.final, r.ago, r.live]), [
+		["you", "Fix it", false, "5 min ago", undefined],
+		["work", "1 note · 7 tool calls · Bash, Edit, Read, Grep, …", false, "5 min ago", false],
+		["said", "Fixed.", true, "4 min ago", undefined],
+		["you", "And this?", false, "3 min ago", undefined],
+		// Closed by the user's next words without marked final words: its last words answer the turn.
+		["work", "2 tool calls · Read", false, "", false],
+		["said", "Also fixed.", true, "2 min ago", undefined],
+		["you", "Thanks", false, "1 min ago", undefined],
+		// Still going: its work, live, with its latest note.
+		["work", "1 note · 1 tool call · Bash", false, "1 min ago", true],
 	]);
+	assert.deepEqual(all.rows[1].steps, [{ kind: "note", text: "Looking." }, { kind: "tools", text: "ran Bash" }, { kind: "tools", text: "6 tool calls · Bash, Edit, Read, Grep, Write" }]);
+	assert.equal(all.rows[7].last, "Checking once more.");
 	assert.equal(all.hidden, 0);
 	assert.equal(all.earlier, true);
 	const two = threadRows({ items }, now, 2);
-	assert.deepEqual(two.rows.map((r) => r.key), ["2", "3"]);
-	assert.equal(two.hidden, 2);
+	assert.deepEqual(two.rows.map((r) => r.kind), ["you", "work"]);
+	assert.equal(two.hidden, 6);
 	assert.deepEqual(threadRows(null, now), { rows: [], hidden: 0, earlier: false });
+});
+
+test("an agent's Markdown becomes escaped rich text with spaced paragraphs and lists", () => {
+	assert.equal(mdHtml("Hi **there** and `a<b>`, [site](https://e.com), [bad](javascript:x), /home/a_b_c/, *it*"),
+		'<p style="margin-top:0px; margin-bottom:0px">Hi <b>there</b> and <code style="font-family:monospace">a&lt;b&gt;</code>, <a href="https://e.com">site</a>, bad, /home/a_b_c/, <i>it</i></p>');
+	const html = mdHtml("Still open:\n- **Desk:** one\n  more\n  - nested\n\n1. a\n2. b\n\n```\nx <y>\n```\n# Head");
+	assert.match(html, /^<p [^>]*>Still open:<\/p><ul [^>]*><li [^>]*><b>Desk:<\/b> one more<\/li><ul [^>]*><li [^>]*>nested<\/li><\/ul><\/ul><ol [^>]*><li [^>]*>a<\/li><li [^>]*>b<\/li><\/ol><pre [^>]*>x &lt;y&gt;<\/pre>/);
+	assert.match(html, /<b>Head<\/b><\/p>$/);
+	assert.equal(mdHtml("<script>alert(1)</script>"), '<p style="margin-top:0px; margin-bottom:0px">&lt;script&gt;alert(1)&lt;/script&gt;</p>');
 });

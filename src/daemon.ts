@@ -1,10 +1,10 @@
 // The June daemon: the one process that owns the Durable database. It runs the harness and a Unix socket that clients
 // attach to, folding the conversation into display items for each of them.
 import { isClientSource, isJuneInputText, isPrivateSource, sourceName, sourceNames } from "../shared/sources.ts";
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join, sep } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG, withAbortSignal } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
@@ -33,7 +33,7 @@ import { entryTimes } from "./history.ts";
 import { createSituation, type Situation } from "./situation.ts";
 import { setUser, user } from "./user.ts";
 import { validateImages } from "./images.ts";
-import { describeFiles, saveFiles, startInboxExpiry, typeOf, validateFiles } from "./inbox.ts";
+import { describeFiles, safeName, saveFiles, startInboxExpiry, typeOf, validateFiles } from "./inbox.ts";
 import { createMemoryExtension } from "./memory.ts";
 import { createKeptImagesExtension, startImageExpiry } from "./kept-images.ts";
 import { createPayloadsExtension } from "./payloads.ts";
@@ -825,14 +825,33 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			}
 			case "say": {
 				if (typeof request.host !== "string" || typeof request.terminal !== "string" || typeof request.agent !== "string") throw new Error("say needs a host, terminal and agent");
-				const text = typeof request.text === "string" ? request.text.trim() : "";
-				if (text === "") throw new Error("Nothing to say");
-				if (text.length > 20_000) throw new Error("That is too long to type into a terminal");
+				const words = typeof request.text === "string" ? request.text.trim() : "";
+				const files = request.files ?? [];
+				// The same limits as a chat message's files: at most 10, 20 MiB each.
+				if (request.files !== undefined) validateFiles(files);
+				if (words === "" && files.length === 0) throw new Error("Nothing to say");
+				if (words.length > 20_000) throw new Error("That is too long to type into a terminal");
 				// Only into the session the sheet showed: the same terminal, still running that agent.
 				const worker = (await boards().agents(5_000)).value.workers.find((w) => w.host === request.host && w.terminal === request.terminal);
 				if (worker === undefined || worker.agent !== request.agent) throw new Error("That session is no longer running there");
-				scope.log.info("board_say", { host: request.host, terminal: request.terminal, agent: request.agent, chars: text.length, device: device ?? "socket" });
-				await scope.boards.herdr.say(request.host, request.terminal, text);
+				scope.log.info("board_say", { host: request.host, terminal: request.terminal, agent: request.agent, chars: words.length, files: files.length, device: device ?? "socket" });
+				// Files go beside the terminal first (hc put), and their paths after the words, as a picture pasted
+				// into the terminal arrives: Claude Code attaches an image by its path, and other agents can read one.
+				const paths: string[] = [];
+				if (files.length > 0) {
+					const dir = mkdtempSync(join(tmpdir(), "june-say-"));
+					try {
+						for (const [i, f] of files.entries()) {
+							const local = join(dir, `${i}-${safeName(f.name)}`);
+							writeFileSync(local, Buffer.from(f.data, "base64"), { mode: 0o600 });
+							paths.push(await scope.boards.herdr.put(request.host, request.terminal, local));
+						}
+					} finally {
+						rmSync(dir, { recursive: true, force: true });
+					}
+				}
+				const typed = paths.length === 0 ? words : words === "" ? paths.join("\n") : `${words}\n\n${paths.join("\n")}`;
+				await scope.boards.herdr.say(request.host, request.terminal, typed);
 				send({ type: "say", requestId: request.requestId, host: request.host, terminal: request.terminal });
 				void scope.boards.agents(0).catch(() => {});
 				return;
