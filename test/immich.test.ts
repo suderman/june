@@ -548,6 +548,8 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 	const photo = { ...asset, updatedAt: takenAt, visibility: "timeline", thumbhash: "hash", exifInfo: { dateTimeOriginal: takenAt, city: "Example" }, people: [{ name: "PRIVATE" }] };
 	const second = { ...photo, id: otherId, exifInfo: { ...photo.exifInfo } };
 	const library = [second, photo];
+	// Immich can list images without a city, thumbnail, preview or ThumbHash.
+	const unlocated = { ...photo, id: "d236f35d-6b08-4d84-a228-bbac359406c1", thumbhash: null, exifInfo: { dateTimeOriginal: takenAt } };
 	const thumbs = [neighbour, frame].map((bytes) => render(bytes, "-resize", "250x", "-quality", "80", "webp:-"));
 	// Exercise an extended WebP container, as produced for colour-tagged thumbnails.
 	const extended = Buffer.from("565038580a00000020000000f90000a60000494343500400000074657374", "hex");
@@ -575,15 +577,25 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 			assert.deepEqual(filter.trashedAt, { eq: null });
 			assert.equal(filter.type.eq, "IMAGE");
 			if (mode === "shifting" && !cursor && ++passes === 2) return json(matches([]));
-			const items = filter.updatedAt ? (mode === "changed" ? [photo] : []) : filter.takenAt ? library : cursor ? library.slice(1) : library.slice(0, 1);
+			if (filter.takenAt || filter.updatedAt) assert.equal(filter.city, undefined);
+			const items = filter.updatedAt ? (mode === "changed" ? [unlocated] : [])
+				: filter.takenAt ? (mode === "unlocated burst" ? [...library, unlocated] : library)
+				: cursor ? library.slice(1) : library.slice(0, 1);
+			if (!filter.updatedAt && !filter.takenAt && cursor) {
+				if (!filter.city) items.push(unlocated);
+				else assert.deepEqual(filter.city, { ne: null });
+				if (mode === "page error") return res.writeHead(500).end();
+			}
 			const more = !cursor && !filter.updatedAt && !filter.takenAt && library.length > 1;
 			return json({ assets: { ...matches(items, more ? "next" : null).assets, total: items.length } });
 		}
+		if (req.url === `/api/assets/${unlocated.id}/thumbnail?size=thumbnail&edited=false`) return res.writeHead(404).end();
 		for (const [i, item] of library.entries()) {
 			const path = `/api/assets/${item.id}`;
 			if (req.method !== "GET") break;
 			if (req.url === path) return json(mode === "stale" ? { ...item, updatedAt: "2026-01-01T00:00:00Z" } : item);
 			if (req.url === path + "/thumbnail?size=thumbnail&edited=false") {
+				if (mode === "missing thumbnail" && i === 1) return res.writeHead(404).end();
 				if (mode === "denied" && i === 1) return res.writeHead(403).end("PRIVATE");
 				return res.end(thumbs[i]);
 			}
@@ -609,6 +621,11 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 		assert.equal(await promise, expected);
 		return index;
 	};
+	for (mode of ["missing thumbnail", "page error"]) {
+		const incomplete = await start("unavailable");
+		assert.equal(await incomplete.lookup(copy), undefined);
+		incomplete.stop();
+	}
 	mode = "shifting";
 	const shifting = await start("unavailable");
 	assert.equal(await shifting.lookup(copy), undefined);
@@ -633,7 +650,7 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 	second.visibility = "locked";
 	assert.deepEqual(await lookup(), empty);
 	second.visibility = "timeline";
-	for (mode of ["changed", "stale", "redirect", "bad", "timeout"]) assert.deepEqual(await lookup(), empty, mode);
+	for (mode of ["unlocated burst", "changed", "stale", "redirect", "bad", "timeout"]) assert.deepEqual(await lookup(), empty, mode);
 	assert.equal(redirected, 0);
 	mode = "normal";
 	assert.deepEqual(await lookup(), seen);
@@ -642,5 +659,6 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 	const absent = await start();
 	assert.deepEqual(await absent.lookup(copy), hint); // Only a burst neighbour survives. Still no asset identity.
 	assert.equal(await absent.lookup({ ...image, data: render(frame, "-negate", "jpeg:-").toString("base64") }), undefined);
+	assert.ok(!requests.some((path) => path.includes(unlocated.id)));
 	assert.ok(!requests.some((path) => /faces|original|album/.test(path)));
 });

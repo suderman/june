@@ -10,6 +10,11 @@ const report = (state: IndexState) => port.postMessage({ state });
 const forbidden = new Error("forbidden");
 const unavailable = new Error("unavailable");
 const filter = { type: { eq: "IMAGE" }, trashedAt: { eq: null }, visibility: { in: ["timeline", "archive"] } };
+// Only photos with a city can supply an event. Ask Immich for that catalog up front:
+// an unlocated asset may have no renditions at all. Never skip failed reads within it.
+// Burst and freshness searches still cover all eligible images, including unlocated ones.
+const catalogFilter = { ...filter, city: { ne: null } };
+const maxEntries = 100_000; // 32 × 32 RGB, at most 307.2 MB of fingerprint bytes per pass.
 
 async function read(signal: AbortSignal, request: { search: object } | { id: string; size?: "thumbnail" | "preview" }) {
 	const search = "search" in request;
@@ -166,10 +171,10 @@ async function* catalog(signal: AbortSignal) {
 	const seen = new Set<string>();
 	let cursor: string | undefined;
 	do {
-		const { items, nextCursor } = await page(signal, { cursor });
+		const { items, nextCursor } = await page(signal, { filter: catalogFilter, cursor });
 		for (const asset of items) {
 			const current = stamp(asset);
-			if (seen.has(current.id) || seen.size >= 50_000) throw unavailable;
+			if (seen.has(current.id) || seen.size >= maxEntries) throw unavailable;
 			seen.add(current.id);
 			yield current;
 		}

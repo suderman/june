@@ -209,7 +209,7 @@ export function seenNote(seen: Seen | undefined, user: string, which?: number, n
 	if (seen === undefined) return undefined;
 	const where = which === undefined ? "this photo" : `photo ${which}`;
 	if (seen.event) {
-		return `[Tentative context for ${where}: similar library photos were taken ${takenWhen(seen.event.takenAt, now).replace(" at ", " around ")} in ${seen.event.place}. This may be a different event. Do not identify people or a specific photo from this suggestion.]`;
+		return `[Tentative context for ${where}: similar library photos with a recorded city were taken ${takenWhen(seen.event.takenAt, now).replace(" at ", " around ")} in ${seen.event.place}. This may be a different event. Do not identify people or a specific photo from this suggestion.]`;
 	}
 	const faces = (n: number) => (n === 1 ? "one face" : `${n} faces`);
 	const lines: string[] = [];
