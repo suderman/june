@@ -128,6 +128,7 @@ test("each picture's original checksum reaches only the read-only Immich lookup,
 			const chunks: Buffer[] = [];
 			for await (const chunk of req) chunks.push(chunk);
 			const checksum = JSON.parse(Buffer.concat(chunks).toString()).filter?.checksum?.eq;
+			if (checksum === undefined) return res.end(JSON.stringify({ assets: { count: 0, items: [], nextCursor: null, nextPage: null } }));
 			looked.push(checksum);
 			const hit = library.get(checksum);
 			if (broken && checksum === b64B) return res.end(`{"assets":{"count":1,"items":[{"checksum":x${b64B}}]}}`);
@@ -223,14 +224,16 @@ test("a retry is answered before validation, saving and Immich, across a restart
 	const immich = createServer(async (req, res) => {
 		res.setHeader("content-type", "application/json");
 		if (req.method === "GET" && req.url === "/api/server/ping") return res.end(JSON.stringify({ res: "pong" }));
-		calls.push(`${req.method} ${req.url}`);
 		if (req.method === "POST" && req.url === "/api/search/metadata") {
 			const chunks: Buffer[] = [];
 			for await (const chunk of req) chunks.push(chunk);
 			const lookup = JSON.parse(Buffer.concat(chunks).toString());
+			if (!lookup.filter?.checksum) return res.end(JSON.stringify({ assets: { count: 0, items: [], nextCursor: null, nextPage: null } }));
+			calls.push(`${req.method} ${req.url}`);
 			if (lookup.filter?.checksum?.eq !== checksum) return res.writeHead(400).end();
 			return res.end(JSON.stringify({ assets: { count: 1, items: [asset], nextCursor: null, nextPage: null } }));
 		}
+		calls.push(`${req.method} ${req.url}`);
 		if (req.method === "GET" && req.url === `/api/faces?id=${asset.id}`) return res.end(JSON.stringify([face]));
 		return res.writeHead(405).end();
 	});

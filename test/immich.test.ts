@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -6,7 +7,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { imageSources, immichFrom, scan, seenNote, takenWhen, watchImmich } from "../src/immich.ts";
+import { imageSources, immichFrom, scan, seenNote, takenWhen, visualIndex, watchImmich } from "../src/immich.ts";
 import { TimelineFold } from "../src/timeline.ts";
 
 const image = { type: "image" as const, data: Buffer.from("jpeg bytes").toString("base64"), mimeType: "image/jpeg" };
@@ -28,7 +29,7 @@ function face(number: number, name: string | null, boundingBoxX1: number) {
 }
 
 function matches(items: unknown[], nextCursor: string | null = null) {
-	return { assets: { count: items.length, items, nextCursor, nextPage: null } };
+	return { assets: { count: items.length, total: items.length, items, nextCursor, nextPage: null } };
 }
 
 function server(options: { search?: Response; faces?: Response } = {}) {
@@ -510,4 +511,136 @@ test("the timeline shows when and where the original was taken", () => {
 	const at = new Date(2026, 10, 11, 13, 16).toISOString();
 	const [item] = new TimelineFold().push({ id: 8, kind: "june.input", model: [{ timestamp: 1 }], data: { source: "app", text: "", imageCount: 1, imagePeople: ["Mum", "Sam"], imageTaken: [{ takenAt: at, place: "Heritage Pointe, Alberta, Canada" }] } });
 	assert.equal(item!.text, "[1 image: Mum, Sam; taken 2026-11-11 13:16, Heritage Pointe, Alberta, Canada]");
+});
+
+test("only an unambiguous, complete checksum miss permits a visual lookup", async () => {
+	let calls = 0;
+	const visual = async () => {
+		calls++;
+		return undefined;
+	};
+	for (const search of [
+		Response.json(matches([asset])), Response.json(matches([asset, asset])), Response.json(matches([], "more")),
+		Response.json({ assets: { ...matches([]).assets, nextPage: "2" } }),
+		Response.json({ assets: { ...matches([]).assets, total: 1 } }),
+		Response.json({ assets: { count: 0, items: [] } }),
+		new Response("bad"), new Response("", { status: 403 }), Response.redirect("https://photos.test/"),
+	]) {
+		await scan(immich, image, { fetch: server({ search }).fetch, visual });
+	}
+	assert.equal(calls, 0);
+	assert.deepEqual(await scan(immich, image, { fetch: server({ search: Response.json(matches([])) }).fetch, visual }), empty);
+	assert.equal(calls, 1);
+});
+
+test("the visual worker verifies resized copies, withholds on conflict or failed reads and never follows redirects", { timeout: 30_000 }, async (t) => {
+	// Synthetic textured scene, then a neighbouring frame, the library renditions and a social copy.
+	const render = (input: Buffer, ...args: string[]) => execFileSync("magick", ["-", ...args], { input, maxBuffer: 4_000_000 });
+	const rgb = Buffer.alloc(720 * 480 * 3);
+	for (let i = 0; i < rgb.length; i++) {
+		const x = Math.floor(i / 3) % 720, y = Math.floor(i / 2160);
+		rgb[i] = 120 + 48 * Math.sin(x * y / 8000 + i % 3) + 55 * Math.cos((x + y) / 7) + 20 * Math.sin(y / 2);
+	}
+	const frame = execFileSync("magick", ["-size", "720x480", "-depth", "8", "rgb:-", "-quality", "92", "jpeg:-"], { input: rgb });
+	const neighbour = render(frame, "-fill", "white", "-draw", "circle 360,240 364,240", "jpeg:-");
+	const copy = { ...image, data: render(frame, "-resize", "430x", "-quality", "60", "jpeg:-").toString("base64") };
+	const takenAt = "2024-04-07T15:20:31.000Z";
+	const photo = { ...asset, updatedAt: takenAt, visibility: "timeline", thumbhash: "hash", exifInfo: { dateTimeOriginal: takenAt, city: "Example" }, people: [{ name: "PRIVATE" }] };
+	const second = { ...photo, id: otherId, exifInfo: { ...photo.exifInfo } };
+	const library = [second, photo];
+	const thumbs = [neighbour, frame].map((bytes) => render(bytes, "-resize", "250x", "-quality", "80", "webp:-"));
+	// Exercise an extended WebP container, as produced for colour-tagged thumbnails.
+	const extended = Buffer.from("565038580a00000020000000f90000a60000494343500400000074657374", "hex");
+	thumbs[0] = Buffer.concat([thumbs[0].subarray(0, 12), extended, thumbs[0].subarray(12)]);
+	thumbs[0].writeUInt32LE(thumbs[0].length - 8, 4);
+	const previews = [neighbour, frame].map((bytes) => render(bytes, "-quality", "80", "jpeg:-"));
+	let mode = "normal";
+	let passes = 0;
+	let redirected = 0;
+	const target = createServer((_req, res) => { redirected++; res.end(); });
+	target.listen(0, "127.0.0.1");
+	await once(target, "listening");
+	t.after(() => target.close());
+	const requests: string[] = [];
+	const fake = createServer(async (req, res) => {
+		requests.push(`${req.method} ${req.url}`);
+		if (req.headers["x-api-key"] !== immich.key) return res.writeHead(401).end();
+		const json = (value: unknown) => res.setHeader("content-type", "application/json").end(JSON.stringify(value));
+		if (req.method === "POST" && req.url === "/api/search/metadata") {
+			let text = "";
+			for await (const chunk of req) text += chunk;
+			const { filter, cursor } = JSON.parse(text);
+			if (filter.checksum) return json(matches([]));
+			assert.deepEqual(filter.visibility, { in: ["timeline", "archive"] });
+			assert.deepEqual(filter.trashedAt, { eq: null });
+			assert.equal(filter.type.eq, "IMAGE");
+			if (mode === "shifting" && !cursor && ++passes === 2) return json(matches([]));
+			const items = filter.updatedAt ? (mode === "changed" ? [photo] : []) : filter.takenAt ? library : cursor ? library.slice(1) : library.slice(0, 1);
+			const more = !cursor && !filter.updatedAt && !filter.takenAt && library.length > 1;
+			return json({ assets: { ...matches(items, more ? "next" : null).assets, total: items.length } });
+		}
+		for (const [i, item] of library.entries()) {
+			const path = `/api/assets/${item.id}`;
+			if (req.method !== "GET") break;
+			if (req.url === path) return json(mode === "stale" ? { ...item, updatedAt: "2026-01-01T00:00:00Z" } : item);
+			if (req.url === path + "/thumbnail?size=thumbnail&edited=false") {
+				if (mode === "denied" && i === 1) return res.writeHead(403).end("PRIVATE");
+				return res.end(thumbs[i]);
+			}
+			if (req.url === path + "/thumbnail?size=preview&edited=false") {
+				if (mode === "redirect") return res.writeHead(307, { location: `http://127.0.0.1:${(target.address() as { port: number }).port}/` }).end();
+				if (mode === "timeout") return;
+				if (mode === "bad") return res.end("PRIVATE");
+				return res.end(previews[i]);
+			}
+		}
+		res.writeHead(405).end();
+	});
+	fake.listen(0, "127.0.0.1");
+	await once(fake, "listening");
+	t.after(() => { fake.closeAllConnections(); fake.close(); });
+	const config = { ...immich, url: `http://127.0.0.1:${(fake.address() as { port: number }).port}` };
+	const start = async (expected = "ready") => {
+		let resolve!: (state: string) => void;
+		const promise = new Promise<string>((done) => { resolve = done; });
+		const index = visualIndex(config, (state) => { if (state !== "building") resolve(state); });
+		t.after(() => index.stop());
+		assert.equal(await index.lookup(copy), undefined);
+		assert.equal(await promise, expected);
+		return index;
+	};
+	mode = "shifting";
+	const shifting = await start("unavailable");
+	assert.equal(await shifting.lookup(copy), undefined);
+	shifting.stop();
+	mode = "denied";
+	const partial = await start("forbidden");
+	assert.equal(await partial.lookup(copy), undefined);
+	partial.stop();
+	mode = "normal";
+	const index = await start();
+	const lookup = () => scan(config, copy, { visual: index.lookup });
+	const hint = { takenAt, place: "Example" };
+	const seen = await lookup();
+	assert.deepEqual(seen, { ...empty, event: hint });
+	assert.match(seenNote(seen, "User", 2)!, /Tentative context for photo 2:.*Example.*Do not identify/);
+	second.exifInfo.city = "Elsewhere";
+	assert.deepEqual(await lookup(), empty);
+	second.exifInfo.city = photo.exifInfo.city;
+	second.exifInfo.dateTimeOriginal = "2024-04-07T15:21:32Z";
+	assert.deepEqual(await lookup(), empty);
+	second.exifInfo.dateTimeOriginal = takenAt;
+	second.visibility = "locked";
+	assert.deepEqual(await lookup(), empty);
+	second.visibility = "timeline";
+	for (mode of ["changed", "stale", "redirect", "bad", "timeout"]) assert.deepEqual(await lookup(), empty, mode);
+	assert.equal(redirected, 0);
+	mode = "normal";
+	assert.deepEqual(await lookup(), seen);
+	index.stop();
+	library.pop();
+	const absent = await start();
+	assert.deepEqual(await absent.lookup(copy), hint); // Only a burst neighbour survives. Still no asset identity.
+	assert.equal(await absent.lookup({ ...image, data: render(frame, "-negate", "jpeg:-").toString("base64") }), undefined);
+	assert.ok(!requests.some((path) => /faces|original|album/.test(path)));
 });

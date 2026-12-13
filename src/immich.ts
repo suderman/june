@@ -3,6 +3,7 @@
 // while it is down. The checksum is of the original file a client read before shrinking the picture, when the client
 // sent one (submit's `imageSources`), else of the attached bytes.
 import { createHash } from "node:crypto";
+import { Worker } from "node:worker_threads";
 import { writeFileSync } from "node:fs";
 import type { ImageContent } from "@earendil-works/pi-ai";
 
@@ -18,18 +19,19 @@ export function immichFrom(env: Readonly<Record<string, string | undefined>>): I
 /** The photo's exact match in the library and its metadata. */
 export type Original = { takenAt: string; place?: string; albums: string[] };
 /** What a scan found: named people, how many faces it could not name, and the original if found. */
-export type Seen = { names: string[]; unknown: number; original?: Original };
+export type Seen = { names: string[]; unknown: number; original?: Original; event?: EventHint };
+export type EventHint = { takenAt: string; place: string };
 
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function photoText(value: unknown): string | undefined {
+export function photoText(value: unknown): string | undefined {
 	if (typeof value !== "string" || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return undefined;
 	if (/^\p{White_Space}*$/u.test(value)) return "";
 	// Joiners and other format characters can be meaningful within international text.
 	if (/[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{M}\u2800]/u.test(value)) return value.trim();
 }
 
-function captureTimestamp(value: unknown): string | undefined {
+export function captureTimestamp(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
 	const day = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.exec(value)?.[1];
 	if (!day) return undefined;
@@ -66,7 +68,7 @@ export function imageSources(value: unknown, count: number): (string | undefined
 export async function scan(
 	immich: Immich,
 	image: ImageContent,
-	options: { fetch?: typeof fetch; warn?: (error: Error) => void; source?: string } = {},
+	options: { fetch?: typeof fetch; warn?: (error: Error) => void; source?: string; visual?: VisualLookup } = {},
 ): Promise<Seen | undefined> {
 	const get = options.fetch ?? fetch;
 	const read = async (path: "/search/metadata" | `/faces?id=${string}`, body?: string) => {
@@ -106,10 +108,15 @@ export async function scan(
 		if (!Array.isArray(items) || count !== items.length || (nextCursor !== null && typeof nextCursor !== "string")) {
 			throw new Error("Immich metadata search: invalid result");
 		}
+		if (count === 0 && nextPage === null && nextCursor === null && found.assets.total === 0 && options.visual) {
+			// Failure of the optional index must never take the checksum service down.
+			const event = await options.visual(image).catch(() => undefined);
+			return { names: [], unknown: 0, ...(event ? { event } : {}) };
+		}
 		if (count !== 1 || nextPage != null || nextCursor != null) return { names: [], unknown: 0 };
 		const asset = items[0];
 		const id = asset?.id;
-		if (typeof id !== "string" || !UUID_V4.test(id) || asset.checksum !== checksum || asset.isTrashed !== false || asset.type !== "IMAGE") {
+		if (typeof id !== "string" || !UUID_V4.test(id) || asset.checksum !== checksum || asset.isTrashed !== false || asset.visibility === "locked" || asset.type !== "IMAGE") {
 			throw new Error("Immich metadata search: result does not match the requested photo");
 		}
 
@@ -160,7 +167,7 @@ function failure(error: unknown, otherwise: string): string {
 	return otherwise;
 }
 
-function readJson(text: string): any {
+export function readJson(text: string): any {
 	// JSON.parse's errors quote the text around the fault, which can hold a checksum or other response content, and
 	// they reach the daemon's log; so each failure here gets a fixed message.
 	let value: unknown;
@@ -201,6 +208,9 @@ export function takenWhen(iso: string, now = new Date()): string {
 export function seenNote(seen: Seen | undefined, user: string, which?: number, now = new Date()): string | undefined {
 	if (seen === undefined) return undefined;
 	const where = which === undefined ? "this photo" : `photo ${which}`;
+	if (seen.event) {
+		return `[Tentative context for ${where}: similar library photos were taken ${takenWhen(seen.event.takenAt, now).replace(" at ", " around ")} in ${seen.event.place}. This may be a different event. Do not identify people or a specific photo from this suggestion.]`;
+	}
 	const faces = (n: number) => (n === 1 ? "one face" : `${n} faces`);
 	const lines: string[] = [];
 	if (seen.names.length > 0) {
@@ -248,4 +258,54 @@ export function watchImmich(immich: Immich, options: { file: string; everyMs?: n
 	const timer = setInterval(() => void ping(), options.everyMs ?? 5 * 60_000);
 	timer.unref?.();
 	return { up: () => up, down: (error) => record(false, error.message), stop: () => clearInterval(timer) };
+}
+
+type VisualLookup = (image: ImageContent) => Promise<EventHint | undefined>;
+export type IndexState = "building" | "ready" | "unavailable" | "forbidden";
+
+/** Keep decoding, indexing and comparison off the daemon thread. Never queue behind another photo or a rebuild. */
+export function visualIndex(server: Immich, report: (state: IndexState) => void) {
+	let ready = false;
+	let pending: ((hint?: EventHint) => void) | undefined;
+	let worker: Worker | undefined;
+	function stop() {
+		ready = false;
+		pending?.();
+		void worker?.terminate();
+		worker = undefined;
+	}
+	try {
+		worker = new Worker(new URL("./immich-visual.ts", import.meta.url), { workerData: server, stderr: true, stdout: true });
+		worker.on("message", ({ state, hint }: { state?: IndexState; hint?: EventHint }) => {
+			if (!worker) return;
+			if (state) {
+				ready = state === "ready";
+				report(state);
+			} else pending?.(hint);
+		});
+		worker.on("error", () => {});
+		worker.on("exit", () => {
+			if (worker) report("unavailable");
+			stop();
+		});
+		worker.unref();
+	} catch {
+		report("unavailable");
+	}
+	const lookup: VisualLookup = async (image) => {
+		if (!ready || pending || image.data.length > 12_000_000) return;
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => {
+				report("unavailable");
+				stop();
+			}, 3500);
+			pending = (hint) => {
+				clearTimeout(timer);
+				pending = undefined;
+				resolve(hint);
+			};
+			worker!.postMessage(image.data);
+		});
+	};
+	return { lookup, stop };
 }
