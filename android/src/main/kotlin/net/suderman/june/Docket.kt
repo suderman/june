@@ -1057,6 +1057,12 @@ private fun ReplyCard(reply: JSONObject, task: String) {
     var open by remember(task) { mutableStateOf(false) }
     var more by remember(task) { mutableStateOf(false) }
     val text = reply.optString("text")
+    // Agents write Markdown; it reads as the task's own Org text does, code on a faint fill.
+    val shown = remember(text, p) {
+        val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0x14000000)
+        orgText(text, code = p.surfaceInk, link = if (p.neon) p.accent else p.tone("PROG"), markdown = true,
+            terminal = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill))
+    }
     val title = listOfNotNull("LAST REPLY", reply.optString("who").uppercase().ifEmpty { null }, reply.optString("ago").uppercase().ifEmpty { null },
         if (reply.optBoolean("working")) "AT WORK AGAIN" else null).joinToString(" · ")
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -1067,7 +1073,7 @@ private fun ReplyCard(reply: JSONObject, task: String) {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Text(
-                text, style = p.type.body.copy(color = p.surfaceInk), maxLines = if (open) Int.MAX_VALUE else 12, overflow = TextOverflow.Ellipsis,
+                shown, style = p.type.body.copy(color = p.surfaceInk), maxLines = if (open) Int.MAX_VALUE else 12, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (!open) more = it.hasVisualOverflow },
             )
             if (more || open) Text(if (open) (if (p.console) "[less]" else "less ▴") else (if (p.console) "[more]" else "more ▾"),

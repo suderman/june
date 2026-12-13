@@ -28,9 +28,17 @@ private val EMPHASIS = listOf(
     'u' to span("_", """[^\s_](?:[^_\n]*[^\s_])?"""),
     's' to span("""\+""", """[^\s+](?:[^+\n]*[^\s+])?"""),
 )
+// An agent's reply is Markdown: *word* and _word_ are italic there, and /, +, = and ~ are only punctuation.
+private val MD_EMPHASIS = listOf(
+    'i' to span("""\*""", """[^\s*](?:[^*\n]*[^\s*])?"""),
+    'i' to span("_", """[^\s_](?:[^_\n]*[^\s_])?"""),
+)
 private val VERBATIM = Regex("""$PRE([=~])((?!\2)[^\s](?:[^\n]*?[^\s])??)\2$POST""")
 private val ORG_LINK = Regex("""\[\[([^\]\n]+)](?:\[([^\]\n]+)])?]""")
 private val MD_LINK = Regex("""\[([^\]\n]+)]\((file:[^)\n]+|[^)\s]+)\)""")
+private val ORG_HEADING = Regex("""^(\*+|#{1,6})\s+(.*)$""")
+private val MD_HEADING = Regex("""^(#{1,6})\s+(.*)$""")
+private val MD_ITEM = Regex("""^(\s*)[-*+]\s+""")
 private val HELD = Regex("""\u0000(\d+)\u0000|\u0001([bius])|\u0002([bius])""")
 
 private sealed interface Held {
@@ -39,10 +47,12 @@ private sealed interface Held {
 }
 
 /**
+ * `markdown` reads TEXT as Markdown (an agent's reply) instead: - and * start list items, shown as bullets, # starts a
+ * heading, and only Markdown's emphasis applies.
  * `stress` is how *bold* reads (a balloon highlights it, as the desktop's do); `link` colours a link's words; `terminal`,
  * when given, styles code as a terminal does in a balloon, light on dark with a space each side.
  */
-fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold), link: Color = Look.noteLine, terminal: SpanStyle? = null): AnnotatedString = buildAnnotatedString {
+fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold), link: Color = Look.noteLine, terminal: SpanStyle? = null, markdown: Boolean = false): AnnotatedString = buildAnnotatedString {
     val face = mapOf(
         'b' to stress,
         'i' to SpanStyle(fontStyle = FontStyle.Italic),
@@ -58,10 +68,10 @@ fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight 
         var out = line.replace(Regex("[\u0000-\u0002]"), "")
         out = ORG_LINK.replace(out) { hold(Held.Link(it.groupValues[1], it.groups[2]?.value ?: it.groupValues[1])) }
         out = MD_LINK.replace(out) { hold(Held.Link(it.groupValues[2], it.groupValues[1])) }
-        out = VERBATIM.replace(out) { it.groupValues[1] + hold(Held.Code(it.groupValues[3])) }
+        if (!markdown) out = VERBATIM.replace(out) { it.groupValues[1] + hold(Held.Code(it.groupValues[3])) }
         out = Regex("`([^`\n]+)`").replace(out) { hold(Held.Code(it.groupValues[1])) }
         out = Regex("""\*\*([^*\n]+)\*\*""").replace(out) { "\u0001b${it.groupValues[1]}\u0002b" }
-        for ((f, pattern) in EMPHASIS) out = pattern.replace(out) { "${it.groupValues[1]}\u0001$f${it.groupValues[2]}\u0002$f" }
+        for ((f, pattern) in if (markdown) MD_EMPHASIS else EMPHASIS) out = pattern.replace(out) { "${it.groupValues[1]}\u0001$f${it.groupValues[2]}\u0002$f" }
         var at = 0
         var open = 0
         for (m in HELD.findAll(out)) {
@@ -86,9 +96,10 @@ fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight 
             !block && Regex("""^\s*(#\+begin_(src|example)\b|```)""", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> block = true
             block && Regex("""^\s*(#\+end_(src|example)\b|```)""", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> block = false
             block -> shown.add { withStyle(mono) { append(pad + raw + pad) } }
-            Regex("""^\s*#\+\w+(:|\s|$)""").containsMatchIn(raw) -> {}
+            !markdown && Regex("""^\s*#\+\w+(:|\s|$)""").containsMatchIn(raw) -> {}
+            markdown && MD_ITEM.containsMatchIn(raw) -> shown.add { words(MD_ITEM.replace(raw, "$1• ")) }
             else -> {
-                val heading = Regex("""^(\*+|#{1,6})\s+(.*)$""").find(raw)
+                val heading = (if (markdown) MD_HEADING else ORG_HEADING).find(raw)
                 shown.add { if (heading != null) withStyle(face.getValue('b')) { words(heading.groupValues[2]) } else words(raw.replace(Regex("""^\s{0,3}>\s+"""), "")) }
             }
         }
