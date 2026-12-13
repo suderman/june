@@ -1239,6 +1239,35 @@ ShellRoot {
       const a = Object.assign({}, answerAsks); a[id] = answer; answerAsks = a;
     }
   }
+  // Agent sessions' threads for the task sheet (src/thread.ts), by the key board.mjs taskThreads gives each session:
+  // the daemon's thread reply, or { error }. A read asked for while one of the same session is out is made once more
+  // when it answers, so the page ends on the newest. Words for a live session go into its terminal (say).
+  readonly property bool threadSupported: linked && (features ?? []).indexOf("thread") >= 0
+  property var threads: ({})
+  property var threadAsks: ({})
+  property var threadAgain: ({})
+  property var sayAsks: ({})
+  function fetchThread(t) {
+    if (!t || !t.key || !threadSupported) return;
+    for (const id in threadAsks) if (threadAsks[id].key === t.key) { threadAgain[t.key] = t; return; }
+    const id = rid();
+    const request = t.live ? { op: "thread", requestId: id, host: t.host, terminal: t.terminal } : { op: "thread", requestId: id, host: t.host, agent: t.agent, session: t.session };
+    if (send(request)) { const a = Object.assign({}, threadAsks); a[id] = t; threadAsks = a; }
+  }
+  function threadAnswered(id, reply) {
+    const t = threadAsks[id];
+    const a = Object.assign({}, threadAsks); delete a[id]; threadAsks = a;
+    const next = Object.assign({}, threads); next[t.key] = reply.type === "error" ? { error: reply.message || "not read" } : reply; threads = next;
+    const again = threadAgain[t.key];
+    if (again) { delete threadAgain[t.key]; fetchThread(again); }
+  }
+  // DONE(ok, message) once the daemon has typed TEXT into the live session T, or refused.
+  function sayTo(t, text, done) {
+    if (!threadSupported || !t || !t.live) { done(false, "answering a session needs a connection to a newer June"); return; }
+    const id = rid();
+    if (!send({ op: "say", requestId: id, host: t.host, terminal: t.terminal, agent: t.agent, text: text })) { done(false, "not connected"); return; }
+    const a = Object.assign({}, sayAsks); a[id] = { t: t, done: done }; sayAsks = a;
+  }
   // A TODO from the desk's field, through the outbox as the chat's messages go, for June to file.
   function captureTask(text, where) {
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; try again in a moment"); return; }
@@ -1314,6 +1343,12 @@ ShellRoot {
       headingAgain = ({});
       headingWaiting = ({});
       for (const k of unread) if (Object.values(headingAsks).indexOf(k) < 0) fetchHeading(k);
+      // Threads the last link never answered are read again when their page next asks; words it never confirmed are not
+      // typed again, since they may have been.
+      threadAsks = ({});
+      threadAgain = ({});
+      for (const id in sayAsks) sayAsks[id].done(false, "the link dropped; look at the session before sending again");
+      sayAsks = ({});
       // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
       asked = ({});
       readCache.newLink();
@@ -1453,6 +1488,13 @@ ShellRoot {
       return;
     }
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if ((reply.type === "thread" || reply.type === "error") && reply.requestId !== undefined && threadAsks[reply.requestId] !== undefined) { threadAnswered(reply.requestId, reply); return; }
+    if ((reply.type === "say" || reply.type === "error") && reply.requestId !== undefined && sayAsks[reply.requestId] !== undefined) {
+      const a = Object.assign({}, sayAsks); const ask = a[reply.requestId]; delete a[reply.requestId]; sayAsks = a;
+      ask.done(reply.type === "say", reply.type === "error" ? (reply.message || "not sent") : "");
+      if (reply.type === "say") fetchThread(ask.t);
+      return;
+    }
     if ((reply.type === "answer" || reply.type === "error") && reply.requestId !== undefined && answerAsks[reply.requestId] !== undefined) {
       const a = Object.assign({}, answerAsks); const answer = a[reply.requestId]; delete a[reply.requestId]; answerAsks = a;
       say(reply.type === "error" ? (reply.message || "not answered") : answer === "allow" ? "allowed once" : "denied");
@@ -2164,6 +2206,7 @@ ShellRoot {
             pending: root.pendingEdits
             onEdit: (key, change) => root.editTask(key, change)
             headings: root.headings
+            threadSource: root
             replyAttach: root.replyAttach
             onWantHeading: key => root.fetchHeading(key)
             tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
@@ -2202,6 +2245,7 @@ ShellRoot {
             pending: root.pendingEdits
             onEdit: (key, change) => root.editTask(key, change)
             headings: root.headings
+            threadSource: root
             replyAttach: root.replyAttach
             onWantHeading: key => root.fetchHeading(key)
             user: root.agentsBoard?.user ?? ""
@@ -2407,6 +2451,7 @@ ShellRoot {
     pending: root.pendingEdits
     onEdit: (key, change) => root.editTask(key, change)
     headings: root.headings
+    threadSource: root
     replyAttach: root.replyAttach
     onWantHeading: key => root.fetchHeading(key)
     tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
@@ -2459,6 +2504,7 @@ ShellRoot {
     pending: root.pendingEdits
     onEdit: (key, change) => root.editTask(key, change)
     headings: root.headings
+    threadSource: root
     replyAttach: root.replyAttach
     onWantHeading: key => root.fetchHeading(key)
     user: root.agentsBoard?.user ?? ""

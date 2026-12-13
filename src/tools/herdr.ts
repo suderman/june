@@ -7,6 +7,7 @@ import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-
 import { HARNESS_ALIASES } from "../../shared/harnesses.mjs";
 import type { Config } from "../config.ts";
 import { parseSaid, SAID_SCRIPT, saidArgs, type Said, type SaidAsk } from "../said.ts";
+import { parseThread, type Thread, THREAD_SCRIPT, threadArgs } from "../thread.ts";
 
 /** A terminal address (t7), a name, or a session label value; never a path or an option. */
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -215,15 +216,23 @@ export class Herdr {
 		const args = saidArgs(asks);
 		if (args.length === 0) return new Map();
 		const agents = new Map(asks.map((a) => [a.key, a.agent]));
-		let out: string;
-		if (host === this.#config.host) out = await this.#run(["sh", "-c", SAID_SCRIPT, "sh", ...args], 15_000);
-		else if (await this.#native(host)) out = await this.#run(["hc", "exec", "--on", host, "--timeout", "15", "sh", "-c", SAID_SCRIPT, "sh", ...args], 20_000);
-		else {
-			const remote = this.#config.hosts[host];
-			if (remote === undefined) throw new Error(`Unknown host ${host}; known: ${this.hosts().join(", ")}`);
-			out = await this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, `sh -c '${SAID_SCRIPT}' sh ${args.join(" ")}`], 20_000);
-		}
-		return parseSaid(out, agents);
+		return parseSaid(await this.#script(host, SAID_SCRIPT, args, 15), agents);
+	}
+
+	/** The thread of AGENT's SESSION on HOST (src/thread.ts); Claude's PID finds its current one. */
+	async thread(host: string, agent: string, session: string | undefined, pid?: number): Promise<Thread> {
+		const args = threadArgs(agent, session, pid);
+		if (args === undefined) throw new Error(`June cannot read ${agent} sessions yet`);
+		return parseThread(agent, await this.#script(host, THREAD_SCRIPT, args, 15));
+	}
+
+	/** Run SCRIPT with ARGS (simple words only) as sh on HOST: here, under hc exec, or over SSH; no single quote in it. */
+	async #script(host: string, script: string, args: readonly string[], seconds: number): Promise<string> {
+		if (host === this.#config.host) return this.#run(["sh", "-c", script, "sh", ...args], seconds * 1000);
+		if (await this.#native(host)) return this.#run(["hc", "exec", "--on", host, "--timeout", String(seconds), "sh", "-c", script, "sh", ...args], (seconds + 5) * 1000);
+		const remote = this.#config.hosts[host];
+		if (remote === undefined) throw new Error(`Unknown host ${host}; known: ${this.hosts().join(", ")}`);
+		return this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, `sh -c '${script}' sh ${args.join(" ")}`], (seconds + 5) * 1000);
 	}
 
 	async read(host: string, target: string, lines: number): Promise<string> {
@@ -240,9 +249,15 @@ export class Herdr {
 	/** Type TEXT into a local terminal and press Enter; hc refuses one that is blocked on a dialog. June's own terminal
 	 * client reports itself as app june, and June does not prompt herself. */
 	async prompt(target: string, text: string): Promise<any> {
-		checkTarget(target);
-		if ((await this.terminal(this.#config.host, target))?.status?.app === "june") throw new Error(`${target} is June's own terminal client`);
-		return this.#json(this.#config.host, ["send", target, text, "--json"]);
+		return this.say(this.#config.host, target, text);
+	}
+
+	/** Type TEXT into TARGET on HOST, here or on another hc machine, and press Enter, as prompt does. */
+	async say(host: string, target: string, text: string): Promise<any> {
+		if (!(await this.#native(host))) throw new Error(`${host} is not on hc's network; June can type only into terminals there`);
+		const address = await this.#address(host, target);
+		if ((await this.terminal(host, target))?.status?.app === "june") throw new Error(`${target} is June's own terminal client`);
+		return this.#json(host, ["send", address, text, "--json"]);
 	}
 }
 

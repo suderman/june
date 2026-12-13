@@ -552,6 +552,13 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             undo = { link.taskUndo?.let { link.editTask(k, it) } },
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
+            threads = Threads(
+                supported = { link.threadSupported },
+                of = { link.threads[it] },
+                fetch = { link.fetchThread(it) },
+                say = { t, text, done -> link.sayTo(t, text, done) },
+                rows = { t, show -> JSONObject(decisions.call("board.threadRows", t, System.currentTimeMillis(), show)) },
+            ),
         ),
         modifier = modifier,
     )

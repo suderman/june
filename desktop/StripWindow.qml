@@ -629,6 +629,7 @@ FloatingWindow {
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
     headings: win.shell.headings
+    threadSource: win.shell
     replyAttach: win.shell.replyAttach
     onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
@@ -668,6 +669,7 @@ FloatingWindow {
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
     headings: win.shell.headings
+    threadSource: win.shell
     replyAttach: win.shell.replyAttach
     onWantHeading: key => win.shell.fetchHeading(key)
     user: win.shell.agentsBoard?.user ?? ""
@@ -865,6 +867,7 @@ FloatingWindow {
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
     headings: win.shell.headings
+    threadSource: win.shell
     replyAttach: win.shell.replyAttach
     onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
@@ -903,6 +906,7 @@ FloatingWindow {
     pending: win.shell.pendingEdits
     onEdit: (key, change) => win.shell.editTask(key, change)
     headings: win.shell.headings
+    threadSource: win.shell
     replyAttach: win.shell.replyAttach
     onWantHeading: key => win.shell.fetchHeading(key)
     user: win.shell.agentsBoard?.user ?? ""

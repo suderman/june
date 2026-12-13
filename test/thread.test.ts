@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { parseThread, THREAD_SCRIPT, threadArgs, yourWords } from "../src/thread.ts";
+import { Herdr } from "../src/tools/herdr.ts";
+import { tempDir } from "./helpers.ts";
+
+const CLAUDE = "0a1b2c3d-0000-4000-8000-00000000c1a0";
+const CODEX = "0a1b2c3d-0000-4000-8000-00000000c0de";
+const PI = "0a1b2c3d-0000-4000-8000-0000000000b1";
+const j = (value: unknown) => JSON.stringify(value);
+const T = "2026-12-13T18:00:00.000Z";
+const head = (file: string, size = 100) => `== ${file} ${size}`;
+
+test("a Claude thread keeps the user's words and the agent's, folding tools and leaving out what the harness adds", () => {
+	const lines = [
+		j({ type: "user", timestamp: T, message: { content: "\n<pasted_content id=\"a\">\nFix the mic.\n</pasted_content>\n" } }),
+		j({ type: "user", timestamp: T, isMeta: true, message: { content: [{ type: "text", text: "Base directory for this skill" }] } }),
+		j({ type: "assistant", timestamp: T, message: { id: "m1", content: [{ type: "text", text: "Looking." }] } }),
+		j({ type: "assistant", timestamp: T, message: { id: "m2", content: [{ type: "tool_use", name: "Bash", input: {} }] } }),
+		j({ type: "assistant", timestamp: T, message: { id: "m3", content: [{ type: "tool_use", name: "Edit", input: {} }] } }),
+		j({ type: "assistant", timestamp: T, message: { id: "m4", content: [{ type: "tool_use", name: "Bash", input: {} }] } }),
+		j({ type: "assistant", timestamp: T, message: { id: "m5", stop_reason: "end_turn", content: [{ type: "text", text: "Fixed." }] } }),
+		j({ type: "assistant", timestamp: T, message: { id: "m5", stop_reason: "end_turn", content: [{ type: "text", text: "Reload the tab." }] } }),
+		j({ type: "assistant", timestamp: T, isSidechain: true, message: { id: "m6", content: [{ type: "text", text: "A subagent." }] } }),
+		j({ type: "user", timestamp: T, message: { content: "<task-notification>\n<task-id>x</task-id>" } }),
+		j({ type: "user", timestamp: T, isCompactSummary: true, message: { content: "This session is being continued" } }),
+		j({ type: "user", timestamp: T, message: { content: [{ type: "text", text: "[Image #2] Still raw <system-reminder>noise</system-reminder>" }, { type: "image", source: { data: "" } }] } }),
+		j({ type: "user", timestamp: T, message: { content: "<command-name>/model</command-name>\n<command-args>opus</command-args>" } }),
+	];
+	const t = parseThread("claude", [head(`/h/.claude/projects/p/${CLAUDE}.jsonl`), ...lines].join("\n"));
+	const at = Date.parse(T);
+	assert.equal(t.session, CLAUDE);
+	assert.equal(t.earlier, false);
+	assert.deepEqual(t.items, [
+		{ kind: "you", text: "Fix the mic.", at },
+		{ kind: "said", text: "Looking.", at },
+		{ kind: "tools", count: 3, names: ["Bash", "Edit"], at },
+		{ kind: "said", text: "Fixed.\n\nReload the tab.", at, final: true },
+		{ kind: "you", text: "Still raw\n\n[a picture]", at },
+		{ kind: "you", text: "/model opus", at },
+	]);
+});
+
+test("a Codex thread takes messages and tool calls, its final answers marked, its injected context left out", () => {
+	const msg = (role: string, text: string, phase?: string) =>
+		j({ timestamp: T, type: "response_item", payload: { type: "message", id: `m-${text}`, role, ...(phase ? { phase } : {}), content: [{ type: role === "user" ? "input_text" : "output_text", text }] } });
+	const lines = [
+		msg("user", "<environment_context>\n<cwd>/x</cwd>\n</environment_context>"),
+		msg("user", "# AGENTS.md instructions for /x"),
+		msg("developer", "<permissions instructions>"),
+		msg("user", "Did I type nerd guns?"),
+		msg("assistant", "Checking the plans.", "commentary"),
+		j({ timestamp: T, type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: "..." } }),
+		j({ timestamp: T, type: "response_item", payload: { type: "function_call", name: "wait", arguments: "{}" } }),
+		msg("assistant", "Yes; corrected.", "final_answer"),
+	];
+	const t = parseThread("codex", [head(`/h/.codex/sessions/2026/12/13/rollout-2026-12-13T10-00-00-${CODEX}.jsonl`, 9_000_000), ...lines].join("\n"));
+	const at = Date.parse(T);
+	assert.equal(t.session, CODEX);
+	assert.equal(t.earlier, true, "a file bigger than what was read has earlier turns");
+	assert.deepEqual(t.items, [
+		{ kind: "you", text: "Did I type nerd guns?", at },
+		{ kind: "said", text: "Checking the plans.", at },
+		{ kind: "tools", count: 2, names: ["exec", "wait"], at },
+		{ kind: "said", text: "Yes; corrected.", at, final: true },
+	]);
+});
+
+test("a pi thread reads each message's blocks in order, without thinking", () => {
+	const lines = [
+		j({ type: "message", id: "u1", timestamp: T, message: { role: "user", content: [{ type: "text", text: "fix my mic please" }] } }),
+		j({ type: "message", id: "a1", timestamp: T, message: { role: "assistant", stopReason: "toolUse", content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "Checking." }, { type: "toolCall", name: "bash" }] } }),
+		j({ type: "message", id: "a2", timestamp: T, message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Fixed." }] } }),
+	];
+	const at = Date.parse(T);
+	assert.deepEqual(parseThread("pi", [head(`/h/.pi/agent/sessions/x/2026_${PI}.jsonl`), ...lines].join("\n")).items, [
+		{ kind: "you", text: "fix my mic please", at },
+		{ kind: "said", text: "Checking.", at },
+		{ kind: "tools", count: 1, names: ["bash"], at },
+		{ kind: "said", text: "Fixed.", at, final: true },
+	]);
+	assert.deepEqual(parseThread("pi", "== none"), { items: [], earlier: false });
+});
+
+test("the user's words lose only what a harness wraps around them", () => {
+	assert.equal(yourWords("Plain words."), "Plain words.");
+	assert.equal(yourWords("<local-command-stdout>ok</local-command-stdout>"), "");
+	assert.equal(yourWords("a <b>tag</b> stays"), "a <b>tag</b> stays");
+});
+
+test("the thread script finds a session in an account folder and sends only the lines that matter, from the file's end", async (t) => {
+	const tmp = await tempDir();
+	t.after(() => tmp.cleanup());
+	const home = tmp.dir;
+	const claudeDir = join(home, ".local/state/june/accounts/claude1/projects/p");
+	await mkdir(claudeDir, { recursive: true });
+	const big = "x".repeat(3000);
+	await writeFile(join(claudeDir, `${CLAUDE}.jsonl`), [
+		j({ type: "user", message: { content: `old ${big}` } }),
+		j({ type: "user", message: { content: [{ type: "tool_result", content: big }] } }),
+		j({ type: "assistant", message: { content: [{ type: "thinking", thinking: "hmm" }] } }),
+		j({ type: "user", message: { content: [{ type: "text", text: "Look" }, { type: "image", source: { data: "A".repeat(500) } }] } }),
+		j({ type: "assistant", message: { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] } }),
+		"",
+	].join("\n"));
+	assert.ok(!THREAD_SCRIPT.includes("'"), "no single quote, for SSH's shell");
+	const run = (args: string[]) => execFileSync("sh", ["-c", THREAD_SCRIPT, "sh", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
+	const out = run(threadArgs("claude", CLAUDE, undefined, 2000)!);
+	const lines = out.trim().split("\n");
+	assert.match(lines[0]!, new RegExp(`^== .*/${CLAUDE}\\.jsonl \\d+$`));
+	assert.equal(lines.length, 3, "the tool result, the thinking and the line cut by the byte limit stay out");
+	assert.ok(lines[1]!.includes('"data":""'), "a picture's data is emptied");
+	const thread = parseThread("claude", out, 2000);
+	assert.deepEqual(thread.items.map((i) => i.kind), ["you", "said"]);
+	assert.equal(thread.earlier, true);
+	assert.equal(run(threadArgs("claude", "not-a-session", undefined)!).trim(), "== none");
+	assert.equal(threadArgs("agy", CLAUDE, undefined), undefined);
+	assert.deepEqual(threadArgs("pi", "$(touch x)", -1, 5), ["pi", "-", "0", "1000"]);
+});
+
+test("say types into a terminal on another hc machine, and never into June's own client", async () => {
+	const calls: string[][] = [];
+	const herdr = new Herdr({ host: "kit", hosts: {}, allowPrompt: false }, async (argv) => {
+		calls.push([...argv]);
+		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "bot", state: "connected" }] });
+		if (argv[1] === "get") return JSON.stringify({ state: "live", status: { app: argv[2] === "bot/t9" ? "june" : "claude-code", state: "idle" } });
+		return JSON.stringify({ ok: true });
+	});
+	await herdr.say("bot", "t3", "Keep going\nwith both lines");
+	assert.deepEqual(calls.at(-1), ["hc", "send", "bot/t3", "Keep going\nwith both lines", "--json"]);
+	await herdr.say("kit", "t47", "Here");
+	assert.deepEqual(calls.at(-1), ["hc", "send", "t47", "Here", "--json"]);
+	await assert.rejects(herdr.say("bot", "t9", "Hi"), /June's own terminal client/);
+	await assert.rejects(herdr.say("cog", "t1", "Hi"), /not on hc's network/);
+	await assert.rejects(herdr.say("bot", "t3; rm", "Hi"));
+});

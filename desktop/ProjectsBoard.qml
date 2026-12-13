@@ -49,6 +49,8 @@ Item {
   signal edit(string key, var change)
   // Task headings as the daemon read them, by key, for the task page's views; the page asks for one with wantHeading.
   property var headings: ({})
+  // The shell, which reads agent sessions' threads and types into them (shell.qml fetchThread, sayTo).
+  property var threadSource: null
   // The shell's files for task replies (shell.qml replyAttach), null where there are none to read.
   property var replyAttach: null
   signal wantHeading(string key)
@@ -238,6 +240,7 @@ Item {
       onEdit: change => board.edit(detailPage.detail?.key ?? board.shownTask, change)
       attach: board.replyAttach
       opened: board.detailKey !== ""
+      threads: board.threadSource
       heading: board.headings[detailPage.detail?.key ?? board.shownTask] ?? null
       user: board.user
       onWantHeading: key => board.wantHeading(key)

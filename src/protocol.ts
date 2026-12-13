@@ -7,6 +7,7 @@ import type { Agenda, Agents } from "./board.ts";
 import type { TaskEdit } from "./board-edit.ts";
 import type { RosterEdit } from "./roster.ts";
 import type { JunePage } from "./june-page.ts";
+import type { ThreadItem } from "./thread.ts";
 import { connect, type Socket } from "node:net";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
@@ -102,6 +103,13 @@ export type Request =
 	| { op: "unarchive"; requestId: string; file: string; heading: string }
 	/** The user's answer to a blocked session's dialog (src/answer.ts), if it still asks EXPECT, the prompt the floor showed. */
 	| { op: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny"; expect: string }
+	/**
+	 * An agent session's thread (src/thread.ts) for the task sheet: the live session in TERMINAL on HOST, or a past one
+	 * its herdr: link names by AGENT and SESSION.
+	 */
+	| { op: "thread"; requestId: string; host: string; terminal?: string; agent?: string; session?: string }
+	/** The user's words typed into the live agent session in TERMINAL on HOST, which must still run AGENT. */
+	| { op: "say"; requestId: string; host: string; terminal: string; agent: string; text: string }
 	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
 	| { op: "june"; requestId: string }
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
@@ -139,9 +147,10 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
  * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `answer` (a blocked session's
- * permission prompt answered from the floor), `image-sources` (submit's `imageSources`).
+ * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
+ * requests: an agent session's thread on the task sheet, and the user's words typed into it).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -200,6 +209,10 @@ export type Reply =
 	| { type: "unarchive"; requestId: string; file: string; heading: string; text: string }
 	/** The answer's keys pressed. */
 	| { type: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny" }
+	/** A session's thread: SESSION as its file names it, its items oldest first, and whether earlier turns were left out. */
+	| { type: "thread"; requestId: string; host: string; terminal?: string; agent: string; session?: string; items: ThreadItem[]; earlier: boolean }
+	/** The user's words typed into the session. */
+	| { type: "say"; requestId: string; host: string; terminal: string }
 	| { type: "june"; requestId: string; page: JunePage }
 	/** A file's text (its end, with `truncated`, when long) and revision; `saved` after an edit. */
 	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }

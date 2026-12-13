@@ -183,13 +183,46 @@ Item {
   }
   function settleScroll() { scrollSettle.stop(); scrollWanted = -1; restoringScroll = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
-  // The last reply (board.mjs lastReply): opened past its fold, and "copied" for a moment after a copy.
-  property bool replyOpen: false
+  // The task's agent sessions (board.mjs taskThreads) and the thread of the one picked, read by the shell (THREADS,
+  // shell.qml fetchThread) whenever the session moves while this view shows it.
+  property var threads: null
+  property int threadPick: 0
+  property int threadShow: 40
+  readonly property var threadList: detail?.threads ?? []
+  readonly property int threadIndex: Math.max(0, Math.min(threadPick, threadList.length - 1))
+  readonly property var thread: threadList.length > 0 ? threadList[threadIndex] : null
+  readonly property var threadReply: thread !== null && threads ? (threads.threads[thread.key] ?? null) : null
+  readonly property var threadView: Board.threadRows(threadReply?.error === undefined ? threadReply : null, Date.now(), threadShow)
+  readonly property string lastFinal: {
+    const rows = threadView.rows;
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].final) return rows[i].text;
+    return detail?.reply?.text ?? "";
+  }
+  readonly property string threadNote: {
+    if (thread === null) return "";
+    if (!thread.readable) return thread.who + " sessions cannot be read here yet; open its terminal.";
+    if (threads === null || !threads.threadSupported) return "Reading a session needs a connection to a newer June.";
+    if (threadReply === null) return "reading…";
+    if (threadReply.error !== undefined) return threadReply.error;
+    if (threadView.rows.length === 0) return "Nothing said in this session yet.";
+    return threadView.earlier && threadView.hidden === 0 ? "Earlier turns are in the session's terminal." : "";
+  }
+  readonly property string threadWant: thread !== null && thread.readable && view === "dialog" && visible ? thread.key + "|" + thread.stamp : ""
+  onThreadWantChanged: if (threadWant !== "" && threads) Qt.callLater(() => { if (page.thread !== null) page.threads.fetchThread(page.thread); })
+  readonly property string threadKey: thread?.key ?? ""
+  onThreadKeyChanged: { threadShow = 40; sayNote = ""; }
+  // The composer's words go to the live session unless the task asks in Dialog or the user picked Dialog.
+  property string replyTo: ""
+  readonly property bool toSession: thread !== null && thread.live && (replyTo === "session" || (replyTo === "" && asked === null))
+  readonly property bool showDialog: threadList.length === 0 || hasDialog || asked !== null
+  property bool saying: false
+  property string sayNote: ""
+  // The last reply: "copied" for a moment after a copy.
   property bool replyCopied: false
   readonly property string replyKey: detail?.key ?? ""
-  onReplyKeyChanged: { replyOpen = false; replyCopied = false; }
+  onReplyKeyChanged: { replyCopied = false; threadPick = 0; replyTo = ""; }
   function copyReply() {
-    const text = detail?.reply?.text ?? "";
+    const text = lastFinal;
     if (text === "") return false;
     copyText(text);
     replyCopied = true;
@@ -485,10 +518,23 @@ Item {
   readonly property string replyOver: Attach.tooManyReplyFiles(replyFiles.length)
   // One reply at a time: while an edit of this task is on its way, the next waits, so a refusal brings back the one
   // that was refused and nothing sent after it is lost.
-  readonly property bool canReply: (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy && replyOver === ""
+  readonly property bool canReply: toSession ? reply.text.trim() !== "" && !saying : (reply.text.trim() !== "" || replyFiles.length > 0) && !replyReading && !busy && replyOver === ""
   function sendReply(resume) {
     const text = reply.text;
     if (!canReply || !detail) return;
+    if (toSession) {
+      // Typed into the session's terminal; refused, the words come back to the composer.
+      const t = thread;
+      saying = true;
+      sayNote = "sending to " + t.who + "…";
+      reply.text = "";
+      threads.sayTo(t, text, (ok, message) => {
+        page.saying = false;
+        page.sayNote = ok ? "" : message;
+        if (!ok) reply.text = reply.text.trim() === "" ? text : text + "\n\n" + reply.text;
+      });
+      return;
+    }
     const key = detail.key ?? "";
     const files = replyFiles;
     page.sent = { key: key, text: text, files: files };
@@ -1509,67 +1555,6 @@ Item {
         }
       }
 
-      // The last reply: what the task's live session said when its latest turn ended (board.mjs lastReply), read from
-      // its session file without tool calls or thinking, to read here and copy whole (the button, or y).
-      SectionRule {
-        id: replyRule
-        // Not `reply`: that is the Dialog composer's id on this page.
-        readonly property var said: page.detail?.reply ?? null
-        visible: page.view === "dialog" && said !== null
-        text: said === null ? "" : "LAST REPLY · " + String(said.who).toUpperCase() + (said.ago !== "" ? " · " + said.ago.toUpperCase() : "") + (said.working ? " · AT WORK AGAIN" : "")
-        Item {
-          implicitWidth: copyWords.implicitWidth + 16
-          implicitHeight: copyWords.implicitHeight + 8
-          Accessible.role: Accessible.Button
-          Accessible.name: "Copy the last reply"
-          Inked { anchors.fill: parent; radius: 4; edge: copyArea.containsMouse ? Theme.accent : Theme.edge; lift: 0; lineWidth: 1.25 }
-          Words { id: copyWords; anchors.centerIn: parent; role: "label"; text: page.replyCopied ? "copied" : (Theme.consoleLook ? "[copy]" : "copy"); color: Theme.pageInk }
-          MouseArea { id: copyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.copyReply() }
-        }
-      }
-      Item {
-        id: replyCard
-        visible: replyRule.visible
-        width: column.width
-        // Folded past about a dozen lines; a click opens or folds it.
-        readonly property real line: replyText.spec.line
-        readonly property real foldedHeight: line * 12
-        readonly property bool more: replyText.contentHeight > foldedHeight + line
-        height: (more && !page.replyOpen ? foldedHeight : replyText.contentHeight) + 22 + (more ? moreWords.implicitHeight + 4 : 0)
-        Inked { anchors.fill: parent; radius: 4; edge: Theme.edge; fill: Theme.surface; lift: 2; lineWidth: 2 }
-        MouseArea { anchors.fill: parent; enabled: replyCard.more; cursorShape: Qt.PointingHandCursor; onClicked: page.replyOpen = !page.replyOpen }
-        Item {
-          x: 12; y: 10
-          width: parent.width - 24
-          height: replyCard.more && !page.replyOpen ? replyCard.foldedHeight : replyText.contentHeight
-          clip: true
-          Words {
-            id: replyText
-            width: parent.width
-            role: "body"
-            wrapMode: Text.Wrap
-            textFormat: Text.MarkdownText
-            // Markdown's lists and paragraphs keep their own spacing, which a fixed line height would squeeze.
-            lineHeightMode: Text.ProportionalHeight
-            lineHeight: 1.1
-            text: replyRule.said?.text ?? ""
-            color: Theme.surfaceInk
-            linkColor: Theme.tone("PROG")
-            onLinkActivated: link => page.open(link)
-            HoverHandler { enabled: replyText.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
-          }
-        }
-        Words {
-          id: moreWords
-          visible: replyCard.more
-          anchors.right: parent.right; anchors.rightMargin: 12
-          anchors.bottom: parent.bottom; anchors.bottomMargin: 8
-          role: "label"
-          text: page.replyOpen ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
-          color: Theme.muted
-        }
-      }
-
       // Sessions: the heading's own Sessions section (heading.mjs taskPage takes it out of Task), one button each.
       SectionRule { visible: page.view === "dialog" && (page.org?.sessionLinks ?? []).length > 0; text: "SESSIONS · " + (page.org?.sessionLinks ?? []).length }
       Repeater {
@@ -1600,6 +1585,108 @@ Item {
         }
       }
 
+      // The thread of one of the task's agent sessions (board.mjs taskThreads, threadRows; src/thread.ts): what the
+      // user said, what the agent said back, its tool calls folded to a line. Read from the session's file as the task
+      // view reads the Org file; the terminal stays where the session runs, and the composer below can answer it.
+      SectionRule {
+        id: threadRule
+        visible: page.view === "dialog" && page.thread !== null
+        text: page.thread === null ? "" : "THREAD · " + page.thread.label.toUpperCase() + (page.thread.working ? " · WORKING" : page.thread.status === "blocked" ? " · WAITING ON A PROMPT" : "")
+        Item {
+          visible: page.lastFinal !== ""
+          implicitWidth: copyWords.implicitWidth + 16
+          implicitHeight: copyWords.implicitHeight + 8
+          Accessible.role: Accessible.Button
+          Accessible.name: "Copy the last reply"
+          Inked { anchors.fill: parent; radius: 4; edge: copyArea.containsMouse ? Theme.accent : Theme.edge; lift: 0; lineWidth: 1.25 }
+          Words { id: copyWords; anchors.centerIn: parent; role: "label"; text: page.replyCopied ? "copied" : (Theme.consoleLook ? "[copy last]" : "copy last"); color: Theme.pageInk }
+          MouseArea { id: copyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.copyReply() }
+        }
+      }
+      // More than one session: which one the thread shows.
+      Flow {
+        visible: page.view === "dialog" && page.threadList.length > 1
+        width: column.width
+        spacing: 6
+        Repeater {
+          model: page.view === "dialog" ? page.threadList : []
+          delegate: PressTab {
+            required property var modelData
+            required property int index
+            small: true
+            kind: index === page.threadIndex ? "primary" : "secondary"
+            text: (modelData.live ? (modelData.working ? "● " : "○ ") : "") + modelData.label
+            onClicked: page.threadPick = index
+          }
+        }
+      }
+      Words {
+        visible: page.view === "dialog" && page.thread !== null && page.threadNote !== ""
+        width: column.width
+        wrapMode: Text.Wrap
+        role: "lettering"
+        text: page.threadNote
+        color: Theme.muted
+      }
+      Words {
+        id: threadEarlier
+        visible: page.view === "dialog" && page.thread !== null && page.threadView.hidden > 0
+        role: "label"
+        text: (Theme.consoleLook ? "[" : "▴ ") + "show " + Math.min(40, page.threadView.hidden) + " earlier" + (Theme.consoleLook ? "]" : "")
+        color: Theme.accent
+        MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: page.threadShow += 40 }
+      }
+      Repeater {
+        model: page.view === "dialog" && page.thread !== null ? page.threadView.rows : []
+        delegate: Item {
+          id: row
+          required property var modelData
+          readonly property bool you: modelData.kind === "you"
+          readonly property bool tools: modelData.kind === "tools"
+          readonly property bool card: you || modelData.final
+          width: column.width
+          height: rowText.contentHeight + (card ? 20 : 0) + rowMeta.height + (tools ? 0 : 2)
+          Inked {
+            visible: row.card
+            x: row.you ? parent.width - width : 0
+            y: rowMeta.height + 2
+            width: row.you ? Math.min(parent.width, Math.max(rowText.implicitWidth, 40) + 24) : parent.width
+            height: rowText.contentHeight + 20
+            radius: 4
+            edge: row.you ? Theme.noteLine : Theme.edge
+            fill: row.you ? Theme.noteFill : Theme.surface
+            lift: row.you ? 0 : 2
+            lineWidth: row.you ? 1.25 : 2
+          }
+          Words {
+            id: rowMeta
+            anchors.right: row.you ? parent.right : undefined
+            role: "meta"
+            text: (row.you ? "you" : row.tools ? "" : page.thread?.who ?? "") + (row.modelData.ago !== "" && !row.tools ? " · " + row.modelData.ago : "")
+            visible: !row.tools
+            height: visible ? implicitHeight : 0
+            color: Theme.muted
+          }
+          Words {
+            id: rowText
+            readonly property real room: row.card ? column.width - 24 : column.width
+            x: row.you ? parent.width - width - 12 : row.card ? 12 : 0
+            y: rowMeta.height + 2 + (row.card ? 10 : 0)
+            width: row.you ? Math.min(room, implicitWidth) : room
+            role: row.tools ? "meta" : "body"
+            wrapMode: Text.Wrap
+            textFormat: row.you || row.tools ? Text.PlainText : Text.MarkdownText
+            lineHeightMode: Text.ProportionalHeight
+            lineHeight: 1.1
+            text: row.tools ? (Theme.consoleLook ? "> " : "∴ ") + row.modelData.text : row.modelData.text
+            color: row.you ? Theme.noteInk : row.tools || !row.modelData.final ? Theme.muted : Theme.surfaceInk
+            linkColor: Theme.tone("PROG")
+            onLinkActivated: link => page.open(link)
+            HoverHandler { enabled: rowText.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
+          }
+        }
+      }
+
       // Dialog: the question first, when the task asks the user; then the rest, oldest first.
       SectionRule {
         id: asksRule
@@ -1619,8 +1706,8 @@ Item {
         selected: page.keyboardFocused && page.activeItemKey === "asked"
         onSelectedChanged: if (selected) page.ensureVisible(askedEntry)
       }
-      SectionRule { id: dialogRule; visible: page.view === "dialog"; text: page.asked !== null ? "EARLIER IN DIALOG · " + page.earlier.length : "DIALOG" }
-      Words { visible: page.view === "dialog" && (page.detail?.dialog ?? []).length === 0; width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "No conversation yet. Write below to start one; Dialog is added to the heading only when you send."; color: Theme.muted }
+      SectionRule { id: dialogRule; visible: page.view === "dialog" && page.showDialog; text: page.asked !== null ? "EARLIER IN DIALOG · " + page.earlier.length : "DIALOG" }
+      Words { visible: page.view === "dialog" && page.threadList.length === 0 && (page.detail?.dialog ?? []).length === 0; width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "No conversation yet. Write below to start one; Dialog is added to the heading only when you send."; color: Theme.muted }
       Repeater {
         model: page.view === "dialog" ? page.earlier : []
         delegate: Entry {
@@ -1640,6 +1727,14 @@ Item {
         }
       }
 
+      // Where the composer's words go: into the live session's terminal, or Org Dialog. The session leads unless the
+      // task asks the user something in Dialog.
+      Row {
+        visible: page.editable && page.view === "dialog" && page.thread !== null && page.thread.live
+        spacing: 6
+        PressTab { small: true; kind: page.toSession ? "primary" : "secondary"; text: "to " + (page.thread?.who ?? "session"); onClicked: page.replyTo = "session" }
+        PressTab { small: true; kind: page.toSession ? "secondary" : "primary"; text: "to Dialog"; onClicked: page.replyTo = "dialog" }
+      }
       // A reply in the user's name; with resume, the task goes back to its clanker with it; Done closes it, with the
       // reply first when there is one. None leads: a question can be settled by any of them.
       Composer {
@@ -1649,12 +1744,12 @@ Item {
         width: column.width
         // The To June bar, as a reply: Ctrl+Enter sends, Enter adds a line; + and Ctrl+V add files and screenshots.
         memo: true
-        canAttach: page.attach !== null
+        canAttach: page.attach !== null && !page.toSession
         selected: page.keyboardFocused && page.activeItemKey === "reply"
         onSelectedChanged: if (selected) page.ensureVisible(reply)
         // A file, a screenshot or another line makes it taller; the field stays in view while it is being written.
         onHeightChanged: if (selected || fieldFocused) Qt.callLater(() => { page.ensureVisible(replyActions); page.ensureVisible(reply); })
-        placeholder: (page.asked !== null ? "answer in dialog" : page.hasDialog ? "reply in dialog" : "start the conversation") + (Theme.consoleLook ? "" : "…") + (page.attach !== null ? " (ctrl+enter sends, ctrl+o adds files)" : " (ctrl+enter sends)")
+        placeholder: page.toSession ? "reply to " + page.thread.who + (page.thread.working ? ", which is working; it reads this next" : "") + (Theme.consoleLook ? "" : "…") + " (ctrl+enter sends)" : (page.asked !== null ? "answer in dialog" : page.hasDialog ? "reply in dialog" : page.threadList.length > 0 ? "write in the task's Dialog" : "start the conversation") + (Theme.consoleLook ? "" : "…") + (page.attach !== null ? " (ctrl+enter sends, ctrl+o adds files)" : " (ctrl+enter sends)")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
@@ -1664,11 +1759,11 @@ Item {
         function focusField() { focusInput(); }
       }
       Words {
-        visible: page.editable && page.view === "dialog" && (page.replyReading || page.replyNote !== "" || page.replyOver !== "")
+        visible: page.editable && page.view === "dialog" && (page.replyReading || page.replyNote !== "" || page.replyOver !== "" || page.sayNote !== "")
         width: column.width
         wrapMode: Text.Wrap
         role: "meta"
-        text: page.replyReading ? "reading…" : [page.replyNote, page.replyOver].filter(t => t !== "").join("; ")
+        text: page.replyReading ? "reading…" : [page.sayNote, page.replyNote, page.replyOver].filter(t => t !== "").join("; ")
         color: page.replyReading ? Theme.muted : Theme.accent
       }
       Row {
@@ -1684,7 +1779,7 @@ Item {
         PressTab {
           id: resumeButton
           // Only where there is a conversation to hand back, to the clanker it names, and something to say.
-          visible: page.assignable && page.agent !== "" && page.hasDialog && (reply.text.trim() !== "" || page.replyFiles.length > 0)
+          visible: !page.toSession && page.assignable && page.agent !== "" && page.hasDialog && (reply.text.trim() !== "" || page.replyFiles.length > 0)
           enabled: page.canReply
           text: "Reply & resume"; kind: "secondary"
           onClicked: page.sendReply(true)

@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -744,4 +744,49 @@ test("a task's last reply is the newest its live sessions gave, by the boards' j
 	assert.equal(lastReply(undefined, task, now), null, "an older daemon's board has no replies");
 	assert.equal(taskPage({ "id:t": task }, "id:t", {}, "Jon", "2026-12-13", now, workers)?.reply?.text, "Newer, **with** markdown.");
 	assert.equal(taskPage({ "id:t": task }, "id:t", {}, "Jon", "2026-12-13", now)?.reply, null);
+});
+
+test("a task's sessions are its live ones, newest change first, then the ones its links name that ended", () => {
+	const s1 = "0a1b2c3d-0000-4000-8000-000000000001";
+	const s2 = "0a1b2c3d-0000-4000-8000-000000000002";
+	const s3 = "0a1b2c3d-0000-4000-8000-000000000003";
+	const task = { key: "id:t", sessions: [`herdr:bot/pi:${s3}@t3`, `herdr:kit/claude:${s1}@t47`, "file:~/notes.org"] };
+	const workers = [
+		{ host: "kit", terminal: "t47", agent: "claude", status: "done", changedAt: 1, session: s1, said: { at: 9 } },
+		{ host: "cog", terminal: "t2", agent: "codex", rosterAgent: "biggs", status: "working", changedAt: 5, line: "Reading", taskKey: "id:t", session: s2 },
+		{ host: "kit", terminal: "t9", agent: "claude", status: "done", taskKey: "id:other" },
+	];
+	const threads = taskThreads(workers, task);
+	assert.deepEqual(threads.map((t) => [t.key, t.label, t.live, t.working, t.readable]), [
+		["cog/t2", "biggs@cog · t2", true, true, true],
+		["kit/t47", "claude@kit · t47", true, false, true],
+		[`bot/pi:${s3}`, "pi@bot · ended", false, false, true],
+	]);
+	assert.equal(threads[1].stamp, `done:1::9:${s1}`);
+	assert.equal(threads[2].link, `herdr:bot/pi:${s3}@t3`);
+	assert.deepEqual(taskThreads(undefined, { key: "x", sessions: [`herdr:kit/agy:${s1}@t1`] }).map((t) => t.readable), [false]);
+	assert.deepEqual(taskThreads([], null), []);
+});
+
+test("a thread's rows are its newest items, tools as one line, with how many are left above", () => {
+	const now = Date.parse("2026-12-13T12:00:00Z");
+	const items = [
+		{ kind: "you", text: "Fix it", at: now - 120_000 },
+		{ kind: "tools", count: 1, names: ["Bash"] },
+		{ kind: "tools", count: 6, names: ["Bash", "Edit", "Read", "Grep", "Write"] },
+		{ kind: "said", text: "Fixed.", at: now - 60_000, final: true },
+	];
+	const all = threadRows({ items, earlier: true }, now, 40);
+	assert.deepEqual(all.rows.map((r) => [r.kind, r.text, r.final, r.ago]), [
+		["you", "Fix it", false, "2 min ago"],
+		["tools", "ran Bash", false, ""],
+		["tools", "6 tool calls · Bash, Edit, Read, Grep, …", false, ""],
+		["said", "Fixed.", true, "1 min ago"],
+	]);
+	assert.equal(all.hidden, 0);
+	assert.equal(all.earlier, true);
+	const two = threadRows({ items }, now, 2);
+	assert.deepEqual(two.rows.map((r) => r.key), ["2", "3"]);
+	assert.equal(two.hidden, 2);
+	assert.deepEqual(threadRows(null, now), { rows: [], hidden: 0, earlier: false });
 });

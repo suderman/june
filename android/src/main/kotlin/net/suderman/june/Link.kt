@@ -461,6 +461,39 @@ class Link(private val context: Context) {
         if (send(op, id)) answerAsks[id] = answer
     }
 
+    /** Whether the daemon reads agent sessions' threads and types into them (src/thread.ts). */
+    var threadSupported: Boolean by mutableStateOf(false)
+        private set
+    /** Each session's thread by the key board.mjs taskThreads gives it: the daemon's thread reply, or { error }. */
+    var threads: Map<String, JSONObject> by mutableStateOf(emptyMap())
+        private set
+    private val threadAsks = mutableMapOf<String, JSONObject>()
+    private val threadAgain = mutableMapOf<String, JSONObject>()
+    private val sayAsks = mutableMapOf<String, Pair<JSONObject, (Boolean, String) -> Unit>>()
+    /** Read session T's thread (a taskThreads entry); asked again once the read already out for it answers. */
+    fun fetchThread(t: JSONObject) {
+        val key = t.optString("key")
+        if (!threadSupported || status !is LinkStatus.Linked || key.isEmpty()) return
+        if (threadAsks.values.any { it.optString("key") == key }) { threadAgain[key] = t; return }
+        val id = requestId()
+        val op = JSONObject().put("op", "thread").put("host", t.optString("host"))
+        if (t.optBoolean("live")) op.put("terminal", t.optString("terminal")) else op.put("agent", t.optString("agent")).put("session", t.optString("session"))
+        if (send(op, id)) threadAsks[id] = t
+    }
+    private fun threadAnswered(id: String, value: JSONObject) {
+        val t = threadAsks.remove(id) ?: return
+        val key = t.optString("key")
+        threads = threads + (key to value)
+        threadAgain.remove(key)?.let { fetchThread(it) }
+    }
+    /** Type TEXT into the live session T; DONE(ok, why not) once the daemon has, or refused. */
+    fun sayTo(t: JSONObject, text: String, done: (Boolean, String) -> Unit) {
+        if (!threadSupported || status !is LinkStatus.Linked || !t.optBoolean("live")) { done(false, "needs a connection"); return }
+        val id = requestId()
+        val op = JSONObject().put("op", "say").put("host", t.optString("host")).put("terminal", t.optString("terminal")).put("agent", t.optString("agent")).put("text", text)
+        if (send(op, id)) sayAsks[id] = t to done else done(false, "not connected")
+    }
+
     /** Ask for the archived tasks (src/archived.ts), for the desk's ARCHIVED pick. */
     fun fetchArchived() {
         if (!archiveSupported || status !is LinkStatus.Linked) { archived = JSONArray(); return }
@@ -903,6 +936,13 @@ class Link(private val context: Context) {
                             archiveSupported = (0 until features.length()).any { features.optString(it) == "archive" }
                             answerSupported = (0 until features.length()).any { features.optString(it) == "answer" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
+                            threadSupported = (0 until features.length()).any { features.optString(it) == "thread" }
+                            // Reads the last link never answered go out again when their page asks; words it never
+                            // confirmed are not typed again, since they may have been.
+                            threadAsks.clear()
+                            threadAgain.clear()
+                            sayAsks.values.forEach { it.second(false, "the link dropped; look at the session before sending again") }
+                            sayAsks.clear()
                             headingRequests.clear()
                             latestHeading.clear()
                             ReadCache.accept(start)
@@ -1062,6 +1102,8 @@ class Link(private val context: Context) {
                         "june" -> junePage = reply.optJSONObject("page")
                         "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
+                        "thread" -> threadAnswered(reply.optString("requestId"), reply)
+                        "say" -> sayAsks.remove(reply.optString("requestId"))?.let { (t, done) -> done(true, ""); fetchThread(t) }
                         "answer" -> answerAsks.remove(reply.optString("requestId"))?.let { notice = if (it == "allow") "Allowed once" else "Denied" }
                         "archived" -> if (reply.optString("requestId") == archivedPendingId && archivedPendingId.isNotEmpty()) {
                             archivedPendingId = ""
@@ -1124,6 +1166,10 @@ class Link(private val context: Context) {
                                 rosterDeleting = false
                                 rosterBusy = false
                                 rosterNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId in threadAsks) {
+                                threadAnswered(reqId, JSONObject().put("error", reply.optString("message").ifEmpty { "not read" }))
+                            } else if (reqId.isNotEmpty() && reqId in sayAsks) {
+                                sayAsks.remove(reqId)?.second?.invoke(false, reply.optString("message").ifEmpty { "not sent" })
                             } else if (reqId.isNotEmpty() && reqId in headingRequests) {
                                 headingAnswered(reqId, JSONObject().put("error", reply.optString("message")))
                             } else {

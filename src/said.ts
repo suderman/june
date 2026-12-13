@@ -19,15 +19,14 @@ const KEY = /^[A-Za-z0-9_.:/-]{1,64}$/;
 const SESSION = /^[0-9a-f-]{36}$/;
 
 /**
- * For each KEY AGENT SESSION PID argument group, "== KEY" and then the last few lines of that session's file marking
- * a turn's end, looked for in the harnesses' own folders and in June's account folders, which on some hosts keep
- * their own. Runs as `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH, so it holds no single quote.
+ * Shell lines that set f to the file of session $s of agent $a (claude, codex or pi), or to nothing, looked for in
+ * the harnesses' own folders and in June's account folders, which on some hosts keep their own. Claude's program $p
+ * (its PID, or 0) names its current session in sessions/PID.json, so /clear or a resume does not leave a stale one.
+ * A session of - finds nothing unless $p does. No single quote, for SSH's shell.
  */
-export const SAID_SCRIPT = [
+export const SESSION_FILE = [
 	"A=\"$HOME/.local/state/june/accounts\"",
-	"while [ $# -ge 4 ]; do",
-	"k=$1; a=$2; s=$3; p=$4; shift 4",
-	"echo \"== $k\"",
+	"f=",
 	"if [ \"$a\" = claude ]; then",
 	"for j in \"$HOME/.claude/sessions/$p.json\" \"$A\"/claude*/sessions/\"$p.json\"; do",
 	"[ -f \"$j\" ] || continue",
@@ -35,12 +34,28 @@ export const SAID_SCRIPT = [
 	"[ -n \"$c\" ] && s=$c && break",
 	"done",
 	"fi",
-	"[ \"$s\" = - ] && continue",
+	"if [ \"$s\" != - ]; then",
 	"case $a in",
-	"claude) f=$(ls -t \"$HOME\"/.claude/projects/*/\"$s\".jsonl \"$A\"/claude*/projects/*/\"$s\".jsonl 2>/dev/null | head -n 1); m=\"\\\"stop_reason\\\":\\\"end_turn\\\"\";;",
-	"codex) f=$(ls -t \"$HOME\"/.codex/sessions/*/*/*/rollout-*-\"$s\".jsonl \"$A\"/codex*/sessions/*/*/*/rollout-*-\"$s\".jsonl 2>/dev/null | head -n 1); m=\"\\\"type\\\":\\\"task_complete\\\"\";;",
-	"pi) f=$(ls -t \"$HOME\"/.pi/agent/sessions/*/*_\"$s\".jsonl \"$HOME\"/.local/state/pi/sessions/*/*_\"$s\".jsonl \"$A\"/pi*/sessions/*/*_\"$s\".jsonl 2>/dev/null | head -n 1); m=\"\\\"stopReason\\\":\\\"stop\\\"\";;",
-	"*) f=;;",
+	"claude) f=$(ls -t \"$HOME\"/.claude/projects/*/\"$s\".jsonl \"$A\"/claude*/projects/*/\"$s\".jsonl 2>/dev/null | head -n 1);;",
+	"codex) f=$(ls -t \"$HOME\"/.codex/sessions/*/*/*/rollout-*-\"$s\".jsonl \"$A\"/codex*/sessions/*/*/*/rollout-*-\"$s\".jsonl 2>/dev/null | head -n 1);;",
+	"pi) f=$(ls -t \"$HOME\"/.pi/agent/sessions/*/*_\"$s\".jsonl \"$HOME\"/.local/state/pi/sessions/*/*_\"$s\".jsonl \"$A\"/pi*/sessions/*/*_\"$s\".jsonl 2>/dev/null | head -n 1);;",
+	"esac",
+	"fi",
+];
+
+/**
+ * For each KEY AGENT SESSION PID argument group, "== KEY" and then the last few lines of that session's file
+ * (SESSION_FILE) marking a turn's end. Runs as `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH.
+ */
+export const SAID_SCRIPT = [
+	"while [ $# -ge 4 ]; do",
+	"k=$1; a=$2; s=$3; p=$4; shift 4",
+	"echo \"== $k\"",
+	...SESSION_FILE,
+	"case $a in",
+	"claude) m=\"\\\"stop_reason\\\":\\\"end_turn\\\"\";;",
+	"codex) m=\"\\\"type\\\":\\\"task_complete\\\"\";;",
+	"*) m=\"\\\"stopReason\\\":\\\"stop\\\"\";;",
 	"esac",
 	"[ -n \"$f\" ] && grep -F \"$m\" \"$f\" | tail -n 6",
 	"done",

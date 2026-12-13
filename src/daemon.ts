@@ -813,6 +813,30 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				void scope.boards.agents(0).catch(() => {});
 				return;
 			}
+			case "thread": {
+				if (typeof request.host !== "string") throw new Error("thread needs a host");
+				// A live session is read as the boards know it: Claude's program finds its current session after /clear.
+				const worker = typeof request.terminal === "string" ? (await boards().agents()).value.workers.find((w) => w.host === request.host && w.terminal === request.terminal) : undefined;
+				const agent = worker?.agent ?? request.agent;
+				const session = worker?.session ?? request.session;
+				if (typeof agent !== "string" || (worker === undefined && typeof session !== "string")) throw new Error("That session is no longer running; open it from its link");
+				const thread = await scope.boards.herdr.thread(request.host, agent, session, worker?.pid);
+				return send({ type: "thread", requestId: request.requestId, host: request.host, ...(worker ? { terminal: worker.terminal } : {}), agent, ...(thread.session ?? session ? { session: thread.session ?? session } : {}), items: thread.items, earlier: thread.earlier });
+			}
+			case "say": {
+				if (typeof request.host !== "string" || typeof request.terminal !== "string" || typeof request.agent !== "string") throw new Error("say needs a host, terminal and agent");
+				const text = typeof request.text === "string" ? request.text.trim() : "";
+				if (text === "") throw new Error("Nothing to say");
+				if (text.length > 20_000) throw new Error("That is too long to type into a terminal");
+				// Only into the session the sheet showed: the same terminal, still running that agent.
+				const worker = (await boards().agents(5_000)).value.workers.find((w) => w.host === request.host && w.terminal === request.terminal);
+				if (worker === undefined || worker.agent !== request.agent) throw new Error("That session is no longer running there");
+				scope.log.info("board_say", { host: request.host, terminal: request.terminal, agent: request.agent, chars: text.length, device: device ?? "socket" });
+				await scope.boards.herdr.say(request.host, request.terminal, text);
+				send({ type: "say", requestId: request.requestId, host: request.host, terminal: request.terminal });
+				void scope.boards.agents(0).catch(() => {});
+				return;
+			}
 			case "unarchive": {
 				scope.log.info("board_unarchive", { file: request.file, device: device ?? "socket" });
 				const text = await scope.edits.restore(request.file, request.heading);

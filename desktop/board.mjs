@@ -670,6 +670,65 @@ export function lastReply(workers, task, now) {
 	};
 }
 
+// Harnesses whose session files the daemon reads into a thread (src/thread.ts).
+const THREADED = ["claude", "codex", "pi"];
+
+/**
+ * A task's agent sessions for its sessions view (Jon, 2026-12-13): the live ones the boards join to it or its Sessions
+ * link, newest change first, then the ones its links name that are no longer running, newest link first. Each says
+ * where the daemon reads its thread (host with terminal, or agent and session), whether it can be answered (live), and
+ * a stamp that moves whenever the session did, for the page to read the thread again.
+ */
+export function taskThreads(workers, task) {
+	if (!task) return [];
+	const links = (task.sessions ?? []).map((l) => /^herdr:([^/\s]+)\/([a-z0-9-]+):([0-9a-f-]{36})(?:@([A-Za-z0-9_-]+))?/.exec(l)).filter(Boolean);
+	const linked = new Set(links.map((m) => m[3]));
+	const out = [];
+	const seen = new Set();
+	const live = (Array.isArray(workers) ? workers : []).filter((w) => w && (w.taskKey === task.key || (w.session && linked.has(w.session))));
+	live.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0));
+	for (const w of live) {
+		if (w.session) seen.add(w.session);
+		out.push({
+			key: `${w.host}/${w.terminal}`, host: w.host, terminal: w.terminal, agent: w.agent, session: w.session ?? "",
+			who: w.rosterAgent || w.agent, label: `${w.rosterAgent || w.agent}@${w.host} · ${w.terminal}`, live: true,
+			status: w.status, working: w.status === "working", readable: THREADED.indexOf(w.agent) >= 0, link: w.herdrLink ?? "",
+			stamp: `${w.status}:${w.changedAt ?? ""}:${w.line ?? ""}:${w.said?.at ?? ""}:${w.session ?? ""}`,
+		});
+	}
+	for (let i = links.length - 1; i >= 0; i--) {
+		const [target, host, agent, session] = links[i];
+		if (seen.has(session)) continue;
+		seen.add(session);
+		out.push({
+			key: `${host}/${agent}:${session}`, host, terminal: "", agent, session, who: agent, label: `${agent}@${host} · ended`,
+			live: false, status: "", working: false, readable: THREADED.indexOf(agent) >= 0, link: target, stamp: "",
+		});
+	}
+	return out;
+}
+
+/**
+ * A thread (the daemon's thread reply: items oldest first) as rows to draw, the newest SHOW of them: the user's words,
+ * the agent's (final marks the words that ended a turn), and tool calls folded into one line. HIDDEN counts the rows
+ * left above, for a "show earlier" control; EARLIER says the session has turns before what was read.
+ */
+export function threadRows(thread, now, show) {
+	const items = Array.isArray(thread?.items) ? thread.items : [];
+	const limit = Math.max(1, show ?? 40);
+	const from = Math.max(0, items.length - limit);
+	const rows = items.slice(from).map((item, i) => {
+		const ago = Number.isFinite(item.at) ? agoWords(item.at, now ?? Date.now()) : "";
+		if (item.kind === "tools") {
+			const names = item.names ?? [];
+			const words = item.count === 1 ? `ran ${names[0] ?? "a tool"}` : `${item.count} tool calls · ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`;
+			return { key: String(from + i), kind: "tools", text: words, final: false, ago };
+		}
+		return { key: String(from + i), kind: item.kind === "you" ? "you" : "said", text: String(item.text ?? ""), final: item.final === true, ago };
+	});
+	return { rows, hidden: from, earlier: thread?.earlier === true };
+}
+
 /** The agent a task's newest Herdr link names, pi or claude, else its AGENT. */
 function taskAgent(task) {
 	const last = task?.sessions?.length ? task.sessions[task.sessions.length - 1] : "";
@@ -1347,6 +1406,8 @@ export function taskDetail(task, user, today, now, pending, workers) {
 		herdr: sessions.length ? sessions[sessions.length - 1] : null,
 		// What its live session said when its latest turn ended (lastReply), for the sessions view to show and copy.
 		reply: lastReply(workers, task, now),
+		// Its sessions, to read each one's thread and answer a live one (taskThreads).
+		threads: taskThreads(workers, task),
 		docket: docketNo(task.key),
 		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), text: e.text, blocks: dialogBlocks(e.text) })),
 		// The entry to lead with when the task asks the user: the agent's latest.

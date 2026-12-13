@@ -692,6 +692,7 @@ Item {
       onEdit: change => overlay.shell.editTask(detail?.key ?? overlay.shownTask, change)
       attach: overlay.shell?.replyAttach ?? null
       opened: overlay.taskKey !== ""
+      threads: overlay.shell ?? null
       heading: overlay.shell?.headings[detail?.key ?? overlay.shownTask] ?? null
       user: overlay.shell?.agentsBoard?.user ?? ""
       onWantHeading: key => overlay.shell.fetchHeading(key)
