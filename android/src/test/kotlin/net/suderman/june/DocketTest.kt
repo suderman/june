@@ -8,6 +8,13 @@ import org.json.JSONObject
 import org.junit.Test
 
 class DocketTest {
+    @Test fun theTicketFoldsOnlyAsFarAsTheWordsNeed() {
+        assertEquals("more below than it makes room for", 400f, foldFor(400f, 0), 0f)
+        assertEquals("folding left 150 spare", 250f, foldFor(400f, 150), 0f)
+        assertEquals("short words keep their ticket", 0f, foldFor(400f, 900), 0f)
+        assertEquals("the last item runs past the view", 400f, foldFor(400f, -30), 0f)
+    }
+
     @Test fun dialogGoesToTheNewestOnlyForARepliesRouteOrAQuestion() {
         assertTrue(dialogAtNewest("reply", firstView("reply", false, null)))
         assertTrue(dialogAtNewest("needs", firstView("needs", true, null)))

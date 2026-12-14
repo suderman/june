@@ -380,13 +380,15 @@ private val LocalArtifactPreview = androidx.compose.runtime.staticCompositionLoc
 val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
+ * INSET keeps what it shows clear of the system bars when it has a window of its own (Media.kt MediaOverlay).
+ *
  * A picture or file the user's message brought, over the strip on a dark ground: a picture fitted to the screen, a PDF a
  * page at a time as the daemon renders them (‹ ›), a text file's words, or only the name of any other file. "open in
  * browser" hands its address to the phone's browser; ✕ or a tap on the ground closes it. The desktop client's Preview.qml
  * does the same on the desktop.
  */
 @Composable
-internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, close: () -> Unit) {
+internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, inset: Modifier = Modifier, close: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
     var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
@@ -433,7 +435,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                     onDragStart = { dragged = 0f },
                     onDragEnd = { if (dragged <= -swipe) stepNow(1) else if (dragged >= swipe) stepNow(-1) },
                 ) { _, dx -> dragged += dx }
-            },
+            }.clipToBounds().then(inset),
     ) {
         Box(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 48.dp, start = 12.dp, end = 12.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
             val inner = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -451,7 +453,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                         androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(color = note.noteInk)) }
                     }
                 }
-                picture != null -> androidx.compose.foundation.Image(picture, shown.name, still.then(if (shown.kind == "pdf") Modifier.background(Color.White) else Modifier), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                picture != null -> androidx.compose.runtime.key(shown, page) { ZoomPicture(picture, shown.name, close) }
                 shown.kind in setOf("text", "artifact") && lit != null -> Box(still.fillMaxSize().background(Look.cardFill, RoundedCornerShape(6.dp)).padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(codeText(lit!!), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Look.cardInk), softWrap = false) }
                 }

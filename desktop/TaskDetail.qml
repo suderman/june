@@ -188,6 +188,7 @@ Item {
     restoringScroll = true;
     // A session's thread opens at its newest message, as a chat does.
     scrollWanted = scrollMemo[slot] ?? (view === "dialog" && threadList.length > 0 ? 1e9 : 0);
+    if (scrollWanted < 4) folded = false;
     applyScroll();
     // The view's rows lay out over the next frames; each growth moves it closer, until the place is reached or the
     // reader scrolls.
@@ -199,8 +200,22 @@ Item {
     applyingScroll = true;
     flick.contentY = Math.max(0, Math.min(scrollWanted, flick.contentHeight - flick.height));
     applyingScroll = false;
+    followFold();
   }
-  function settleScroll() { scrollSettle.stop(); scrollWanted = -1; restoringScroll = false; }
+  function settleScroll() { scrollSettle.stop(); scrollWanted = -1; restoringScroll = false; followFold(); }
+  // The ticket is folded while its view is scrolled away from the top and open at the top, whoever scrolled it: the
+  // reader, or the page opening a thread at its newest message or putting a view back (Jon, 2026-12-14). Words that fit
+  // under the open ticket never fold it (no folding for nothing). Words that fit only once it is folded fall back to
+  // their top as it folds; it stays folded then, until the reader scrolls up there (unfoldUp).
+  function followFold() {
+    // At the top only because the rows still to come are not laid out yet, it waits for them.
+    const waiting = restoringScroll && scrollWanted > 56;
+    const room = flick.contentHeight - flick.height;
+    if (room + slip.height - ticket.height <= 0) { if (!waiting) folded = false; }
+    else if (flick.contentY > 56) folded = true;
+    else if (flick.contentY < 4 && room > 4 && !waiting) folded = false;
+  }
+  function unfoldUp() { if (folded && flick.contentY < 4) folded = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
   // The task's agent sessions (board.mjs taskThreads) and the thread of the one picked, read by the shell (THREADS,
   // shell.qml fetchThread) whenever the session moves while this view shows it.
@@ -663,7 +678,7 @@ Item {
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
       changing = false; stateKeys = false; assignOpen = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
-      // Every task opens with its ticket open.
+      // Every task opens with its ticket open, until its view is scrolled (followFold).
       folded = false;
       closedSections = ({});
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
@@ -732,6 +747,7 @@ Item {
   }
   function scrollBy(dy) {
     settleScroll();
+    if (dy < 0) unfoldUp();
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
   }
@@ -1581,20 +1597,14 @@ Item {
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
     onContentYChanged: {
       if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
-      // The reader's scrolling folds the ticket away from the top and opens it back there; the page putting a view
-      // back where it was leaves it as it is.
-      // It folds only when there is more below than folding would make room for (Jon, 2026-12-14: no folding for
-      // nothing), or a short page would fold, fit, fall back to its top and open again.
-      if (!page.applyingScroll && !page.restoringScroll) {
-        if (contentY > 56 && (page.folded || contentHeight - height > slip.height - 56)) page.folded = true;
-        else if (contentY < 4) page.folded = false;
-      }
+      if (!page.applyingScroll) page.followFold();
       page.placeToEnd();
     }
-    onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
+    onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); else page.followFold(); page.placeToEnd(); }
     onHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
     onWidthChanged: page.placeToEnd()
     onMovementStarted: page.settleScroll()
+    WheelHandler { target: null; blocking: false; onWheel: event => { if (event.angleDelta.y > 0) page.unfoldUp(); } }
 
     Column {
       id: column

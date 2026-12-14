@@ -7,6 +7,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,20 +29,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import org.json.JSONObject
 
 /**
@@ -113,7 +129,75 @@ private fun Thumb(media: TaskMedia, m: Previewing, onClick: () -> Unit) {
 /** The message preview (Strip.kt Preview) in a window of its own, over the sheet; back closes it. */
 @Composable
 internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachments, close: () -> Unit) {
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Preview(set, at, attachments, close) }
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Preview(set, at, attachments, Modifier.safeDrawingPadding(), close) }
+}
+
+/** The most a picture is enlarged, and how far a double tap goes. */
+private const val MostZoom = 8f
+private const val TapZoom = 2.5f
+
+/** A picture's place: SCALE times its fitted size, its middle moved by X and Y pixels from the view's. */
+internal data class Zoomed(val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f)
+
+/**
+ * IT after a pinch by BY about a point (ATX, ATY from the view's middle) and a drag of DX and DY: that point stays
+ * under the fingers, and a side larger than the view covers it while a smaller one stays in its middle. The picture
+ * fits FITTED of VIEW (width to height) at scale 1.
+ */
+internal fun zoom(it: Zoomed, by: Float, atX: Float, atY: Float, dx: Float, dy: Float, fitted: Pair<Float, Float>, view: Pair<Float, Float>): Zoomed {
+    val scale = (it.scale * by).coerceIn(1f, MostZoom)
+    val ratio = scale / it.scale
+    val roomX = maxOf(0f, (fitted.first * scale - view.first) / 2)
+    val roomY = maxOf(0f, (fitted.second * scale - view.second) / 2)
+    return Zoomed(scale, (atX + (it.x - atX) * ratio + dx).coerceIn(-roomX, roomX), (atY + (it.y - atY) * ratio + dy).coerceIn(-roomY, roomY))
+}
+
+/**
+ * A preview's picture, fitted, to pinch and drag, a double tap going in and back out. Fitted, a drag is left to the
+ * preview, which steps to the next thing; a tap beside the picture closes it, as one on the ground does.
+ */
+@Composable
+internal fun ZoomPicture(picture: ImageBitmap, name: String, close: () -> Unit) {
+    var at by remember { mutableStateOf(Zoomed()) }
+    var view by remember { mutableStateOf(IntSize.Zero) }
+    val size = view.width.toFloat() to view.height.toFloat()
+    val fit = minOf(size.first / picture.width, size.second / picture.height)
+    val fitted by rememberUpdatedState(picture.width * fit to picture.height * fit)
+    val window by rememberUpdatedState(size)
+    val shut by rememberUpdatedState(close)
+    Image(
+        picture, name,
+        Modifier.fillMaxSize().onSizeChanged { view = it }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { p -> at = if (at.scale > 1f) Zoomed() else zoom(at, TapZoom, p.x - window.first / 2, p.y - window.second / 2, 0f, 0f, fitted, window) },
+                    onTap = { p ->
+                        val (w, h) = fitted
+                        if (at.scale == 1f && (abs(p.x - window.first / 2) > w / 2 || abs(p.y - window.second / 2) > h / 2)) shut()
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers > 1 || at.scale > 1f) {
+                            val c = event.calculateCentroid()
+                            val pan = event.calculatePan()
+                            val by = event.calculateZoom()
+                            if (c.isSpecified && (by != 1f || pan != Offset.Zero)) {
+                                at = zoom(at, by, c.x - window.first / 2, c.y - window.second / 2, pan.x, pan.y, fitted, window)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer { scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y },
+        contentScale = ContentScale.Fit,
+    )
 }
 
 /** A video or a recording at ADDRESS, played with the phone's own player and controls. */
