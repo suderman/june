@@ -734,6 +734,8 @@ FloatingWindow {
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottomMargin: 6
       text: win.shell.toast
+      actionText: win.shell.toastUndo ? "undo" : ""
+      onActed: win.shell.undoToast()
     }
 
     // What waits to go to June, just above the compose bar.

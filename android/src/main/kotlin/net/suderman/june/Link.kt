@@ -507,11 +507,17 @@ class Link(private val context: Context) {
      * (WATCHHELD) until the daemon answers, by which time the view state's follows say so; the answer is a notice.
      */
     val watchHeld = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    /**
+     * Done & next's last close (Jon, 2026-12-14): the task's KEY and TITLE and UNDO, the edit that puts its state back,
+     * if there is one, and AT, when; DoneFlash shows it with undo for a few seconds, over the next task or the board.
+     */
+    var doneFlash: JSONObject? by mutableStateOf(null)
+    private fun toast(text: String) = android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
     private val watchAsks = mutableMapOf<String, String>()
     /** The Org IDs of the tasks June follows, from the view state. */
     val watchedIds: Set<String> get() = state.raw.optJSONArray("follows").objects().map { it.optString("id") }.filter { it.isNotEmpty() }.toSet()
     fun watchTask(key: String, on: Boolean) {
-        if (status !is LinkStatus.Linked) { notice = "needs a connection"; return }
+        if (status !is LinkStatus.Linked) { toast("needs a connection"); return }
         val id = requestId()
         if (send(JSONObject().put("op", "watch").put("key", key).put("on", on), id)) { watchHeld[key] = on; watchAsks[id] = key }
     }
@@ -1125,7 +1131,7 @@ class Link(private val context: Context) {
                         }
                         "watch" -> watchAsks.remove(reply.optString("requestId"))?.let { k ->
                             watchHeld.remove(k)
-                            notice = if (reply.optBoolean("on")) "June is watching this task." else "June stopped watching this task."
+                            toast(if (reply.optBoolean("on")) "June is watching this task." else "June stopped watching this task.")
                         }
                         "unarchive" -> if (restoreAsks.remove(reply.optString("requestId"))) {
                             notice = "Restored: " + reply.optString("text").replace(Regex("^\\*+\\s+(?:(?:TODO|AUTO|PROG|EVAL|HOLD|DONE)\\s+)?"), "").ifEmpty { "the task" }
@@ -1176,7 +1182,7 @@ class Link(private val context: Context) {
                                 notice = reply.optString("message").ifEmpty { "not answered" }
                             } else if (reqId.isNotEmpty() && watchAsks.containsKey(reqId)) {
                                 watchAsks.remove(reqId)?.let { watchHeld.remove(it) }
-                                notice = reply.optString("message").ifEmpty { "watch failed" }
+                                toast(reply.optString("message").ifEmpty { "watch failed" })
                             } else if (reqId.isNotEmpty() && restoreAsks.remove(reqId)) {
                                 notice = "Emacs: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == identityPendingId) {

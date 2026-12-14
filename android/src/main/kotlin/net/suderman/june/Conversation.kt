@@ -916,8 +916,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
                                     } != null
                                 }
-                                if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip, "terminalTaskView", home = "dialog") }
+                                if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip, "terminalTaskView", home = "dialog", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null) }
                             }
+                            DoneFlash(link, terminalTask)
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset, query = floorQuery, enter = floorEnter) }

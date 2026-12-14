@@ -482,7 +482,8 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task") {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false) {
+    val sheetPull = LocalSheetPull.current
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
         val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
@@ -543,7 +544,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
         from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip, home = home,
-        watched = link.watchHeld[k] ?: (d?.optString("id")?.let { it.isNotEmpty() && it in link.watchedIds } ?: false),
+        watched = link.watchHeld[k] ?: (d?.optString("id")?.let { it.isNotEmpty() && it in link.watchedIds } ?: false), hasNext = hasNext,
         // Its view, when moved from the one it opened on, is part of the place (Nav.kt, VIEW_PART): a step back or
         // forward through history turns it too (Jon, 2026-12-11).
         shownView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.parts?.get(viewPart) ?: "",
@@ -554,6 +555,13 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
             watch = { on -> link.watchTask(k, on) },
+            // Done & next: DONE, then the next task in the order the sheet came from, or with none the sheet goes;
+            // DoneFlash says what closed, with undo.
+            done = { undo, title ->
+                link.editTask(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
+                link.doneFlash = JSONObject().put("key", k).put("title", title).put("at", System.currentTimeMillis()).apply { if (undo != null) put("undo", undo) }
+                if (!onFlip(1)) sheetPull?.dismiss?.invoke()
+            },
             threads = Threads(
                 supported = { link.threadSupported },
                 of = { link.threads[it] },
@@ -834,8 +842,9 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             val shownTask = keptWhileClosing(page)
             DetailSheet(page.isNotEmpty(), { page = "" }, bare = true) {
                 val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
-                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView", home = "dialog") }
+                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView", home = "dialog", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null) }
             }
+            DoneFlash(link, page)
             // The clanker sheet: its card, its form, or where it deploys.
             val shownClanker = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
             DetailSheet(clankerOpen, closeClanker) {
@@ -1173,9 +1182,10 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         val shown = keptWhileClosing(page)
         val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }
         if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
-            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip, "deskTaskView")
+            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip, "deskTaskView", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null)
         }
     }
+    DoneFlash(link, page)
     }
 }
 

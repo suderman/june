@@ -27,6 +27,10 @@ Item {
   signal open(string link)
   // The user's edit (board-edit.ts TaskEdit): a state, an assignment, a reply, a date, a title.
   signal edit(var change)
+  // An edit of another task by KEY: done & next's undo, after the sheet has moved on.
+  signal editTask(string key, var change)
+  // Whether the board has a task after this one to flip to, for done & next.
+  property bool hasNext: false
   signal copyText(string text)
   signal restoreFocus()
   // h / l, the arrows, or a sideways swipe: the previous (-1) or next (1) task as its board lists them. The board
@@ -399,7 +403,7 @@ Item {
     askedLinks: page.view === "dialog" ? page.entryLinks(page.asked).length : 0,
     earlierLinks: page.view === "dialog" ? page.earlier.map(e => page.entryLinks(e).length) : [],
     editable: page.editable,
-    stateCount: page.changing ? page.moveToStates.length : 0,
+    stateCount: page.changing || page.stateKeys ? page.moveToStates.length : 0,
     assignable: page.changing && page.orgState !== "" && page.assignable && page.handoff === null,
     assignCount: page.assignCandidates.length,
   })
@@ -599,7 +603,7 @@ Item {
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; folded = false; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; stateKeys = false; folded = false; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -623,7 +627,7 @@ Item {
       reply.text = drafts[k] ?? "";
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
-      changing = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
+      changing = false; stateKeys = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
       // Every task opens with its ticket open.
       folded = false;
       closedSections = ({});
@@ -642,7 +646,49 @@ Item {
       showScroll();
     }
   }
+  // The state keys in place of the title (Jon, 2026-12-14: by the key that opens them, not down the page).
+  property bool stateKeys: false
+  // Done & next (Jon, 2026-12-14): DONE, then the next task in the order the sheet was opened from, or with none the
+  // sheet closes; a toast names what closed, with undo, which puts its state back. DONE from the state keys stays.
+  property var doneFlash: null
+  function doneAndNext() {
+    if (!closable || busy || orgState === "DONE") return;
+    const change = { action: "state", state: "DONE" };
+    const was = { key: detail.key, title: detail.title ?? "", undo: Board.undoOf(change, detail) };
+    page.send(change);
+    if (hasNext) {
+      doneFlash = was;
+      doneFlashTimer.restart();
+      page.flip(1);
+      return;
+    }
+    // The last: the sheet goes, and the shell's toast keeps the undo.
+    doneFlash = was;
+    threads?.say?.("Done: " + was.title, was.undo ? () => page.undoDone() : undefined);
+    if (page.sheet) page.sheet.dismissed();
+    else page.back();
+  }
+  function undoDone() {
+    const was = doneFlash;
+    if (!was) return;
+    doneFlash = null;
+    if (was.undo) page.editTask(was.key, was.undo);
+  }
+  Timer { id: doneFlashTimer; interval: 6000; onTriggered: page.doneFlash = null }
+  // Done & next's toast on the next task's sheet: what was closed, with undo.
+  Toast {
+    objectName: "taskDetailDoneToast"
+    z: 5
+    visible: page.doneFlash !== null && doneFlashTimer.running && page.detail !== null && page.detail.key !== page.doneFlash.key
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: (keyPromptBar.visible ? keyPromptBar.height : 0) + 14
+    anchors.horizontalCenter: parent.horizontalCenter
+    text: page.doneFlash ? "Done: " + page.doneFlash.title : ""
+    actionText: page.doneFlash?.undo ? "undo" : ""
+    onActed: { doneFlashTimer.stop(); page.undoDone(); }
+  }
   function send(change) {
+    page.stateKeys = false;
     page.changing = false;
     page.picking = "";
     page.statePick = false;
@@ -673,7 +719,11 @@ Item {
     if (it.kind === "title" && page.renamable && page.detail) {
       page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return;
     }
-    if (it.kind === "ticket") { page.changing = !page.changing; return; }
+    if (it.kind === "ticket") {
+      page.stateKeys = !page.stateKeys;
+      if (page.stateKeys) Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "moveTo"); if (i >= 0) page.cursorIndex = i; });
+      return;
+    }
     if (it.kind === "band") {
       if (it.name === "id") page.copyText(page.detail.id);
       else page.open(it.name === "emacs" ? "edit:" + page.detail.emacs : page.detail.herdr);
@@ -842,6 +892,8 @@ Item {
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
     if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.open("edit:" + page.detail.emacs); return true; }
+    // D: done & next, as the band's button.
+    if (t === "D" && page.closable && page.orgState !== "DONE") { page.doneAndNext(); return true; }
     // June's star, as in her column: * asks her to watch the task, or to stop.
     if (t === "*" && page.watchable) { page.toggleWatch(); return true; }
     if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.open(page.detail.herdr); return true; }
@@ -944,12 +996,73 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
+          // Done & next on any state but DONE: done & close when this is the board's last.
+          PressTab {
+            objectName: "taskDetailDone"
+            visible: page.closable && page.orgState !== "DONE"
+            anchors.verticalCenter: parent.verticalCenter
+            text: page.hasNext ? "done & next" : "done & close"
+            kind: "secondary"; small: true
+            enabled: !page.busy
+            onClicked: page.doneAndNext()
+          }
+          Item { visible: page.closable && page.orgState !== "DONE"; width: 6; height: 1 }
         }
         Item {
           width: parent.width
-          height: Math.max(titleBlock.implicitHeight, stateStamp.height) + 18
+          height: Math.max(page.stateKeys ? keysBlock.implicitHeight : titleBlock.implicitHeight, stateStamp.height) + 18
+          // The keys to move to, over the title while they are open, beside the key that opened them.
+          Column {
+            id: keysBlock
+            objectName: "taskDetailStateKeys"
+            visible: page.stateKeys
+            x: titleBlock.x; y: 6
+            width: titleBlock.width
+            spacing: 8
+            Flow {
+              width: parent.width
+              spacing: 12
+              Repeater {
+                model: page.stateKeys ? page.moveToStates : []
+                delegate: StateKey {
+                  required property var modelData
+                  required property int index
+                  orgState: modelData.state
+                  size: 34
+                  labelled: true
+                  clickable: true
+                  selected: page.keyboardFocused && page.activeItemKey === "moveTo" && page.stateCursor === index
+                  onClicked: page.send(modelData.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: modelData.state })
+                }
+              }
+              PressTab {
+                visible: page.orgState === "DONE" && !page.locked
+                text: "Archive"; kind: "secondary"; small: true
+                onClicked: { page.send({ action: "archive" }); page.back(); }
+              }
+            }
+            Item {
+              width: parent.width
+              height: Math.max(keysHint.implicitHeight, keysCancel.height)
+              Words {
+                id: keysHint
+                width: parent.width - keysCancel.width - 8
+                anchors.verticalCenter: parent.verticalCenter
+                role: "meta"
+                wrapMode: Text.Wrap
+                color: Theme.surfaceMuted
+                text: page.locked ? (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here."
+                  : page.orgState === "" ? "A plain heading. A state puts it on your lists; NO STATE takes it off again."
+                  : page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first."
+                  : page.orgState === "PROG" ? "Running. Moving it does not stop the worker."
+                  : "AUTO hands it to a clanker, so it goes through Assigned."
+              }
+              PressTab { id: keysCancel; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "cancel"; kind: "quiet"; small: true; onClicked: page.stateKeys = false }
+            }
+          }
           Column {
             id: titleBlock
+            visible: !page.stateKeys
             x: stateStamp.x + stateStamp.width + 10; y: 10
             width: parent.width - x - 12
             spacing: 3
@@ -978,13 +1091,14 @@ Item {
           // plain heading. Pressing it opens the row of keys to move to, and it stays pressed in while that is open.
           StateKey {
             id: stateStamp
+            objectName: "taskDetailStamp"
             x: 10; y: 10
             size: 38
             orgState: page.orgState
-            pressed: page.changing
             selected: page.keyboardFocused && page.activeItemKey === "ticket"
             clickable: page.moveToStates.length > 0 && !page.busy
-            onClicked: { page.changing = !page.changing; Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "moveTo"); if (i >= 0) page.cursorIndex = i; }); }
+            pressed: page.stateKeys
+            onClicked: page.stateKeys = !page.stateKeys
           }
         }
         Column {
@@ -1076,15 +1190,15 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           size: 28
           orgState: page.orgState
-          pressed: page.changing
+          pressed: page.stateKeys
           clickable: page.moveToStates.length > 0 && !page.busy
-          onClicked: { page.changing = !page.changing; if (page.changing) page.unfold(); }
+          onClicked: { page.stateKeys = !page.stateKeys; if (page.stateKeys) page.unfold(); }
         }
         Column {
           id: foldedWords
           x: 52
           anchors.verticalCenter: parent.verticalCenter
-          width: parent.width - x - 12
+          width: (foldedDone.visible ? foldedDone.x - 8 : parent.width - 12) - x
           Words { width: parent.width; role: "row"; elide: Text.ElideRight; maximumLineCount: 1; text: page.detail?.title ?? "" }
           Words {
             width: parent.width
@@ -1095,6 +1209,17 @@ Item {
           }
         }
         MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.unfold() }
+        PressTab {
+          id: foldedDone
+          visible: page.closable && page.orgState !== "DONE"
+          anchors.right: parent.right
+          anchors.rightMargin: 10
+          anchors.verticalCenter: parent.verticalCenter
+          text: page.hasNext ? "done ›" : "done"
+          kind: "secondary"; small: true
+          enabled: !page.busy
+          onClicked: page.doneAndNext()
+        }
       }
     }
     // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the

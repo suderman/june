@@ -333,6 +333,8 @@ Item {
       home: "dialog"
       id: detailPage
       onFlip: delta => board.flipTask(delta)
+      hasNext: KeyNav.flipTask(board.navItems, board.detailKey, 1, k => Board.findTask(board.tasks, k) !== null) >= 0
+      onEditTask: (key, change) => board.edit(key, change)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""
       detail: board.shownTask !== "" ? Board.taskPage(board.tasks, board.shownTask, board.pending, board.user, board.today, Date.now(), board.workers) : null
       today: board.today

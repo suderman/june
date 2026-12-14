@@ -680,6 +680,12 @@ Item {
       anchors.fill: parent
       backLabel: ""
       onFlip: delta => overlay.flipTask(delta)
+      hasNext: {
+        const withTasks = overlay.agents.filter(a => a.task !== "" && Board.findTask(overlay.tasks, a.task) !== null);
+        const at = withTasks.findIndex(a => a.task === overlay.taskKey);
+        return at >= 0 && at + 1 < withTasks.length;
+      }
+      onEditTask: (key, change) => overlay.shell.editTask(key, change)
       keyboardFocused: sheetKeys.activeFocus
       detail: overlay.shownTask !== "" ? Board.taskPage(overlay.tasks, overlay.shownTask, overlay.shell?.pendingEdits ?? ({}), overlay.shell?.agentsBoard?.user ?? "", overlay.shell?.agendaBoard?.today ?? "", Date.now(), overlay.shell?.agentsBoard?.workers ?? []) : null
       today: overlay.shell?.agendaBoard?.today ?? ""

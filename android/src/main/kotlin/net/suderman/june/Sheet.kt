@@ -3,10 +3,10 @@ package net.suderman.june
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -15,25 +15,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -57,12 +61,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** How far a sheet is pulled down before letting go puts it away, and how fast a fling down does. */
 private val DismissDistance = 120.dp
@@ -389,3 +395,35 @@ fun SectionBar(
 /** A section's name as a tab for accessibility, selected when it shows. */
 private fun Modifier.sectionTab(label: String, on: Boolean) =
     this.then(Modifier.semantics { contentDescription = label; role = Role.Tab; selected = on })
+
+/**
+ * Done & next's toast (Jon, 2026-12-14): what it closed, with undo when the state can go back, for six seconds after,
+ * over the next task's sheet or, after the last, the board. SHOWN is the task the sheet shows now, or "".
+ */
+@Composable
+internal fun DoneFlash(link: Link, shown: String) {
+    val flash = link.doneFlash ?: return
+    if (flash.optString("key") == shown) return
+    val p = LocalPalette.current
+    val at = flash.optLong("at")
+    LaunchedEffect(at) {
+        kotlinx.coroutines.delay((6000 - (System.currentTimeMillis() - at)).coerceAtLeast(0))
+        if (link.doneFlash?.optLong("at") == at) link.doneFlash = null
+    }
+    val undo = flash.optJSONObject("undo")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, offset = with(density) { androidx.compose.ui.unit.IntOffset(0, -112.dp.roundToPx()) }) {
+        Row(
+            Modifier.padding(horizontal = 24.dp).background(p.surface, p.corner(6.dp)).border(if (p.console) 1.dp else 2.dp, p.line, p.corner(6.dp))
+                .padding(start = 14.dp, end = 4.dp).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Done: " + flash.optString("title"), Modifier.weight(1f, fill = false), style = p.type.button.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (undo != null) Text(
+                "undo",
+                Modifier.heightIn(min = 48.dp).semantics { role = Role.Button }.clickable { link.doneFlash = null; link.editTask(flash.optString("key"), undo) }.padding(horizontal = 12.dp, vertical = 14.dp),
+                style = p.type.button.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
+            )
+        }
+    }
+}

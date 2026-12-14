@@ -1068,7 +1068,10 @@ ShellRoot {
     token: () => { tokenFile.reload(); return tokenFile.text().trim(); }
     onReceived: reply => root.receive(reply)
   }
-  Timer { id: toastTimer; interval: 6000; onTriggered: root.toast = "" }
+  Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.toastUndo = null; } }
+  // What the toast's undo does, when it has one: done & close's, for a sheet already put away.
+  property var toastUndo: null
+  function undoToast() { const u = toastUndo; toast = ""; toastUndo = null; if (u) u(); }
 
   function rid() { seq += 1; return "gui-" + Date.now() + "-" + seq; }
   function send(request) { return connection.send(request); }
@@ -1082,7 +1085,7 @@ ShellRoot {
     taking = pending;
     say(action.op === "retake" ? "choosing another take…" : action.op === "restore" ? "restoring the previous take…" : "restoring the next take…");
   }
-  function say(text) { toast = text; toastTimer.restart(); }
+  function say(text, undo) { toast = text; toastUndo = typeof undo === "function" ? undo : null; toastTimer.restart(); }
 
   // Pictures and files waiting for the next message, shared by the desktop client's balloon and the strip window's: pasted,
   // dropped or picked, read by attach.sh, held to the daemon's limits by attach.mjs, and sent with the words.
@@ -2332,6 +2335,8 @@ ShellRoot {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottomMargin: 6
             text: root.toast
+            actionText: root.toastUndo ? "undo" : ""
+            onActed: root.undoToast()
           }
 
           NavBar {

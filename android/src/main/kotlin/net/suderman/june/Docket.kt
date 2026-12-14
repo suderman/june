@@ -47,7 +47,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -141,8 +140,14 @@ internal data class Recruit(val slug: String, val name: String, val host: String
 
 /** What the page can do: edit the task (with the change that puts it back), take back the last edit, open a link. */
 /** EDITOR opens the ticket's Emacs link: in June's terminal Emacs where it can, else as OPEN opens any link. */
-/** WATCH asks June to watch the task (true) or stop; null where the page cannot ask. */
-internal class DocketActions(val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open, val threads: Threads? = null, val watch: ((Boolean) -> Unit)? = null)
+/**
+ * WATCH asks June to watch the task (true) or stop; DONE is done & next, given the edit that undoes it (or null) and
+ * the task's title. Either is null where the page cannot.
+ */
+internal class DocketActions(
+    val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open,
+    val threads: Threads? = null, val watch: ((Boolean) -> Unit)? = null, val done: ((JSONObject?, String) -> Unit)? = null,
+)
 
 /**
  * Agent sessions' threads for the Dialog view (src/thread.ts, Link.fetchThread): whether the daemon reads them, a
@@ -483,7 +488,7 @@ internal fun TaskDocket(
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
     actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
-    shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false,
+    shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false, hasNext: Boolean = false,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -644,6 +649,11 @@ internal fun TaskDocket(
     var title by remember(slot) { mutableStateOf("") }
     val edit: (JSONObject, JSONObject?) -> Unit = { change, undo -> actions.edit(key, change, undo) }
     val stateUndo = JSONObject().put("action", "state").put("state", state).put("undo", true)
+    // Done & next (Jon, 2026-12-14) on any state but DONE: done & close on the board's last. DONE from the keys stays.
+    val doneNext: (() -> Unit)? = if (actions.done == null || readOnly || state == "DONE" || "DONE" !in next) null else ({
+        editor = ""
+        actions.done.invoke(if (state == "AUTO") null else stateUndo, d.optString("title"))
+    })
     val setState: (String) -> Unit = { s ->
         editor = ""
         val requeue = if (state == "AUTO" && agent.isNotEmpty() && host.isNotEmpty() && (s == "TODO" || s == "HOLD")) JSONObject().put("action", "assign").put("agent", agent).put("host", host) else null
@@ -695,7 +705,9 @@ internal fun TaskDocket(
                                 )
                             }
                             if (sheetPull != null) Grabber(sheetPull.dismiss)
-                            Spacer(Modifier.weight(1f))
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                if (doneNext != null) PressTab(if (hasNext) "done & next" else "done & close", doneNext, Modifier.padding(end = 6.dp), enabled = !busy, small = true)
+                            }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
                     }
@@ -703,7 +715,32 @@ internal fun TaskDocket(
                 main = {
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
                         StateStamp(state, small = false, enabled = !readOnly && !busy, open = editor == "state") { editor = if (editor == "state") "" else "state" }
-                        Column(Modifier.weight(1f).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // The keys to move to, in place of the title while they are open (Jon, 2026-12-14): the moves
+                        // from this state, AUTO through Assigned, and for a DONE task the archive.
+                        if (editor == "state") Column(Modifier.weight(1f).padding(start = 6.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (s in next) when (s) {
+                                    "AUTO" -> if (assignable) StateKey("AUTO", 34.dp, label = "AUTO…") { editor = "assign" }
+                                    "DONE" -> StateKey("DONE", 34.dp, label = "") { if ((reply.isNotBlank() || pending.isNotEmpty()) && hasDialog) editor = "done" else setState("DONE") }
+                                    else -> StateKey(s, 34.dp, label = "") { setState(s) }
+                                }
+                                // A DONE task goes to the archive.org beside its file; the desk's ARCHIVED list restores it.
+                                if (state == "DONE" && !locked) PressTab(if (p.console) "[archive]" else "Archive", { editor = ""; edit(JSONObject().put("action", "archive"), null) }, small = true)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    when {
+                                        locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."
+                                        state.isEmpty() -> "A plain heading. A state puts it on your lists; NO STATE takes it off again."
+                                        state == "AUTO" -> "Queued. To change who runs it, move it to TODO first."
+                                        state == "PROG" -> "Running. Moving it does not stop the worker."
+                                        else -> "AUTO hands it to a clanker, so it goes through Assigned."
+                                    },
+                                    Modifier.weight(1f), style = t.meta.copy(color = p.surfaceMuted),
+                                )
+                                PressTab("cancel", { editor = "" }, kind = Press.Quiet, small = true)
+                            }
+                        } else Column(Modifier.weight(1f).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val path = d.optString("path")
                             if (path.isNotEmpty()) Text(path, style = t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (renaming) {
@@ -743,7 +780,11 @@ internal fun TaskDocket(
                 },
                 line = {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StateStamp(state, small = true, enabled = !readOnly && !busy, open = editor == "state") { editor = if (editor == "state") "" else "state" }
+                        // Folded, the stamp unfolds the ticket with its keys open.
+                        StateStamp(state, small = true, enabled = !readOnly && !busy, open = editor == "state") {
+                            editor = "state"
+                            scope.launch { Animatable(fold.px.floatValue).animateTo(0f, tween(220, easing = FastOutSlowInEasing)) { fold.px.floatValue = value } }
+                        }
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Unfold the ticket" }
                                 // Unfolds, and takes the view showing back to its top.
@@ -758,6 +799,7 @@ internal fun TaskDocket(
                             val due = d.optString("deadlineLabel").let { if (it.isEmpty()) "" else "due $it" }
                             Text(listOf(if (host.isNotEmpty() && agentName.isNotEmpty()) "$agentName · $host" else agentName, due).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { project }, style = t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        if (doneNext != null) PressTab(if (hasNext) "done ›" else "done", doneNext, Modifier.padding(end = 10.dp), enabled = !busy, small = true)
                     }
                 },
                 modifier = Modifier.fillMaxWidth().background(p.surface).then(ticketPull),
@@ -773,42 +815,6 @@ internal fun TaskDocket(
                 star = { if (actions.watch != null && d.optString("id").isNotEmpty()) WatchStar(watched, enabled = !readOnly && !locked) { actions.watch.invoke(!watched) } },
                 pick = { go(it) },
             )
-            // The state selector, beside the stamp: the current state marked, the moves from it, and a handoff for AUTO.
-            Box(Modifier.padding(start = 12.dp)) {
-                DropdownMenu(
-                    editor == "state", { editor = "" }, containerColor = p.surface, shape = p.corner(6.dp),
-                    border = BorderStroke(if (p.console) 1.dp else 2.dp, p.line),
-                ) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(232.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (p.console) "move to:" else "MOVE TO", style = t.label.copy(color = p.surfaceMuted))
-                        // The moves as a row of labelled keys, as the desktop's ticket has them.
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (s in next) when (s) {
-                                "AUTO" -> if (assignable) StateKey("AUTO", 34.dp, label = "AUTO…") { editor = "assign" }
-                                "DONE" -> StateKey("DONE", 34.dp, label = "") { if ((reply.isNotBlank() || pending.isNotEmpty()) && hasDialog) editor = "done" else setState("DONE") }
-                                else -> StateKey(s, 34.dp, label = "") { setState(s) }
-                            }
-                        }
-                        // A DONE task goes to the archive.org beside its file; the desk's ARCHIVED list restores it.
-                        if (state == "DONE" && !locked) Text(
-                            if (p.console) "[archive]" else "ARCHIVE",
-                            Modifier.heightIn(min = 44.dp).semantics { role = Role.Button }.clickable { editor = ""; edit(JSONObject().put("action", "archive"), null) }
-                                .border(1.dp, p.line, p.corner(6.dp)).padding(horizontal = 12.dp, vertical = 12.dp),
-                            style = t.button.copy(color = p.pageInk),
-                        )
-                        Text(
-                            when {
-                                locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."
-                                state.isEmpty() -> "A plain heading. A state puts it on your lists; NO STATE takes it off again."
-                                state == "AUTO" -> "Queued. To change who runs it, move it to TODO first."
-                                state == "PROG" -> "Running. Moving it does not stop the worker."
-                                else -> "AUTO hands it to a clanker, so it goes through Assigned."
-                            },
-                            style = t.meta.copy(color = p.surfaceMuted),
-                        )
-                    }
-                }
-            }
             if (!readOnly && (busy || notice.isNotEmpty() || pageNote.startsWith("error") || page?.optBoolean("stale") == true)) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
