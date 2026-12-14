@@ -1,6 +1,7 @@
 // Client/daemon protocol: one JSON object per line over a Unix socket, or per text frame over the WebSocket (remote.ts). After `attach` the daemon sends the folded view:
 // a reset with every item, then the changes to it (see "Attaching to the folded view" in docs/architecture.org).
 import type { ArchivedTask } from "./archived.ts";
+import type { DocumentRead } from "./document.ts";
 import type { Source } from "../shared/sources.ts";
 import type { Act } from "./tools/phone.ts";
 import type { Agenda, Agents } from "./board.ts";
@@ -95,6 +96,9 @@ export type Request =
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
 	/** One task's whole heading by key, for its page (desktop/heading.mjs reads the text); read-only. */
 	| { op: "heading"; requestId: string; key: string }
+	/** The Org or Markdown document a sheet's LINK names (file:PATH::SEARCH or id:UUID; src/document.ts), read-only. HOST is
+	 * where to look first when it is not Org's: the task's host, or the one the document that links it was read on. */
+	| { op: "document"; requestId: string; link: string; host?: string }
 	/** Tasks whose heading or text holds QUERY, for the desk's search (Org.findTasks); LIMIT is 1 to 100, 30 by default. */
 	| { op: "find"; requestId: string; query: string; limit?: number }
 	/** The desk's archived tasks, newest first (src/archived.ts); LIMIT is 1 to 200, 50 by default. */
@@ -154,9 +158,9 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `answer` (a blocked session's
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
- * what a live session is doing now).
+ * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "activity"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "activity", "document"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -207,6 +211,9 @@ export type Reply =
 	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. `dir` is
 	 * its Org file's folder, from ~ where it can be, which the heading's relative file: links start from. */
 	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; dir: string; stale?: true }
+	/** The document (DocumentRead), the host it was read on, `edit`, the link that opens it in the Editor ("" when the
+	 * Editor's host does not have it), and `task`, a link to the boards' task when the heading read is one. */
+	| ({ type: "document"; requestId: string; link: string; host: string; edit: string; task?: string } & DocumentRead)
 	/** `more` says the limit left some out. */
 	| { type: "find"; requestId: string; query: string; results: FoundTask[]; more: boolean }
 	/** Archived tasks, each with its project's title where the boards know its file. */

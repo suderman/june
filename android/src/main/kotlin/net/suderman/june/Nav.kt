@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -35,12 +37,13 @@ class Nav {
 
     /**
      * A page's part as a string with DEFAULT when it has none. A sheet's view, the part named with View after it (a task
-     * sheet's tab, floorTaskView), belongs to what it shows: changing the sheet puts it away in the same step.
+     * sheet's tab, floorTaskView), and the documents its desk reads, named with Docs (Trail), belong to what it shows:
+     * changing the sheet puts them away in the same step.
      */
     fun part(name: String, default: String = ""): ReadWriteProperty<Any?, String> = object : ReadWriteProperty<Any?, String> {
         override fun getValue(thisRef: Any?, property: KProperty<*>): String = parts[name] ?: default
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) {
-            if ((parts[name] ?: default) != value) parts.remove(name + "View")
+            if ((parts[name] ?: default) != value) { parts.remove(name + "View"); parts.remove(name + "Docs") }
             if (value == default || value.isEmpty()) parts.remove(name) else parts[name] = value
         }
     }
@@ -184,7 +187,7 @@ class Nav {
             val deskLens = join(place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
             fun viewName(v: String?) = when (v) { "dialog" -> "sessions"; "properties" -> "properties"; else -> "" }
             val floorSheet = when {
-                has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens, viewName(place["floorTaskView"]))
+                has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens, viewName(place["floorTaskView"]), Trail.reading(place["floorTaskDocs"]))
                 has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"
                 place["floorNew"] == "1" -> "New clanker" to "floor"
                 has("floorHost") -> place["floorHost"]!! to "floor · host"
@@ -196,12 +199,40 @@ class Nav {
                 place["juneSheet"] == "1" -> "June's page" to day
                 place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)
                 place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
-                place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"])) else "Desk" to deskLens
+                place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"]), Trail.reading(place["deskTaskDocs"])) else "Desk" to deskLens
                 else -> "June" to join(day.ifEmpty { "today" }, if (has("moment")) "a moment" else "")
             }
             return place + mapOf("title" to line.first, "detail" to line.second)
         }
     }
+}
+
+/**
+ * The documents read on a sheet's desk, one inside another, as desktop/heading.mjs trailOf keeps them: "" when the desk
+ * shows its task, else { from, docs } with the tab the first link was followed from and each { link, host }, the newest
+ * last. A part of the place, so back goes up a level.
+ */
+internal object Trail {
+    private fun read(trail: String?) = runCatching { JSONObject(trail.orEmpty().ifEmpty { "{}" }) }.getOrDefault(JSONObject())
+    fun docs(trail: String?): List<JSONObject> = read(trail).optJSONArray("docs").objects().filter { it.optString("link").isNotEmpty() }
+    fun from(trail: String?): String = if (read(trail).optString("from") == "dialog") "dialog" else "task"
+    private fun write(from: String, docs: List<JSONObject>) = JSONObject().put("from", from).put("docs", JSONArray(docs)).toString()
+
+    /** TRAIL a level deeper, at LINK, looked for first on HOST; the same link again is the same level. */
+    fun into(trail: String?, link: String, host: String, from: String): String {
+        val docs = docs(trail)
+        if (docs.lastOrNull()?.optString("link") == link) return trail.orEmpty()
+        return write(if (docs.isEmpty()) from else from(trail), docs + JSONObject().put("link", link).put("host", host))
+    }
+
+    /** TRAIL one level back; "" once that is the task. */
+    fun back(trail: String?): String = docs(trail).let { if (it.size < 2) "" else write(from(trail), it.dropLast(1)) }
+
+    /** Where LINK goes, in a few words: the heading it names, else its file. */
+    fun name(link: String): String = Regex("::\\*(.+)$").find(link)?.let { it.groupValues[1].substringAfterLast('/').trim() }
+        ?: link.takeUnless { it.startsWith("id:") }?.substringBefore("::")?.substringAfterLast('/')?.removePrefix("file:")?.ifEmpty { null } ?: "a linked heading"
+
+    fun reading(trail: String?): String = docs(trail).lastOrNull()?.let { "reading " + name(it.optString("link")) } ?: ""
 }
 
 /** A line of an arrow's menu: the entry it jumps to, and what it shows there. */

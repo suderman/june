@@ -16,6 +16,8 @@
 // (`juneQuery`, `juneFilter`, `juneHit`) ride along without being part of it: refining the words or walking the hits
 // updates that one place rather than adding one per key. A moment opened (`moment`) is part of the place.
 
+import { linkName, trailOf } from "./heading.mjs";
+
 /** How many places a window keeps; the oldest go first. */
 export const LIMIT = 100;
 
@@ -116,6 +118,12 @@ function viewName(view) {
 	return view === "dialog" ? "sessions" : view === "properties" ? "properties" : "";
 }
 
+// The document a sheet's desk reads, one a task links: "reading review.org".
+function reading(docs) {
+	const trail = trailOf(docs).docs;
+	return trail.length > 0 ? "reading " + linkName(trail[trail.length - 1].link) : "";
+}
+
 function join(...parts) {
 	return parts.filter((p) => p !== undefined && p !== null && p !== "").join(" · ");
 }
@@ -135,12 +143,12 @@ export function describe(place, names = {}) {
 	const p = place;
 	const day = p.day ? dayName(p.day) : "";
 	const [kind, value] = splitSheet(p.floorSheet);
-	const floorSheet = kind === "task" ? { title: names.floorTask || "Task", detail: join("floor", p.floor, viewName(p.floorView)) }
+	const floorSheet = kind === "task" ? { title: names.floorTask || "Task", detail: join("floor", p.floor, viewName(p.floorView), reading(p.floorDocs)) }
 		: kind === "clanker" ? { title: value, detail: "floor · clanker" }
 		: kind === "new" ? { title: "New clanker", detail: "floor" }
 		: kind === "host" ? { title: value, detail: "floor · host" }
 		: null;
-	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p), viewName(p.deskView)) } : null;
+	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p), viewName(p.deskView), reading(p.deskDocs)) } : null;
 	const floor = { title: "Floor", detail: p.floor || "activity" };
 	const desk = { title: "Desk", detail: deskLens(p) };
 	const june = p.juneSearch
@@ -161,8 +169,8 @@ export function describe(place, names = {}) {
 
 /**
  * The desktop boards' part of a place, from the floor (AB, AgentsBoard.qml) and the desk (PB, ProjectsBoard.qml): each
- * lens and open sheet, a task sheet's view (task, sessions or properties: Jon, 2026-12-11, its tabs are steps too), and
- * the desk rail's pick. Read in a window's place binding, so it follows their properties.
+ * lens and open sheet, a task sheet's view (task, sessions or properties: Jon, 2026-12-11, its tabs are steps too) and
+ * the documents its desk reads (heading.mjs trailOf), and the desk rail's pick. Read in a window's place binding, so it follows their properties.
  */
 export function boardsPlace(ab, pb) {
 	const floorSheet = !ab ? "" : ab.detailKey !== "" ? "task:" + ab.detailKey : ab.rosterNew ? "new" : ab.rosterSlug !== "" ? "clanker:" + ab.rosterSlug : ab.hostKey !== "" ? "host:" + ab.hostKey : "";
@@ -171,6 +179,8 @@ export function boardsPlace(ab, pb) {
 		floorSheet,
 		floorView: ab && ab.detailKey !== "" ? ab.detailView ?? "" : "",
 		deskView: pb && pb.detailKey !== "" ? pb.detailView ?? "" : "",
+		floorDocs: ab && ab.detailKey !== "" ? ab.detailDocs ?? "" : "",
+		deskDocs: pb && pb.detailKey !== "" ? pb.detailDocs ?? "" : "",
 		desk: pb ? pb.mode : "",
 		deskDay: pb && pb.day ? String(pb.day) : "",
 		deskState: pb ? pb.pickState : "",
@@ -190,6 +200,7 @@ export function restoreBoards(ab, pb, place) {
 		ab.hostKey = kind === "host" ? value : "";
 		// After the task, whose change puts its sheet on the view it opens on.
 		if (kind === "task" && place.floorView && ab.detailView !== undefined) ab.detailView = place.floorView;
+		if (ab.detailDocs !== undefined) ab.detailDocs = kind === "task" ? place.floorDocs || "" : "";
 	}
 	if (pb && place.desk) {
 		if (pb.mode !== place.desk) pb.setSection(place.desk);
@@ -198,6 +209,7 @@ export function restoreBoards(ab, pb, place) {
 		pb.pickArea = place.deskArea || "";
 		pb.detailKey = place.deskSheet || "";
 		if (place.deskSheet && place.deskView && pb.detailView !== undefined) pb.detailView = place.deskView;
+		if (pb.detailDocs !== undefined) pb.detailDocs = place.deskSheet ? place.deskDocs || "" : "";
 	}
 }
 

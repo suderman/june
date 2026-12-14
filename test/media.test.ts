@@ -23,6 +23,7 @@ async function home() {
 	await writeFile(join(h, "org/work/p/2026-12-14-t/shot.png"), Buffer.from("89504e470d0a1a0a", "hex"));
 	await writeFile(join(h, ".local/state/org-work/p/t/clip.mp4"), Buffer.from("0123456789"));
 	await writeFile(join(h, "org/work/p/notes.txt"), "words");
+	await writeFile(join(h, "org/work/p/plan.org"), "* One\n* Two\n");
 	await mkdir(join(h, "tmp"), { recursive: true });
 	await writeFile(join(h, "tmp/built.png"), "built");
 	await writeFile(join(h, "secret/key.png"), "not media of yours");
@@ -124,6 +125,9 @@ test("the daemon reads a runner host's media over its channel, and the runner ch
 	assert.ok(!hub.connected("cog")!.capabilities.includes("stop-task"), "media without the task commands");
 	const read = (await hub.command("cog", "read-media", { path: "~/org/work/p/2026-12-14-t/shot.png" })) as { name: string; data: string };
 	assert.deepEqual([read.name, read.data], ["shot.png", "iVBORw0KGgo="]);
+	const doc = (await hub.command("cog", "read-document", { path: "~/org/work/p/plan.org", search: "*Two" })) as { path: string; text: string };
+	assert.deepEqual([doc.path, doc.text], ["~/org/work/p/plan.org", "* Two"], "its documents too");
+	await assert.rejects(hub.command("cog", "read-document", { path: "~/org/work/p/notes.txt" }), /no such document/);
 	await assert.rejects(hub.command("cog", "read-media", { path: join(h, "secret/key.png") }), (error: Error) => error instanceof RunnerRefused && /no such media file/.test(error.message));
 	await assert.rejects(hub.command("cog", "stop-task", { file: "x" }), /not a runner command|does not support|unavailable/i);
 });

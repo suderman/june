@@ -1,7 +1,7 @@
 // One Org heading read for its task page (desktop/heading.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkStats, dialogThread, fromHeadingFile, headingLine, initialView, inlineRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
+import { checkStats, dialogThread, documentLink, documentName, documentPage, fromHeadingFile, headingLine, initialView, inlineRuns, markdownRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
 import { keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
@@ -177,7 +177,7 @@ test("inline runs: links, bare URLs and Org's emphasis only where its markers ma
 	assert.deepEqual(inlineRuns("(https://example.com/a.)"), [{ kind: "text", text: "(" }, { kind: "link", text: "https://example.com/a", target: "https://example.com/a" }, { kind: "text", text: ".)" }]);
 	// Inside words, in paths and in arithmetic, the markers are only characters.
 	for (const s of ["x*y*z", "a/b/c", "2+2+2", "snake_case_name", "~/src/x", "* bullet"]) assert.deepEqual(inlineRuns(s), [{ kind: "text", text: s }], s);
-	assert.deepEqual(inlineRuns("*bold [[id:x][link]]*"), [{ kind: "bold", text: "bold link" }]);
+	assert.deepEqual(inlineRuns("*bold [[id:x][link]]*"), [{ kind: "bold", text: "bold " }, { kind: "link", text: "link", target: "id:x" }], "a link keeps its target inside emphasis");
 	assert.deepEqual(inlineRuns(""), []);
 });
 
@@ -358,4 +358,57 @@ test("media a message or a desk paragraph names: Org and Markdown links, bare pa
 	assert.deepEqual(page.body[1].items[0].media.map((r) => r.kind), ["video"]);
 	const rows = Board.threadRows({ items: [{ kind: "you", text: "show me", at: 1 }, { kind: "said", text: "Here: /home/jon/org/x.png", final: true, at: 2 }] }, 3, 40).rows;
 	assert.deepEqual(rows.map((r) => r.media.map((m) => m.path)), [[], ["/home/jon/org/x.png"]]);
+});
+
+const words = (runs) => runs.map((r) => (r.kind === "text" ? r.text : r.kind + ":" + r.text + (r.target ? "@" + r.target : "")));
+
+test("a link to an Org or Markdown document, or an Org ID, is one the sheet reads; any other is not", () => {
+	for (const link of ["file:~/org/a/b.org", "file:/home/a/x.md::#set-up", "file:~/a b/C.ORG::*A/B :: c", "id:16c9cb10-9615-4ee8-8976-f33d008c123f"]) assert.equal(documentLink(link), link);
+	assert.equal(documentLink("file:///home/a/x.org"), "file:/home/a/x.org");
+	for (const link of ["edit:file:~/org/a.org", "file:~/src/june/", "file:~/a/x.png", "file:x.org", "https://example.com/README.md", "herdr:kit/pi:1", "", null]) assert.equal(documentLink(link), "", String(link));
+	assert.equal(documentName("file:~/org/a/b.org::*X"), "b.org");
+	assert.equal(documentName("id:16c9cb10-9615-4ee8-8976-f33d008c123f"), "");
+});
+
+test("a whole Org file reads as a page: its title, its words, its sections open, and links that start from it", () => {
+	const page = documentPage({ format: "org", path: "~/org/p/t/review.org", dir: "~/org/p/t", text: "#+TITLE: The [[id:aaaaaaaa][big]] review\n#+CATEGORY: x\n\nSee [[file:../notes.org::*Keys][notes]], [[*Second][below]] and *[[./more.md][more]] too*.\n\n* DONE First [1/2]\n:PROPERTIES:\n:ID: 1\n:END:\n- [X] a\n- [ ] b\n** Dialog\n- Jon [2026-12-14 Mon]: hi\n* Second\n#+begin_quote\nSaid [[https://e.com][there]].\n#+end_quote\n" });
+	assert.deepEqual([page.title, page.state, page.name, page.note, page.done, page.all], ["The big review", "", "review.org", "", 1, 2]);
+	assert.deepEqual(page.body.map((b) => b.kind), ["para"], "no settings lines");
+	assert.deepEqual(words(page.body[0].runs), ["See ", "link:notes@file:~/org/p/notes.org::*Keys", ", ", "link:below@file:~/org/p/t/review.org::*Second", " and ", "link:more@file:~/org/p/t/more.md", "bold: too", "."]);
+	assert.deepEqual(page.sections.map((s) => [s.state, s.label, s.blocks.map((b) => b.kind), s.children.map((c) => c.label)]), [["DONE", "First", ["list"], ["Dialog"]], ["", "Second", ["quote"], []]], "no drawers, and Dialog a section like any other");
+	assert.deepEqual(words(page.sections[1].blocks[0].runs), ["Said ", "link:there@https://e.com", "."]);
+	assert.deepEqual(page.start, ["First", "First\nDialog", "Second"]);
+});
+
+test("one heading of an Org file reads as a page of its own, and a long file opens folded", () => {
+	const page = documentPage({ format: "org", path: "~/org/p/p.org", dir: "~/org/p", line: 12, text: "** EVAL Fix it :ui:\nSCHEDULED: <2026-12-14 Mon>\n:PROPERTIES:\n:ID: 1\n:END:\nBody.\n*** Scope\nAll.\n" });
+	assert.deepEqual([page.title, page.state, page.body.length, page.sections.map((s) => s.label)], ["Fix it", "EVAL", 1, ["Scope"]]);
+	const long = "word ".repeat(6000);
+	const folded = documentPage({ format: "org", path: "~/x.org", dir: "~", text: `* A\n${long}\n* B\n`, missing: "*Gone", outlined: true });
+	assert.deepEqual(folded.start, []);
+	assert.equal(folded.title, "x.org");
+	assert.equal(folded.note, "“Gone” is not in x.org now; this is all of it. Too long to show whole: pick a heading.");
+	assert.deepEqual(documentPage({ format: "org", path: "~/x.org", dir: "~", text: `* A\n${long}\n** In\n` }).start, ["A"], "one section over everything opens");
+	assert.deepEqual(documentPage({ format: "org", path: "~/x.org", dir: "~", text: "" }).sections, []);
+});
+
+test("Markdown's inline markup reads as Org's runs do", () => {
+	assert.deepEqual(words(markdownRuns("A **bold** and *it* _too_, `a*b*` ~~no~~ snake_case_name 2*3*4 \\*x\\*<br>y")), ["A ", "bold:bold", " and ", "italic:it", " ", "italic:too", ", ", "code:a*b*", " ", "strike:no", " snake_case_name 2*3*4 *x*\ny"]);
+	assert.deepEqual(words(markdownRuns("[a `b`](c.md#d \"t\") ![pic](p.png) <https://e.com/x> https://e.com/y. **[l](m.md) n**")), ["link:a b@c.md#d", " ", "link:pic@p.png", " ", "link:https://e.com/x@https://e.com/x", " ", "link:https://e.com/y@https://e.com/y", ". ", "link:l@m.md", "bold: n"]);
+	assert.deepEqual(words(markdownRuns("[![badge](b.svg)](https://ci)")), ["link:badge@https://ci"]);
+	assert.deepEqual(words(markdownRuns("``a ` b`` <b>x</b> 1 < 2 > 0")), ["code:a ` b", " x 1 < 2 > 0"]);
+});
+
+test("a Markdown file reads as the same page: its one title lifted, sections nested, and its blocks the desk's", () => {
+	const page = documentPage({ format: "md", path: "~/src/r/README.md", dir: "~/src/r", text: "---\nname: x\n---\nThe *Tool*\n=====\n\nRead [the guide](docs/guide%20a.md#set-up), [below](#use) and [ref][r].\n\n<!-- hid -->\n## Set up\n\n1. one\n   - [x] in\n2. two\n\n```sh\n# no heading\n```\n\n| a | b |\n|---|---|\n| `1` | [x](y.md) |\n\n### Deeper\n> quoted **it**\n\n## Use\n\n[r]: https://e.com/r\n" });
+	assert.deepEqual([page.title, page.name], ["The Tool", "README.md"]);
+	assert.deepEqual(page.body.map((b) => b.kind), ["drawer", "para"]);
+	assert.deepEqual(words(page.body[1].runs), ["Read ", "link:the guide@file:~/src/r/docs/guide a.md::#set-up", ", ", "link:below@file:~/src/r/README.md::#use", " and ", "link:ref@https://e.com/r", "."]);
+	assert.deepEqual(page.sections.map((s) => [s.label, s.children.map((c) => c.label)]), [["Set up", ["Deeper"]], ["Use", []]]);
+	const [list, code, table] = page.sections[0].blocks;
+	assert.deepEqual(list.items.map((i) => [i.mark, i.depth, i.check, i.text]), [["1.", 0, null, "one"], ["•", 1, true, "in"], ["2.", 0, null, "two"]]);
+	assert.deepEqual([code.kind, code.lang, code.text], ["src", "sh", "# no heading"]);
+	assert.deepEqual(table.cells.map((r) => r.map((c) => words(c).join(""))), [["a", "b"], ["code:1", "link:x@file:~/src/r/y.md"]]);
+	assert.deepEqual(words(page.sections[0].children[0].blocks[0].runs), ["quoted ", "bold:it"]);
+	assert.equal(documentPage({ format: "md", path: "~/a.md", dir: "~", text: "Plain.\n\n# One\n\n# Two\n" }).title, "a.md");
 });

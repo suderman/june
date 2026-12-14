@@ -437,6 +437,28 @@ class Link(private val context: Context) {
         if (latestHeading[key] == id) { latestHeading.remove(key); headings = headings + (key to value) }
     }
 
+    /** Whether the daemon reads the Org and Markdown documents a task links (src/document.ts); an older one does not. */
+    var documentSupported: Boolean by mutableStateOf(false)
+        private set
+    /** Each document read, by host and link ([documentSlot]): the daemon's reply, or { error }. */
+    var documents: Map<String, JSONObject> by mutableStateOf(emptyMap())
+        private set
+    private val documentAsks = mutableMapOf<String, String>()
+    fun documentSlot(link: String, host: String) = "$host\n$link"
+    /** Read the document LINK names, looked for first on HOST; one ask at a time for each. */
+    fun fetchDocument(link: String, host: String) {
+        val slot = documentSlot(link, host)
+        if (!documentSupported || status !is LinkStatus.Linked || slot in documentAsks.values) return
+        val id = requestId()
+        if (send(JSONObject().put("op", "document").put("link", link).put("host", host), id)) documentAsks[id] = slot
+    }
+    private fun documentAnswered(id: String, value: JSONObject) {
+        val slot = documentAsks.remove(id) ?: return
+        value.remove("requestId")
+        // The same words again keep the page as it is; the last forty are kept.
+        if (documents[slot]?.toString() != value.toString()) documents = (documents - slot + (slot to value)).entries.toList().takeLast(40).associate { it.key to it.value }
+    }
+
     /** Whether the daemon finds tasks for the desk's field (src/protocol.ts find); an older one does not. */
     var findSupported: Boolean by mutableStateOf(false)
         private set
@@ -975,6 +997,7 @@ class Link(private val context: Context) {
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
+                            documentSupported = (0 until features.length()).any { features.optString(it) == "document" }
                             editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
                             findSupported = (0 until features.length()).any { features.optString(it) == "find" }
                             archiveSupported = (0 until features.length()).any { features.optString(it) == "archive" }
@@ -989,6 +1012,7 @@ class Link(private val context: Context) {
                             sayAsks.values.forEach { it.second(false, "the link dropped; look at the session before sending again") }
                             sayAsks.clear()
                             headingRequests.clear()
+                            documentAsks.clear()
                             latestHeading.clear()
                             ReadCache.accept(start)
                             checking = true
@@ -1148,6 +1172,7 @@ class Link(private val context: Context) {
                         "june" -> junePage = reply.optJSONObject("page")
                         "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
+                        "document" -> documentAnswered(reply.optString("requestId"), reply)
                         "thread" -> threadAnswered(reply.optString("requestId"), reply)
                         "activity" -> activityAnswered(reply.optString("requestId"), reply)
                         "say" -> sayAsks.remove(reply.optString("requestId"))?.let { (t, done) -> done(true, ""); fetchThread(t) }
@@ -1223,6 +1248,8 @@ class Link(private val context: Context) {
                                 threadAnswered(reqId, JSONObject().put("error", reply.optString("message").ifEmpty { "not read" }))
                             } else if (reqId.isNotEmpty() && reqId in sayAsks) {
                                 sayAsks.remove(reqId)?.second?.invoke(false, reply.optString("message").ifEmpty { "not sent" })
+                            } else if (reqId.isNotEmpty() && reqId in documentAsks) {
+                                documentAnswered(reqId, JSONObject().put("error", reply.optString("message")))
                             } else if (reqId.isNotEmpty() && reqId in headingRequests) {
                                 headingAnswered(reqId, JSONObject().put("error", reply.optString("message")))
                             } else {

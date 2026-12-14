@@ -38,15 +38,20 @@ export const REMOTE_MEDIA_MAX = 20 * 1024 * 1024;
 
 export type MediaFile = { file: string; name: string; mimeType: string; size: number };
 
-/**
- * The media file PATH names under HOME's media folders: absolute or ~/, a media type, a regular file that resolves
- * (links followed) inside one of MEDIA_ROOTS or TMP. Undefined for anything else, a missing file included.
- */
+/** The media file PATH names under HOME's media folders (servedFile). */
 export function mediaFile(path: string, home: string = homedir(), tmp: string = tmpdir()): MediaFile | undefined {
+	return servedFile(path, MEDIA_TYPES, MEDIA_ROOTS, home, tmp);
+}
+
+/**
+ * The file PATH names, absolute or ~/: one of TYPES, a regular file that resolves (links followed) inside one of HOME's
+ * ROOTS or TMP. Undefined for anything else, a missing file included.
+ */
+export function servedFile(path: string, types: Readonly<Record<string, string>>, roots: readonly string[], home: string, tmp: string): MediaFile | undefined {
 	if (typeof path !== "string" || path.length === 0 || path.length > 4096 || path.includes("\0")) return undefined;
 	const expanded = path.startsWith("~/") ? join(home, path.slice(2)) : path;
 	if (!isAbsolute(expanded)) return undefined;
-	const mimeType = MEDIA_TYPES[extname(expanded).toLowerCase()];
+	const mimeType = types[extname(expanded).toLowerCase()];
 	if (mimeType === undefined) return undefined;
 	let file: string;
 	let size: number;
@@ -59,8 +64,8 @@ export function mediaFile(path: string, home: string = homedir(), tmp: string = 
 		return undefined;
 	}
 	// The resolved file's own type too: a link named .png to something else is refused.
-	if (MEDIA_TYPES[extname(file).toLowerCase()] !== mimeType) return undefined;
-	const inside = [...MEDIA_ROOTS.map((root) => join(home, root)), tmp].some((root) => {
+	if (types[extname(file).toLowerCase()] !== mimeType) return undefined;
+	const inside = [...roots.map((root) => join(home, root)), tmp].some((root) => {
 		try {
 			const base = realpathSync(root);
 			return file.startsWith(base + sep);

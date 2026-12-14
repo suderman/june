@@ -125,6 +125,7 @@ Item {
   property string detailKey: ""
   // The open task sheet's view (task, dialog, properties), for back and forward (history.mjs boardsPlace).
   property alias detailView: detailPage.view
+  property alias detailDocs: detailPage.trail
   // The page the task sheet shows: the open one, else the last, while the sheet slides away.
   property string shownTask: ""
   onDetailKeyChanged: if (detailKey !== "") shownTask = detailKey

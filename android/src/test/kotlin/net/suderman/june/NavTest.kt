@@ -119,6 +119,28 @@ class NavTest {
         assertEquals("Fix it" to "floor · activity · sessions", Nav.describe(at("agents", "floorTask" to "id:a", "floorTaskView" to "dialog"), floorTask = "Fix it").let { it["title"] to it["detail"] })
     }
 
+    @Test fun theDocumentsASheetReadsAreStepsOfTheirOwn() {
+        val one = Trail.into("", "file:~/org/a/review.org", "kit", "dialog")
+        val two = Trail.into(one, "file:~/org/a/a.org::*Work/Fix it", "", "task")
+        assertEquals(listOf("file:~/org/a/review.org" to "kit", "file:~/org/a/a.org::*Work/Fix it" to ""), Trail.docs(two).map { it.optString("link") to it.optString("host") })
+        assertEquals("dialog", Trail.from(two))
+        assertEquals(two, Trail.into(two, "file:~/org/a/a.org::*Work/Fix it", "", "task"))
+        assertEquals(listOf("file:~/org/a/review.org"), Trail.docs(Trail.back(two)).map { it.optString("link") })
+        assertEquals("", Trail.back(Trail.back(two)))
+        assertEquals(emptyList<Any>(), Trail.docs("{"))
+        assertEquals(listOf("Fix it", "review.org", "a linked heading"), listOf("file:~/org/a/a.org::*Work/Fix it", "file:~/org/a/review.org", "id:16c9cb10-9615").map(Trail::name))
+        // Each level is a place, back goes up one, and another task's sheet starts without them.
+        val sheet = at("projects", "deskTask" to "id:a")
+        val n = walk(sheet, sheet + ("deskTaskDocs" to one), sheet + ("deskTaskDocs" to two))
+        assertEquals(2, n.at)
+        n.back()
+        assertEquals(one, n.parts["deskTaskDocs"])
+        var task by n.part("deskTask")
+        task = "id:b"
+        assertEquals(null, n.parts["deskTaskDocs"])
+        assertEquals("Fix it" to "desk · agenda · reading review.org", Nav.describe(sheet + ("deskTaskDocs" to one), deskTask = "Fix it").let { it["title"] to it["detail"] })
+    }
+
     @Test fun junesSearchIsOnePlaceAndBackFromAHitReturnsToIt() {
         val days = at("chat", "june" to "days")
         val n = walk(days, at("chat", "june" to "days", "juneSearch" to "1", "juneQuery" to "bo"), at("chat", "june" to "days", "juneSearch" to "1", "juneQuery" to "boat", "juneHit" to "38100"))

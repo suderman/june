@@ -25,15 +25,69 @@ Item {
   property string today: ""
   signal back()
   signal open(string link)
-  // A link from the sheet: a media file (board.mjs mediaRefs) opens over the window, anything else goes out.
+  // A link from the sheet: a media file (board.mjs mediaRefs) opens over the window, an Org or Markdown document is read
+  // on the desk (TRAIL), anything else goes out.
   function follow(link) {
     const path = String(link ?? "").replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
     if (page.mediaBase !== "" && (path.startsWith("/") || path.startsWith("~/")) && Board.mediaKind(path) !== "") {
       const ref = { path: path, kind: Board.mediaKind(path), name: path.slice(path.lastIndexOf("/") + 1) };
-      mediaPreview.show(Board.mediaPreview(ref, Board.mediaUrl(page.mediaBase, page.host, path)));
+      mediaPreview.show(Board.mediaPreview(ref, Board.mediaUrl(page.mediaBase, page.readHost, path)));
       return;
     }
+    const doc = (threads?.documentSupported ?? false) ? Heading.documentLink(link) : "";
+    if (doc !== "") { page.read(doc); return; }
     page.open(link);
+  }
+  // The documents the desk reads in place of its task, one inside another (heading.mjs trailOf; Jon, 2026-12-14:
+  // reviewing, he stays on the sheet): "" for none. The boards keep it as part of the window's place, so back and
+  // forward walk it too.
+  property string trail: ""
+  readonly property var docs: Heading.trailOf(trail).docs
+  readonly property var docAt: docs.length > 0 ? docs[docs.length - 1] : null
+  readonly property bool reading: docAt !== null
+  readonly property var docReply: docAt !== null ? (threads?.documents?.[threads.documentSlot(docAt.link, docAt.host)] ?? null) : null
+  readonly property var doc: docReply !== null && docReply.error === undefined ? Heading.documentPage(docReply) : null
+  // Where the files on show are looked for first: the host a document was read on, else the task's.
+  readonly property string readHost: docAt !== null ? (docReply?.host || docAt.host) : host
+  // The sections open in each document, by its link, once the reader has folded or opened one.
+  property var docOpen: ({})
+  // The trail and the view this page last showed, to slide the way it moved and to keep the cursor's row in each.
+  property int shownDepth: 0
+  property var cursorMemo: ({})
+  property int cursorWanted: -1
+  function read(link) {
+    const from = view;
+    if (currentItem()?.group === "view") cursorMemo[scrollSlot] = cursorIndex;
+    const next = Heading.trailInto(trail, link, readHost, from);
+    // A link followed opens at its top, even one followed before; only back returns to a place.
+    const slot = (detail?.key ?? "") + "|task|" + next;
+    if (next !== trail) { delete scrollMemo[slot]; delete cursorMemo[slot]; }
+    trail = next;
+    view = "task";
+  }
+  // One document back; from the first, the task again, on the tab its link was on.
+  function readBack() {
+    const from = Heading.trailOf(trail).from;
+    trail = Heading.trailBack(trail);
+    if (trail === "" && view === "task") view = from;
+  }
+  function readDone() { trail = ""; }
+  function docName(at) { const r = threads?.documents?.[threads.documentSlot(at.link, at.host)]; return r && r.error === undefined ? Heading.documentPage(r).title : Heading.linkName(at.link); }
+  function readInEditor() { if ((docReply?.edit ?? "") !== "") page.open("edit:" + docReply.edit); }
+  // Back from the Editor, which may have changed it, it is read again.
+  readonly property bool editing: (threads?.windowEditorOpen ?? false) || (threads?.editorOpen ?? false)
+  onEditingChanged: if (!editing) Qt.callLater(fetchDoc)
+  function fetchDoc() { if (docAt !== null && visible) threads?.fetchDocument?.(docAt.link, docAt.host); }
+  onTrailChanged: {
+    Qt.callLater(fetchDoc);
+    // (Read from the trail itself: this handler can run before the docs binding catches up.)
+    const d = Heading.trailOf(trail).docs.length;
+    if (view === "task" && opened && d !== shownDepth && Qt.styleHints.accessibility.motionPreference !== 1) {
+      viewSlide.from = (d > shownDepth ? 1 : -1) * 48;
+      viewSlideAnim.restart();
+    }
+    shownDepth = d;
+    showScroll();
   }
   // Where the daemon serves media for this device (the hello's `media`), "" before it says.
   readonly property string mediaBase: threads?.media ?? ""
@@ -177,14 +231,21 @@ Item {
   // Whether the board's sheet shows the page; the boards keep a closed task's page, so closing forgets the places, and
   // the next open starts each view at its top, as a fresh page on the phone does.
   property bool opened: true
-  onOpenedChanged: { scrollMemo = ({}); scrollSlot = ""; if (opened) showScroll(); }
+  onOpenedChanged: { if (opened) trail = ""; scrollMemo = ({}); cursorMemo = ({}); scrollSlot = ""; if (opened) showScroll(); }
   property string scrollSlot: ""
   property bool restoringScroll: false
   property real scrollWanted: -1
+  function slotNow() { return (detail?.key ?? "") + "|" + view + (trail !== "" && view === "task" ? "|" + trail : ""); }
   function showScroll() {
-    const slot = (detail?.key ?? "") + "|" + view;
+    const slot = slotNow();
     if (slot === scrollSlot) return;
     scrollSlot = slot;
+    // The cursor goes back to the row it left here once the rows are laid out, or into the view it had a row in.
+    if (view === "task" && currentItem()?.group === "view") {
+      cursorWanted = cursorMemo[slot] ?? -1;
+      cursorSettle.restart();
+      cursorIndex = Math.max(0, navItems.findIndex(x => x.group === "view"));
+    }
     restoringScroll = true;
     // A session's thread opens at its newest message, as a chat does.
     scrollWanted = scrollMemo[slot] ?? (view === "dialog" && threadList.length > 0 ? 1e9 : 0);
@@ -218,6 +279,7 @@ Item {
   }
   function unfoldUp() { if (folded && flick.contentY < 4) folded = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
+  Timer { id: cursorSettle; interval: 300; onTriggered: if (page.cursorWanted >= 0 && page.cursorWanted < page.navItems.length) page.cursorIndex = page.cursorWanted }
   // The task's agent sessions (board.mjs taskThreads) and the thread of the one picked, read by the shell (THREADS,
   // shell.qml fetchThread) whenever the session moves while this view shows it.
   property var threads: null
@@ -343,17 +405,29 @@ Item {
   // checklist items among them, which the keyboard steps through. Sections start folded (Jon, 2026-12-14); the ones the
   // user opened, by key, are kept for each task by the shell (THREADS, shell.qml openSections).
   property var openSections: ({})
+  // What the desk draws: its task, or the document it reads, with the sections open in each.
+  readonly property var desk: reading ? doc : org
+  readonly property var deskOpen: {
+    if (docAt === null) return openSections;
+    if (docOpen[docAt.link]) return docOpen[docAt.link];
+    const o = {}; for (const k of doc?.start ?? []) o[k] = true; return o;
+  }
+  function keepOpen(o) {
+    if (reading) { const d = Object.assign({}, docOpen); d[docAt.link] = o; docOpen = d; return; }
+    openSections = o;
+    threads?.keepSections?.(detail?.key ?? "", o);
+  }
   readonly property var taskRows: {
     const out = [];
-    if (org === null) return out;
-    for (const b of org.body ?? []) out.push({ type: "block", depth: 0, block: b });
+    if (desk === null) return out;
+    for (const b of desk.body ?? []) out.push({ type: "block", depth: 0, block: b });
     const walk = (s, depth) => {
       out.push({ type: "head", depth: depth, section: s });
-      if (!openSections[s.key]) return;
+      if (!deskOpen[s.key]) return;
       for (const b of s.blocks ?? []) out.push({ type: "block", depth: depth + 1, block: b });
       for (const c of s.children ?? []) walk(c, depth + 1);
     };
-    for (const s of org.sections ?? []) walk(s, 0);
+    for (const s of desk.sections ?? []) walk(s, 0);
     return out;
   }
   // The Task view's stops for j and k, in reading order: each section's heading, each paragraph or block, and each
@@ -392,7 +466,8 @@ Item {
   // The keyboard reaches its rows only while it is open (a click on the stamp or a field, or s, A, w, W).
   readonly property bool changeShown: changing || handoff !== null || picking !== ""
   function tick(item) {
-    if (!item || item.check === null || locked || (heading?.revision ?? "") === "") return;
+    // A document is only read: its boxes are ticked on its own task's sheet, or in the Editor.
+    if (!item || item.check === null || reading || locked || (heading?.revision ?? "") === "") return;
     page.send({ action: "checkbox", line: item.line, text: item.text, checked: item.check !== true, revision: heading.revision });
   }
   // A Dialog entry's line as it reads, folded or open: its links by their names, clickable, a link relative to the
@@ -485,7 +560,7 @@ Item {
     view: page.view,
     datable: page.changing && page.editable,
     viewCount: page.view === "task" ? page.taskStops.length : 0,
-    propCount: page.view === "task" ? page.props.length : 0,
+    propCount: page.view === "task" && !page.reading ? page.props.length : 0,
     renamable: page.renamable,
     band: page.bandStops,
     stubs: page.stubStops,
@@ -517,8 +592,8 @@ Item {
   // top while they are; the place is put back once they are laid out, and the cursor's row kept in view.
   function toggleSection(key) {
     const y = flick.contentY;
-    const o = Object.assign({}, openSections); if (o[key]) delete o[key]; else o[key] = true; openSections = o;
-    threads?.keepSections?.(detail?.key ?? "", o);
+    const o = Object.assign({}, deskOpen); if (o[key]) delete o[key]; else o[key] = true;
+    keepOpen(o);
     flick.contentY = y;
     Qt.callLater(() => {
       flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height));
@@ -530,15 +605,14 @@ Item {
   readonly property var sectionKeys: {
     const out = [];
     const walk = s => { out.push(s.key); for (const c of s.children ?? []) walk(c); };
-    for (const s of org?.sections ?? []) walk(s);
+    for (const s of desk?.sections ?? []) walk(s);
     return out;
   }
-  readonly property bool allOpen: sectionKeys.length > 0 && sectionKeys.every(k => openSections[k])
+  readonly property bool allOpen: sectionKeys.length > 0 && sectionKeys.every(k => deskOpen[k])
   function openAll(open) {
     const o = {};
     if (open) for (const k of sectionKeys) o[k] = true;
-    openSections = o;
-    threads?.keepSections?.(detail?.key ?? "", o);
+    keepOpen(o);
   }
   // A stub field opens in place of the fields: Assigned its panel, a date its picker.
   function openStub(opens) {
@@ -639,7 +713,7 @@ Item {
   // A failed read is asked again on request, and on each visit: the boards keep a closed task's page, so showing it
   // again is a visit even when its task did not change.
   function retryHeading() { headingTried = ""; ensureHeading(); }
-  onVisibleChanged: if (visible && (heading?.error ?? "") !== "") Qt.callLater(retryHeading)
+  onVisibleChanged: { if (visible && (heading?.error ?? "") !== "") Qt.callLater(retryHeading); if (visible && reading) Qt.callLater(fetchDoc); }
   // Unsent replies, each kept with its task; and the last reply sent, put back if the edit is refused.
   property var drafts: ({})
   property var sent: null
@@ -718,7 +792,7 @@ Item {
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -747,6 +821,7 @@ Item {
       // Every task opens with its ticket open, until its view is scrolled (followFold).
       folded = false;
       openSections = threads?.openSections?.[k] ?? ({});
+      trail = "";
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
       // (Read from the detail itself: this handler can run before the asked binding catches up.)
       view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : page.home);
@@ -852,8 +927,9 @@ Item {
     // On a heading Return folds or opens its section; on a checkbox, ticks it.
     if (it.kind === "row") {
       const st = page.taskStops[it.index];
-      if (st && st.item && st.item.check !== null) tick(st.item);
+      if (st && st.item && st.item.check !== null && !page.reading) tick(st.item);
       else if (st && st.row.type === "head") toggleSection(st.row.section.key);
+      else page.followStop();
       return;
     }
     if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && page.secretShown(pr)) page.copyText(pr.value); return; }
@@ -876,8 +952,16 @@ Item {
     if (it.kind === "schedule" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return; }
     if (it.kind === "deadline" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return; }
   }
+  // The first link in the row the cursor is on, as Return and o open it.
+  function followStop() {
+    const st = currentStop;
+    const link = st === null ? "" : Heading.firstLink(st.item ? { kind: "para", runs: st.item.runs } : st.row.block);
+    if (link !== "") page.follow(link);
+    return link !== "";
+  }
   function handleKey(ev) {
     if (!ev || ev.ctrl || ev.alt) return false;
+    cursorSettle.stop();
     const k = ev.key || "";
     const t = ev.text || "";
     if (mediaPreview.open) {
@@ -950,6 +1034,7 @@ Item {
       if (page.handoff !== null || page.picking !== "") { page.handoff = null; page.picking = ""; return true; }
       if (page.assignOpen) { page.assignOpen = false; return true; }
       if (page.stateKeys) { page.stateKeys = false; return true; }
+      if (page.reading && page.view === "task") { page.readBack(); return true; }
       page.back();
       return true;
     }
@@ -1006,6 +1091,7 @@ Item {
     }
     if (k === "Return" || k === "Enter") { activateCurrent(); return true; }
     if (k === "Tab" && page.view === "dialog") { cycleDialogEntries(Boolean(ev.shift)); return true; }
+    if (t === "o" && cur && cur.kind === "row") return page.followStop();
     if (t === "o") {
       if (cur && cur.kind === "asked") toggleSingleEntry(cur.entryKey, true);
       else if (cur && cur.kind === "entry") toggleSingleEntry(cur.entryKey, false);
@@ -1019,6 +1105,12 @@ Item {
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
+    // Reading a document: the Editor has it at the same place, its own task's sheet, and straight back to this task.
+    if (page.reading && page.view === "task") {
+      if (t === "e") { page.readInEditor(); return true; }
+      if (t === "T" && (page.docReply?.task ?? "") !== "") { page.open(page.docReply.task); return true; }
+      if (t === "X") { page.readDone(); return true; }
+    }
     if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.follow("edit:" + page.detail.emacs); return true; }
     // D: done & next, as the desk bar's button.
     if (t === "D" && page.closable && page.orgState !== "DONE") { page.doneAndNext(); return true; }
@@ -1654,7 +1746,8 @@ Item {
     Glide { view: flick }
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
     onContentYChanged: {
-      if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
+      // (A document's rows go before the place changes to the next one's: what that does to the scroll is nobody's.)
+      if (!page.applyingScroll && page.scrollSlot !== "" && page.scrollSlot === page.slotNow()) { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
       if (!page.applyingScroll) { page.followFold(); page.nearEnd = contentY >= contentHeight - height - 48; }
       page.placeToEnd();
     }
@@ -1676,7 +1769,7 @@ Item {
       transform: Translate { id: viewShift }
 
       Words {
-        visible: page.view !== "dialog" && page.org === null
+        visible: page.view !== "dialog" && !page.reading && page.org === null
         width: parent.width
         role: "meta"
         wrapMode: Text.Wrap
@@ -1685,16 +1778,64 @@ Item {
       }
       PressTab {
         objectName: "taskDetailRetry"
-        visible: page.view !== "dialog" && page.org === null && (page.heading?.error ?? "") !== ""
+        visible: page.view !== "dialog" && !page.reading && page.org === null && (page.heading?.error ?? "") !== ""
         text: "try again"; kind: "quiet"; small: true
         onClicked: page.retryHeading()
       }
       Words {
-        visible: (page.heading?.stale ?? false)
+        visible: (page.heading?.stale ?? false) && !page.reading
         width: parent.width
         role: "meta"
         text: "Changed elsewhere; showing the newest."
         color: Theme.muted
+      }
+
+      // The document the desk reads: the file it is in, which opens whole when only a heading of it is here; its title;
+      // and what could not be found or shown.
+      Column {
+        objectName: "taskDetailDocHead"
+        visible: page.reading && page.view === "task"
+        x: 6
+        width: parent.width - 8
+        spacing: 4
+        topPadding: 6
+        bottomPadding: 4
+        Words {
+          objectName: "taskDetailDocFile"
+          width: parent.width
+          visible: page.doc !== null
+          role: "meta"
+          elide: Text.ElideLeft
+          textFormat: Text.StyledText
+          readonly property string file: Heading.runsHtml([{ kind: "text", text: page.doc?.path ?? "" }])
+          text: page.docReply?.line !== undefined ? "in <a href=\"whole\">" + file + "</a>" : file
+          color: Theme.muted
+          linkColor: Theme.tone("PROG")
+          onLinkActivated: page.read("file:" + page.doc.path)
+        }
+        Words {
+          objectName: "taskDetailDocTitle"
+          width: parent.width
+          role: "title"
+          wrapMode: Text.Wrap
+          text: page.doc === null ? Heading.linkName(page.docAt?.link ?? "") : (page.doc.state !== "" ? page.doc.state + " " : "") + page.doc.title
+          color: Theme.pageInk
+        }
+        Words {
+          objectName: "taskDetailDocNote"
+          width: parent.width
+          visible: text !== ""
+          role: "meta"
+          wrapMode: Text.Wrap
+          text: !page.reading ? "" : page.docReply === null ? "Reading it…" : page.docReply.error !== undefined ? "Couldn't read it: " + page.docReply.error
+            : page.doc.note !== "" ? page.doc.note : page.taskRows.length === 0 ? "Nothing in it yet." : ""
+          color: Theme.muted
+        }
+        PressTab {
+          visible: page.docReply?.error !== undefined
+          text: "try again"; kind: "quiet"; small: true
+          onClicked: page.fetchDoc()
+        }
       }
 
       // Task: the heading's own text, then its sections in order and nesting, each folding; checklists tick.
@@ -1729,7 +1870,7 @@ Item {
                 role: row.modelData.depth === 0 ? "row" : "meta"
                 font.weight: Font.Bold
                 elide: Text.ElideRight
-                text: (page.openSections[row.modelData.section?.key] ? "▾ " : "▸ ") + ((row.modelData.section?.state ?? "") !== "" ? row.modelData.section.state + " " : "") + (row.modelData.section?.label ?? "")
+                text: (page.deskOpen[row.modelData.section?.key] ? "▾ " : "▸ ") + ((row.modelData.section?.state ?? "") !== "" ? row.modelData.section.state + " " : "") + (row.modelData.section?.label ?? "")
                 color: Theme.pageInk
               }
               Words {
@@ -1748,8 +1889,12 @@ Item {
               }
             }
             Words {
-              visible: row.block !== null && row.block.kind === "para"
+              id: words
+              visible: row.block !== null && (row.block.kind === "para" || row.block.kind === "quote")
+              readonly property bool quoted: visible && row.block.kind === "quote"
               width: parent.width
+              leftPadding: quoted ? 14 : 0
+              font.italic: quoted
               role: "body"
               wrapMode: Text.Wrap
               textFormat: Text.StyledText
@@ -1757,13 +1902,29 @@ Item {
               color: Theme.pageInk
               linkColor: Theme.tone("PROG")
               onLinkActivated: link => page.follow(link)
+              Rectangle { visible: words.quoted; width: 3; height: parent.height; color: Qt.alpha(Theme.pageInk, 0.3) }
             }
+            // A table keeps its columns, its cells wrapping, its links alive.
+            Words {
+              visible: row.block !== null && row.block.kind === "table"
+              width: parent.width
+              role: "body"
+              lineHeightMode: Text.ProportionalHeight
+              lineHeight: 1
+              wrapMode: Text.Wrap
+              textFormat: Text.RichText
+              text: visible ? Heading.tableHtml(row.block.cells, String(Theme.muted), String(Theme.tone("PROG"))) : ""
+              color: Theme.pageInk
+              linkColor: Theme.tone("PROG")
+              onLinkActivated: link => page.follow(link)
+            }
+            Rectangle { visible: row.block !== null && row.block.kind === "rule"; width: parent.width; height: 1; color: Qt.alpha(Theme.pageInk, 0.25) }
             MediaThumbs {
               visible: row.block !== null && row.block.kind === "para" && refs.length > 0 && base !== ""
               width: parent.width
               refs: row.block?.media ?? []
               base: page.mediaBase
-              host: page.host
+              host: page.readHost
               onOpened: item => mediaPreview.show(item)
             }
             Repeater {
@@ -1806,20 +1967,20 @@ Item {
                   width: itemText.width
                   refs: item.modelData.media ?? []
                   base: page.mediaBase
-                  host: page.host
+                  host: page.readHost
                   onOpened: shown => mediaPreview.show(shown)
                 }
                 MouseArea {
                   anchors.fill: mark
                   anchors.margins: -6
-                  enabled: item.boxed && !page.locked
+                  enabled: item.boxed && !page.locked && !page.reading
                   cursorShape: Qt.PointingHandCursor
                   onClicked: page.tick(item.modelData)
                 }
               }
             }
             Rectangle {
-              visible: row.block !== null && ["src", "example", "quote", "table", "drawer", "keyword"].includes(row.block.kind)
+              visible: row.block !== null && ["src", "example", "drawer", "keyword"].includes(row.block.kind)
               width: parent.width
               height: visible ? code.implicitHeight + 12 : 0
               radius: 4
@@ -1830,8 +1991,7 @@ Item {
                 width: parent.width - 16
                 role: "number"
                 wrapMode: Text.Wrap
-                text: !parent.visible ? "" : row.block.kind === "table" ? row.block.rows.map(r => r.join("  |  ")).join("\n")
-                  : row.block.kind === "drawer" ? ":" + row.block.name.toUpperCase() + ":\n" + row.block.text : row.block.text
+                text: !parent.visible ? "" : row.block.kind === "drawer" ? ":" + row.block.name.toUpperCase() + ":\n" + row.block.text : row.block.text
                 color: Theme.pageInk
               }
             }
@@ -1839,7 +1999,7 @@ Item {
         }
       }
       Words {
-        visible: page.view === "task" && page.org !== null && page.taskRows.length === 0
+        visible: page.view === "task" && !page.reading && page.org !== null && page.taskRows.length === 0
         width: parent.width
         role: "lettering"
         wrapMode: Text.Wrap
@@ -1849,7 +2009,7 @@ Item {
 
       // Properties: the drawer as it is, grouped by what each property is for.
       Repeater {
-        model: page.view === "task" ? page.propGroups.filter(g => page.props.some(x => x.group === g)) : []
+        model: page.view === "task" && !page.reading ? page.propGroups.filter(g => page.props.some(x => x.group === g)) : []
         delegate: Column {
           id: group
           required property string modelData
@@ -2392,7 +2552,7 @@ Item {
       DeskBar {
         id: deskBar
         objectName: "taskDetailDeskBar"
-        visible: !dock.floor || dock.shift < 0
+        visible: (!dock.floor || dock.shift < 0) && !page.reading
         // On a task that takes no reply it is on both tabs, and stays put.
         x: 12 + (page.editable ? dock.shift + (dock.floor ? dock.span : 0) : 0)
         width: dock.width
@@ -2412,6 +2572,25 @@ Item {
             page.picking = "";
             if (!was) page.openStub(name);
           }
+        }
+      }
+      // While the desk reads a document, its bar: back, and the document's own tools.
+      DocBar {
+        objectName: "taskDetailDocBar"
+        visible: (!dock.floor || dock.shift < 0) && page.reading
+        x: deskBar.x
+        width: dock.width
+        anchors.bottom: parent.bottom
+        backTo: !page.reading ? "" : page.docs.length > 1 ? page.docName(page.docs[page.docs.length - 2]) : (page.detail?.title ?? "")
+        allOpen: page.allOpen
+        editorNote: page.docReply !== null && page.docReply.error === undefined && (page.docReply.edit ?? "") === "" ? "The Editor can't open it: it is on " + page.docReply.host : ""
+        able: (page.sectionKeys.length > 0 ? ["sections"] : []).concat((page.docReply?.task ?? "") !== "" ? ["task"] : [], (page.docReply?.edit ?? "") !== "" ? ["editor"] : [], page.docs.length > 1 ? ["home"] : [])
+        onBack: page.readBack()
+        onTool: name => {
+          if (name === "sections") page.openAll(!page.allOpen);
+          else if (name === "task") page.open(page.docReply.task);
+          else if (name === "editor") page.readInEditor();
+          else page.readDone();
         }
       }
       BarSwipe {

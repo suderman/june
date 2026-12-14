@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxWidth as fillWidth
 import androidx.compose.foundation.layout.height
@@ -113,9 +114,9 @@ internal fun OrgBlocks(blocks: List<JSONObject>, ink: Color, muted: Color, style
                 }
             }
             "src", "example" -> CodeBlock(b.optString("text"), b.optString("lang").takeIf { b.optString("kind") == "src" } ?: "")
-            "quote" -> Row {
-                Box(Modifier.width(3.dp).heightIn(min = 20.dp).background(muted))
-                Text(b.optString("text"), Modifier.padding(start = 10.dp), style = style.copy(color = ink, fontStyle = FontStyle.Italic))
+            "quote" -> Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                Box(Modifier.width(3.dp).fillMaxHeight().background(muted))
+                Text(runsText(b.optJSONArray("runs"), ink, linkInk, codeFill, open), Modifier.padding(start = 10.dp), style = style.copy(color = ink, fontStyle = FontStyle.Italic))
             }
             "table" -> OrgTable(b, ink, muted, linkInk, codeFill, open)
             "drawer" -> Drawer(b.optString("name"), b.optString("text"), muted)

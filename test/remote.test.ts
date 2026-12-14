@@ -98,7 +98,7 @@ test("a paired device attaches, sends, and a repeated submit is one message", as
 	t.after(() => c.ws.terminate());
 	c.send({ op: "hello", requestId: "h1", token, protocol: 1 });
 	const hello = (await c.reply("h1")) as Extract<Reply, { type: "hello" }>;
-	assert.deepEqual({ ...hello, avatar: undefined, attached: undefined, media: undefined }, { type: "hello", requestId: "h1", device: "cog", protocol: 1, avatar: undefined, attached: undefined, media: undefined, features: ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "activity"] });
+	assert.deepEqual({ ...hello, avatar: undefined, attached: undefined, media: undefined }, { type: "hello", requestId: "h1", device: "cog", protocol: 1, avatar: undefined, attached: undefined, media: undefined, features: ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "activity", "document"] });
 	assert.match(hello.attached ?? "", /^\/attached\/[\w-]{24}\/$/, "a path to the pictures messages brought, with the same key");
 	assert.match(hello.media ?? "", /^\/media\/[\w-]{24}\/$/, "a path to the media tasks name");
 	assert.match(hello.avatar ?? "", /^\/avatar\/[\w-]{24}\/$/, "a path to the avatar set, with this device's key");

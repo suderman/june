@@ -85,7 +85,7 @@ test("a window's boards give their lenses, sheets and pick, and are put back so"
 	const { boardsPlace, restoreBoards } = await import("../desktop/history.mjs");
 	const floor = { mode: "activity", detailKey: "", rosterNew: false, rosterSlug: "", hostKey: "", setSection(m) { this.mode = m; this.detailKey = ""; this.rosterSlug = ""; this.hostKey = ""; } };
 	const desk = { mode: "agenda", day: 0, pickState: "", pickArea: "", detailKey: "", setSection(m) { this.mode = m; this.detailKey = ""; } };
-	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", floorView: "", deskView: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "", deskSheet: "" });
+	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", floorView: "", floorDocs: "", deskView: "", deskDocs: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "", deskSheet: "" });
 	restoreBoards(floor, desk, { floor: "crew", floorSheet: "clanker:pax", desk: "tasks", deskState: "EVAL", deskSheet: "id:abc" });
 	assert.equal(floor.mode, "crew");
 	assert.equal(floor.rosterSlug, "pax");
@@ -97,6 +97,30 @@ test("a window's boards give their lenses, sheets and pick, and are put back so"
 	assert.equal(floor.detailKey, "a:b");
 	assert.equal(floor.rosterSlug, "");
 	assert.equal(desk.detailKey, "");
+});
+
+test("the documents a sheet reads are part of the place, each level a step, and named in the menu", async () => {
+	const { boardsPlace, restoreBoards } = await import("../desktop/history.mjs");
+	const { trailBack, trailInto, trailOf } = await import("../desktop/heading.mjs");
+	const one = trailInto("", "file:~/org/a/review.org", "kit", "dialog");
+	const two = trailInto(one, "file:~/org/a/a.org::*Work/Fix it", "", "task");
+	assert.deepEqual(trailOf(two), { from: "dialog", docs: [{ link: "file:~/org/a/review.org", host: "kit" }, { link: "file:~/org/a/a.org::*Work/Fix it", host: "" }] });
+	assert.equal(trailInto(two, "file:~/org/a/a.org::*Work/Fix it", "", "task"), two, "the same link again is the same level");
+	assert.equal(trailBack(two), one);
+	assert.equal(trailBack(one), "");
+	assert.deepEqual([trailOf("").docs, trailOf("{").docs], [[], []]);
+	const sheet = () => ({ mode: "agenda", day: 0, pickState: "", pickArea: "", detailKey: "", detailView: "task", detailDocs: "", setSection(m) { this.mode = m; } });
+	const desk = sheet();
+	Object.assign(desk, { detailKey: "id:abc", detailDocs: two });
+	const place = describe({ page: "projects", ...boardsPlace(null, desk) }, { deskTask: "Redesign it" });
+	assert.deepEqual([place.title, place.detail], ["Redesign it", "desk · agenda · reading Fix it"]);
+	desk.detailKey = "";
+	assert.equal(boardsPlace(null, desk).deskDocs, "", "none without its sheet");
+	const back = sheet();
+	restoreBoards(null, back, place);
+	assert.deepEqual([back.detailKey, back.detailDocs], ["id:abc", two]);
+	restoreBoards(null, back, { ...place, deskDocs: "" });
+	assert.equal(back.detailDocs, "");
 });
 
 test("a place's title and detail are not part of it", () => {

@@ -744,7 +744,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     },
     {
@@ -767,7 +768,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": true,
    "outcome": {
@@ -819,7 +821,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     },
     {
@@ -842,7 +845,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": true,
    "outcome": {
@@ -872,7 +876,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     },
     {
@@ -900,7 +905,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": true,
    "outcome": {
@@ -947,7 +953,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     },
     {
@@ -971,7 +978,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": true,
    "outcome": {
@@ -1010,7 +1018,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     }
    ],
@@ -1029,7 +1038,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": true,
    "outcome": {
@@ -1078,7 +1088,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     }
    ],
@@ -1096,7 +1107,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": false,
    "outcome": {
@@ -1131,7 +1143,8 @@
       "answer",
       "image-sources",
       "thread",
-      "activity"
+      "activity",
+      "document"
      ]
     },
     {
@@ -1154,7 +1167,8 @@
     "answer",
     "image-sources",
     "thread",
-    "activity"
+    "activity",
+    "document"
    ],
    "sent": true,
    "outcome": {

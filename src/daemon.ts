@@ -72,7 +72,8 @@ import { archivedTasks } from "./archived.ts";
 import { answerDialog } from "./answer.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
-import { EDITOR_COMMANDS, buffers, edit, editors } from "./editor.ts";
+import { type DocumentRead, documentFile, fromHome } from "./document.ts";
+import { EDITOR_COMMANDS, buffers, edit, editors, fileLink, idLink } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
 import { hostSocket, PreferredEngine } from "./host.ts";
@@ -480,7 +481,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
-		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -561,7 +562,10 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks">;
+type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks" | "grep">;
+	/** The runner hosts, which read their own documents, and this host's name among them. */
+	runners?: RunnerHub;
+	ownHost?: string;
 	/** The Org root the boards' task files are relative to. */
 	orgRoot?: string;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
@@ -788,6 +792,15 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const { line, revision, text } = await read();
 				const dir = scope.orgRoot === undefined ? "" : fromHome(dirname(join(scope.orgRoot, task.file)));
 				return send({ type: "heading", requestId: request.requestId, key: request.key, line, revision, text, dir, ...(task.revision !== undefined && task.revision !== revision ? { stale: true as const } : {}) });
+			}
+			case "document": {
+				const found = await documentOn(String(request.link ?? ""), String(request.host ?? ""), scope);
+				// The boards' task, when the heading read is one: its sheet is a step away.
+				const org = scope.orgRoot === undefined ? undefined : fromHome(scope.orgRoot);
+				const task = found.line === undefined || org === undefined || !found.path.startsWith(org + "/") ? undefined
+					: Object.values((await boards().agenda().catch(() => undefined))?.value.tasks ?? {}).find((t) => t.file === found.path.slice(org.length + 1) && t.line === found.line);
+				const link = task === undefined ? undefined : task.id ? `id:${task.id}` : `file:${found.path}::${task.line}`;
+				return send({ type: "document", requestId: request.requestId, link: String(request.link), ...found, ...(link !== undefined ? { task: link } : {}) });
 			}
 			case "find": {
 				if (typeof request.query !== "string") throw new Error("find needs a query");
@@ -1388,9 +1401,42 @@ function statSafe(file: string): { size: number } | undefined {
 	}
 }
 
-/** PATH from ~ when it is under the home folder, as links in Org are written; else as it is. */
-export function fromHome(path: string, home = homedir()): string {
-	return path === home ? "~" : path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
+/**
+ * The document LINK names (src/document.ts). An Org file's copy here comes first, since Org syncs; any other file's on
+ * HOST, where the task ran, then here, then on any other runner. A heading gone from its file is looked for in the
+ * archive.org beside it, where finished tasks go.
+ */
+export async function documentOn(link: string, host: string, scope: Pick<Scope, "org" | "orgRoot" | "log" | "runners" | "ownHost">): Promise<DocumentRead & { host: string; edit: string }> {
+	const own = scope.ownHost ?? "";
+	const here = (found: DocumentRead) => ({ ...found, host: own, edit: `file:${found.path}${found.line === undefined ? "" : `::${found.line}`}` });
+	const id = idLink(link);
+	if (id !== undefined) {
+		const hit = (await scope.org.grep(`^\\s*:ID:\\s+${id}\\s*$`, { fixed: false, limit: 1 }))[0] ?? (await scope.org.grep(`^\\s*:ID:\\s+${id}\\s*$`, { fixed: false, limit: 1, archives: true }))[0];
+		const found = hit === undefined ? undefined : documentFile(hit.path, `id:${id}`);
+		if (found === undefined) throw new Error("No Org heading has that ID");
+		return here(found);
+	}
+	const file = fileLink(link);
+	if (file === undefined || !/\.(org|md|markdown)$/i.test(file.path)) throw new Error("Only an Org or Markdown file can be read here");
+	const synced = scope.orgRoot !== undefined && (file.path.startsWith(fromHome(scope.orgRoot) + "/") || file.path.startsWith(scope.orgRoot + "/"));
+	const others = (scope.runners?.status() ?? []).filter((r) => r.capabilities.includes("read-document")).map((r) => r.host);
+	for (const at of new Set(synced || host === "" ? [own, ...others] : [host, own, ...others])) {
+		if (at === own) {
+			const found = documentFile(file.path, file.search);
+			if (found?.missing !== undefined && found.format === "org") {
+				const archived = documentFile(join(dirname(file.path), "archive.org"), file.search);
+				if (archived?.line !== undefined) return here(archived);
+			}
+			if (found !== undefined) return here(found);
+		} else if (others.includes(at)) {
+			try {
+				return { ...((await scope.runners!.command(at, "read-document", { path: file.path, search: file.search })) as DocumentRead), host: at, edit: "" };
+			} catch (error) {
+				scope.log.info("document_unavailable", { host: at, error: (error as Error).message.slice(0, 200) });
+			}
+		}
+	}
+	throw new Error(`Couldn't find ${basename(file.path)} on ${[own, ...others].filter(Boolean).join(", ")}`);
 }
 
 /**

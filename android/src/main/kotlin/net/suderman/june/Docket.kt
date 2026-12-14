@@ -602,6 +602,7 @@ internal fun TaskDocket(
     actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
     shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false, hasNext: Boolean = false,
+    reading: Reading? = null, tabs: SheetTabs = remember { SheetTabs() },
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -634,11 +635,14 @@ internal fun TaskDocket(
     // Each view keeps its own place.
     val taskList = rememberSaveable(slot, saver = LazyListState.Saver) { LazyListState() }
     val dialogList = rememberSaveable(slot + "|dialog", saver = LazyListState.Saver) { LazyListState() }
-    val lists = listOf(dialogList, taskList)
+    // Each document the desk reads keeps its place too, for back to return to.
+    val deskList = if (reading == null) taskList else tabs.lists.getOrPut(reading.trail) { LazyListState() }
+    val lists = listOf(dialogList, deskList)
     // The three views side by side, as the boards' sections are: a sideways drag brings the next one in beside this one
     // under the finger, and letting go settles on the nearer (or the one it was flung toward), or back if it was not far.
     val pager = androidx.compose.runtime.key(slot) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
     val view = views[pager.currentPage]
+    androidx.compose.runtime.SideEffect { tabs.at = view; tabs.opening = opening }
     LaunchedEffect(key, pager.settledPage) { LastViews[key] = views[pager.settledPage] }
     // History (Nav.kt): the view settled on, when not the one it opened on, is part of the place, and a step back or
     // forward that changes it turns the views there.
@@ -666,7 +670,7 @@ internal fun TaskDocket(
     // The sheet puts itself away on a pull down only when the view showing was already at its very top, ticket open.
     // A flip composes the next task's page before the last one leaves, so each page clears only its own answer.
     val gate = LocalSheetGate.current
-    val here: () -> Boolean = remember(slot) { { atTop(lists[pager.currentPage]) && fold.px.floatValue <= 0.5f } }
+    val here: () -> Boolean = remember(slot, deskList) { { atTop(lists[pager.currentPage]) && fold.px.floatValue <= 0.5f } }
     androidx.compose.runtime.DisposableEffect(gate, here) {
         gate?.atTop = here
         onDispose { if (gate?.atTop === here) gate.atTop = { true } }
@@ -768,7 +772,12 @@ internal fun TaskDocket(
     }
     val keyboard = WindowInsets.isImeVisible
     val writing by androidx.compose.runtime.rememberUpdatedState(composing && keyboard)
-    LaunchedEffect(fold, pager) { followFold(fold, lists, { pager.currentPage }) { writing } }
+    LaunchedEffect(fold, pager, deskList) { followFold(fold, lists, { pager.currentPage }) { writing } }
+    // A document at its top opens the ticket, as turning to a tab at its top does.
+    LaunchedEffect(deskList) {
+        if (views[pager.currentPage] == "task" && atTop(deskList) && fold.px.floatValue > 0f)
+            Animatable(fold.px.floatValue).animateTo(0f, tween(180, easing = FastOutSlowInEasing)) { fold.px.floatValue = value }
+    }
     LaunchedEffect(composing && keyboard) {
         if (composing && keyboard && fold.range > 0f && !fold.folded) {
             androidx.compose.animation.core.animate(fold.px.floatValue, fold.range) { v, _ -> fold.px.floatValue = v }
@@ -800,6 +809,8 @@ internal fun TaskDocket(
     LaunchedEffect(key, opened) { OpenSections.keep(context, key, opened) }
     val sectionKeys = remember(page) { buildList { fun all(s: JSONObject) { add(s.optString("key")); s.optJSONArray("children").objects().forEach(::all) }; page?.optJSONArray("sections").objects().forEach(::all) } }
     val allOpen = sectionKeys.isNotEmpty() && sectionKeys.all { it in opened }
+    val docKeys = remember(reading?.page) { reading?.page?.optJSONArray("sections").objects().flatMap(::keysUnder) }
+    val docOpen = reading?.let { tabs.opened[it.link] ?: it.page?.optJSONArray("start").strings().toSet() } ?: emptySet()
     // The bar at the bottom, in the place every page has one (Jon, 2026-12-14): the floor's reply, always in reach, and
     // the desk's tools, one sliding into the other with the tabs. The boards' shared capsule draws it (Conversation.kt);
     // a sheet outside them draws its own. A task that takes no reply keeps the desk's on both tabs.
@@ -852,7 +863,11 @@ internal fun TaskDocket(
                         }
                     },
                 )
-                if (at > 0.001f) DeskTools(
+                if (at > 0.001f && reading != null) DocTools(
+                    Modifier.graphicsLayer { translationX = (1f - at) * size.width; alpha = at }, reading,
+                    sections = if (docKeys.isEmpty()) null else ({ tabs.opened[reading.link] = if (docKeys.all { it in docOpen }) emptySet() else docKeys.toSet() }),
+                    allOpen = docKeys.isNotEmpty() && docKeys.all { it in docOpen },
+                ) else if (at > 0.001f) DeskTools(
                     Modifier.graphicsLayer { translationX = (1f - at) * size.width; alpha = at },
                     assign = if (assignable) ({ editor = if (editor == "assign") "" else "assign"; openTicket() }) else null,
                     schedule = if (datable) ({ editor = "schedule" }) else null,
@@ -1063,7 +1078,7 @@ internal fun TaskDocket(
             }
 
             // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
-            val scroll = remember(fold) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
+            val scroll = remember(fold, deskList) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     pager,
@@ -1074,6 +1089,7 @@ internal fun TaskDocket(
                 ) { i ->
                     val shown = views[i]
                     when {
+                        shown == "task" && reading != null -> DocumentView(reading, deskList, docOpen, { tabs.opened[reading.link] = it }, actions.open)
                         page == null && pageNote != "unsupported" && shown != "dialog" -> Text(
                             if (pageNote.startsWith("error")) "Couldn't read the heading: ${pageNote.removePrefix("error: ")}" else "Reading the heading…",
                             Modifier.fillMaxSize().padding(20.dp), style = t.meta.copy(color = p.muted),
@@ -1270,6 +1286,114 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
         item(key = "foot") { ViewFoot() }
     }
 }
+
+/** SECTION's key and those of the sections inside it. */
+private fun keysUnder(section: JSONObject): List<String> = listOf(section.optString("key")) + section.optJSONArray("children").objects().flatMap(::keysUnder)
+
+/**
+ * The sheet's tab now and the one it opened on, and what its documents keep while it is up: each one's place, by its
+ * trail, and the sections open in it once the reader has folded or opened one, by its link.
+ */
+internal class SheetTabs {
+    var at = "task"
+    var opening = "task"
+    val lists = mutableMapOf<String, LazyListState>()
+    val opened = androidx.compose.runtime.mutableStateMapOf<String, Set<String>>()
+}
+
+/**
+ * A linked document the desk reads in place of its task (Jon, 2026-12-14): PAGE is heading.mjs documentPage of the
+ * daemon's reply, or null with a NOTE why not yet; LINE says it is one heading of its file. BACK goes up a level, to
+ * BACKTO; HOME straight to the task from deeper in; TASK opens the heading's own sheet when it is one; EDITOR the same
+ * place in the Editor.
+ */
+internal class Reading(
+    val trail: String, val link: String, val page: JSONObject?, val line: Boolean, val note: String, val backTo: String,
+    val back: () -> Unit, val home: (() -> Unit)?, val task: (() -> Unit)?, val editor: (() -> Unit)?,
+)
+
+/** A document as the desk reads it: its file and title, then its words and sections as the Task view draws them. */
+@Composable
+private fun DocumentView(reading: Reading, list: LazyListState, opened: Set<String>, onOpened: (Set<String>) -> Unit, open: (String) -> Unit) {
+    val p = LocalPalette.current
+    val t = p.type
+    val page = reading.page
+    // Every block a row of its own, so a long document is drawn as it is scrolled to.
+    class Row(val key: String, val depth: Int, val section: JSONObject?, val block: JSONObject?)
+    val rows = remember(page, opened) {
+        buildList {
+            fun blocks(of: String, depth: Int, blocks: List<JSONObject>) = blocks.forEachIndexed { i, b -> add(Row("b|$of|$i", depth, null, b)) }
+            fun walk(s: JSONObject, depth: Int) {
+                val key = s.optString("key")
+                add(Row("s|$key", depth, s, null))
+                if (key !in opened) return
+                blocks(key, depth + 1, s.optJSONArray("blocks").objects())
+                s.optJSONArray("children").objects().forEach { walk(it, depth + 1) }
+            }
+            blocks("", 0, page?.optJSONArray("body").objects())
+            page?.optJSONArray("sections").objects().forEach { walk(it, 0) }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+        item(key = "head") {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val path = page?.optString("path") ?: ""
+                // The whole file, when only a heading of it is here.
+                if (path.isNotEmpty()) Text(
+                    if (reading.line) "in $path" else path,
+                    if (reading.line) Modifier.heightIn(min = 32.dp).clickable(role = Role.Button) { open("file:$path") } else Modifier,
+                    style = t.meta.copy(color = p.muted, textDecoration = if (reading.line) TextDecoration.Underline else null), maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    page?.optString("state")?.takeIf { it.isNotEmpty() }?.let { StateKey(it, modifier = Modifier.padding(end = 8.dp)) }
+                    Text(page?.optString("title") ?: Trail.name(reading.link), style = t.title.copy(color = p.pageInk))
+                }
+                val note = reading.note.ifEmpty { page?.optString("note") ?: "" }.ifEmpty { if (page != null && rows.isEmpty()) "Nothing in it yet." else "" }
+                if (note.isNotEmpty()) Text(note, style = t.meta.copy(color = p.muted))
+            }
+        }
+        items(rows, key = { it.key }) { r ->
+            val s = r.section
+            if (s != null) Column(Modifier.fillMaxWidth().padding(top = if (r.depth == 0) 6.dp else 0.dp)) {
+                if (r.depth == 0) Box(Modifier.fillMaxWidth().height(1.5.dp).background(p.rule))
+                val key = s.optString("key")
+                SectionHead(s.optString("label"), s.optString("state"), r.depth, key in opened, s.optInt("done"), s.optInt("all")) { onOpened(if (key in opened) opened - key else opened + key) }
+            } else Box(Modifier.padding(start = (14 * r.depth).dp, top = 4.dp, bottom = 4.dp)) { OrgBlocks(listOfNotNull(r.block), p.pageInk, p.muted, t.body, open, null) }
+        }
+        item(key = "foot") { ViewFoot() }
+    }
+}
+
+/**
+ * The sheet's bar while its desk reads a document, in the desk tools' place: back, named by what is there, then the
+ * document's sections, its own task's sheet, the Editor, and straight back to the task. The desktop's DocBar.qml has the
+ * same.
+ */
+@Composable
+private fun DocTools(modifier: Modifier, reading: Reading, sections: (() -> Unit)?, allOpen: Boolean) {
+    val p = LocalPalette.current
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 46.dp).clickable(role = Role.Button, onClickLabel = "Back") { reading.back() }.padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(ToolPrevious, "Back to", Modifier.size(21.dp), tint = p.pageInk)
+            Text(reading.backTo, Modifier.padding(start = 10.dp, end = 6.dp), style = p.type.row.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        @Composable
+        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, act: (() -> Unit)?) = Box(
+            Modifier.width(46.dp).heightIn(min = 46.dp).clickable(enabled = act != null, role = Role.Button) { act?.invoke() }, contentAlignment = Alignment.Center,
+        ) { androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = p.pageInk.copy(alpha = if (act != null) 1f else 0.3f)) }
+        tool(if (allOpen) ToolFold else ToolUnfold, if (allOpen) "Fold all sections" else "Open all sections", sections)
+        reading.task?.let { tool(ToolTask, "Open this task's sheet", it) }
+        tool(ToolEdit, "Open in the Editor", reading.editor)
+        reading.home?.let { tool(ToolHome, "Back to the task", it) }
+    }
+}
+
+private val ToolTask by lazy { strokeIcon("Task", "M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5ZM8.5 12.5l2.5 2.5 4.5-5.5") }
+private val ToolEdit by lazy { strokeIcon("Edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
+private val ToolHome by lazy { strokeIcon("Home", "M5 5l14 14M19 5L5 19") }
 
 /** A Sessions section's links as tappable rows, newest last as Org keeps them. */
 @Composable

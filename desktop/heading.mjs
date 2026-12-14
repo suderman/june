@@ -5,7 +5,7 @@
 // (src/tools/org.ts read), with the revision the boards carry, so a page knows when its copy is stale.
 
 import { TASK_STATES } from "./shared/task-states.mjs";
-import { BOARD_EVENT, fromHeadingFile, mediaRefs, stampLabel } from "./board.mjs";
+import { BOARD_EVENT, fromHeadingFile, mediaRefs, stampLabel, threadBlocks } from "./board.mjs";
 
 // Kept here too, where the task page's callers have always found it.
 export { fromHeadingFile };
@@ -182,9 +182,10 @@ function unescapeBlockLine(line) {
 /**
  * The heading in TEXT (its subtree, heading line first), read for its page. Child headings nest by level; the direct
  * child named Dialog is split out as `dialog` (null when there is none), and the properties drawer and LOGBOOK as their
- * own fields, so neither shows again among the sections.
+ * own fields, so neither shows again among the sections. WHOLE keeps Dialog a section like any other, as a linked
+ * document's reader has it.
  */
-export function readHeading(text) {
+export function readHeading(text, whole) {
 	const lines = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
 	const head = headingLine(lines[0]);
 	if (!head) return null;
@@ -231,7 +232,7 @@ export function readHeading(text) {
 	const shape = (s) => ({ level: s.level, state: s.state, title: s.title, tags: s.tags, line: s.line, blocks: readBlocks(s.lines), children: s.children.map(shape) });
 	result.body = readBlocks(root.lines);
 	for (const child of root.children) {
-		if (result.dialog === null && child.level === head.level + 1 && child.title === "Dialog" && !child.state) {
+		if (!whole && result.dialog === null && child.level === head.level + 1 && child.title === "Dialog" && !child.state) {
 			result.dialog = parseDialog(dialogText(child));
 			result.dialogLine = child.line;
 		} else result.sections.push(shape(child));
@@ -284,6 +285,12 @@ export function orgRows(text) {
 	return out;
 }
 
+/** Emphasis of KIND over RUNS, the markup in it, through PUSH: one run of its plain words, or where it holds links, those links as they are with the words around them emphasized. */
+function emphasized(kind, runs, push) {
+	if (!runs.some((r) => r.kind === "link")) return push(kind, runs.map((r) => r.text).join(""));
+	for (const r of runs) if (r.kind === "link") push("link", r.text, r.target); else push(kind, r.text);
+}
+
 /**
  * Org inline markup as runs to draw: plain text, links ([[target][label]], [[target]] and bare http(s) URLs), and
  * =verbatim=, ~code~, *bold*, /italic/, +strike+ and _underline_ by Org's rules for where a marker may sit.
@@ -331,8 +338,7 @@ export function inlineRuns(text) {
 				flushPlain();
 				const inner = s.slice(i + 1, j);
 				if (kind === "verbatim" || kind === "code") push(kind, inner);
-				// Emphasis may hold links and other markup; it is drawn as one run of its plain words.
-				else push(kind, inlineRuns(inner).map((r) => r.text).join(""));
+				else emphasized(kind, inlineRuns(inner), push);
 				i = j + 1;
 				continue;
 			}
@@ -449,16 +455,19 @@ export function initialView(from, hasDialog, asked, last) {
 	return "task";
 }
 
-/** A block's text as runs to draw, and its list items' too, all through the blocks of sections and their children. */
-
-function withRuns(blocks, dir) {
-	const runs = (text) => {
+/**
+ * Blocks with their text as runs to draw, list items' and table cells' too, all through the blocks of sections and
+ * their children. READ turns text into runs (a document's, documentPage); without it, Org's, links starting from DIR.
+ */
+function withRuns(blocks, dir, read) {
+	const runs = read ?? ((text) => {
 		const r = inlineRuns(text);
 		if (dir) for (const run of r) if (run.kind === "link") run.target = fromHeadingFile(run.target, dir);
 		return r;
-	};
+	});
 	for (const b of blocks) {
 		if (b.kind === "para") { b.runs = runs(b.text); b.media = mediaRefs(b.text, dir); }
+		if (b.kind === "quote") b.runs = runs(b.text);
 		if (b.kind === "list") for (const item of b.items) { item.runs = runs(item.text); item.media = mediaRefs(item.text, dir); }
 		if (b.kind === "table") b.cells = b.rows.map((row) => row.map((cell) => runs(cell)));
 	}
@@ -477,6 +486,11 @@ function blockLinks(blocks) {
 	return links;
 }
 
+/** The first link in a BLOCK, or "". */
+export function firstLink(block) {
+	return block ? blockLinks([block])[0]?.target ?? "" : "";
+}
+
 // Org's own progress cookie, [2/4] or [50%].
 const COOKIE = /[ \t]*\[(?:\d+\/\d+|\d+%)\][ \t]*/g;
 
@@ -493,16 +507,18 @@ function sectionKeys(sections, path) {
 	});
 }
 
-function sectionRuns(section, key, dir) {
+const plain = (runs) => runs.map((r) => r.text).join("");
+
+function sectionRuns(section, key, dir, read) {
 	section.key = key;
-	// The cookie is drawn from the items themselves.
-	section.label = section.title.replace(COOKIE, " ").trim();
-	withRuns(section.blocks, dir);
+	// The cookie is drawn from the items themselves, and the title as its words, a link's by its label.
+	section.label = plain((read ?? inlineRuns)(section.title.replace(COOKIE, " ").trim()));
+	withRuns(section.blocks, dir, read);
 	const stats = checkStats(section.blocks, section.children);
 	section.done = stats.done;
 	section.all = stats.all;
 	const keys = sectionKeys(section.children, key + "\n");
-	section.children.forEach((child, i) => sectionRuns(child, keys[i], dir));
+	section.children.forEach((child, i) => sectionRuns(child, keys[i], dir, read));
 	return section;
 }
 
@@ -539,4 +555,247 @@ export function taskPage(text, user, roster, today, dir) {
 		item.links = blockLinks(item.blocks);
 	}
 	return h;
+}
+
+/**
+ * The link to read on the sheet when TARGET names an Org or Markdown document (Jon, 2026-12-14: while reviewing he
+ * stays on the sheet): file:PATH.org or .md, with what to find in it after ::, or an Org heading's id:. "" for any
+ * other link, which goes where it always has.
+ */
+export function documentLink(target) {
+	const t = String(target ?? "").replace(/^file:\/\/(?=\/)/, "file:");
+	if (/^id:[0-9A-Za-z][0-9A-Za-z-]{7,63}$/.test(t)) return t;
+	return /^file:(?:~\/|\/)[^\n]*?\.(?:org|md|markdown)(?:::.*)?$/i.test(t) ? t : "";
+}
+
+/** A document link's file name, for the trail before it is read; "" for an id:. */
+export function documentName(link) {
+	const path = String(link ?? "").replace(/^file:/, "").replace(/::.*$/, "");
+	return /^id:/.test(path) ? "" : path.slice(path.lastIndexOf("/") + 1);
+}
+
+/**
+ * Where a link in the document at PATH (its folder DIR) goes, as a link the sheet follows: a relative file, Org's
+ * *Heading and #id in the same file, and Markdown's path#anchor and #anchor.
+ */
+function documentTarget(target, path, dir, md) {
+	let t = String(target ?? "");
+	if (md) {
+		if (/^#/.test(t)) return "file:" + path + "::" + t;
+		if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^file:/i.test(t)) return t;
+		t = t.replace(/^file:(\/\/(?=\/))?/i, "");
+		try { t = decodeURIComponent(t); } catch (e) {}
+		const at = t.indexOf("#");
+		return fromHeadingFile("file:" + (at > 0 ? t.slice(0, at) + "::" + t.slice(at) : t), dir);
+	}
+	if (/^[*#]/.test(t)) return "file:" + path + "::" + t;
+	if (/^(\.\.?\/|~\/|\/)/.test(t)) t = "file:" + t;
+	return fromHeadingFile(t, dir);
+}
+
+const MD_INLINE = new RegExp([
+	"(`+)([\\s\\S]*?[^`])\\1(?!`)", // 1, 2: code
+	"!?\\[((?:[^\\[\\]]|\\[[^\\]]*\\](?:\\([^)]*\\))?)*)\\]\\(\\s*<?([^\\s)>]+)>?(?:\\s+[\"'][^\"']*[\"'])?\\s*\\)", // 3, 4: a link or picture
+	"\\*\\*([^\\s*](?:[\\s\\S]*?[^\\s])?)\\*\\*(?!\\*)", // 5: bold
+	"__([^\\s_](?:[\\s\\S]*?[^\\s])?)__", // 6
+	"~~([^\\s~](?:[\\s\\S]*?[^\\s])?)~~", // 7: struck
+	"\\*([^\\s*](?:[^*]*[^\\s*])?)\\*", // 8: italic
+	"_([^\\s_](?:[^_]*[^\\s_])?)_", // 9
+	"\\\\([\\\\`*_{}\\[\\]()#+.!|<>~-])", // 10: an escape
+].join("|"), "gi");
+
+const HTML_TAG = /<\/?(?:p|div|img|a|b|i|strong|em|sub|sup|kbd|details|summary|span|center|picture|source|h[1-6])(?:\s[^>]*)?\/?>/gi;
+
+/** Markdown's inline markup as the runs inlineRuns gives Org's. */
+export function markdownRuns(text) {
+	const s = String(text ?? "");
+	const runs = [];
+	const push = (kind, t, target) => {
+		if (t === "") return;
+		const last = runs[runs.length - 1];
+		if (kind === "text" && last && last.kind === "text") last.text += t;
+		else runs.push(target === undefined ? { kind, text: t } : { kind, text: t, target });
+	};
+	// Plain words, their bare URLs made links, a <br> a break and other tags left out: on their own, since in one pattern
+	// with the rest Qt's engine misses them.
+	const words = (raw) => {
+		const t = raw.replace(/<br\s*\/?>/gi, "\n").replace(HTML_TAG, "");
+		const url = /<(https?:[^>\s]+)>|https?:\/\/[^\s<>"\]]+/g;
+		let from = 0;
+		let m;
+		while ((m = url.exec(t)) !== null) {
+			const found = m[1] ?? m[0].replace(/[.,;:!?)]+$/, "");
+			push("text", t.slice(from, m.index));
+			push("link", found, found);
+			from = url.lastIndex = m.index + (m[1] === undefined ? found.length : m[0].length);
+		}
+		push("text", t.slice(from));
+	};
+	const re = new RegExp(MD_INLINE.source, "gi");
+	let from = 0;
+	let m;
+	while ((m = re.exec(s)) !== null) {
+		const at = m.index;
+		// snake_case and 2*3*4 are words, not emphasis.
+		const word = (c) => c !== undefined && /[\w]/.test(c);
+		if ((m[6] ?? m[8] ?? m[9]) !== undefined && (word(s[at - 1]) || word(s[at + m[0].length]))) { re.lastIndex = at + 1; continue; }
+		words(s.slice(from, at));
+		if (m[2] !== undefined) push("code", m[2].replace(/^ (.*) $/, "$1"));
+		else if (m[4] !== undefined) push("link", plain(markdownRuns(m[3])) || m[4], m[4]);
+		else if ((m[5] ?? m[6]) !== undefined) emphasized("bold", markdownRuns(m[5] ?? m[6]), push);
+		else if (m[7] !== undefined) emphasized("strike", markdownRuns(m[7]), push);
+		else if ((m[8] ?? m[9]) !== undefined) emphasized("italic", markdownRuns(m[8] ?? m[9]), push);
+		else if (m[10] !== undefined) push("text", m[10]);
+		from = re.lastIndex = at + m[0].length;
+	}
+	words(s.slice(from));
+	return runs;
+}
+
+/** A Markdown TEXT as readHeading reads Org's: { title, body, sections }, in the same blocks; title "" when it has none. */
+function readMarkdown(text) {
+	let lines = String(text ?? "").split("\n");
+	const body = [];
+	// Front matter, as skills have it, folds away as a drawer does.
+	if (lines[0]?.trim() === "---") {
+		const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(l));
+		if (end > 0) { body.push({ kind: "drawer", name: "front matter", text: lines.slice(1, end).join("\n"), line: 0 }); lines = lines.slice(end + 1); }
+	}
+	const refs = {};
+	let fence = "";
+	const out = [];
+	for (const line of lines) {
+		const mark = /^\s*(```|~~~)/.exec(line);
+		if (mark) { if (fence === "") fence = mark[1]; else if (fence === mark[1]) fence = ""; out.push(line); continue; }
+		if (fence !== "") { out.push(line); continue; }
+		const ref = /^\s{0,3}\[([^\]^]+)\]:\s+<?(\S+?)>?(?:\s+["'(].*)?$/.exec(line);
+		if (ref) { refs[ref[1].toLowerCase()] = ref[2]; continue; }
+		// A heading underlined with === or ---.
+		const under = /^\s{0,3}(=+|-{2,})\s*$/.exec(line);
+		const above = out[out.length - 1] ?? "";
+		if (under && above.trim() !== "" && !/^\s*([-+*>|#]|\d+[.)]\s)/.test(above)) { out[out.length - 1] = (under[1][0] === "=" ? "# " : "## ") + above.trim(); continue; }
+		out.push(line);
+	}
+	const named = (t) => Object.keys(refs).length === 0 ? t : t.replace(/\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![(:\[])/g, (all, label, ref) => {
+		const url = refs[(ref || label).toLowerCase()];
+		return url === undefined ? all : "[" + label + "](" + url + ")";
+	});
+	const root = { level: 0, blocks: body, children: [] };
+	const stack = [root];
+	for (const b of threadBlocks(out.join("\n").replace(/<!--[\s\S]*?-->/g, ""), false)) {
+		if (b.kind === "heading") {
+			const section = { level: b.level, state: "", title: named(b.text), tags: [], line: 0, blocks: [], children: [] };
+			while (stack.length > 1 && stack[stack.length - 1].level >= b.level) stack.pop();
+			stack[stack.length - 1].children.push(section);
+			stack.push(section);
+			continue;
+		}
+		const to = stack[stack.length - 1].blocks;
+		if (b.kind === "list") to.push({ kind: "list", ordered: b.items.some((x) => x.ordered), line: 0, items: b.items.map((x) => ({ text: named(x.text), check: x.check === "" ? null : x.check === "part" ? "partial" : x.check === "done", depth: x.depth - 1, indent: x.indent, ordered: x.ordered, mark: x.ordered ? x.mark : "•", line: 0 })) });
+		else if (b.kind === "table") to.push({ kind: "table", rows: b.head.concat(b.rows).map((r) => r.map(named)), line: 0 });
+		else if (b.kind === "code") to.push({ kind: "src", lang: b.lang, text: b.text, line: 0 });
+		else to.push(b.kind === "rule" ? { kind: "rule", line: 0 } : { kind: b.kind, text: named(b.text), line: 0 });
+	}
+	// One heading over everything is the document's title, not a section to open.
+	if (root.children.length === 1 && root.blocks.every((b) => b.kind === "drawer")) {
+		const top = root.children[0];
+		return { title: top.title, body: root.blocks.concat(top.blocks), sections: top.children };
+	}
+	return { title: "", body: root.blocks, sections: root.children };
+}
+
+/** Longer than this, a document opens with its sections folded, as its own contents page. */
+const DOCUMENT_OPEN = 24000;
+
+/**
+ * A linked document for the sheet's desk, from the daemon's `document` REPLY: { title, state, name, path, note, done,
+ * all, body, sections, start }, the body and sections as a task's page has them (taskPage), and START the keys of the
+ * sections it opens with. Its links start from its own folder, and the ones to its own headings name its file. What
+ * Org keeps for itself (settings lines, property and log drawers) is left out; Emacs shows it.
+ */
+export function documentPage(reply) {
+	const md = reply?.format === "md";
+	const path = String(reply?.path ?? "");
+	const dir = String(reply?.dir ?? "");
+	const text = String(reply?.text ?? "");
+	const name = documentName("file:" + path);
+	const inline = md ? markdownRuns : inlineRuns;
+	const runs = (t) => {
+		const r = inline(t);
+		for (const run of r) if (run.kind === "link") run.target = documentTarget(run.target, path, dir, md);
+		return r;
+	};
+	let title = "";
+	let state = "";
+	let read;
+	if (md) { read = readMarkdown(text); title = read.title; }
+	else {
+		const heading = reply?.line !== undefined && reply?.line !== null;
+		// A whole file reads as one heading over its own, each a level down.
+		read = readHeading(heading ? text : "* file\n" + text.replace(/^(\*+) /gm, "*$1 "), true) ?? { body: [], sections: [] };
+		if (heading) { title = read.title ?? ""; state = read.state ?? ""; }
+		else title = (/^[ \t]*#\+title:[ \t]*(.+?)[ \t]*$/im.exec(text) ?? [])[1] ?? "";
+		const kept = (b) => !(b.kind === "keyword" && !/^#\+caption:/i.test(b.text)) && !(b.kind === "drawer" && /^(properties|logbook)$/i.test(b.name));
+		const tidy = (s) => { s.blocks = s.blocks.filter(kept); s.children.forEach(tidy); };
+		read.body = read.body.filter(kept);
+		read.sections.forEach(tidy);
+	}
+	withRuns(read.body, dir, runs);
+	const keys = sectionKeys(read.sections, "");
+	read.sections.forEach((s, i) => sectionRuns(s, keys[i], dir, runs));
+	const start = [];
+	const open = (s) => { start.push(s.key); s.children.forEach(open); };
+	if (text.length <= DOCUMENT_OPEN) read.sections.forEach(open);
+	else if (read.sections.length === 1) start.push(read.sections[0].key);
+	const all = checkStats(read.body, read.sections);
+	const missing = reply?.missing ? "“" + String(reply.missing).replace(/^[*#]/, "") + "” is not in " + name + " now; this is all of it." : "";
+	return {
+		title: plain(inline(title.replace(COOKIE, " ").trim())) || name, state, name, path, done: all.done, all: all.all,
+		note: [missing, reply?.outlined ? "Too long to show whole: pick a heading." : ""].filter(Boolean).join(" "),
+		body: read.body, sections: read.sections, start,
+	};
+}
+
+/** Where a link goes, in a few words: the heading it names, else its file, for the trail and the history menus. */
+export function linkName(link) {
+	const heading = /::\*(.+)$/.exec(String(link ?? ""));
+	if (heading) return heading[1].split("/").pop().trim();
+	return documentName(link) || "a linked heading";
+}
+
+/**
+ * The documents read on a sheet's desk, one inside another (Jon, 2026-12-14: "multiple levels of linked org documents"),
+ * kept as one string so a window's place and the phone's saved state hold it as they are: "" when the desk shows its
+ * task, else { from, docs } with the tab the first link was followed from and each { link, host }, the newest last.
+ */
+export function trailOf(trail) {
+	try {
+		const t = JSON.parse(String(trail || "{}"));
+		return { from: t.from === "dialog" ? "dialog" : "task", docs: Array.isArray(t.docs) ? t.docs.filter((d) => d && typeof d.link === "string") : [] };
+	} catch (e) {
+		return { from: "task", docs: [] };
+	}
+}
+
+/** TRAIL a level deeper, at LINK, looked for first on HOST; FROM is the tab it was followed from. The same link again is the same level. */
+export function trailInto(trail, link, host, from) {
+	const t = trailOf(trail);
+	const last = t.docs[t.docs.length - 1];
+	if (last && last.link === link) return String(trail);
+	return JSON.stringify({ from: t.docs.length > 0 ? t.from : from, docs: t.docs.concat([{ link, host: host || "" }]) });
+}
+
+/** TRAIL one level back; "" once that is the task. */
+export function trailBack(trail) {
+	const t = trailOf(trail);
+	return t.docs.length < 2 ? "" : JSON.stringify({ from: t.from, docs: t.docs.slice(0, -1) });
+}
+
+/** A table block's CELLS (withRuns) as rich text, its lines in EDGE and its links in LINK (#rrggbb colours): its first row bold, cells wrapping. */
+export function tableHtml(cells, edge, link) {
+	const hex = (c) => /^#[0-9a-f]{6}$/i.test(String(c ?? ""));
+	const colour = hex(edge) ? "; border-color:" + edge : "";
+	const inked = (html) => hex(link) ? html.replace(/<a href=/g, "<a style=\"color:" + link + "\" href=") : html;
+	const row = (r, tag) => "<tr>" + r.map((c) => "<" + tag + " align=\"left\" valign=\"top\">" + inked(runsHtml(c)) + "</" + tag + ">").join("") + "</tr>";
+	return "<table border=\"1\" cellspacing=\"0\" cellpadding=\"5\" style=\"border-collapse:collapse; border-style:solid" + colour + "\">" + (cells ?? []).map((r, i) => row(r, i === 0 ? "th" : "td")).join("") + "</table>";
 }

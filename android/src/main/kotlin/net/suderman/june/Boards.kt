@@ -507,19 +507,49 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     var viewing by remember(PageSlots.of(key)) { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     val stamp = link.pictureStamp
     val mediaPath = link.mediaPath
-    val taskHost = d?.optString("host") ?: ""
+    // The documents the desk reads in place of its task (Trail, Nav.kt; Jon, 2026-12-14: reviewing, he stays on the
+    // sheet), part of the place, so the system's back goes up a level. TABS is the sheet's tab now and the one it
+    // opened on, so following a link and going back turn it in the same step.
+    val nav = LocalNav.current?.takeIf { viewPart.isNotEmpty() }
+    val docsPart = viewPart.removeSuffix("View") + "Docs"
+    val trail = nav?.parts?.get(docsPart) ?: ""
+    val tabs = remember { SheetTabs() }
+    val docs = remember(trail) { Trail.docs(trail) }
+    val docAt = docs.lastOrNull()
+    val docReply = docAt?.let { link.documents[link.documentSlot(it.optString("link"), it.optString("host"))] }
+    // Each document as the desk draws it, kept while the page is up: back finds it whole, so its place holds.
+    val docPages = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<JSONObject, JSONObject>>() }
+    val docShowing = LocalSheetSlot.current?.cover?.showing != false
+    // Read again whenever the sheet comes back on show: the Editor may have changed it.
+    LaunchedEffect(trail, link.documentSupported, link.status is LinkStatus.Linked, docShowing) { if (docShowing) docAt?.let { link.fetchDocument(it.optString("link"), it.optString("host")) } }
+    LaunchedEffect(docReply) {
+        val r = docReply?.takeIf { !it.has("error") } ?: return@LaunchedEffect
+        val of = docAt.optString("link")
+        if (docPages[of]?.first !== r) runCatching { JSONObject(decisions.call("heading.documentPage", r)) }.getOrNull()?.let { docPages[of] = r to it }
+    }
+    val turnTab: (String) -> Unit = { to -> if (to == tabs.opening) nav?.parts?.remove(viewPart) else nav?.parts?.put(viewPart, to) }
+    val taskHost = docReply?.optString("host")?.ifEmpty { null } ?: d?.optString("host") ?: ""
     val media = remember(stamp, mediaPath, taskHost) {
         if (stamp == null || mediaPath == null) null
         else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), taskHost) { set, at -> viewing = set to at }
     }
     val scope = rememberCoroutineScope()
-    val open = remember(media, outside) {
+    val open = remember(media, outside, nav, docsPart, taskHost) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
-                if (media == null || !uri.startsWith("file:")) return outside.openUri(uri)
+                if (!uri.startsWith("file:") && !uri.startsWith("id:")) return outside.openUri(uri)
                 scope.launch {
-                    val ref = runCatching { JSONArray(decisions.call("board.mediaRefs", "[[$uri]]")).optJSONObject(0) }.getOrNull()
-                    if (ref != null) viewing = listOf(media.previewing(ref)) to 0 else outside.openUri(uri)
+                    val doc = if (nav == null || !link.documentSupported) "" else runCatching { JSONArray("[" + decisions.call("heading.documentLink", uri) + "]").optString(0) }.getOrDefault("")
+                    if (nav != null && doc.isNotEmpty()) {
+                        val was = nav.parts[docsPart]
+                        val next = Trail.into(was, doc, taskHost, tabs.at)
+                        // A link followed opens at its top; only back returns to a place.
+                        if (next != was) tabs.lists.remove(next)
+                        nav.parts[docsPart] = next
+                        return@launch turnTab("task")
+                    }
+                    val ref = if (media == null) null else runCatching { JSONArray(decisions.call("board.mediaRefs", "[[$uri]]")).optJSONObject(0) }.getOrNull()
+                    if (ref != null && media != null) viewing = listOf(media.previewing(ref)) to 0 else outside.openUri(uri)
                 }
             }
         }
@@ -567,6 +597,25 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         notice = if (noticeKey == key || noticeKey == k) noticeText else "", canUndo = link.taskUndo != null,
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
+        tabs = tabs,
+        reading = if (docAt == null || nav == null) null else Reading(
+            trail = trail, link = docAt.optString("link"),
+            page = if (docReply?.has("error") == true) null else docPages[docAt.optString("link")]?.second, line = docReply?.has("line") == true,
+            note = when {
+                docReply == null && docAt.optString("link") !in docPages -> if (link.status is LinkStatus.Linked) "Reading it…" else "Reading it needs a connection."
+                docReply?.has("error") == true -> "Couldn't read it: " + docReply.optString("error")
+                else -> ""
+            },
+            backTo = if (docs.size > 1) docs[docs.size - 2].optString("link").let { l -> docPages[l]?.second?.optString("title") ?: Trail.name(l) } else (d?.optString("title") ?: ""),
+            back = {
+                val from = Trail.from(trail)
+                val up = Trail.back(trail)
+                if (up.isEmpty()) { nav.parts.remove(docsPart); turnTab(from) } else nav.parts[docsPart] = up
+            },
+            home = if (docs.size > 1) ({ nav.parts.remove(docsPart) }) else null,
+            task = docReply?.optString("task")?.takeIf { it.isNotEmpty() }?.let { to -> { outside.openUri(to) } },
+            editor = docReply?.optString("edit")?.takeIf { it.isNotEmpty() }?.let { to -> { if (!link.editInTerminal(to)) outside.openUri(to) } },
+        ),
         from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip, home = home,
         watched = link.watchHeld[k] ?: (d?.optString("id")?.let { it.isNotEmpty() && it in link.watchedIds } ?: false), hasNext = hasNext,
         // Its view, when moved from the one it opened on, is part of the place (Nav.kt, VIEW_PART): a step back or

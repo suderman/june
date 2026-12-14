@@ -8,7 +8,7 @@ import { fauxProvider } from "@earendil-works/pi-ai";
 import { Boards, loadAgenda, type Task } from "../src/board.ts";
 import { headingOf, type TaskEdit, TaskEdits } from "../src/board-edit.ts";
 import { Client } from "../src/protocol.ts";
-import { fromHome } from "../src/daemon.ts";
+import { fromHome } from "../src/document.ts";
 import { createLogger } from "../src/runtime.ts";
 import { Herdr, runProcess } from "../src/tools/herdr.ts";
 import { openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
@@ -375,6 +375,45 @@ test("a client reads a task's whole heading by key, with the boards' revision, a
 	assert.equal((await client.request({ op: "heading", requestId: randomUUID(), key: "id:gone" })).type, "error");
 	// Nothing was written.
 	assert.match(await readFile(file, "utf8"), /Thanks\.\n\* TODO Next\n$/);
+});
+
+test("a client reads a document a task links, with the Editor's link and the boards' task when it is one", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const root = join(tmp.dir, "org");
+	await mkdir(root, { recursive: true });
+	const file = join(root, "w.org");
+	const id = "11111111-2222-3333-4444-555555555555";
+	const old = "99999999-2222-3333-4444-555555555555";
+	await writeFile(file, `#+TITLE: Fixture\n\n* EVAL Prototype\n:PROPERTIES:\n:ID: ${id}\n:END:\nBody.\n* Plain\n`);
+	await writeFile(join(root, "archive.org"), `* DONE Long gone\n:PROPERTIES:\n:ID: ${old}\n:END:\nOld.\n`);
+	const raw = () => ({ today: "2026-12-05", days: [{ date: "2026-12-05", entries: [] }], tasks: { [`id:${id}`]: { file, line: 3, level: 1, title: "Prototype", state: "EVAL", id, tags: [], path: [], sessions: [], revision: "r" } } });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()) });
+	await openTestDaemon({ ...tmp, config: { org: { ...config.org, root } }, faux: fauxProvider(), boards });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const ask = async (link: string) => { const r = await client.request({ op: "document", requestId: randomUUID(), link }); return r.type === "document" ? r : { error: r.type === "error" ? r.message : r.type }; };
+	const at = `file:${fromHome(file)}`;
+	const whole = await ask(at);
+	assert.ok(!("error" in whole));
+	assert.deepEqual([whole.link, whole.edit, whole.task, whole.format], [at, at, undefined, "org"]);
+	for (const link of [`id:${id}`, `${at}::*Prototype`]) {
+		const one = await ask(link);
+		assert.ok(!("error" in one));
+		assert.deepEqual([one.line, one.task, one.edit, one.text.split("\n")[0]], [3, `id:${id}`, `${at}::3`, "* EVAL Prototype"], link);
+	}
+	const plain = await ask(`${at}::*Plain`);
+	assert.ok(!("error" in plain) && plain.line === 8 && plain.task === undefined, "a heading that is no task");
+	// Finished tasks move to the archive beside their file; a link to one still reads.
+	for (const link of [`id:${old}`, `${at}::*Long gone`]) {
+		const gone = await ask(link);
+		assert.ok(!("error" in gone));
+		assert.deepEqual([gone.path.split("/").at(-1), gone.line], ["archive.org", 1], link);
+	}
+	assert.match(String(((await ask("id:00000000-2222-3333-4444-555555555555")) as { error: string }).error), /No Org heading has that ID/);
+	assert.match(String(((await ask(`file:${root}/gone.org`)) as { error: string }).error), /Couldn't find gone\.org/);
+	assert.match(String(((await ask("file:/etc/passwd")) as { error: string }).error), /Only an Org or Markdown/);
 });
 
 test("a client finds tasks by their words, each with its board key when the agenda has it", async (t) => {

@@ -178,9 +178,9 @@ export class Org {
 	}
 
 	/** ripgrep matches as { path, line, text }. Exit status 1 (no matches) is an empty result. */
-	async grep(pattern: string, options: { fixed?: boolean; dir?: string; limit?: number; perFile?: number } = {}) {
+	async grep(pattern: string, options: { fixed?: boolean; dir?: string; limit?: number; perFile?: number; archives?: boolean } = {}) {
 		const argv = ["rg", "--json", "--ignore-case", "--max-count", String(options.perFile ?? 50), "--glob", "*.org"];
-		for (const glob of EXCLUDE) argv.push("--glob", glob);
+		for (const glob of options.archives ? EXCLUDE.filter((g) => !g.includes("archive")) : EXCLUDE) argv.push("--glob", glob);
 		if (options.fixed !== false) argv.push("--fixed-strings");
 		argv.push("--", pattern, options.dir ?? this.#root);
 		// Exit 1 is no match; exit 2 with output means some files were unreadable but others matched.

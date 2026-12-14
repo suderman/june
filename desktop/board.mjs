@@ -826,7 +826,7 @@ function tableOf(lines) {
 /**
  * A thread message as blocks, read as Org (ORG) or Markdown: { kind: "heading", level, text }, "para" and "quote"
  * (hard-wrapped lines joined, as both formats mean them), "list" with items { depth, ordered, check, text } (a wrapped
- * item's continuation lines joined into it), "code" (``` or #+begin_src and other #+begin blocks), "table" (as
+ * item's continuation lines joined into it), "code" with its lang (``` or #+begin_src and other #+begin blocks), "table" (as
  * tableOf) and "rule". Org's other #+ lines, comments and drawers are left out. Texts keep their inline markup.
  */
 export function threadBlocks(text, org) {
@@ -859,7 +859,7 @@ export function threadBlocks(text, org) {
 			if (begin && /^quote$/i.test(begin[1])) blocks.push({ kind: "quote", text: body.map((l) => l.trim()).filter(Boolean).join(" ") });
 			else {
 				const cut = body.filter((l) => l.trim() !== "").reduce((n, l) => Math.min(n, indentOf(l)), Infinity);
-				blocks.push({ kind: "code", text: body.map((l) => (Number.isFinite(cut) ? l.slice(Math.min(cut, indentOf(l))) : l)).join("\n") });
+				blocks.push({ kind: "code", lang: (begin ? /^src$/i.test(begin[1]) ? /^\s*#\+begin_src\s+(\S+)/i.exec(raw) : null : /^\s*(?:`{3,}|~{3,})\s*([\w+#.-]+)/.exec(raw))?.[1] ?? "", text: body.map((l) => (Number.isFinite(cut) ? l.slice(Math.min(cut, indentOf(l))) : l)).join("\n") });
 			}
 			blank = true;
 			continue;
@@ -898,7 +898,7 @@ export function threadBlocks(text, org) {
 			while (indents.length > 0 && indent < indents[indents.length - 1]) indents.pop();
 			if (indents.length === 0 || indent > indents[indents.length - 1]) indents.push(indent);
 			const check = /^\[([ xX-])\]\s+(.*)$/.exec(item[3]);
-			list.items.push({ depth: indents.length, ordered: /\d/.test(item[2]), check: check ? (check[1] === " " ? "todo" : check[1] === "-" ? "part" : "done") : "", text: check ? check[2] : item[3], indent });
+			list.items.push({ depth: indents.length, ordered: /\d/.test(item[2]), mark: item[2], check: check ? (check[1] === " " ? "todo" : check[1] === "-" ? "part" : "done") : "", text: check ? check[2] : item[3], indent });
 			continue;
 		}
 		if (list) {

@@ -1252,6 +1252,31 @@ ShellRoot {
     const next = Object.assign({}, headings); next[key] = value; headings = next;
     if (headingAgain[key]) { delete headingAgain[key]; fetchHeading(key); }
   }
+  // Documents a task links, read on its sheet (src/document.ts), by host and link: the daemon's reply, or { error }. A
+  // read that finds the same words keeps the object it had, so the page showing it is not drawn again.
+  readonly property bool documentSupported: linked && (features ?? []).indexOf("document") >= 0
+  property var documents: ({})
+  property var documentAsks: ({})
+  function documentSlot(link, host) { return (host ?? "") + "\n" + link; }
+  function fetchDocument(link, host) {
+    const slot = documentSlot(link, host);
+    if (Object.values(documentAsks).indexOf(slot) >= 0) return;
+    const id = rid();
+    if (!documentSupported || !send({ op: "document", requestId: id, link: link, host: host ?? "" })) return;
+    const a = Object.assign({}, documentAsks); a[id] = slot; documentAsks = a;
+  }
+  function documentAnswered(id, reply) {
+    const slot = documentAsks[id];
+    const a = Object.assign({}, documentAsks); delete a[id]; documentAsks = a;
+    const value = reply.type === "error" ? { error: reply.message || "not read" } : Object.assign({}, reply, { requestId: "" });
+    if (documents[slot] !== undefined && JSON.stringify(documents[slot]) === JSON.stringify(value)) return;
+    const next = Object.assign({}, documents);
+    delete next[slot]; next[slot] = value;
+    // The last forty read.
+    const slots = Object.keys(next);
+    for (let i = 0; i < slots.length - 40; i++) delete next[slots[i]];
+    documents = next;
+  }
   // The desk's find (ProjectsBoard.qml): the daemon's answer for the last words asked, { query, results, more }, and
   // the request on its way, whose answer alone is kept; an older daemon without "find" answers nothing.
   property var found: null
@@ -1413,6 +1438,7 @@ ShellRoot {
       // typed again, since they may have been.
       threadAsks = ({});
       threadAgain = ({});
+      documentAsks = ({});
       for (const id in sayAsks) sayAsks[id].done(false, "the link dropped; look at the session before sending again");
       sayAsks = ({});
       activityAsks = ({});
@@ -1556,6 +1582,7 @@ ShellRoot {
       return;
     }
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if ((reply.type === "document" || reply.type === "error") && reply.requestId !== undefined && documentAsks[reply.requestId] !== undefined) { documentAnswered(reply.requestId, reply); return; }
     if ((reply.type === "activity" || reply.type === "error") && reply.requestId !== undefined && activityAsks[reply.requestId] !== undefined) { activityAnswered(reply.requestId, reply); return; }
     if ((reply.type === "thread" || reply.type === "error") && reply.requestId !== undefined && threadAsks[reply.requestId] !== undefined) { threadAnswered(reply.requestId, reply); return; }
     if ((reply.type === "say" || reply.type === "error") && reply.requestId !== undefined && sayAsks[reply.requestId] !== undefined) {
