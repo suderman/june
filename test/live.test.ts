@@ -117,12 +117,19 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	assert.deepEqual(made, []);
 	await at(581);
 	assert.deepEqual(made, ["eval:working"]);
+	// Finishing one task, a session linked from another too is at that one, still in the same turn.
+	made.length = 0;
+	list = [task("eval", "EVAL"), task("second", "EVAL")];
+	workers = [worker("second")];
+	await at(583);
+	await at(604);
+	assert.deepEqual(made, []);
 	// A state set meanwhile by an org-edit that does not know LIVE_FROM is kept, and the note taken off.
 	made.length = 0;
 	list = [task("eval", "HOLD", { liveFrom: "EVAL" })];
 	workers = [worker("eval", "idle")];
-	await at(600);
-	await at(621);
+	await at(605);
+	await at(626);
 	assert.deepEqual(made, ["eval:rest"]);
 	// A session on a host out of reach cannot be seen to stop.
 	made.length = 0;

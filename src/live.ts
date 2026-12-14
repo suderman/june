@@ -47,7 +47,7 @@ export function liveChanges(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, 
 const FROM = new Set(["TODO", "EVAL", "HOLD"]);
 
 /**
- * What she has seen of the turn on a task: its STATE then, and SINCE when, while the turn ran. A turn SEEN to start
+ * What she has seen of the turn on a task: its STATE, and SINCE when, while the turn ran. A turn SEEN to start
  * found the task in that state; one already running, or whose agent changed the state, may be writing its last words
  * after an EVAL of its own, so that is given longer before it counts as still at work.
  */
@@ -58,7 +58,8 @@ export class LiveTags {
 	readonly #turns = new Map<string, Turn>();
 	/** Tasks to put back, since when, and whether it was asked for. */
 	readonly #rests = new Map<string, { since: number; asked?: number }>();
-	#looked = false;
+	/** The sessions in a turn when she last looked; undefined before the first look. */
+	#sessions?: Set<string>;
 	#soon?: NodeJS.Timeout;
 	/** Each change seen and since when; made once it has held for settleMs. */
 	readonly #pending = new Map<string, { on: boolean; since: number }>();
@@ -111,6 +112,12 @@ export class LiveTags {
 		// A session waiting on its own permission dialog is still in its turn.
 		const busy = at(["working", "blocked"]);
 		const down = new Set(agents.hosts.filter((h) => !h.ok).map((h) => h.host));
+		// A task whose session she saw at rest, and now at work, is at the start of its turn. One session may be linked
+		// from several tasks, and turns to another as it finishes one: that is the same turn.
+		const name = (w: Agents["workers"][number]) => `${w.host}|${w.terminal}`;
+		const before = this.#sessions;
+		this.#sessions = new Set(agents.workers.filter((w) => w.status === "working" || w.status === "blocked").map(name));
+		const began = (key: string) => before !== undefined && !agents.workers.some((w) => w.taskKey === key && w.status === "working" && before.has(name(w)));
 		let next = Number.POSITIVE_INFINITY;
 		const due = (since: number, ms: number) => { const left = since + ms - now; if (left > 0) next = Math.min(next, left); return left <= 0; };
 		// Asked and not yet on the agenda: five minutes at most. A refusal waits as long; the dispatcher's lock, for the next look.
@@ -132,11 +139,10 @@ export class LiveTags {
 			if (!task) continue;
 			const state = task.state ?? "";
 			let turn = this.#turns.get(key);
-			if (turn === undefined || turn.state !== state) this.#turns.set(key, (turn = { state, since: now, seen: turn === undefined && this.#looked }));
+			if (turn === undefined || turn.state !== state) this.#turns.set(key, (turn = { state, since: now, seen: turn === undefined && began(key) }));
 			if (!FROM.has(state) || task.protected || task.devReview || task.reviewPhase !== undefined || task.reviewParent !== undefined) continue;
 			if (due(turn.since, turn.seen ? this.#o.turnMs : this.#o.lateMs)) await edit(task, true, turn);
 		}
-		this.#looked = true;
 		const over = Object.values(agenda.tasks).filter((t) => t.liveFrom !== undefined && !t.protected && (t.state !== "PROG" || !busy.has(t.key)) &&
 			// Its session is on a host out of reach, so whether its turn is over cannot be seen.
 			(t.state !== "PROG" || !t.sessions.some((link) => down.has(/^herdr:([^/]+)\//.exec(link)?.[1] ?? ""))));
