@@ -512,7 +512,19 @@ ShellRoot {
   Timer { id: rosterNoticeFade; interval: 4000; onTriggered: if (root.rosterNotice.text === "saved") root.rosterNotice = { text: "", busy: false, seq: root.rosterNotice.seq + 1, saved: "", deleted: false } }
   property bool agentsFetching: false
   function setPending(next) { pendingEdits = next; }
+  // The watch star on a task's sheet (op watch): June follows the task, or stops. Drawn at once as asked (watchHeld)
+  // until the daemon answers, by which time the view state's follows say so; the toast says which.
+  property var watchHeld: ({})
+  property var watchAsks: ({})
+  readonly property var watchedIds: (view.state.follows ?? []).map(f => f.id)
+  function watchTask(key, on) {
+    const id = rid();
+    if (!send({ op: "watch", requestId: id, key: key, on: on })) { say("needs a connection"); return; }
+    const h = Object.assign({}, watchHeld); h[key] = on; watchHeld = h;
+    const a = Object.assign({}, watchAsks); a[id] = key; watchAsks = a;
+  }
   function editTask(key, change) {
+    if (change.action === "watch") { watchTask(key, change.on === true); return; }
     const held = pendingEdits[key];
     if (held && !held.done) {
       const next = Object.assign({}, pendingEdits);
@@ -1504,6 +1516,13 @@ ShellRoot {
     }
     if (reply.type === "archived" && reply.requestId === archivedPendingId) { archivedPendingId = ""; archived = reply.tasks ?? []; return; }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === archivedPendingId) { archivedPendingId = ""; archived = []; say(reply.message || "archive failed"); return; }
+    if ((reply.type === "watch" || reply.type === "error") && reply.requestId !== undefined && watchAsks[reply.requestId] !== undefined) {
+      const key = watchAsks[reply.requestId];
+      const a = Object.assign({}, watchAsks); delete a[reply.requestId]; watchAsks = a;
+      const h = Object.assign({}, watchHeld); delete h[key]; watchHeld = h;
+      say(reply.type === "error" ? (reply.message || "watch failed") : reply.on ? "June is watching this task." : "June stopped watching this task.");
+      return;
+    }
     if ((reply.type === "unarchive" || reply.type === "error") && reply.requestId !== undefined && restoreAsks[reply.requestId]) {
       const a = Object.assign({}, restoreAsks); delete a[reply.requestId]; restoreAsks = a;
       if (reply.type === "error") say(reply.message || "restore failed");

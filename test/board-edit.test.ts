@@ -315,6 +315,32 @@ test("a client edits a task by key, and the boards refresh at once", async (t) =
 	assert.equal(missing.type, "error");
 });
 
+test("the watch star starts June's follow of a task by its ID, and a task without one is refused", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const raw = { today: "2026-12-14", days: [{ date: "2026-12-14", entries: [] }], tasks: {
+		"id:t1": { file: join(tmp.dir, "org", "w.org"), line: 1, level: 1, title: "Hand off", state: "EVAL", id: "t1", host: "kit", tags: [], path: [], sessions: [] },
+		"w.org::*Loose": { file: join(tmp.dir, "org", "w.org"), line: 3, level: 1, title: "Loose", state: "TODO", tags: [], path: [], sessions: [] },
+	} };
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: join(tmp.dir, "org") } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw) });
+	const followed: unknown[] = [];
+	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards, watcher: { follow: async (_tx, input) => { followed.push(input); return 1; } } });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const on = await client.request({ op: "watch", requestId: randomUUID(), key: "id:t1", on: true });
+	assert.deepEqual(on.type === "watch" ? [on.key, on.on] : on, ["id:t1", true]);
+	assert.equal(followed.length, 1);
+	const input = followed[0] as { id: string; title: string; host: string; adopted: boolean; request: string };
+	assert.deepEqual([input.id, input.title, input.host, input.adopted, input.request.startsWith("watch:")], ["t1", "Hand off", "kit", true, true]);
+	// Stopping a task June never followed is no error.
+	const off = await client.request({ op: "watch", requestId: randomUUID(), key: "id:t1", on: false });
+	assert.deepEqual(off.type === "watch" ? [off.key, off.on] : off, ["id:t1", false]);
+	const loose = await client.request({ op: "watch", requestId: randomUUID(), key: "w.org::*Loose", on: true });
+	assert.equal(loose.type, "error");
+	assert.equal(followed.length, 1);
+});
+
 test("a folder under the home folder is written from ~", () => {
 	assert.equal(fromHome("/home/a/org/work", "/home/a"), "~/org/work");
 	assert.equal(fromHome("/home/a", "/home/a"), "~");

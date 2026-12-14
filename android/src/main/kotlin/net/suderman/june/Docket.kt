@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -140,7 +141,8 @@ internal data class Recruit(val slug: String, val name: String, val host: String
 
 /** What the page can do: edit the task (with the change that puts it back), take back the last edit, open a link. */
 /** EDITOR opens the ticket's Emacs link: in June's terminal Emacs where it can, else as OPEN opens any link. */
-internal class DocketActions(val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open, val threads: Threads? = null)
+/** WATCH asks June to watch the task (true) or stop; null where the page cannot ask. */
+internal class DocketActions(val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open, val threads: Threads? = null, val watch: ((Boolean) -> Unit)? = null)
 
 /**
  * Agent sessions' threads for the Dialog view (src/thread.ts, Link.fetchThread): whether the daemon reads them, a
@@ -246,7 +248,7 @@ private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: ()
  * showing, back to its top (PICK). SESSIONS counts the floor's; a question waiting (ASKED) is marked on it.
  */
 @Composable
-private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, pick: (Int) -> Unit) {
+private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, star: @Composable () -> Unit, pick: (Int) -> Unit) {
     val p = LocalPalette.current
     val line = if (p.console) 1.dp else 1.5.dp
     val tab = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
@@ -275,7 +277,7 @@ private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Comp
         Row(Modifier.fillMaxSize().padding(top = 6.dp)) {
             Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { terminal() }
             for ((i, name) in listOf(0 to "floor", 1 to "desk")) {
-                if (i == 1) Spacer(Modifier.width(cell))
+                if (i == 1) Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { star() }
                 val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
                 Row(
                     Modifier.width(cell).fillMaxHeight().semantics { role = Role.Tab; selected = on; contentDescription = name }
@@ -291,6 +293,33 @@ private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Comp
                 }
             }
             Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { editor() }
+        }
+    }
+}
+
+/**
+ * June's star in the tabs' middle column (Jon, 2026-12-14: plain, like a mail app's): an outline while she does not
+ * watch the task, filled gold while she does. A tap asks her to watch it, or to stop.
+ */
+@Composable
+private fun WatchStar(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val fill = if (p.console) Color(0xFFFFD36B) else if (p.neon) Color(0xFFFFC247) else Color(0xFFF0AD00)
+    val edge = if (on) (if (p.console || p.neon) fill else Color(0xFF9A6A00)) else p.surfaceMuted
+    Box(
+        Modifier.size(48.dp).semantics { role = Role.Checkbox; selected = on; contentDescription = if (on) "June is watching this task; stop" else "Ask June to watch this task" }
+            .clickable(enabled = enabled, onClick = onClick).graphicsLayer { alpha = if (enabled) 1f else 0.4f },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(28.dp)) {
+            val s = size.width / 24f
+            val pts = listOf(12f to 2.8f, 14.8f to 8.6f, 21.1f to 9.5f, 16.5f to 13.9f, 17.6f to 20.2f, 12f to 17.2f, 6.4f to 20.2f, 7.5f to 13.9f, 2.9f to 9.5f, 9.2f to 8.6f)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                pts.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * s, y * s) else lineTo(x * s, y * s) }
+                close()
+            }
+            if (on) drawPath(path, fill)
+            drawPath(path, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6f * s, join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
     }
 }
@@ -454,7 +483,7 @@ internal fun TaskDocket(
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
     actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
-    shownView: String = "", onView: (String) -> Unit = {}, home: String = "task",
+    shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -741,6 +770,7 @@ internal fun TaskDocket(
                 at = pager.currentPage + pager.currentPageOffsetFraction, sessions = sessionCount, asked = d.optBoolean("asked"),
                 terminal = { TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null) },
                 editor = { TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) }) },
+                star = { if (actions.watch != null && d.optString("id").isNotEmpty()) WatchStar(watched, enabled = !readOnly && !locked) { actions.watch.invoke(!watched) } },
                 pick = { go(it) },
             )
             // The state selector, beside the stamp: the current state marked, the moves from it, and a handoff for AUTO.

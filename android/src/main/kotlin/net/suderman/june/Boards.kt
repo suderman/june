@@ -543,6 +543,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
         from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip, home = home,
+        watched = link.watchHeld[k] ?: (d?.optString("id")?.let { it.isNotEmpty() && it in link.watchedIds } ?: false),
         // Its view, when moved from the one it opened on, is part of the place (Nav.kt, VIEW_PART): a step back or
         // forward through history turns it too (Jon, 2026-12-11).
         shownView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.parts?.get(viewPart) ?: "",
@@ -552,6 +553,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             undo = { link.taskUndo?.let { link.editTask(k, it) } },
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
+            watch = { on -> link.watchTask(k, on) },
             threads = Threads(
                 supported = { link.threadSupported },
                 of = { link.threads[it] },

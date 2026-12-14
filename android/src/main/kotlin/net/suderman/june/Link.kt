@@ -502,6 +502,19 @@ class Link(private val context: Context) {
         val id = requestId()
         if (send(JSONObject().put("op", "archived"), id)) archivedPendingId = id
     }
+    /**
+     * The watch star on a task's sheet (op watch): June follows the task by KEY, or with ON false stops. Drawn as asked
+     * (WATCHHELD) until the daemon answers, by which time the view state's follows say so; the answer is a notice.
+     */
+    val watchHeld = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    private val watchAsks = mutableMapOf<String, String>()
+    /** The Org IDs of the tasks June follows, from the view state. */
+    val watchedIds: Set<String> get() = state.raw.optJSONArray("follows").objects().map { it.optString("id") }.filter { it.isNotEmpty() }.toSet()
+    fun watchTask(key: String, on: Boolean) {
+        if (status !is LinkStatus.Linked) { notice = "needs a connection"; return }
+        val id = requestId()
+        if (send(JSONObject().put("op", "watch").put("key", key).put("on", on), id)) { watchHeld[key] = on; watchAsks[id] = key }
+    }
     /** Restore an archived task: HEADING from FILE, an archive.org, back to the file it came from. */
     fun restoreTask(file: String, heading: String) {
         if (!archiveSupported || status !is LinkStatus.Linked) { notice = "needs a connection"; return }
@@ -1110,6 +1123,10 @@ class Link(private val context: Context) {
                             archivedPendingId = ""
                             archived = reply.optJSONArray("tasks") ?: JSONArray()
                         }
+                        "watch" -> watchAsks.remove(reply.optString("requestId"))?.let { k ->
+                            watchHeld.remove(k)
+                            notice = if (reply.optBoolean("on")) "June is watching this task." else "June stopped watching this task."
+                        }
                         "unarchive" -> if (restoreAsks.remove(reply.optString("requestId"))) {
                             notice = "Restored: " + reply.optString("text").replace(Regex("^\\*+\\s+(?:(?:TODO|AUTO|PROG|EVAL|HOLD|DONE)\\s+)?"), "").ifEmpty { "the task" }
                             fetchArchived()
@@ -1157,6 +1174,9 @@ class Link(private val context: Context) {
                                 notice = "Archive: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && answerAsks.remove(reqId) != null) {
                                 notice = reply.optString("message").ifEmpty { "not answered" }
+                            } else if (reqId.isNotEmpty() && watchAsks.containsKey(reqId)) {
+                                watchAsks.remove(reqId)?.let { watchHeld.remove(it) }
+                                notice = reply.optString("message").ifEmpty { "watch failed" }
                             } else if (reqId.isNotEmpty() && restoreAsks.remove(reqId)) {
                                 notice = "Emacs: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == identityPendingId) {

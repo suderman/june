@@ -15,7 +15,7 @@ import { parityFile } from "../run-news.ts";
 import { mirrorFile } from "../runlog.ts";
 import { type RunnerHub, RunnerLost, type RunnerOp, RunnerUnavailable } from "../runners.ts";
 import { type Run, runProcess } from "./herdr.ts";
-import { createFollowTask, FOLLOW_DEFAULTS, type FollowInput, type FollowOptions, follow, listFollowing } from "./follow.ts";
+import { createFollowTask, FOLLOW_DEFAULTS, type FollowInput, type FollowOptions, follow, listFollowing, type Watcher } from "./follow.ts";
 import type { Herdr } from "./herdr.ts";
 import { type Org, parseHeading } from "./org.ts";
 import { TaskCommands } from "../task-commands.ts";
@@ -786,6 +786,7 @@ export function createDispatchExtension(
 	commands = new TaskCommands(run),
 	runners?: Pick<RunnerHub, "command">,
 	created?: CreatedTasks,
+	watcher?: Watcher,
 ): Extension {
 	const dispatch = new Dispatch(org, config, run, commands, runners, created);
 	// The follow shares run-state news with the run-log subscriptions on this host (src/subscriptions.ts).
@@ -794,6 +795,7 @@ export function createDispatchExtension(
 		host: config.herdr.host,
 		...(database ? { parity: parityFile(dirname(database)), carried: (h: string) => h !== config.herdr.host && config.dispatch.hosts.includes(h) && existsSync(mirrorFile(dirname(database), h)) } : {}),
 	});
+	if (watcher) watcher.follow = (tx, input, conversationId) => follow(tx, followTask, input, conversationId);
 	const minute = followOptions.minuteMs ?? 60_000;
 	const hosts = config.dispatch.hosts;
 	const defaultHost = config.dispatch.host ?? hosts[0];

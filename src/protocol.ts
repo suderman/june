@@ -101,6 +101,8 @@ export type Request =
 	| { op: "archived"; requestId: string; limit?: number }
 	/** The user's restore of an archived task: HEADING (as `archived` named it) from FILE, an archive.org, back to its file. */
 	| { op: "unarchive"; requestId: string; file: string; heading: string }
+	/** The watch star on a task's sheet: June follows the task by KEY (it needs an ID), or with ON false stops. */
+	| { op: "watch"; requestId: string; key: string; on: boolean }
 	/** The user's answer to a blocked session's dialog (src/answer.ts), if it still asks EXPECT, the prompt the floor showed. */
 	| { op: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny"; expect: string }
 	/**
@@ -208,6 +210,8 @@ export type Reply =
 	| { type: "archived"; requestId: string; tasks: (ArchivedTask & { project: string })[] }
 	/** A restore made: what org-edit printed. */
 	| { type: "unarchive"; requestId: string; file: string; heading: string; text: string }
+	/** June follows the task now, or no longer; the view state's follows catch up at once. */
+	| { type: "watch"; requestId: string; key: string; on: boolean }
 	/** The answer's keys pressed. */
 	| { type: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny" }
 	/** A session's thread: SESSION as its file names it, its items oldest first, and whether earlier turns were left out. */

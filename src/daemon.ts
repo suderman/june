@@ -59,7 +59,7 @@ import { Devices } from "./devices.ts";
 import { type Remote, type Session, startRemote } from "./remote.ts";
 import { hostQuotas } from "./accounts.ts";
 import { createCodingExtension } from "./tools/coding.ts";
-import { type Followed, listFollowing } from "./tools/follow.ts";
+import { type Followed, followOf, listFollowing, type Watcher } from "./tools/follow.ts";
 import { shownFiles } from "./shown.ts";
 import { createShowExtension } from "./tools/show.ts";
 import { createHerdrExtension, Herdr, type Run, runProcess } from "./tools/herdr.ts";
@@ -132,6 +132,8 @@ export type DaemonOptions = {
 	readonly remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
 	/** Tests check the followed tasks more often than every 15 seconds. */
 	readonly followingMs?: number;
+	/** How a watch star starts June's follow of a task; the dispatch extension fills it in, or a test with its own. */
+	readonly watcher?: Watcher;
 	/** Tests supply the agenda and agents boards, and the edits made from them. */
 	readonly boards?: Boards;
 	/** June's :live: tags with a test's timing and edits; without it they follow the daemon's own boards only. */
@@ -193,6 +195,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const runners = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, ...options.runnerTiming }) : undefined;
 		// The TODOs June created, so she may close them (src/created.ts).
 		const created = new CreatedTasks(paths.database);
+		const watcher: Watcher = options.watcher ?? {};
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),
 			createBrowserExtension(browser, `${paths.state}/inbox`),
@@ -201,7 +204,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created),
 			createHerdrExtension(config, herdr),
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onDeployed: () => void boards?.agents(0).catch(() => {}) }),
-			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created)] : []),
+			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created, watcher)] : []),
 		];
 		const situation = createSituation({ config: config.situation, env: { ...(options.env ?? process.env), ...options.secrets }, log });
 		const prompt = createPromptExtension(config, paths, situation);
@@ -475,7 +478,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
-		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, boards, edits, org, orgRoot: config.org.root, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -556,7 +559,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks">;
+type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks">;
 	/** The Org root the boards' task files are relative to. */
 	orgRoot?: string;
 	/** Tasks edited from a board since the agenda was last read, each with the refresh that will read it again. */
@@ -570,7 +573,7 @@ type SkySource = Pick<Situation, "sky" | "onSky">;
 /** The boards' revisions a view sends with its state, and their contents for the requests. */
 type BoardSource = Pick<Boards, "revisions" | "onChange" | "agenda" | "agents" | "seen" | "subscribe" | "refresh" | "refreshRoster" | "watchAgenda" | "herdr">;
 /** How many followed tasks are still going, and how a view learns of a change. */
-export type FollowSource = { following(): number; follows(): Followed[]; onFollowing(listener: () => void): () => void };
+export type FollowSource = { following(): number; follows(): Followed[]; onFollowing(listener: () => void): () => void; refresh?(): Promise<void> };
 
 /**
  * Read June's followed tasks every `everyMs`, telling listeners when they or their signals change. The follows live in a
@@ -601,6 +604,7 @@ export function pollFollowing(read: () => Promise<Followed[]>, everyMs: number, 
 	return {
 		following: () => follows.length,
 		follows: () => follows,
+		refresh: check,
 		onFollowing(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -862,6 +866,28 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				send({ type: "unarchive", requestId: request.requestId, file: request.file, heading: request.heading, text: text.trim() });
 				void scope.boards.refresh();
 				return;
+			}
+			case "watch": {
+				// The watch star on a task's sheet: June follows the task as org_follow_task does when asked (adopted), or
+				// stops. Her follow tells her when it blocks, holds or finishes, and she tells the user.
+				if (typeof request.key !== "string" || typeof request.on !== "boolean") throw new Error("watch needs a key and on");
+				const { value } = await scope.boards.agenda();
+				const task = value.tasks[request.key];
+				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
+				if (!task.id) throw new Error("That task has no ID yet; Emacs or the dispatcher gives it one");
+				const id = task.id;
+				if (request.on) {
+					const follow = scope.watcher.follow;
+					if (follow === undefined) throw new Error("Watching needs June's dispatcher");
+					const input = { id, title: task.title, host: task.host ?? scope.boards.herdr.hosts()[0]!, queuedAt: Date.now(), request: `watch:${request.requestId}`, adopted: true as const, ...(task.depends?.length ? { depends: task.depends } : {}) };
+					await scope.harness.commit((tx) => follow(tx, input, Number(scope.root.id)), BG);
+				} else {
+					const known = await scope.harness.commit((tx) => followOf(tx, id), BG);
+					if (known !== undefined) await scope.harness.abortTask(known as never, BG).catch(() => {});
+				}
+				scope.log.info("watch", { key: request.key, on: request.on, device: device ?? "socket" });
+				await scope.follows?.refresh?.();
+				return send({ type: "watch", requestId: request.requestId, key: request.key, on: request.on });
 			}
 			case "deploy": {
 				const done = await deploy(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });

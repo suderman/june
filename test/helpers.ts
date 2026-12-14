@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Watcher } from "../src/tools/follow.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -116,6 +117,7 @@ export async function openTestDaemon(options: {
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
 	boards?: Boards;
 	edits?: Pick<TaskEdits, "apply"> & Partial<Pick<TaskEdits, "restore">>;
+	watcher?: Watcher;
 	/** Each log line the daemon writes, for a test that checks what it logs; none by default. */
 	logSink?: (level: string, line: string) => void;
 }): Promise<Daemon> {
@@ -144,6 +146,7 @@ export async function openTestDaemon(options: {
 		...(options.subscriptionsClock ? { subscriptionsClock: options.subscriptionsClock } : {}),
 		...(options.remoteTiming ? { remoteTiming: options.remoteTiming } : {}),
 		...(options.boards ? { boards: options.boards } : {}),
+		...(options.watcher ? { watcher: options.watcher } : {}),
 		// A test's edits; restoring from the archive is refused unless it brings its own.
 		...(options.edits ? { edits: { restore: async () => { throw new Error("this test restores nothing"); }, ...options.edits } } : {}),
 	});

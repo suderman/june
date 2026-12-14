@@ -59,8 +59,8 @@ export const Follows = defineDoc<{ ids: Record<string, number> }>({
 	initial: () => ({ ids: {} }),
 });
 
-/** A task June follows that is still going, for clients: its title and the last signal her check saw. */
-export type Followed = { title: string; signal: string };
+/** A task June follows that is still going, for clients: its Org ID (or file and title key), title and the last signal her check saw. */
+export type Followed = { id: string; title: string; signal: string };
 
 /**
  * The tasks June follows that are still going: the "watching" activity clients show, and what they name. `signal` is
@@ -71,7 +71,7 @@ export async function listFollowing(tx: Tx): Promise<Followed[]> {
 	const out: Followed[] = [];
 	for (const task of Object.values((await tx.doc(Follows)).ids)) {
 		const record = (await tx.task(task as never)) as { input: FollowInput; state: { status: string; checkpoint?: FollowState } } | undefined;
-		if (record !== undefined && record.state.status !== "terminal") out.push({ title: record.input.title, signal: record.state.checkpoint?.last ?? "AUTO" });
+		if (record !== undefined && record.state.status !== "terminal") out.push({ id: record.input.id, title: record.input.title, signal: record.state.checkpoint?.last ?? "AUTO" });
 	}
 	return out;
 }
@@ -314,6 +314,17 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 }
 
 export type FollowTask = ReturnType<typeof createFollowTask>;
+
+/**
+ * The daemon's way to the follow task, filled in by the dispatch extension that defines it, for the user's watch star
+ * on a task's sheet (src/daemon.ts "watch").
+ */
+export type Watcher = { follow?: (tx: Tx, input: FollowInput, conversationId: number) => Promise<number> };
+
+/** The durable task following the task with this ID, still going or not; undefined when June never followed it. */
+export async function followOf(tx: Tx, id: string): Promise<number | undefined> {
+	return (await tx.doc(Follows)).ids[id];
+}
 
 /** One follow per queue request. Resuming replaces a previous run's watcher, even after it ended. */
 export async function follow(tx: Tx, task: FollowTask, input: FollowInput, conversationId: number): Promise<number> {

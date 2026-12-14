@@ -257,7 +257,7 @@ test("the view says what June is doing, following tasks included, and updates wh
 	assert.equal(activityOf({ running: false, compacting: false, background: 0, following: 1 }), "watching");
 	assert.equal(activityOf({ running: false, compacting: false, background: 0 }), undefined);
 
-	let followed = [{ title: "Generate the art", signal: "PROG" }, { title: "Tidy the docs", signal: "AUTO" }];
+	let followed = [{ id: "a", title: "Generate the art", signal: "PROG" }, { id: "d", title: "Tidy the docs", signal: "AUTO" }];
 	const log = { info() {}, warn() {}, error() {} } as never;
 	const follows = pollFollowing(async () => followed, 20, log);
 	await until(() => follows.following() === 2);
@@ -271,7 +271,7 @@ test("the view says what June is doing, following tasks included, and updates wh
 	assert.equal(first.state?.following, 2);
 	assert.equal(first.state?.activity, "watching");
 	assert.deepEqual(first.state?.follows?.map((f) => f.title), ["Generate the art", "Tidy the docs"], "named, not only counted");
-	followed = [{ title: "Generate the art", signal: "blocked" }, { title: "Tidy the docs", signal: "AUTO" }];
+	followed = [{ id: "a", title: "Generate the art", signal: "blocked" }, { id: "d", title: "Tidy the docs", signal: "AUTO" }];
 	await until(() => sent.length === 2);
 	const blocked = sent[1] as Extract<Reply, { type: "view" }>;
 	assert.equal(blocked.state?.follows?.[0]?.signal, "blocked", "a changed signal is a state change too");

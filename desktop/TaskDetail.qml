@@ -73,6 +73,14 @@ Item {
   // 2026-12-14: as the phone does); every task opens with it open.
   property bool folded: false
   function unfold() { folded = false; flick.contentY = 0; }
+  // Whether June watches the task (Jon, 2026-12-14: a plain star, filled while she does): as last asked until the
+  // daemon answers, else whether her follows name its ID. THREADS is the shell, which sends the ask.
+  readonly property bool watchable: (detail?.id ?? "") !== "" && threads !== null && threads.watchHeld !== undefined
+  readonly property bool watched: {
+    const held = threads?.watchHeld?.[detail?.key ?? ""];
+    return held !== undefined ? held : (threads?.watchedIds ?? []).indexOf(detail?.id ?? "") >= 0;
+  }
+  function toggleWatch() { if (watchable && !locked) page.edit({ action: "watch", on: !watched }); }
   property bool swipingViews: false
   DragHandler {
     id: swipe
@@ -834,6 +842,8 @@ Item {
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
     if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.open("edit:" + page.detail.emacs); return true; }
+    // June's star, as in her column: * asks her to watch the task, or to stop.
+    if (t === "*" && page.watchable) { page.toggleWatch(); return true; }
     if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.open(page.detail.herdr); return true; }
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
     if (t === "y" && page.copyReply()) return true;
@@ -1154,6 +1164,42 @@ Item {
         }
       }
       BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
+      // June's column: a plain star, an outline while she does not watch the task and filled while she does.
+      Item {
+        id: star
+        objectName: "taskDetailStar"
+        visible: page.watchable
+        x: tabRow.cell * 2 + (tabRow.cell - width) / 2
+        y: 3 + (parent.height - 6 - height) / 2
+        width: 40; height: 40
+        readonly property color fill: Theme.consoleLook ? "#ffd36b" : Theme.dark ? "#ffc247" : "#f0ad00"
+        readonly property color edge: page.watched ? (Theme.consoleLook || Theme.dark ? fill : "#9a6a00") : starHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
+        onEdgeChanged: starArt.requestPaint()
+        Connections { target: page; function onWatchedChanged() { starArt.requestPaint(); } }
+        Canvas {
+          id: starArt
+          anchors.centerIn: parent
+          width: 28; height: 28
+          onPaint: {
+            const ctx = getContext("2d");
+            ctx.reset();
+            ctx.scale(width / 24, height / 24);
+            const pts = [[12, 2.8], [14.8, 8.6], [21.1, 9.5], [16.5, 13.9], [17.6, 20.2], [12, 17.2], [6.4, 20.2], [7.5, 13.9], [2.9, 9.5], [9.2, 8.6]];
+            ctx.beginPath();
+            pts.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+            ctx.closePath();
+            ctx.lineJoin = "round";
+            if (page.watched) { ctx.fillStyle = star.fill; ctx.fill(); }
+            ctx.strokeStyle = star.edge;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+        }
+        MouseArea { id: starHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleWatch() }
+        Accessible.role: Accessible.CheckBox
+        Accessible.checked: page.watched
+        Accessible.name: page.watched ? "June is watching this task; stop" : "Ask June to watch this task"
+      }
       BandLink { x: tabRow.cell * 4 + (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
     }
     // What else holds the task, as the facts line has it, less what the stub shows.
