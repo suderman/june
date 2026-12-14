@@ -1484,7 +1484,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         !s.optBoolean("readable") -> "${s.optString("who")} sessions cannot be read here yet; open its terminal."
         read == null -> "reading…"
         read.has("error") -> read.optString("error")
-        rows != null && rowList.isEmpty() -> "Nothing said in this session yet."
+        rows != null && rowList.isEmpty() -> if (rows?.optBoolean("earlier") == true) "What was said is further back, in the session's terminal." else "Nothing said in this session yet."
         rows?.optBoolean("earlier") == true && hidden == 0 -> "Earlier turns are in the session's terminal."
         else -> ""
     }

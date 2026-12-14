@@ -76,6 +76,8 @@ export type Task = {
 	reviewPhase?: string;
 	/** When it was put to the user: an EVAL with a question or a problem for them (ASKED). */
 	asked?: string;
+	/** In PROG only while an agent is at it: the state it had, and will again (LIVE_FROM, src/live.ts). */
+	liveFrom?: string;
 	/** The subtree's SHA256 when the board was made, which a title edit must still match. */
 	revision?: string;
 	/** Its file is one another program rebuilds (org.protected), where the boards only set TODO or DONE. */
@@ -306,6 +308,7 @@ function shapeTask(key: string, t: any, root: string): Task {
 		review: t.review ?? undefined,
 		reviewPhase: t.reviewPhase ?? undefined,
 		asked: t.asked ?? undefined,
+		liveFrom: t.liveFrom ?? undefined,
 		revision: t.revision ?? undefined,
 		reviewParent: t.reviewParent ?? undefined,
 		devReview: t.devReview === true ? true : undefined,
@@ -371,16 +374,18 @@ export function narration(screen: string, tailLines = 4): { line?: string; tail:
 /**
  * Each session's task, by the herdr: links in tasks' Sessions. One session can be linked from several tasks, as a
  * person's session that worked one thread and then another is: the one in progress is its task, then one still open,
- * then a closed one, so a working session is never shown on a task already done.
+ * then a closed one, so a working session is never shown on a task already done. Of several as good, the one reported on
+ * last, which is the one it was last at.
  */
 export function sessionTasks(agenda: Pick<Agenda, "tasks">): Map<string, Task> {
 	const rank = (t: Task) => (t.state === "PROG" ? 0 : t.state !== undefined && (states.open as string[]).includes(t.state) ? 1 : 2);
+	const later = (a: Task, b: Task) => rank(a) < rank(b) || (rank(a) === rank(b) && (a.headline?.at ?? 0) > (b.headline?.at ?? 0));
 	const bySession = new Map<string, Task>();
 	for (const task of Object.values(agenda.tasks)) {
 		for (const link of task.sessions) {
 			const session = /:([0-9a-f-]{36})/.exec(link)?.[1];
 			const held = session ? bySession.get(session) : undefined;
-			if (session && (held === undefined || rank(task) < rank(held))) bySession.set(session, task);
+			if (session && (held === undefined || later(task, held))) bySession.set(session, task);
 		}
 	}
 	return bySession;

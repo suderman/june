@@ -297,8 +297,10 @@ not influence the result. See orgTime in src/tools/org.ts."
 (defvar org-state)
 (defvar org-last-state)
 (defun org-dispatch--leave-prog ()
-  "Out of PROG, a task is no agent's now: take off :auto: and June's :live:."
+  "Out of PROG, a task is no agent's now: take off :auto: and June's :live:,
+and the state she had taken it from for an agent at work (org-edit-live)."
   (unless (equal org-state "PROG")
+    (when (org-entry-get nil "LIVE_FROM") (org-entry-delete nil "LIVE_FROM"))
     (org-dispatch--untag-auto)
     (when (member "live" (org-get-tags nil t)) (org-toggle-tag "live" 'off))))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-prog)

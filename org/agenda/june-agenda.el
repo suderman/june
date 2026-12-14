@@ -139,6 +139,8 @@
       (devReview . ,(and (org-dispatch--loop) t))
       (reviewPhase . ,(plist-get (org-dispatch--loop) :phase))
       (asked . ,(org-entry-get nil "ASKED"))
+      ;; The state June took it from while an agent is at it (org-edit-live).
+      (liveFrom . ,(org-entry-get nil "LIVE_FROM"))
       ;; The read revision org-edit's update-task checks, as June's org_read_task gives it.
       (revision . ,(org-dispatch--revision))
       ;; The newest logged state change and its headline (org-dispatch--report).

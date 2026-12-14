@@ -1684,6 +1684,11 @@ export function startsAt(task, today, now) {
 	return at > localStamp(now) ? startOf(task.scheduled, today) : "now";
 }
 
+// TASK's state apart from its agent being at it: a PROG June set for the turn (src/live.ts) is the one she puts back.
+function settledState(task) {
+	return String(task?.liveFrom ?? task?.state ?? "").split(" ")[0];
+}
+
 /**
  * The edit that puts CHANGE back on TASK as the board shows it, or null: a state change returns to the state it left;
  * leaving AUTO for TODO or HOLD hands it to its clanker again, keeping its schedule; a handoff returns to the state it
@@ -1692,7 +1697,7 @@ export function startsAt(task, today, now) {
  * once said, does not. UNDO marks it as one, so it is not a step of its own (history.mjs undone).
  */
 export function undoOf(change, task) {
-	const state = task?.state ?? "";
+	const state = settledState(task);
 	if (!change || !task) return null;
 	switch (change.action) {
 		case "state":
@@ -1746,7 +1751,7 @@ export function actOf(change, task, key, id) {
 	const undo = change && !change.undo ? undoOf(change, task) : null;
 	if (undo === null) return null;
 	const field = { state: "state", assign: "state", schedule: "scheduled", deadline: "deadline", title: "title" }[change.action] ?? "";
-	const was = field === "" ? "" : task[field] ?? "";
+	const was = field === "" ? "" : field === "state" ? settledState(task) : task[field] ?? "";
 	const now = field === "" ? "" : pendingTask(task, change, "", false)[field] ?? "";
 	const redo = change.action === "state" ? Object.assign({}, change, { expect: was || "NONE" }) : change;
 	return { id, key, title: task.title ?? "", did: actWords(change), undo, redo, field, was, now };

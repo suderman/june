@@ -307,7 +307,7 @@ Item {
     if (threads === null || !threads.threadSupported) return "Reading a session needs a connection to a newer June.";
     if (threadReply === null) return "reading…";
     if (threadReply.error !== undefined) return threadReply.error;
-    if (threadView.rows.length === 0) return "Nothing said in this session yet.";
+    if (threadView.rows.length === 0) return threadView.earlier ? "What was said is further back, in the session's terminal." : "Nothing said in this session yet.";
     return threadView.earlier && threadView.hidden === 0 ? "Earlier turns are in the session's terminal." : "";
   }
   readonly property string threadWant: thread !== null && thread.readable && view === "dialog" && visible ? thread.key + "|" + thread.stamp : ""

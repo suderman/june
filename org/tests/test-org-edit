@@ -675,6 +675,45 @@ check "live comes off and keeps the other tags" line "$live_file" '^\* PROG Buil
 run live "$live_file" id:live-1 on >/dev/null
 run todo "$live_file" id:live-1 EVAL --expect PROG >/dev/null
 check "leaving PROG takes live off" line "$live_file" '^\* EVAL Build the floor :june:$'
+
+# PROG while an agent is at a task, and back as it was when its turn ends, with nothing logged.
+cat >"$live_file" <<'EOF'
+* EVAL Build the floor :june:
+:PROPERTIES:
+:ID:       live-1
+:ASKED:    [2026-12-14 Mon 13:48]
+:END:
+:LOGBOOK:
+- State "EVAL"       from "PROG"       [2026-12-14 Mon 13:48] \\\\
+  The floor is up.
+:END:
+* DONE Buy gifts
+CLOSED: [2026-12-14 Mon 13:48]
+* EVAL Under review
+:PROPERTIES:
+:ID:       live-3
+:REVIEW_PHASE: review
+:END:
+EOF
+cp "$live_file" "$fixture/live-before"
+run live "$live_file" id:live-1 rest >/dev/null
+check "a task June did not move is left as it is" cmp -s "$live_file" "$fixture/live-before"
+run live "$live_file" id:live-1 working >/dev/null
+check "an agent at work puts its task in PROG" line "$live_file" '^\* PROG Build the floor :june:live:$'
+check "the state it had is kept, with its question" line "$live_file" '^:LIVE_FROM: *EVAL \[2026-12-14 Mon 13:48\]$'
+check "the move is not logged" [ "$(grep -c '^- State' "$live_file")" = 1 ]
+run live "$live_file" id:live-1 rest >/dev/null
+check "its turn over, it is as it was" cmp -s "$live_file" "$fixture/live-before"
+check "a DONE task is left to the user" has "$(run live "$live_file" "Buy gifts" working)" "only a TODO, EVAL or HOLD"
+check "a task under review keeps its state" has "$(run live "$live_file" id:live-3 working)" "under review"
+check "working refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run live "$live_file" id:live-1 working)" "not a coding worker"
+run live "$live_file" id:live-1 working >/dev/null
+run todo "$live_file" id:live-1 HOLD --expect PROG --headline "Waits on the paint." >/dev/null
+check "a state the agent set settles it" lacks_line "$live_file" "LIVE_FROM"
+run live "$live_file" id:live-1 working >/dev/null
+run todo "$live_file" id:live-1 PROG >/dev/null
+run live "$live_file" id:live-1 rest >/dev/null
+check "an agent's own PROG stays" line "$live_file" '^\* PROG Build the floor :june:live:$'
 check "live releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
 
 # Null's round 1 cases: a multiline item, a description item, a parent over

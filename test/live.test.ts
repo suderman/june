@@ -45,6 +45,7 @@ test("a tag changes once its change has held for a minute, once, and a refusal i
 			made.push(`${t.key}:${on ? "on" : "off"}`);
 			return "ok";
 		},
+		turn: async () => "ok",
 	};
 	const live = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
 	await live.tick();
@@ -67,4 +68,76 @@ test("a tag changes once its change has held for a minute, once, and a refusal i
 	now = 200_000;
 	await live.tick();
 	assert.deepEqual(made.length, 2, "a session that comes back within the minute does not flap its tag");
+});
+
+test("a task an agent is at is PROG until its turn ends, then what it was, unless the agent said otherwise", async () => {
+	let now = 0;
+	let list: Task[] = [];
+	let workers: Agents["workers"] = [];
+	const made: string[] = [];
+	const boards = {
+		agents: async () => ({ value: { workers, hosts: kit } as Agents, revision: "a", at: now }),
+		agenda: async () => ({ value: { tasks: tasks(...list) } as Agenda, revision: "g", at: now }),
+		onChange: () => () => {},
+		watchAgenda: () => () => {},
+	};
+	const edits = { live: async () => "ok", turn: async (t: Task, working: boolean) => { made.push(`${t.key}:${working ? "working" : "rest"}`); return "ok"; } };
+	const live = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
+	const at = async (seconds: number) => { now = seconds * 1000; await live.tick(); };
+	list = [task("eval", "EVAL"), task("done", "DONE"), task("auto", "AUTO"), task("loop", "EVAL", { devReview: true }), task("mirror", "TODO", { protected: true })];
+	workers = list.map((t) => worker(t.key, "idle"));
+	await at(0);
+	// Words typed to the session: it works, and a moment later the task follows. The rest are not June's to move.
+	workers = list.map((t) => worker(t.key));
+	await at(10);
+	await at(25);
+	assert.deepEqual(made, [], "a short turn moves nothing");
+	await at(31);
+	assert.deepEqual(made, ["eval:working"]);
+	await at(40);
+	assert.equal(made.length, 1, "asked once, until the agenda shows it");
+	// Its own dialog is still its turn; then it stops, with nothing said about the task.
+	list = [task("eval", "PROG", { liveFrom: "EVAL" })];
+	workers = [worker("eval", "blocked")];
+	await at(100);
+	workers = [worker("eval", "idle")];
+	await at(200);
+	await at(210);
+	assert.equal(made.length, 1);
+	await at(221);
+	assert.deepEqual(made.slice(1), ["eval:rest"]);
+	// The agent's own EVAL, and its last words after it: left alone, unless it goes on for minutes.
+	made.length = 0;
+	list = [task("eval", "PROG")];
+	workers = [worker("eval")];
+	await at(300);
+	list = [task("eval", "EVAL")];
+	await at(400);
+	await at(500);
+	assert.deepEqual(made, []);
+	await at(581);
+	assert.deepEqual(made, ["eval:working"]);
+	// A state set meanwhile by an org-edit that does not know LIVE_FROM is kept, and the note taken off.
+	made.length = 0;
+	list = [task("eval", "HOLD", { liveFrom: "EVAL" })];
+	workers = [worker("eval", "idle")];
+	await at(600);
+	await at(621);
+	assert.deepEqual(made, ["eval:rest"]);
+	// A session on a host out of reach cannot be seen to stop.
+	made.length = 0;
+	list = [task("far", "PROG", { liveFrom: "EVAL", sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] })];
+	workers = [];
+	await at(700);
+	await at(800);
+	assert.deepEqual(made, []);
+	// A daemon started in the middle of a turn cannot tell an EVAL just set from one the turn began in.
+	const later = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
+	list = [task("eval", "EVAL")];
+	workers = [worker("eval")];
+	now = 900_000; await later.tick();
+	now = 1_000_000; await later.tick();
+	assert.deepEqual(made, []);
+	now = 1_081_000; await later.tick();
+	assert.deepEqual(made, ["eval:working"]);
 });

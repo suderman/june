@@ -7,7 +7,7 @@ import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-
 import { HARNESS_ALIASES } from "../../shared/harnesses.mjs";
 import type { Config } from "../config.ts";
 import { parseSaid, SAID_SCRIPT, saidArgs, type Said, type SaidAsk } from "../said.ts";
-import { type Activity, ACTIVITY_BYTES, parseActivity, parseThread, type Thread, THREAD_SCRIPT, threadArgs } from "../thread.ts";
+import { type Activity, ACTIVITY_BYTES, parseActivity, parseThread, type Thread, THREAD_BYTES, THREAD_RAW_BYTES, THREAD_SCRIPT, threadArgs } from "../thread.ts";
 
 /** A terminal address (t7), a name, or a session label value; never a path or an option. */
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -221,7 +221,7 @@ export class Herdr {
 
 	/** The thread of AGENT's SESSION on HOST (src/thread.ts); Claude's PID finds its current one. */
 	async thread(host: string, agent: string, session: string | undefined, pid?: number): Promise<Thread> {
-		const args = threadArgs(agent, session, pid);
+		const args = threadArgs(agent, session, pid, THREAD_BYTES, THREAD_RAW_BYTES);
 		if (args === undefined) throw new Error(`June cannot read ${agent} sessions yet`);
 		return parseThread(agent, await this.#script(host, THREAD_SCRIPT, args, 15));
 	}

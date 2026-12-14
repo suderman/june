@@ -596,6 +596,8 @@ test("a change is kept with what puts it back and what makes it again, unless th
 	assert.deepEqual(["DONE", "EVAL", "PROG"].map((state) => canRevert(done, { state }, false)), ["go", "there", "moved"]);
 	assert.deepEqual(["DONE", "EVAL", "PROG"].map((state) => canRevert(done, { state }, true)), ["there", "go", "moved"]);
 	assert.equal(canRevert(done, null, false), "moved");
+	// Closed while June had it in PROG for its agent's turn: back is to the state it had.
+	assert.deepEqual([undoOf({ action: "state", state: "DONE" }, { state: "PROG", liveFrom: "EVAL [2026-12-14 Mon]" }).state, actOf({ action: "state", state: "DONE" }, { title: "T", state: "PROG", liveFrom: "EVAL" }, "k", 6).was], ["EVAL", "EVAL"]);
 	// The phone asks for both at once, with what is on its way drawn in (Acts.kt).
 	const sent = { applied: [], change: { action: "state", state: "DONE" }, queue: [], done: false };
 	const shown = { key: "k", title: "T", state: "EVAL" };

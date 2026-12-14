@@ -260,6 +260,11 @@ export class TaskEdits {
 		return this.#edit("live", join(this.#config.org.root, task.file), headingOf(task), on ? "on" : "off");
 	}
 
+	/** TASK to PROG while an agent is at it, or back to the state it had once its turn is over (src/live.ts). */
+	async turn(task: Task, working: boolean): Promise<string> {
+		return this.#edit("live", join(this.#config.org.root, task.file), headingOf(task), working ? "working" : "rest");
+	}
+
 	/** One org-edit call, waiting its turn behind a dispatcher pass rather than failing. */
 	async #edit(...args: string[]): Promise<string> {
 		try {

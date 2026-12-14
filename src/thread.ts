@@ -11,8 +11,13 @@ export type ThreadItem =
 
 export type Thread = { session?: string; items: ThreadItem[]; earlier: boolean };
 
-/** The most of a session file read from its end; turns before it are left to the terminal. */
+/**
+ * The most of a session's lines that matter taken from its end, and the most of its file they are looked for in; turns
+ * before it are left to the terminal. Tool results and pictures are most of a busy session's file, so its last 4 MB
+ * can hold no word of the user's at all (Jon, 2026-12-14: "Nothing said" for a session hours long).
+ */
 export const THREAD_BYTES = 4_000_000;
+export const THREAD_RAW_BYTES = 128_000_000;
 /** The most items and characters an item a thread carries. */
 export const THREAD_ITEMS = 400;
 export const THREAD_TEXT = 16_000;
@@ -36,28 +41,30 @@ const STEP_TEXT = 160;
 const SESSION = /^[0-9a-f-]{36}$/;
 
 /**
- * Given AGENT SESSION PID BYTES: "== FILE SIZE" (or "== none") and then the lines of the session file's last BYTES
- * that can hold the user's words, the agent's words or a tool call, each picture's data emptied. Runs as
- * `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH, so it holds no single quote.
+ * Given AGENT SESSION PID BYTES RAW: "== FILE SIZE" (or "== none") and then, of the session file's last RAW bytes, the
+ * lines that can hold the user's words, the agent's words or a tool call, each picture's data emptied, the last BYTES
+ * of them, the first perhaps cut. Runs as `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH, so it holds no
+ * single quote.
  */
 export const THREAD_SCRIPT = [
-	"a=$1; s=$2; p=$3; b=$4",
+	"a=$1; s=$2; p=$3; b=$4; r=$5",
 	...SESSION_FILE,
 	"[ -n \"$f\" ] || { echo \"== none\"; exit 0; }",
 	"n=$(wc -c < \"$f\")",
 	"echo \"== $f $n\"",
-	"if [ \"$n\" -gt \"$b\" ]; then tail -c \"$b\" \"$f\" | sed 1d; else cat \"$f\"; fi | case $a in",
-	"claude) grep -F -e \"\\\"type\\\":\\\"user\\\"\" -e \"\\\"type\\\":\\\"assistant\\\"\" | grep -v -F -e \"\\\"type\\\":\\\"tool_result\\\"\" -e \"\\\"isSidechain\\\":true\" -e \"\\\"type\\\":\\\"thinking\\\"\";;",
+	"if [ \"$n\" -gt \"$r\" ]; then tail -c \"$r\" \"$f\" | sed 1d; else cat \"$f\"; fi | case $a in",
+	"claude) grep -F -e \"\\\"type\\\":\\\"user\\\"\" -e \"\\\"type\\\":\\\"assistant\\\"\" -e \"\\\"type\\\":\\\"queued_command\\\"\" | grep -v -F -e \"\\\"type\\\":\\\"tool_result\\\"\" -e \"\\\"isSidechain\\\":true\" -e \"\\\"type\\\":\\\"thinking\\\"\";;",
 	"codex) grep -F -e \"\\\"payload\\\":{\\\"type\\\":\\\"message\\\"\" -e \"\\\"type\\\":\\\"custom_tool_call\\\",\" -e \"\\\"type\\\":\\\"function_call\\\",\";;",
 	"*) grep -F \"\\\"type\\\":\\\"message\\\"\" | grep -v -F \"\\\"role\\\":\\\"toolResult\\\"\";;",
-	"esac | sed \"s/\\\"data\\\":\\\"[A-Za-z0-9+\\/=]\\{200,\\}\\\"/\\\"data\\\":\\\"\\\"/g\"",
+	"esac | sed \"s/\\\"data\\\":\\\"[A-Za-z0-9+\\/=]\\{200,\\}\\\"/\\\"data\\\":\\\"\\\"/g\" | tail -c \"$b\"",
 	"exit 0",
 ].join("\n");
 
-/** The script's arguments, or undefined when AGENT is not one this reads. */
-export function threadArgs(agent: string, session: string | undefined, pid: number | undefined, bytes = THREAD_BYTES): string[] | undefined {
+/** The script's arguments, or undefined when AGENT is not one this reads. Only BYTES of the file's end, unless RAW is more. */
+export function threadArgs(agent: string, session: string | undefined, pid: number | undefined, bytes = THREAD_BYTES, raw = bytes): string[] | undefined {
 	if (!SAID_AGENTS.has(agent)) return undefined;
-	return [agent, session !== undefined && SESSION.test(session) ? session : "-", pid !== undefined && Number.isInteger(pid) && pid > 0 ? String(pid) : "0", String(Math.max(1000, Math.floor(bytes)))];
+	const most = (n: number) => String(Math.max(1000, Math.floor(n)));
+	return [agent, session !== undefined && SESSION.test(session) ? session : "-", pid !== undefined && Number.isInteger(pid) && pid > 0 ? String(pid) : "0", most(bytes), most(raw)];
 }
 
 const time = (value: unknown): number | undefined => {
@@ -106,15 +113,15 @@ export function stepWords(name: unknown, input: unknown): string {
 	return message !== "" ? message : `Using ${tool.replace(/^mcp__/, "").replace(/__/g, " ").replace(/_/g, " ")}`;
 }
 
-/** The script's output for AGENT read back; BYTES is how much of the file's end it read. */
-export function parseThread(agent: string, output: string, bytes = THREAD_BYTES): Thread {
+/** The script's output for AGENT read back; BYTES and RAW are the most it gave and read. */
+export function parseThread(agent: string, output: string, bytes = THREAD_BYTES, raw = THREAD_RAW_BYTES): Thread {
 	const { session, size, items } = readItems(agent, output);
 	const kept = items.slice(-THREAD_ITEMS).map((i): ThreadItem => {
 		if (i.kind !== "tools") return { ...i, text: cut(i.text) };
 		const { steps: _, ...rest } = i;
 		return rest;
 	});
-	return { ...(session ? { session } : {}), items: kept, earlier: size > bytes || items.length > THREAD_ITEMS };
+	return { ...(session ? { session } : {}), items: kept, earlier: size > raw || Buffer.byteLength(output) - output.indexOf("\n") > bytes || items.length > THREAD_ITEMS };
 }
 
 /** The newest turn in the script's output: what came after the user's last words, or after the last finished answer. */
@@ -161,19 +168,24 @@ function readItems(agent: string, output: string): { session?: string; size: num
 		if (last?.kind === "tools") { last.count++; last.steps.push(stepWords(name, input)); if (!last.names.includes(n)) last.names.push(n); return; }
 		items.push({ kind: "tools", count: 1, names: [n], steps: [stepWords(name, input)], ...withAt(at) });
 	};
+	const user = (content: any, at: number | undefined) => {
+		if (typeof content === "string") you(content, at);
+		else if (Array.isArray(content)) {
+			const words = content.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n\n");
+			const pictures = content.filter((b) => b?.type === "image").length;
+			if (words.trim() !== "" || pictures > 0) you(words.replace(/\[Image #\d+\]\s*/g, "") + (pictures > 0 ? `${words.trim() ? "\n\n" : ""}[${pictures === 1 ? "a picture" : `${pictures} pictures`}]` : ""), at);
+		}
+	};
 	for (const e of entries) {
 		const at = time(e.timestamp);
 		if (agent === "claude") {
 			if (e.isSidechain === true || e.isMeta === true || e.isCompactSummary === true) continue;
 			const content = e.message?.content;
-			if (e.type === "user") {
-				if (typeof content === "string") you(content, at);
-				else if (Array.isArray(content)) {
-					const words = content.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n\n");
-					const pictures = content.filter((b) => b?.type === "image").length;
-					if (words.trim() !== "" || pictures > 0) you(words.replace(/\[Image #\d+\]\s*/g, "") + (pictures > 0 ? `${words.trim() ? "\n\n" : ""}[${pictures === 1 ? "a picture" : `${pictures} pictures`}]` : ""), at);
-				}
-			} else if (e.type === "assistant" && Array.isArray(content)) {
+			// Words sent while a turn runs reach the agent inside it, and are kept only as this.
+			if (e.type === "attachment" && e.attachment?.type === "queued_command") {
+				if (e.attachment.commandMode === "prompt") user(e.attachment.prompt, at);
+			} else if (e.type === "user") user(content, at);
+			else if (e.type === "assistant" && Array.isArray(content)) {
 				for (const b of content) {
 					if (b?.type === "text") say(String(b.text ?? ""), at, e.message?.stop_reason === "end_turn", e.message?.id);
 					else if (b?.type === "tool_use") tool(b.name, b.input, at);

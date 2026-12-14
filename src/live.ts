@@ -3,6 +3,11 @@
 // when the session ends. The daemon is its one writer, through org-edit's `live` command under the dispatcher's lock;
 // leaving PROG takes it off at once in Org itself (org-dispatch--leave-prog), and this catches the rest: a session
 // that closed, a state changed in Jon's Emacs. A change waits a minute, so a restarting session does not flap the tag.
+//
+// It also keeps a task in PROG while an agent is at it (Jon, 2026-12-14: "all tasks with an active working agent should
+// always be PROG until it finishes its turn"): words typed to the session of a task in EVAL start a turn that nothing
+// else moves the task for. When the turn ends with the task still as June set it, it goes back to the state it had; an
+// agent that set a state of its own has settled that. Org logs neither (org-edit live working|rest).
 import type { Agenda, Agents, Task } from "./board.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -15,7 +20,7 @@ export type LiveBoards = {
 	watchAgenda(): () => void;
 };
 
-export type LiveEdits = { live(task: Task, on: boolean): Promise<string> };
+export type LiveEdits = { live(task: Task, on: boolean): Promise<string>; turn(task: Task, working: boolean): Promise<string> };
 
 /**
  * The tags to change: on for a PROG task a session holds (working, blocked, or idle at its prompt), off for any other
@@ -38,8 +43,23 @@ export function liveChanges(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, 
 	return out;
 }
 
+/** The states June takes a task from while an agent is at it: not DONE, which is the user's word, nor AUTO, the dispatcher's. */
+const FROM = new Set(["TODO", "EVAL", "HOLD"]);
+
+/**
+ * What she has seen of the turn on a task: its STATE then, and SINCE when, while the turn ran. A turn SEEN to start
+ * found the task in that state; one already running, or whose agent changed the state, may be writing its last words
+ * after an EVAL of its own, so that is given longer before it counts as still at work.
+ */
+type Turn = { state: string; since: number; seen: boolean; asked?: number };
+
 export class LiveTags {
-	readonly #o: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs: number; tickMs: number; now: () => number };
+	readonly #o: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs: number; tickMs: number; turnMs: number; lateMs: number; now: () => number };
+	readonly #turns = new Map<string, Turn>();
+	/** Tasks to put back, since when, and whether it was asked for. */
+	readonly #rests = new Map<string, { since: number; asked?: number }>();
+	#looked = false;
+	#soon?: NodeJS.Timeout;
 	/** Each change seen and since when; made once it has held for settleMs. */
 	readonly #pending = new Map<string, { on: boolean; since: number }>();
 	/** Changes made, until the agenda shows them, so a board read before the export is not acted on twice. */
@@ -48,8 +68,8 @@ export class LiveTags {
 	readonly #refused = new Set<string>();
 	#running?: Promise<void>;
 
-	constructor(options: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs?: number; tickMs?: number; now?: () => number }) {
-		this.#o = { settleMs: 60_000, tickMs: 60_000, now: Date.now, ...options };
+	constructor(options: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs?: number; tickMs?: number; /** How long a turn runs before its task goes to PROG, and is over before it goes back. */ turnMs?: number; /** The same for a state set while the turn ran. */ lateMs?: number; now?: () => number }) {
+		this.#o = { settleMs: 60_000, tickMs: 60_000, turnMs: 20_000, lateMs: 180_000, now: Date.now, ...options };
 	}
 
 	/** Look every tickMs, and whenever the boards change, until the returned function is called. */
@@ -58,20 +78,22 @@ export class LiveTags {
 		const unwatch = this.#o.boards.watchAgenda();
 		const timer = setInterval(() => void this.tick(), this.#o.tickMs);
 		timer.unref?.();
-		const unlisten = this.#o.boards.onChange(() => void this.tick(true));
+		const unlisten = this.#o.boards.onChange(() => void this.tick(Number.POSITIVE_INFINITY));
 		return () => {
 			clearInterval(timer);
+			clearTimeout(this.#soon);
 			unlisten();
 			unwatch();
 		};
 	}
 
-	/** One look: the sessions (at most a little under a tick old, or as they are after a change) against the tags. */
-	tick(changed = false): Promise<void> {
+	/** One look: the sessions (at most a little under a tick old, or as they are after a change) against the tags and states. */
+	tick(maxAgeMs = this.#o.tickMs - 10_000): Promise<void> {
 		return (this.#running ??= (async () => {
 			try {
-				const agents = (await this.#o.boards.agents(changed ? Number.POSITIVE_INFINITY : this.#o.tickMs - 10_000)).value;
+				const agents = (await this.#o.boards.agents(maxAgeMs)).value;
 				const agenda = (await this.#o.boards.agenda()).value;
+				await this.#turn(agenda, agents);
 				await this.#apply(liveChanges(agenda, agents));
 			} catch (error) {
 				this.#o.log.warn("live_tags_failed", { error: (error as Error).message });
@@ -79,6 +101,58 @@ export class LiveTags {
 				this.#running = undefined;
 			}
 		})());
+	}
+
+	/** PROG for the tasks agents are at, and back once their turns are over. */
+	async #turn(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, "workers" | "hosts">): Promise<void> {
+		const now = this.#o.now();
+		const at = (status: string[]) => new Set(agents.workers.filter((w) => w.taskKey !== undefined && status.includes(w.status)).map((w) => w.taskKey!));
+		const working = at(["working"]);
+		// A session waiting on its own permission dialog is still in its turn.
+		const busy = at(["working", "blocked"]);
+		const down = new Set(agents.hosts.filter((h) => !h.ok).map((h) => h.host));
+		let next = Number.POSITIVE_INFINITY;
+		const due = (since: number, ms: number) => { const left = since + ms - now; if (left > 0) next = Math.min(next, left); return left <= 0; };
+		// Asked and not yet on the agenda: five minutes at most. A refusal waits as long; the dispatcher's lock, for the next look.
+		const edit = async (task: Task, on: boolean, mark: { asked?: number }) => {
+			if (mark.asked !== undefined && now - mark.asked < 300_000) return;
+			try {
+				mark.asked = now;
+				await this.#o.edits.turn(task, on);
+				this.#o.log.info("live_turn", { key: task.key, working: on });
+			} catch (error) {
+				const message = (error as Error).message;
+				if (/busy|held the file/i.test(message)) delete mark.asked;
+				this.#o.log.warn("live_turn_failed", { key: task.key, working: on, error: message });
+			}
+		};
+		for (const key of [...this.#turns.keys()]) if (!busy.has(key)) this.#turns.delete(key);
+		for (const key of working) {
+			const task = agenda.tasks[key];
+			if (!task) continue;
+			const state = task.state ?? "";
+			let turn = this.#turns.get(key);
+			if (turn === undefined || turn.state !== state) this.#turns.set(key, (turn = { state, since: now, seen: turn === undefined && this.#looked }));
+			if (!FROM.has(state) || task.protected || task.devReview || task.reviewPhase !== undefined || task.reviewParent !== undefined) continue;
+			if (due(turn.since, turn.seen ? this.#o.turnMs : this.#o.lateMs)) await edit(task, true, turn);
+		}
+		this.#looked = true;
+		const over = Object.values(agenda.tasks).filter((t) => t.liveFrom !== undefined && !t.protected && (t.state !== "PROG" || !busy.has(t.key)) &&
+			// Its session is on a host out of reach, so whether its turn is over cannot be seen.
+			(t.state !== "PROG" || !t.sessions.some((link) => down.has(/^herdr:([^/]+)\//.exec(link)?.[1] ?? ""))));
+		const keys = new Set(over.map((t) => t.key));
+		for (const key of [...this.#rests.keys()]) if (!keys.has(key)) this.#rests.delete(key);
+		for (const task of over) {
+			let rest = this.#rests.get(task.key);
+			if (rest === undefined) this.#rests.set(task.key, (rest = { since: now }));
+			if (due(rest.since, this.#o.turnMs)) await edit(task, false, rest);
+		}
+		// Looked at again as soon as one is due, rather than a minute on.
+		clearTimeout(this.#soon);
+		if (Number.isFinite(next)) {
+			this.#soon = setTimeout(() => void this.tick(5_000), next + 50);
+			this.#soon.unref?.();
+		}
 	}
 
 	async #apply(changes: { task: Task; on: boolean }[]): Promise<void> {

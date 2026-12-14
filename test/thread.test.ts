@@ -57,7 +57,7 @@ test("a Codex thread takes messages and tool calls, its final answers marked, it
 		j({ timestamp: T, type: "response_item", payload: { type: "function_call", name: "wait", arguments: "{}" } }),
 		msg("assistant", "Yes; corrected.", "final_answer"),
 	];
-	const t = parseThread("codex", [head(`/h/.codex/sessions/2026/12/13/rollout-2026-12-13T10-00-00-${CODEX}.jsonl`, 9_000_000), ...lines].join("\n"));
+	const t = parseThread("codex", [head(`/h/.codex/sessions/2026/12/13/rollout-2026-12-13T10-00-00-${CODEX}.jsonl`, 200_000_000), ...lines].join("\n"));
 	const at = Date.parse(T);
 	assert.equal(t.session, CODEX);
 	assert.equal(t.earlier, true, "a file bigger than what was read has earlier turns");
@@ -101,6 +101,8 @@ test("the thread script finds a session in an account folder and sends only the 
 	await writeFile(join(claudeDir, `${CLAUDE}.jsonl`), [
 		j({ type: "user", message: { content: `old ${big}` } }),
 		j({ type: "user", message: { content: [{ type: "tool_result", content: big }] } }),
+		j({ type: "attachment", attachment: { type: "queued_command", commandMode: "task-notification", prompt: "<task-notification>done</task-notification>" } }),
+		j({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "And this too" }] } }),
 		j({ type: "assistant", message: { content: [{ type: "thinking", thinking: "hmm" }] } }),
 		j({ type: "user", message: { content: [{ type: "text", text: "Look" }, { type: "image", source: { data: "A".repeat(500) } }] } }),
 		j({ type: "assistant", message: { stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] } }),
@@ -111,14 +113,20 @@ test("the thread script finds a session in an account folder and sends only the 
 	const out = run(threadArgs("claude", CLAUDE, undefined, 2000)!);
 	const lines = out.trim().split("\n");
 	assert.match(lines[0]!, new RegExp(`^== .*/${CLAUDE}\\.jsonl \\d+$`));
-	assert.equal(lines.length, 3, "the tool result, the thinking and the line cut by the byte limit stay out");
-	assert.ok(lines[1]!.includes('"data":""'), "a picture's data is emptied");
-	const thread = parseThread("claude", out, 2000);
-	assert.deepEqual(thread.items.map((i) => i.kind), ["you", "said"]);
+	assert.equal(lines.length, 5, "the tool result, the thinking and the line cut by the byte limit stay out");
+	assert.ok(lines[3]!.includes('"data":""'), "a picture's data is emptied");
+	const thread = parseThread("claude", out, 2000, 2000);
+	assert.deepEqual(thread.items.map((i) => [i.kind, i.kind === "tools" ? "" : i.text.slice(0, 12)]), [["you", "And this too"], ["you", "Look\n\n[a pic"], ["said", "Done."]], "words sent while a turn ran are the user's too");
 	assert.equal(thread.earlier, true);
+	// A busy session's end is tool results: the words are looked for further back than what is sent.
+	const back = run(threadArgs("claude", CLAUDE, undefined, 4000, 100_000)!);
+	const all = parseThread("claude", back, 4000, 100_000);
+	assert.deepEqual([all.items.length, all.earlier], [4, false]);
+	const some = parseThread("claude", run(threadArgs("claude", CLAUDE, undefined, 1500, 100_000)!), 1500, 100_000);
+	assert.deepEqual([some.items.length, some.earlier], [3, true], "the line cut by what is sent stays out");
 	assert.equal(run(threadArgs("claude", "not-a-session", undefined)!).trim(), "== none");
 	assert.equal(threadArgs("agy", CLAUDE, undefined), undefined);
-	assert.deepEqual(threadArgs("pi", "$(touch x)", -1, 5), ["pi", "-", "0", "1000"]);
+	assert.deepEqual(threadArgs("pi", "$(touch x)", -1, 5), ["pi", "-", "0", "1000", "1000"]);
 });
 
 test("say types into a terminal on another hc machine, and never into June's own client", async () => {
