@@ -890,8 +890,11 @@ statistics cookies above it, as a C-c C-c on the box does."
 ;; Any other state change, or an agent's own PROG, settles it and drops
 ;; LIVE_FROM.
 (defun org-edit--quiet-todo (state)
-  "Set the heading at point to STATE without a LOGBOOK entry."
-  (let ((org-inhibit-logging t) (org-log-done nil) (org-todo-log-states nil))
+  "Set the heading at point to STATE without a LOGBOOK entry, Org's or the
+dispatcher's, which would end the report a return to its state brings back."
+  (let ((org-inhibit-logging t) (org-log-done nil) (org-todo-log-states nil)
+        (org-after-todo-state-change-hook
+         (remq 'org-dispatch--log-state org-after-todo-state-change-hook)))
     (org-todo state)))
 
 (defun org-edit--live-working ()

@@ -685,7 +685,7 @@ cat >"$live_file" <<'EOF'
 :ASKED:    [2026-12-14 Mon 13:48]
 :END:
 :LOGBOOK:
-- State "EVAL"       from "PROG"       [2026-12-14 Mon 13:48] \\\\
+- State "EVAL"       from "PROG"       [2026-12-14 Mon 13:48] \\
   The floor is up.
 :END:
 * DONE Buy gifts
