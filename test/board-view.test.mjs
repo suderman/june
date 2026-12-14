@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, mdHtml, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -807,10 +807,51 @@ test("a thread's rows go a turn at a time: the user's words, the work folded, th
 });
 
 test("an agent's Markdown becomes escaped rich text with spaced paragraphs and lists", () => {
-	assert.equal(mdHtml("Hi **there** and `a<b>`, [site](https://e.com), [bad](javascript:x), /home/a_b_c/, *it*"),
+	assert.equal(threadHtml("Hi **there** and `a<b>`, [site](https://e.com), [bad](javascript:x), /home/a_b_c/, *it*"),
 		'<p style="margin-top:0px; margin-bottom:0px">Hi <b>there</b> and <code style="font-family:monospace">a&lt;b&gt;</code>, <a href="https://e.com">site</a>, bad, /home/a_b_c/, <i>it</i></p>');
-	const html = mdHtml("Still open:\n- **Desk:** one\n  more\n  - nested\n\n1. a\n2. b\n\n```\nx <y>\n```\n# Head");
+	const html = threadHtml("Still open:\n- **Desk:** one\n  more\n  - nested\n\n1. a\n2. b\n\n```\nx <y>\n```\n# Head");
 	assert.match(html, /^<p [^>]*>Still open:<\/p><ul [^>]*><li [^>]*><b>Desk:<\/b> one more<\/li><ul [^>]*><li [^>]*>nested<\/li><\/ul><\/ul><ol [^>]*><li [^>]*>a<\/li><li [^>]*>b<\/li><\/ol><pre [^>]*>x &lt;y&gt;<\/pre>/);
 	assert.match(html, /<b>Head<\/b><\/p>$/);
-	assert.equal(mdHtml("<script>alert(1)</script>"), '<p style="margin-top:0px; margin-bottom:0px">&lt;script&gt;alert(1)&lt;/script&gt;</p>');
+	assert.equal(threadHtml("<script>alert(1)</script>"), '<p style="margin-top:0px; margin-bottom:0px">&lt;script&gt;alert(1)&lt;/script&gt;</p>');
+});
+
+// The desktop screenshot of 2026-12-13: a Claude reply's pipe table showed as raw | rows, monospaced and wrapping.
+test("a Markdown reply's pipe table becomes a real table with a header row", () => {
+	const reply = "Agreed. Here's every character sorted by what it would cost to build and what it adds to\nthe game.\n\n"
+		+ "**Build fully: model, rig, voice and acting**\n\n| Character | Why it's worth the cost |\n|---|---|\n| Rainbow Bear | He's the game |\n"
+		+ "| Percy Pengelli | Only if he gets a real set piece. A `<tightrope>` entrance \\| a pipe |\n\n**Shared models, no voices**\n\n- **The reindeer:** one model\n- **The geese.**";
+	assert.equal(looksOrg(reply), false);
+	assert.deepEqual(threadBlocks(reply, false).map((b) => b.kind), ["para", "para", "table", "para", "list"]);
+	const html = threadHtml(reply);
+	assert.match(html, /^<p [^>]*>Agreed\. Here's every character sorted by what it would cost to build and what it adds to the game\.<\/p>/);
+	assert.match(html, /<table [^>]*><tr><th [^>]*>Character<\/th><th [^>]*>Why it's worth the cost<\/th><\/tr><tr><td [^>]*>Rainbow Bear<\/td><td [^>]*>He's the game<\/td><\/tr>/);
+	assert.match(html, /<td [^>]*>Only if he gets a real set piece\. A <code [^>]*>&lt;tightrope&gt;<\/code> entrance \| a pipe<\/td><\/tr><\/table>/);
+	assert.doesNotMatch(html, /\|---|font-family:monospace">\|/);
+	assert.match(html, /<ul style="margin-top:0px; margin-bottom:0px"><li [^>]*><b>The reindeer:<\/b> one model<\/li><li [^>]*><b>The geese\.<\/b><\/li><\/ul>$/);
+});
+
+// The phone screenshot of 2026-12-13: a dispatch prompt in Org kept its stars and = marks, and broke at each wrapped line.
+test("an Org dispatch prompt reads as Org: headings, joined lines and items, verbatim and an Org table", () => {
+	const prompt = "* Autonomous task\n\nYou are working unattended for Jon on the Org task below. Keep working until it\nis finished or you need Jon.\n\n"
+		+ "- Task: Check Trinity school mail\n- Org file: ~/org/life/trinity.org\n\n\n\n** Rules\n\n"
+		+ "- Load and follow =project-org-tasks= for the task record. These rules take\n  precedence where they differ.\n"
+		+ "- The dispatcher already set the heading to PROG and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n"
+		+ "  - [X] a /path/name/ and *bold* /it/ [[https://e.com][site]] [[notmuch:id:x][mail]] <b>\n\n"
+		+ "#+begin_src sh\n  org-dispatch finish ID EVAL \"a <b>\"\n#+end_src\n\n|---+---|\n| a | b |\n|---+---|\n| 1 | =2= |\n|---+---|\n| 3 | 4 |";
+	assert.equal(looksOrg(prompt), true);
+	assert.deepEqual(threadBlocks(prompt, true).map((b) => b.kind), ["heading", "para", "list", "heading", "list", "code", "table"]);
+	const rules = threadBlocks(prompt, true)[4].items;
+	assert.deepEqual(rules.map((i) => [i.depth, i.check]), [[1, ""], [1, ""], [2, "done"]]);
+	assert.equal(rules[0].text, "Load and follow =project-org-tasks= for the task record. These rules take precedence where they differ.");
+	const html = threadHtml(prompt);
+	assert.match(html, /^<p [^>]*><b>Autonomous task<\/b><\/p><p [^>]*>You are working unattended for Jon on the Org task below\. Keep working until it is finished or you need Jon\.<\/p>/);
+	assert.match(html, /<p [^>]*><b>Rules<\/b><\/p>/);
+	assert.match(html, /<li [^>]*>Load and follow <code [^>]*>project-org-tasks<\/code> for the task record\. These rules take precedence where they differ\.<\/li>/);
+	assert.match(html, /<li [^>]*>☑ a \/path\/name\/ and <b>bold<\/b> <i>it<\/i> <a href="https:\/\/e\.com">site<\/a> mail &lt;b&gt;<\/li>/);
+	assert.match(html, /<pre [^>]*>org-dispatch finish ID EVAL &quot;a &lt;b&gt;&quot;<\/pre>/);
+	assert.match(html, /<table [^>]*><tr><th [^>]*>a<\/th><th [^>]*>b<\/th><\/tr><tr><td [^>]*>1<\/td><td [^>]*><code [^>]*>2<\/code><\/td><\/tr><tr><td [^>]*>3<\/td><td [^>]*>4<\/td><\/tr><\/table>$/);
+	assert.doesNotMatch(html, /\*|=project|\|/);
+	// Org's own markup stays punctuation in a Markdown reply, and a tie between the two reads as Markdown.
+	assert.equal(looksOrg("Run `npm test` and see **this**, a = b and c = d."), false);
+	assert.equal(threadHtml("a /path/ and +x+ =y= in `z`"), '<p style="margin-top:0px; margin-bottom:0px">a /path/ and +x+ =y= in <code style="font-family:monospace">z</code></p>');
 });

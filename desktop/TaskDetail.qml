@@ -1675,7 +1675,7 @@ Item {
             width: parent.width
             height: rowText.height + 18
             readonly property real most: parent.width * (row.you ? 0.8 : 0.9)
-            Text { id: rowNatural; visible: false; text: rowText.text; font: rowText.font; textFormat: row.you ? Text.PlainText : Text.RichText }
+            Text { id: rowNatural; visible: false; text: rowText.text; font: rowText.font; textFormat: Text.RichText }
             Inked {
               id: bubble
               x: row.you ? parent.width - width : 0
@@ -1692,7 +1692,7 @@ Item {
               x: bubble.x + 14
               y: 9
               width: bubble.width - 28
-              markdown: !row.you
+              markdown: true
               source: row.work ? "" : row.modelData.text
               color: row.you ? Theme.noteInk : Theme.surfaceInk
               onLink: link => page.open(link)

@@ -47,6 +47,39 @@ private sealed interface Held {
 }
 
 /**
+ * LINE's inline markup, appended as styled text: with MARKDOWN only Markdown's emphasis, else Org's and Markdown's.
+ * FACE styles b, i, u and s; MONO styles code, with PAD each side; LINK colours a link June may open.
+ */
+internal fun AnnotatedString.Builder.orgWords(line: String, markdown: Boolean, face: Map<Char, SpanStyle>, mono: SpanStyle, pad: String, link: Color) {
+    // Links and code wait as numbered marks, so no emphasis pass reshapes an address or a command.
+    val held = mutableListOf<Held>()
+    fun hold(h: Held): String { held.add(h); return "\u0000${held.size - 1}\u0000" }
+    var out = line.replace(Regex("[\u0000-\u0002]"), "")
+    out = ORG_LINK.replace(out) { hold(Held.Link(it.groupValues[1], it.groups[2]?.value ?: it.groupValues[1])) }
+    out = MD_LINK.replace(out) { hold(Held.Link(it.groupValues[2], it.groupValues[1])) }
+    if (!markdown) out = VERBATIM.replace(out) { it.groupValues[1] + hold(Held.Code(it.groupValues[3])) }
+    out = Regex("`([^`\n]+)`").replace(out) { hold(Held.Code(it.groupValues[1])) }
+    out = Regex("""\*\*([^*\n]+)\*\*""").replace(out) { "\u0001b${it.groupValues[1]}\u0002b" }
+    for ((f, pattern) in if (markdown) MD_EMPHASIS else EMPHASIS) out = pattern.replace(out) { "${it.groupValues[1]}\u0001$f${it.groupValues[2]}\u0002$f" }
+    var at = 0
+    var open = 0
+    for (m in HELD.findAll(out)) {
+        append(out.substring(at, m.range.first))
+        when {
+            m.groups[1] != null -> when (val h = held[m.groupValues[1].toInt()]) {
+                is Held.Code -> withStyle(mono) { append(pad + h.body + pad) }
+                is Held.Link -> if (Links.opens(h.url)) withLink(LinkAnnotation.Url(h.url, TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) { append(h.label) } else append(h.label)
+            }
+            m.groups[2] != null -> { pushStyle(face.getValue(m.groupValues[2][0])); open++ }
+            open > 0 -> { pop(); open-- }
+        }
+        at = m.range.last + 1
+    }
+    append(out.substring(at))
+    repeat(open) { pop() }
+}
+
+/**
  * `markdown` reads TEXT as Markdown (an agent's reply) instead: - and * start list items, shown as bullets, # starts a
  * heading, and only Markdown's emphasis applies.
  * `stress` is how *bold* reads (a balloon highlights it, as the desktop's do); `link` colours a link's words; `terminal`,
@@ -61,34 +94,7 @@ fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight 
     )
     val mono = terminal ?: SpanStyle(fontFamily = FontFamily.Monospace, color = code)
     val pad = if (terminal != null) "\u00A0" else ""
-    fun words(line: String) {
-        // Links and code wait as numbered marks, so no emphasis pass reshapes an address or a command.
-        val held = mutableListOf<Held>()
-        fun hold(h: Held): String { held.add(h); return "\u0000${held.size - 1}\u0000" }
-        var out = line.replace(Regex("[\u0000-\u0002]"), "")
-        out = ORG_LINK.replace(out) { hold(Held.Link(it.groupValues[1], it.groups[2]?.value ?: it.groupValues[1])) }
-        out = MD_LINK.replace(out) { hold(Held.Link(it.groupValues[2], it.groupValues[1])) }
-        if (!markdown) out = VERBATIM.replace(out) { it.groupValues[1] + hold(Held.Code(it.groupValues[3])) }
-        out = Regex("`([^`\n]+)`").replace(out) { hold(Held.Code(it.groupValues[1])) }
-        out = Regex("""\*\*([^*\n]+)\*\*""").replace(out) { "\u0001b${it.groupValues[1]}\u0002b" }
-        for ((f, pattern) in if (markdown) MD_EMPHASIS else EMPHASIS) out = pattern.replace(out) { "${it.groupValues[1]}\u0001$f${it.groupValues[2]}\u0002$f" }
-        var at = 0
-        var open = 0
-        for (m in HELD.findAll(out)) {
-            append(out.substring(at, m.range.first))
-            when {
-                m.groups[1] != null -> when (val h = held[m.groupValues[1].toInt()]) {
-                    is Held.Code -> withStyle(mono) { append(pad + h.body + pad) }
-                    is Held.Link -> if (Links.opens(h.url)) withLink(LinkAnnotation.Url(h.url, TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) { append(h.label) } else append(h.label)
-                }
-                m.groups[2] != null -> { pushStyle(face.getValue(m.groupValues[2][0])); open++ }
-                open > 0 -> { pop(); open-- }
-            }
-            at = m.range.last + 1
-        }
-        append(out.substring(at))
-        repeat(open) { pop() }
-    }
+    fun words(line: String) = orgWords(line, markdown, face, mono, pad, link)
     var block = false
     val shown = mutableListOf<() -> Unit>()
     for (raw in text.lines()) {

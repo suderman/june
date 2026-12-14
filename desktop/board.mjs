@@ -714,67 +714,226 @@ const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => HTML_ESCAPES
 const OPENABLE = /^(https?:|file:|herdr:|id:|mailto:)/;
 
 /**
- * An agent's Markdown as Qt rich text for a selectable thread bubble (SelectableWords.qml), since Qt's own Markdown in
- * a TextEdit drops the space between paragraphs: paragraphs, # headings in bold, - * + and 1. lists (nested by
- * indent), ``` blocks and | tables monospaced, > quotes, and inline **bold**, *italic*, _italic_, `code` and
- * [words](url). Everything else is escaped, so nothing an agent writes can inject markup.
+ * Whether a thread message reads as Org rather than Markdown (Jon, 2026-12-13: dispatch prompts and much of what June
+ * and the agents write is Org, most agent replies Markdown, and the session file does not say which). Each telling
+ * sign scores for its side: Org's starred headings, #+ lines, =verbatim=, [[links]] and |---+---| rules; Markdown's
+ * # headings, ``` fences, **bold**, `code`, [words](url), > quotes and |---|---| rules. A tie reads as Markdown.
  */
-export function mdHtml(text) {
-	const inline = (line) => {
-		const held = [];
-		const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
-		let out = String(line).replace(/[\u0000-\u0002]/g, "");
-		out = out.replace(/`([^`\n]+)`/g, (_, body) => hold(`<code style="font-family:monospace">${escapeHtml(body)}</code>`));
-		out = out.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, label, url) => hold(OPENABLE.test(url) ? `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>` : escapeHtml(label)));
-		out = out.replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_, a, b) => `\u0001b${a ?? b}\u0002b`);
+export function looksOrg(text) {
+	const lines = String(text ?? "").split("\n");
+	let org = 0;
+	let md = 0;
+	const starred = (l) => /^\*\s+\S/.test(l ?? "");
+	lines.forEach((line, i) => {
+		// One star opens a heading in Org and an item in Markdown; a lone one, not among others, is a heading.
+		if (/^\*{2,}\s+\S/.test(line)) org += 2;
+		else if (starred(line) && !starred(lines[i - 1]) && !starred(lines[i + 1])) org += 1;
+		if (/^\s*#\+(begin|end)_\w/i.test(line)) org += 2;
+		else if (/^\s*#\+\w+:/.test(line)) org += 1;
+		if (/^\s*\|[-+:|\s]*-[-+:|\s]*$/.test(line)) { if (line.indexOf("+") >= 0) org += 2; else md += 2; }
+		if (/^#{1,6}\s+\S/.test(line)) md += 2;
+		if (/^\s*(```|~~~)/.test(line)) md += 2;
+		if (/^\s{0,3}>\s/.test(line)) md += 1;
+	});
+	const count = (re) => (String(text ?? "").match(re) ?? []).length;
+	org += count(/(^|[\s('"{])[=~][^\s=~](?:[^\n]*?[^\s])?[=~](?=[\s\-.,:;!?'")}[]|$)/gm) + count(/\[\[[^\]\n]+\]/g);
+	md += count(/`[^`\n]+`/g) + count(/\*\*[^*\n]+\*\*/g) + count(/\]\([^)\s]+\)/g);
+	return org > md;
+}
+
+const ORG_PRE = `(^|[\\s('"{])`;
+const ORG_POST = `(?=[\\s\\-.,:;!?'")}\\[]|$)`;
+const orgSpan = (mark, inner) => new RegExp(`${ORG_PRE}${mark}(${inner})${mark}${ORG_POST}`, "g");
+const ORG_EMPHASIS = [
+	["b", orgSpan("\\*", "[^\\s*](?:[^*\\n]*[^\\s*])?")],
+	["i", orgSpan("/", "[^\\s/](?:[^/\\n]*[^\\s/])?")],
+	["u", orgSpan("_", "[^\\s_](?:[^_\\n]*[^\\s_])?")],
+	["s", orgSpan("\\+", "[^\\s+](?:[^+\\n]*[^\\s+])?")],
+];
+const ORG_VERBATIM = new RegExp(`${ORG_PRE}([=~])([^\\s=~](?:[^\\n]*?[^\\s])?)\\2${ORG_POST}`, "g");
+const TAGS = { b: ["<b>", "</b>"], i: ["<i>", "</i>"], u: ["<u>", "</u>"], s: ["<s>", "</s>"] };
+
+/**
+ * A line's inline markup as escaped rich text: Markdown's **bold**, *italic*, _italic_, `code` and [words](url), and
+ * with ORG Org's *bold*, /italic/, _underline_, +strike+, =verbatim=, ~code~ and [[url][words]] too (Org's emphasis
+ * needs a space or opening punctuation before it, so /home/a/ stays a path). Links and code wait as numbered marks so
+ * no emphasis pass reshapes them; a link the page may not open shows its words only.
+ */
+function inlineHtml(line, org) {
+	const held = [];
+	const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
+	const code = (body) => hold(`<code style="font-family:monospace">${escapeHtml(body)}</code>`);
+	const link = (url, label) => hold(OPENABLE.test(url) ? `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>` : escapeHtml(label));
+	let out = String(line).replace(/[\u0000-\u0002]/g, "");
+	if (org) out = out.replace(/\[\[([^\]\n]+)\](?:\[([^\]\n]+)\])?\]/g, (_, url, label) => link(url, label ?? url));
+	out = out.replace(/`([^`\n]+)`/g, (_, body) => code(body));
+	out = out.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, label, url) => link(url, label));
+	if (org) out = out.replace(ORG_VERBATIM, (_, pre, mark, body) => pre + code(body));
+	out = out.replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_, a, b) => `\u0001b${a ?? b}\u0002b`);
+	if (org) for (const [f, re] of ORG_EMPHASIS) out = out.replace(re, (_, pre, body) => `${pre}\u0001${f}${body}\u0002${f}`);
+	else {
 		out = out.replace(/(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g, (_, pre, body) => `${pre}\u0001i${body}\u0002i`);
 		out = out.replace(/(^|[^\w_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\w_])/g, (_, pre, body) => `${pre}\u0001i${body}\u0002i`);
-		return escapeHtml(out)
-			.replace(/\u0001([bi])/g, (_, f) => (f === "b" ? "<b>" : "<i>"))
-			.replace(/\u0002([bi])/g, (_, f) => (f === "b" ? "</b>" : "</i>"))
-			.replace(/\u0000(\d+)\u0000/g, (_, n) => held[Number(n)]);
+	}
+	return escapeHtml(out)
+		.replace(/\u0001([bius])/g, (_, f) => TAGS[f][0])
+		.replace(/\u0002([bius])/g, (_, f) => TAGS[f][1])
+		.replace(/\u0000(\d+)\u0000/g, (_, n) => held[Number(n)]);
+}
+
+/** A table's rows (its | lines) as { head, rows } of cell strings; rules (|---|, |---+---|) only split the head off. */
+function tableOf(lines) {
+	const rule = (l) => /^\s*\|[-+:|\s]*-[-+:|\s]*$/.test(l);
+	const cells = (l) => {
+		const body = l.trim().replace(/\\\|/g, "\u0003").replace(/^\|/, "").replace(/\|$/, "");
+		return body.split("|").map((c) => c.replace(/\u0003/g, "|").trim());
 	};
-	const P = '<p style="margin-top:0px; margin-bottom:8px">';
-	const out = [];
-	let para = [];
-	const lists = [];
-	let item = null;
-	const closeItem = () => { if (item !== null) { out.push(`<li style="margin-bottom:3px">${item}</li>`); item = null; } };
-	const closeLists = (depth) => { closeItem(); while (lists.length > depth) out.push(lists.pop() === "ol" ? "</ol>" : "</ul>"); };
-	const closePara = () => { if (para.length > 0) { out.push(P + para.join(" ") + "</p>"); para = []; } };
-	const lines = String(text ?? "").split("\n");
+	let i = 0;
+	while (i < lines.length && rule(lines[i])) i++;
+	const groups = [[]];
+	for (; i < lines.length; i++) {
+		if (rule(lines[i])) { if (groups[groups.length - 1].length > 0) groups.push([]); }
+		else groups[groups.length - 1].push(cells(lines[i]));
+	}
+	if (groups[groups.length - 1].length === 0) groups.pop();
+	const head = groups.length > 1 ? groups[0] : [];
+	const rows = groups.slice(head.length > 0 ? 1 : 0).reduce((all, g) => all.concat(g), []);
+	const width = head.concat(rows).reduce((n, r) => Math.max(n, r.length), 1);
+	const pad = (r) => r.concat(Array(width - r.length).fill(""));
+	return { head: head.map(pad), rows: rows.map(pad) };
+}
+
+/**
+ * A thread message as blocks, read as Org (ORG) or Markdown: { kind: "heading", level, text }, "para" and "quote"
+ * (hard-wrapped lines joined, as both formats mean them), "list" with items { depth, ordered, check, text } (a wrapped
+ * item's continuation lines joined into it), "code" (``` or #+begin_src and other #+begin blocks), "table" (as
+ * tableOf) and "rule". Org's other #+ lines, comments and drawers are left out. Texts keep their inline markup.
+ */
+export function threadBlocks(text, org) {
+	const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+	const blocks = [];
+	let para = null;
+	let list = null;
+	let indents = [];
+	const indentOf = (l) => /^\s*/.exec(l)[0].replace(/\t/g, "  ").length;
+	const itemOf = (l) => {
+		const m = /^(\s*)([-+*]|\d+[.)])\s+(.*)$/.exec(l);
+		// In Org a star at the margin opens a heading, not an item.
+		return m && !(org && m[2] === "*" && m[1] === "") ? m : null;
+	};
+	const endPara = () => { if (para) { blocks.push({ kind: para.kind, text: para.lines.join(" ") }); para = null; } };
+	const endList = () => { if (list) { blocks.push(list); list = null; indents = []; } };
+	const end = () => { endPara(); endList(); };
+	let blank = true;
 	for (let i = 0; i < lines.length; i++) {
 		const raw = lines[i];
-		if (/^\s*```/.test(raw)) {
-			closePara(); closeLists(0);
+		const wasBlank = blank;
+		blank = raw.trim() === "";
+		const begin = org ? /^\s*#\+begin_(\w+)/i.exec(raw) : null;
+		const fence = /^\s*(```|~~~)/.exec(raw);
+		if (begin || fence) {
+			end();
+			const close = begin ? new RegExp(`^\\s*#\\+end_${begin[1]}\\b`, "i") : new RegExp(`^\\s*${fence[1]}`);
 			const body = [];
-			while (++i < lines.length && !/^\s*```/.test(lines[i])) body.push(escapeHtml(lines[i]));
-			out.push(`<pre style="margin-top:0px; margin-bottom:8px">${body.join("\n")}</pre>`);
+			while (++i < lines.length && !close.test(lines[i])) body.push(lines[i]);
+			if (begin && /^quote$/i.test(begin[1])) blocks.push({ kind: "quote", text: body.map((l) => l.trim()).filter(Boolean).join(" ") });
+			else {
+				const cut = body.filter((l) => l.trim() !== "").reduce((n, l) => Math.min(n, indentOf(l)), Infinity);
+				blocks.push({ kind: "code", text: body.map((l) => (Number.isFinite(cut) ? l.slice(Math.min(cut, indentOf(l))) : l)).join("\n") });
+			}
+			blank = true;
 			continue;
 		}
-		if (raw.trim() === "") { closePara(); if (lists.length > 0 && !/^\s*([-*+]|\d+[.)])\s/.test(lines[i + 1] ?? "")) closeLists(0); continue; }
-		const listed = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(raw);
-		if (listed) {
-			closePara();
-			const depth = Math.floor(listed[1].replace(/\t/g, "  ").length / 2) + 1;
-			const kind = /\d/.test(listed[2]) ? "ol" : "ul";
-			closeItem();
-			while (lists.length > depth || (lists.length === depth && lists[depth - 1] !== kind)) out.push(lists.pop() === "ol" ? "</ol>" : "</ul>");
-			while (lists.length < depth) { lists.push(kind); out.push(kind === "ol" ? '<ol style="margin-top:0px; margin-bottom:8px">' : '<ul style="margin-top:0px; margin-bottom:8px">'); }
-			item = inline(listed[3]);
+		if (blank) {
+			endPara();
+			if (list) {
+				let j = i + 1;
+				while (j < lines.length && lines[j].trim() === "") j++;
+				const next = lines[j] ?? "";
+				if (!(itemOf(next) || (next.trim() !== "" && indentOf(next) > indents[0]))) endList();
+			}
 			continue;
 		}
-		if (item !== null && /^\s{2,}\S/.test(raw)) { item += " " + inline(raw.trim()); continue; }
-		closeLists(0);
-		const heading = /^(#{1,6})\s+(.*)$/.exec(raw);
-		if (heading) { closePara(); out.push(`<p style="margin-top:4px; margin-bottom:6px"><b>${inline(heading[2])}</b></p>`); continue; }
-		if (/^\s*\|/.test(raw)) { closePara(); out.push(`<p style="margin-top:0px; margin-bottom:0px; font-family:monospace">${escapeHtml(raw)}</p>`); continue; }
-		para.push(inline(raw.replace(/^\s{0,3}>\s?/, "")));
+		if (org && /^\s*:[\w-]+:\s*$/.test(raw) && !/^\s*:END:\s*$/i.test(raw)) {
+			let j = i + 1;
+			while (j < lines.length && !/^\s*:END:\s*$/i.test(lines[j])) j++;
+			if (j < lines.length) { end(); i = j; blank = true; continue; }
+		}
+		if (org && (/^\s*#\+\w+(:|\s|$)/.test(raw) || /^\s*#(\s|$)/.test(raw))) { endPara(); continue; }
+		if (/^\s*\|/.test(raw)) {
+			end();
+			const rows = [raw];
+			while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) rows.push(lines[++i]);
+			blocks.push(Object.assign({ kind: "table" }, tableOf(rows)));
+			continue;
+		}
+		const heading = org ? /^(\*+)\s+(.*?)(\s+:[\w@#%:]+:)?\s*$/.exec(raw) : /^(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(raw);
+		if (heading) { end(); blocks.push({ kind: "heading", level: heading[1].length, text: heading[2] }); continue; }
+		if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(raw) && !itemOf(raw)) { end(); blocks.push({ kind: "rule" }); continue; }
+		const item = itemOf(raw);
+		if (item) {
+			endPara();
+			const indent = indentOf(raw);
+			if (!list) list = { kind: "list", items: [] };
+			while (indents.length > 0 && indent < indents[indents.length - 1]) indents.pop();
+			if (indents.length === 0 || indent > indents[indents.length - 1]) indents.push(indent);
+			const check = /^\[([ xX-])\]\s+(.*)$/.exec(item[3]);
+			list.items.push({ depth: indents.length, ordered: /\d/.test(item[2]), check: check ? (check[1] === " " ? "todo" : check[1] === "-" ? "part" : "done") : "", text: check ? check[2] : item[3], indent });
+			continue;
+		}
+		if (list) {
+			const last = list.items[list.items.length - 1];
+			// A line indented past its item's bullet continues it; Markdown also lets an unindented line run on.
+			if (indentOf(raw) > last.indent || (!org && !wasBlank && !/^\s{0,3}>/.test(raw))) { last.text += " " + raw.trim(); continue; }
+			endList();
+		}
+		const quote = org ? null : /^\s{0,3}>\s?(.*)$/.exec(raw);
+		const kind = quote ? "quote" : "para";
+		if (para && para.kind !== kind) endPara();
+		if (!para) para = { kind, lines: [] };
+		para.lines.push((quote ? quote[1] : raw).trim());
 	}
-	closePara();
-	closeLists(0);
-	// The last paragraph keeps no space under it, so a bubble's padding is even.
-	if (out.length > 0) out[out.length - 1] = out[out.length - 1].replace(/^(<(?:p|pre) style="[^"]*)margin-bottom:\d+px/, "$1margin-bottom:0px");
+	end();
+	return blocks;
+}
+
+/**
+ * A thread message as Qt rich text for a selectable bubble (SelectableWords.qml), since Qt's own Markdown in a TextEdit
+ * drops the space between paragraphs and knows no Org: read as Org or Markdown (looksOrg), as threadBlocks splits it,
+ * with headings in bold, lists nested, tables as bordered tables whose cells wrap, code blocks monospaced, and the
+ * inline markup of inlineHtml, a table's lines in EDGE (a #rrggbb colour) when given. Everything else is escaped, so
+ * nothing an agent writes can inject markup.
+ */
+export function threadHtml(text, edge) {
+	const org = looksOrg(text);
+	const inline = (line) => inlineHtml(line, org);
+	const P = '<p style="margin-top:0px; margin-bottom:8px">';
+	const BOX = { todo: "☐ ", part: "◩ ", done: "☑ " };
+	const out = threadBlocks(text, org).map((b) => {
+		if (b.kind === "heading") return `<p style="margin-top:4px; margin-bottom:6px"><b>${inline(b.text)}</b></p>`;
+		if (b.kind === "para") return P + inline(b.text) + "</p>";
+		if (b.kind === "quote") return `<blockquote style="margin-top:0px; margin-bottom:8px; margin-left:12px"><i>${inline(b.text)}</i></blockquote>`;
+		if (b.kind === "code") return `<pre style="margin-top:0px; margin-bottom:8px">${escapeHtml(b.text)}</pre>`;
+		if (b.kind === "rule") return '<hr style="margin-top:0px; margin-bottom:8px"/>';
+		if (b.kind === "table") {
+			const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag} align="left" valign="top">${inline(c)}</${tag}>`).join("")}</tr>`;
+			const colour = /^#[0-9a-f]{6}$/i.test(String(edge ?? "")) ? `; border-color:${edge}` : "";
+			return `<table border="1" cellspacing="0" cellpadding="4" style="margin-top:0px; margin-bottom:8px; border-collapse:collapse; border-style:solid${colour}">`
+				+ b.head.map((r) => row(r, "th")).join("") + b.rows.map((r) => row(r, "td")).join("") + "</table>";
+		}
+		const html = [];
+		const open = [];
+		for (const it of b.items) {
+			const kind = it.ordered ? "ol" : "ul";
+			while (open.length > it.depth || (open.length === it.depth && open[it.depth - 1] !== kind)) html.push(`</${open.pop()}>`);
+			while (open.length < it.depth) { open.push(kind); html.push(`<${kind} style="margin-top:0px; margin-bottom:8px">`); }
+			html.push(`<li style="margin-bottom:3px">${it.check ? BOX[it.check] : ""}${inline(it.text)}</li>`);
+		}
+		while (open.length > 0) html.push(`</${open.pop()}>`);
+		return html.join("");
+	});
+	// The last block keeps no space under it, so a bubble's padding is even.
+	if (out.length > 0) out[out.length - 1] = out[out.length - 1].replace(/^(<\w+ style="[^"]*)margin-bottom:\d+px/, "$1margin-bottom:0px");
 	return out.join("");
 }
 

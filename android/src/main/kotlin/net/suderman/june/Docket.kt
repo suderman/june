@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1167,10 +1168,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit) {
     val ago = row.optString("ago")
     val linkInk = if (p.neon) p.accent else p.tone("PROG")
     val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0x14000000)
-    val md: (String) -> androidx.compose.ui.text.AnnotatedString = {
-        orgText(it, code = p.surfaceInk, link = linkInk, markdown = true,
-            terminal = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill))
-    }
+    val mono = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill)
     if (kind == "work") {
         var opened by remember(row.optString("key")) { mutableStateOf(false) }
         val live = row.optBoolean("live")
@@ -1184,7 +1182,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit) {
             if (opened) androidx.compose.foundation.text.selection.SelectionContainer {
                 Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (step in row.optJSONArray("steps").objects()) {
-                        if (step.optString("kind") == "note") Text(remember(step) { md(step.optString("text")) }, style = p.type.body.copy(color = p.muted))
+                        if (step.optString("kind") == "note") ThreadWords(step.optString("text"), p.type.body.copy(color = p.muted), linkInk, mono)
                         else Text((if (p.console) "> " else "∴ ") + step.optString("text"), style = p.type.meta.copy(color = p.muted))
                     }
                 }
@@ -1194,18 +1192,55 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit) {
     }
     val you = kind == "you"
     val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * (if (you) 0.8f else 0.9f)).dp
-    val shown = remember(text, p, you) { if (you) androidx.compose.ui.text.AnnotatedString(text) else md(text) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = if (you) Alignment.End else Alignment.Start) {
         androidx.compose.foundation.text.selection.SelectionContainer {
-            Text(
-                shown,
+            ThreadWords(
+                text, p.type.body.copy(color = if (you) p.noteInk else p.surfaceInk), linkInk, mono,
                 Modifier.widthIn(max = most)
                     .inked(shape = RoundedCornerShape(12.dp), edge = if (you) p.noteLine else null, fill = if (you) p.noteFill else p.surface, lift = if (you) 0.dp else 2.dp, width = if (you) 1.25.dp else 1.5.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                style = p.type.body.copy(color = if (you) p.noteInk else p.surfaceInk),
             )
         }
         if (ago.isNotEmpty()) Text(ago, Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp), style = p.type.meta.copy(color = p.muted))
+    }
+}
+
+/**
+ * A thread message in a bubble, Org or Markdown as it reads (ThreadText.kt threadPieces; Jon, 2026-12-13): its blocks
+ * with space between, list items with their markers hanging so wrapped lines align, and a table as a ruled grid whose
+ * cells wrap, its columns as wide as their longest words need, up to GRID_COLUMNS (wider tables come as cards).
+ */
+@Composable
+private fun ThreadWords(text: String, style: androidx.compose.ui.text.TextStyle, link: androidx.compose.ui.graphics.Color, mono: androidx.compose.ui.text.SpanStyle, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val pieces = remember(text, style, link, mono) { threadPieces(text, mono, link, pad = "\u00A0") }
+    fun gap(lead: Int) = when (lead) { 0 -> 0.dp; 1 -> 3.dp; else -> 8.dp }
+    Column(modifier) {
+        for (piece in pieces) when (piece) {
+            is ThreadPiece.Words -> Text(piece.text, Modifier.padding(top = gap(piece.lead)), style = style)
+            is ThreadPiece.Bullet -> Row(Modifier.padding(top = gap(piece.lead), start = (16 * (piece.depth - 1)).dp)) {
+                Text(piece.marker + "\u00A0", style = style)
+                Text(piece.text, Modifier.weight(1f, fill = false), style = style)
+            }
+            is ThreadPiece.Grid -> {
+                val edge = p.muted.copy(alpha = 0.6f)
+                val all = piece.head + piece.rows
+                val weights = remember(piece) { List(all.firstOrNull()?.size ?: 0) { c -> all.maxOf { r -> r.getOrNull(c)?.text?.length ?: 0 }.coerceIn(4, 30).toFloat() } }
+                Column(Modifier.padding(top = gap(piece.lead)).fillMaxWidth().border(1.dp, edge)) {
+                    all.forEachIndexed { n, r ->
+                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                            r.forEachIndexed { c, cell ->
+                                Text(
+                                    cell,
+                                    Modifier.weight(weights[c]).fillMaxHeight().border(0.5.dp, edge).padding(horizontal = 6.dp, vertical = 4.dp),
+                                    style = if (n < piece.head.size) style.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) else style,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
