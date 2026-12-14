@@ -482,7 +482,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "") {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task") {
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
         val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
@@ -542,7 +542,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         notice = if (noticeKey == key || noticeKey == k) noticeText else "", canUndo = link.taskUndo != null,
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
-        from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip,
+        from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip, home = home,
         // Its view, when moved from the one it opened on, is part of the place (Nav.kt, VIEW_PART): a step back or
         // forward through history turns it too (Jon, 2026-12-11).
         shownView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.parts?.get(viewPart) ?: "",
@@ -832,7 +832,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             val shownTask = keptWhileClosing(page)
             DetailSheet(page.isNotEmpty(), { page = "" }, bare = true) {
                 val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
-                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView") }
+                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView", home = "dialog") }
             }
             // The clanker sheet: its card, its form, or where it deploys.
             val shownClanker = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)

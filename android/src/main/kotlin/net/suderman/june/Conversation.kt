@@ -916,7 +916,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
                                     } != null
                                 }
-                                if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip, "terminalTaskView") }
+                                if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip, "terminalTaskView", home = "dialog") }
                             }
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {

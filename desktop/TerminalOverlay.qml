@@ -674,8 +674,8 @@ Item {
     onDismissed: overlay.closeTask()
     TaskDetail {
       sheet: taskSheet
-      // The view tabs where the sheet's margins had them, now that the sheet has none.
-      barInset: ({ left: 10, right: 8, bottom: 0, edge: 0 })
+      // Opened from a session, it opens on the floor tab, where the session's thread is.
+      home: "dialog"
       id: detailPage
       anchors.fill: parent
       backLabel: ""

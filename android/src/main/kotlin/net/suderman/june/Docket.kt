@@ -1,5 +1,9 @@
 package net.suderman.june
 
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -120,10 +124,10 @@ import kotlin.math.roundToInt
 
 /*
  * One task's page (board.mjs taskDetail for the boards' facts, desktop/heading.mjs taskPage for the heading itself):
- * the ticket, where every field it shows is the control that changes it; the Task, Sessions (its agent sessions and
- * Dialog) and Properties views of the same heading below it, side by side as pages, each keeping its place, picked in
- * the bar at the bottom; and in Sessions, after Dialog, the reply composer. The ticket folds
- * into one line as a view scrolls away from where it starts, at the scroll's own pace, and unfolds as it comes back.
+ * the ticket, the sheet's top edge to edge, where every field it shows is the control that changes it; under it the
+ * floor and desk tabs (Jon, 2026-12-14): floor its agent sessions' threads and Dialog with the reply composer, desk
+ * its text and then its properties, side by side as pages, each keeping its place. The ticket folds into one line as a
+ * view scrolls away from where it starts, at the scroll's own pace, and unfolds as it comes back.
  * See "Redesign June's Org task detail interface" and "Implement June's Org task detail redesign" in the June project.
  */
 
@@ -199,16 +203,15 @@ internal fun landedEntry(task: JSONObject?, key: String, entry: JSONObject?): JS
 }
 
 /**
- * Which view a task's page opens on, as desktop/heading.mjs initialView: Dialog for an agent's reply (a notification,
- * June's follow) or a question in "needs you", Task otherwise; a heading without Dialog always opens on Task. A flip
- * back returns to the view it was left on.
+ * Which tab a task's page opens on (Jon, 2026-12-14): floor (the view named dialog: its sessions' threads and Dialog)
+ * for an agent's reply (a notification, June's follow) or a question in "needs you", else HOME, the tab of the board
+ * it was opened from. A flip back returns to the tab it was left on.
  */
-internal fun firstView(from: String, hasDialog: Boolean, asked: Boolean, last: String?): String = when {
-    !hasDialog -> "task"
+internal fun firstView(from: String, asked: Boolean, last: String?, home: String = "task"): String = when {
+    from == "reopen" && last in listOf("task", "dialog") -> last!!
     from == "reply" -> "dialog"
-    from == "needs" -> if (asked) "dialog" else "task"
-    from == "reopen" && last in listOf("task", "dialog", "properties") -> last!!
-    else -> "task"
+    from == "needs" && asked -> "dialog"
+    else -> home
 }
 
 /** The back link at the top of a page, a 48 dp target. */
@@ -233,6 +236,62 @@ private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: ()
     ) {
         if (p.console) Text("[${name.lowercase()}]", Modifier.padding(horizontal = 4.dp), style = p.type.number.copy(color = p.surfaceInk), maxLines = 1, softWrap = false)
         else Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { glyph(glyph, p.surfaceInk, p.surface) } }
+    }
+}
+
+/**
+ * The docket's tabs on the ticket's bottom edge (Jon, 2026-12-14), in five columns as the navbar has its icons: the
+ * terminal's door (TERMINAL) and floor, June's column, desk and the editor's door (EDITOR). The folder tab follows AT,
+ * the pager's place (0 floor, 1 desk), open at its foot to the view below; a tap on a tab goes there, and on the one
+ * showing, back to its top (PICK). SESSIONS counts the floor's; a question waiting (ASKED) is marked on it.
+ */
+@Composable
+private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, pick: (Int) -> Unit) {
+    val p = LocalPalette.current
+    val line = if (p.console) 1.dp else 1.5.dp
+    val tab = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp).background(p.surface)) {
+        val cell = maxWidth / 5
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(line).background(p.line))
+        // The folder tab: page-coloured, edged but for its foot, over the ticket's bottom edge.
+        val x = lerp(6.dp, cell * 3, at.coerceIn(0f, 1f))
+        Box(
+            Modifier.offset(x = x, y = 6.dp).size(width = cell * 2 - 6.dp, height = 40.dp)
+                .background(p.page, tab)
+                .drawWithContent {
+                    drawContent()
+                    val w = line.toPx()
+                    val r = if (p.console) 0f else 10.dp.toPx()
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w / 2, size.height); lineTo(w / 2, r)
+                        if (r > 0f) quadraticTo(w / 2, w / 2, r, w / 2) else lineTo(w / 2, w / 2)
+                        lineTo(size.width - r, w / 2)
+                        if (r > 0f) quadraticTo(size.width - w / 2, w / 2, size.width - w / 2, r) else lineTo(size.width - w / 2, w / 2)
+                        lineTo(size.width - w / 2, size.height)
+                    }
+                    drawPath(path, p.line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                },
+        )
+        Row(Modifier.fillMaxSize().padding(top = 6.dp)) {
+            Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { terminal() }
+            for ((i, name) in listOf(0 to "floor", 1 to "desk")) {
+                if (i == 1) Spacer(Modifier.width(cell))
+                val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
+                Row(
+                    Modifier.width(cell).fillMaxHeight().semantics { role = Role.Tab; selected = on; contentDescription = name }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pick(i) },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val label = (if (p.console && on) "[$name]" else name) + if (i == 0 && sessions > 0) " $sessions" else ""
+                    Text(label, style = p.type.button.copy(color = if (on) p.pageInk else p.muted), maxLines = 1, softWrap = false)
+                    if (i == 0 && asked) Text(
+                        "?", Modifier.padding(start = 4.dp).background(p.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 5.dp),
+                        style = p.type.label.copy(color = p.page),
+                    )
+                }
+            }
+            Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { editor() }
+        }
     }
 }
 
@@ -395,7 +454,7 @@ internal fun TaskDocket(
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
     actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
-    shownView: String = "", onView: (String) -> Unit = {},
+    shownView: String = "", onView: (String) -> Unit = {}, home: String = "task",
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -421,13 +480,13 @@ internal fun TaskDocket(
         .joinToString(", ") { a -> clankers.firstOrNull { it.slug == a }?.name ?: a }
     val boardDialog = d.optJSONArray("dialog").objects()
     val hasDialog = page?.let { it.opt("dialog") != JSONObject.NULL && it.has("dialog") } ?: boardDialog.isNotEmpty()
-    val views = listOf("task", "dialog", "properties")
-    val opening = remember(slot) { firstView(from, hasDialog, d.optBoolean("asked"), LastViews[key]) }
+    // The two tabs as the navbar has them: floor at the left, desk (the task's text, then its properties) at the right.
+    val views = listOf("dialog", "task")
+    val opening = remember(slot) { firstView(from, d.optBoolean("asked"), LastViews[key], home) }
     // Each view keeps its own place.
     val taskList = rememberSaveable(slot, saver = LazyListState.Saver) { LazyListState() }
     val dialogList = rememberSaveable(slot + "|dialog", saver = LazyListState.Saver) { LazyListState() }
-    val propList = rememberSaveable(slot + "|props", saver = LazyListState.Saver) { LazyListState() }
-    val lists = listOf(taskList, dialogList, propList)
+    val lists = listOf(dialogList, taskList)
     // The three views side by side, as the boards' sections are: a sideways drag brings the next one in beside this one
     // under the finger, and letting go settles on the nearer (or the one it was flung toward), or back if it was not far.
     val pager = androidx.compose.runtime.key(slot) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
@@ -448,21 +507,6 @@ internal fun TaskDocket(
         scope.launch { if (to == pager.settledPage && to == pager.targetPage) lists[to].animateScrollToItem(0) else pager.animateScrollToPage(to) }
     }
     val step: (Int) -> Unit = { dir -> go(pager.targetPage + dir) }
-    // A sideways drag on the views' bar, or on the folded ticket, moves the views as a drag on them does; on the open
-    // ticket it flips to the next task (FlipCards), as before.
-    val viewSwipe = Modifier.draggable(
-        rememberDraggableState { delta -> pager.dispatchRawDelta(-delta) },
-        Orientation.Horizontal,
-        onDragStopped = { velocity ->
-            val at = pager.currentPage + pager.currentPageOffsetFraction
-            val to = when {
-                velocity < -1000f -> kotlin.math.ceil(at)
-                velocity > 1000f -> kotlin.math.floor(at)
-                else -> kotlin.math.round(at)
-            }
-            pager.animateScrollToPage(to.toInt().coerceIn(0, views.size - 1))
-        },
-    )
     val atTop = { l: LazyListState -> l.firstVisibleItemIndex == 0 && l.firstVisibleItemScrollOffset == 0 }
     // The sheet puts itself away on a pull down only when the view showing was already at its very top, ticket open.
     // A flip composes the next task's page before the last one leaves, so each page clears only its own answer.
@@ -593,10 +637,6 @@ internal fun TaskDocket(
             val sessions = page?.optJSONArray("sessions").objects().map { it.optString("link") }.ifEmpty { listOfNotNull(d.optString("herdr").takeIf { it.isNotEmpty() && it != "null" }) }
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             val herdr = sessions.lastOrNull()
-            val links: @Composable () -> Unit = {
-                TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) })
-                TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null)
-            }
             // The ticket is the sheet's top (Jon, 2026-12-14): a drag down on it pulls the sheet, and far or fast enough
             // puts it away; sideways it flips to the next task (FlipCards). Below it the views only scroll.
             val sheetPull = LocalSheetPull.current
@@ -626,7 +666,7 @@ internal fun TaskDocket(
                                 )
                             }
                             if (sheetPull != null) Grabber(sheetPull.dismiss)
-                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { links() }
+                            Spacer(Modifier.weight(1f))
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
                     }
@@ -689,13 +729,20 @@ internal fun TaskDocket(
                             val due = d.optString("deadlineLabel").let { if (it.isEmpty()) "" else "due $it" }
                             Text(listOf(if (host.isNotEmpty() && agentName.isNotEmpty()) "$agentName · $host" else agentName, due).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { project }, style = t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        links()
                     }
                 },
                 modifier = Modifier.fillMaxWidth().background(p.surface).then(ticketPull),
             )
-            // The ticket's bottom edge, the sheet's surface ending there.
-            Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 1.5.dp).background(p.line))
+            // The tabs on the ticket's bottom edge, in the navbar's five columns so each sits over its icon there: the
+            // terminal's door and floor at the left, desk and the editor's door at the right, June's column between.
+            // The tab showing is a folder tab open to the view under it; its door opens the raw view of the same thing.
+            val sessionCount = page?.optJSONArray("sessionLinks")?.length() ?: 0
+            DocketTabs(
+                at = pager.currentPage + pager.currentPageOffsetFraction, sessions = sessionCount, asked = d.optBoolean("asked"),
+                terminal = { TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null) },
+                editor = { TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) }) },
+                pick = { go(it) },
+            )
             // The state selector, beside the stamp: the current state marked, the moves from it, and a handoff for AUTO.
             Box(Modifier.padding(start = 12.dp)) {
                 DropdownMenu(
@@ -771,37 +818,13 @@ internal fun TaskDocket(
                             if (pageNote.startsWith("error")) "Couldn't read the heading: ${pageNote.removePrefix("error: ")}" else "Reading the heading…",
                             Modifier.fillMaxSize().padding(20.dp), style = t.meta.copy(color = p.muted),
                         )
-                        shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit)
-                        shown == "dialog" -> DialogView(page, d, dialogList, colours, actions.open, composer, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
-                        else -> PropertiesView(page, key, propList) { name, value -> copy(context, name, value) }
+                        shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit) { name, value -> copy(context, name, value) }
+                        else -> DialogView(page, d, dialogList, colours, actions.open, composer, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
                     }
                 }
                 ToEnd(lists[pager.currentPage], fold, Modifier.align(Alignment.BottomEnd))
             }
 
-            // The views of the heading in the boards' sections bar (SectionBar), at the bottom where the board's own
-            // sub-navbar was before the sheet covered it, drawn as that one is: lowercase names with their counts, the
-            // fill sliding to the one showing, and a question waiting marked on sessions. The second view holds the
-            // heading's agent sessions and its Dialog, so it is named for the sessions, which most tasks have. It gives
-            // its room to the keyboard while a reply or the title is being written, as the boards' bar does.
-            if (!(typing && keyboard)) {
-                val sessionCount = page?.optJSONArray("sessionLinks")?.length() ?: 0
-                val propCount = page?.optJSONArray("properties")?.length()
-                val labels = views.map { v ->
-                    when (v) {
-                        "task" -> "task"
-                        "dialog" -> if (sessionCount > 0) "sessions $sessionCount" else "sessions"
-                        else -> if (propCount != null) "properties $propCount" else "properties"
-                    }
-                }
-                // The fill follows the views as they move, under the finger too.
-                val at = pager.currentPage + pager.currentPageOffsetFraction
-                // In by the sheet's border only, so the bar lines up with the boards' sub-navbar.
-                SectionBar(
-                    labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
-                    modifier = Modifier.padding(horizontal = BoardMargin + 1.5.dp).then(viewSwipe), fit = true,
-                ) { i -> go(i) }
-            }
         }
     }
 
@@ -921,7 +944,7 @@ private fun AssignSheet(
 
 /** The Task view: the heading's own text, then its sections in order and nesting, each folding; checklists tick. */
 @Composable
-private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit) {
+private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit, onCopy: (String, String) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
     var closed by rememberSaveable(PageSlots.of(key) + "|closed") { mutableStateOf("") }
@@ -985,6 +1008,22 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
                     "${PlanningNames[k] ?: k} ${words?.optString(k)?.ifEmpty { null } ?: planning.optString(k)}",
                     style = t.meta.copy(color = p.muted),
                 )
+            }
+        }
+        // The drawer, grouped by what each property is for, at the end of the desk (Jon, 2026-12-14: one tab, not two).
+        val props = page?.optJSONArray("properties").objects()
+        for ((group, words) in PropertyGroups) {
+            val these = props.filter { it.optString("group") == group }
+            if (these.isEmpty()) continue
+            item(key = "g|$group") {
+                Column(Modifier.padding(top = 12.dp)) {
+                    SectionRule(words.first.uppercase() + " · ${these.size}")
+                    Text(words.second, Modifier.padding(bottom = 4.dp), style = t.meta.copy(color = p.muted))
+                    these.forEachIndexed { i, prop ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.5f)))
+                        PropertyRow(prop, key, onCopy)
+                    }
+                }
             }
         }
         item(key = "foot") { ViewFoot() }
@@ -1249,41 +1288,6 @@ private fun ThreadTarget(sv: SessionView) {
 
 /** Planning keywords as the Task view words them. */
 private val PlanningNames = mapOf("scheduled" to "Scheduled", "deadline" to "Due", "closed" to "Closed")
-
-/** The Properties view: the drawer as it is, grouped by what each property is for; planning lines first. */
-@Composable
-private fun PropertiesView(page: JSONObject?, owner: String, list: LazyListState, onCopy: (String, String) -> Unit) {
-    val p = LocalPalette.current
-    val t = p.type
-    val props = page?.optJSONArray("properties").objects()
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val planning = page?.optJSONObject("planning")
-        if (planning != null && planning.length() > 0) item(key = "planning") {
-            Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(vertical = 4.dp)) {
-                val words = page.optJSONObject("planningLabels")
-                for (k in planning.keys()) PropertyRow(JSONObject().put("name", k.uppercase()).put("value", planning.optString(k)).put("label", words?.optString(k) ?: "").put("group", "ticket"), owner, onCopy)
-            }
-        }
-        if (props.isEmpty()) item(key = "none") { Text("This heading has no properties drawer.", Modifier.padding(8.dp), style = t.lettering.copy(color = p.muted)) }
-        for ((group, words) in PropertyGroups) {
-            val these = props.filter { it.optString("group") == group }
-            if (these.isEmpty()) continue
-            item(key = "g|$group") {
-                Column {
-                    SectionRule(words.first.uppercase() + " · ${these.size}")
-                    Text(words.second, Modifier.padding(bottom = 6.dp), style = t.meta.copy(color = p.muted))
-                    Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(vertical = 4.dp)) {
-                        these.forEachIndexed { i, prop ->
-                            if (i > 0) Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.5f)))
-                            PropertyRow(prop, owner, onCopy)
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "foot") { ViewFoot() }
-    }
-}
 
 /**
  * The reply composer, after Dialog's newest message: the same bar as To June's and the terminals', its words growing to

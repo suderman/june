@@ -1961,6 +1961,9 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual([linkStop.kind, linkStop.group, linkStop.entry, linkStop.link, linkStop.entryKey], ["link", "view", 1, 1, "k1"]);
 	assert.deepEqual(tv({ view: "task", viewCount: 1, earlierCount: 1, earlierLinks: [3] }), ["ticket", "row:0"]);
 	assert.equal(K.taskDetailItems({ view: "task" }).at(-1).group, "view");
+	// The desk tab lists the properties after the text, so j and k walk on into them (Jon, 2026-12-14).
+	assert.deepEqual(tv({ view: "task", viewCount: 2, propCount: 2 }), ["ticket", "row:0", "row:1", "prop:0", "prop:1"]);
+	assert.deepEqual(tv({ view: "dialog", propCount: 2 }).filter(k => k.startsWith("prop")), []);
 
 	// Continuous horizontal navigation across columns + visual section bars.
 	// h and l walk the pages as the navbar lays them out, keeping each page's lens (Jon, 2026-12-10); [ and ] step lenses.

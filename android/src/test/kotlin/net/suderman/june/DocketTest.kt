@@ -9,13 +9,20 @@ import org.junit.Test
 
 class DocketTest {
     @Test fun dialogGoesToTheNewestOnlyForARepliesRouteOrAQuestion() {
-        assertTrue(dialogAtNewest("reply", firstView("reply", true, false, null)))
-        assertTrue(dialogAtNewest("needs", firstView("needs", true, true, null)))
-        // Opened by hand on Dialog, or flipped back to it: at its top.
+        assertTrue(dialogAtNewest("reply", firstView("reply", false, null)))
+        assertTrue(dialogAtNewest("needs", firstView("needs", true, null)))
+        // Opened by hand on the floor, or flipped back to it: at its top.
         assertFalse(dialogAtNewest("", "dialog"))
-        assertFalse(dialogAtNewest("reopen", firstView("reopen", true, false, "dialog")))
-        // Routed to Task (no Dialog yet): nothing to go to.
-        assertFalse(dialogAtNewest("reply", firstView("reply", false, false, null)))
+        assertFalse(dialogAtNewest("reopen", firstView("reopen", false, "dialog")))
+        // "Needs you" without a question goes home.
+        assertFalse(dialogAtNewest("needs", firstView("needs", false, null)))
+    }
+
+    @Test fun aTaskOpensOnTheTabOfTheBoardItCameFrom() {
+        assertEquals("dialog", firstView("", false, null, home = "dialog"))
+        assertEquals("task", firstView("", false, null, home = "task"))
+        assertEquals("task", firstView("reopen", false, "task", home = "dialog"))
+        assertEquals("dialog", firstView("reply", false, null, home = "task"))
     }
 
     @Test fun aReplysPictureIsNamedForTheJpegItWasReadAs() {

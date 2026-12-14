@@ -224,8 +224,7 @@ Item {
       sheet: taskSheet
       anchors.fill: parent
       backLabel: ""
-      // Its view tabs where the board's bottom bar is, under the sheet (Sheet.qml's body margins, undone).
-      barInset: ({ left: 0, right: 4, bottom: -4, edge: 0 })
+      home: "task"
       id: detailPage
       onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""

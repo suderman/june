@@ -329,8 +329,8 @@ Item {
       sheet: taskSheet
       anchors.fill: parent
       backLabel: ""
-      // Its view tabs where the board's sections bar is, under the sheet (Sheet.qml's body margins, undone).
-      barInset: ({ left: 0, right: 4, bottom: -4, edge: 0 })
+      // Opened from the floor, it opens on the floor tab.
+      home: "dialog"
       id: detailPage
       onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""

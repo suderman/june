@@ -384,10 +384,12 @@ export function taskDetailItems(opts) {
 			}
 			if (o.editable) out.push({ kind: "reply", group: "view", key: "reply" });
 		} else {
-			// Task: every row it shows (a section's heading, a paragraph or block, a list item), so the cursor walks the
-			// whole text; Properties: each property.
+			// Task (the desk tab): every row it shows (a section's heading, a paragraph or block, a list item), so the
+			// cursor walks the whole text, then each property (PROPCOUNT), which the desk lists after it; Properties: each
+			// property.
 			const kind = o.view === "task" ? "row" : "prop";
 			for (let i = 0; i < Math.max(0, Number(o.viewCount) || 0); i++) out.push({ kind, group: "view", key: kind + ":" + i, index: i });
+			if (o.view === "task") for (let i = 0; i < Math.max(0, Number(o.propCount) || 0); i++) out.push({ kind: "prop", group: "view", key: "prop:" + i, index: i });
 		}
 		if (!out.some((x) => x.group === "view")) out.push({ kind: "view", group: "view", key: "view" });
 		return out;

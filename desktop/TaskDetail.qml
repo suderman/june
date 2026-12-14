@@ -109,10 +109,14 @@ Item {
   readonly property var rosterCards: (roster ?? []).map(c => ({ slug: c.slug, name: c.name, harness: c.harness }))
   readonly property var org: heading && !heading.error && (heading.text ?? "") !== ""
     ? Heading.taskPage(heading.text, user, rosterCards, today, heading.dir ?? "") : null
-  // Task, Dialog or Properties; a task flipped back to shows the view it was left on.
+  // Two tabs under the ticket, as the navbar has them (Jon, 2026-12-14): floor (the view named dialog: the task's
+  // sessions, their threads and its Dialog) at the left, desk (task: its text, then its properties) at the right. A
+  // task opens on HOME, the tab of the board it was opened from, or floor for a question; a task flipped back to shows
+  // the tab it was left on until the sheet closes.
   property string view: "task"
+  property string home: "task"
   property var lastViews: ({})
-  readonly property var views: ["task", "dialog", "properties"]
+  readonly property var views: ["dialog", "task"]
   function stepView(d) {
     const i = views.indexOf(view);
     view = views[Math.max(0, Math.min(views.length - 1, i + d))];
@@ -374,7 +378,8 @@ Item {
   readonly property var navItems: detail === null ? [] : KeyNav.taskDetailItems({
     view: page.view,
     datable: page.changing && page.editable,
-    viewCount: page.view === "task" ? page.taskStops.length : page.props.length,
+    viewCount: page.view === "task" ? page.taskStops.length : 0,
+    propCount: page.view === "task" ? page.props.length : 0,
     renamable: page.renamable,
     band: page.bandStops,
     stubs: page.stubStops,
@@ -586,7 +591,7 @@ Item {
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; folded = false; lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; folded = false; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -616,7 +621,7 @@ Item {
       closedSections = ({});
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
       // (Read from the detail itself: this handler can run before the asked binding catches up.)
-      view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : "task");
+      view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : page.home);
       // The view it opens on is where the first switch slides from, even when it is the view the last task showed.
       slideKey = k; slideAt = views.indexOf(view);
       cursorIndex = 0;
@@ -863,7 +868,7 @@ Item {
     id: header
     objectName: "taskDetailHeader"
     width: parent.width
-    spacing: 8
+    spacing: 0
     visible: page.detail !== null
 
     // The slip: band, title and stamp, then its stub of who and when below the tear; folded, one line.
@@ -875,7 +880,6 @@ Item {
       Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       readonly property real corner: page.sheet && !Theme.consoleLook ? 12.5 : 0
       Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
-      Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleLook ? 1 : 1.5; color: Theme.edge; z: 2 }
       // A drag down on the ticket pulls the sheet, and far enough puts it away; the view under it only scrolls.
       DragHandler {
         target: null
@@ -930,8 +934,6 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
-          BandLink { kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
-          BandLink { kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
         }
         Item {
           width: parent.width
@@ -1072,7 +1074,7 @@ Item {
           id: foldedWords
           x: 52
           anchors.verticalCenter: parent.verticalCenter
-          width: foldedLinks.x - x - 8
+          width: parent.width - x - 12
           Words { width: parent.width; role: "row"; elide: Text.ElideRight; maximumLineCount: 1; text: page.detail?.title ?? "" }
           Words {
             width: parent.width
@@ -1083,16 +1085,76 @@ Item {
           }
         }
         MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.unfold() }
-        Row {
-          id: foldedLinks
-          anchors.right: parent.right
-          anchors.rightMargin: 6
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 2
-          BandLink { kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
-          BandLink { kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
+      }
+    }
+    // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the
+    // terminal's door and floor at the left, desk and the editor's door at the right, June's column between. The tab
+    // showing is a folder tab open to the view under it; its door, inside it, opens the raw view of the same thing.
+    Item {
+      id: tabRow
+      objectName: "taskDetailTabs"
+      width: parent.width
+      height: 42
+      readonly property real cell: width / 5
+      readonly property real line: Theme.consoleLook ? 1 : 1.5
+      Rectangle { anchors.fill: parent; color: Theme.surface }
+      Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: tabRow.line; color: Theme.edge }
+      Rectangle {
+        id: folderTab
+        x: page.view === "dialog" ? 6 : tabRow.cell * 3
+        y: 6
+        width: tabRow.cell * 2 - 6
+        height: parent.height - 6
+        color: Theme.paper
+        border.color: Theme.edge
+        border.width: tabRow.line
+        topLeftRadius: Theme.consoleLook ? 0 : 10
+        topRightRadius: Theme.consoleLook ? 0 : 10
+        Behavior on x { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        // Open at the bottom, into the view.
+        Rectangle { anchors.bottom: parent.bottom; x: tabRow.line; width: parent.width - 2 * tabRow.line; height: tabRow.line + 1; color: Theme.paper }
+      }
+      Repeater {
+        model: [{ id: "dialog", at: 1 }, { id: "task", at: 3 }]
+        delegate: Item {
+          id: tab
+          required property var modelData
+          readonly property bool on: page.view === modelData.id
+          readonly property int sessions: (page.org?.sessionLinks ?? []).length
+          x: tabRow.cell * modelData.at
+          y: 6
+          width: tabRow.cell
+          height: parent.height - 6
+          Row {
+            anchors.centerIn: parent
+            spacing: 5
+            Words {
+              anchors.verticalCenter: parent.verticalCenter
+              role: "button"
+              text: tab.modelData.id === "dialog" ? (Theme.consoleLook && tab.on ? "[floor]" : "floor") + (tab.sessions > 0 ? " " + tab.sessions : "") : (Theme.consoleLook && tab.on ? "[desk]" : "desk")
+              color: tab.on ? Theme.pageInk : Theme.muted
+            }
+            // A question waiting is the floor's, as the boards count what needs the user.
+            Rectangle {
+              visible: tab.modelData.id === "dialog" && page.asked !== null
+              anchors.verticalCenter: parent.verticalCenter
+              width: 16; height: 16; radius: 8
+              color: Theme.accent
+              Words { anchors.centerIn: parent; role: "label"; text: "?"; color: Theme.paper }
+            }
+          }
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            // The tab showing takes its view back to its top, as the boards' sections do.
+            onClicked: { if (tab.on) page.unfold(); else page.view = tab.modelData.id; }
+          }
+          Accessible.role: Accessible.PageTab
+          Accessible.name: tab.modelData.id === "dialog" ? "floor" : "desk"
         }
       }
+      BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
+      BandLink { x: tabRow.cell * 4 + (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
     }
     // What else holds the task, as the facts line has it, less what the stub shows.
     Words {
@@ -1100,6 +1162,7 @@ Item {
       visible: extra.length > 0
       x: 20
       width: parent.width - 40
+      topPadding: 6
       role: "meta"
       wrapMode: Text.Wrap
       text: extra.join(" · ")
@@ -1109,11 +1172,11 @@ Item {
       visible: page.busy || page.notice !== ""
       x: 20
       width: parent.width - 40
-      height: Math.max(noticeText.implicitHeight, undoLink.height)
+      height: Math.max(noticeText.implicitHeight, undoLink.height) + 6
       Words {
         id: noticeText
         width: parent.width - (undoLink.visible ? undoLink.width + 10 : 0)
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.bottom: parent.bottom
         role: "meta"
         font.weight: Font.Bold
         wrapMode: Text.Wrap
@@ -1130,40 +1193,12 @@ Item {
     }
   }
 
-  // Task, Sessions (the heading's agent sessions and its Dialog) and Properties: one shows at a time, picked in the
-  // boards' own sections bar with its lowercase names and counts, and a question waiting marked on sessions. It sits at
-  // the bottom, where the board's own bar is until the sheet covers it (BARINSET lines the two up; its EDGE is how far
-  // past the right the sheet's own edge is), as on the phone.
-  property var barInset: ({ left: 0, right: 0, bottom: 0, edge: 0 })
-  // Behind the bar, page from one edge of the sheet to the other, so the sheet's side lines end with the view and the
-  // bar sits clear of them, as the board's does.
-  Rectangle {
-    visible: viewTabs.visible
-    z: 1
-    color: Theme.paper
-    anchors { left: parent.left; right: parent.right; top: viewTabs.top; bottom: viewTabs.bottom; leftMargin: page.barInset.left; rightMargin: page.barInset.edge ?? page.barInset.right; topMargin: -8 }
-  }
-  SectionBar {
-    z: 1
-    id: viewTabs
-    objectName: "taskDetailViews"
-    visible: page.detail !== null
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: page.barInset.left; rightMargin: page.barInset.right; bottomMargin: page.barInset.bottom }
-    sections: [
-      { id: "task", label: "task" },
-      { id: "dialog", label: (page.org?.sessionLinks ?? []).length > 0 ? "sessions " + page.org.sessionLinks.length : "sessions", badge: page.asked !== null ? 1 : 0 },
-      { id: "properties", label: "properties" + (page.org !== null ? " " + (page.org.properties ?? []).length : "") },
-    ]
-    current: page.view
-    onPicked: id => page.view = id
-  }
-
   Flickable {
     id: flick
     objectName: "taskDetailScroll"
     anchors.fill: parent
     anchors.topMargin: header.visible ? header.height + 6 : 0
-    anchors.bottomMargin: (viewTabs.visible ? viewTabs.height - page.barInset.bottom + 8 : 0) + (keyPromptBar.visible ? keyPromptBar.height + 6 : 0)
+    anchors.bottomMargin: keyPromptBar.visible ? keyPromptBar.height + 6 : 0
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -1535,7 +1570,7 @@ Item {
 
       // Properties: the drawer as it is, grouped by what each property is for.
       Repeater {
-        model: page.view === "properties" ? page.propGroups.filter(g => page.props.some(x => x.group === g)) : []
+        model: page.view === "task" ? page.propGroups.filter(g => page.props.some(x => x.group === g)) : []
         delegate: Column {
           id: group
           required property string modelData
@@ -1955,7 +1990,7 @@ Item {
   Rectangle {
     id: keyPromptBar
     visible: page.statePick || page.assignPick || (page.handoff !== null && page.picking === "")
-    anchors { left: parent.left; right: parent.right; bottom: viewTabs.visible ? viewTabs.top : parent.bottom; rightMargin: 4; bottomMargin: viewTabs.visible ? 6 : 0 }
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 8 }
     height: promptFlow.implicitHeight + 14
     radius: 6
     color: Theme.cardFill
