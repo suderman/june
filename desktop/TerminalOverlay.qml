@@ -666,12 +666,16 @@ Item {
   // terminal. Its keys come here while it is up.
   Sheet {
     id: taskSheet
+    bare: true
     objectName: "terminalTaskSheet"
     anchors.fill: card
     z: 15
     open: overlay.taskKey !== ""
     onDismissed: overlay.closeTask()
     TaskDetail {
+      sheet: taskSheet
+      // The view tabs where the sheet's margins had them, now that the sheet has none.
+      barInset: ({ left: 10, right: 8, bottom: 0, edge: 0 })
       id: detailPage
       anchors.fill: parent
       backLabel: ""

@@ -7,16 +7,18 @@ Item {
   property string label: ""
   property string number: ""
   default property alias trailing: trail.data
+  // Room kept clear in the middle (a sheet's grabber), and round top corners (a sheet's top).
+  property real middle: 0
+  property real radius: 0
   width: parent ? parent.width : 0
   height: 32
 
   // On its card's surface (Inked's fill), painted under the dots, and unclipped: the canvas keeps to its own size.
-  Screentone { anchors.fill: parent; anchors.margins: Theme.consoleLook ? 0 : 2; density: 0.13; base: Theme.surface }
+  Screentone { anchors.fill: parent; anchors.margins: Theme.consoleLook ? 0 : 2; density: 0.13; base: Theme.surface; radius: Math.max(0, band.radius - 2) }
   Words {
     anchors.left: parent.left
     anchors.leftMargin: 10
-    anchors.right: num.left
-    anchors.rightMargin: 6
+    width: Math.max(0, (band.middle > 0 ? Math.min(num.x - 6, (band.width - band.middle) / 2) : num.x - 6) - 10)
     anchors.verticalCenter: parent.verticalCenter
     role: "label"
     elide: Text.ElideRight

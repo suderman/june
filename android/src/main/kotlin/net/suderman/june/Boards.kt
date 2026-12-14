@@ -830,7 +830,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
             }.filter { it.isNotEmpty() }
             val shownTask = keptWhileClosing(page)
-            DetailSheet(page.isNotEmpty(), { page = "" }) {
+            DetailSheet(page.isNotEmpty(), { page = "" }, bare = true) {
                 val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
                 if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView") }
             }
@@ -1167,7 +1167,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     }
     // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
     val order = v?.optJSONArray("sections").objects().flatMap { sec -> sec.optJSONArray("rows").objects().map { it.optString("task") } }.filter { it.isNotEmpty() }
-    if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }) {
+    if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }, bare = true) {
         val shown = keptWhileClosing(page)
         val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }
         if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->

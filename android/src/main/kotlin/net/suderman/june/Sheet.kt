@@ -39,9 +39,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -139,6 +142,36 @@ internal class SheetGate {
 
 internal val LocalSheetGate = androidx.compose.runtime.staticCompositionLocalOf<SheetGate?> { null }
 
+/**
+ * A bare sheet's pull, for a page that draws the sheet's top itself (a task's ticket): DRAG moves the sheet with the
+ * finger, RELEASE lets go at a velocity (far or fast enough puts it away, else it springs back), DISMISS puts it away.
+ */
+internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit, val dismiss: () -> Unit)
+
+internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<SheetPull?> { null }
+
+/** The sheet's grabber: a short bar over a down chevron, the way it goes. A tap puts the sheet away. */
+@Composable
+internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Box(
+        modifier.size(width = 72.dp, height = 44.dp).semantics { role = Role.Button; contentDescription = "Close" }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!p.console) Box(Modifier.size(width = 36.dp, height = 4.dp).background(p.muted.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
+            androidx.compose.foundation.Canvas(Modifier.padding(top = 3.dp).size(width = 16.dp, height = 8.dp)) {
+                val w = 1.8.dp.toPx()
+                drawPath(
+                    androidx.compose.ui.graphics.Path().apply { moveTo(w, w); lineTo(size.width / 2, size.height - w); lineTo(size.width - w, w) },
+                    p.muted, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+                )
+            }
+        }
+    }
+}
+
 /** The sheets open on one board page: while there is one, the page's sub-navbar gives its room to the sheet. */
 internal class SheetCover {
     val open = androidx.compose.runtime.mutableStateListOf<Any>()
@@ -150,13 +183,16 @@ internal val LocalSheetCover = androidx.compose.runtime.staticCompositionLocalOf
 
 /**
  * A page of detail (a task, a clanker's card, a host) risen over its board as a layer, as on the desktop's Sheet.qml,
- * over the board's sub-navbar too. It goes away by its close button, Back, a tap on the board showing above it, or a
+ * over the board's sub-navbar too. It goes away by its grabber, Back, a tap on the board showing above it, or a
  * pull down: on its handle, or anywhere on it when the gesture starts with its content already at the very top. A
  * gesture that scrolls the content back to its top stops there. CONTENT is the page, scrolling itself; it stays drawn
  * while the sheet slides away, so callers keep what it shows until then.
+ *
+ * A BARE sheet (a task's) has no handle row and no side margins: its page is the card, edge to edge, and draws the
+ * grabber itself, pulling the sheet through LocalSheetPull from its top part only, so the rest of it only scrolls.
  */
 @Composable
-internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = false, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val cover = LocalSheetCover.current
     // Back steps back through the screen's places (Nav.kt) when there is somewhere to go, which puts this sheet away
@@ -219,6 +255,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
             }
             val shape = if (p.console) RectangleShape else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
             val edge = 1.5.dp
+            val sheetPull = remember { SheetPull({ delta -> pulled = maxOf(0f, pulled + delta) }, release, onDismiss) }
             Column(
                 Modifier.fillMaxSize().padding(top = 10.dp).offset { IntOffset(0, pulled.roundToInt()) }
                     // Wider than the page by its border, and longer below, clipped there, so only the top edge and its
@@ -230,34 +267,37 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
                         val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
                         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-px, 0) }
                     }
-                    // Each touch starts a gesture: where the content is now decides whether it can pull.
-                    .pointerInput(Unit) {
+                    // Each touch starts a gesture: where the content is now decides whether it can pull. A bare sheet's
+                    // content never pulls; its page does, from its top.
+                    .then(if (bare) Modifier else Modifier.pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             armed = null
                             topAtDown = gate.atTop()
                         }
+                    }.nestedScroll(pull))
+                    // Clipped to its shape, so a page drawn to its top keeps the round corners; the edge over it.
+                    .clip(shape).background(p.page)
+                    .drawWithContent {
+                        drawContent()
+                        drawOutline(shape.createOutline(size, layoutDirection, this), p.pageInk, style = androidx.compose.ui.graphics.drawscope.Stroke(edge.toPx() * 2))
                     }
-                    .nestedScroll(pull)
-                    .background(p.page, shape).border(edge, p.pageInk, shape)
                     // Taps on the sheet stay on it, not the board behind.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    // The content ends at the page's bottom, as before, above the clipped strip.
-                    .padding(bottom = edge),
+                    // The content ends at the page's bottom, as before, above the clipped strip; a bare page starts below
+                    // the top edge.
+                    .padding(bottom = edge, top = if (bare) edge else 0.dp),
             ) {
-                // The handle, and close: pulling the handle moves the sheet whatever its content's scroll.
-                Box(
+                // The handle, the grabber in it: pulling the handle moves the sheet whatever its content's scroll.
+                if (!bare) Box(
                     Modifier.fillMaxWidth().height(44.dp).draggable(
                         rememberDraggableState { delta -> pulled = maxOf(0f, pulled + delta) },
                         Orientation.Vertical,
                         onDragStopped = { velocity -> release(velocity) },
                     ),
-                ) {
-                    if (!p.console) Box(Modifier.align(Alignment.Center).size(width = 40.dp, height = 4.dp).background(p.muted.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
-                    PressTab("close", onDismiss, Modifier.align(Alignment.CenterEnd).padding(end = BoardMargin - 4.dp), kind = Press.Quiet, small = true)
-                }
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = BoardMargin)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetGate provides gate) { content() }
+                ) { Grabber(onDismiss, Modifier.align(Alignment.Center)) }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (bare) 0.dp else BoardMargin)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetGate provides gate, LocalSheetPull provides (if (bare) sheetPull else null)) { content() }
                 }
             }
         }

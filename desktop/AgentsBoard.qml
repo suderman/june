@@ -319,16 +319,18 @@ Item {
 
   Sheet {
     id: taskSheet
+    bare: true
     // Over the sections bar too, as on the phone: while a sheet is open, putting it away is the way back to the board.
     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
     z: 2
     open: board.detailKey !== ""
     onDismissed: board.detailKey = ""
     TaskDetail {
+      sheet: taskSheet
       anchors.fill: parent
       backLabel: ""
       // Its view tabs where the board's sections bar is, under the sheet (Sheet.qml's body margins, undone).
-      barInset: ({ left: -10, right: -4, bottom: -4, edge: -8 })
+      barInset: ({ left: 0, right: 4, bottom: -4, edge: 0 })
       id: detailPage
       onFlip: delta => board.flipTask(delta)
       keyboardFocused: board.keyboardFocused && board.detailKey !== ""

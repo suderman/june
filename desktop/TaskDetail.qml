@@ -67,6 +67,12 @@ Item {
   }
   // A sideways swipe on a touch screen. On the ticket the card follows the finger, and far enough flips it; under the
   // ticket the view follows it instead, and far enough steps to the next view, else settles back, as on the phone.
+  // The Sheet that holds the page, which its ticket pulls down and its grabber puts away; null where it has none.
+  property var sheet: null
+  // Folded to one line while the view under it is scrolled away from its top, and open again back at the top (Jon,
+  // 2026-12-14: as the phone does); every task opens with it open.
+  property bool folded: false
+  function unfold() { folded = false; flick.contentY = 0; }
   property bool swipingViews: false
   DragHandler {
     id: swipe
@@ -74,33 +80,17 @@ Item {
     yAxis.enabled: false
     acceptedDevices: PointerDevice.TouchScreen
     grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+    // Under the ticket the view only scrolls (Jon, 2026-12-14): a sideways swipe there does nothing.
     onActiveTranslationChanged: if (active) {
-      if (page.swipingViews) {
-        const i = page.views.indexOf(page.view);
-        // At either end the view gives only a little.
-        const x = activeTranslation.x;
-        viewShift.x = (x > 0 && i === 0) || (x < 0 && i === page.views.length - 1) ? x * 0.2 : x * 0.85;
-        column.opacity = 1 - Math.min(0.6, Math.abs(viewShift.x) / Math.max(1, page.width));
-      } else if (!flipAnim.running) {
+      if (page.swipingViews) return;
+      if (!flipAnim.running) {
         flipShift.x = activeTranslation.x * 0.6;
         flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
       }
     }
     onActiveChanged: {
       if (active) { page.swipingViews = header.visible && centroid.pressPosition.y > header.y + header.height; return; }
-      if (page.swipingViews) {
-        page.swipingViews = false;
-        const dx = viewShift.x;
-        const i = page.views.indexOf(page.view);
-        const to = dx < -40 ? i + 1 : dx > 40 ? i - 1 : i;
-        if (to !== i && to >= 0 && to < page.views.length) {
-          // The next view comes in from the side the finger pulled from, where the last one left.
-          page.slideAt = to; page.view = page.views[to];
-          viewSlide.from = dx < 0 ? 48 : -48;
-          viewSlideAnim.restart();
-        } else viewBackAnim.restart();
-        return;
-      }
+      if (page.swipingViews) { page.swipingViews = false; return; }
       const dx = flipShift.x;
       if (Math.abs(dx) > 40) page.flip(dx < 0 ? 1 : -1);
       // Not far enough, or nothing that way: it settles back.
@@ -596,7 +586,7 @@ Item {
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; folded = false; lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -621,6 +611,8 @@ Item {
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
       changing = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
+      // Every task opens with its ticket open.
+      folded = false;
       closedSections = ({});
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
       // (Read from the detail itself: this handler can run before the asked binding catches up.)
@@ -865,21 +857,34 @@ Item {
     Words { width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "That task is no longer on the boards."; color: Theme.muted }
   }
 
-  // The ticket stays put; the change box and the view scroll under it, down to the view tabs.
+  // The ticket is the sheet's top, edge to edge (Jon, 2026-12-14); the change box and the view scroll under it, down
+  // to the view tabs.
   Column {
     id: header
     objectName: "taskDetailHeader"
-    width: parent.width - 4
-    spacing: 10
+    width: parent.width
+    spacing: 8
     visible: page.detail !== null
 
-    BackLink {}
-
-    // The slip: band, title and stamp, then its stub of who and when below the tear.
+    // The slip: band, title and stamp, then its stub of who and when below the tear; folded, one line.
     Item {
+      id: ticket
       width: parent.width
-      height: slip.implicitHeight
-      Inked { anchors.fill: parent; lift: 3 }
+      height: page.folded ? foldedLine.height : slip.implicitHeight
+      clip: true
+      Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+      readonly property real corner: page.sheet && !Theme.consoleLook ? 12.5 : 0
+      Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
+      Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleLook ? 1 : 1.5; color: Theme.edge; z: 2 }
+      // A drag down on the ticket pulls the sheet, and far enough puts it away; the view under it only scrolls.
+      DragHandler {
+        target: null
+        xAxis.enabled: false
+        enabled: page.sheet !== null
+        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+        onTranslationChanged: if (active) page.sheet.pullTo(translation.y)
+        onActiveChanged: if (!active) page.sheet.letGo()
+      }
       // With a mouse, the ticket itself drags sideways and far enough flips, as a finger does anywhere on the card
       // (Jon, 2026-12-10); a click on it still lands, since the drag only starts past the threshold.
       DragHandler {
@@ -898,10 +903,15 @@ Item {
           if (!flipAnim.running && !bumpAnim.running) flipAnim.restart();
         }
       }
+      Grabber { visible: page.sheet !== null && !page.folded; x: (ticket.width - width) / 2; y: 3; z: 3; onClicked: page.sheet.dismissed() }
       Column {
         id: slip
+        visible: !page.folded
         width: parent.width
         Band {
+          height: page.sheet ? 40 : 32
+          middle: page.sheet ? 80 : 0
+          radius: ticket.corner
           label: ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + ((page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : "")
           // The short number copies the whole ID, for links and Emacs.
           Words {
@@ -1011,8 +1021,8 @@ Item {
           Repeater {
             model: [
               ["Assigned", page.agent === "" ? "—" : page.host !== "" ? page.agentName + " · " + page.host : page.agentName],
-              ["Scheduled", (page.detail?.scheduledLabel ?? "") !== "" ? page.detail.scheduledLabel : "—"],
-              ["Due", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : "—"],
+              ["Scheduled", (page.detail?.scheduledLabel ?? "") !== "" ? page.detail.scheduledLabel : page.editable ? "set…" : "—"],
+              ["Due", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : page.editable ? "set…" : "—"],
             ]
             delegate: Item {
               id: stub
@@ -1042,12 +1052,54 @@ Item {
           }
         }
       }
+      // Folded: the state key, the title on one line with who has it under it, and the links. A click on the words
+      // unfolds it and takes the view back to its top, as on the phone.
+      Item {
+        id: foldedLine
+        visible: page.folded
+        width: parent.width
+        height: 56
+        StateKey {
+          x: 12
+          anchors.verticalCenter: parent.verticalCenter
+          size: 28
+          orgState: page.orgState
+          pressed: page.changing
+          clickable: page.moveToStates.length > 0 && !page.busy
+          onClicked: { page.changing = !page.changing; if (page.changing) page.unfold(); }
+        }
+        Column {
+          id: foldedWords
+          x: 52
+          anchors.verticalCenter: parent.verticalCenter
+          width: foldedLinks.x - x - 8
+          Words { width: parent.width; role: "row"; elide: Text.ElideRight; maximumLineCount: 1; text: page.detail?.title ?? "" }
+          Words {
+            width: parent.width
+            role: "meta"
+            elide: Text.ElideRight
+            color: Theme.surfaceMuted
+            text: [page.agentName !== "" ? page.agentName + (page.host !== "" ? " · " + page.host : "") : "", (page.detail?.deadlineLabel ?? "") !== "" ? "due " + page.detail.deadlineLabel : ""].filter(x => x !== "").join(" · ") || (page.detail?.project ?? "")
+          }
+        }
+        MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.unfold() }
+        Row {
+          id: foldedLinks
+          anchors.right: parent.right
+          anchors.rightMargin: 6
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 2
+          BandLink { kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
+          BandLink { kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
+        }
+      }
     }
     // What else holds the task, as the facts line has it, less what the stub shows.
     Words {
       readonly property var extra: (page.detail?.facts ?? "").split(" · ").filter(f => f.indexOf("waits on") === 0 || f.endsWith("review"))
       visible: extra.length > 0
-      width: parent.width
+      x: 20
+      width: parent.width - 40
       role: "meta"
       wrapMode: Text.Wrap
       text: extra.join(" · ")
@@ -1055,7 +1107,8 @@ Item {
     }
     Item {
       visible: page.busy || page.notice !== ""
-      width: parent.width
+      x: 20
+      width: parent.width - 40
       height: Math.max(noticeText.implicitHeight, undoLink.height)
       Words {
         id: noticeText
@@ -1109,13 +1162,19 @@ Item {
     id: flick
     objectName: "taskDetailScroll"
     anchors.fill: parent
-    anchors.topMargin: header.visible ? header.height + 10 : 0
+    anchors.topMargin: header.visible ? header.height + 6 : 0
     anchors.bottomMargin: (viewTabs.visible ? viewTabs.height - page.barInset.bottom + 8 : 0) + (keyPromptBar.visible ? keyPromptBar.height + 6 : 0)
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
-    onContentYChanged: { if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); } page.placeToEnd(); }
+    onContentYChanged: {
+      if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
+      // The reader's scrolling folds the ticket away from the top and opens it back there; the page putting a view
+      // back where it was leaves it as it is.
+      if (!page.applyingScroll && !page.restoringScroll) { if (contentY > 56) page.folded = true; else if (contentY < 4) page.folded = false; }
+      page.placeToEnd();
+    }
     onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
     onHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
     onWidthChanged: page.placeToEnd()
@@ -1124,7 +1183,8 @@ Item {
     Column {
       id: column
       objectName: "taskDetailColumn"
-      width: parent.width - 4
+      x: 20
+      width: parent.width - 40
       spacing: 10
       // Room above the first row for the keyboard's box, which reaches 2 px past it (Jon, 2026-12-10: it was cut off).
       topPadding: 4

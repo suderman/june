@@ -908,7 +908,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             val d = ready
                             val c = terminalColours
                             val shownTask = keptWhileClosing(terminalTask)
-                            DetailSheet(terminalTask.isNotEmpty(), { terminalTask = "" }) {
+                            DetailSheet(terminalTask.isNotEmpty(), { terminalTask = "" }, bare = true) {
                                 val order = terminalHeads.map { it.optString("task") }.filter { it.isNotEmpty() }
                                 val flip: (Int) -> Boolean = { delta ->
                                     flipTarget(order, terminalTask, delta) { link.task(it) != null }?.also { next ->

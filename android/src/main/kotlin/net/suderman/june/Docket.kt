@@ -597,50 +597,38 @@ internal fun TaskDocket(
                 TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) })
                 TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null)
             }
-            val ticketSwipe = if (fold.folded) viewSwipe else Modifier
-            // A drag up or down on the ticket scrolls the view showing, through the same chain its own scrolling takes:
-            // folding first, then the view, and at the very top a pull that puts the sheet away (DetailSheet decides).
-            val ticketDispatch = remember { androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher() }
-            val ticketScroll = Modifier.nestedScroll(remember { object : NestedScrollConnection {} }, ticketDispatch).draggable(
-                rememberDraggableState { dy ->
-                    val src = NestedScrollSource.UserInput
-                    val pre = ticketDispatch.dispatchPreScroll(Offset(0f, dy), src).y
-                    var left = dy - pre
-                    val list = lists[pager.currentPage]
-                    if (left < 0f) {
-                        val f = minOf(-left, (fold.range - fold.px.floatValue).coerceAtLeast(0f))
-                        fold.px.floatValue += f
-                        left += f
-                        if (left < 0f) left += list.dispatchRawDelta(-left)
-                    } else if (left > 0f) {
-                        left += list.dispatchRawDelta(-left)
-                        val u = minOf(left, fold.px.floatValue)
-                        fold.px.floatValue -= u
-                        left -= u
-                    }
-                    ticketDispatch.dispatchPostScroll(Offset(0f, dy - pre - left), Offset(0f, left), src)
-                },
+            // The ticket is the sheet's top (Jon, 2026-12-14): a drag down on it pulls the sheet, and far or fast enough
+            // puts it away; sideways it flips to the next task (FlipCards). Below it the views only scroll.
+            val sheetPull = LocalSheetPull.current
+            val ticketPull = if (sheetPull == null) Modifier else Modifier.draggable(
+                rememberDraggableState { dy -> sheetPull.drag(dy) },
                 Orientation.Vertical,
-                onDragStopped = { v ->
-                    val used = ticketDispatch.dispatchPreFling(Velocity(0f, v))
-                    ticketDispatch.dispatchPostFling(used, Velocity(0f, v) - used)
-                },
+                onDragStopped = { v -> sheetPull.release(v) },
             )
             FoldingTicket(
                 fold,
                 band = {
-                    Band("$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}", "") {
-                        // The short number copies the whole ID, for links and Emacs.
-                        Text(
-                            if (p.console) docket else "№ $docket",
-                            Modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
-                                .clickable {
-                                    if (id.isNotEmpty()) copy(context, "ID", id)
-                                    else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
-                                }.padding(horizontal = 8.dp, vertical = 14.dp),
-                            style = t.number.copy(color = p.surfaceMuted),
-                        )
-                        links()
+                    // The band: what it is and its number at the left, the grabber in the middle, the links at the right.
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 44.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
+                                Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier.weight(1f, fill = false), style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // The short number copies the whole ID, for links and Emacs.
+                                Text(
+                                    if (p.console) docket else "№ $docket",
+                                    Modifier.heightIn(min = 44.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
+                                        .clickable {
+                                            if (id.isNotEmpty()) copy(context, "ID", id)
+                                            else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
+                                        }.padding(horizontal = 8.dp, vertical = 14.dp),
+                                    style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
+                                )
+                            }
+                            if (sheetPull != null) Grabber(sheetPull.dismiss)
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { links() }
+                        }
+                        Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
                     }
                 },
                 main = {
@@ -704,8 +692,10 @@ internal fun TaskDocket(
                         links()
                     }
                 },
-                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp, bottom = 6.dp).fillMaxWidth().inked(lift = 3.dp).then(ticketSwipe).then(ticketScroll),
+                modifier = Modifier.fillMaxWidth().background(p.surface).then(ticketPull),
             )
+            // The ticket's bottom edge, the sheet's surface ending there.
+            Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 1.5.dp).background(p.line))
             // The state selector, beside the stamp: the current state marked, the moves from it, and a handoff for AUTO.
             Box(Modifier.padding(start = 12.dp)) {
                 DropdownMenu(
@@ -743,7 +733,7 @@ internal fun TaskDocket(
                 }
             }
             if (!readOnly && (busy || notice.isNotEmpty() || pageNote.startsWith("error") || page?.optBoolean("stale") == true)) Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 val text = when {
                     busy -> "saving…"
@@ -769,7 +759,11 @@ internal fun TaskDocket(
             })
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
-                    pager, Modifier.fillMaxSize().nestedScroll(scroll), beyondViewportPageCount = 1, key = { views[it] },
+                    pager,
+                    // The reading area only scrolls: a sideways drag here neither steps the views nor flips the task
+                    // (taken and dropped), which the ticket does.
+                    Modifier.fillMaxSize().nestedScroll(scroll).draggable(rememberDraggableState { }, Orientation.Horizontal),
+                    beyondViewportPageCount = 1, key = { views[it] }, userScrollEnabled = false,
                 ) { i ->
                     val shown = views[i]
                     when {
@@ -805,7 +799,7 @@ internal fun TaskDocket(
                 // In by the sheet's border only, so the bar lines up with the boards' sub-navbar.
                 SectionBar(
                     labels, at, p, badges = if (d.optBoolean("asked")) mapOf(1 to 1) else emptyMap(),
-                    modifier = Modifier.padding(horizontal = 1.5.dp).then(viewSwipe), fit = true,
+                    modifier = Modifier.padding(horizontal = BoardMargin + 1.5.dp).then(viewSwipe), fit = true,
                 ) { i -> go(i) }
             }
         }
@@ -945,7 +939,7 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
     }
     val sections = page?.optJSONArray("sections").objects()
     sections.forEach { walk(it, 0) }
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
         val body = page?.optJSONArray("body").objects()
         val planning = page?.optJSONObject("planning")
         if (sections.isNotEmpty() || (page?.optInt("all") ?: 0) > 0) item(key = "tools") {
@@ -1062,7 +1056,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     }
     val lastFinal = rowList.lastOrNull { it.optBoolean("final") }?.optString("text") ?: d.optJSONObject("reply")?.optString("text") ?: ""
     if (thread.isEmpty() && sv == null) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             sessionsHead()
             Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (p.console) "-- no dialog --" else "No conversation yet", style = p.type.title.copy(color = p.pageInk))
@@ -1100,7 +1094,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         seen = count
         if (nearEnd(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0, list.layoutInfo.totalItemsCount)) list.animateScrollToItem(maxOf(0, end))
     }
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
         val keys = HashMap<String, Int>()
         if (sessions != null) item(key = "sessions") { sessionsHead() }
@@ -1262,7 +1256,7 @@ private fun PropertiesView(page: JSONObject?, owner: String, list: LazyListState
     val p = LocalPalette.current
     val t = p.type
     val props = page?.optJSONArray("properties").objects()
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val planning = page?.optJSONObject("planning")
         if (planning != null && planning.length() > 0) item(key = "planning") {
             Column(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(vertical = 4.dp)) {

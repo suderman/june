@@ -1,13 +1,23 @@
 // A page of detail (a task, a clanker's card, a host) risen over its board as a layer, as the phone's Sheet.kt draws
-// it. It goes away by its close button, a click on the board showing above it, a drag down on its handle, or Esc while
+// it. It goes away by its grabber, a click on the board showing above it, a drag down on its handle, or Esc while
 // the pointer is over the board (shell.qml and StripWindow.qml ask the board, which calls dismissed). Its content fills
-// the panel below the handle.
+// the panel below the handle. A BARE sheet (a task's) has no handle row and no margins: its page is the card, edge to
+// edge, draws the grabber itself and pulls the sheet from its top (pullTo, letGo), so the rest of it only scrolls.
 import QtQuick
 
 Item {
   id: sheet
   property bool open: false
+  property bool bare: false
   signal dismissed()
+  // A page's pull: the sheet follows it down, and let go far enough it goes away, else back.
+  property bool pulling: false
+  function pullTo(dy) { pulling = true; panel.pulled = Math.max(0, dy); }
+  function letGo() {
+    pulling = false;
+    if (panel.pulled > 90) sheet.dismissed();
+    panel.pulled = 0;
+  }
   // Risen all the way and still: the board under it can stop drawing, so none of its changes repaint over the sheet.
   readonly property bool covers: open && !pull.active && panel.shown === 1 && panel.pulled === 0
   default property alias content: body.data
@@ -32,7 +42,7 @@ Item {
     height: parent.height - gap + radius
     // How far the handle is dragged down; letting go far enough puts the sheet away, else it goes back.
     property real pulled: 0
-    Behavior on pulled { enabled: !pull.active; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    Behavior on pulled { enabled: !pull.active && !sheet.pulling; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     // How far risen, 0 to 1: only opening and closing slide. A closed sheet whose board changes height (the narrow
     // window's boards grow under the June rail on a tab change) stays out of sight instead of sliding to the new edge.
     property real shown: sheet.open ? 1 : 0
@@ -51,8 +61,9 @@ Item {
 
     Item {
       id: header
+      visible: !sheet.bare
       width: parent.width
-      height: 34
+      height: sheet.bare ? 0 : 34
       HoverHandler { cursorShape: pull.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
       DragHandler {
         id: pull
@@ -64,31 +75,18 @@ Item {
           panel.pulled = 0;
         }
       }
-      Rectangle {
-        visible: !Theme.consoleLook
-        anchors.centerIn: parent
-        width: 36; height: 4; radius: 2
-        color: Theme.muted
-        opacity: 0.6
-      }
-      PressTab {
-        anchors.right: parent.right
-        anchors.rightMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        text: "close"
-        kind: "quiet"; small: true
-        onClicked: sheet.dismissed()
-      }
+      Grabber { anchors.centerIn: parent; onClicked: sheet.dismissed() }
     }
 
     Item {
       id: body
       anchors.top: header.bottom
+      anchors.topMargin: sheet.bare ? panel.border.width : 0
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 10
-      anchors.rightMargin: 8
-      height: sheet.height - panel.gap - header.height - 4
+      anchors.leftMargin: sheet.bare ? panel.border.width : 10
+      anchors.rightMargin: sheet.bare ? panel.border.width : 8
+      height: sheet.height - panel.gap - header.height - 4 - anchors.topMargin
     }
   }
 }

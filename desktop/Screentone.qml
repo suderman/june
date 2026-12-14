@@ -10,10 +10,19 @@ Canvas {
   // A colour painted under the dots, for a tone on a known surface: with it the canvas has no unpainted pixels, which
   // Hyprland showed as holes through the desktop overlay's transparent window (Jon, 2026-11-26).
   property color base: "transparent"
+  // Round top corners, for a tone at the top of a round-cornered sheet.
+  property real radius: 0
   visible: !Theme.consoleLook
   onPaint: {
     const ctx = getContext("2d");
     ctx.reset();
+    const k = Math.min(tone.radius, width / 2, height);
+    if (k > 0) {
+      ctx.beginPath();
+      ctx.moveTo(0, height); ctx.lineTo(0, k); ctx.arcTo(0, 0, k, 0, k); ctx.lineTo(width - k, 0); ctx.arcTo(width, 0, width, k, k); ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.clip();
+    }
     if (tone.base.a > 0) { ctx.fillStyle = tone.base; ctx.fillRect(0, 0, width, height); }
     ctx.fillStyle = tone.tint;
     ctx.globalAlpha = tone.density;
@@ -28,4 +37,5 @@ Canvas {
   onTintChanged: requestPaint()
   onDensityChanged: requestPaint()
   onBaseChanged: requestPaint()
+  onRadiusChanged: requestPaint()
 }
