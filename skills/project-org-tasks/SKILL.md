@@ -180,6 +180,22 @@ or deleting an `org-work` tree, check its threads' `Runtime` sections and
 `systemctl --user list-units --all` on that host. When a task closes, remove
 what has ended and leave the rest listed.
 
+### Showing results
+
+Jon reads replies and threads on June's task sheet, on his desktop and phone.
+It previews any picture, video, recording or PDF they name, from whichever
+host holds it. When a result can be seen or heard, show it instead of
+describing where it is:
+
+- In a reply, write the file's full path, absolute or from `~/`, such as
+  `~/.local/state/org-work/studio/portal/2026-09-20-x/after.png`. A relative
+  path is not previewed. Name the few that matter; a message shows eight.
+- In the thread, link it: `[[file:~/...][kit: after]]`.
+- Keep it under `~/org`, `~/.local/state/org-work`, `~/src` or `/tmp`; other
+  folders are not served. `/tmp` is cleared, so a result Jon will review
+  later belongs in the task's runtime directory.
+- Use PNG, JPEG, WebP, MP4 (H.264), MP3, M4A or PDF, at most 20 MB.
+
 ## Archives
 
 Finished subtrees move to the `archive.org` beside their Org file, and finished

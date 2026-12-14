@@ -1383,9 +1383,9 @@ export function fromHome(path: string, home = homedir()): string {
 }
 
 /**
- * A media file a task or session names (src/media.ts), as a file on this host to serve: HOST's own copy through its
- * runner (kept a minute in CACHE, so a result made again shows), or this host's when HOST is this one, "any", or cannot be asked. With "any",
- * this host first, then each runner that offers read-media.
+ * A media file a task or session names (src/media.ts), as a file on this host to serve: HOST's copy, read through its
+ * runner (kept a minute in CACHE, so a result made again shows), else this host's, else any other runner's. "any" names
+ * no host.
  */
 async function mediaOn(host: string, path: string, own: string, runners: RunnerHub | undefined, cache: string, log: Logger): Promise<{ path: string; name: string; mimeType: string } | undefined> {
 	const here = () => {
@@ -1411,23 +1411,20 @@ async function mediaOn(host: string, path: string, own: string, runners: RunnerH
 		}
 		return { path: at, name: read.name, mimeType: read.mimeType };
 	};
-	if (host === own || runners === undefined) return here();
-	if (host !== "any") {
-		try {
-			return await fetchFrom(host);
-		} catch (error) {
-			log.info("media_unavailable", { host, error: (error as Error).message.slice(0, 200) });
-			return here();
+	// The named host, then this one, then any other that can be asked: a task's session may have run elsewhere.
+	const others = (runners?.status() ?? []).filter((r) => r.capabilities.includes("read-media")).map((r) => r.host);
+	for (const at of new Set(host === "any" ? [own, ...others] : [host, own, ...others])) {
+		if (at === own) {
+			const local = here();
+			if (local !== undefined) return local;
+		} else if (runners !== undefined) {
+			try {
+				const found = await fetchFrom(at);
+				if (found !== undefined) return found;
+			} catch (error) {
+				log.info("media_unavailable", { host: at, error: (error as Error).message.slice(0, 200) });
+			}
 		}
-	}
-	const local = here();
-	if (local !== undefined) return local;
-	for (const status of runners.status()) {
-		if (!status.capabilities.includes("read-media")) continue;
-		try {
-			const found = await fetchFrom(status.host);
-			if (found !== undefined) return found;
-		} catch {}
 	}
 	return undefined;
 }
