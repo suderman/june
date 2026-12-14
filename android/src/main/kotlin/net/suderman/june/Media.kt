@@ -3,6 +3,10 @@ package net.suderman.june
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -43,8 +48,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -57,6 +64,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import org.json.JSONObject
@@ -153,7 +162,8 @@ internal fun zoom(it: Zoomed, by: Float, atX: Float, atY: Float, dx: Float, dy: 
 }
 
 /**
- * A preview's picture, fitted, to pinch and drag, a double tap going in and back out. Fitted, a drag is left to the
+ * A preview's picture, fitted, to pinch and drag, a double tap going in and back out. A drag let go while moving
+ * carries on and slows as a list does, each way until its edge, and the next touch catches it. Fitted, a drag is left to the
  * preview, which steps to the next thing; a tap beside the picture closes it, as one on the ground does.
  */
 @Composable
@@ -165,6 +175,9 @@ internal fun ZoomPicture(picture: ImageBitmap, name: String, close: () -> Unit) 
     val fitted by rememberUpdatedState(picture.width * fit to picture.height * fit)
     val window by rememberUpdatedState(size)
     val shut by rememberUpdatedState(close)
+    val scope = rememberCoroutineScope()
+    val decay = rememberSplineBasedDecay<Offset>()
+    val slowest = LocalViewConfiguration.current.minimumFlingVelocity
     Image(
         picture, name,
         Modifier.fillMaxSize().onSizeChanged { view = it }
@@ -178,11 +191,21 @@ internal fun ZoomPicture(picture: ImageBitmap, name: String, close: () -> Unit) 
                 )
             }
             .pointerInput(Unit) {
+                var gliding: Job? = null
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    gliding?.cancel()
+                    // How far one finger has dragged it and when it last moved, for its speed when let go; a second
+                    // finger starts that over, so a pinch does not throw the picture.
+                    val speed = VelocityTracker()
+                    var dragged = Offset.Zero
+                    var moved = 0L
+                    var before = 1
                     do {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
+                        val now = event.changes.first().uptimeMillis
+                        if (fingers > 0 && fingers != before) { speed.resetTracking(); before = fingers }
                         if (fingers > 1 || at.scale > 1f) {
                             val c = event.calculateCentroid()
                             val pan = event.calculatePan()
@@ -190,6 +213,23 @@ internal fun ZoomPicture(picture: ImageBitmap, name: String, close: () -> Unit) 
                             if (c.isSpecified && (by != 1f || pan != Offset.Zero)) {
                                 at = zoom(at, by, c.x - window.first / 2, c.y - window.second / 2, pan.x, pan.y, fitted, window)
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                dragged += pan
+                                moved = now
+                                speed.addPosition(now, dragged)
+                            }
+                        }
+                        // Let go: a finger that had stopped first leaves it where it is.
+                        if (fingers == 0 && before == 1 && at.scale > 1f && now - moved < 50) {
+                            val v = speed.calculateVelocity().let { Offset(it.x, it.y) }
+                            if (v.getDistance() > slowest) gliding = scope.launch {
+                                var last = Offset.Zero
+                                AnimationState(Offset.VectorConverter, Offset.Zero, v).animateDecay(decay) {
+                                    val by = value - last
+                                    last = value
+                                    val was = at
+                                    at = zoom(at, 1f, 0f, 0f, by.x, by.y, fitted, window)
+                                    if (at == was && by != Offset.Zero) cancelAnimation()
+                                }
                             }
                         }
                     } while (event.changes.any { it.pressed })
