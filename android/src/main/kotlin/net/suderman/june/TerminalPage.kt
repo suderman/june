@@ -49,6 +49,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 /**
@@ -181,10 +182,12 @@ private fun Agent.matches(t: TerminalTarget): Boolean =
 
 /**
  * The terminal page's compose bar, handed to the pager's shared bottom capsule so it morphs in place like the chat's
- * and the boards' bars as the pages swipe, rather than sliding past as a capsule of its own.
+ * and the boards' bars as the pages swipe, rather than sliding past as a capsule of its own. It outlives each session's
+ * page, so a SWIPE on the bar to the next one settles there, and the HEADS stay where they were scrolled.
  */
-class TerminalBar {
+internal class TerminalBar(val swipe: BarSwipe) {
     var content: (@Composable (Modifier) -> Unit)? by mutableStateOf(null)
+    val heads = androidx.compose.foundation.lazy.LazyListState()
 
     companion object {
         /** The shared bar's height with one line: what the terminal keeps clear, so a wrapping draft covers the grid
@@ -498,8 +501,17 @@ internal fun TerminalPage(
         }
         // The sessions as clanker heads, in the floor's order; the one on show is lit, and a tap switches to it. Under
         // them, the shown session's task strip raises its task in a sheet over the terminal (as the desktop's).
+        val shown = heads.indexOfFirst { headIs(it, target) }
+        val strip = bar?.heads ?: androidx.compose.foundation.lazy.rememberLazyListState()
+        // The one on show stays in sight, however it was come to.
+        LaunchedEffect(target, shown) {
+            if (shown < 0) return@LaunchedEffect
+            androidx.compose.runtime.snapshotFlow { strip.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+            val at = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == shown }
+            if (at == null || at.offset < 0 || at.offset + at.size > strip.layoutInfo.viewportEndOffset) strip.animateScrollToItem(maxOf(0, shown - 1))
+        }
         if (!editor && heads.isNotEmpty() && colours != null) androidx.compose.foundation.lazy.LazyRow(
-            Modifier.fillMaxWidth().background(barBg).padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().background(barBg).padding(vertical = 4.dp), state = strip,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -563,6 +575,8 @@ internal fun TerminalPage(
             ?: (state as? TerminalStream.State.Attached)?.agent?.takeIf { it.isNotBlank() }
             ?: "agent").lowercase()
         // Handed to the shared capsule when there is one; drawn here, under the terminal, when not.
+        // A sideways swipe on it goes through the sessions as the heads line up, round and round as the desktop's [ and ].
+        val swipe = bar?.swipe ?: rememberBarSwipe()
         val compose: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
                 value = draft,
@@ -584,7 +598,10 @@ internal fun TerminalPage(
                         take { Drops.read(context, listOf(next.uri)) }
                     }
                 },
-                modifier = mod,
+                modifier = mod.barSwipe(swipe, draft.text.isEmpty(), { heads.size > 1 }) { way ->
+                    val from = if (shown < 0 && way > 0) -1 else maxOf(0, shown)
+                    link.openTerminal(headTarget(heads[(from + way + heads.size) % heads.size]))
+                },
                 framed = framed,
                 onFocusChange = { composing = it },
             ) { dismiss ->
@@ -597,7 +614,10 @@ internal fun TerminalPage(
         }
         // The editor's toolbar where the others have their compose bar (Jon, 2026-12-10), as the desktop's EditorBar.qml.
         val tools: @Composable (Modifier) -> Unit = { mod ->
-            EditorTools(view, ink, palette.busy, ctrl, alt, setCtrl, setAlt, { link.askBuffers(command = it) }, mod)
+            EditorTools(view, ink, palette.busy, ctrl, alt, setCtrl, setAlt, { link.askBuffers(command = it) }, mod.barSwipe(swipe, true, { true }) { way ->
+                setCtrl(false); setAlt(false)
+                link.askBuffers(command = if (way > 0) "next" else "previous")
+            })
         }
         if (bar != null) {
             // One lambda per target for the capsule, reading the latest bar through state, so handing it over never

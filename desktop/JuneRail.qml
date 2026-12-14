@@ -45,7 +45,14 @@ Item {
     }
     Rectangle { width: 1; height: 34; anchors.verticalCenter: parent.verticalCenter; color: Theme.rule; opacity: 0.5 }
     Column {
+      id: watch
       spacing: 2
+      // As many keys as there is room for, and the rest counted: her column is narrow on a portrait screen.
+      readonly property int fits: {
+        const all = rail.view.watching.length;
+        const most = room => Math.max(0, Math.floor((room + 3) / 29));
+        return rail.view.more === 0 && most(width) >= all ? all : Math.min(all, most(width - 30));
+      }
       width: cells.width - promised.width - next.width - 1 - cells.spacing * 3
       Label { text: "WATCHING " + rail.view.following }
       Row {
@@ -53,7 +60,7 @@ Item {
         spacing: 3
         Words { visible: rail.view.following === 0; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "nothing"; color: Theme.muted }
         Repeater {
-          model: rail.view.watching
+          model: rail.view.watching.slice(0, watch.fits)
           // Each watched task by its transport key, as her page lists them; one waiting on the user carries a "?".
           delegate: Item {
             id: watched
@@ -73,7 +80,7 @@ Item {
             }
           }
         }
-        Words { visible: rail.view.more > 0; anchors.verticalCenter: parent.verticalCenter; leftPadding: 4; role: "number"; text: "+" + rail.view.more; color: Theme.muted }
+        Words { readonly property int more: rail.view.more + rail.view.watching.length - watch.fits; visible: more > 0; anchors.verticalCenter: parent.verticalCenter; leftPadding: 4; role: "number"; text: "+" + more; color: Theme.muted }
       }
     }
     Column {

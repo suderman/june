@@ -479,6 +479,7 @@ Item {
         if (item.page) item.page.connect(n => overlay.page(n));
         if (item.history) item.history.connect(d => overlay.history(d));
         item.stepAgent.connect(by => overlay.stepAgent(by));
+        item.canStep = Qt.binding(() => overlay.agents.length > 1);
         item.openLink.connect(url => overlay.openLink(url));
         if (item.leave) item.leave.connect(() => overlay.leave());
         item.modal = Qt.binding(() => !overlay.editor);

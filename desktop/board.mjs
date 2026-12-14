@@ -10,12 +10,14 @@ export const MIN_SIDE = 368;
 export const MAX_SIDE = 460;
 export const SIDE = MIN_SIDE;
 export const GAP = 20;
-export const MIN_STRIP = 480;
+// Narrow enough for three columns on a 1440 px portrait screen at June's 1.15 (Jon, 2026-12-14), and still as wide as the
+// phone draws her.
+export const MIN_STRIP = 384;
 export const MAX_STRIP = 820;
 
 /**
  * How a window `width` wide lays out: three columns (agents, the strip, projects) once each side column keeps at least
- * MIN_SIDE and the strip keeps at least MIN_STRIP. At that minimum the three columns are balanced; as the window widens
+ * MIN_SIDE and the strip keeps at least MIN_STRIP. At that minimum the three columns are near even; as the window widens
  * both the strip and the side columns grow proportionally until each reaches its cap (MAX_STRIP and MAX_SIDE), after
  * which the three columns stay centred without stretching the sidebars further. Narrower windows use tabs.
  */

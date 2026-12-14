@@ -790,6 +790,16 @@ FloatingWindow {
       escAction: () => win.enterNormal()
       onEnteredInsert: win.enterInsert()
     }
+    // A swipe on either goes between chat and days.
+    BarSwipe {
+      objectName: "juneBarSwipe"
+      anchors.fill: bar
+      bar: masthead.onDays ? juneField : composer
+      visible: bar.visible && masthead.daysShown
+      enabled: bar.text === ""
+      can: way => way === (masthead.onDays ? -1 : 1)
+      onStep: way => masthead.pickLens(way > 0 ? "days" : "chat")
+    }
 
     NavBar {
       id: tabBar

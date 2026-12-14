@@ -8,11 +8,13 @@ import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.m
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
 const plain = (s) => String(s).replace(/\u00a0/g, " ");
 
-test("three columns start balanced at 1296 px, grow together toward comfortable caps, and fall back to tabs below", () => {
-	assert.deepEqual(boardLayout(1296), { columns: true, side: 368, gap: 20, strip: 480 });
-	assert.deepEqual(boardLayout(1295), { columns: false, side: 0, gap: 20, strip: 820 });
+test("three columns start at 1200 px, grow together toward comfortable caps, and fall back to tabs below", () => {
+	assert.deepEqual(boardLayout(1200), { columns: true, side: 368, gap: 20, strip: 384 });
+	assert.deepEqual(boardLayout(1199), { columns: false, side: 0, gap: 20, strip: 820 });
+	// A 1400 px window on the portrait monitor, at June's 1.15 (Jon, 2026-12-14).
+	assert.equal(boardLayout(Math.floor(1400 / 1.15)).columns, true);
 	assert.equal(boardLayout(390).strip, 390);
-	// Vertical monitor (1400 px) and laptop wide (1660 px) grow both the strip and the side columns.
+	// Middling (1400 px) and laptop wide (1660 px) grow both the strip and the side columns.
 	const at1400 = boardLayout(1400);
 	assert.equal(at1400.columns, true);
 	assert.ok(at1400.side > 368 && at1400.side < 460);
@@ -22,8 +24,8 @@ test("three columns start balanced at 1296 px, grow together toward comfortable 
 	assert.deepEqual(boardLayout(1820), { columns: true, side: 460, gap: 20, strip: 820 });
 	assert.deepEqual(boardLayout(2560), { columns: true, side: 460, gap: 20, strip: 820 });
 	// Monotonic growth without overflow across the full transition range.
-	let prev = boardLayout(1296);
-	for (let w = 1297; w <= 2200; w++) {
+	let prev = boardLayout(1200);
+	for (let w = 1201; w <= 2200; w++) {
 		const cur = boardLayout(w);
 		assert.ok(cur.side >= prev.side && cur.strip >= prev.strip, `monotonic at ${w}`);
 		assert.ok(2 * cur.side + cur.strip + 4 * cur.gap <= w, `fits within ${w}`);

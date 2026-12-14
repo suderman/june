@@ -1799,9 +1799,6 @@ private val ToolDue by lazy { strokeIcon("Due", "M5.5 21V4M5.5 4.5h12.5l-3 4.25 
 private val ToolUnfold by lazy { strokeIcon("Unfold", "M7 9l5-5 5 5M7 15l5 5 5-5") }
 private val ToolFold by lazy { strokeIcon("Fold", "M7 4l5 5 5-5M7 20l5-5 5 5") }
 
-/** How fast a swipe on the sheet's bar turns its tab however short, px a second. */
-private const val BarFling = 900f
-
 /** The most files one reply carries (org-edit's limit). */
 internal const val ReplyFiles = 10
 

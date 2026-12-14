@@ -2458,6 +2458,18 @@ test("the phone lays out the worker's clanker with its art's url", async () => {
 	}
 });
 
+test("the terminal's grid is as long as whole physical pixels allow, so it is never resampled", async () => {
+	const { wholeLength } = await import("../desktop/terminal.mjs");
+	assert.equal(wholeLength(1163.4, 1), 1163);
+	assert.equal(wholeLength(1163, 2), 1163);
+	assert.equal(wholeLength(1163, 1.15), 1160);
+	assert.equal(wholeLength(811, 1.15), 800);
+	assert.equal(wholeLength(1163, (4 / 3) * 1.15), 1155);
+	// A ratio with no whole length near still gives one close to what was asked.
+	assert.ok(wholeLength(1000, 1.2345) > 1000 - 24);
+	assert.equal(wholeLength(-5, 1.15), 0);
+});
+
 test("a clanker's balloon is its own: zigzag and chamfered, its tail a kinked bolt to the tip, in its harness's colours", () => {
 	const pointsOf = (d) => d.replace(/^M /, "").replace(/ Z$/, "").split(" L ").map((p) => p.split(" ").map(Number));
 	const plain = pointsOf(clankerBalloonPath(300, 84, null));

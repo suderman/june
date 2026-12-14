@@ -530,4 +530,14 @@ Item {
     onEscaped: { field.text = ""; field.letGo(); board.findLeft(); }
     onDown: { field.letGo(); board.findLeft(); }
   }
+  // A swipe on it goes between the lenses.
+  BarSwipe {
+    objectName: "deskBarSwipe"
+    anchors.fill: field
+    enabled: field.enabled && field.text === ""
+    bar: field
+    readonly property int at: KeyNav.PROJECT_SECTIONS.indexOf(board.mode)
+    can: way => KeyNav.PROJECT_SECTIONS[at + way] !== undefined
+    onStep: way => board.setSection(KeyNav.PROJECT_SECTIONS[at + way])
+  }
 }

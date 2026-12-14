@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -109,6 +110,7 @@ internal fun rememberCapTop(style: androidx.compose.ui.text.TextStyle): CapTop {
  * a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
  * the lead, as desktop/StubRow.qml and the task sheet keep it; STATEKEY asks for one on a row with no state too (an
  * asterisk). Any other stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space.
+ * ART on a row with a key stands under it, in the key's column, so the titles line up (Jon, 2026-12-14).
  */
 @Composable
 internal fun StubRow(
@@ -131,8 +133,12 @@ internal fun StubRow(
         // The key's top at the top of the title's capitals, as the desktop's StubRow.qml keeps it (Jon, 2026-12-10).
         val capTop = rememberCapTop(t.row)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-            if (stateKey) StateKey(if (stamp in KEY_STATES) stamp else "", modifier = Modifier.padding(top = capTop.top))
-            if (art != null) Box(Modifier.align(Alignment.CenterVertically)) { art() }
+            if (stateKey) Column(Modifier.padding(top = capTop.top), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                StateKey(if (stamp in KEY_STATES) stamp else "")
+                // No wider than the key, whatever its own size.
+                if (art != null) Box(Modifier.width(22.dp).wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)) { art() }
+            }
+            else if (art != null) Box(Modifier.align(Alignment.CenterVertically)) { art() }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = t.row.copy(color = p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis, onTextLayout = capTop.measure)
                 if (quote.isNotEmpty()) Text("“$quote”", style = t.lettering.copy(color = p.surfaceMuted, fontSize = t.meta.fontSize.times(1.1f)), maxLines = 3, overflow = TextOverflow.Ellipsis)

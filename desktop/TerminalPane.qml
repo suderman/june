@@ -30,6 +30,8 @@ Item {
   signal zoom(int step)
   // Super+[ and Super+]: the previous or next agent in the switcher.
   signal stepAgent(int by)
+  // Whether there is another to go to.
+  property bool canStep: false
   // A Ctrl+clicked link, for the shell to open as it opens June's own: sessions and tasks here, the rest outside.
   signal openLink(string url)
   // q in June's terminal Emacs (TerminalStream.leave).
@@ -169,13 +171,27 @@ Item {
 
   Rectangle { anchors.fill: parent; color: pane.colors.bg; radius: 8 }
 
-  TerminalScreen {
-    id: screen
-    objectName: "terminalScreen"
+  // The grid's room.
+  Item {
+    id: room
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
     anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
+    // Where it is in the window, and the window's physical pixels to one of these.
+    readonly property point at: { let x = 0, y = 0; for (let i = room; i; i = i.parent) { x += i.x; y += i.y; } return Qt.point(x, y); }
+    readonly property real ratio: pane.Window.window?.devicePixelRatio ?? 1
+  }
+  // The grid is a picture drawn at the display's own resolution, so it stays sharp only where its edges meet physical
+  // pixels; anywhere else the whole of it is resampled (Jon, 2026-12-14: blurry once June drew at 1.15). Qt rounds its
+  // size too, so that is whole in both measures (terminal.mjs wholeLength), a few pixels into the margins at most.
+  TerminalScreen {
+    id: screen
+    objectName: "terminalScreen"
+    x: Math.round(room.at.x * room.ratio) / room.ratio - room.at.x + room.x
+    y: Math.round(room.at.y * room.ratio) / room.ratio - room.at.y + room.y
+    width: Terms.wholeLength(room.width + 6, room.ratio)
+    height: Terms.wholeLength(room.height + 4, room.ratio)
     fontFamily: "CommitMono"
     fontSize: pane.fontSize
     // Before the screen encodes the key for the program.
@@ -343,6 +359,16 @@ Item {
     onToProgram: pane.toProgram()
     onNoted: text => { pane.note = text; noteFade.restart(); }
     onTextChanged: if (pane.drafts && pane.target !== "") pane.drafts[pane.target] = text
+  }
+  // A swipe on the bar goes through the sessions, or in the editor its buffers.
+  BarSwipe {
+    objectName: "terminalBarSwipe"
+    anchors.fill: bar
+    bar: pane.tooling ? tools : compose
+    visible: bar.visible
+    enabled: pane.tooling || compose.text === ""
+    can: way => pane.tooling || pane.canStep
+    onStep: way => { if (pane.tooling) { pane.sticky = 0; pane.command(way > 0 ? "next" : "previous"); } else pane.stepAgent(way); }
   }
 
   // Files dropped on the terminal go to its machine (stream.put); each landed path is pasted, quoted when it needs it,

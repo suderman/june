@@ -2482,6 +2482,16 @@ ShellRoot {
         escAction: () => window.enterNormal()
         onEnteredInsert: window.enterInsert()
       }
+      // A swipe on either goes between chat and days.
+      BarSwipe {
+        objectName: "juneBarSwipe"
+        anchors.fill: bar
+        bar: masthead.onDays ? overlayField : composer
+        visible: bar.visible && masthead.daysShown
+        enabled: bar.text === ""
+        can: way => way === (masthead.onDays ? -1 : 1)
+        onStep: way => masthead.pickLens(way > 0 ? "days" : "chat")
+      }
     }
 
     // A wide screen has room either side of the strip for the boards, agents on the left and projects on the right, on

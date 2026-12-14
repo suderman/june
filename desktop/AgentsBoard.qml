@@ -735,6 +735,17 @@ Item {
     onEscaped: { findField.text = ""; findField.letGo(); board.findLeft(); }
     onDown: { findField.letGo(); board.findLeft(); }
   }
+  // A swipe on it goes between the lenses.
+  BarSwipe {
+    objectName: "floorBarSwipe"
+    anchors.fill: findField
+    visible: findField.visible
+    enabled: findField.enabled && findField.text === ""
+    bar: findField
+    readonly property int at: KeyNav.AGENT_SECTIONS.indexOf(board.mode)
+    can: way => KeyNav.AGENT_SECTIONS[at + way] !== undefined
+    onStep: way => board.setSection(KeyNav.AGENT_SECTIONS[at + way])
+  }
 
   // A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens.
   component NeedDocket: Item {

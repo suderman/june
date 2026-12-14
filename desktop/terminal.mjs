@@ -136,3 +136,19 @@ export function linkIn(text) {
 	if (link.startsWith("file:")) link = link.replace(/:\d+(?::\d+)?$/, "");
 	return /^(?:https?:\/\/.+|herdr:.+|june:.+|file:(?:~\/|\/).*)$/.test(link) ? link : null;
 }
+
+/**
+ * The longest whole length up to LENGTH that is whole in physical pixels too, at RATIO of them to one: at 1.15 a
+ * multiple of 20, at a whole ratio LENGTH itself. Where none is near, the one that comes closest.
+ */
+export function wholeLength(length, ratio) {
+	const top = Math.max(0, Math.floor(length));
+	let best = top;
+	let off = 1;
+	for (let n = top; n >= 0 && n > top - 24; n--) {
+		const miss = Math.abs(n * ratio - Math.round(n * ratio));
+		if (miss < off - 0.01) { best = n; off = miss; }
+		if (miss < 0.02) break;
+	}
+	return best;
+}

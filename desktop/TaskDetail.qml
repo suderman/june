@@ -2346,38 +2346,9 @@ Item {
     visible: shown
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 2 }
     height: floor ? (dockNote.visible ? dockNote.height + 6 : 0) + reply.height : deskBar.height
-    // How far the fingers have pulled, and how far the bars have moved with them: one tab's worth at most, and only a
-    // little where there is no tab that way. SPEED is the pull's, in pixels a millisecond.
-    property real pulled: 0
-    property real speed: 0
-    property real pulledAt: 0
-    property real shift: 0
-    readonly property real span: width + 24
-    function pull(dx) {
-      settleBars.stop();
-      const now = Date.now();
-      if (now - pulledAt > 120) speed = 0;
-      const ms = Math.max(4, Math.min(40, now - pulledAt));
-      speed = speed * 0.6 + dx / ms * 0.4;
-      pulledAt = now;
-      pulled += dx;
-      const on = page.view === "dialog" ? pulled < 0 : pulled > 0;
-      shift = on ? Math.max(-span, Math.min(span, pulled)) : Math.max(-20, Math.min(20, pulled * 0.2));
-    }
-    function letGo() {
-      const way = page.view === "dialog" ? -1 : 1;
-      const fast = Date.now() - pulledAt < 80 && speed * way > 0.5 && pulled * way > 24;
-      if (pulled * way > Math.min(160, span * 0.3) || fast) {
-        const writing = reply.fieldFocused;
-        // The other bar is now the tab's own, so its place is counted from there.
-        page.stepView(-way);
-        shift -= way * span;
-        if (writing) page.restoreFocus();
-      }
-      pulled = 0; speed = 0;
-      settleBars.restart();
-    }
-    NumberAnimation { id: settleBars; target: dock; property: "shift"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+    // The swipe between the tabs (BarSwipe.qml): how far the bars have moved with the fingers.
+    readonly property real shift: barSwipe.shift
+    readonly property real span: barSwipe.span
     Words {
       id: dockNote
       objectName: "taskDetailAnswerHint"
@@ -2443,38 +2414,17 @@ Item {
           }
         }
       }
-      // Over both, taking only sideways scrolls and touches: words, clicks and up-and-down scrolling go through.
-      Item {
+      BarSwipe {
+        id: barSwipe
         objectName: "taskDetailBarSwipe"
         anchors.fill: parent
-        WheelHandler {
-          id: barWheel
-          target: null
-          orientation: Qt.Horizontal
-          blocking: false
-          acceptedDevices: PointerDevice.TouchPad | PointerDevice.Mouse
-          // A gesture is sideways or it is not, from its first move.
-          property int way: 0
-          onWheel: event => {
-            if (event.phase === Qt.NoScrollPhase) return;
-            if (event.phase === Qt.ScrollEnd) { barLift.stop(); if (way === 1) dock.letGo(); way = 0; return; }
-            const x = event.pixelDelta.x, y = event.pixelDelta.y;
-            if (way === 0 && (x !== 0 || y !== 0)) way = Math.abs(x) > Math.abs(y) ? 1 : -1;
-            if (way === 1) dock.pull(x);
-            barLift.restart();
-          }
-          readonly property Timer lift: Timer { id: barLift; interval: 400; onTriggered: { if (barWheel.way === 1) dock.letGo(); barWheel.way = 0; } }
-        }
-        DragHandler {
-          id: barDrag
-          target: null
-          // A finger on words already written is for the words (Jon, 2026-12-14).
-          enabled: !dock.floor || reply.text === ""
-          acceptedDevices: PointerDevice.TouchScreen
-          yAxis.enabled: false
-          property real last: 0
-          onActiveChanged: { if (active) { last = 0; dock.pulled = 0; } else dock.letGo(); }
-          onActiveTranslationChanged: if (active) { dock.pull(activeTranslation.x - last); last = activeTranslation.x; }
+        span: width
+        touch: !dock.floor || reply.text === ""
+        can: way => way === (page.view === "dialog" ? 1 : -1)
+        onStep: way => {
+          const writing = reply.fieldFocused;
+          page.stepView(way);
+          if (writing) page.restoreFocus();
         }
       }
     }

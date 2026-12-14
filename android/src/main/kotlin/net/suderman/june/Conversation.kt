@@ -347,12 +347,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         link.findTasks(q)
     }
     // The terminal page's compose bar, drawn in the shared bottom capsule.
-    val terminalBar = remember { TerminalBar() }
+    val terminalSwipe = rememberBarSwipe()
+    val terminalBar = remember(terminalSwipe) { TerminalBar(terminalSwipe) }
     // June's terminal Emacs, the Editor page: the last, right of the projects board, as its tab is (Link.editorTarget).
     // It comes once the daemon offers it, so the pages before it keep their places.
     val editorRel = sections + 1 + DeskPages
     val editorOn = link.editorReady()
-    val editorBar = remember { TerminalBar() }
+    val editorSwipe = rememberBarSwipe()
+    val editorBar = remember(editorSwipe) { TerminalBar(editorSwipe) }
+    // The other pages' bars go between their lenses with a sideways swipe (BarSwipe.kt).
+    val floorSwipe = rememberBarSwipe()
+    val juneSwipe = rememberBarSwipe()
+    val deskSwipe = rememberBarSwipe()
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + editorRel + (if (link.editorReady()) 1 else 0) }
     var prevFirst by remember { androidx.compose.runtime.mutableIntStateOf(first) }
     LaunchedEffect(first) {
@@ -568,7 +574,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                         // Days again, as on the desktop: the search put away and back to today (Jon, 2026-12-11).
-                        LensSwitch(listOf("chat", "days"), if (onDays) 1 else 0) { i ->
+                        LensSwitch(JuneLenses, if (onDays) 1 else 0) { i ->
                             when {
                                 i == 0 -> juneToChat()
                                 onDays -> { juneQuery = ""; juneFilter = ""; link.backToToday(); juneLens = "days" }
@@ -1045,7 +1051,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                             .graphicsLayer {
                                                 translationX = (chatPos - pos) * (size.width + 16.dp.toPx())
                                                 alpha = kotlin.math.sqrt(chatWeight)
-                                            },
+                                            }
+                                            .lensSwipe(juneSwipe, if (onDays) juneQuery.isEmpty() else field.text.isEmpty(), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
                                         false,
                                     )
                                 }
@@ -1057,7 +1064,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         alpha = kotlin.math.sqrt(agentsWeight)
                                     },
                                 ) { mod ->
-                                    DeskField(floorQuery, { floorQuery = it }, palette, modifier = mod, placeholder = "find a session, clanker or host…") { if (agentsWeight > 0.5f) floorEnter++ }
+                                    DeskField(floorQuery, { floorQuery = it }, palette, modifier = mod.lensSwipe(floorSwipe, floorQuery.isEmpty(), FloorLenses, floorLens) { floorLens = it }, placeholder = "find a session, clanker or host…") { if (agentsWeight > 0.5f) floorEnter++ }
                                 }
                                 // The desk's find-or-capture field; its lenses are switched in its masthead.
                                 if (projectsWeight > 0.001f) SheetBarOr(
@@ -1066,7 +1073,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         translationX = (projectsStart - pos).coerceAtLeast(0f) * (size.width + 16.dp.toPx())
                                         alpha = kotlin.math.sqrt(projectsWeight)
                                     },
-                                ) { mod -> DeskField(deskQuery, { deskQuery = it }, palette, modifier = mod) { if (projectsWeight > 0.5f) deskEnter++ } }
+                                ) { mod -> DeskField(deskQuery, { deskQuery = it }, palette, modifier = mod.lensSwipe(deskSwipe, deskQuery.isEmpty(), ProjectsSections, deskLens) { deskLens = it }) { if (projectsWeight > 0.5f) deskEnter++ } }
                             }
                             if (showStop) Box(
                                 Modifier
@@ -1106,6 +1113,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     }
 }
+
+/** June's lenses, as her masthead switches them. */
+private val JuneLenses = listOf("chat", "days")
 
 internal fun asOf(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
     .format(java.time.format.DateTimeFormatter.ofPattern("EEE H:mm"))
