@@ -708,6 +708,22 @@ export function taskThreads(workers, task) {
 	return out;
 }
 
+/**
+ * A long thread's middle, folded (Jon, 2026-12-14): the first prompt stays, then from the user's last words (or, with
+ * none after the first, the last two rows) to the end; ROWS (threadRows) between are FROM to TO, exclusive, HIDDEN of
+ * them. Fewer than two to hide folds nothing. WORDS counts the first prompt's words, for its clamp's link.
+ */
+export function threadFold(rows) {
+	const list = Array.isArray(rows) ? rows : [];
+	const n = list.length;
+	let lastYou = -1;
+	for (let i = n - 1; i > 0; i--) if (list[i]?.kind === "you") { lastYou = i; break; }
+	const tail = lastYou > 0 ? lastYou : Math.max(1, n - 2);
+	const hidden = tail - 1;
+	const words = n > 0 && list[0]?.kind === "you" ? String(list[0].text ?? "").split(/\s+/).filter(Boolean).length : 0;
+	return hidden >= 2 ? { from: 1, to: tail, hidden, words } : { from: 0, to: 0, hidden: 0, words };
+}
+
 const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]);
 // Links a thread may open: the web, files, and June's own herdr: and id: links; anything else shows its words only.

@@ -567,7 +567,8 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
                 of = { link.threads[it] },
                 fetch = { link.fetchThread(it) },
                 say = { t, text, files, done -> link.sayTo(t, text, files, done) },
-                rows = { t, show -> JSONObject(decisions.call("board.threadRows", t, System.currentTimeMillis(), show)) },
+                // With its middle's fold (board.mjs threadFold), as the desktop draws it.
+                rows = { t, show -> JSONObject(decisions.call("board.threadRows", t, System.currentTimeMillis(), show)).let { r -> r.put("fold", JSONObject(decisions.call("board.threadFold", r.optJSONArray("rows") ?: org.json.JSONArray()))) } },
             ),
         ),
         modifier = modifier,

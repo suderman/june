@@ -77,6 +77,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1177,6 +1178,16 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         else -> ""
     }
     val lastFinal = rowList.lastOrNull { it.optBoolean("final") }?.optString("text") ?: d.optJSONObject("reply")?.optString("text") ?: ""
+    // The floor's thread (Jon, 2026-12-14): its middle folded behind a count, its first prompt clamped until opened,
+    // the newest reply with its copy.
+    val fold = rows?.optJSONObject("fold")
+    val foldFrom = fold?.optInt("from") ?: 0
+    val foldTo = fold?.optInt("to") ?: 0
+    val foldHidden = fold?.optInt("hidden") ?: 0
+    var middleOpen by remember(sessionKey) { mutableStateOf(false) }
+    var promptOpen by remember(sessionKey) { mutableStateOf(false) }
+    val lastFinalIndex = rowList.indexOfLast { it.optBoolean("final") }
+    val rowsShown = if (foldHidden == 0) rowList.size else if (middleOpen) rowList.size + 1 else rowList.size - foldHidden + 1
     if (thread.isEmpty() && sv == null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             sessionsHead()
@@ -1192,7 +1203,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val asks = if (d.optBoolean("asked")) thread.lastOrNull { it.optString("kind") == "message" && it.optJSONObject("who")?.optString("kind") == "agent" } else null
     // Read from the top, oldest first, as the Task view is; the composer follows the newest message. The end: the last
     // item, the composer when there is one.
-    val sessionItems = if (sv != null) 1 + rowList.size + (if (s?.optBoolean("live") == true && composer != null) 1 else 0) else 0
+    val sessionItems = if (sv != null) 1 + rowsShown + (if (s?.optBoolean("live") == true && composer != null) 1 else 0) else 0
     val dialogHead = if (sv != null && thread.isNotEmpty()) 1 else 0
     val end = thread.size + dialogHead + sessionItems + (if (sessions != null) 1 else 0) - (if (composer != null) 0 else 1)
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
@@ -1221,8 +1232,29 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         val keys = HashMap<String, Int>()
         if (sessions != null) item(key = "sessions") { sessionsHead() }
         if (sv != null && s != null) {
-            item(key = "thread-head") { ThreadHead(sv, note, hidden, lastFinal) { show += 40 } }
-            items(rowList, key = { "row|$sessionKey|" + it.optString("kind") + it.optString("key") }) { ThreadRow(it, open) }
+            item(key = "thread-head") { ThreadHead(sv, colours, note, hidden) { show += 40 } }
+            rowList.forEachIndexed { i, r ->
+                if (foldHidden > 0 && !middleOpen && i >= foldFrom && i < foldTo) {
+                    if (i == foldFrom) item(key = "fold|$sessionKey") {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.6f)))
+                            PressTab("⋯ $foldHidden in the middle · show", { middleOpen = true }, small = true)
+                        }
+                    }
+                    return@forEachIndexed
+                }
+                item(key = "row|$sessionKey|" + r.optString("kind") + r.optString("key")) {
+                    ThreadRow(
+                        r, open, s.optString("who"), s.optString("agent"), colours,
+                        clamp = if (i == 0 && r.optString("kind") == "you") (if (promptOpen) -1 else fold?.optInt("words") ?: 0) else 0,
+                        onPrompt = { promptOpen = !promptOpen },
+                        copyText = if (i == lastFinalIndex) lastFinal else "",
+                    )
+                }
+                if (foldHidden > 0 && middleOpen && i == foldTo - 1) item(key = "refold|$sessionKey") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PressTab("fold the middle again", { middleOpen = false }, kind = Press.Quiet, small = true) }
+                }
+            }
             if (s.optBoolean("live") && composer != null) item(key = "thread-target") { ThreadTarget(sv) }
         }
         if (dialogHead > 0) item(key = "dialog-head") {
@@ -1245,21 +1277,50 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     }
 }
 
-/** The thread's rule (which session, whether it works) with a copy of its last reply, the session picker, and notes. */
+/** How a run stands, for the run bar and its list. */
+private fun runStatus(t: JSONObject): String = when {
+    !t.optBoolean("live") -> "ended"
+    t.optBoolean("working") -> "working"
+    t.optString("status") == "blocked" -> "waiting on a prompt"
+    else -> "idle"
+}
+
+/**
+ * The run bar (Jon, 2026-12-14): whose run the thread is, where and how it stands; with more than one, older and newer
+ * (‹ ›, newest first as taskThreads lists them) and the list of them all. Then the thread's notes.
+ */
 @Composable
-private fun ThreadHead(sv: SessionView, note: String, hidden: Int, lastFinal: String, earlier: () -> Unit) {
+private fun ThreadHead(sv: SessionView, colours: Colours, note: String, hidden: Int, earlier: () -> Unit) {
     val p = LocalPalette.current
-    val context = LocalContext.current
     val s = sv.picked
-    val state = when { s.optBoolean("working") -> " · WORKING"; s.optString("status") == "blocked" -> " · WAITING ON A PROMPT"; else -> "" }
+    val at = sv.all.indexOfFirst { it.optString("key") == s.optString("key") }.coerceAtLeast(0)
+    var runsOpen by remember(s.optString("key")) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionRule("THREAD · " + s.optString("label").uppercase() + state) {
-            if (lastFinal.isNotEmpty()) PressTab("copy last", { copy(context, "last reply", lastFinal) }, Modifier.padding(start = 8.dp), small = true)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Clanker(s.optString("agent"), colours, 26, claws = false, mood = if (s.optBoolean("working")) "work" else "rest")
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(s.optString("who"), style = p.type.row.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    s.optString("agent") + "@" + s.optString("host") + s.optString("terminal").let { if (it.isEmpty()) "" else " · $it" } + " · " + runStatus(s),
+                    style = p.type.meta.copy(color = if (s.optBoolean("working")) p.accent else p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (sv.all.size > 1) {
+                Text("‹", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Older run" }.clickable(enabled = at < sv.all.size - 1) { sv.pick(at + 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at < sv.all.size - 1) p.pageInk else p.muted.copy(alpha = 0.5f)))
+                Text("${sv.all.size - at}/${sv.all.size}", style = p.type.number.copy(color = p.pageInk))
+                Text("›", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Newer run" }.clickable(enabled = at > 0) { sv.pick(at - 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at > 0) p.pageInk else p.muted.copy(alpha = 0.5f)))
+                PressTab(if (runsOpen) "runs ▴" else "runs ▾", { runsOpen = !runsOpen }, small = true)
+            }
         }
-        if (sv.all.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            sv.all.forEachIndexed { i, t ->
-                val mark = if (t.optBoolean("live")) (if (t.optBoolean("working")) "● " else "○ ") else ""
-                PressTab(mark + t.optString("label"), { sv.pick(i) }, kind = if (t === s) Press.Primary else Press.Secondary, small = true)
+        if (runsOpen) sv.all.forEachIndexed { i, t ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (i == at) p.accent.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent, p.corner(6.dp))
+                    .clickable { sv.pick(i); runsOpen = false }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Clanker(t.optString("agent"), colours, 20, claws = false, mood = if (t.optBoolean("working")) "work" else "rest")
+                Text(t.optString("who") + " · " + t.optString("agent") + "@" + t.optString("host"), Modifier.weight(1f).padding(start = 8.dp), style = p.type.meta.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("run ${sv.all.size - i} · " + runStatus(t), style = p.type.meta.copy(color = if (t.optBoolean("working")) p.accent else p.muted))
             }
         }
         if (note.isNotEmpty()) Text(note, style = p.type.lettering.copy(color = p.muted))
@@ -1277,8 +1338,9 @@ private fun ThreadHead(sv: SessionView, note: String, hidden: Int, lastFinal: St
  * going, with its latest note.
  */
 @Composable
-private fun ThreadRow(row: JSONObject, open: (String) -> Unit) {
+private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harness: String, colours: Colours, clamp: Int = 0, onPrompt: () -> Unit = {}, copyText: String = "") {
     val p = LocalPalette.current
+    val context = LocalContext.current
     val kind = row.optString("kind")
     val text = row.optString("text")
     val ago = row.optString("ago")
@@ -1307,16 +1369,42 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit) {
         return
     }
     val you = kind == "you"
-    val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * (if (you) 0.8f else 0.9f)).dp
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = if (you) Alignment.End else Alignment.Start) {
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            ThreadWords(
-                text, p.type.body.copy(color = if (you) p.noteInk else p.surfaceInk), linkInk, mono,
-                Modifier.widthIn(max = most)
-                    .inked(shape = RoundedCornerShape(12.dp), edge = if (you) p.noteLine else null, fill = if (you) p.noteFill else p.surface, lift = if (you) 0.dp else 2.dp, width = if (you) 1.25.dp else 1.5.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+    // The agent's words unboxed (Jon, 2026-12-14), under its clanker, name and time; the newest has its copy.
+    if (!you) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Clanker(harness, colours, 20, claws = false, mood = "rest")
+                Text(who, Modifier.padding(start = 6.dp), style = p.type.label.copy(color = p.pageInk))
+                if (ago.isNotEmpty()) Text(ago, Modifier.padding(start = 8.dp), style = p.type.meta.copy(color = p.muted))
+            }
+            androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
+            if (copyText.isNotEmpty()) PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
         }
+        return
+    }
+    val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.8f).dp
+    // The first prompt, clamped to a few lines (CLAMP its word count; -1 opened, 0 not the first).
+    val clamped = clamp > 0
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.End) {
+        Box(
+            Modifier.widthIn(max = most)
+                .inked(shape = RoundedCornerShape(12.dp), edge = p.noteLine, fill = p.noteFill, lift = 0.dp, width = 1.25.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                ThreadWords(text, p.type.body.copy(color = p.noteInk), linkInk, mono, if (clamped) Modifier.heightIn(max = 140.dp).clipToBounds() else Modifier)
+            }
+            if (clamped) Box(Modifier.matchParentSize().drawWithContent {
+                drawContent()
+                val h = 36.dp.toPx()
+                drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.noteFill.copy(alpha = 0f), p.noteFill), startY = size.height - h, endY = size.height), topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h))
+            })
+        }
+        if (clamp != 0) Text(
+            if (clamped) "whole prompt · $clamp words" else "clamp the prompt",
+            Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable(onClick = onPrompt).padding(horizontal = 4.dp, vertical = 10.dp),
+            style = p.type.button.copy(color = p.noteInk, textDecoration = TextDecoration.Underline),
+        )
         if (ago.isNotEmpty()) Text(ago, Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp), style = p.type.meta.copy(color = p.muted))
     }
 }

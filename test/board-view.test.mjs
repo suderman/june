@@ -1,7 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -854,4 +854,16 @@ test("an Org dispatch prompt reads as Org: headings, joined lines and items, ver
 	// Org's own markup stays punctuation in a Markdown reply, and a tie between the two reads as Markdown.
 	assert.equal(looksOrg("Run `npm test` and see **this**, a = b and c = d."), false);
 	assert.equal(threadHtml("a /path/ and +x+ =y= in `z`"), '<p style="margin-top:0px; margin-bottom:0px">a /path/ and +x+ =y= in <code style="font-family:monospace">z</code></p>');
+});
+
+test("a long thread folds its middle between the first prompt and the user's last words", () => {
+	const row = (kind, text = "x") => ({ kind, text });
+	const long = [row("you", "Fix the older thread blind spot"), row("work"), row("said"), row("work"), row("said"), row("you"), row("work"), row("said")];
+	assert.deepEqual(threadFold(long), { from: 1, to: 5, hidden: 4, words: 6 });
+	// No later words from the user: the last two rows stay.
+	const one = [row("you", "Go"), row("work"), row("said"), row("work"), row("said")];
+	assert.deepEqual(threadFold(one), { from: 1, to: 3, hidden: 2, words: 1 });
+	// Too short to fold.
+	assert.equal(threadFold([row("you"), row("work"), row("said")]).hidden, 0);
+	assert.equal(threadFold(undefined).hidden, 0);
 });

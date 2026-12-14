@@ -6,6 +6,9 @@
 // line and Ctrl+Enter sends, as the reply pad did, and Ctrl+C copies.
 import QtQuick
 import QtQuick.Controls
+import QtQml.Models
+import QtQuick.Shapes
+import Qt.labs.folderlistmodel
 
 Rectangle {
   id: composer
@@ -42,6 +45,48 @@ Rectangle {
   property string placeholder: Theme.consoleLook ? "› message june" : "to june…"
   property bool selected: false
   property bool canAttach: true
+  // The newest picture in IMAGEDIRS not yet taken since the attachments last emptied, as the terminal's bar has it
+  // (TerminalCompose.qml; Jon, 2026-12-14): each press reaches one further back, and RECENT takes its URL. Without
+  // RECENT the button is not drawn.
+  property var imageDirs: []
+  property var recent: null
+  property var taken: ({})
+  onAttachmentsChanged: if (attachments.length === 0) taken = ({})
+  function nextImage() {
+    let best = "", bestAt = -1;
+    for (let d = 0; d < recentFolders.count; d++) {
+      const m = recentFolders.objectAt(d);
+      if (!m) continue;
+      for (let i = 0; i < Math.min(m.count, 60); i++) {
+        const url = String(m.get(i, "fileUrl"));
+        if (taken[url]) continue;
+        const at = new Date(m.get(i, "fileModified")).getTime();
+        if (at > bestAt) { best = url; bestAt = at; }
+        break;
+      }
+    }
+    return best;
+  }
+  function attachRecent() {
+    const url = nextImage();
+    if (url === "" || !recent) return;
+    const t = Object.assign({}, taken);
+    t[url] = true;
+    taken = t;
+    recent(url);
+  }
+  readonly property bool hasRecent: canAttach && recent !== null && imageDirs.length > 0
+  Instantiator {
+    id: recentFolders
+    model: composer.recent !== null ? composer.imageDirs : []
+    delegate: FolderListModel {
+      required property var modelData
+      folder: modelData
+      nameFilters: ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"]
+      showDirs: false
+      sortField: FolderListModel.Time
+    }
+  }
   signal enteredInsert()
 
   function clear() { input.clear(); }
@@ -150,10 +195,33 @@ Rectangle {
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: composer.pick() }
   }
+  // The newest picture, one further back each press.
+  Item {
+    id: recentButton
+    objectName: "composerRecentImage"
+    visible: composer.hasRecent
+    x: 5 + 36
+    width: 36; height: 36
+    anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+    Accessible.role: Accessible.Button
+    Accessible.name: "Attach the newest picture"
+    Accessible.onPressAction: composer.attachRecent()
+    Shape {
+      anchors.centerIn: parent
+      width: 24; height: 24
+      scale: 0.85
+      ShapePath {
+        strokeWidth: -1
+        fillColor: recentArea.containsMouse ? Theme.accent : Theme.muted
+        PathSvg { path: "M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z" }
+      }
+    }
+    MouseArea { id: recentArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.attachRecent() }
+  }
 
   ScrollView {
     anchors.fill: parent
-    anchors.leftMargin: composer.canAttach ? 5 + 36 + 6 : 18
+    anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
     anchors.rightMargin: 18
     anchors.topMargin: 12 + composer.shelf
     anchors.bottomMargin: 12

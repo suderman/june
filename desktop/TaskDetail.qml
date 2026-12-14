@@ -219,7 +219,23 @@ Item {
   readonly property string threadWant: thread !== null && thread.readable && view === "dialog" && visible ? thread.key + "|" + thread.stamp : ""
   onThreadWantChanged: if (threadWant !== "" && threads) Qt.callLater(() => { if (page.thread !== null) page.threads.fetchThread(page.thread); })
   readonly property string threadKey: thread?.key ?? ""
-  onThreadKeyChanged: { threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; }
+  onThreadKeyChanged: { threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; middleOpen = false; promptOpen = false; runsOpen = false; }
+  // The floor's thread (Jon, 2026-12-14): its middle folded behind a count, the first prompt clamped, and the run list.
+  property bool middleOpen: false
+  property bool promptOpen: false
+  property bool runsOpen: false
+  readonly property var threadFold: Board.threadFold(threadView.rows)
+  function rowFolded(i) { return !middleOpen && threadFold.hidden > 0 && i >= threadFold.from && i < threadFold.to; }
+  readonly property int lastFinalIndex: {
+    const rows = threadView.rows;
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].final) return i;
+    return -1;
+  }
+  function runStatus(t) {
+    if (!t) return "";
+    if (!t.live) return "ended";
+    return t.working ? "working" : t.status === "blocked" ? "waiting on a prompt" : "idle";
+  }
   // A chat follows its newest message while the reader is at the end: the first rows read, and new ones after them.
   readonly property int threadCount: view === "dialog" ? threadView.rows.length : 0
   property int threadSeen: 0
@@ -1974,35 +1990,53 @@ Item {
       // The thread of one of the task's agent sessions (board.mjs taskThreads, threadRows; src/thread.ts): what the
       // user said, what the agent said back, its tool calls folded to a line. Read from the session's file as the task
       // view reads the Org file; the terminal stays where the session runs, and the composer below can answer it.
-      SectionRule {
-        id: threadRule
+      // The run bar (Jon, 2026-12-14): whose run the thread is, where and how it stands; with more than one, older and
+      // newer (‹ ›, newest first as taskThreads lists them) and the list of them all.
+      Item {
+        id: runBar
+        objectName: "taskDetailRunBar"
         visible: page.view === "dialog" && page.thread !== null
-        text: page.thread === null ? "" : "THREAD · " + page.thread.label.toUpperCase() + (page.thread.working ? " · WORKING" : page.thread.status === "blocked" ? " · WAITING ON A PROMPT" : "")
-        Item {
-          visible: page.lastFinal !== ""
-          implicitWidth: copyWords.implicitWidth + 16
-          implicitHeight: copyWords.implicitHeight + 8
-          Accessible.role: Accessible.Button
-          Accessible.name: "Copy the last reply"
-          Inked { anchors.fill: parent; radius: 4; edge: copyArea.containsMouse ? Theme.accent : Theme.edge; lift: 0; lineWidth: 1.25 }
-          Words { id: copyWords; anchors.centerIn: parent; role: "label"; text: page.replyCopied ? "copied" : (Theme.consoleLook ? "[copy last]" : "copy last"); color: Theme.pageInk }
-          MouseArea { id: copyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.copyReply() }
+        width: column.width
+        height: Math.max(40, runWho.implicitHeight + 8)
+        Clanker { id: runArt; anchors.verticalCenter: parent.verticalCenter; size: 24; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: page.thread?.working ? "work" : "rest" }
+        Column {
+          id: runWho
+          x: 32
+          width: parent.width - x - runNav.width - 8
+          anchors.verticalCenter: parent.verticalCenter
+          Words { width: parent.width; role: "row"; elide: Text.ElideRight; text: page.thread?.who ?? ""; color: Theme.pageInk }
+          Words { width: parent.width; role: "meta"; elide: Text.ElideRight; color: page.thread?.working ? Theme.accent : Theme.muted; text: page.thread === null ? "" : (page.thread.agent + "@" + page.thread.host + (page.thread.terminal !== "" ? " · " + page.thread.terminal : "") + " · " + page.runStatus(page.thread)) }
+        }
+        Row {
+          id: runNav
+          visible: page.threadList.length > 1
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 4
+          PressTab { small: true; kind: "quiet"; text: "‹"; enabled: page.threadIndex < page.threadList.length - 1; onClicked: page.threadPick = page.threadIndex + 1; Accessible.name: "Older run" }
+          Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: (page.threadList.length - page.threadIndex) + "/" + page.threadList.length; color: Theme.pageInk }
+          PressTab { small: true; kind: "quiet"; text: "›"; enabled: page.threadIndex > 0; onClicked: page.threadPick = page.threadIndex - 1; Accessible.name: "Newer run" }
+          PressTab { objectName: "taskDetailRunsToggle"; small: true; kind: "secondary"; text: page.runsOpen ? "runs ▴" : "runs ▾"; onClicked: page.runsOpen = !page.runsOpen }
         }
       }
-      // More than one session: which one the thread shows.
-      Flow {
-        visible: page.view === "dialog" && page.threadList.length > 1
+      // Every run, newest first: one picked shows its thread.
+      Column {
+        visible: page.view === "dialog" && page.runsOpen && page.threadList.length > 1
         width: column.width
-        spacing: 6
+        spacing: 2
         Repeater {
-          model: page.view === "dialog" ? page.threadList : []
-          delegate: PressTab {
+          model: page.view === "dialog" && page.runsOpen ? page.threadList : []
+          delegate: Item {
+            id: runRow
             required property var modelData
             required property int index
-            small: true
-            kind: index === page.threadIndex ? "primary" : "secondary"
-            text: (modelData.live ? (modelData.working ? "● " : "○ ") : "") + modelData.label
-            onClicked: page.threadPick = index
+            width: column.width
+            height: 40
+            Rectangle { anchors.fill: parent; radius: 6; color: runRow.index === page.threadIndex ? Qt.alpha(Theme.accent, 0.12) : runArea.containsMouse ? Qt.alpha(Theme.pageInk, 0.05) : "transparent" }
+            Clanker { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 20; claws: false; harness: Board.harnessOf(runRow.modelData.agent); mood: runRow.modelData.working ? "work" : "rest" }
+            Words { x: 36; width: parent.width - 120; anchors.verticalCenter: parent.verticalCenter; role: "meta"; elide: Text.ElideRight; color: Theme.pageInk; text: runRow.modelData.who + " · " + runRow.modelData.agent + "@" + runRow.modelData.host + (runRow.modelData.terminal !== "" ? " · " + runRow.modelData.terminal : "") }
+            Words { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "run " + (page.threadList.length - runRow.index) + " · " + page.runStatus(runRow.modelData); color: runRow.modelData.working ? Theme.accent : Theme.muted }
+            MouseArea { id: runArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { page.threadPick = runRow.index; page.runsOpen = false; } }
           }
         }
       }
@@ -2027,43 +2061,100 @@ Item {
         delegate: Column {
           id: row
           required property var modelData
+          required property int index
           readonly property bool you: modelData.kind === "you"
           readonly property bool work: modelData.kind === "work"
           readonly property bool opened: page.openWork[modelData.key] ?? false
+          readonly property bool folded: page.rowFolded(index)
+          // The first prompt, clamped to a few lines until opened.
+          readonly property bool clamped: index === 0 && you && !page.promptOpen && rowText.height > 150
           width: column.width
           spacing: 2
+          // The fold: in the first folded row's place, the count and a way to open it.
+          Item {
+            visible: row.folded && row.index === page.threadFold.from
+            objectName: "taskDetailMiddle"
+            width: parent.width
+            height: 44
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 1; color: Theme.rule; opacity: 0.6 }
+            PressTab {
+              anchors.centerIn: parent
+              small: true; kind: "secondary"
+              text: "⋯ " + page.threadFold.hidden + " in the middle · show"
+              onClicked: page.middleOpen = true
+            }
+          }
           // A chat's bubbles (Jon, 2026-12-13: as chatting with an agent in Telegram): the user's words on the right,
           // the agent's answers on the left, each as wide as its words need, its time under it.
+          // The agent's words unboxed (Jon, 2026-12-14), under its clanker, name and time; the user's stay a bubble.
+          Row {
+            visible: !row.work && !row.you && !row.folded
+            spacing: 6
+            Clanker { anchors.verticalCenter: parent.verticalCenter; size: 20; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: "rest" }
+            Words { anchors.verticalCenter: parent.verticalCenter; role: "label"; text: page.thread?.who ?? ""; color: Theme.pageInk }
+            Words { anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: row.modelData.ago; color: Theme.muted }
+          }
           Item {
-            visible: !row.work
+            visible: !row.work && !row.folded
             width: parent.width
-            height: rowText.height + 18
-            readonly property real most: parent.width * (row.you ? 0.8 : 0.9)
+            height: textClip.height + (row.you ? 18 : 4)
+            readonly property real most: row.you ? parent.width * 0.8 : parent.width
             Text { id: rowNatural; visible: false; text: rowText.text; font: rowText.font; textFormat: Text.RichText }
             Inked {
               id: bubble
+              visible: row.you
               x: row.you ? parent.width - width : 0
-              width: Math.min(parent.most, rowNatural.implicitWidth + 28)
+              width: row.you ? Math.min(parent.most, rowNatural.implicitWidth + 28) : parent.width
               height: parent.height
               radius: 10
-              edge: row.you ? Theme.noteLine : Theme.edge
-              fill: row.you ? Theme.noteFill : Theme.surface
-              lift: row.you ? 0 : 2
-              lineWidth: row.you ? 1.25 : 1.5
+              edge: Theme.noteLine
+              fill: Theme.noteFill
+              lift: 0
+              lineWidth: 1.25
             }
-            SelectableWords {
-              id: rowText
-              x: bubble.x + 14
-              y: 9
-              width: bubble.width - 28
-              markdown: true
-              source: row.work ? "" : row.modelData.text
-              color: row.you ? Theme.noteInk : Theme.surfaceInk
-              onLink: link => page.open(link)
+            Item {
+              id: textClip
+              x: row.you ? bubble.x + 14 : 0
+              y: row.you ? 9 : 2
+              width: row.you ? bubble.width - 28 : parent.width
+              height: row.clamped ? 132 : rowText.height
+              clip: row.clamped
+              SelectableWords {
+                id: rowText
+                width: parent.width
+                markdown: true
+                source: row.work ? "" : row.modelData.text
+                color: row.you ? Theme.noteInk : Theme.pageInk
+                onLink: link => page.open(link)
+              }
+              // Clamped, its last lines fade into the bubble.
+              Rectangle {
+                visible: row.clamped
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 36
+                gradient: Gradient {
+                  GradientStop { position: 0; color: Qt.alpha(Theme.noteFill, 0) }
+                  GradientStop { position: 1; color: Theme.noteFill }
+                }
+              }
             }
           }
+          PressTab {
+            visible: row.index === 0 && row.you && !row.folded && (row.clamped || page.promptOpen)
+            anchors.right: parent.right
+            small: true; kind: "quiet"
+            text: page.promptOpen ? "clamp the prompt" : "whole prompt · " + page.threadFold.words + " words"
+            onClicked: page.promptOpen = !page.promptOpen
+          }
+          PressTab {
+            visible: row.index === page.lastFinalIndex && !row.folded
+            small: true; kind: "secondary"
+            text: page.replyCopied ? "copied" : "copy"
+            onClicked: page.copyReply()
+          }
           Words {
-            visible: !row.work && row.modelData.ago !== ""
+            visible: !row.work && row.you && !row.folded && row.modelData.ago !== ""
             anchors.right: row.you ? parent.right : undefined
             leftPadding: row.you ? 0 : 4; rightPadding: row.you ? 4 : 0
             role: "meta"
@@ -2073,7 +2164,7 @@ Item {
           // A turn's work: its narration and tool calls on one line that opens; the newest, still going, shows its
           // latest note under it.
           Words {
-            visible: row.work
+            visible: row.work && !row.folded
             width: parent.width
             topPadding: 2; bottomPadding: 2
             role: "meta"
@@ -2089,7 +2180,7 @@ Item {
             }
           }
           Words {
-            visible: row.work && row.modelData.live && !row.opened && row.modelData.last !== ""
+            visible: row.work && !row.folded && row.modelData.live && !row.opened && row.modelData.last !== ""
             width: parent.width
             leftPadding: 14
             role: "body"
@@ -2101,7 +2192,7 @@ Item {
             color: Theme.muted
           }
           Column {
-            visible: row.work && row.opened
+            visible: row.work && !row.folded && row.opened
             width: parent.width
             leftPadding: 14
             spacing: 4
@@ -2118,7 +2209,15 @@ Item {
               }
             }
           }
-          Item { width: 1; height: 4 }
+          // Open, the middle ends with a way to fold it again.
+          PressTab {
+            visible: page.middleOpen && page.threadFold.hidden > 0 && row.index === page.threadFold.to - 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            small: true; kind: "quiet"
+            text: "fold the middle again"
+            onClicked: page.middleOpen = false
+          }
+          Item { visible: !row.folded; width: 1; height: 4 }
         }
       }
 
@@ -2189,6 +2288,8 @@ Item {
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
         pick: () => replyPicker.open()
+        imageDirs: page.threads?.screenshotDirs ?? []
+        recent: url => { if (page.attach && page.detail) page.attach.read(page.detail.key ?? "", page.pathsOf([url])); }
         send: (text, followUp) => { page.sendReply(false); page.restoreFocus(); return false; }
         escAction: () => page.restoreFocus()
         function focusField() { focusInput(); }
