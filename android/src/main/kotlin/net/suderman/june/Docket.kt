@@ -343,6 +343,38 @@ private fun StateStamp(state: String, small: Boolean, enabled: Boolean, open: Bo
     ) { StateKey(state, if (small) 28.dp else 38.dp, pressed = open) }
 }
 
+/** The assignee drawn: its clanker in its harness's colours (eye shut unless it is working), or a dashed ring for nobody. */
+@Composable
+private fun AssigneeArt(named: Boolean, harness: String, colours: Colours, size: Int, working: Boolean) {
+    val p = LocalPalette.current
+    if (named) Clanker(harness, colours, size, claws = false, mood = if (working) "work" else "rest")
+    else Canvas(Modifier.size(size.dp)) {
+        drawCircle(p.surfaceMuted, radius = this.size.minDimension / 2 - 3.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+    }
+}
+
+/** Assigned as its clanker (Jon, 2026-12-14): the art beside its name and host, a 48 dp target that opens the panel. */
+@Composable
+private fun AssignedStub(name: String, host: String, named: Boolean, harness: String, colours: Colours, enabled: Boolean, working: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Assigned: ${if (named) "$name on ${host.ifEmpty { "any host" }}" else "nobody"}. Show details and choose" }
+            .clickable(enabled = enabled, onClick = onClick).padding(vertical = 4.dp),
+    ) {
+        BasicText(
+            if (p.console) "assigned" else "ASSIGNED" + if (enabled) " ▾" else "", style = p.type.label.copy(color = p.surfaceMuted), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = p.type.label.fontSize),
+        )
+        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            AssigneeArt(named, harness, colours, 26, working)
+            Column(Modifier.padding(start = 6.dp)) {
+                Text(if (named) name else "nobody", style = p.type.meta.copy(color = if (named) p.surfaceInk else p.surfaceMuted, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (named) Text(host.ifEmpty { "any host" }, style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /** One of the ticket's stub fields: a small label over its value, the whole a 48 dp target that opens its editor. */
 @Composable
 private fun StubField(label: String, value: String, set: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -510,6 +542,7 @@ internal fun TaskDocket(
     val renamable = !readOnly && d.optBoolean("renamable")
     val agent = d.optString("agent")
     val host = d.optString("host")
+    val assigneeHarness = clankers.firstOrNull { it.slug == d.optString("agent") }?.harness ?: d.optString("agent").ifEmpty { "other" }
     val agentName = d.optJSONArray("agents").strings().ifEmpty { listOf(agent) }.filter { it.isNotEmpty() }
         .joinToString(", ") { a -> clankers.firstOrNull { it.slug == a }?.name ?: a }
     val boardDialog = d.optJSONArray("dialog").objects()
@@ -771,8 +804,35 @@ internal fun TaskDocket(
                         val headline = d.optString("headline")
                         if (headline.isNotEmpty()) Text("“$headline”", Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp), style = t.lettering.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Perforation(Modifier.padding(top = 4.dp))
-                        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StubField("Assigned", if (host.isNotEmpty()) "$agentName · $host" else agentName, agentName.isNotEmpty(), assignable || (!readOnly && agentName.isNotEmpty()), Modifier.weight(1.2f)) { editor = "assign" }
+                        // Assigned, opened, takes the fields' place (Jon, 2026-12-14): who has it, and who to hand it to.
+                        if (editor == "assign") Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AssigneeArt(agent.isNotEmpty(), assigneeHarness, colours, 36, state == "PROG")
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(agentName.ifEmpty { "nobody" }, style = t.row.copy(color = if (agentName.isEmpty()) p.surfaceMuted else p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (agent.isEmpty()) "June or the dispatcher picks when it is queued."
+                                        else listOf(assigneeHarness, "on " + host.ifEmpty { "any host" }, when (state) { "PROG" -> "working"; "AUTO" -> "queued"; else -> "" }).filter { it.isNotEmpty() }.joinToString(" · "),
+                                        style = t.meta.copy(color = p.surfaceMuted),
+                                    )
+                                }
+                                PressTab("done", { editor = ""; handoff = null }, small = true)
+                            }
+                            AssignSheet(
+                                d, agentName, host, assignable, clankers, agents, hosts, defaultHost, colours, handoff,
+                                pick = { handoff = it }, later = { editor = "handoff" },
+                                confirm = { held ->
+                                    val change = JSONObject().put("action", "assign").put("agent", held.agent)
+                                    if (held.host.isNotEmpty()) change.put("host", held.host)
+                                    if (held.start.isNotEmpty()) change.put("when", held.start)
+                                    handoff = null
+                                    editor = ""
+                                    edit(change, if (state.isNotEmpty() && state != "AUTO") stateUndo else null)
+                                },
+                                titled = false,
+                            )
+                        } else Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AssignedStub(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
                             StubField("Scheduled", d.optString("scheduledLabel"), d.optBoolean("hasScheduled"), datable, Modifier.weight(1f)) { editor = "schedule" }
                             StubField("Due", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
                         }
@@ -888,28 +948,15 @@ internal fun TaskDocket(
         onClear = { edit(JSONObject().put("action", editor).put("when", "none"), null); editor = "" },
         onDismiss = { editor = if (editor == "handoff") "assign" else "" },
     )
-    if (editor == "assign" || editor == "sessions") {
+    if (editor == "sessions") {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet({ editor = ""; handoff = null }, sheetState = sheet, containerColor = p.page, contentColor = p.pageInk) {
+        ModalBottomSheet({ editor = "" }, sheetState = sheet, containerColor = p.page, contentColor = p.pageInk) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (editor == "sessions") {
-                    Text(if (p.console) "sessions:" else "SESSIONS, NEWEST FIRST", style = t.label.copy(color = p.muted))
-                    for (s in page?.optJSONArray("sessions").objects().reversed()) {
-                        val label = s.optString("label").ifEmpty { "${s.optString("harness")}@${s.optString("host")}" }
-                        FieldRow(label, onClick = { editor = ""; actions.open(s.optString("link")) }) { FieldValue(s.optString("started").ifEmpty { s.optString("host") }, muted = true) }
-                    }
-                } else AssignSheet(
-                    d, agentName, host, assignable, clankers, agents, hosts, defaultHost, colours, handoff,
-                    pick = { handoff = it }, later = { editor = "handoff" },
-                    confirm = { held ->
-                        val change = JSONObject().put("action", "assign").put("agent", held.agent)
-                        if (held.host.isNotEmpty()) change.put("host", held.host)
-                        if (held.start.isNotEmpty()) change.put("when", held.start)
-                        handoff = null
-                        editor = ""
-                        edit(change, if (state.isNotEmpty() && state != "AUTO") stateUndo else null)
-                    },
-                )
+                Text(if (p.console) "sessions:" else "SESSIONS, NEWEST FIRST", style = t.label.copy(color = p.muted))
+                for (s in page?.optJSONArray("sessions").objects().reversed()) {
+                    val label = s.optString("label").ifEmpty { "${s.optString("harness")}@${s.optString("host")}" }
+                    FieldRow(label, onClick = { editor = ""; actions.open(s.optString("link")) }) { FieldValue(s.optString("started").ifEmpty { s.optString("host") }, muted = true) }
+                }
             }
         }
     }
@@ -924,11 +971,11 @@ internal fun TaskDocket(
 @Composable
 private fun AssignSheet(
     d: JSONObject, agentName: String, host: String, assignable: Boolean, clankers: List<Recruit>, agents: List<String>, hosts: List<String>,
-    defaultHost: String, colours: Colours, held: Handoff?, pick: (Handoff?) -> Unit, later: () -> Unit, confirm: (Handoff) -> Unit,
+    defaultHost: String, colours: Colours, held: Handoff?, pick: (Handoff?) -> Unit, later: () -> Unit, confirm: (Handoff) -> Unit, titled: Boolean = true,
 ) {
     val p = LocalPalette.current
     val t = p.type
-    Text(if (agentName.isEmpty()) "Assigned · nobody yet" else "Assigned · now $agentName${if (host.isNotEmpty()) " on $host" else ""}", style = t.title.copy(color = p.pageInk))
+    if (titled) Text(if (agentName.isEmpty()) "Assigned · nobody yet" else "Assigned · now $agentName${if (host.isNotEmpty()) " on $host" else ""}", style = t.title.copy(color = p.pageInk))
     if (!assignable) {
         Text(
             when (d.optString("state")) {

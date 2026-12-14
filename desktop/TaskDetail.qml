@@ -348,6 +348,11 @@ Item {
   readonly property string agentName: ((detail?.agents ?? []).length > 0 ? detail.agents : [agent])
     .map(a => clankers.find(c => c.slug === a)?.name ?? a).join(", ")
   readonly property bool closable: editable && (detail?.next ?? []).includes("DONE")
+  // Assigned as its clanker (Jon, 2026-12-14): the card it names, if any, and the harness to draw it in.
+  readonly property var assignee: clankers.find(c => c.slug === agent) ?? null
+  readonly property string assigneeHarness: agent === "" ? "other" : (assignee?.clanker ?? Board.harnessOf(assignee?.harness ?? agent))
+  // The Assigned panel, in place of the ticket's fields: who has it, and who to hand it to.
+  property bool assignOpen: false
   // A handoff waiting for the user to confirm it: { agent, name, host, when, fixed }, or null; when "" starts as the
   // page says. A clanker's host is its own (fixed); a bare harness needs one picked.
   property var handoff: null
@@ -603,7 +608,7 @@ Item {
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; stateKeys = false; folded = false; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -627,7 +632,7 @@ Item {
       reply.text = drafts[k] ?? "";
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
-      changing = false; stateKeys = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
+      changing = false; stateKeys = false; assignOpen = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
       // Every task opens with its ticket open.
       folded = false;
       closedSections = ({});
@@ -1141,6 +1146,7 @@ Item {
         Perforation {}
         Row {
           x: 12
+          visible: !page.assignOpen
           width: parent.width - 24
           spacing: 8
           bottomPadding: 10
@@ -1164,17 +1170,109 @@ Item {
                 id: stubCol
                 width: parent.width
                 Words { role: "label"; text: (Theme.consoleLook ? stub.modelData[0].toLowerCase() : stub.modelData[0].toUpperCase()) + (stub.live && !Theme.consoleLook ? " ▾" : ""); color: Theme.surfaceMuted }
-                Words { width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: stub.live && stubHover.containsMouse; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: stub.modelData[1] }
+                Words { visible: stub.index > 0; width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: stub.live && stubHover.containsMouse; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: stub.modelData[1] }
+                // Assigned: the clanker it names, drawn, with its name and host; a dashed ring for nobody.
+                Row {
+                  visible: stub.index === 0
+                  width: parent.width
+                  spacing: 6
+                  topPadding: 3
+                  Item {
+                    width: 26; height: 26
+                    Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 26; claws: false; harness: page.assigneeHarness; mood: page.orgState === "PROG" ? "work" : "rest" }
+                    Rectangle { visible: page.agent === ""; anchors.fill: parent; anchors.margins: 2; radius: width / 2; color: "transparent"; border.color: Theme.surfaceMuted; border.width: 1.5; opacity: 0.7 }
+                  }
+                  Column {
+                    width: parent.width - 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    Words { width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: stub.live && stubHover.containsMouse; elide: Text.ElideRight; text: page.agent === "" ? "nobody" : page.agentName; color: page.agent === "" ? Theme.surfaceMuted : Theme.surfaceInk }
+                    Words { visible: page.agent !== ""; width: parent.width; role: "meta"; elide: Text.ElideRight; text: page.host !== "" ? page.host : "any host"; color: Theme.surfaceMuted }
+                  }
+                }
               }
               MouseArea {
                 id: stubHover
                 anchors.fill: parent
-                enabled: stub.live
+                enabled: stub.index === 0 ? page.agent !== "" || stub.live : stub.live
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: page.openStub(stub.opens)
+                onClicked: if (stub.index === 0) { page.assignOpen = true; page.stateKeys = false; } else page.openStub(stub.opens)
               }
             }
+          }
+        }
+        // Assigned, opened: who has it (its harness, host and state), and the clankers to hand it to, each opening the
+        // handoff's confirmation below (Jon, 2026-12-14).
+        Column {
+          objectName: "taskDetailAssign"
+          visible: page.assignOpen
+          x: 12
+          width: parent.width - 24
+          spacing: 8
+          bottomPadding: 10
+          Item {
+            width: parent.width
+            height: Math.max(34, assignWho.implicitHeight)
+            Item {
+              id: assignArt
+              width: 34; height: 34
+              anchors.verticalCenter: parent.verticalCenter
+              Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 34; claws: false; harness: page.assigneeHarness; mood: page.orgState === "PROG" ? "work" : "rest" }
+              Rectangle { visible: page.agent === ""; anchors.fill: parent; anchors.margins: 3; radius: width / 2; color: "transparent"; border.color: Theme.surfaceMuted; border.width: 1.5 }
+            }
+            Column {
+              id: assignWho
+              x: 44
+              width: parent.width - x - assignDone.width - 8
+              anchors.verticalCenter: parent.verticalCenter
+              Words { width: parent.width; role: "row"; elide: Text.ElideRight; text: page.agent === "" ? "nobody" : page.agentName; color: Theme.surfaceInk }
+              Words {
+                width: parent.width; role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted
+                text: page.agent === "" ? "June or the dispatcher picks when it is queued."
+                  : [page.assignee?.harness ?? page.assigneeHarness, "on " + (page.host !== "" ? page.host : "any host"),
+                     page.orgState === "PROG" ? "working" : page.orgState === "AUTO" ? "queued" : ""].filter(x => x !== "").join(" · ")
+              }
+            }
+            PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
+          }
+          Words { visible: page.assignable; role: "label"; text: Theme.consoleLook ? "hand to:" : "HAND TO"; color: Theme.surfaceMuted }
+          Flow {
+            visible: page.assignable
+            width: parent.width
+            spacing: 5
+            Repeater {
+              model: page.assignable ? page.clankers : []
+              delegate: Stamp {
+                required property var modelData
+                text: modelData.name
+                tone: Theme.harnessTone(modelData.clanker ?? Board.harnessOf(modelData.harness))
+                on: modelData.slug === page.agent
+                clickable: true; tilt: 0
+                onClicked: { page.assignOpen = false; page.handoff = { agent: modelData.slug, name: modelData.name, host: modelData.host, when: "", fixed: true }; }
+              }
+            }
+          }
+          Flow {
+            visible: page.assignable
+            width: parent.width
+            spacing: 5
+            Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleLook ? "nameless:" : "NAMELESS"; color: Theme.surfaceMuted }
+            Repeater {
+              model: page.assignable ? (page.dispatch?.agents ?? ["pi", "claude"]) : []
+              delegate: Stamp {
+                required property string modelData
+                text: modelData
+                tone: Theme.harnessTone(Board.harnessOf(modelData))
+                on: modelData === page.agent
+                clickable: true; tilt: 0
+                onClicked: { page.assignOpen = false; page.handoff = { agent: modelData, name: modelData, host: page.host !== "" ? page.host : (page.dispatch?.host ?? ""), when: "", fixed: false }; }
+              }
+            }
+          }
+          Words {
+            visible: !page.assignable && page.agent !== ""
+            width: parent.width; role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted
+            text: page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first." : page.orgState === "PROG" ? "Running. It is handed on once it stops." : "It can be handed on from TODO."
           }
         }
       }
