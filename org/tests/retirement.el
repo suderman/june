@@ -44,7 +44,7 @@
 (defun retirement-task (file todo &optional id agent)
   (make-directory (file-name-directory file) t)
   (with-temp-file file
-    (insert (format "* %s Probe\n:PROPERTIES:\n:ID: %s\n:END:\n\n** Sessions\n- [[herdr:kit/%s:%s@t7][probe]]\n"
+    (insert (format "* %s Probe\n:PROPERTIES:\n:ID: %s\n:END:\n:SESSIONS:\n- [[herdr:kit/%s:%s@t7][probe]]\n:END:\n"
                     todo (or id retirement-id) (or agent "pi") retirement-session))))
 
 (defun retirement-state ()
@@ -235,7 +235,7 @@
   (retirement-fixture
    ;; Another task links the same session.
    (with-temp-file (car retirement-agenda)
-     (insert (format "* DONE Probe\n:PROPERTIES:\n:ID: %s\n:END:\n** Sessions\n- [[herdr:kit/pi:%s@t7][probe]]\n* DONE Other\n:PROPERTIES:\n:ID: other\n:END:\n- [[herdr:kit/pi:%s@t7][same]]\n"
+     (insert (format "* DONE Probe\n:PROPERTIES:\n:ID: %s\n:END:\n:SESSIONS:\n- [[herdr:kit/pi:%s@t7][probe]]\n:END:\n* DONE Other\n:PROPERTIES:\n:ID: other\n:END:\n- [[herdr:kit/pi:%s@t7][same]]\n"
                      retirement-id retirement-session retirement-session)))
    (should (retirement-reason "shared by another task"))
    (retirement-task (car retirement-agenda) "DONE")

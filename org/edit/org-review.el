@@ -148,8 +148,8 @@ which means waiting on something outside."
 
 (defun org-review--settled ()
   "Refuse active/unknown linked workers; never send terminal input."
-  (when-let* ((section (org-dispatch--section-bounds "Sessions")))
-    (let ((text (buffer-substring-no-properties (car section) (cdr section))) (start 0))
+  (when-let* ((text (org-dispatch--sessions-text)))
+    (let ((start 0))
       (while (string-match "herdr:\\([^/]+\\)/\\([^:]+\\):\\([0-9a-f-]\\{36\\}\\)" text start)
         (let ((host (match-string 1 text)) (agent (match-string 2 text)) (session (match-string 3 text)))
           (setq start (match-end 0))
@@ -252,7 +252,7 @@ which means waiting on something outside."
               loop (plist-put loop :phase "review"))
         (org-review--save loop)
         (org-dispatch--append "Reviews" (format "- [[id:%s][Round %d]]: =%s=, reviewer %s, snapshot =%s:%s=." review round commit (plist-get loop :agent) host snapshot))
-        ;; A separate ordinary dispatcher task, with no inherited Sessions.
+        ;; A separate ordinary dispatcher task, with no inherited sessions.
         (goto-char (point-max))
         (unless (bolp) (insert "\n"))
         (unless (save-excursion (forward-line -1) (looking-at-p "^$")) (insert "\n"))
@@ -288,19 +288,19 @@ which means waiting on something outside."
             (error "reviewer session exited or moved; inspect before recording a verdict"))))
       (unless (equal (org-get-todo-state) "PROG") (error "only the running reviewer may record a verdict"))
       (org-review--clean (plist-get (org-dispatch--task) :dir) commit)
-      (let ((sessions (org-dispatch--section-bounds "Sessions"))
+      (let ((sessions (org-dispatch--sessions-bounds))
             (review-id (org-entry-get nil "ID"))
             (reviewer (plist-get (org-dispatch--task) :session)))
         (unless (and sessions reviewer) (error "reviewer has no dispatcher session identity"))
         (save-excursion
           (org-review--at parent)
           (let* ((loop (org-review--loop))
-                 (section (org-dispatch--section-bounds "Sessions")))
+                 (section (org-dispatch--sessions-text)))
             (unless (and loop (equal review-id (plist-get loop :review))
                          (equal commit (plist-get loop :commit))
                          (equal (plist-get loop :phase) "review"))
               (error "review no longer current"))
-            (when (and section (string-search reviewer (buffer-substring-no-properties (car section) (cdr section))))
+            (when (and section (string-search reviewer section))
               (error "developer cannot review their own revision")))))
       (org-entry-put nil "REVIEW_VERDICT" verdict)
       (org-dispatch--append "Verdict" (format "=%s=: %s. %s" commit verdict note)))
@@ -347,7 +347,7 @@ which means waiting on something outside."
          (if (>= (plist-get loop :round) 3)
              (progn (setq loop (plist-put loop :phase "escalated")) (org-review--escalate))
            (setq loop (plist-put loop :phase "fixes"))
-           ;; Same development task and assignment, including its original Sessions.
+           ;; Same development task and assignment, including its original sessions.
            ;; No general-purpose resume or fresh scope is granted by a verdict.
            (org-entry-put nil "JUNE_REQUEST" (concat "review-fixes-" (plist-get loop :review)))
            (org-entry-delete nil "DEPLOY")

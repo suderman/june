@@ -812,6 +812,26 @@ cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 compile=$(emacs -Q --batch -L "$org/dispatch" -L "$fixture" -l "$fixture/org-edit.el" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" "$fixture/org-author.el" 2>&1 | grep -v '^Loading' || true)
 check "org-edit and org-author byte-compile without code warnings" test -z "$compile"
 
+# session: herdr-link stamps the calling agent's link; org-edit records it in the heading's :SESSIONS: drawer once.
+session_file="$HOME/org/session.org"
+printf '* PROG Linked work\n:PROPERTIES:\n:ID: linked-1\n:END:\nBody.\n** Notes\nKept.\n' >"$session_file"
+mkdir -p "$fixture/stamp"
+printf '#!/bin/sh\n[ "$1" = stamp ] || exit 9\nprintf "[[herdr:kit/claude:cccccccc-cccc-cccc-cccc-cccccccccccc@t5][claude@kit/2026-12-14T1730%%s]]\\n" "${2:+#$2}"\n' >"$fixture/stamp/herdr-link"
+chmod +x "$fixture/stamp/herdr-link"
+out=$(PATH="$fixture/stamp:$PATH" run session "$session_file" "Linked work")
+check "session prints the stamped link" has "$out" '^\[\[herdr:kit/claude:cccccccc-cccc-cccc-cccc-cccccccccccc@t5\]\[claude@kit/2026-12-14T1730\]\]$'
+check "session writes the drawer after the property drawer" grep -Pzq ':ID: linked-1\n:END:\n:SESSIONS:\n- \[\[herdr:kit/claude:c{8}-c{4}-c{4}-c{4}-c{12}@t5\]\[claude@kit/2026-12-14T1730\]\]\n:END:\nBody\.\n\*\* Notes\nKept\.\n' "$session_file"
+before=$(<"$session_file")
+out=$(PATH="$fixture/stamp:$PATH" run session "$session_file" id:linked-1 worker)
+check "session passes a role to the stamp" has "$out" '2026-12-14T1730#worker\]\]$'
+check "session lists a session once" test "$before" = "$(<"$session_file")"
+printf '#!/bin/sh\necho "herdr-link: not in an hc terminal" >&2; exit 1\n' >"$fixture/stamp/herdr-link"
+out=$(PATH="$fixture/stamp:$PATH" run session "$session_file" "Linked work")
+check "session outside an hc terminal says why and writes nothing" has "$out" "not in an hc terminal"
+check "and leaves the file" test "$before" = "$(<"$session_file")"
+out=$(run session "$session_file")
+check "session needs a file and heading" has "$out" "usage: org-edit session FILE HEADING \[ROLE\]"
+
 if ((failures)); then
   echo "$failures failed"
   exit 1

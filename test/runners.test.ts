@@ -46,10 +46,10 @@ SCHEDULED: <2036-11-20 Thu 23:38>
 :AGENT: claude
 :DEPENDS: id:drop id:keep
 :END:
-Keep this scope. Wait for Drop before making art.
-
-** Sessions
+:SESSIONS:
 - [[herdr:${host}/claude:${SESSION}@w9:p1][old run]]
+:END:
+Keep this scope. Wait for Drop before making art.
 
 ** Dialog
 - Jon [2026-11-07 Sat 22:00] Wait for Drop.

@@ -186,12 +186,11 @@ cat >"$retry_file" <<'EOF'
 :ID:       00000000-0000-0000-0000-000000000001
 :RETRY:    1
 :END:
+:SESSIONS:
+- [[herdr:kit/pi:aaaa@w1:p1][pi@kit/2026-10-14T0550]]
+:END:
 
 Body stays.
-
-** Sessions
-
-- [[herdr:kit/pi:aaaa@w1:p1][pi@kit/2026-10-14T0550]]
 
 ** Notes
 
@@ -223,7 +222,8 @@ check "retry sets AUTO, drops :auto:, and pads no tags" line "$retry_file" "^\* 
 check "retry keeps the time of day" line "$retry_file" "^SCHEDULED: <.* 06:00>$"
 check "retry lowers RETRY" line "$retry_file" "^:RETRY: *0$"
 check "retry logs the session link" line "$retry_file" "\[\[herdr:kit/pi:aaaa@w1:p1\].*Retry <"
-check "retry removes Sessions" bash -c "! grep -q '^\*\* Sessions' '$retry_file'"
+check "retry removes the SESSIONS drawer" bash -c "! grep -q '^:SESSIONS:' '$retry_file'"
+check "retry keeps the body after the drawer" line "$retry_file" "^Body stays.$"
 check "retry keeps the task's other text" line "$retry_file" "^- Jon \[2026-10-13 Tue 22:00\]: go$"
 check "retry keeps the body" line "$retry_file" "^Body stays.$"
 run retry 00000000-0000-0000-0000-000000000008 +3d "no time given" >/dev/null
@@ -251,12 +251,11 @@ SCHEDULED: <2026-10-14 Wed 04:30 +1d>
 - State "DONE"       from "PROG"       [2026-10-12 Mon 04:31] \\
   First run.
 :END:
+:SESSIONS:
+- [[herdr:kit/pi:bbbb@w2:p1][pi@kit/2026-10-14T0430]]
+:END:
 
 Standing instructions.
-
-** Sessions
-
-- [[herdr:kit/pi:bbbb@w2:p1][pi@kit/2026-10-14T0430]]
 * PROG Reviewed one-off :kit:auto:
 :PROPERTIES:
 :ID:       00000000-0000-0000-0000-000000000006
@@ -267,6 +266,7 @@ check "finish returns a repeat to AUTO" has "$out" "is now AUTO"
 check "finish advances the repeat, drops :auto:, and pads no tags" line "$repeat_file" "^\* AUTO Daily check :kit:$"
 check "finish advances SCHEDULED" line "$repeat_file" "^SCHEDULED: <2026-10-15 Thu 04:30 +1d>$"
 check "finish logs the run with its session" line "$repeat_file" "\[\[herdr:kit/pi:bbbb@w2:p1\].*No change.$"
+check "finish removes the run's SESSIONS drawer" bash -c "! grep -q '^:SESSIONS:' '$repeat_file'"
 check "finish keeps ORG_DISPATCH_LOG_KEEP entries" bash -c "[[ \$(grep -c '^- State \"DONE\"' '$repeat_file') -eq 2 ]]"
 check "finish archives the oldest entry" line "$ORG_DISPATCH_ROOT/archive.org" "^  First run.$"
 check "the archive names the task" line "$ORG_DISPATCH_ROOT/archive.org" "^:ARCHIVE_ID: 00000000-0000-0000-0000-000000000005$"
@@ -424,7 +424,7 @@ check "herdr-link starts nothing for a live session" lacks "$calls" "^run "
 mkdir -p "$HOME/.pi/agent/sessions/x" "$HOME/org/work/suderman/june"
 printf '{"type":"session","cwd":"/tmp"}\n{"type":"session_info","name":"auto · Fix the thing"}\n' \
   >"$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl"
-printf '* EVAL Fix the thing\n** Sessions\n- [[herdr:kit/pi:%s@w1:p1][pi@kit/2026-10-26T1500]]\n' "$FAKE_SESSION" \
+printf '* EVAL Fix the thing\n:SESSIONS:\n- [[herdr:kit/pi:%s@w1:p1][pi@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
   >"$HOME/org/work/suderman/june/june.org"
 calls=$(FAKE_TERMINALS=$june_space link pi)
 check "herdr-link reopens pi in its project's space, labelled and parentless" has "$calls" \
@@ -446,7 +446,7 @@ check "herdr-link without a linking file opens without a space" lacks "$calls" "
 mkdir -p "$HOME/.claude/projects/x"
 printf '{"type":"user","cwd":"/tmp"}\n{"type":"custom-title","customTitle":"auto · Fix the thing"}\n' \
   >"$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
-printf '* EVAL Fix the thing\n** Sessions\n- [[herdr:kit/claude:%s@t7][claude@kit/2026-10-26T1500]]\n' "$FAKE_SESSION" \
+printf '* EVAL Fix the thing\n:SESSIONS:\n- [[herdr:kit/claude:%s@t7][claude@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
   >"$HOME/org/work/suderman/june/june.org"
 printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/claude-direct"
 chmod +x "$fixture/bin/claude-direct"
@@ -612,7 +612,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
     (with-temp-file file
       (insert (format "* AUTO Test launch\n:PROPERTIES:\n:ID: 00000000-0000-0000-0000-000000000099\n:HOST: kit\n:AGENT: %s\n:END:\n" agent))
       (when resume
-        (insert (format "\n** Sessions\n- [[herdr:kit/%s:%s@t-old][old]]\n" agent test-session))))
+        (insert (format ":SESSIONS:\n- [[herdr:kit/%s:%s@t-old][old]]\n:END:\n" agent test-session))))
     (org-dispatch--edit file "00000000-0000-0000-0000-000000000099" #'org-dispatch--task)))
 
 (defmacro test-with-hc (&rest body)
@@ -833,6 +833,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
     (with-temp-buffer
       (insert-file-contents file)
       (goto-char (point-max))
+      (search-backward ":END:")
       (insert "- [[herdr:kit/pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa@p][pi]]\n"
               "- [[herdr:cog/claude:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb@p][other host]]\n")
       (write-region (point-min) (point-max) file nil 'silent))
@@ -1432,7 +1433,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (plist-get task :file) (plist-get task :id)
       (lambda ()
         (should (equal (org-get-todo-state) "EVAL"))
-        (should-not (org-dispatch--section-bounds "Sessions"))
+        (should-not (org-dispatch--sessions-bounds))
         (should (string-search "hc read t-new" (org-dispatch--subtree-text))))))))
 
 (ert-deftest an-unrunnable-launcher-goes-to-jon-and-hc-outages-wait ()
@@ -1445,7 +1446,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
                            (lambda ()
                              (should (equal (org-get-todo-state) "EVAL"))
                              (should (org-entry-get nil "ASKED"))
-                             (should-not (org-dispatch--section-bounds "Sessions"))
+                             (should-not (org-dispatch--sessions-bounds))
                              (should (string-search "claude-missing could not start" (org-dispatch--subtree-text))))))))
   (test-with-hc
    (let ((task (test-task "pi")))
@@ -1834,6 +1835,9 @@ check "revision-checked task title and Scope updates, preservation and replay" \
 
 check "what is said is one capped line in LOGBOOK, archived apart from runs" \
   emacs -Q --batch -L "$org/dispatch" -L "$org/edit" -L "$org/agenda" -l "$org/tests/record.el"
+
+check "a task's sessions are its own :SESSIONS: drawer, after its other drawers" \
+  emacs -Q --batch -L "$org/dispatch" -l "$org/tests/sessions.el"
 
 # A run lists Jon's agenda files once, before it takes the lock, and skips its pass when the lock stays taken.
 lockroot="$fixture/lockrun"

@@ -8,6 +8,7 @@
 ;;   org-edit-deadline  FILE HEADING WHEN
 ;;   org-edit-date      WHEN
 ;;   org-edit-id        FILE HEADING: add an ID unless it has one, and print it
+;;   org-edit-session   FILE HEADING LINK: record a herdr-link stamp in :SESSIONS:, and print it
 ;;   org-edit-update-task FILE HEADING JSON
 ;;   org-edit-reschedule-task FILE id:UUID WHEN JSON
 ;;   org-edit-reassign-task FILE id:UUID JSON (revision, request, note, agents)
@@ -557,7 +558,7 @@ is parked at HOLD with the same receipt and touches no terminal."
            (unless (and state (equal (plist-get state :id) id)
                         (equal (plist-get state :file) (plist-get task :file))
                         (plist-get state :session) (plist-get state :terminal)
-                        ;; The run's own agent, and its session as the task's Sessions link names it for that
+                        ;; The run's own agent, and its session as the task's :SESSIONS: link names it for that
                         ;; agent. A task listing AGENTS, as every roster task does, names no single agent.
                         (member (plist-get state :agent) org-dispatch-launchable)
                         (or (null (plist-get task :agent)) (equal (plist-get state :agent) (plist-get task :agent)))
@@ -1076,7 +1077,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
                                                (json-parse-buffer :object-type 'plist))))
                    (unless (member (plist-get state :status) '("finished" "stopped"))
                      (error "task has active or uncertain dispatcher state; inspect before editing"))))))
-           ;; Check every linked session, including links outside Sessions.
+           ;; Check every linked session, including links outside :SESSIONS:.
            ;; This confirms settlement/exit only; it sends no terminal input.
            (let ((text (org-dispatch--subtree-text)) (offset 0))
              (while (string-match "herdr:\\([^/]+\\)/\\([^:]+\\):\\([0-9a-f-]\\{36\\}\\)" text offset)
@@ -1180,12 +1181,10 @@ The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
   "Keep the task's linked sessions from receiving work again.
 The dispatcher resumes the newest linked session of the chosen harness, so a
 new worker would otherwise reopen another clanker's session. They stay linked."
-  (let ((section (org-dispatch--section-bounds "Sessions")) sessions)
-    (when section
-      (save-excursion
-        (goto-char (car section))
-        (while (re-search-forward "herdr:[^/ \n]+/[^: \n]+:\\([0-9a-f-]\\{36\\}\\)" (cdr section) t)
-          (push (match-string 1) sessions))))
+  (let ((text (or (org-dispatch--sessions-text) "")) (start 0) sessions)
+    (while (string-match "herdr:[^/ \n]+/[^: \n]+:\\([0-9a-f-]\\{36\\}\\)" text start)
+      (push (match-string 1 text) sessions)
+      (setq start (match-end 0)))
     (when sessions
       (org-entry-put nil "JUNE_STOP_SESSIONS"
         (string-join (delete-dups (append (split-string (or (org-entry-get nil "JUNE_STOP_SESSIONS") ""))
@@ -1429,6 +1428,23 @@ the --2d in <... +1w --2d>; this writes the rest back on the planning line."
     (let (id)
       (org-edit--at file heading (lambda () (setq id (org-id-get-create))) t)
       (princ (concat id "\n")))))
+
+(defun org-edit-session ()
+  "Record LINK, the calling agent's link from `herdr-link stamp', in HEADING's
+:SESSIONS: drawer unless that session is listed there already; print LINK.
+The org-edit script stamps the link and passes it here."
+  (pcase-let ((`(,file ,heading ,link) (org-edit--args 3 "session FILE HEADING [ROLE]")))
+    (unless (string-match (concat "\\`\\[\\[\\(herdr:[a-z0-9-]+/[a-z]+:[0-9a-f-]\\{36\\}\\)"
+                                  "@[A-Za-z0-9:]+\\]\\[[^]\n]+\\]\\]\\'")
+                          link)
+      (error "not a herdr-link stamp link: %s" link))
+    (let ((session (match-string 1 link)))
+      (org-edit--at file heading
+                    (lambda ()
+                      (unless (string-search session (or (org-dispatch--sessions-text) ""))
+                        (org-dispatch--add-session (concat "- " link))))
+                    t)
+      (princ (concat link "\n")))))
 
 (defun org-edit-date ()
   "Print the active timestamp for WHEN."

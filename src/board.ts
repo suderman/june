@@ -372,7 +372,7 @@ export function narration(screen: string, tailLines = 4): { line?: string; tail:
 }
 
 /**
- * Each session's task, by the herdr: links in tasks' Sessions. One session can be linked from several tasks, as a
+ * Each session's task, by the herdr: links anywhere in tasks, :SESSIONS: drawers included. One session can be linked from several tasks, as a
  * person's session that worked one thread and then another is: the one in progress is its task, then one still open,
  * then a closed one, so a working session is never shown on a task already done. Of several as good, the one reported on
  * last, which is the one it was last at.

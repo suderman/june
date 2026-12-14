@@ -184,16 +184,17 @@ function unescapeBlockLine(line) {
 
 /**
  * The heading in TEXT (its subtree, heading line first), read for its page. Child headings nest by level; the properties
- * drawer and LOGBOOK are their own fields, so neither shows among the sections. What LOGBOOK records as said is
+ * drawer, LOGBOOK and :SESSIONS: (sessionDrawer, its lines) are their own fields, so none shows in the body. What LOGBOOK records as said is
  * `dialog`, oldest first (null when nothing was), unless WHOLE, as a linked document's reader has it.
  */
 export function readHeading(text, whole) {
 	const lines = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
 	const head = headingLine(lines[0]);
 	if (!head) return null;
-	const result = { level: head.level, state: head.state, priority: head.priority, title: head.title, tags: head.tags, planning: {}, properties: [], logbook: [], body: [], sections: [], dialog: null, sessions: [] };
+	const result = { level: head.level, state: head.state, priority: head.priority, title: head.title, tags: head.tags, planning: {}, properties: [], logbook: [], body: [], sections: [], dialog: null, sessions: [], sessionDrawer: null };
 	let i = 1;
 	let words = [];
+	let logbookSeen = false;
 	if (i < lines.length && PLANNING.test(lines[i])) {
 		PLAN_ITEM.lastIndex = 0;
 		let m;
@@ -210,19 +211,34 @@ export function readHeading(text, whole) {
 		}
 		if (j < lines.length && DRAWER_END.test(lines[j])) { result.properties = props; i = j + 1; }
 	}
-	// LOGBOOK straight after the drawer: the state changes Org logged, newest first as Org writes them.
-	if (i < lines.length && /^[ \t]*:LOGBOOK:[ \t]*$/i.test(lines[i])) {
+	// Then LOGBOOK, the state changes Org logged, newest first as Org writes them, and :SESSIONS:, the agent sessions
+	// the dispatcher and org-edit session link (org-dispatch--add-session), each a list item. Org keeps them in that
+	// order; either may be missing.
+	for (let more = true; more && i < lines.length;) {
+		more = false;
+		const name = /^[ \t]*:(LOGBOOK|SESSIONS):[ \t]*$/i.exec(lines[i])?.[1].toUpperCase();
+		if (!name) break;
 		let j = i + 1;
-		const log = [];
-		const said = [];
-		while (j < lines.length && !DRAWER_END.test(lines[j]) && !HEAD.test(lines[j])) {
-			const s = LOG_STATE.exec(lines[j]);
-			const w = s ? null : LOG_WORD.exec(lines[j]);
-			if (s) log.push({ to: s[1], from: s[2], at: s[3] });
-			else if (w) said.unshift({ who: w[1], at: w[2], text: w[3] });
-			j++;
+		while (j < lines.length && !DRAWER_END.test(lines[j]) && !HEAD.test(lines[j])) j++;
+		if (j >= lines.length || !DRAWER_END.test(lines[j])) break;
+		if (name === "LOGBOOK" && !logbookSeen) {
+			const log = [];
+			const said = [];
+			for (let k = i + 1; k < j; k++) {
+				const s = LOG_STATE.exec(lines[k]);
+				const w = s ? null : LOG_WORD.exec(lines[k]);
+				if (s) log.push({ to: s[1], from: s[2], at: s[3] });
+				else if (w) said.unshift({ who: w[1], at: w[2], text: w[3] });
+			}
+			result.logbook = log;
+			words = said;
+			logbookSeen = more = true;
+		} else if (name === "SESSIONS" && !result.sessionDrawer) {
+			result.sessionDrawer = { line: i, lines: [] };
+			for (let k = i + 1; k < j; k++) result.sessionDrawer.lines.push({ text: lines[k], n: k });
+			more = true;
 		}
-		if (j < lines.length && DRAWER_END.test(lines[j])) { result.logbook = log; words = said; i = j + 1; }
+		if (more) i = j + 1;
 	}
 	const root = { level: head.level, lines: [], children: [] };
 	const stack = [root];
@@ -532,10 +548,12 @@ export function taskPage(text, user, roster, today, dir) {
 	h.planningLabels = {};
 	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today, k) || h.planning[k];
 	withRuns(h.body, dir);
-	// The direct child Sessions (with no state) belongs with Dialog in the sessions view, not among the Task view's
-	// sections: sessionSection, drawn as Org, and sessionLinks, its links ({ kind: "link", text, target }) in order.
-	const at = h.sections.findIndex((s) => s.level === h.level + 1 && s.title === "Sessions" && !s.state);
-	h.sessionSection = at >= 0 ? sectionRuns(h.sections.splice(at, 1)[0], "sessions", dir) : null;
+	// The :SESSIONS: drawer belongs with what was said in the sessions view, not among the Task view's sections:
+	// sessionSection, drawn as Org as a section titled Sessions, and sessionLinks, its links ({ kind: "link", text,
+	// target }) in order.
+	const drawer = h.sessionDrawer;
+	h.sessionSection = drawer ? sectionRuns({ level: h.level + 1, state: "", title: "Sessions", tags: [], line: drawer.line, blocks: readBlocks(drawer.lines), children: [] }, "sessions", dir) : null;
+	delete h.sessionDrawer;
 	h.sessionLinks = h.sessionSection ? blockLinks(h.sessionSection.blocks) : [];
 	const keys = sectionKeys(h.sections, "");
 	h.sections.forEach((s, i) => sectionRuns(s, keys[i], dir));

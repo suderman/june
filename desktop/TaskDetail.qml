@@ -1,7 +1,7 @@
 // One task's page in a board column, as the phone's Docket.kt draws it: the ticket (board.mjs taskDetail), with the
 // state stamp at its left, its title, and below its tear who has it and when, each field the control that changes it;
 // then one of three views of the heading itself (heading.mjs taskPage of the daemon's heading reply): Task, its own
-// text and sections with checklists to tick; Sessions, the heading's agent sessions, then its Dialog with the question
+// text and sections with checklists to tick; Sessions, the heading's agent sessions, then what was said with the question
 // first, the entries and the reply; and Properties,
 // its drawer grouped. h and l step the views wherever the cursor is; n and p flip tasks. See "Redesign
 // June's Org task detail interface" in the June project notes.
@@ -2249,7 +2249,7 @@ Item {
         }
       }
 
-      // Sessions: the heading's own Sessions section (heading.mjs taskPage takes it out of Task), one button each.
+      // Sessions: the heading's own :SESSIONS: drawer (heading.mjs taskPage gives it as sessionSection), one button each.
       SectionRule { visible: page.view === "dialog" && (page.org?.sessionLinks ?? []).length > 0; text: "SESSIONS · " + (page.org?.sessionLinks ?? []).length }
       Repeater {
         model: page.view === "dialog" ? (page.org?.sessionLinks ?? []) : []

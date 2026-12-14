@@ -62,8 +62,7 @@
            (let ((test-review-commit (org-review--git test-review-repo "rev-parse" "HEAD")))
              (with-temp-file test-review-file
                (insert "#+TITLE: App\n\n* EVAL Build app\n:PROPERTIES:\n:ID: " test-review-id
-                       "\n:HOST: kit\n:AGENT: pi\n:DIR: " test-review-repo "\n:REVIEW: yes\n:DEPLOY: no\n:END:\nOriginal scope stays.\n\n** Outcome\nImplementation and checks.\n\n** Sessions\n- [[herdr:kit/pi:"
-                       test-review-developer "@t-developer][original developer]]\n\n** Notes\n- Jon [2026-11-09 Mon 12:00]: Fix in scope, no deployment.\n"))
+                       "\n:HOST: kit\n:AGENT: pi\n:DIR: " test-review-repo "\n:REVIEW: yes\n:DEPLOY: no\n:END:\n:SESSIONS:\n- [[herdr:kit/pi:" test-review-developer "@t-developer][original developer]]\n:END:\nOriginal scope stays.\n\n** Outcome\nImplementation and checks.\n\n** Notes\n- Jon [2026-11-09 Mon 12:00]: Fix in scope, no deployment.\n"))
              (cl-letf (((symbol-function 'org-dispatch--hc) #'test-review-hc)
                        ((symbol-function 'sleep-for) #'ignore))
                ,@body)))
@@ -105,7 +104,7 @@
          (session (or session test-review-reviewer)))
     (test-review-at id (lambda ()
       (org-todo "PROG")
-      (org-dispatch--append "Sessions" (format "- [[herdr:kit/%s:%s@t-review][reviewer]]" agent session))))
+      (org-dispatch--add-session (format "- [[herdr:kit/%s:%s@t-review][reviewer]]" agent session))))
     (org-dispatch--save-state (list :id id :file test-review-file :status "running" :agent agent :host "kit"
                                    :session session :terminal "t-review" :run "review-run"
                                    :started (float-time) :nudges 0

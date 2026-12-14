@@ -68,8 +68,8 @@
            (setenv "PI_SESSION_ID" nil)
            (with-temp-file test-stop-file
              (insert "* PROG Task :auto:\n:PROPERTIES:\n:ID: " test-stop-id
-                     "\n:HOST: kit\n:AGENT: claude\n:RETRY: 2\n:DEPENDS: id:keep\n:END:\nBody stays.\n\n** Sessions\n- [[herdr:kit/claude:"
-                     test-stop-session "@t-exact][old worker]]\n\n** Notes\n- Jon [2026-11-09 Mon 09:39]: use pi\n"))
+                     "\n:HOST: kit\n:AGENT: claude\n:RETRY: 2\n:DEPENDS: id:keep\n:END:\n:SESSIONS:\n- [[herdr:kit/claude:"
+                     test-stop-session "@t-exact][old worker]]\n:END:\nBody stays.\n\n** Notes\n- Jon [2026-11-09 Mon 09:39]: use pi\n"))
            (org-dispatch--save-state
             (list :id test-stop-id :file test-stop-file :heading "Task" :agent "claude" :host "kit"
                   :terminal "t-exact" :run test-stop-run :session test-stop-session :status "running" :dir root
@@ -344,9 +344,7 @@
         (lambda ()
           (org-entry-put nil "AGENT" "pi")
           (org-todo "PROG")
-          (let ((section (org-dispatch--section-bounds "Sessions")))
-            (goto-char (cdr section))
-            (insert "- [[herdr:kit/pi:" second "@t-exact][second worker]]\n\n"))))
+          (org-dispatch--add-session (concat "- [[herdr:kit/pi:" second "@t-exact][second worker]]"))))
       (org-dispatch--save-state
         (list :id test-stop-id :file test-stop-file :agent "pi" :host "kit" :terminal "t-exact"
               :run "run-2" :session second :status "running"))

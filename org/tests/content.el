@@ -173,7 +173,7 @@
       (should (equal test-content-original (test-content-read))))
     (org-dispatch--drop-state "content-task")
     (org-edit--at test-content-file "Old task"
-      (lambda () (org-dispatch--append "Sessions" "- [[herdr:kit/pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa][worker]]")) t)
+      (lambda () (org-dispatch--add-session "- [[herdr:kit/pi:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa][worker]]")) t)
     (let ((before (test-content-read)))
       (dolist (status '("working" nil))
         (cl-letf (((symbol-function 'org-dispatch--hc)

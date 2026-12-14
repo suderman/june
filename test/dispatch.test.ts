@@ -275,7 +275,7 @@ test("resume refuses a working or blocked linked agent, but allows idle and a re
 	const f = await fixture();
 	t.after(f.cleanup);
 	const session = "12345678-abcd-abcd-abcd-123456789abc";
-	await writeFile(f.project, `* HOLD Existing thread\n:PROPERTIES:\n:ID: resume123\n:END:\n\n** Sessions\n- [[herdr:kit/pi:${session}@w1:p1][worker]]\n`);
+	await writeFile(f.project, `* HOLD Existing thread\n:PROPERTIES:\n:ID: resume123\n:END:\n:SESSIONS:\n- [[herdr:kit/pi:${session}@w1:p1][worker]]\n:END:\n`);
 	const resume = { file: request.file, heading: "id:resume123", expected: "HOLD" as const, host: "kit", note: "Alex answered.", key: "inst:8" };
 	let status = "working";
 	const herdr = new Herdr(f.config.herdr, async (args) => args.includes("ls")
@@ -565,10 +565,10 @@ SCHEDULED: <2026-11-10 Tue>
 :AGENT: pi
 :DEPENDS: ${depends}
 :END:
-Keep this scope. Wait for Drop before making art.
-
-** Sessions
+:SESSIONS:
 - [[herdr:kit/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@w9:p1][old run]]
+:END:
+Keep this scope. Wait for Drop before making art.
 
 ** Dialog
 - Jon [2026-11-07 Sat 22:00] Wait for Drop.
@@ -1260,7 +1260,7 @@ test("reassign changes only who runs a queued task: a future one cannot launch e
 	assert.deepEqual(result, { file: request.file, id: "resume123", state: "AUTO", agents: ["pax"], scheduled: "<2036-11-20 Thu 23:38>", written: true });
 	const changed = await readFile(f.project, "utf8");
 	assert.match(changed, /^- June .*Reassigned from pi to pax\. Jon asked for pax, the named clanker, instead of pi\.$/m);
-	// Everything else, including SCHEDULED, DEADLINE, DEPENDS, RETRY, REVIEW, DEPLOY, Sessions and Dialog, is byte for byte the same; June's note is the LOGBOOK's one entry.
+	// Everything else, including SCHEDULED, DEADLINE, DEPENDS, RETRY, REVIEW, DEPLOY, sessions and Dialog, is byte for byte the same; June's note is the LOGBOOK's one entry.
 	assert.equal(changed.replace(/^:AGENTS: +pax\n/m, "").replace(/^:JUNE_REASSIGN:.*\n/m, "").replace(/^:JUNE_STOP_SESSIONS: +01a1176c-3aa6-7717-a4c6-eaa0aa0a0833\n/m, "").replace(/^:LOGBOOK:\n- June .*\n:END:\n/m, ""), original.replace(":AGENT: pi\n", ""));
 	assert.match(changed, /^:AGENTS: +pax$/m);
 	assert.doesNotMatch(changed, /^:AGENT:/m, "AGENTS stands in for AGENT, as on a newly queued roster task");
@@ -1455,9 +1455,10 @@ esac
 `, { mode: 0o755 });
 	await assert.rejects(f.remove(), /active agent/);
 	assert.equal(await readFile(f.project, "utf8"), before);
-	const history = before.replace("** Sessions", "** Previous runs");
+	const history = before.replace(/:SESSIONS:\n(- [^\n]*)\n:END:\n([^]*?)\n\n\*\* Dialog/, "$2\n\n** Previous runs\n$1\n\n** Dialog");
+	assert.notEqual(history, before);
 	await writeFile(f.project, history);
-	await assert.rejects(f.remove(), /active agent/, "a live historical session is still a worker, even outside Sessions");
+	await assert.rejects(f.remove(), /active agent/, "a live historical session is still a worker, even outside :SESSIONS:");
 	assert.equal(await readFile(f.project, "utf8"), history);
 	await writeFile(f.project, before);
 	await writeFile(join(f.bin, "hc"), '#!/bin/sh\nprintf \'%s\\n\' \'{"terminals":[]}\'\n', { mode: 0o755 });

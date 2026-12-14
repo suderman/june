@@ -1396,7 +1396,7 @@ private val ToolTask by lazy { strokeIcon("Task", "M6 3.5h12a1.5 1.5 0 0 1 1.5 1
 private val ToolEdit by lazy { strokeIcon("Edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
 private val ToolHome by lazy { strokeIcon("Home", "M5 5l14 14M19 5L5 19") }
 
-/** A Sessions section's links as tappable rows, newest last as Org keeps them. */
+/** The :SESSIONS: drawer's links as tappable rows, newest last as Org keeps them. */
 @Composable
 private fun SessionList(s: JSONObject, open: (String) -> Unit) {
     val p = LocalPalette.current
@@ -1414,7 +1414,7 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
 }
 
 /**
- * The floor view: the heading's Sessions section, the picked session's thread under its Dialog's older entries (folded
+ * The floor view: the heading's :SESSIONS: links, the picked session's thread under what was said before it (folded
  * to a line while there is a thread to read) and the live line where its answer will come, then the question the task
  * asks and the user's words still to be read. The reply is the sheet's bar, under it (WRITING while it is typed in);
  * SHOWING says the view is the tab in front. Opened for an agent's reply or a question (TONEWEST), at the newest, saying so once there (ARRIVED). Without
@@ -1434,7 +1434,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val board = d.optJSONArray("dialog").objects()
     val thread = page?.optJSONArray("thread").objects().ifEmpty { board.map(stand) }
     val said = floorDialog(thread, board, d.optString("ask"), d.optJSONArray("waiting").strings(), stand)
-    // The heading's own Sessions section, above its Dialog (heading.mjs taskPage takes it out of the Task view).
+    // The heading's own :SESSIONS: drawer, above what was said (heading.mjs taskPage gives it as sessionSection).
     val sessions = page?.optJSONObject("sessionSection")
     val sessionsHead: @Composable () -> Unit = {
         if (sessions != null) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {

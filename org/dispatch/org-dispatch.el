@@ -746,7 +746,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                   (org-dispatch--edit file id
                     (lambda ()
                       (org-entry-put nil "AGENT" new-slug)
-                      (org-dispatch--append "Sessions"
+                      (org-dispatch--add-session
                         (format "- [[herdr:%s/%s:%s@%s][%s@%s/%s]]"
                                 org-dispatch-host new-harness (plist-get new-state :session) address
                                 new-harness org-dispatch-host (format-time-string "%Y-%m-%dT%H%M")))
@@ -1083,6 +1083,49 @@ the file fresh so concurrent edits by agents are not overwritten."
         (unless (looking-at-p "\n") (insert "\n"))
         (when (looking-at-p "\n\\*") (insert "\n"))))))
 
+;; An entry's current agent sessions are herdr: links, a list item each, in its
+;; own :SESSIONS: drawer after its other drawers, which only commands write: the
+;; dispatcher for its runs, `org-edit session' for anyone else (Jon, 2026-12-14,
+;; replacing the ** Sessions child section agents wrote by hand).
+
+(defun org-dispatch--sessions-bounds ()
+  "(BEGIN . END) of the entry at point's :SESSIONS: drawer, from the start
+of its first line to the start of its :END: line, or nil."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((limit (save-excursion (outline-next-heading) (point)))
+          (case-fold-search t))
+      (forward-line 1)
+      (when (re-search-forward "^[ \t]*:SESSIONS:[ \t]*$" limit t)
+        (let ((begin (line-beginning-position)))
+          (when (re-search-forward "^[ \t]*:END:[ \t]*$" limit t)
+            (cons begin (line-beginning-position))))))))
+
+(defun org-dispatch--sessions-text ()
+  "The entry at point's :SESSIONS: drawer as text, or nil."
+  (when-let* ((drawer (org-dispatch--sessions-bounds)))
+    (buffer-substring-no-properties (car drawer) (cdr drawer))))
+
+(defun org-dispatch--add-session (line)
+  "Add LINE, a herdr: link list item, to the entry at point's :SESSIONS:
+drawer, creating the drawer after the entry's other drawers when needed."
+  (save-excursion
+    (let ((drawer (org-dispatch--sessions-bounds)))
+      (if drawer
+          (progn (goto-char (cdr drawer)) (insert line "\n"))
+        (org-end-of-meta-data t)
+        (skip-chars-backward " \t\n")
+        (end-of-line)
+        (insert "\n:SESSIONS:\n" line "\n:END:")
+        (unless (or (eobp) (looking-at-p "\n")) (insert "\n"))))))
+
+(defun org-dispatch--remove-sessions ()
+  "Delete the entry at point's :SESSIONS: drawer, if it has one."
+  (when-let* ((drawer (org-dispatch--sessions-bounds)))
+    (save-excursion
+      (goto-char (cdr drawer))
+      (delete-region (car drawer) (min (point-max) (1+ (line-end-position)))))))
+
 (defun org-dispatch--worker-note ()
   "The newest word of the entry at point not by the user, June or the
 dispatcher: the last word of the worker, as its finish note."
@@ -1132,16 +1175,13 @@ in the archive.org beside this file."
 
 (defun org-dispatch--log-run (id to from note)
   "Log this run in the LOGBOOK of the entry at point as a change FROM to TO
-with NOTE, moving the Sessions links into it, then trim the log."
-  (let ((links (save-excursion
-                 (let ((section (org-dispatch--section-bounds "Sessions")) found)
-                   (when section
-                     (goto-char (car section))
-                     (while (re-search-forward "\\[\\[herdr:[^]]+\\]\\[[^]]+\\]\\]"
-                                               (cdr section) t)
-                       (push (match-string 0) found)))
-                   (nreverse found)))))
-    (org-dispatch--remove-section "Sessions")
+with NOTE, moving the :SESSIONS: links into it, then trim the log."
+  (let ((links (let ((text (or (org-dispatch--sessions-text) "")) (start 0) found)
+                 (while (string-match "\\[\\[herdr:[^]]+\\]\\[[^]]+\\]\\]" text start)
+                   (push (match-string 0 text) found)
+                   (setq start (match-end 0)))
+                 (nreverse found))))
+    (org-dispatch--remove-sessions)
     (save-excursion
       (goto-char (org-log-beginning t))
       (insert (format "- State %-12s from %-12s %s \\\\\n  %s\n"
@@ -1404,14 +1444,14 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
          (agent (if named (list :value nil)
                   (org-dispatch--resolve "AGENT" org-dispatch-agents
                                          (org-dispatch--default "agent" "pi"))))
-         (section (org-dispatch--section-bounds "Sessions"))
+         (section (org-dispatch--sessions-bounds))
          (dir (org-entry-get nil "DIR"))
          (live-content (condition-case err (org-dispatch--live-content)
                          (error (list (cons 'error (error-message-string err))))))
          (scoped-deploy (condition-case err (org-dispatch--scoped-deploy live-content)
                           (error (list (cons 'error (error-message-string err))))))
          sessions)
-    ;; Only the Sessions section names this run's sessions; LOGBOOK holds past runs.
+    ;; Only the :SESSIONS: drawer names this run's sessions; LOGBOOK holds past runs.
     (when section
       (save-excursion
         (goto-char (car section))
@@ -2311,12 +2351,8 @@ start, nothing is linked."
        (org-todo "PROG")
        (org-toggle-tag "auto" 'on)
        (unless (or (null terminal) (null session)
-                   (let ((section (org-dispatch--section-bounds "Sessions")))
-                 (and section (string-search (concat link "@" terminal)
-                                             (buffer-substring-no-properties
-                                              (car section) (cdr section))))))
-         (org-dispatch--append
-          "Sessions"
+                   (string-search (concat link "@" terminal) (or (org-dispatch--sessions-text) "")))
+         (org-dispatch--add-session
           (format "- [[%s@%s][%s@%s/%s]]" link terminal agent org-dispatch-host
                   (format-time-string "%Y-%m-%dT%H%M")))))
      (plist-get task :heading))))

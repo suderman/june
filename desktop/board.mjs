@@ -655,7 +655,7 @@ export function agoWords(at, now) {
 /**
  * The last reply on TASK: what its live sessions (WORKERS, the agents board's, each with the `said` the daemon read
  * from its session file) said when their latest turn ended, the newest of them, with who said it and how long ago.
- * A session is the task's when the boards joined it to the task or the task's Sessions link it. Null when none has
+ * A session is the task's when the boards joined it to the task or the task's :SESSIONS: links it. Null when none has
  * said anything yet, or when the daemon is older than replies.
  */
 export function lastReply(workers, task, now) {
@@ -679,7 +679,7 @@ export function lastReply(workers, task, now) {
 const THREADED = ["claude", "codex", "pi"];
 
 /**
- * A task's agent sessions for its sessions view (Jon, 2026-12-13): the live ones the boards join to it or its Sessions
+ * A task's agent sessions for its sessions view (Jon, 2026-12-13): the live ones the boards join to it or its :SESSIONS:
  * link, newest change first, then the ones its links name that are no longer running, newest link first. Each says
  * where the daemon reads its thread (host with terminal, or agent and session), whether it can be answered (live), and
  * a stamp that moves whenever the session did, for the page to read the thread again.

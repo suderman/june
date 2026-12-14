@@ -362,30 +362,32 @@ When working in an hc terminal (`HC_TERMINAL_ID` is set) and `herdr-link` is
 installed, link the session to the thread so Jon can follow it from Org back to
 the agent, or resume it.
 
-1. Run `herdr-link stamp`. It prints an Org link naming host, agent, session,
-   and terminal, labelled `agent@host/YYYY-MM-DDTHHMM`, and labels this
-   terminal with the session so the link can find it again. When several
-   sessions in one thread play different roles, such as a supervisor and a
-   worker, pass a short role, `herdr-link stamp supervisor`, to end the label
-   with `#supervisor`. Write roles as lowercase hyphenated slugs, such as
-   `petrochina-worker`; the tool converts anything else the same way.
-   Otherwise pass nothing.
-2. Search the thread for `herdr:<host>/<agent>:<session>`. A resumed session
-   keeps its ID; if it is listed, add nothing.
-3. Otherwise append the link to the thread's `** Sessions` section, creating it
-   when needed.
+Run `org-edit session FILE HEADING` once the thread exists. It runs
+`herdr-link stamp`, which labels this terminal with the session so the link
+can find it again, and records the link, named `agent@host/YYYY-MM-DDTHHMM`,
+in the heading's `:SESSIONS:` drawer, after its other drawers. A resumed
+session keeps its ID, so running it again adds nothing. When several sessions
+in one thread play different roles, such as a supervisor and a worker, pass a
+short role, `org-edit session FILE HEADING supervisor`, to end the label with
+`#supervisor`; the tool turns it into a lowercase hyphenated slug.
 
 ```org
-** Sessions
+* PROG Fix duplicate webhook delivery
+:PROPERTIES:
+:ID:       5f0c2a9e-7d41-4b8e-9c3a-2e61d8f4b7a0
+:END:
+:SESSIONS:
 - [[herdr:kit/claude:8419644e-636d-490b-bec0-3c28856a68a5@t2q][claude@kit/2026-10-11T0738]]
 - [[herdr:cog/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@t9][pi@cog/2026-10-12T0910#worker]]
+:END:
 ```
 
-A thread may collect sessions from several hosts and agents. Keep existing
-links and write a new one together with other thread updates, not as a
-separate edit. Never rewrite a link; following it finds the session's live
-terminal by its label, or resumes the saved session. The only exception is a repeating dispatched task: `org-dispatch
-finish` moves that run's links into `:LOGBOOK:` and removes the section.
+A thread may collect sessions from several hosts and agents. Never write,
+edit or move the drawer by hand; the dispatcher writes it for its own runs.
+Following a link finds the session's live terminal by its label, or resumes
+the saved session. A repeating dispatched task's `org-dispatch finish` moves
+that run's links into `:LOGBOOK:` and removes the drawer. Tasks no longer have
+a `** Sessions` section: theirs moved into the drawer on 2026-12-14.
 
 ## Autonomous tasks
 
@@ -410,8 +412,8 @@ on a pass, and leaves it to Jon only for named human checks or a decision.
 unattended, as it stops at its trust prompt in each new snapshot),
 `REVIEW_CHECKS` the agent checks, and `REVIEW_HUMAN` the human checks,
 separated by semicolons. Only Jon sets these, or June at his request. A task may sit at
-any level, such as under a heading in a `~/org/life` file; its `Sessions`
-section is always one level below it.
+any level, such as under a heading in a `~/org/life` file; its `:SESSIONS:`
+drawer is its own, under its other drawers.
 
 The dispatcher sets `PROG` and an `:auto:` tag when it launches; the agent ends
 at `EVAL`, `ASK` (a question for Jon: EVAL with `ASKED`), `HOLD` (waiting on
