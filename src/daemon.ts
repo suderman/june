@@ -1,9 +1,10 @@
 // The June daemon: the one process that owns the Durable database. It runs the harness and a Unix socket that clients
 // attach to, folding the conversation into display items for each of them.
 import { isClientSource, isJuneInputText, isPrivateSource, sourceName, sourceNames } from "../shared/sources.ts";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, extname, join, sep } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG, withAbortSignal } from "@earendil-works/chord/context";
@@ -51,7 +52,8 @@ import { holdNights } from "./notify.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
 import { createSubscriptions, markSubscriptionsOff, subscriptionsDoc } from "./subscriptions.ts";
-import { createRunnerHub } from "./runners.ts";
+import { createRunnerHub, type RunnerHub } from "./runners.ts";
+import { MEDIA_TYPES, mediaFile, type MediaRead } from "./media.ts";
 import { parityFile } from "./run-news.ts";
 import { mirrorFile, runLogFile } from "./runlog.ts";
 import { type DeviceInfo, readLines, type Reply, type Request, type Status, writeLine } from "./protocol.ts";
@@ -488,7 +490,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The listener is a convenience beside the socket: a port already taken is logged and shown in status, not fatal.
 		if (config.remote) {
 			try {
-				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host) }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
+				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: (host, path) => mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host) }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
 			} catch (error) {
 				remoteError = (error as Error).message;
 				log.error("remote_listen_failed", { port: config.remote.port, error: remoteError });
@@ -1378,4 +1380,54 @@ function statSafe(file: string): { size: number } | undefined {
 /** PATH from ~ when it is under the home folder, as links in Org are written; else as it is. */
 export function fromHome(path: string, home = homedir()): string {
 	return path === home ? "~" : path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
+}
+
+/**
+ * A media file a task or session names (src/media.ts), as a file on this host to serve: HOST's own copy through its
+ * runner (kept a few minutes in CACHE), or this host's when HOST is this one, "any", or cannot be asked. With "any",
+ * this host first, then each runner that offers read-media.
+ */
+async function mediaOn(host: string, path: string, own: string, runners: RunnerHub | undefined, cache: string, log: Logger): Promise<{ path: string; name: string; mimeType: string } | undefined> {
+	const here = () => {
+		const found = mediaFile(path);
+		return found === undefined ? undefined : { path: found.file, name: found.name, mimeType: found.mimeType };
+	};
+	const fetchFrom = async (from: string) => {
+		const ext = extname(path).toLowerCase();
+		const mimeType = MEDIA_TYPES[ext];
+		if (mimeType === undefined) return undefined;
+		mkdirSync(cache, { recursive: true, mode: 0o700 });
+		const at = join(cache, createHash("sha256").update(`${from}\n${path}`).digest("hex").slice(0, 32) + ext);
+		try {
+			if (Date.now() - statSync(at).mtimeMs < 10 * 60_000) return { path: at, name: basename(path), mimeType };
+		} catch {}
+		const read = (await runners!.command(from, "read-media", { path })) as MediaRead;
+		writeFileSync(at, Buffer.from(read.data, "base64"), { mode: 0o600 });
+		// The cache keeps what was read in the last hour.
+		for (const name of readdirSync(cache)) {
+			try {
+				if (Date.now() - statSync(join(cache, name)).mtimeMs > 60 * 60_000) rmSync(join(cache, name), { force: true });
+			} catch {}
+		}
+		return { path: at, name: read.name, mimeType: read.mimeType };
+	};
+	if (host === own || runners === undefined) return here();
+	if (host !== "any") {
+		try {
+			return await fetchFrom(host);
+		} catch (error) {
+			log.info("media_unavailable", { host, error: (error as Error).message.slice(0, 200) });
+			return here();
+		}
+	}
+	const local = here();
+	if (local !== undefined) return local;
+	for (const status of runners.status()) {
+		if (!status.capabilities.includes("read-media")) continue;
+		try {
+			const found = await fetchFrom(status.host);
+			if (found !== undefined) return found;
+		} catch {}
+	}
+	return undefined;
 }

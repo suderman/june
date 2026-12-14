@@ -411,6 +411,7 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 		log,
 		runLog: (await import("./runlog.ts")).runLogFile(p.state),
 		quotaFile: `${p.state}/quota.json`,
+		media: true,
 		...(commands ? { commands } : {}),
 	});
 }

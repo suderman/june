@@ -10,11 +10,12 @@ import { WebSocket } from "ws";
 import { type Quota, save, savedQuotas } from "./accounts.ts";
 import { hostOfDestination } from "../shared/daemon-address.ts";
 import { readRunLog } from "./runlog.ts";
-import { RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type RunnerOp } from "./runners.ts";
+import { readMedia } from "./media.ts";
+import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp, type RunnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
 /** One of the four commands, run by this host's own checks; resolves with what the local tool would have returned. */
-export type OwnerCommands = (op: RunnerOp, request: Record<string, unknown>) => Promise<unknown>;
+export type OwnerCommands = (op: OwnerOp, request: Record<string, unknown>) => Promise<unknown>;
 
 export type RunnerLinkOptions = {
 	/** The daemon's runner URL, wss://june.HOST/runner. */
@@ -30,6 +31,8 @@ export type RunnerLinkOptions = {
 	quotaFile?: string;
 	/** The four commands; without them the runner says it supports none. */
 	commands?: OwnerCommands;
+	/** Whether it answers read-media (src/media.ts) from this home's media folders. */
+	media?: boolean;
 	version?: string;
 	/** Tests shorten these. */
 	retryMs?: readonly number[];
@@ -75,7 +78,8 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	let inFlight = false;
 	// A page the daemon refused is sent again only after a pause, not on every tick.
 	let pausedUntil = 0;
-	const capabilities = RUNNER_CAPABILITIES.filter((c) => (RUNNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+	const capabilities = RUNNER_CAPABILITIES.filter((c) =>
+		c === "read-media" ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
 
 	const sendPage = () => {
 		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;
@@ -151,11 +155,12 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 		const answer = (body: Record<string, unknown>) => {
 			if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
 		};
-		if (options.commands === undefined || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
+		const offered = op === "read-media" ? options.media === true : options.commands !== undefined;
+		if (!offered || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
 			return answer({ ok: false, error: `not a runner command: ${String(op)}` });
 		log.info("runner_command_received", { op, id });
 		try {
-			const result = await options.commands(op as RunnerOp, request as Record<string, unknown>);
+			const result = op === "read-media" ? readMedia(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
 			log.info("runner_command_done", { op, id });
 			answer({ ok: true, result });
 		} catch (error) {
@@ -292,7 +297,7 @@ export function runnerUrl(daemonHost: string, daemonUrl?: string, env: NodeJS.Pr
 }
 
 /** The request fields each command takes, beside file, heading, revision, note and key. */
-const FIELDS: Record<RunnerOp, readonly string[]> = {
+const FIELDS: Record<OwnerOp, readonly string[]> = {
 	"stop-task": [],
 	"reassign-task": ["agents"],
 	"reschedule-task": ["scheduled"],

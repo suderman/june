@@ -992,12 +992,12 @@ export function threadRows(thread, now, show) {
 				const answerKey = work[lastSaid].key;
 				work = work.slice(0, lastSaid).concat(work.slice(lastSaid + 1));
 				flush(false);
-				out.push({ key: answerKey, kind: "said", text: String(answer.text ?? ""), final: true, ago: ago(answer.at) });
+				out.push({ key: answerKey, kind: "said", text: String(answer.text ?? ""), final: true, ago: ago(answer.at), media: mediaRefs(answer.text) });
 			} else flush(false);
-			out.push({ key: String(i), kind: "you", text: String(item.text ?? ""), final: false, ago: ago(item.at) });
+			out.push({ key: String(i), kind: "you", text: String(item.text ?? ""), final: false, ago: ago(item.at), media: mediaRefs(item.text) });
 		} else if (item.kind === "said" && item.final === true) {
 			flush(false);
-			out.push({ key: String(i), kind: "said", text: String(item.text ?? ""), final: true, ago: ago(item.at) });
+			out.push({ key: String(i), kind: "said", text: String(item.text ?? ""), final: true, ago: ago(item.at), media: mediaRefs(item.text) });
 		} else {
 			if (work.length === 0) workKey = String(i);
 			work.push(Object.assign({}, item, { key: String(i) }));
@@ -1693,4 +1693,83 @@ export function taskDetail(task, user, today, now, pending, workers) {
 		// The entry to lead with when the task asks the user: the agent's latest.
 		ask: task.asked !== undefined ? lastAgentEntry(task.dialog ?? [], user) : "",
 	};
+}
+
+/**
+ * Where the daemon serves a media reference (heading.mjs mediaRefs) for this device: BASE, the hello's media path as a
+ * URL, then the host that holds it ("any" when unknown; the daemon falls back to its own copy) and the path as one
+ * segment (src/remote.ts). "" without a base.
+ */
+export function mediaUrl(base, host, path) {
+	if (typeof base !== "string" || base === "" || typeof path !== "string" || path === "") return "";
+	return base + (/^[\w.-]{1,64}$/.test(String(host ?? "")) ? host : "any") + "/" + encodeURIComponent(path);
+}
+
+/** A media reference as the preview opens it: Preview.qml's kinds, with video and audio played by the browser. */
+export function mediaPreview(ref, url) {
+	const kind = ref?.kind ?? mediaKind(ref?.path);
+	return { kind: kind === "picture" || kind === "pdf" ? kind : kind === "video" || kind === "audio" ? kind : "file", url, name: ref?.name ?? "" };
+}
+
+/**
+ * A link TARGET as the heading's file would follow it: a file: link relative to that file (file:data/..., file:./x,
+ * file:../x) starts from DIR, the Org file's folder (the heading read's `dir`), so it opens as any other file link
+ * does. Other links, absolute file links, and any link without a DIR are left as they are.
+ */
+export function fromHeadingFile(target, dir) {
+	const t = String(target ?? "");
+	const d = String(dir ?? "").replace(/\/+$/, "");
+	if (d === "" || !t.startsWith("file:")) return t;
+	const path = t.slice("file:".length);
+	if (path === "" || path.startsWith("/") || path.startsWith("~")) return t;
+	const parts = d.split("/");
+	let rest = path;
+	for (;;) {
+		if (rest.startsWith("./")) rest = rest.slice(2);
+		else if (rest.startsWith("../") && parts.length > 1 && parts[parts.length - 1] !== "~" && parts[parts.length - 1] !== "") { parts.pop(); rest = rest.slice(3); }
+		else break;
+	}
+	return "file:" + parts.join("/") + "/" + rest;
+}
+
+const MEDIA_KINDS = {
+	png: "picture", jpg: "picture", jpeg: "picture", gif: "picture", webp: "picture", svg: "picture",
+	mp4: "video", m4v: "video", webm: "video", mov: "video", mkv: "video",
+	mp3: "audio", m4a: "audio", ogg: "audio", opus: "audio", wav: "audio", flac: "audio",
+	pdf: "pdf",
+};
+
+/** What a path's extension says it is: "picture", "video", "audio" or "pdf", or "" for anything else (src/media.ts MEDIA_TYPES). */
+export function mediaKind(path) {
+	const m = /\.([A-Za-z0-9]+)$/.exec(String(path ?? ""));
+	return m ? MEDIA_KINDS[m[1].toLowerCase()] ?? "" : "";
+}
+
+/**
+ * The media TEXT names, for the sheet to show beside it (Jon, 2026-12-14): Org file links, Markdown links and images,
+ * and bare absolute or ~/ paths, each a picture, video, recording or PDF. A link relative to the heading's file starts
+ * from DIR (fromHeadingFile); without DIR one is skipped. { path, kind, name } each, once, at most eight.
+ */
+export function mediaRefs(text, dir) {
+	const s = String(text ?? "");
+	const out = [];
+	const seen = {};
+	const add = (raw) => {
+		let p = String(raw).replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
+		if (p === "" || /^[a-z][a-z0-9+.-]*:/i.test(p)) return;
+		if (!p.startsWith("/") && !p.startsWith("~/")) {
+			if (!dir) return;
+			p = fromHeadingFile("file:" + p, dir).slice("file:".length);
+			if (!p.startsWith("/") && !p.startsWith("~/")) return;
+		}
+		const kind = mediaKind(p);
+		if (kind === "" || seen[p] || out.length >= 8) return;
+		seen[p] = true;
+		out.push({ path: p, kind, name: p.slice(p.lastIndexOf("/") + 1) });
+	};
+	const each = (re, take) => { let m; while ((m = re.exec(s)) !== null) take(m); };
+	each(/\[\[([^\]\n]+)\](?:\[[^\]\n]*\])?\]/g, (m) => { if (/^(file:|\/|~\/|\.\.?\/)/.test(m[1])) add(m[1]); });
+	each(/\[[^\]\n]*\]\(([^)\s]+)\)/g, (m) => add(m[1]));
+	each(/(^|[\s(`'"=<])((?:~\/|\/)[^\s`'"<>()[\]]+)/g, (m) => add(m[2].replace(/[.,;:!?]+$/, "")));
+	return out;
 }

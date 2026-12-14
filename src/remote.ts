@@ -37,6 +37,9 @@ export type RemoteOptions = {
 	readonly avatar?: string;
 	/** The `n`th picture the user's message `id` brought, for a client to show with it; none without the callback. */
 	readonly attachment?: (id: string, n: number) => Promise<{ data: string; mimeType: string } | undefined>;
+	/** A media file a task or session names, on HOST ("any" for wherever it is), as a file on this host to serve
+	 * (src/media.ts); none without the callback. */
+	readonly media?: (host: string, path: string) => Promise<{ path: string; name: string; mimeType: string } | undefined>;
 	/** The `n`th file the user's message `id` brought, while June's inbox keeps it; none without the callback. */
 	readonly file?: (id: string, n: number) => Promise<{ path: string; name: string; mimeType: string; language?: string } | undefined>;
 	/** Every account's quota as the daemon keeps it (accounts.ts sharedQuotas), for a paired device's GET /quota with
@@ -148,6 +151,66 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 					const bytes = Buffer.from(found.data, "base64");
 					response.writeHead(200, { "content-type": found.mimeType, "cache-control": "private, max-age=31536000, immutable", "content-length": String(bytes.length) });
 					response.end(request.method === "HEAD" ? undefined : bytes);
+				},
+				() => notFound(),
+			);
+			return;
+		}
+		// A media file a task or session names: /media/<key>/<host>/<path, URI-encoded as one segment>, or for a PDF its
+		// page count (`/pages`) or one page as a picture (`/page/<p>`). One byte range is served, for a video to seek.
+		const media = /^\/media\/([\w-]+)\/([\w.-]{1,64})\/([^/]{1,6000})(?:\/(pages|page\/(\d{1,5})))?$/.exec(url);
+		if (media && (request.method === "GET" || request.method === "HEAD") && options.media !== undefined) {
+			const owner = keys.get(media[1]);
+			if (owner === undefined || !listed(owner)) return notFound();
+			let path: string;
+			try {
+				path = decodeURIComponent(media[3]!);
+			} catch {
+				return notFound();
+			}
+			void options.media(media[2]!, path).then(
+				async (found) => {
+					if (found === undefined) return notFound();
+					if (media[4] !== undefined) {
+						if (found.mimeType !== "application/pdf") return notFound();
+						if (media[4] === "pages") {
+							const body = JSON.stringify({ pages: await pdfPages(found.path) });
+							response.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-cache" });
+							return response.end(request.method === "HEAD" ? undefined : body);
+						}
+						const page = await pdfPage(found.path, Number(media[5]));
+						if (page === undefined) return notFound();
+						response.writeHead(200, { "content-type": "image/png", "content-length": String(page.length), "cache-control": "private, max-age=600" });
+						return response.end(request.method === "HEAD" ? undefined : page);
+					}
+					let size: number;
+					try {
+						size = statSync(found.path).size;
+					} catch {
+						return notFound();
+					}
+					const headers: Record<string, string> = {
+						"content-type": found.mimeType,
+						"accept-ranges": "bytes",
+						"content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.name)}`,
+						"content-security-policy": "sandbox",
+						"x-content-type-options": "nosniff",
+						"cache-control": "private, max-age=600",
+					};
+					const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ""));
+					let start = 0;
+					let end = size - 1;
+					if (range && (range[1] !== "" || range[2] !== "")) {
+						start = range[1] === "" ? Math.max(0, size - Number(range[2])) : Number(range[1]);
+						end = range[1] !== "" && range[2] !== "" ? Math.min(Number(range[2]), size - 1) : size - 1;
+						if (start > end || start >= size) {
+							response.writeHead(416, { "content-range": `bytes */${size}` });
+							return response.end();
+						}
+						response.writeHead(206, { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) });
+					} else response.writeHead(200, { ...headers, "content-length": String(size) });
+					if (request.method === "HEAD" || size === 0) return response.end();
+					createReadStream(found.path, { start, end }).on("error", () => response.destroy()).pipe(response);
 				},
 				() => notFound(),
 			);
@@ -368,7 +431,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 				}
 				device = entry.device = name;
 				log.info("remote_hello", { device });
-				send({ type: "hello", requestId: String(request.requestId ?? ""), device, protocol: PROTOCOL, ...(options.avatar !== undefined ? { avatar: `/avatar/${keyFor(name)}/` } : {}), ...(options.attachment !== undefined ? { attached: `/attached/${keyFor(name)}/` } : {}), features: [...FEATURES] });
+				send({ type: "hello", requestId: String(request.requestId ?? ""), device, protocol: PROTOCOL, ...(options.avatar !== undefined ? { avatar: `/avatar/${keyFor(name)}/` } : {}), ...(options.attachment !== undefined ? { attached: `/attached/${keyFor(name)}/` } : {}), ...(options.media !== undefined ? { media: `/media/${keyFor(name)}/` } : {}), features: [...FEATURES] });
 				session = options.session(send, device);
 				return;
 			}

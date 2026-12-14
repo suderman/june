@@ -153,7 +153,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
  * requests: an agent session's thread on the task sheet, and the user's words typed into it).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "media"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -235,7 +235,7 @@ export type Reply =
 	/** `code: "unauthorized"` comes only before a 4401 close for a token the device file refused, or a revocation. */
 	| { type: "error"; requestId?: string; message: string; code?: "unauthorized" }
 	/** `avatar` is this device's path to the user's avatar set on the same host, when the daemon serves one; `attached`, to the pictures and files the user's messages brought (`<message id>/<n>`, `<message id>/file/<n>`). */
-	| { type: "hello"; requestId: string; device: string; protocol: number; avatar?: string; attached?: string; features?: string[] }
+	| { type: "hello"; requestId: string; device: string; protocol: number; avatar?: string; attached?: string; media?: string; features?: string[] }
 	/** `token` after add; `closed` after revoke, the connections it closed. */
 	| { type: "devices"; requestId: string; devices: DeviceInfo[]; token?: string; closed?: number }
 	/** One action for a device that offered its hands; answered with `acted` and the same requestId. */

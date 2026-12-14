@@ -25,6 +25,18 @@ Item {
   property string today: ""
   signal back()
   signal open(string link)
+  // A link from the sheet: a media file (board.mjs mediaRefs) opens over the window, anything else goes out.
+  function follow(link) {
+    const path = String(link ?? "").replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
+    if (page.mediaBase !== "" && (path.startsWith("/") || path.startsWith("~/")) && Board.mediaKind(path) !== "") {
+      const ref = { path: path, kind: Board.mediaKind(path), name: path.slice(path.lastIndexOf("/") + 1) };
+      mediaPreview.show(Board.mediaPreview(ref, Board.mediaUrl(page.mediaBase, page.host, path)));
+      return;
+    }
+    page.open(link);
+  }
+  // Where the daemon serves media for this device (the hello's `media`), "" before it says.
+  readonly property string mediaBase: threads?.media ?? ""
   // The user's edit (board-edit.ts TaskEdit): a state, an assignment, a reply, a date, a title.
   signal edit(var change)
   // An edit of another task by KEY: done & next's undo, after the sheet has moved on.
@@ -750,11 +762,11 @@ Item {
     }
     if (it.kind === "band") {
       if (it.name === "id") page.copyText(page.detail.id);
-      else page.open(it.name === "emacs" ? "edit:" + page.detail.emacs : page.detail.herdr);
+      else page.follow(it.name === "emacs" ? "edit:" + page.detail.emacs : page.detail.herdr);
       return;
     }
     if (it.kind === "stub") { openStub(it.opens); return; }
-    if (it.kind === "session") { const l = (page.org?.sessionLinks ?? [])[it.index]; if (l) page.open(l.target); return; }
+    if (it.kind === "session") { const l = (page.org?.sessionLinks ?? [])[it.index]; if (l) page.follow(l.target); return; }
     // On a heading Return folds or opens its section; on a checkbox, ticks it.
     if (it.kind === "row") {
       const st = page.taskStops[it.index];
@@ -765,7 +777,7 @@ Item {
     if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && page.secretShown(pr)) page.copyText(pr.value); return; }
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
-    if (it.kind === "link") { const l = entryLinks(it.entry === "asked" ? page.asked : page.earlier[it.entry])[it.link]; if (l) page.open(l.target); return; }
+    if (it.kind === "link") { const l = entryLinks(it.entry === "asked" ? page.asked : page.earlier[it.entry])[it.link]; if (l) page.follow(l.target); return; }
     if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return; }
     if (it.kind === "moveTo" && page.moveToStates.length > 0) {
       const m = page.moveToStates[Math.max(0, Math.min(page.moveToStates.length - 1, page.stateCursor))];
@@ -785,6 +797,12 @@ Item {
     if (!ev || ev.ctrl || ev.alt) return false;
     const k = ev.key || "";
     const t = ev.text || "";
+    if (mediaPreview.open) {
+      if (k === "Escape" || k === "Backspace" || t === "q") mediaPreview.close();
+      else if (k === "Right" || t === "l") mediaPreview.next();
+      else if (k === "Left" || t === "h") mediaPreview.previous();
+      return true;
+    }
     if (k === "Space" || t === " " || t === "?") return false;
     if (page.picking === "handoff") return handoffPicker.handleKey(ev);
     if (page.picking === "schedule" || page.picking === "deadline") return datePicker.handleKey(ev);
@@ -918,12 +936,12 @@ Item {
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
-    if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.open("edit:" + page.detail.emacs); return true; }
+    if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.follow("edit:" + page.detail.emacs); return true; }
     // D: done & next, as the band's button.
     if (t === "D" && page.closable && page.orgState !== "DONE") { page.doneAndNext(); return true; }
     // June's star, as in her column: * asks her to watch the task, or to stop.
     if (t === "*" && page.watchable) { page.toggleWatch(); return true; }
-    if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.open(page.detail.herdr); return true; }
+    if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.follow(page.detail.herdr); return true; }
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
     if (t === "y" && page.copyReply()) return true;
     if (t === "c" && page.detail) {
@@ -1670,7 +1688,15 @@ Item {
               text: visible ? page.runsHtml(row.block.runs) : ""
               color: Theme.pageInk
               linkColor: Theme.tone("PROG")
-              onLinkActivated: link => page.open(link)
+              onLinkActivated: link => page.follow(link)
+            }
+            MediaThumbs {
+              visible: row.block !== null && row.block.kind === "para" && refs.length > 0 && base !== ""
+              width: parent.width
+              refs: row.block?.media ?? []
+              base: page.mediaBase
+              host: page.host
+              onOpened: item => mediaPreview.show(item)
             }
             Repeater {
               model: row.block !== null && row.block.kind === "list" ? row.block.items : []
@@ -1682,7 +1708,7 @@ Item {
                 readonly property bool selected: page.keyboardFocused && page.currentStop !== null && page.currentStop.at === row.index && page.currentStop.n === index
                 onSelectedChanged: if (selected) page.ensureVisible(item)
                 width: rowCol.width
-                height: Math.max(itemText.implicitHeight, 22) + 4
+                height: Math.max(itemText.implicitHeight, 22) + 4 + (itemThumbs.visible ? itemThumbs.height + 6 : 0)
                 Rectangle { visible: item.selected; anchors.fill: parent; anchors.margins: -2; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
                 Words {
                   id: mark
@@ -1703,7 +1729,17 @@ Item {
                   font.strikeout: item.modelData.check === true
                   color: item.modelData.check === true ? Theme.muted : Theme.pageInk
                   linkColor: Theme.tone("PROG")
-                  onLinkActivated: link => page.open(link)
+                  onLinkActivated: link => page.follow(link)
+                }
+                MediaThumbs {
+                  id: itemThumbs
+                  x: itemText.x
+                  y: Math.max(itemText.implicitHeight, 22) + 6
+                  width: itemText.width
+                  refs: item.modelData.media ?? []
+                  base: page.mediaBase
+                  host: page.host
+                  onOpened: shown => mediaPreview.show(shown)
                 }
                 MouseArea {
                   anchors.fill: mark
@@ -1873,7 +1909,7 @@ Item {
             text: (sessionButton.modelData.target.startsWith("herdr:") ? (Theme.consoleLook ? "> " : "▸ ") : (Theme.consoleLook ? "# " : "▤ ")) + sessionButton.modelData.text
             color: Theme.pageInk
           }
-          MouseArea { id: sessionArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.open(sessionButton.modelData.target) }
+          MouseArea { id: sessionArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.follow(sessionButton.modelData.target) }
         }
       }
 
@@ -2015,7 +2051,7 @@ Item {
                 markdown: true
                 source: row.work ? "" : row.modelData.text
                 color: row.you ? Theme.noteInk : Theme.pageInk
-                onLink: link => page.open(link)
+                onLink: link => page.follow(link)
               }
               // Clamped, its last lines fade into the bubble.
               Rectangle {
@@ -2029,6 +2065,15 @@ Item {
                 }
               }
             }
+          }
+          MediaThumbs {
+            visible: !row.work && !row.folded && refs.length > 0 && base !== ""
+            width: parent.width
+            layoutDirection: row.you ? Qt.RightToLeft : Qt.LeftToRight
+            refs: row.modelData.media ?? []
+            base: page.mediaBase
+            host: page.host
+            onOpened: item => mediaPreview.show(item)
           }
           PressTab {
             visible: row.index === 0 && row.you && !row.folded && (row.clamped || page.promptOpen)
@@ -2095,7 +2140,7 @@ Item {
                 role: modelData.kind === "note" ? "body" : "meta"
                 source: modelData.kind === "note" ? modelData.text : (Theme.consoleLook ? "> " : "∴ ") + modelData.text
                 color: Theme.muted
-                onLink: link => page.open(link)
+                onLink: link => page.follow(link)
               }
             }
           }
@@ -2322,7 +2367,7 @@ Item {
     StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "band:" + bandLink.name }
     TabIcon { visible: !Theme.consoleLook; anchors.centerIn: parent; width: 18; height: 18; kind: bandLink.kind; ink: Theme.surfaceInk; paper: Theme.surface }
     Words { id: label; visible: Theme.consoleLook; anchors.centerIn: parent; role: "number"; text: "[" + bandLink.name + "]" }
-    MouseArea { id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.open((bandLink.name === "emacs" ? "edit:" : "") + bandLink.link) }
+    MouseArea { id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.follow((bandLink.name === "emacs" ? "edit:" : "") + bandLink.link) }
   }
 
   // A Dialog entry: the user's as a blue note on the right, an agent's as a note clipped beside its clanker (LEAD, the
@@ -2448,7 +2493,7 @@ Item {
           text: page.entryHtml((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? ""))
           color: e.noteInk
           linkColor: Theme.tone("PROG")
-          onLinkActivated: link => page.open(link)
+          onLinkActivated: link => page.follow(link)
           HoverHandler { enabled: folded.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
         }
         // The same text, always measured folded, so "more" and "less" show only where there is more.
@@ -2461,7 +2506,7 @@ Item {
             height: words.implicitHeight + 3
             Words { visible: modelData.kind === "item"; role: e.role; font.weight: Font.Bold; text: modelData.mark; color: e.noteInk }
             Words {
-              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.open(link)
+              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.follow(link)
               HoverHandler { enabled: words.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
             }
           }
@@ -2511,7 +2556,7 @@ Item {
               MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: page.open(fileButton.modelData.target)
+                onClicked: page.follow(fileButton.modelData.target)
               }
             }
           }
@@ -2541,5 +2586,16 @@ Item {
         }
       }
     }
+  }
+
+  // A task's media over the whole window (MediaThumbs, follow): a picture or a PDF's pages here, a video or a
+  // recording handed to the browser.
+  Preview {
+    id: mediaPreview
+    objectName: "taskMediaPreview"
+    parent: page.Window.contentItem ?? page
+    anchors.fill: parent
+    z: 1000
+    onExternal: url => { mediaPreview.close(); Qt.openUrlExternally(url); }
   }
 }

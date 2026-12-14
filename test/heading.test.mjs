@@ -330,3 +330,28 @@ test("a clanker's directives read as Org: headings at their own level, blocks un
 	assert.deepEqual(rows[0].block.runs, [{ kind: "text", text: "You are " }, { kind: "bold", text: "wrench" }, { kind: "text", text: "." }], "with runs, as the phone draws them");
 	assert.equal(runsHtml(inlineRuns("=a<b= *b* /c/ _d_ [[https://x.org][x]]")), "<tt>a&lt;b</tt> <b>b</b> <i>c</i> <u>d</u> <a href=\"https://x.org\">x</a>");
 });
+
+test("media a message or a desk paragraph names: Org and Markdown links, bare paths, relative links from the heading's folder", async () => {
+	const Board = await import("../desktop/board.mjs");
+	const Heading = await import("../desktop/heading.mjs");
+	const text = "see [[file:shots/a.png][the shot]], /home/jon/clip.mp4, ~/org/b.pdf. [c](/tmp/c.ogg) and ![](rel.png), https://x.com/y.png, [[file:notes.org]] and [[file:a.png::2]]";
+	assert.deepEqual(Board.mediaRefs(text, "~/org/work/p").map((r) => [r.path, r.kind]), [
+		["~/org/work/p/shots/a.png", "picture"],
+		["~/org/work/p/a.png", "picture"],
+		["/tmp/c.ogg", "audio"],
+		["~/org/work/p/rel.png", "picture"],
+		["/home/jon/clip.mp4", "video"],
+		["~/org/b.pdf", "pdf"],
+	]);
+	assert.deepEqual(Board.mediaRefs("[[file:shots/a.png]] ![](rel.png) /x/y.webm").map((r) => r.path), ["/x/y.webm"], "relative links need the folder");
+	assert.equal(Board.mediaRefs(Array.from({ length: 12 }, (_, i) => `/m/${i}.png`).join(" ")).length, 8, "at most eight");
+	assert.equal(Board.mediaUrl("https://june.bot/media/K/", "cog", "~/org/b c.pdf"), "https://june.bot/media/K/cog/~%2Forg%2Fb%20c.pdf");
+	assert.equal(Board.mediaUrl("https://june.bot/media/K/", "", "/a.png"), "https://june.bot/media/K/any/%2Fa.png", "no host: wherever it is");
+	assert.equal(Board.mediaUrl("", "cog", "/a.png"), "", "no base yet");
+	assert.equal(Heading.fromHeadingFile("file:x.png", "~/org/w"), "file:~/org/w/x.png", "still read from heading.mjs");
+	const page = Heading.taskPage("* PROG Task\nThe result: [[file:out/r.png]]\n- the clip /tmp/c.mp4\n", "Jon", [], "2026-12-14", "~/org/work/p");
+	assert.deepEqual(page.body[0].media.map((r) => r.path), ["~/org/work/p/out/r.png"]);
+	assert.deepEqual(page.body[1].items[0].media.map((r) => r.kind), ["video"]);
+	const rows = Board.threadRows({ items: [{ kind: "you", text: "show me", at: 1 }, { kind: "said", text: "Here: /home/jon/org/x.png", final: true, at: 2 }] }, 3, 40).rows;
+	assert.deepEqual(rows.map((r) => r.media.map((m) => m.path)), [[], ["/home/jon/org/x.png"]]);
+});

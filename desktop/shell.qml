@@ -749,6 +749,8 @@ ShellRoot {
   // listener's host. A daemon without a set answers 404 and the local sets stand alone.
   // The pictures the user's messages brought, on the listener's host under the hello's path; "" without one.
   property string attached: ""
+  // Where the daemon serves a task's media (the hello's `media`, src/media.ts), "" before it says.
+  property string media: ""
   function attachedUrl(path) {
     const origin = /^(wss?):\/\/([^/]+)/.exec(url);
     return origin && typeof path === "string" && path !== "" ? (origin[1] === "wss" ? "https://" : "http://") + origin[2] + path : "";
@@ -1394,6 +1396,7 @@ ShellRoot {
       }
       fetchArt(reply.avatar);
       root.attached = attachedUrl(reply.attached);
+      root.media = attachedUrl(reply.media);
       // A new connection must ask again to keep the boards fresh; an edit sent on the old one may never be answered.
       const unanswered = Object.keys(pendingEdits).filter(k => k !== "seen" && !pendingEdits[k].done);
       if (unanswered.length > 0) taskNotice = { key: unanswered[0], text: "The connection dropped; this is what the board says", pending: "", from: "", undo: null };

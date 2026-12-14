@@ -161,19 +161,23 @@ Item {
       }
     }
 
-    // Any other file: its page, folded at the corner, and that there is nothing to show of it here.
+    // Any other file: its page, folded at the corner, and that there is nothing to show of it here. A video or a
+    // recording (a task's media; the desktop's Qt has no player) plays in the browser, from its card or the button.
     Column {
       anchors.centerIn: parent
-      visible: preview.kind === "file"
+      readonly property bool plays: preview.kind === "video" || preview.kind === "audio"
+      visible: preview.kind === "file" || plays
       spacing: 14
       Rectangle {
+        objectName: "playCard"
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 84; height: 108; color: "#fbf8f1"; border.color: "#ffffff"; border.width: 2; radius: 4
-        MouseArea { anchors.fill: parent }
+        width: parent.plays ? 160 : 84; height: parent.plays ? 108 : 108; color: "#fbf8f1"; border.color: "#ffffff"; border.width: 2; radius: 4
+        Text { anchors.centerIn: parent; visible: parent.parent.plays; text: preview.kind === "audio" ? "♪" : "▶"; font.pixelSize: 44; color: "#3a3530" }
+        MouseArea { anchors.fill: parent; cursorShape: parent.parent.plays ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (parent.parent.plays) preview.external(preview.what.url) }
       }
       Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        text: "No preview for this kind of file."
+        text: parent.plays ? "It plays in the browser." : "No preview for this kind of file."
         font.family: Theme.caption; font.pixelSize: 16; color: "#ffffff"
       }
     }

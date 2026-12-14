@@ -5,7 +5,10 @@
 // (src/tools/org.ts read), with the revision the boards carry, so a page knows when its copy is stale.
 
 import { TASK_STATES } from "./shared/task-states.mjs";
-import { stampLabel } from "./board.mjs";
+import { fromHeadingFile, mediaRefs, stampLabel } from "./board.mjs";
+
+// Kept here too, where the task page's callers have always found it.
+export { fromHeadingFile };
 
 const KEYWORDS = TASK_STATES.open.concat(TASK_STATES.closed);
 const HEAD = /^(\*+)[ \t]+(.*?)[ \t]*$/;
@@ -449,26 +452,6 @@ export function initialView(from, hasDialog, asked, last) {
 }
 
 /** A block's text as runs to draw, and its list items' too, all through the blocks of sections and their children. */
-/**
- * A link TARGET as the heading's file would follow it: a file: link relative to that file (file:data/..., file:./x,
- * file:../x) starts from DIR, the Org file's folder (the heading read's `dir`), so it opens as any other file link
- * does. Other links, absolute file links, and any link without a DIR are left as they are.
- */
-export function fromHeadingFile(target, dir) {
-	const t = String(target ?? "");
-	const d = String(dir ?? "").replace(/\/+$/, "");
-	if (d === "" || !t.startsWith("file:")) return t;
-	const path = t.slice("file:".length);
-	if (path === "" || path.startsWith("/") || path.startsWith("~")) return t;
-	const parts = d.split("/");
-	let rest = path;
-	for (;;) {
-		if (rest.startsWith("./")) rest = rest.slice(2);
-		else if (rest.startsWith("../") && parts.length > 1 && parts[parts.length - 1] !== "~" && parts[parts.length - 1] !== "") { parts.pop(); rest = rest.slice(3); }
-		else break;
-	}
-	return "file:" + parts.join("/") + "/" + rest;
-}
 
 function withRuns(blocks, dir) {
 	const runs = (text) => {
@@ -477,8 +460,8 @@ function withRuns(blocks, dir) {
 		return r;
 	};
 	for (const b of blocks) {
-		if (b.kind === "para") b.runs = runs(b.text);
-		if (b.kind === "list") for (const item of b.items) item.runs = runs(item.text);
+		if (b.kind === "para") { b.runs = runs(b.text); b.media = mediaRefs(b.text, dir); }
+		if (b.kind === "list") for (const item of b.items) { item.runs = runs(item.text); item.media = mediaRefs(item.text, dir); }
 		if (b.kind === "table") b.cells = b.rows.map((row) => row.map((cell) => runs(cell)));
 	}
 	return blocks;

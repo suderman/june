@@ -2,9 +2,12 @@
 // the daemon's WebSocket listener at /runner with its device token, names itself and says what it can do; nothing
 // listens on the runner host. Over that one connection:
 //
-// - the daemon sends the owner of a task one of four commands on it (RUNNER_OPS): stop a running task, or reassign,
+// - the daemon sends the owner of a task one of four commands on it (OWNER_OPS): stop a running task, or reassign,
 //   reschedule or remove prerequisites from one. The runner runs the same checks and org-edit commands June runs on her
-//   own host's tasks, against its own copy of Org, and answers. Nothing else can be asked of it.
+//   own host's tasks, against its own copy of Org, and answers.
+// - the daemon asks for a media file a task or session names (read-media, src/media.ts): only a media type, only from
+//   the runner's Org, runtime and media folders, checked again on the runner, up to REMOTE_MEDIA_MAX. Nothing else can
+//   be asked of it.
 // - the runner carries its run log (src/runlog.ts), which the daemon keeps in a mirror under the same log ID and
 //   sequence numbers, for the run-log subscriptions (src/subscriptions.ts);
 // - the daemon pushes quota snapshots, and answers a runner's quota-refresh with a fresh one.
@@ -18,8 +21,11 @@ import { type RunEvent, mirrorFile, mirrorPosition, mirrorRunEvents } from "./ru
 import type { Logger } from "./runtime.ts";
 
 export const RUNNER_PROTOCOL = 1;
+/** The commands on a task's owner (src/runner-link.ts ownerCommands). */
+export const OWNER_OPS = ["stop-task", "reassign-task", "reschedule-task", "remove-dependencies"] as const;
+export type OwnerOp = (typeof OWNER_OPS)[number];
 /** The commands a runner may be sent, by the name each takes on the wire. */
-export const RUNNER_OPS = ["stop-task", "reassign-task", "reschedule-task", "remove-dependencies"] as const;
+export const RUNNER_OPS = [...OWNER_OPS, "read-media"] as const;
 export type RunnerOp = (typeof RUNNER_OPS)[number];
 /** What a runner may say it can do: the commands, and carrying its run log and taking quota snapshots. */
 export const RUNNER_CAPABILITIES: readonly string[] = [...RUNNER_OPS, "run-log", "quota"];
@@ -87,7 +93,7 @@ export type RunnerHub = {
 };
 
 /** How long each command may take on the owner: a stop waits for the worker to settle. */
-const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000 };
+const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000 };
 
 export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 	const { log } = options;
