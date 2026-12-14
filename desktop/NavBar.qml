@@ -36,6 +36,9 @@ Item {
   property var backMenu: []
   property var forwardMenu: []
   signal jump(int index)
+  // What a step that way undoes or makes again (History.qml backNote), said by the arrow.
+  property string backNote: ""
+  property string forwardNote: ""
   // A page's lens from its list: ("agents", "crew"), ("chat", "search"), ("projects", "tasks").
   signal lens(string page, string lens)
   readonly property var lenses: ({
@@ -56,6 +59,8 @@ Item {
     historyMenu.entries = entries;
     historyMenu.open();
   }
+  // B and F: the same lists from the keyboard.
+  function openHistory(dir, at) { openMenu(at, dir < 0 ? "back" : "forward"); }
   function openLenses(item, page) {
     const list = lenses[page];
     if (!list) return false;
@@ -98,8 +103,8 @@ Item {
   }
 
   readonly property var arrows: ({
-    back: { kind: "back", tip: "Back (b, Alt+b, Alt+←) · hold or right-click for the list", nav: "back" },
-    forward: { kind: "forward", tip: "Forward (f, Alt+f, Alt+→) · hold or right-click for the list", nav: "forward" },
+    back: { kind: "back", tip: (bar.backNote !== "" ? "Back, which " + bar.backNote : "Back") + " (b, Alt+b, Alt+←) · B, hold or right-click for the list", nav: "back" },
+    forward: { kind: "forward", tip: (bar.forwardNote !== "" ? "Forward, which " + bar.forwardNote : "Forward") + " (f, Alt+f, Alt+→) · F, hold or right-click for the list", nav: "forward" },
   })
   function enabledNav(nav) { return nav === "back" ? canBack : nav === "forward" ? canForward : true; }
   function pick(item) {
@@ -179,7 +184,7 @@ Item {
               hoverEnabled: true
               cursorShape: pill.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
               acceptedButtons: Qt.LeftButton | Qt.RightButton
-              onClicked: mouse => { if (mouse.button === Qt.RightButton) bar.hold(pill, pill.item); else bar.pick(pill.item); }
+              onClicked: mouse => { if (mouse?.button === Qt.RightButton) bar.hold(pill, pill.item); else bar.pick(pill.item); }
               onPressAndHold: mouse => { if (pill.arrow || bar.lenses[pill.item.page ?? ""]) bar.hold(pill, pill.item); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
             }
             ToolTip.visible: pillHover.containsMouse
@@ -267,7 +272,7 @@ Item {
       hoverEnabled: true
       cursorShape: slot.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
       acceptedButtons: Qt.LeftButton | Qt.RightButton
-      onClicked: mouse => { if (mouse.button === Qt.RightButton) bar.hold(slot, slot.modelData); else bar.pick(slot.modelData); }
+      onClicked: mouse => { if (mouse?.button === Qt.RightButton) bar.hold(slot, slot.modelData); else bar.pick(slot.modelData); }
       onPressAndHold: mouse => { if (slot.modelData.nav || bar.lenses[slot.modelData.page ?? ""]) bar.hold(slot, slot.modelData); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
     }
 

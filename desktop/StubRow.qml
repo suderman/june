@@ -19,6 +19,8 @@ Item {
   property real artSize: 28
   property string stamp: ""
   property bool stateKey: ["TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE"].includes(stamp)
+  // An agent is at the row's task right now: its PROG key flashes (StateKey.qml).
+  property bool working: false
   property string quote: ""
   property bool overdue: false
   property bool first: false
@@ -68,6 +70,7 @@ Item {
     y: Math.round(stub.firstCap)
     size: 22
     orgState: stub.stamp
+    working: stub.working
   }
   Clanker {
     id: art

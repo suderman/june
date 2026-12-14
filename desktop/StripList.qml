@@ -451,6 +451,7 @@ ListView {
     }
     HoverHandler { id: newestHover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: { list.landing = ""; list.landOnNewest(); } }
+    property var hintPress: () => { list.landing = ""; list.landOnNewest(); }
   }
 
   // A comic panel, or the same exchange as console lines.

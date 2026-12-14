@@ -1,7 +1,7 @@
 // Back and forward (desktop/history.mjs), the rules the phone's Nav.kt keeps too.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMIT, back, boardsPlace, canBack, canForward, dayName, describe, forward, jump, menu, record, restoreBoards, same, settle, start } from "../desktop/history.mjs";
+import { LIMIT, back, boardsPlace, canBack, canForward, crossing, dayName, describe, did, forget, forward, jump, menu, moved, record, restoreBoards, same, settle, start, undone } from "../desktop/history.mjs";
 
 const at = (page, more = {}) => Object.assign({ page, floor: "activity", desk: "agenda", day: "" }, more);
 const walk = (...places) => places.reduce((h, p) => record(h, p), start());
@@ -202,4 +202,55 @@ test("June's search is one place, its words and marked hit carried along, and ba
 	);
 	assert.equal(describe(at("columns", { focus: "chat", juneSearch: "1", juneQuery: "boat" })).title, "“boat”");
 	assert.equal(describe(at("chat", { day: "2026-11-17", moment: "38039" })).detail, "Nov 17 · a moment");
+});
+
+const act = (id, key, title = "Fix it") => ({ id, key, title, did: "DONE" });
+const ids = (acts) => acts.map((a) => a.id);
+
+test("done & next is one step: back returns to the task and undoes it, forward goes on and does it again", () => {
+	const a = at("projects", { deskSheet: "id:a", title: "Fix it" }), b = at("projects", { deskSheet: "id:b", title: "Next" });
+	let h = did(walk(at("projects"), a), b, act(1, "id:a"));
+	assert.equal(h.entries.length, 3);
+	assert.equal(crossing(h, -1), "undoes DONE: Fix it");
+	const gone = back(h);
+	assert.deepEqual([gone.place.deskSheet, ids(gone.undo), ids(gone.redo)], ["id:a", [1], []]);
+	h = record(gone.history, a);
+	assert.equal(crossing(h, 1), "redoes DONE: Fix it");
+	const again = forward(h);
+	assert.deepEqual([again.place.deskSheet, ids(again.undo), ids(again.redo)], ["id:b", [], [1]]);
+	// The window settling there, and flipping back to the task by hand, keep it: only a step over it undoes it.
+	h = record(settle(again.history, b), a);
+	assert.equal(h.entries.length, 4);
+	assert.deepEqual([crossing(h, -1), crossing(record(h, b), -1)], ["", "undoes DONE: Fix it"]);
+});
+
+test("a change that moves nowhere is a step of its own, and leaving the sheet undoes nothing", () => {
+	const a = at("projects", { deskSheet: "id:a" });
+	let h = did(did(walk(at("projects"), a), a, act(1, "id:a")), a, act(2, "id:a"));
+	assert.deepEqual([h.entries.length, h.at], [4, 3]);
+	// Esc: the board is a new step, not the one before the sheet.
+	h = record(h, at("projects"));
+	assert.deepEqual([h.entries.length, h.at], [5, 4]);
+	const sheet = back(h);
+	assert.deepEqual([sheet.place.deskSheet, sheet.undo], ["id:a", []]);
+	const one = back(sheet.history);
+	assert.deepEqual([one.place.deskSheet, ids(one.undo)], ["id:a", [2]]);
+	// The menu says what each place past a change undoes, and a jump over several takes them newest first.
+	assert.deepEqual(menu(sheet.history, -1).map((m) => m.detail.split(":")[0].split(" ")[0]), ["", "undoes", "undoes"]);
+	assert.deepEqual(ids(jump(h, 0).undo), [2, 1]);
+	assert.deepEqual(ids(jump(jump(h, 0).history, 4).redo), [1, 2]);
+});
+
+test("an undo of its own is the step back, a refused change is no step, and a task's new key follows it", () => {
+	const a = at("projects", { deskSheet: "a" });
+	const h = did(walk(at("projects"), a), a, act(1, "a"));
+	assert.deepEqual([undone(h, "a").at, undone(h, "a").entries.length], [1, 3], "forward makes it again");
+	// Undone from the next task's sheet (the toast), the window stays there and the change is forgotten.
+	const on = did(walk(a), at("projects", { deskSheet: "b" }), act(1, "a"));
+	assert.deepEqual([undone(on, "a").at, crossing(undone(on, "a"), -1)], [1, ""]);
+	assert.equal(undone(on, "other"), on);
+	assert.deepEqual([forget(h, [1]).entries.length, forget(h, [1]).at], [2, 1]);
+	assert.deepEqual([forget(on, [1]).entries.length, forget(on, [1]).entries[1].act], [2, undefined]);
+	const m = moved(h, "a", "id:n");
+	assert.deepEqual(m.entries.map((e) => [e.deskSheet, e.act?.key]), [[undefined, undefined], ["id:n", undefined], ["id:n", "id:n"]]);
 });

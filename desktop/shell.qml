@@ -35,6 +35,7 @@ import "draft.mjs" as Draft
 import "outbox.mjs" as Outbox
 import "readcache.mjs" as Cache
 import "board.mjs" as Board
+import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
 import "history.mjs" as Hist
 
@@ -551,25 +552,60 @@ ShellRoot {
   readonly property var watchedIds: (view.state.follows ?? []).map(f => f.id)
   function watchTask(key, on) {
     const id = rid();
-    if (!send({ op: "watch", requestId: id, key: key, on: on })) { say("needs a connection"); return; }
+    if (!send({ op: "watch", requestId: id, key: key, on: on })) { say("needs a connection"); return false; }
     const h = Object.assign({}, watchHeld); h[key] = { on: on, at: Date.now() }; watchHeld = h;
     const a = Object.assign({}, watchAsks); a[id] = key; watchAsks = a;
+    return true;
   }
+  // Each change the user makes to a task, with what puts it back (board.mjs actOf): what editTask answers, for the
+  // window it was made in to keep as a step of its history (History.qml did); null when it has no way back, and
+  // { undone: key } for a change that is itself an undo. ACTSOUT holds the ones not yet saved, by task: refused, their
+  // windows forget them.
+  property int actSeq: 0
+  property var actsOut: ({})
+  signal actsLost(var ids)
+  signal taskMoved(string from, string to)
+  function taskNow(key) { return Board.applyEntry(Board.findTask(Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}), key), pendingEdits[key], ""); }
   function editTask(key, change) {
-    if (change.action === "watch") { watchTask(key, change.on === true); return; }
+    const act = Board.actOf(change, taskNow(key), key, ++actSeq);
+    if (!makeEdit(key, change)) return null;
+    if (change.undo) return { undone: key };
+    if (act && pendingEdits[key]) { const o = Object.assign({}, actsOut); o[key] = (o[key] ?? []).concat([act.id]); actsOut = o; }
+    return act;
+  }
+  function settleActs(key, lost) {
+    const ids = actsOut[key] ?? [];
+    if (ids.length === 0) return;
+    const o = Object.assign({}, actsOut); delete o[key]; actsOut = o;
+    if (lost) actsLost(ids);
+  }
+  // A window's history stepped over ACTS (History.qml revert): each put back, or with AGAIN made again, unless its task
+  // has changed since, which is left as it is and said.
+  function revertActs(acts, again) {
+    const words = [];
+    for (const act of acts) {
+      const can = Board.canRevert(act, taskNow(act.key), again);
+      if (can === "there") continue;
+      if (can === "moved") { words.push("Left as it is, since it has changed: " + act.title); actsLost([act.id]); continue; }
+      words.push(makeEdit(act.key, Board.revertEdit(act, again)) ? (again ? "Again: " : "Undone: ") + act.did + " · " + act.title : "Not " + (again ? "done again" : "undone") + " without a connection: " + act.title);
+    }
+    if (words.length > 0) say(words.join("\n"));
+  }
+  // Makes CHANGE, or puts it behind the one on its way; whether it went.
+  function makeEdit(key, change) {
+    if (change.action === "watch") return watchTask(key, change.on === true);
+    if (change.action === "restore") return restoreTask(change.file, change.heading);
     const held = pendingEdits[key];
     if (held && !held.done) {
       const next = Object.assign({}, pendingEdits);
       next[key] = Object.assign({}, held, { queue: Board.enqueue(held.queue ?? [], change) });
       setPending(next);
-      return;
+      return true;
     }
     // As shown: a saved edit the board has yet to carry counts.
-    const task = Board.applyEntry(Board.findTask(Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}), key), held, "");
-    // A state change or handoff can be put back, as board.mjs undoOf says.
-    const undo = Board.undoOf(change, task);
+    const undo = change.undo ? null : Board.undoOf(change, taskNow(key));
     // A saved edit the board has yet to show stays drawn under the new one.
-    sendEdit(key, change, held ? (held.applied ?? []).concat([held.change]) : [], [], undo);
+    return sendEdit(key, change, held ? (held.applied ?? []).concat([held.change]) : [], [], undo);
   }
   function sendEdit(key, change, applied, queue, undo) {
     const id = rid();
@@ -579,11 +615,13 @@ ShellRoot {
       setPending(next);
       // Offline the boards edit nothing and queue nothing: an edit made hours late could undo newer work.
       taskNotice = { key: key, text: "needs a connection", pending: "", from: "", undo: null };
-      return;
+      settleActs(key, true);
+      return false;
     }
     next[key] = { applied: applied, change: change, queue: queue, id: id, done: false, at: Date.now(), undo: undo };
     setPending(next);
     taskNotice = { key: key, text: "", pending: id, from: "", undo: null };
+    return true;
   }
   function pendingById(id) {
     for (const key in pendingEdits) if (key !== "seen" && pendingEdits[key].id === id) return key;
@@ -1298,9 +1336,10 @@ ShellRoot {
     if (send({ op: "archived", requestId: id })) archivedPendingId = id;
   }
   function restoreTask(file, heading) {
-    if (!archiveSupported) { say("restoring needs a connection to a newer June"); return; }
+    if (!archiveSupported) { say("restoring needs a connection to a newer June"); return false; }
     const id = rid();
-    if (send({ op: "unarchive", requestId: id, file: file, heading: heading })) { const a = Object.assign({}, restoreAsks); a[id] = true; restoreAsks = a; }
+    if (send({ op: "unarchive", requestId: id, file: file, heading: heading })) { const a = Object.assign({}, restoreAsks); a[id] = true; restoreAsks = a; return true; }
+    return false;
   }
   // A blocked session's permission prompt answered from the floor (src/answer.ts): REQUEST is the need's
   // { host, terminal, expect }. The daemon presses the key only while that prompt is still on the session's screen.
@@ -1508,6 +1547,10 @@ ShellRoot {
       delete next[key];
       const rest = Board.nextQueued(held.change, held.queue ?? []);
       setPending(next);
+      if (reply.from) {
+        if (actsOut[key]) { const o = Object.assign({}, actsOut); o[reply.key] = o[key]; delete o[key]; actsOut = o; }
+        taskMoved(reply.from, reply.key);
+      }
       // What was tapped meanwhile goes next, against what this one wrote.
       if (rest.length > 0) {
         sendEdit(reply.key, rest[0], (held.applied ?? []).concat([held.change]), rest.slice(1), held.undo);
@@ -1520,6 +1563,7 @@ ShellRoot {
       }
       next[reply.key] = Object.assign({}, held, { queue: [], done: true, at: Date.now() }, reply.from ? { from: reply.from } : {});
       setPending(Object.assign({}, next));
+      settleActs(reply.key, false);
       // A reply saved without the resume or close it asked for says so, and stays until the next edit.
       taskNotice = { key: reply.key, from: reply.from ?? "", text: reply.warning || "saved", pending: "", undo: reply.warning ? null : held.undo };
       if (!reply.warning) noticeFade.restart();
@@ -1578,6 +1622,7 @@ ShellRoot {
     if (reply.type === "error" && reply.requestId !== undefined && pendingById(reply.requestId) !== "") {
       const key = pendingById(reply.requestId);
       dropPending([key]);
+      settleActs(key, true);
       taskNotice = { key: key, text: reply.message, pending: "", from: "", undo: null };
       return;
     }
@@ -1889,6 +1934,8 @@ ShellRoot {
       place: window.place
       layout: boardsPaper.fits ? "wide" : "narrow"
       onRestore: p => window.goTo(p)
+      onRevert: (acts, again) => root.revertActs(acts, again)
+      changes: root
     }
     // Back or forward to P: the page, then the boards, June's day and the session.
     function goTo(p) {
@@ -1925,23 +1972,31 @@ ShellRoot {
       if (h.kind === "artifact" || h.kind === "file") preview.show(h.item);
       else if (h.kind === "link" && h.url && root.openLink(h.url)) root.hide();
       else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
+      else if (h.kind === "press") h.press();
     }
     function altNormal(key, text) { window.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
+    // m and B, F, as the window has them (StripWindow.qml).
+    function showHints() {
+      const to = window.contentItem;
+      const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
+      const found = board ? Hints.clickables(board, to) : (list.visible && !root.pageOpen ? list.collectVisibleHints(to) : []).concat(Hints.clickables(page, to, list));
+      if (found.length === 0) { root.say("nothing to click in view"); return; }
+      const codes = KeyNav.hintLabels(found.length);
+      found.forEach((h, i) => { h.code = codes[i]; });
+      window.hints = found; window.hintTyped = "";
+    }
+    function historyMenu(delta) {
+      if ((delta < 0 ? overlayHistory.backMenu : overlayHistory.forwardMenu).length === 0) { root.say(delta < 0 ? "nowhere to go back to" : "nowhere to go forward to"); return; }
+      overlayTabBar.openHistory(delta, overlayTabBar.visible ? overlayTabBar : composer);
+    }
     function handleNormalKey(event) {
       const ev = root.keyEv(event);
       if (window.hints.length > 0) {
         event.accepted = true;
-        if (ev.key === "Escape") { window.clearHints(); return; }
-        if (event.key === Qt.Key_Backspace) { window.hintTyped = window.hintTyped.slice(0, -1); return; }
-        if (ev.text && ev.text.length === 1 && /^[a-zA-Z]$/.test(ev.text)) {
-          const next = window.hintTyped + ev.text.toLowerCase();
-          const m = KeyNav.matchHint(window.hints, next);
-          if (m.kind === "exact") { window.clearHints(); window.activateHint(m.hint); }
-          else if (m.kind === "prefix") window.hintTyped = next;
-          else window.clearHints();
-          return;
-        }
+        const r = KeyNav.typeHint(window.hints, window.hintTyped, ev);
+        if (!r.done) { window.hintTyped = r.typed; return; }
         window.clearHints();
+        window.activateHint(r.hint);
         return;
       }
       if (!root.overlayHelp && !root.overlayLeader && !preview.open) {
@@ -1953,6 +2008,7 @@ ShellRoot {
         } else if (window.activeColumn === "projects") {
           const pb = activeProjectsBoard();
           if (pb.sheetOpen && pb.handleSheetKey(ev)) { event.accepted = true; return; }
+          if (!pb.sheetOpen && pb.handleBoardKey(ev)) { event.accepted = true; return; }
         }
       }
       const res = KeyNav.dispatchNormalKey(ev, {
@@ -1961,6 +2017,7 @@ ShellRoot {
         leader: root.overlayLeader,
         helpOpen: root.overlayHelp,
         previewOpen: preview.open,
+        previewZoomed: preview.zoom > 1,
       });
       if (!res) return;
       event.accepted = true;
@@ -1971,14 +2028,7 @@ ShellRoot {
       if (res.action === "openLeader") { root.overlayLeader = true; return; }
       if (res.action === "cancelLeader") { root.overlayLeader = false; return; }
       root.overlayLeader = false;
-      if (res.action === "closePreview") { preview.close(); return; }
-      if (res.action === "previewPrev") { if (preview.paging || preview.stepping) preview.previous(); return; }
-      if (res.action === "previewNext") { if (preview.paging || preview.stepping) preview.next(); return; }
-      if (res.action === "previewScroll") { preview.scrollStep(res.delta); return; }
-      if (res.action === "previewPage") { preview.scrollPage(res.delta); return; }
-      if (res.action === "previewBottomTop") { preview.toggleBottomTop(); return; }
-      if (res.action === "previewCopy") { if (preview.kind === "artifact" && preview.what?.text) { Quickshell.clipboardText = preview.what.text; root.say("copied"); } return; }
-      if (res.action === "previewExternal") { if (preview.kind !== "artifact" && preview.what?.url) { preview.close(); Qt.openUrlExternally(preview.what.url); } return; }
+      if (preview.run(res)) return;
       if (res.action === "enterInsert") { window.enterInsert(); return; }
       // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
       if (window.activeColumn === "chat" && overlayFind.visible && overlayFind.searching) {
@@ -2060,22 +2110,21 @@ ShellRoot {
         return;
       }
       if (res.action === "history") { if (res.delta < 0) overlayHistory.back(); else overlayHistory.forward(); return; }
-      if (res.action === "hint") {
-        if (list.visible) {
-          const found = list.collectVisibleHints(window.contentItem);
-          if (found.length > 0) { window.hints = found; window.hintTyped = ""; }
-          else root.say("no links or actions in view");
-        }
-        return;
-      }
+      if (res.action === "hint") { window.showHints(); return; }
+      if (res.action === "historyMenu") { window.historyMenu(res.delta); return; }
+      if (res.action === "helpScroll") { keyOverlay.scrollHelp(res.delta); return; }
       if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
       if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
       if (res.action === "today") { root.backToToday(); return; }
       if (res.action === "undo") {
-        if (root.taskNotice?.undo && root.taskNotice?.key) root.editTask(root.taskNotice.key, root.taskNotice.undo);
+        if (root.taskNotice?.undo && root.taskNotice?.key) overlayHistory.did(root.editTask(root.taskNotice.key, root.taskNotice.undo));
         return;
       }
-      if (res.action === "attach") { filePicker.open(); return; }
+      if (res.action === "attach") {
+        const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
+        if (!board || !board.attachToTask()) filePicker.open();
+        return;
+      }
       root.runLeaderCommand(res.action, res.app ?? "", true);
     }
 
@@ -2307,7 +2356,7 @@ ShellRoot {
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
             dispatch: root.agentsBoard?.dispatch ?? null
             pending: root.pendingEdits
-            onEdit: (key, change) => root.editTask(key, change)
+            onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
             headings: root.headings
             threadSource: root
             replyAttach: root.replyAttach
@@ -2346,7 +2395,7 @@ ShellRoot {
             dispatch: root.agentsBoard?.dispatch ?? null
             roster: root.rosterCards
             pending: root.pendingEdits
-            onEdit: (key, change) => root.editTask(key, change)
+            onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
             headings: root.headings
             threadSource: root
             replyAttach: root.replyAttach
@@ -2437,6 +2486,8 @@ ShellRoot {
             onBack: overlayHistory.back()
             onForward: overlayHistory.forward()
             backMenu: overlayHistory.backMenu
+            backNote: overlayHistory.backNote
+            forwardNote: overlayHistory.forwardNote
             forwardMenu: overlayHistory.forwardMenu
             onJump: i => overlayHistory.jump(i)
             onLens: (page, lens) => window.openLens(page, lens)
@@ -2564,7 +2615,7 @@ ShellRoot {
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
     dispatch: root.agentsBoard?.dispatch ?? null
     pending: root.pendingEdits
-    onEdit: (key, change) => root.editTask(key, change)
+    onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
     headings: root.headings
     threadSource: root
     replyAttach: root.replyAttach
@@ -2617,7 +2668,7 @@ ShellRoot {
     dispatch: root.agentsBoard?.dispatch ?? null
     roster: root.rosterCards
     pending: root.pendingEdits
-    onEdit: (key, change) => root.editTask(key, change)
+    onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
     headings: root.headings
     threadSource: root
     replyAttach: root.replyAttach
@@ -2660,6 +2711,7 @@ ShellRoot {
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
       onPage: n => root.overlayPageKey(n)
+      onEdited: act => overlayHistory.did(act)
       onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
       onMove: delta => window.moveFrom("terminal", delta)
       helpOpen: root.overlayHelp
@@ -2690,6 +2742,7 @@ ShellRoot {
       fontSize: root.terminalFontSize
       onZoom: step => root.zoomTerminal(step)
       onPage: n => root.overlayPageKey(n)
+      onEdited: act => overlayHistory.did(act)
       onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
       onMove: delta => window.moveFrom("editor", delta)
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
@@ -2712,10 +2765,11 @@ ShellRoot {
       id: preview
       anchors.fill: parent
       onExternal: url => { preview.close(); Qt.openUrlExternally(url); }
-      onCopyText: text => Quickshell.clipboardText = text
+      onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
     }
 
     KeyOverlay {
+      id: keyOverlay
       anchors.fill: parent
       leader: root.overlayLeader
       helpOpen: root.overlayHelp
@@ -2723,7 +2777,7 @@ ShellRoot {
       hintTyped: window.hintTyped
       surface: "overlay"
       column: root.terminalOpen ? "terminal" : window.activeColumn
-      sheet: window.activeColumn === "agents" ? window.activeAgentsBoard().activeSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().activeSheet : ""
+      sheet: preview.open ? "preview" : root.terminalOpen ? terminalOverlay.helpSheet : window.activeColumn === "agents" ? window.activeAgentsBoard().helpSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().helpSheet : ""
       onCloseHelp: root.overlayHelp = false
     }
   }

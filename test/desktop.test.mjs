@@ -1953,7 +1953,8 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(K.dispatchNormalKey({ text: "j" }, { surface: "window", previewOpen: true }), { action: "previewScroll", delta: 1 });
 	assert.deepEqual(K.dispatchNormalKey({ text: "Z", shift: true }, { surface: "window", previewOpen: true }), { action: "previewBottomTop" });
 	assert.deepEqual(K.dispatchNormalKey({ text: "o" }, { surface: "window", column: "agents" }), { action: "fold" });
-	assert.equal(K.helpSections("window", "agents", "task")[0].title, "Task docket · Navigate");
+	assert.equal(K.helpSections("window", "agents", "task")[0].title, "Task sheet · Move");
+	assert.equal(K.helpSections("window", "agents", "document")[0].title, "Reading a document");
 	assert.equal(K.helpSections("window", "agents", "host")[0].title, "Host page");
 	const td = K.taskDetailItems({ renamable: true, hasAsked: false, earlierCount: 3, editable: true, stateCount: 4, assignable: true, assignCount: 5 });
 	assert.deepEqual(td.map(x => x.key), ["title", "entry:0", "entry:1", "entry:2", "reply", "moveTo", "handTo", "schedule", "deadline"]);
@@ -1981,6 +1982,25 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	// The desk tab lists the properties after the text, so j and k walk on into them (Jon, 2026-12-14).
 	assert.deepEqual(tv({ view: "task", viewCount: 2, propCount: 2 }), ["ticket", "row:0", "row:1", "prop:0", "prop:1"]);
 	assert.deepEqual(tv({ view: "dialog", propCount: 2 }).filter(k => k.startsWith("prop")), []);
+
+	// The thread's messages are stops, each of the user's starting a turn for [ and ]; a folded middle is one stop, and
+	// once open its messages are too, with the way to fold them again after them.
+	const said = ["you", "work", "agent", "you", "agent", "you", "agent"].map((kind, i) => ({ kind, key: i }));
+	const middle = { from: 2, to: 5, hidden: 3 };
+	assert.deepEqual(K.threadStops(said, middle, false).map(x => x.key), ["msg:0", "msg:1", "middle", "msg:5", "msg:6"]);
+	assert.deepEqual(K.threadStops(said, middle, true).map(x => x.key), ["msg:0", "msg:1", "msg:2", "msg:3", "msg:4", "middle", "msg:5", "msg:6"]);
+	const floor = K.taskDetailItems({ view: "dialog", runCount: 2, threadMore: true, thread: K.threadStops(said, middle, false), live: true, editable: true });
+	assert.deepEqual(floor.map(x => x.key), ["ticket", "run", "more", "msg:0", "msg:1", "middle", "msg:5", "msg:6", "live", "reply"]);
+	const walk = [];
+	for (let i = 0, next; walk.length < 20; i = next) { next = K.stepGroup(floor, i, 1); if (next === i) break; walk.push(floor[next].key); }
+	assert.deepEqual(walk, ["run", "more", "msg:0", "msg:5", "live", "reply"]);
+	assert.deepEqual(K.taskDetailItems({ view: "dialog", runCount: 2, runsOpen: true }).map(x => x.key), ["ticket", "run", "run:0", "run:1"]);
+	// Typing a hint's letters: more to come, the one meant, a letter taken back, and anything else cancels.
+	const letters = [{ code: "a" }, { code: "sd" }, { code: "sf" }];
+	assert.deepEqual(K.typeHint(letters, "", { text: "s" }), { typed: "s" });
+	assert.deepEqual(K.typeHint(letters, "s", { text: "F" }), { done: true, hint: letters[2] });
+	assert.deepEqual(K.typeHint(letters, "s", { key: "Backspace" }), { typed: "" });
+	assert.deepEqual(K.typeHint(letters, "s", { text: "1" }), { done: true });
 
 	// Continuous horizontal navigation across columns + visual section bars.
 	// h and l walk the pages as the navbar lays them out, keeping each page's lens (Jon, 2026-12-10); [ and ] step lenses.

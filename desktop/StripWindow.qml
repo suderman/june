@@ -9,6 +9,7 @@ import QtQuick.Controls
 import Quickshell
 import "desktop.mjs" as Desktop
 import "board.mjs" as Board
+import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
 import "history.mjs" as Hist
 
@@ -136,22 +137,33 @@ FloatingWindow {
     if (h.kind === "artifact" || h.kind === "file") preview.show(h.item);
     else if (h.kind === "link" && h.url) win.shell.openLink(h.url, true);
     else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
+    else if (h.kind === "press") h.press();
+  }
+  // m: a letter on everything a click works in the column that has the keys (hints.mjs), or on June's, her strip's own
+  // links, files and tools with what is around it.
+  function showHints() {
+    const to = win.contentItem;
+    const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
+    const found = board ? Hints.clickables(board, to) : (strip.visible && !win.shell.pageOpen ? strip.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
+    if (found.length === 0) { win.shell.say("nothing to click in view"); return; }
+    const codes = KeyNav.hintLabels(found.length);
+    found.forEach((h, i) => { h.code = codes[i]; });
+    win.hints = found; win.hintTyped = "";
+  }
+  // B and F: the list of places that way.
+  function historyMenu(delta) {
+    if ((delta < 0 ? windowHistory.backMenu : windowHistory.forwardMenu).length === 0) { win.shell.say(delta < 0 ? "nowhere to go back to" : "nowhere to go forward to"); return; }
+    const bar = win.layout.columns ? wideNav : tabBar;
+    bar.openHistory(delta, bar);
   }
   function handleNormalKey(event) {
     const ev = win.shell.keyEv(event);
     if (win.hints.length > 0) {
       event.accepted = true;
-      if (ev.key === "Escape") { win.clearHints(); return; }
-      if (event.key === Qt.Key_Backspace) { win.hintTyped = win.hintTyped.slice(0, -1); return; }
-      if (ev.text && ev.text.length === 1 && /^[a-zA-Z]$/.test(ev.text)) {
-        const next = win.hintTyped + ev.text.toLowerCase();
-        const m = KeyNav.matchHint(win.hints, next);
-        if (m.kind === "exact") { win.clearHints(); win.activateHint(m.hint); }
-        else if (m.kind === "prefix") win.hintTyped = next;
-        else win.clearHints();
-        return;
-      }
+      const r = KeyNav.typeHint(win.hints, win.hintTyped, ev);
+      if (!r.done) { win.hintTyped = r.typed; return; }
       win.clearHints();
+      win.activateHint(r.hint);
       return;
     }
     if (!win.helpOpen && !win.leader && !preview.open) {
@@ -163,6 +175,7 @@ FloatingWindow {
       } else if (win.activeColumn === "projects") {
         const pb = activeProjectsBoard();
         if (pb.sheetOpen && pb.handleSheetKey(ev)) { event.accepted = true; return; }
+        if (!pb.sheetOpen && pb.handleBoardKey(ev)) { event.accepted = true; return; }
       }
     }
     const res = KeyNav.dispatchNormalKey(ev, {
@@ -171,6 +184,7 @@ FloatingWindow {
       leader: win.leader,
       helpOpen: win.helpOpen,
       previewOpen: preview.open,
+      previewZoomed: preview.zoom > 1,
     });
     if (!res) return;
     event.accepted = true;
@@ -181,14 +195,7 @@ FloatingWindow {
     if (res.action === "openLeader") { win.leader = true; return; }
     if (res.action === "cancelLeader") { win.leader = false; return; }
     win.leader = false;
-    if (res.action === "closePreview") { preview.close(); return; }
-    if (res.action === "previewPrev") { if (preview.paging || preview.stepping) preview.previous(); return; }
-    if (res.action === "previewNext") { if (preview.paging || preview.stepping) preview.next(); return; }
-    if (res.action === "previewScroll") { preview.scrollStep(res.delta); return; }
-    if (res.action === "previewPage") { preview.scrollPage(res.delta); return; }
-    if (res.action === "previewBottomTop") { preview.toggleBottomTop(); return; }
-    if (res.action === "previewCopy") { if (preview.kind === "artifact" && preview.what?.text) { Quickshell.clipboardText = preview.what.text; win.shell.say("copied"); } return; }
-    if (res.action === "previewExternal") { if (preview.kind !== "artifact" && preview.what?.url) { preview.close(); Qt.openUrlExternally(preview.what.url); } return; }
+    if (preview.run(res)) return;
     // Insert mode goes to the column's own field: the desk's find or capture, else the compose bar.
     if (res.action === "enterInsert") { if (win.activeColumn === "projects" || win.activeColumn === "agents") win.focusFind(win.activeColumn); else win.enterInsert(); return; }
     // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
@@ -271,24 +278,23 @@ FloatingWindow {
       return;
     }
     if (res.action === "history") { if (res.delta < 0) windowHistory.back(); else windowHistory.forward(); return; }
-    if (res.action === "hint") {
-      if (strip.visible) {
-        const found = strip.collectVisibleHints(win.contentItem);
-        if (found.length > 0) { win.hints = found; win.hintTyped = ""; }
-        else win.shell.say("no links or actions in view");
-      }
-      return;
-    }
+    if (res.action === "hint") { win.showHints(); return; }
+    if (res.action === "historyMenu") { win.historyMenu(res.delta); return; }
+    if (res.action === "helpScroll") { keyOverlay.scrollHelp(res.delta); return; }
     // On the desk, / goes to its find field too.
     if (res.action === "search" && (win.activeColumn === "projects" || win.activeColumn === "agents")) { win.focusFind(win.activeColumn); return; }
     if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
     if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
     if (res.action === "today") { win.shell.backToToday(); return; }
     if (res.action === "undo") {
-      if (win.shell.taskNotice?.undo && win.shell.taskNotice?.key) win.shell.editTask(win.shell.taskNotice.key, win.shell.taskNotice.undo);
+      if (win.shell.taskNotice?.undo && win.shell.taskNotice?.key) windowHistory.did(win.shell.editTask(win.shell.taskNotice.key, win.shell.taskNotice.undo));
       return;
     }
-    if (res.action === "attach") { windowPicker.open(); return; }
+    if (res.action === "attach") {
+      const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
+      if (!board || !board.attachToTask()) windowPicker.open();
+      return;
+    }
     win.shell.runLeaderCommand(res.action, res.app ?? "", false);
   }
 
@@ -383,6 +389,8 @@ FloatingWindow {
     place: win.place
     layout: win.layout.columns ? "wide" : "narrow"
     onRestore: p => win.goTo(p)
+    onRevert: (acts, again) => win.shell.revertActs(acts, again)
+    changes: win.shell
   }
   function goTo(p) {
     if (p.page === "terminal") {
@@ -627,7 +635,7 @@ FloatingWindow {
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
-    onEdit: (key, change) => win.shell.editTask(key, change)
+    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
     headings: win.shell.headings
     threadSource: win.shell
     replyAttach: win.shell.replyAttach
@@ -667,7 +675,7 @@ FloatingWindow {
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
-    onEdit: (key, change) => win.shell.editTask(key, change)
+    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
     headings: win.shell.headings
     threadSource: win.shell
     replyAttach: win.shell.replyAttach
@@ -819,6 +827,8 @@ FloatingWindow {
       onBack: windowHistory.back()
       onForward: windowHistory.forward()
       backMenu: windowHistory.backMenu
+      backNote: windowHistory.backNote
+      forwardNote: windowHistory.forwardNote
       forwardMenu: windowHistory.forwardMenu
       onJump: i => windowHistory.jump(i)
       onLens: (page, lens) => win.openLens(page, lens)
@@ -877,7 +887,7 @@ FloatingWindow {
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
-    onEdit: (key, change) => win.shell.editTask(key, change)
+    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
     headings: win.shell.headings
     threadSource: win.shell
     replyAttach: win.shell.replyAttach
@@ -916,7 +926,7 @@ FloatingWindow {
     notice: win.shell.taskNotice
     dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
-    onEdit: (key, change) => win.shell.editTask(key, change)
+    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
     headings: win.shell.headings
     threadSource: win.shell
     replyAttach: win.shell.replyAttach
@@ -957,6 +967,8 @@ FloatingWindow {
     onBack: windowHistory.back()
     onForward: windowHistory.forward()
     backMenu: windowHistory.backMenu
+    backNote: windowHistory.backNote
+    forwardNote: windowHistory.forwardNote
     forwardMenu: windowHistory.forwardMenu
     onJump: i => windowHistory.jump(i)
     onLens: (page, lens) => win.openLens(page, lens)
@@ -1001,6 +1013,7 @@ FloatingWindow {
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
     onPage: n => win.pageKey(n)
+    onEdited: act => windowHistory.did(act)
     onHistory: d => { if (d < 0) windowHistory.back(); else windowHistory.forward(); }
     onMove: delta => win.moveFrom("terminal", delta)
     helpOpen: win.helpOpen
@@ -1026,6 +1039,7 @@ FloatingWindow {
     fontSize: win.shell.terminalFontSize
     onZoom: step => win.shell.zoomTerminal(step)
     onPage: n => win.pageKey(n)
+    onEdited: act => windowHistory.did(act)
     onHistory: d => { if (d < 0) windowHistory.back(); else windowHistory.forward(); }
     onMove: delta => win.moveFrom("editor", delta)
     onOpenLink: url => win.shell.openLink(url, true)
@@ -1041,10 +1055,11 @@ FloatingWindow {
     id: preview
     anchors.fill: parent
     onExternal: url => { preview.close(); Qt.openUrlExternally(url); }
-    onCopyText: text => Quickshell.clipboardText = text
+    onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
   }
 
   KeyOverlay {
+    id: keyOverlay
     anchors.fill: parent
     leader: win.leader
     helpOpen: win.helpOpen
@@ -1052,7 +1067,7 @@ FloatingWindow {
     hintTyped: win.hintTyped
     surface: "window"
     column: win.shell.windowTerminalOpen ? "terminal" : win.activeColumn
-    sheet: win.activeColumn === "agents" ? win.activeAgentsBoard().activeSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().activeSheet : ""
+    sheet: preview.open ? "preview" : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
     onCloseHelp: win.helpOpen = false
   }
 

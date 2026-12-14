@@ -89,6 +89,24 @@ Item {
     if (kind === "text" || kind === "artifact") scrollBy(delta * Math.max(160, wordsFlick.height * 0.85));
     else if (delta > 0) next(); else previous();
   }
+  // NORMAL's keys while it is open (keys.mjs dispatchNormalKey with previewOpen): whether RES was one of them.
+  function run(res) {
+    if (!res) return false;
+    switch (res.action) {
+    case "closePreview": close(); return true;
+    case "previewPrev": if (paging || stepping) previous(); return true;
+    case "previewNext": if (paging || stepping) next(); return true;
+    case "previewScroll": scrollStep(res.delta); return true;
+    case "previewPage": scrollPage(res.delta); return true;
+    case "previewBottomTop": toggleBottomTop(); return true;
+    case "previewZoom": zoomBy(res.delta > 0 ? 1.4 : 1 / 1.4, 0, 0, 0, 0); return true;
+    case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
+    case "previewFit": fit(); return true;
+    case "previewCopy": if (kind === "artifact" && what.text) copyText(what.text); return true;
+    case "previewExternal": if (kind !== "artifact" && what?.url) { const url = what.url; close(); external(url); } return true;
+    }
+    return false;
+  }
   function toggleBottomTop() {
     if (kind !== "text" && kind !== "artifact") return;
     const maxY = Math.max(0, wordsFlick.contentHeight - wordsFlick.height);

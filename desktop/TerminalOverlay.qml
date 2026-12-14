@@ -11,6 +11,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
 import Quickshell
+import "hints.mjs" as Hints
+import "keys.mjs" as KeyNav
 import "terminal.mjs" as Terms
 import "board.mjs" as Board
 
@@ -62,6 +64,8 @@ Item {
   signal buffer(string name, bool save)
   // The editor toolbar's buffer commands, by name (june-terminal-commands).
   signal editorCommand(string name)
+  // A change made on the task sheet here (shell.qml editTask's answer), for the window's history.
+  signal edited(var act)
   readonly property var shownBuffer: buffers.find(b => b.current) ?? null
   property string bufferQuery: ""
   readonly property var bufferPicks: buffers.filter(b => { const q = bufferQuery.trim().toLowerCase(); return q === "" || (b.name + " " + b.file).toLowerCase().includes(q); })
@@ -100,9 +104,36 @@ Item {
     case "herdr": if (current) external(current.target.host, current.target.terminal, current.target.link); break;
     case "closePane": if ((pane?.stream?.attached ?? false) && !closing) confirming = true; break;
     case "help": help(); break;
+    case "hint": showHints(); break;
     case "leave": close(); break;
     }
   }
+  // m: a letter on everything clickable, on the task sheet while it is up, else on the terminal's own line. They take the
+  // keys until one is typed, then give them back first, so what it does may move them.
+  property var hints: []
+  property string hintTyped: ""
+  readonly property string helpSheet: taskKey !== "" ? detailPage.helpSheet : ""
+  function showHints() {
+    const found = Hints.clickables(taskKey !== "" ? taskSheet : card, overlay);
+    if (found.length === 0) return;
+    const codes = KeyNav.hintLabels(found.length);
+    found.forEach((h, i) => { h.code = codes[i]; });
+    hints = found; hintTyped = "";
+    hintKeys.forceActiveFocus();
+  }
+  function keysBack() { if (taskKey !== "") sheetKeys.forceActiveFocus(); else focusScreen(); }
+  Item {
+    id: hintKeys
+    onActiveFocusChanged: if (!activeFocus) overlay.hints = []
+    Keys.onPressed: event => {
+      event.accepted = true;
+      const r = KeyNav.typeHint(overlay.hints, overlay.hintTyped, overlay.shell.keyEv(event));
+      if (!r.done) { overlay.hintTyped = r.typed; return; }
+      overlay.keysBack();
+      if (r.hint) r.hint.press();
+    }
+  }
+  KeyOverlay { anchors.fill: parent; hints: overlay.hints; hintTyped: overlay.hintTyped }
   signal openLink(string url)
   // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
@@ -433,7 +464,7 @@ Item {
         x: 8; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 16 - stripMore.width - 8
         spacing: 8
-        StateKey { id: stripKey; size: 18; orgState: overlay.current?.state ?? ""; anchors.verticalCenter: parent.verticalCenter }
+        StateKey { id: stripKey; size: 18; orgState: overlay.current?.state ?? ""; working: overlay.current?.status === "working"; anchors.verticalCenter: parent.verticalCenter }
         Text {
           id: stripProject
           visible: text !== ""
@@ -688,7 +719,7 @@ Item {
         const at = withTasks.findIndex(a => a.task === overlay.taskKey);
         return at >= 0 && at + 1 < withTasks.length;
       }
-      onEditTask: (key, change) => overlay.shell.editTask(key, change)
+      onEditTask: (key, change) => overlay.edited(overlay.shell.editTask(key, change))
       keyboardFocused: sheetKeys.activeFocus
       detail: overlay.shownTask !== "" ? Board.taskPage(overlay.tasks, overlay.shownTask, overlay.shell?.pendingEdits ?? ({}), overlay.shell?.agentsBoard?.user ?? "", overlay.shell?.agendaBoard?.today ?? "", Date.now(), overlay.shell?.agentsBoard?.workers ?? []) : null
       today: overlay.shell?.agendaBoard?.today ?? ""
@@ -702,7 +733,7 @@ Item {
       onOpen: link => overlay.openLink(link)
       onCopyText: text => { Quickshell.clipboardText = text; overlay.shell.say("copied"); }
       onRestoreFocus: sheetKeys.forceActiveFocus()
-      onEdit: change => overlay.shell.editTask(detail?.key ?? overlay.shownTask, change)
+      onEdit: change => overlay.edited(overlay.shell.editTask(detail?.key ?? overlay.shownTask, change))
       attach: overlay.shell?.replyAttach ?? null
       opened: overlay.taskKey !== ""
       threads: overlay.shell ?? null
@@ -715,7 +746,13 @@ Item {
     id: sheetKeys
     Keys.onPressed: event => {
       const ev = overlay.shell.keyEv(event);
+      if (overlay.helpOpen) { overlay.help(); event.accepted = true; return; }
       if (detailPage.handleKey(ev)) { event.accepted = true; return; }
+      if (!ev.ctrl && !ev.alt && ["m", "b", "f", "?"].indexOf(ev.text) >= 0) {
+        event.accepted = true;
+        if (ev.text === "m") overlay.showHints(); else if (ev.text === "?") overlay.help(); else overlay.history(ev.text === "b" ? -1 : 1);
+        return;
+      }
       if (ev.key === "Escape" || ev.text === "q") { overlay.closeTask(); event.accepted = true; }
     }
   }

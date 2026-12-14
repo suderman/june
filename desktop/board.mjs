@@ -170,7 +170,7 @@ export function deskView(agenda, opts) {
 	agenda = withPending(agenda, o.pending, o.user);
 	const working = {};
 	for (const w of o.agents?.workers ?? []) if (w.taskKey && w.status === "working") working[w.taskKey] = harnessOf(w.agent);
-	const marked = (r) => (working[r.task] ? Object.assign(r, { harness: working[r.task] }) : r);
+	const marked = (r) => (working[r.task] ? Object.assign(r, { harness: working[r.task], working: true }) : r);
 	const open = Object.keys(agenda.tasks).filter((k) => LISTS.some((l) => l[0] === agenda.tasks[k].state)).length;
 	const summary = { open, overdue: agenda.overdue.length };
 	const queued = Object.keys(agenda.tasks).filter((k) => agenda.tasks[k].state === "AUTO").length;
@@ -510,7 +510,8 @@ export function entryChanges(entry) {
 export function enqueue(queue, change) {
 	const q = (queue ?? []).slice();
 	const last = q[q.length - 1];
-	if (last && last.action === change.action && change.action !== "reply") q[q.length - 1] = change;
+	// What the replaced one expected to find is still what the next will find.
+	if (last && last.action === change.action && change.action !== "reply") q[q.length - 1] = change.expect && last.expect ? Object.assign({}, change, { expect: last.expect }) : change;
 	else q.push(change);
 	return q;
 }
@@ -551,7 +552,7 @@ export function pendingTask(task, change, user, busy) {
 		case "deadline": {
 			const field = change.action === "schedule" ? "scheduled" : "deadline";
 			if (change.when === "none") delete t[field];
-			else t[field] = keptStamp(t[field], change.when) ?? t[field];
+			else t[field] = change.stamp ?? keptStamp(t[field], change.when) ?? t[field];
 			break;
 		}
 		case "title": t.title = change.title; break;
@@ -1686,19 +1687,87 @@ export function startsAt(task, today, now) {
 /**
  * The edit that puts CHANGE back on TASK as the board shows it, or null: a state change returns to the state it left;
  * leaving AUTO for TODO or HOLD hands it to its clanker again, keeping its schedule; a handoff returns to the state it
- * came from. Leaving AUTO otherwise has no way back but a new handoff.
+ * came from. Leaving AUTO otherwise has no way back but a new handoff, and neither has finishing a repeating task, which
+ * moves its date on. A date, a title, a tick, the watch star and an archived task go back to what they were; a reply,
+ * once said, does not. UNDO marks it as one, so it is not a step of its own (history.mjs undone).
  */
 export function undoOf(change, task) {
 	const state = task?.state ?? "";
-	if (!change) return null;
-	if (state === "") return change.action === "state" ? { action: "state", state: "", undo: true } : null;
-	if (change.action === "state") {
-		if (state !== "AUTO") return { action: "state", state, undo: true };
-		if ((change.state === "TODO" || change.state === "HOLD") && task.agent && task.host) return { action: "assign", agent: task.agent, host: task.host };
-		return null;
+	if (!change || !task) return null;
+	switch (change.action) {
+		case "state":
+			if (change.state === "DONE" && [task.scheduled, task.deadline].some((s) => /\s[.+]?\+\d+[hdwmy]/.test(s ?? ""))) return null;
+			if (state !== "AUTO") return { action: "state", state, undo: true, expect: change.state || "NONE" };
+			if ((change.state === "TODO" || change.state === "HOLD") && task.agent && task.host) return { action: "assign", agent: task.agent, host: task.host, undo: true };
+			return null;
+		case "assign":
+			return state !== "AUTO" && state !== "" ? { action: "state", state, undo: true, expect: "AUTO" } : null;
+		case "schedule":
+		case "deadline": {
+			const old = change.action === "schedule" ? task.scheduled : task.deadline;
+			const queued = change.action === "schedule" && state === "AUTO";
+			if (!old) return queued ? null : { action: change.action, when: "none", undo: true };
+			// The stamp as org-edit takes it, without its weekday; a range of days or a habit's span it does not take.
+			const m = /^<(\d{4}-\d{2}-\d{2})(?: [^\s\d>+.-]+)?((?: [^<>]+)?)>$/.exec(old);
+			if (!m || m[2].indexOf("/") >= 0 || (queued && !/^(?: \d{2}:\d{2})?$/.test(m[2]))) return null;
+			return { action: change.action, when: m[1] + m[2], stamp: old, undo: true };
+		}
+		case "title": return task.title ? { action: "title", title: task.title, undo: true } : null;
+		// A box half ticked by its children goes back only with them, which one tick cannot do.
+		case "checkbox": return change.partial ? null : Object.assign({}, change, { checked: !change.checked, undo: true });
+		case "watch": return { action: "watch", on: !change.on, undo: true };
+		case "archive": return task.file ? { action: "restore", file: task.file.replace(/[^/]*$/, "archive.org"), heading: task.id ? "id:" + task.id : (task.path ?? []).concat([task.title]).join(" / "), undo: true } : null;
 	}
-	if (change.action === "assign" && state !== "AUTO") return { action: "state", state, undo: true };
 	return null;
+}
+
+// A change in a word or two, as the arrows' menu and the toast name it.
+function actWords(change) {
+	const day = (when) => when.slice(0, 16);
+	switch (change.action) {
+		case "state": return change.state || "no state";
+		case "assign": return "handed to " + change.agent;
+		case "schedule": return change.when === "none" ? "not scheduled" : "scheduled " + day(change.when);
+		case "deadline": return change.when === "none" ? "no due date" : "due " + day(change.when);
+		case "title": return "new title";
+		case "checkbox": return change.checked ? "a tick" : "an untick";
+		case "watch": return change.on ? "watched" : "not watched";
+		case "archive": return "archived";
+	}
+	return change.action;
+}
+
+/**
+ * What the user did to TASK (as the board showed it) with CHANGE, for the history to put back and make again
+ * (history.mjs did): { id, key, title, did, undo, redo, field, was, now }, or null when it has no way back. FIELD is
+ * the task's part it changed, from WAS to NOW, which canRevert checks first.
+ */
+export function actOf(change, task, key, id) {
+	const undo = change && !change.undo ? undoOf(change, task) : null;
+	if (undo === null) return null;
+	const field = { state: "state", assign: "state", schedule: "scheduled", deadline: "deadline", title: "title" }[change.action] ?? "";
+	const was = field === "" ? "" : task[field] ?? "";
+	const now = field === "" ? "" : pendingTask(task, change, "", false)[field] ?? "";
+	const redo = change.action === "state" ? Object.assign({}, change, { expect: was || "NONE" }) : change;
+	return { id, key, title: task.title ?? "", did: actWords(change), undo, redo, field, was, now };
+}
+
+/**
+ * Whether ACT can be put back, or with AGAIN made again, on TASK as it is now: "go"; "there" when it already is so; or
+ * "moved" when somebody has changed it since, which is left alone. A tick is checked by org-edit, against its words.
+ */
+export function canRevert(act, task, again) {
+	if (act.field === "") return "go";
+	if (!task) return "moved";
+	const bare = (v) => String(v ?? "").replace(/(\d{4}-\d{2}-\d{2}) [^\s\d>+.-]+/, "$1");
+	const at = bare(task[act.field]);
+	if (at === bare(again ? act.now : act.was)) return "there";
+	return at === bare(again ? act.was : act.now) ? "go" : "moved";
+}
+
+/** The edit that puts ACT back, or with AGAIN makes it again. */
+export function revertEdit(act, again) {
+	return again ? Object.assign({}, act.redo, { again: true, undo: true }) : act.undo;
 }
 
 // The boards' own notes in the user's name.

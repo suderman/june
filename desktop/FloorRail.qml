@@ -60,6 +60,7 @@ Item {
       color: head.spec.mood === "alert" ? Theme.pageInk : Theme.muted
     }
     TapHandler { onTapped: rail.picked(head.spec) }
+    property var hintPress: () => rail.picked(head.spec)
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
     SequentialAnimation on bob {

@@ -18,7 +18,7 @@ import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskEdit =
 	/** STATE "" takes the keyword off: only between no state and the plain states (TODO, HOLD, DONE). */
-	| { action: "state"; state: (typeof SETTABLE)[number] | ""; /** Putting back the last change: its reverse is allowed. */ undo?: boolean }
+	| { action: "state"; state: (typeof SETTABLE)[number] | ""; /** Putting back a change, or making it again: its reverse is allowed. */ undo?: boolean; /** The state that change left ("NONE" for none); anything else has moved on since and is left alone. */ expect?: string }
 	| { action: "assign"; agent: string; host?: string; when?: string }
 	| {
 		action: "reply";
@@ -36,8 +36,9 @@ export type TaskEdit =
 	| { action: "title"; title: string }
 	/** A DONE task to the archive.org beside its file (org-edit archive). */
 	| { action: "archive" }
-	/** Tick or untick the checklist item on LINE of the heading as the page read it (heading line 0), at REVISION. */
-	| { action: "checkbox"; line: number; text: string; checked: boolean; revision: string };
+	/** Tick or untick the checklist item on LINE of the heading as the page read it (heading line 0), at REVISION.
+	 * Putting a tick back (UNDO) takes the task's revision as the boards have it now: LINE and TEXT still have to agree. */
+	| { action: "checkbox"; line: number; text: string; checked: boolean; revision: string; undo?: boolean };
 
 // The UI offers forward moves. Undo can also use each move in reverse.
 const FLOW: Record<string, string[]> = states.boardFlow;
@@ -114,6 +115,7 @@ export class TaskEdits {
 					const from = task.state ?? "";
 					if (task.protected && (from === "" || edit.state === "")) throw new Error(`${task.file} is rebuilt by another program; only TODO or DONE can be set there`);
 					const name = (s: string) => s || "no state";
+					if (edit.expect !== undefined && edit.expect !== (from || "NONE")) throw new Error(`It is ${name(from)} now, so it is left as it is`);
 					if (!task.protected && !flows(from, edit.state, edit.undo === true)) throw new Error(`${name(from)} does not go to ${name(edit.state)}; its next states are ${next(from).filter((s) => s !== "AUTO").map(name).join(", ")}`);
 					return this.#edit("todo", file, heading, edit.state || "NONE", "--expect", from || "NONE", ...(task.protected ? ["--protected"] : []));
 				}
@@ -190,7 +192,8 @@ export class TaskEdits {
 					return this.#edit("archive", file, heading);
 				}
 				case "checkbox": {
-					const { line, text, checked, revision } = edit;
+					const { line, text, checked } = edit;
+					const revision = edit.undo === true ? task.revision ?? "" : edit.revision;
 					if (!Number.isSafeInteger(line) || line < 1 || typeof text !== "string" || typeof checked !== "boolean" || !/^[0-9a-f]{64}$/.test(String(revision)))
 						throw new Error("A tick needs the item's line, its words, checked or not, and the page's revision");
 					return this.#edit("checkbox", file, heading, JSON.stringify({ revision, line, text, checked }));

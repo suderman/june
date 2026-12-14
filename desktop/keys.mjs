@@ -56,6 +56,7 @@ export function terminalKey(ev) {
 	if (text === "/") return { action: "pick" };
 	if (text === "t" || key === "Return") return { action: "task" };
 	if (text === "g") return { action: "find" };
+	if (text === "m") return { action: "hint" };
 	// b and f: back and forward through where the window has been (Jon, 2026-12-11), as on every NORMAL page.
 	if (text === "b") return { action: "history", delta: -1 };
 	if (text === "f") return { action: "history", delta: 1 };
@@ -88,15 +89,39 @@ export function stepCursor(length, current, delta) {
 }
 
 /**
+ * The stops of a session's thread on the task sheet's floor: each message or turn of work, "msg", and the fold in its
+ * middle (board.mjs threadFold), "middle", where it stands, or at its end once open. Each turn, from the user's words,
+ * is a part, which [ and ] step.
+ */
+export function threadStops(rows, fold, open) {
+	const out = [];
+	let turn = 0;
+	(rows || []).forEach((r, i) => {
+		if (r.kind === "you") turn++;
+		const part = "turn:" + turn;
+		const hidden = fold && fold.hidden > 0 && i >= fold.from && i < fold.to;
+		if (hidden && !open) {
+			if (i === fold.from) out.push({ kind: "middle", key: "middle", part });
+			return;
+		}
+		out.push({ kind: "msg", key: "msg:" + r.key, index: i, part });
+		if (hidden && i === fold.to - 1) out.push({ kind: "middle", key: "middle", part });
+	});
+	return out;
+}
+
+/**
  * Org-style sibling-heading jump (`[` = -1, `]` = +1) across items tagged with `.group`.
- * Jumps to the first item of the previous or next group; no-op on flat lists without section headings.
+ * Jumps to the first item of the previous or next group; no-op on flat lists without section headings. A task sheet's
+ * view is one group in several parts (`.part`: its sections, its thread's turns), each a place to stop.
  */
 export function stepGroup(items, currentIndex, delta) {
 	if (!Array.isArray(items) || items.length === 0) return 0;
 	const cur = stepCursor(items.length, currentIndex, 0);
 	const starts = [0];
+	const groupOf = (x) => (x.group ?? "") + "|" + (x.part ?? "");
 	for (let i = 1; i < items.length; i++) {
-		if ((items[i].group ?? "") !== (items[i - 1].group ?? "")) starts.push(i);
+		if (groupOf(items[i]) !== groupOf(items[i - 1])) starts.push(i);
 	}
 	if (starts.length <= 1) return cur;
 	let g = 0;
@@ -216,6 +241,8 @@ export function taskStateOptions(detail, locked, assignable, hasRequeue) {
 		if (locked || s !== "AUTO") states.push({ state: s, isRequeue: false });
 	}
 	if (assignable && hasRequeue) states.push({ state: "AUTO", isRequeue: true });
+	// A DONE task can go to its archive, by Org's own key for it.
+	const archive = !locked && detail && detail.state === "DONE" ? [{ key: "$", state: "archive", archive: true }] : [];
 	const out = [];
 	const used = {};
 	for (let i = 0; i < states.length; i++) {
@@ -229,7 +256,7 @@ export function taskStateOptions(detail, locked, assignable, hasRequeue) {
 		used[key] = true;
 		out.push({ key: key, state: st, isRequeue: states[i].isRequeue });
 	}
-	return out;
+	return out.concat(archive);
 }
 
 /** Flat ordered list of keyboard-selectable rows on the Agents board for the current mode. */
@@ -368,30 +395,41 @@ export function taskDetailItems(opts) {
 		if (o.datable) out.push({ kind: "deadline", group: "ticket", key: "deadline" });
 		if (o.view === "dialog") {
 			// The heading's sessions first, as the view shows them; Return opens one.
-			for (let i = 0; i < Math.max(0, Number(o.sessionCount) || 0); i++) out.push({ kind: "session", group: "view", key: "session:" + i, index: i });
+			for (let i = 0; i < Math.max(0, Number(o.sessionCount) || 0); i++) out.push({ kind: "session", group: "view", part: "sessions", key: "session:" + i, index: i });
+			// Whose run the thread is (RUNCOUNT of them), and while the list is open (RUNSOPEN) each run.
+			const runs = Math.max(0, Number(o.runCount) || 0);
+			if (runs > 0) out.push({ kind: "run", group: "view", part: "runs", key: "run" });
+			if (o.runsOpen && runs > 1) for (let i = 0; i < runs; i++) out.push({ kind: "runPick", group: "view", part: "runs", key: "run:" + i, index: i });
 			// Each entry's file and session links (askedLinks, earlierLinks: how many each has) follow it as stops of
 			// their own, so Return opens them as a click does.
-			const links = (n, at, entryKey) => { for (let j = 0; j < Math.max(0, Number(n) || 0); j++) out.push({ kind: "link", group: "view", key: "link:" + at + ":" + j, entry: at, link: j, entryKey }); };
+			const links = (n, at, entryKey) => { for (let j = 0; j < Math.max(0, Number(n) || 0); j++) out.push({ kind: "link", group: "view", part: at === "asked" ? "asked" : "earlier", key: "link:" + at + ":" + j, entry: at, link: j, entryKey }); };
 			// The task's older record, folded behind one line over the session's thread (EARLIERFOLD), then the question.
-			if (o.earlierFold) out.push({ kind: "earlier", group: "view", key: "earlier" });
+			if (o.earlierFold) out.push({ kind: "earlier", group: "view", part: "earlier", key: "earlier" });
 			const keys = Array.isArray(o.earlierKeys) ? o.earlierKeys : [];
 			const counts = Array.isArray(o.earlierLinks) ? o.earlierLinks : [];
 			for (let i = 0; i < Math.max(0, Number(o.earlierCount) || 0); i++) {
-				out.push({ kind: "entry", group: "view", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
+				out.push({ kind: "entry", group: "view", part: "earlier", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
 				links(counts[i], i, keys[i] || ("entry:" + i));
 			}
+			// The thread (THREAD, threadStops), after the way to its earlier turns, and what the session is doing now.
+			if (o.threadMore) out.push({ kind: "more", group: "view", part: "more", key: "more" });
+			for (const s of Array.isArray(o.thread) ? o.thread : []) out.push(Object.assign({ group: "view" }, s));
+			if (o.live) out.push({ kind: "live", group: "view", part: "live", key: "live" });
 			if (o.hasAsked) {
-				out.push({ kind: "asked", group: "view", key: "asked", entryKey: o.askedKey || "asked" });
+				out.push({ kind: "asked", group: "view", part: "asked", key: "asked", entryKey: o.askedKey || "asked" });
 				links(o.askedLinks, "asked", o.askedKey || "asked");
 			}
-			if (o.editable) out.push({ kind: "reply", group: "view", key: "reply" });
+			if (o.editable) out.push({ kind: "reply", group: "view", part: "reply", key: "reply" });
 		} else {
+			// A document read here: the file a heading of it is in, which opens whole; and asking again for what failed.
+			if (o.docFile) out.push({ kind: "docFile", group: "view", part: "head", key: "docFile" });
+			if (o.retry) out.push({ kind: "retry", group: "view", part: "head", key: "retry" });
 			// Task (the desk tab): every row it shows (a section's heading, a paragraph or block, a list item), so the
 			// cursor walks the whole text, then each property (PROPCOUNT), which the desk lists after it; Properties: each
 			// property.
 			const kind = o.view === "task" ? "row" : "prop";
-			for (let i = 0; i < Math.max(0, Number(o.viewCount) || 0); i++) out.push({ kind, group: "view", key: kind + ":" + i, index: i });
-			if (o.view === "task") for (let i = 0; i < Math.max(0, Number(o.propCount) || 0); i++) out.push({ kind: "prop", group: "view", key: "prop:" + i, index: i });
+			for (let i = 0; i < Math.max(0, Number(o.viewCount) || 0); i++) out.push({ kind, group: "view", part: (o.viewParts || [])[i], key: kind + ":" + i, index: i });
+			if (o.view === "task") for (let i = 0; i < Math.max(0, Number(o.propCount) || 0); i++) out.push({ kind: "prop", group: "view", part: "props", key: "prop:" + i, index: i });
 		}
 		if (!out.some((x) => x.group === "view")) out.push({ kind: "view", group: "view", key: "view" });
 		return out;
@@ -538,13 +576,22 @@ export function matchHint(hints, typed) {
 	return { kind: "none" };
 }
 
+/** A key typed while HINTS are up, TYPED so far: { typed } to go on with, or { done: true }, with `hint` when one was named. */
+export function typeHint(hints, typed, ev) {
+	if (ev.key === "Backspace") return { typed: typed.slice(0, -1) };
+	if (!/^[a-zA-Z]$/.test(ev.text || "")) return { done: true };
+	const next = typed + ev.text.toLowerCase();
+	const m = matchHint(hints, next);
+	return m.kind === "prefix" ? { typed: next } : { done: true, hint: m.hint };
+}
+
 /** Entries shown in the compact SPC leader bar (Which-Key style). */
 export const LEADER_HINTS = [
 	{ key: "q", label: "do not disturb" },
 	{ key: "c", label: "comic / console" },
 	{ key: "d", label: "dark / light" },
 	{ key: "l", label: "live June" },
-	{ key: "a", label: "attach file" },
+	{ key: "a", label: "attach file (a task sheet's reply, else June)" },
 	{ key: "r", label: "refresh" },
 	{ key: "t", label: "terminal" },
 	{ key: "e", label: "editor" },
@@ -576,7 +623,7 @@ export function helpSections(surface, column, sheet) {
 			},
 		];
 	}
-	if (column === "terminal") {
+	if (column === "terminal" && !sheet) {
 		return [
 			{
 				title: "Terminal · NORMAL",
@@ -602,41 +649,51 @@ export function helpSections(surface, column, sheet) {
 					["g", "find in the output"],
 					["o", "open in Herdr"],
 					["x", "close the pane (asks)"],
+					["m", "a letter on everything clickable"],
 					["1–9", "the Nth head"],
 					["q / Bksp", "leave the terminal"],
 				],
 			},
 		];
 	}
-	if (sheet === "task") {
+	if (sheet === "task" || sheet === "document") {
+		const reading = sheet === "document";
 		return [
 			{
-				title: "Task docket · Navigate",
+				title: reading ? "Reading a document" : "Task sheet · Move",
 				rows: [
-					["j / k", "move item cursor"],
-					["n / p", "next / prev task"],
-					["h / l", "prev / next task (state / clanker pill on those rows)"],
-					["[ / ]", "prev / next section"],
-					["N / P / Z", "scroll / bottom ↔ top"],
-					["RET", "activate / fold entry / open file"],
-					["Tab / o", "cycle / toggle earlier notes"],
-					["q / Esc / Bksp", "close docket"],
-				],
+					["j / k", "next / prev row, through a long one first"],
+					["[ / ]", reading ? "prev / next section" : "prev / next section, or turn of the thread"],
+					["N / P / Z", "page down / up, bottom ↔ top"],
+					["h / l", "floor / desk (on a row of choices, choose)"],
+					["RET", "do what a click does: fold, tick, open"],
+					["o", "open the row's link or picture"],
+					["Tab / S-Tab", "fold this section / all of them"],
+					["m", "a letter on everything clickable"],
+				].concat(reading
+					? [["Esc / Bksp / q", "back a level"], ["X", "straight back to the task"]]
+					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest run"], ["q / Esc / Bksp", "close the sheet, keeping what changed"]]),
 			},
 			{
-				title: "Quick actions",
-				rows: [
-					["s", "state quick-pick"],
-					["r", "reply"],
+				title: "Do",
+				rows: (reading ? [["e", "open it in the Editor"], ["T", "open its own task's sheet"]] : []).concat([
+					["s", "state: its letter; $ archives a DONE one"],
+					["D", "done & next"],
+					["b / f", "back / forward, undoing and redoing what was done"],
+					["u", "undo the last change, staying here"],
 					["w / W", "schedule / deadline"],
-					["A", "assign / hand off"],
-					["R", "rename title"],
-					["e / t", "editor / terminal"],
-					["u / c", "undo / copy focused"],
-					["y", "copy the last reply"],
-				],
+					["A", "assign or hand off (1–9, j k)"],
+					["R", "rename"],
+					["*", "have June watch it, or stop"],
+					["r", "reply (Enter sends)"],
+					["+", "attach files; writing, C-o files, C-i newest picture, C-v paste, Bksp takes one off"],
+					["y / c", "copy the last reply / this row"],
+				], reading ? [] : [["e / t", "editor / terminal"]]),
 			},
 		];
+	}
+	if (sheet === "preview") {
+		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ["e / o", "open it outside June"], ["c", "copy code or a note"], ["q / Esc / Bksp", "close"]] }];
 	}
 	if (sheet === "host" || sheet === "roster" || sheet === "deploy") {
 		const rows = sheet === "host"
@@ -672,13 +729,14 @@ export function helpSections(surface, column, sheet) {
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
 		["Alt+h j k l", "h j k l from anywhere, typing included: in the terminal h / l leave and j / k scroll; in the editor only h / l, so Emacs keeps M-j and M-k"],
-		["Alt+← / →, Alt+b / f", "back / forward through where you have been, in the terminal and editor too (b / f in NORMAL, the mouse's back / forward, the bar's arrows; hold or right-click one for the list)"],
+		["Alt+← / →, Alt+b / f", "back / forward through where you have been, undoing and redoing changes to tasks on the way (b / f in NORMAL; B / F list the places)"],
 		["n / p", "next / prev heading"],
 		["j / k", "step down / up"],
 		["N / P", "page down / up"],
 		["Z", "bottom ↔ top"],
 		["Tab / o", "cycle fold / toggle one"],
 		["z", surface === "overlay" ? "shrink to mini June" : "toggle settings"],
+		["m", "a letter on everything clickable: type it to click"],
 		["SPC", "leader toggles"],
 		["q", surface === "overlay" ? "close sheet / dismiss" : "close open sheet"],
 		["Esc / Bksp", "cancel / close sheet"],
@@ -692,7 +750,6 @@ export function helpSections(surface, column, sheet) {
 				["P / N", "page up / down"],
 				["Tab", "toggle tool cards"],
 				["RET", "open artifact / link"],
-				["m", "hint links / files / tools"],
 				["c", "copy focused panel"],
 				["/", "search history"],
 				["d", "days: month & search"],
@@ -724,6 +781,7 @@ export function helpSections(surface, column, sheet) {
 					["j / k", "move row cursor"],
 					["N / P", "page down / up"],
 					["RET", "open task / all of a state"],
+					["< / > / .", "prev / next day, state or area / none"],
 					["i / a / /", "find or capture (Esc back)"],
 					["e / t", "editor / terminal"],
 					["q / Bksp", "close sheet"],
@@ -752,6 +810,8 @@ export function dispatchNormalKey(ev, ctx) {
 	// Cheatsheet closes on ?, Esc, q, or Space.
 	if (ctx.helpOpen) {
 		if (key === "Escape" || text === "?" || text === "q" || key === "Space" || text === " ") return { action: "closeHelp" };
+		if (text === "j" || text === "n" || key === "Down" || key === "PageDown") return { action: "helpScroll", delta: 1 };
+		if (text === "k" || text === "p" || key === "Up" || key === "PageUp") return { action: "helpScroll", delta: -1 };
 		return { action: "noop" };
 	}
 
@@ -773,6 +833,17 @@ export function dispatchNormalKey(ev, ctx) {
 	// Preview modal takes precedence when open.
 	if (ctx.previewOpen) {
 		if (key === "Escape" || key === "Backspace" || text === "q") return { action: "closePreview" };
+		if (text === "?") return { action: "toggleHelp" };
+		// + and - enlarge a picture or a page, 0 fits it again; enlarged, h j k l move over it.
+		if (text === "+" || text === "=") return { action: "previewZoom", delta: 1 };
+		if (text === "-") return { action: "previewZoom", delta: -1 };
+		if (text === "0") return { action: "previewFit" };
+		if (ctx.previewZoomed) {
+			if (text === "h" || key === "Left") return { action: "previewPan", x: 1, y: 0 };
+			if (text === "l" || key === "Right") return { action: "previewPan", x: -1, y: 0 };
+			if (text === "j" || key === "Down") return { action: "previewPan", x: 0, y: -1 };
+			if (text === "k" || key === "Up") return { action: "previewPan", x: 0, y: 1 };
+		}
 		if (text === "h" || text === "[" || key === "Left") return { action: "previewPrev" };
 		if (text === "l" || text === "]" || key === "Right") return { action: "previewNext" };
 		if (text === "j" || key === "Down") return { action: "previewScroll", delta: 1 };
@@ -828,6 +899,9 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "m") return { action: "hint" };
 	if (text === "b") return { action: "history", delta: -1 };
 	if (text === "f") return { action: "history", delta: 1 };
+	// B and F: the list of places that way, as holding the arrow shows.
+	if (text === "B") return { action: "historyMenu", delta: -1 };
+	if (text === "F") return { action: "historyMenu", delta: 1 };
 	if (text === "o") return { action: "fold" };
 	if (text === "c") return { action: "copy" };
 	if (text === "/") return { action: "search" };

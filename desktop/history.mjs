@@ -16,6 +16,13 @@
 // (`juneQuery`, `juneFilter`, `juneHit`) ride along without being part of it: refining the words or walking the hits
 // updates that one place rather than adding one per key. A moment opened (`moment`) is part of the place.
 
+//
+// A change to a task is a step too (Jon, 2026-12-14: back from "done & next" goes back and puts the task back to EVAL;
+// forward goes on and makes it DONE again). The entry the change led to carries it as `act` (board.mjs actOf), also not
+// part of the place: done & next is one step, to the next task; a change that moves nowhere is a step on its own, at the
+// same place. Crossing it back says to undo it, crossing it forward to make it again (`undo` and `redo` of a step).
+// Leaving (Esc, a sheet's close) is never a step back over a change, so it undoes nothing.
+
 import { linkName, trailOf } from "./heading.mjs";
 
 /** How many places a window keeps; the oldest go first. */
@@ -27,7 +34,7 @@ export function start() {
 }
 
 // What names a place without being part of it: the menu's title and detail, and June's search words, day and hit.
-const ASIDE = new Set(["title", "detail", "juneQuery", "juneFilter", "juneHit"]);
+const ASIDE = new Set(["title", "detail", "juneQuery", "juneFilter", "juneHit", "act"]);
 
 // An empty part ("" or null) is the same as one left out.
 function keyOf(place) {
@@ -42,8 +49,59 @@ export function same(a, b) {
 
 function put(h, at, place) {
 	const entries = h.entries.slice();
-	entries[at] = place;
+	// What was done on the way there stays with the entry.
+	entries[at] = entries[at] && entries[at].act ? Object.assign({}, place, { act: entries[at].act }) : place;
 	return { entries, at };
+}
+
+function add(h, place) {
+	const entries = h.entries.slice(0, h.at + 1).concat([place]);
+	const drop = Math.max(0, entries.length - LIMIT);
+	return { entries: entries.slice(drop), at: entries.length - 1 - drop };
+}
+
+/** The history once the user has done ACT (board.mjs actOf) and the window is at PLACE: always a step of its own. */
+export function did(h, place, act) {
+	return place && act ? add(h, Object.assign({}, place, { act })) : h;
+}
+
+/**
+ * The history once the user undid the newest change to task KEY by its own undo rather than by going back. Made where
+ * the window still is, that is the step back, so forward makes it again; else the change is dropped from its entry.
+ */
+export function undone(h, key) {
+	for (let i = h.at; i >= 0; i--) {
+		const act = h.entries[i].act;
+		if (!act || act.key !== key) continue;
+		if (i === h.at && i > 0 && same(h.entries[i - 1], h.entries[i])) return { entries: h.entries, at: i - 1 };
+		return forget(h, [act.id]);
+	}
+	return h;
+}
+
+/** The history without the changes IDS, which were refused: their entries stay, unless they were nothing else. */
+export function forget(h, ids) {
+	const entries = [];
+	let at = h.at;
+	h.entries.forEach((e, i) => {
+		const lost = e.act && ids.indexOf(e.act.id) >= 0;
+		if (lost && entries.length > 0 && same(entries[entries.length - 1], e)) { if (i <= h.at) at--; return; }
+		entries.push(lost ? Object.assign({}, e, { act: undefined }) : e);
+	});
+	return { entries, at };
+}
+
+/** The history once task FROM goes by the key TO (an edit gave it an ID, or a new title). */
+export function moved(h, from, to) {
+	const entries = h.entries.map((e) => {
+		const next = {};
+		if (e.act && e.act.key === from) next.act = Object.assign({}, e.act, { key: to });
+		if (e.floorSheet === "task:" + from) next.floorSheet = "task:" + to;
+		if (e.deskSheet === from) next.deskSheet = to;
+		if (e.terminalTask === from) next.terminalTask = to;
+		return Object.keys(next).length > 0 ? Object.assign({}, e, next) : e;
+	});
+	return { entries, at: h.at };
 }
 
 /**
@@ -53,10 +111,8 @@ function put(h, at, place) {
 export function record(h, place) {
 	if (!place) return h;
 	if (h.at >= 0 && same(h.entries[h.at], place)) return put(h, h.at, place);
-	if (h.at > 0 && same(h.entries[h.at - 1], place)) return put(h, h.at - 1, place);
-	const entries = h.entries.slice(0, h.at + 1).concat([place]);
-	const drop = Math.max(0, entries.length - LIMIT);
-	return { entries: entries.slice(drop), at: entries.length - 1 - drop };
+	if (h.at > 0 && !h.entries[h.at].act && same(h.entries[h.at - 1], place)) return put(h, h.at - 1, place);
+	return add(h, place);
 }
 
 /** The current entry as the window settled after going to it (a sheet whose task has gone, say): replaced, not added. */
@@ -73,34 +129,47 @@ export function canForward(h) {
 	return h.at >= 0 && h.at < h.entries.length - 1;
 }
 
-/** One step back: { history, place } to go to, or null at the first. */
+/** One step back: { history, place, undo, redo } to go to, or null at the first. */
 export function back(h) {
-	if (!canBack(h)) return null;
-	return { history: { entries: h.entries, at: h.at - 1 }, place: h.entries[h.at - 1] };
+	return canBack(h) ? jump(h, h.at - 1) : null;
 }
 
-/** One step forward: { history, place }, or null at the last. */
+/** One step forward, or null at the last. */
 export function forward(h) {
-	if (!canForward(h)) return null;
-	return { history: { entries: h.entries, at: h.at + 1 }, place: h.entries[h.at + 1] };
+	return canForward(h) ? jump(h, h.at + 1) : null;
 }
 
-/** Straight to entry I, as the arrows' menu goes: { history, place }, or null for the current or none. */
+/**
+ * Straight to entry I, as the arrows' menu goes: { history, place, undo, redo }, or null for the current or none. UNDO
+ * and REDO are the changes crossed on the way, in the order to put them back or make them again.
+ */
 export function jump(h, i) {
 	if (i === h.at || i < 0 || i >= h.entries.length) return null;
-	return { history: { entries: h.entries, at: i }, place: h.entries[i] };
+	const undo = [], redo = [];
+	for (let n = h.at; n > i; n--) if (h.entries[n].act) undo.push(h.entries[n].act);
+	for (let n = h.at + 1; n <= i; n++) if (h.entries[n].act) redo.push(h.entries[n].act);
+	return { history: { entries: h.entries, at: i }, place: h.entries[i], undo, redo };
+}
+
+/** What one step that way (DIR -1 or 1) puts back or makes again, in words for the arrow: "undoes DONE: Fix it", or "". */
+export function crossing(h, dir) {
+	const act = h.at < 0 ? undefined : h.entries[dir < 0 ? h.at : h.at + 1]?.act;
+	return act ? `${dir < 0 ? "undoes" : "redoes"} ${act.did}: ${act.title}` : "";
 }
 
 /**
  * The arrow's menu, back (DIR -1) or forward (1): { index, title, detail } for each place that way, as it drops up from
- * the arrow, the nearest last, next to it.
+ * the arrow, the nearest last, next to it. A place past a change says so first: going there undoes it or makes it
+ * again, with every one nearer.
  */
 export function menu(h, dir) {
 	const out = [];
 	if (h.at < 0) return out;
 	for (let i = h.at + dir; i >= 0 && i < h.entries.length; i += dir) {
 		const p = h.entries[i];
-		out.unshift({ index: i, title: p.title || "", detail: p.detail || "" });
+		const act = h.entries[dir < 0 ? i + 1 : i].act;
+		const what = !act ? "" : `${dir < 0 ? "undoes" : "redoes"} ${act.did}${act.title === p.title ? "" : ": " + act.title}`;
+		out.unshift({ index: i, title: p.title || "", detail: join(what, p.detail) });
 	}
 	return out;
 }

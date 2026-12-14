@@ -66,6 +66,7 @@ Rectangle {
     color: clearHover.hovered ? Theme.surfaceInk : Theme.surfaceMuted
     HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: input.text = "" }
+    property var hintPress: () => { input.text = ""; }
     Accessible.name: "Clear search"
   }
 }

@@ -14,18 +14,21 @@ Item {
   property var hints: []
   property string hintTyped: ""
   signal closeHelp()
+  function scrollHelp(d) { helpFlick.contentY = Math.max(0, Math.min(helpFlick.contentHeight - helpFlick.height, helpFlick.contentY + d * 90)); }
 
-  z: 40
+  // Over a picture or file too (Preview.qml).
+  z: 1100
   visible: leader || helpOpen || (hints && hints.length > 0)
 
-  // Avy / Vimium-style `f` hint badges positioned over visible links, files, artifacts, and tool chips.
+  // Avy / Vimium-style `m` hint badges over everything in view that a click works.
   Repeater {
     model: overlay.hints && !overlay.helpOpen ? overlay.hints : []
     delegate: Rectangle {
       required property var modelData
       readonly property bool matches: overlay.hintTyped === "" || String(modelData.code ?? "").indexOf(overlay.hintTyped) === 0
+      z: 1
       x: Math.max(6, Math.min(overlay.width - width - 6, modelData.x))
-      y: Math.max(6, Math.min(overlay.height - height - 48, modelData.y))
+      y: Math.max(6, Math.min(overlay.height - height - 4, modelData.y))
       width: Math.max(22, codeText.implicitWidth + 10)
       height: 20
       radius: 4
@@ -43,7 +46,7 @@ Item {
     }
   }
 
-  // Bottom legend strip for active `f` hint mode so every letter clearly identifies its target.
+  // Bottom legend strip for active `m` hint mode: what each letter does, when they are few enough to read at a glance.
   Rectangle {
     visible: overlay.hints && overlay.hints.length > 0 && !overlay.helpOpen
     anchors.horizontalCenter: parent.horizontalCenter
@@ -66,7 +69,7 @@ Item {
         color: Theme.accent
       }
       Repeater {
-        model: overlay.hints ? overlay.hints.slice(0, 12) : []
+        model: overlay.hints && overlay.hints.length <= 12 ? overlay.hints.filter(h => (h.label ?? "") !== "") : []
         delegate: Row {
           required property var modelData
           readonly property bool matches: overlay.hintTyped === "" || String(modelData.code ?? "").indexOf(overlay.hintTyped) === 0
@@ -80,7 +83,7 @@ Item {
           }
         }
       }
-      Text { text: "Esc cancel"; font.family: Theme.caption; font.pixelSize: 11; color: Theme.muted }
+      Text { text: overlay.hints && overlay.hints.length > 12 ? "type the letters on what to click · Esc cancel" : "Esc cancel"; font.family: Theme.caption; font.pixelSize: 11; color: Theme.muted }
     }
   }
 
@@ -198,7 +201,7 @@ Item {
                   Text {
                     width: parent.width - keyColWidth - 8
                     text: modelData[1]
-                    elide: Text.ElideRight
+                    wrapMode: Text.WordWrap
                     font.family: Theme.caption; font.pixelSize: 12
                     color: Theme.cardInk
                   }

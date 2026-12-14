@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Board from "../desktop/board.mjs";
-import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, actOf, applyEntry, canRevert, revertEdit, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -577,14 +577,48 @@ test("a task's page leads with the agent's latest entry when it asks", () => {
 });
 
 test("an edit's undo returns the task to how the board showed it, a queued task to its clanker", () => {
-	assert.deepEqual(undoOf({ action: "state", state: "DONE" }, task("x", { state: "PROG" })), { action: "state", state: "PROG", undo: true });
-	assert.deepEqual(undoOf({ action: "state", state: "TODO" }, task("x", { state: "AUTO", agent: "pi", host: "kit" })), { action: "assign", agent: "pi", host: "kit" });
+	assert.deepEqual(undoOf({ action: "state", state: "DONE" }, task("x", { state: "PROG" })), { action: "state", state: "PROG", undo: true, expect: "DONE" });
+	assert.deepEqual(undoOf({ action: "state", state: "TODO" }, task("x", { state: "AUTO", agent: "pi", host: "kit" })), { action: "assign", agent: "pi", host: "kit", undo: true });
 	assert.equal(undoOf({ action: "state", state: "DONE" }, task("x", { state: "AUTO", agent: "pi", host: "kit" })), null, "done is not put back to the queue");
 	assert.equal(undoOf({ action: "state", state: "TODO" }, task("x", { state: "AUTO" })), null, "a queued task with no clanker named has none to return to");
-	assert.deepEqual(undoOf({ action: "assign", agent: "bolt", host: "kit" }, task("x", { state: "TODO" })), { action: "state", state: "TODO", undo: true });
+	assert.deepEqual(undoOf({ action: "assign", agent: "bolt", host: "kit" }, task("x", { state: "TODO" })), { action: "state", state: "TODO", undo: true, expect: "AUTO" });
 	assert.equal(undoOf({ action: "reply", text: "x" }, task("x", { state: "TODO" })), null);
-	assert.deepEqual(undoOf({ action: "state", state: "TODO" }, task("x", { state: undefined })), { action: "state", state: "", undo: true }, "a plain heading's new state goes back to none");
-	assert.deepEqual(undoOf({ action: "state", state: "" }, task("x", { state: "HOLD" })), { action: "state", state: "HOLD", undo: true });
+	assert.deepEqual(undoOf({ action: "state", state: "TODO" }, task("x", { state: undefined })), { action: "state", state: "", undo: true, expect: "TODO" }, "a plain heading's new state goes back to none");
+	assert.deepEqual(undoOf({ action: "state", state: "" }, task("x", { state: "HOLD" })), { action: "state", state: "HOLD", undo: true, expect: "NONE" });
+});
+
+test("a change is kept with what puts it back and what makes it again, unless the task has moved on", () => {
+	const of = (change, more) => actOf(change, task("id:x", { title: "Fix it", state: "EVAL", file: "work/june.org", id: "x", ...more }), "id:x", 7);
+	const done = of({ action: "state", state: "DONE" });
+	assert.deepEqual([done.id, done.key, done.title, done.did, done.was, done.now], [7, "id:x", "Fix it", "DONE", "EVAL", "DONE"]);
+	assert.deepEqual(revertEdit(done, false), { action: "state", state: "EVAL", undo: true, expect: "DONE" });
+	assert.deepEqual(revertEdit(done, true), { action: "state", state: "DONE", expect: "EVAL", again: true, undo: true });
+	assert.deepEqual(["DONE", "EVAL", "PROG"].map((state) => canRevert(done, { state }, false)), ["go", "there", "moved"]);
+	assert.deepEqual(["DONE", "EVAL", "PROG"].map((state) => canRevert(done, { state }, true)), ["there", "go", "moved"]);
+	assert.equal(canRevert(done, null, false), "moved");
+	// A handoff until a worker takes it.
+	const hand = of({ action: "assign", agent: "pax", host: "kit" });
+	assert.deepEqual([hand.did, canRevert(hand, { state: "AUTO" }, false), canRevert(hand, { state: "PROG" }, false)], ["handed to pax", "go", "moved"]);
+	// Dates go back whole, their time, range and repeater with them, whatever the weekday is called.
+	const due = of({ action: "deadline", when: "2026-12-18" }, { deadline: "<2026-12-14 Mon 09:00-10:30 +1w -2d>" });
+	assert.equal(due.did, "due 2026-12-18");
+	assert.deepEqual(due.undo, { action: "deadline", when: "2026-12-14 09:00-10:30 +1w -2d", stamp: "<2026-12-14 Mon 09:00-10:30 +1w -2d>", undo: true });
+	assert.equal(canRevert(due, { deadline: "<2026-12-18 Fri +1w -2d>" }, false), "go");
+	assert.equal(canRevert(due, { deadline: "<2026-12-20 Sun +1w -2d>" }, false), "moved");
+	assert.equal(applyEntry({ deadline: "<2026-12-18 Fri +1w -2d>" }, { change: due.undo }, "").deadline, "<2026-12-14 Mon 09:00-10:30 +1w -2d>");
+	const first = of({ action: "schedule", when: "2026-12-18 09:00" });
+	assert.deepEqual([first.undo.when, first.was, first.now], ["none", "", "<2026-12-18 Fri 09:00>"]);
+	assert.equal(of({ action: "schedule", when: "none" }, { scheduled: "<2026-12-14 Mon .+1d/3d>" }), null, "a habit's span, which org-edit does not take");
+	assert.equal(of({ action: "schedule", when: "2026-12-18 09:00" }, { state: "AUTO" }), null, "a queued start cannot be cleared");
+	assert.equal(of({ action: "state", state: "DONE" }, { scheduled: "<2026-12-14 Mon +1w>" }), null, "finishing a repeating task moves it on");
+	// A tick, unless its children half ticked it; the star; an archived task; never a reply, nor an undo itself.
+	const tick = { action: "checkbox", line: 4, text: "Save", checked: true, revision: "r" };
+	assert.deepEqual(of(tick).undo, { ...tick, checked: false, undo: true });
+	assert.equal(of({ ...tick, partial: true }), null);
+	assert.deepEqual(of({ action: "watch", on: true }).undo, { action: "watch", on: false, undo: true });
+	assert.deepEqual(of({ action: "archive" }, { state: "DONE" }).undo, { action: "restore", file: "work/archive.org", heading: "id:x", undo: true });
+	assert.equal(of({ action: "reply", text: "x" }), null);
+	assert.equal(of(done.undo), null);
 });
 
 test("a quota that could not be read says so, rather than reading as empty", () => {

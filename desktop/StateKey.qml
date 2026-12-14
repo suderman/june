@@ -3,6 +3,8 @@
 // waiting for review), pause for HOLD and a stop square for DONE. `pressed` sets it in, for the task's own state;
 // `selected` lights its own edge with a soft halo, for the keyboard's place (a ring outside the key's edge read as
 // a double border, Jon 2026-12-10); `labelled` names it underneath. With `clickable` it is a button.
+// `working` while an agent is at the task right now: a PROG key then flashes until it stops (Jon, 2026-12-14), its
+// triangle and face trading its colour; with motion reduced it stays lit instead.
 // The paper look gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
 import QtQuick
 import QtQuick.Shapes
@@ -15,7 +17,20 @@ Item {
   property bool selected: false
   property bool labelled: false
   property bool clickable: false
+  property bool working: false
   signal clicked()
+  readonly property bool lit: working && orgState === "PROG"
+  readonly property bool moving: lit && visible && Qt.styleHints.accessibility.motionPreference !== 1
+  // How far the colour has gone from the triangle to the face, 0 to 1.
+  property real glow: 0
+  SequentialAnimation on glow {
+    running: key.moving
+    loops: Animation.Infinite
+    onRunningChanged: if (!running) key.glow = key.lit ? 1 : 0
+    NumberAnimation { to: 1; duration: 650; easing.type: Easing.InOutSine }
+    NumberAnimation { to: 0; duration: 650; easing.type: Easing.InOutSine }
+  }
+  onLitChanged: if (!moving) glow = lit ? 1 : 0
 
   readonly property string word: orgState !== "" ? orgState : "EMPTY"
   readonly property color tone: Theme.keyTone(orgState)
@@ -35,7 +50,7 @@ Item {
   implicitWidth: labelled ? Math.max(size, caption.implicitWidth) : size
   implicitHeight: size + (labelled ? caption.implicitHeight + Math.round(size * 0.12) : 0)
   Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
-  Accessible.name: word
+  Accessible.name: lit ? word + ", an agent is working" : word
 
   // The keyboard's place: a soft halo behind the key, whose own edge takes the accent.
   Rectangle {
@@ -69,6 +84,13 @@ Item {
     Gradient { id: raisedGlass; GradientStop { position: 0; color: "#2c2836" } GradientStop { position: 1; color: "#1b1822" } }
     Gradient { id: sunkGlass; GradientStop { position: 0; color: "#141119" } GradientStop { position: 1; color: "#211d2b" } }
 
+    Rectangle {
+      visible: key.lit
+      anchors.fill: parent
+      anchors.margins: face.border.width
+      radius: Math.max(0, face.radius - face.border.width)
+      color: Qt.alpha(key.tone, 0.75 * key.glow)
+    }
     // The symbol, drawn on a 24-unit square.
     Item {
       id: glyph
@@ -96,7 +118,7 @@ Item {
         // Play, alone (PROG), after a bar (AUTO) or before one (EVAL).
         ShapePath {
           strokeColor: "transparent"
-          fillColor: key.plays ? key.tone : "transparent"
+          fillColor: !key.plays ? "transparent" : key.lit ? Qt.tint(key.tone, Qt.alpha(Theme.surface, key.glow)) : key.tone
           startX: key.playLeft; startY: key.playTop
           PathLine { x: key.playRight; y: 12 }
           PathLine { x: key.playLeft; y: 24 - key.playTop }

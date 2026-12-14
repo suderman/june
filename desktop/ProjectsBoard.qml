@@ -195,6 +195,22 @@ Item {
     if (detailKey !== "") return detailPage.handleKey(ev);
     return false;
   }
+  // < and > step the rail's pick (the day, the state, the area), as they step June's day, and past either end lets go;
+  // . is the lens without one.
+  function handleBoardKey(ev) {
+    if (!ev || ev.ctrl || ev.alt || sheetOpen || board.query.trim() !== "") return false;
+    if (ev.text === ".") { resetLens(); return true; }
+    if (ev.text !== "<" && ev.text !== ">") return false;
+    const cells = board.view.rail, d = ev.text === "<" ? -1 : 1;
+    const at = cells.findIndex(c => c.on);
+    const to = at < 0 ? (d > 0 ? 0 : cells.length - 1) : at + d;
+    if (cells[to]) pickRail(cells[to].id);
+    else if (at >= 0) pickRail(cells[at].id);
+    return true;
+  }
+  // Files for the open task's reply (SPC a); whether there is one to take them.
+  function attachToTask() { return detailKey !== "" && detailPage.attachFiles(); }
+  readonly property string helpSheet: detailKey !== "" ? detailPage.helpSheet : activeSheet
 
   // Put away the open task page, if there is one; whether there was.
   function dismissSheet() {
@@ -399,6 +415,7 @@ Item {
           }
           HoverHandler { id: cellHover; cursorShape: Qt.PointingHandCursor }
           TapHandler { onTapped: board.pickRail(cell.modelData.id) }
+          property var hintPress: () => board.pickRail(cell.modelData.id)
         }
       }
     }
@@ -437,6 +454,7 @@ Item {
               font.underline: (section.modelData.pick ?? "") !== "" && moreHover.hovered
               HoverHandler { id: moreHover; enabled: (section.modelData.pick ?? "") !== ""; cursorShape: Qt.PointingHandCursor }
               TapHandler { enabled: (section.modelData.pick ?? "") !== ""; onTapped: board.pickRail(section.modelData.pick) }
+              property var hintPress: (section.modelData.pick ?? "") !== "" ? () => board.pickRail(section.modelData.pick) : null
             }
           }
           Pad {
@@ -455,7 +473,7 @@ Item {
                 // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
                 trail: modelData.lead ?? ""
                 // A task a session is working on carries that session's clanker.
-                harness: modelData.harness ?? ""; artSize: 20
+                harness: modelData.harness ?? ""; artSize: 20; working: modelData.working === true
                 overdue: modelData.overdue ?? false
                 opens: (modelData.task ?? "") !== "" || (modelData.link ?? "") !== ""
                 onClicked: board.show(modelData)
@@ -496,6 +514,7 @@ Item {
         }
         HoverHandler { id: captureHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: board.captureNow() }
+        property var hintPress: () => board.captureNow()
       }
       Words {
         visible: board.loaded

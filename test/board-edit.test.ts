@@ -41,6 +41,9 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await edits.apply(task({ state: "HOLD" }), { action: "state", state: "" }, "r13");
 	await edits.apply(task({ state: "EVAL" }), { action: "checkbox", line: 6, text: "Sticks", checked: true, revision: "d".repeat(64) }, "r14");
 	await edits.apply(task({ state: "DONE" }), { action: "archive" }, "r15");
+	// Back and forward: the state the change left, and the task's revision as it is now for a tick put back.
+	await edits.apply(task({ state: "DONE" }), { action: "state", state: "EVAL", undo: true, expect: "DONE" }, "r16");
+	await edits.apply(task({ revision: "e".repeat(64) }), { action: "checkbox", line: 6, text: "Sticks", checked: false, revision: "d".repeat(64), undo: true }, "r17");
 	await edits.restore("work/demo/archive.org", "id:t1");
 	assert.deepEqual(calls, [
 		["todo", file, "id:t1", "DONE", "--expect", "EVAL"],
@@ -61,6 +64,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["todo", file, "id:t1", "NONE", "--expect", "HOLD"],
 		["checkbox", file, "id:t1", JSON.stringify({ revision: "d".repeat(64), line: 6, text: "Sticks", checked: true })],
 		["archive", file, "id:t1"],
+		["todo", file, "id:t1", "EVAL", "--expect", "DONE"],
+		["checkbox", file, "id:t1", JSON.stringify({ revision: "e".repeat(64), line: 6, text: "Sticks", checked: false })],
 		["restore", join(config.org.root, "work/demo/archive.org"), "id:t1"],
 	]);
 	assert.equal(headingOf(task({ id: undefined, path: ["A", "B"] })), "A / B / Hand off");
@@ -68,6 +73,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "state", state: "AUTO" as never }, {}, /assign a clanker for AUTO/],
 		[{ action: "state", state: "PROG" }, { state: undefined }, /no state does not go to PROG; its next states are TODO, HOLD, DONE/],
 		[{ action: "state", state: "" }, { state: "PROG" }, /PROG does not go to no state/],
+		[{ action: "state", state: "EVAL", undo: true, expect: "DONE" }, { state: "PROG" }, /It is PROG now, so it is left as it is/],
+		[{ action: "state", state: "DONE", undo: true, expect: "NONE" }, { state: "TODO" }, /It is TODO now, so it is left as it is/],
 		[{ action: "state", state: "" }, { state: "TODO", protected: true, file: "asana.org" }, /only TODO or DONE/],
 		[{ action: "checkbox", line: 0, text: "x", checked: true, revision: "d".repeat(64) }, {}, /A tick needs/],
 		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "stale" }, {}, /A tick needs/],
@@ -106,7 +113,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await assert.rejects(edits.restore("work/demo/demo.org", "id:t1"), /an archive.org under the Org root/);
 	await assert.rejects(edits.restore("../elsewhere/archive.org", "id:t1"), /an archive.org under the Org root/);
 	await assert.rejects(edits.restore("work/demo/archive.org", "a\nb"), /needs the task's heading/);
-	assert.equal(calls.length, 19, "a refused edit runs nothing; undoing PROG to DONE goes back");
+	assert.equal(calls.length, 21, "a refused edit runs nothing; undoing PROG to DONE goes back");
 });
 
 test("a board edit reports org-edit's own words, and says when the dispatcher held the file too long", async () => {

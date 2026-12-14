@@ -274,6 +274,9 @@ Item {
     if (hostKey !== "") return deployingHarness !== "" ? hostDeployPicker.handleKey(ev) : hostPage.handleKey(ev);
     return false;
   }
+  // Files for the open task's reply (SPC a); whether there is one to take them.
+  function attachToTask() { return detailKey !== "" && detailPage.attachFiles(); }
+  readonly property string helpSheet: detailKey !== "" ? detailPage.helpSheet : activeSheet
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;
     if (mode === "crew") {
@@ -894,7 +897,7 @@ Item {
         Row {
           x: 12; anchors.verticalCenter: parent.verticalCenter
           spacing: 8
-          StateKey { size: 18; orgState: tile.work.state; anchors.verticalCenter: parent.verticalCenter }
+          StateKey { size: 18; orgState: tile.work.state; working: tile.work.status === "working"; anchors.verticalCenter: parent.verticalCenter }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: tile.work.project; color: Theme.surfaceMuted }
         }
         Words { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; role: "label"; text: "task ›"; color: Theme.accent }

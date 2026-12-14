@@ -57,7 +57,7 @@ Item {
   property int cursorWanted: -1
   function read(link) {
     const from = view;
-    if (currentItem()?.group === "view") cursorMemo[scrollSlot] = cursorIndex;
+    if (currentItem()?.group === "view") cursorMemo[scrollSlot] = cursorAt;
     const next = Heading.trailInto(trail, link, readHost, from);
     // A link followed opens at its top, even one followed before; only back returns to a place.
     const slot = (detail?.key ?? "") + "|task|" + next;
@@ -75,6 +75,8 @@ Item {
   function docName(at) { const r = threads?.documents?.[threads.documentSlot(at.link, at.host)]; return r && r.error === undefined ? Heading.documentPage(r).title : Heading.linkName(at.link); }
   function readInEditor() { if ((docReply?.edit ?? "") !== "") page.open("edit:" + docReply.edit); }
   // Back from the Editor, which may have changed it, it is read again.
+  // Which cheatsheet the page wants (keys.mjs helpSections).
+  readonly property string helpSheet: mediaPreview.open ? "preview" : reading && view === "task" ? "document" : "task"
   readonly property bool editing: (threads?.windowEditorOpen ?? false) || (threads?.editorOpen ?? false)
   onEditingChanged: if (!editing) Qt.callLater(fetchDoc)
   function fetchDoc() { if (docAt !== null && visible) threads?.fetchDocument?.(docAt.link, docAt.host); }
@@ -198,9 +200,11 @@ Item {
   function stepView(d) {
     const i = views.indexOf(view);
     view = views[Math.max(0, Math.min(views.length - 1, i + d))];
-    // The cursor goes into the new view, so j and k work in it at once.
-    const first = navItems.findIndex(x => x.group === "view");
-    if (first >= 0) cursorIndex = first;
+    // The cursor goes into the new view, so j and k work in it at once: at the top, or in a thread, which opens at its
+    // newest words, at the end.
+    const chat = view === "dialog" && thread !== null;
+    const at = chat ? navItems.length - 1 : navItems.findIndex(x => x.group === "view");
+    if (at >= 0) cursorTo(at);
   }
   onViewChanged: if (detail) {
     const v = Object.assign({}, lastViews); v[detail.key] = view; lastViews = v; showScroll();
@@ -244,7 +248,7 @@ Item {
     if (view === "task" && currentItem()?.group === "view") {
       cursorWanted = cursorMemo[slot] ?? -1;
       cursorSettle.restart();
-      cursorIndex = Math.max(0, navItems.findIndex(x => x.group === "view"));
+      cursorTo(Math.max(0, navItems.findIndex(x => x.group === "view")));
     }
     restoringScroll = true;
     // A session's thread opens at its newest message, as a chat does.
@@ -279,7 +283,7 @@ Item {
   }
   function unfoldUp() { if (folded && flick.contentY < 4) folded = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
-  Timer { id: cursorSettle; interval: 300; onTriggered: if (page.cursorWanted >= 0 && page.cursorWanted < page.navItems.length) page.cursorIndex = page.cursorWanted }
+  Timer { id: cursorSettle; interval: 300; onTriggered: if (page.cursorWanted >= 0 && page.cursorWanted < page.navItems.length) page.cursorTo(page.cursorWanted) }
   // The task's agent sessions (board.mjs taskThreads) and the thread of the one picked, read by the shell (THREADS,
   // shell.qml fetchThread) whenever the session moves while this view shows it.
   property var threads: null
@@ -346,11 +350,18 @@ Item {
     scrollSettle.restart();
   }
   readonly property string threadKey: thread?.key ?? ""
-  onThreadKeyChanged: { stepsOpen = false; threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; middleOpen = false; promptOpen = false; runsOpen = false; }
+  onThreadKeyChanged: { stepsOpen = false; threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; middleOpen = false; promptOpen = false; runsOpen = false; promptLong = false; }
   // The floor's thread (Jon, 2026-12-14): its middle folded behind a count, the first prompt clamped, and the run list.
   property bool middleOpen: false
   property bool promptOpen: false
   property bool runsOpen: false
+  // Whether the first prompt is long enough to clamp, as its row finds once drawn.
+  property bool promptLong: false
+  // The run DELTA newer (1) or older (-1) than the one shown; < and >, as ‹ and › beside its name.
+  function stepRun(delta) {
+    const to = threadIndex - delta;
+    if (to >= 0 && to < threadList.length) threadPick = to;
+  }
   readonly property var threadFold: Board.threadFold(threadView.rows)
   function rowFolded(i) { return !middleOpen && threadFold.hidden > 0 && i >= threadFold.from && i < threadFold.to; }
   readonly property int lastFinalIndex: {
@@ -441,6 +452,11 @@ Item {
     });
     return out;
   }
+  // The section each stop is in, by its heading, which [ and ] step.
+  readonly property var stopParts: {
+    let at = "body";
+    return taskStops.map(s => { if (s.row.type === "head") at = s.row.section.key; return at; });
+  }
   readonly property var currentStop: { const it = currentItem(); return it && it.kind === "row" ? (taskStops[it.index] ?? null) : null; }
   readonly property var checks: {
     const out = [];
@@ -493,6 +509,7 @@ Item {
   })
 
   readonly property string orgState: detail?.state ?? ""
+  readonly property bool atWork: threadList.some(t => t.working)
   // A file another program rebuilds (org.protected): only TODO or DONE, which the mirror may sync back.
   readonly property bool locked: detail?.protected ?? false
   readonly property bool editable: detail !== null && !locked
@@ -564,7 +581,15 @@ Item {
     renamable: page.renamable,
     band: page.bandStops,
     stubs: page.stubStops,
+    viewParts: page.view === "task" ? page.stopParts : [],
+    docFile: page.view === "task" && page.reading && page.docReply?.line !== undefined && page.doc !== null,
+    retry: page.view === "task" && (page.reading ? page.docReply?.error !== undefined : page.org === null && (page.heading?.error ?? "") !== ""),
     sessionCount: page.view === "dialog" ? (page.org?.sessionLinks ?? []).length : 0,
+    runCount: page.threadList.length > 1 ? page.threadList.length : 0,
+    runsOpen: page.runsOpen,
+    threadMore: page.thread !== null && page.threadView.hidden > 0,
+    thread: page.view === "dialog" && page.thread !== null ? KeyNav.threadStops(page.threadView.rows, page.threadFold, page.middleOpen) : [],
+    live: page.liveShown && (page.live?.count ?? "") !== "",
     hasAsked: page.asked !== null,
     askedKey: page.asked?.key ?? "asked",
     earlierFold: page.earlierFold,
@@ -598,7 +623,7 @@ Item {
     Qt.callLater(() => {
       flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height));
       const at = navItems.findIndex(x => x.kind === "row" && taskStops[x.index]?.row.type === "head" && taskStops[x.index].row.section.key === key);
-      if (at >= 0 && currentItem()?.kind === "row") cursorIndex = at;
+      if (at >= 0 && currentItem()?.kind === "row") cursorTo(at);
     });
   }
   // Every section and the ones inside them, and all of them opened or folded at once.
@@ -618,14 +643,24 @@ Item {
   function openStub(opens) {
     page.stateKeys = false;
     page.handoff = null;
-    if (opens === "handTo") { page.picking = ""; page.assignOpen = true; }
+    if (opens === "handTo") { page.picking = ""; page.assignOpen = true; page.assignPick = page.keyboardFocused && page.assignable && page.assignCandidates.length > 0; page.assignIndex = 0; }
     else { page.assignOpen = false; page.picking = opens; }
   }
-  readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
-  function currentItem() {
-    if (navItems.length === 0) return null;
-    return navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))];
+  // The cursor stays on its stop, by key, as others come and go around it: a thread's new words never move it off the
+  // reply, say. (One that is gone leaves it at that place in the list.)
+  property string cursorKey: ""
+  readonly property int cursorAt: {
+    let i = cursorKey === "" ? -1 : navItems.findIndex(x => x.key === cursorKey);
+    // A message a new turn folded away is in the middle.
+    if (i < 0 && cursorKey.startsWith("msg:")) i = navItems.findIndex(x => x.key === "middle");
+    return i >= 0 ? i : Math.max(0, Math.min(navItems.length - 1, cursorIndex));
   }
+  function cursorTo(i) { cursorIndex = i; cursorKey = navItems[i]?.key ?? ""; entryTabCycle = null; sectionCycle = null; }
+  readonly property string activeItemKey: navItems.length > 0 ? navItems[cursorAt].key : ""
+  function currentItem() { return navItems.length === 0 ? null : navItems[cursorAt]; }
+  // A stop's row rebuilt by a refresh has no place yet, so it brings itself into view only once the cursor moves to it.
+  property Item stopItem: null
+  property string stopKey: ""
   function entryOpen(entryKey, isLead) {
     if (openEntries[entryKey] !== undefined) return Boolean(openEntries[entryKey]);
     return Boolean(isLead);
@@ -641,6 +676,25 @@ Item {
     if (earlierOpen) for (let i = 0; i < earlier.length; i++) out.push({ id: earlier[i]?.key || ("entry:" + i), lead: false });
     if (asked !== null) out.push({ id: asked.key || "asked", lead: true });
     return out;
+  }
+  // Tab folds or opens the section the cursor is in, pressed again all of them, as on the boards; Shift+Tab all of them.
+  property var sectionCycle: null
+  function cycleDesk(all) {
+    if (sectionKeys.length === 0) return;
+    const it = currentItem();
+    const at = it?.kind === "row" ? stopParts[it.index] : "body";
+    const key = at === "body" || at === undefined ? sectionKeys[0] : at;
+    const r = KeyNav.cycleSections(sectionKeys, deskOpen, () => false, key, sectionCycle, all || at === "body");
+    const open = {};
+    for (const k of sectionKeys) if (r.openMap[k]) open[k] = true;
+    const y = flick.contentY;
+    keepOpen(open);
+    // Back on the heading, or, when that is folded away, on the one that holds it.
+    const heads = navItems.map((x, i) => ({ i, key: x.kind === "row" && taskStops[x.index]?.row.type === "head" ? taskStops[x.index].row.section.key : null })).filter(h => h.key !== null);
+    const head = heads.find(h => h.key === key) ?? heads.filter(h => sectionKeys.indexOf(h.key) <= sectionKeys.indexOf(key)).pop();
+    if (head && it?.group === "view") cursorTo(head.i);
+    sectionCycle = r.nextCycle;
+    flick.contentY = y;
   }
   function cycleDialogEntries(globalOnly) {
     const list = allEntryIds();
@@ -660,12 +714,27 @@ Item {
     let inside = false;
     for (let p = item.parent; p; p = p.parent) if (p === column) { inside = true; break; }
     if (!inside) return;
+    stopItem = item; stopKey = activeItemKey;
     const top = item.mapToItem(column, 0, 0).y;
     const bottom = top + item.height;
     const maxY = Math.max(0, flick.contentHeight - flick.height);
-    if (top < flick.contentY + 24) flick.contentY = Math.max(0, top - 24);
+    // One taller than the view, reached from under it, shows its end: k reads on up through it.
+    if (item.height > flick.height - 48 && top < flick.contentY && bottom > flick.contentY) flick.contentY = Math.max(0, Math.min(maxY, flick.contentY, bottom - flick.height + 24));
+    else if (top < flick.contentY + 24) flick.contentY = Math.max(0, top - 24);
     // Its end into view, but never past its top: a paragraph taller than the view shows from its start.
     else if (bottom > flick.contentY + flick.height - 24) flick.contentY = Math.min(maxY, Math.min(top - 24, bottom - flick.height + 24));
+  }
+  // j and k go through a stop taller than the view before they leave it: scrolls on (D 1) or back (-1), or false at
+  // that end of it.
+  function readOn(d) {
+    if (stopItem === null || stopKey !== activeItemKey || !stopItem.visible) return false;
+    const top = stopItem.mapToItem(column, 0, 0).y, bottom = top + stopItem.height;
+    if (bottom - top < flick.height - 48 || bottom < flick.contentY || top > flick.contentY + flick.height) return false;
+    const left = d > 0 ? bottom + 24 - (flick.contentY + flick.height) : flick.contentY - (top - 24);
+    const room = d > 0 ? flick.contentHeight - flick.height - flick.contentY : flick.contentY;
+    if (Math.min(left, room) < 8) return false;
+    scrollBy(d * Math.min(left, flick.height * 0.5));
+    return true;
   }
   // The link buttons drawn in the view (entries' files and sessions, the Sessions list), so the to-end arrow can keep
   // off them: each adds itself while it exists.
@@ -694,7 +763,7 @@ Item {
     // Never off the top of the view.
     toEnd.clear = Math.min(home - bottom, Math.max(0, home - toEnd.height - 8));
   }
-  onCursorIndexChanged: entryTabCycle = null
+  onCursorIndexChanged: cursorKey = navItems[cursorIndex]?.key ?? ""
   // The heading, read when the page shows a task whose heading it lacks or whose revision the boards show moved (an
   // edit here, or in Emacs): asked once per revision, so a failed read waits for the next change rather than
   // repeating. Checked once bindings settle, since this page's heading follows its detail a moment later.
@@ -792,7 +861,7 @@ Item {
       if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorIndex = 0; stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorTo(0); stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -827,9 +896,9 @@ Item {
       view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : page.home);
       // The view it opens on is where the first switch slides from, even when it is the view the last task showed.
       slideKey = k; slideAt = views.indexOf(view);
-      cursorIndex = 0;
+      cursorTo(0);
       // On the state stamp, once this task's stops are known (the band's links come before it).
-      Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "ticket"); if (i >= 0) page.cursorIndex = i; });
+      Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "ticket"); if (i >= 0) page.cursorTo(i); });
       stateCursor = 0;
       handCursor = 0;
       openEntries = ({});
@@ -895,6 +964,7 @@ Item {
   // A handoff or a date opens in the ticket, in place of its fields: the ticket unfolds to show it.
   function scrollToBottom() {
     page.assignOpen = false;
+    page.assignPick = false;
     page.stateKeys = false;
     page.unfold();
   }
@@ -914,7 +984,7 @@ Item {
     }
     if (it.kind === "ticket") {
       page.stateKeys = !page.stateKeys;
-      if (page.stateKeys) Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "moveTo"); if (i >= 0) page.cursorIndex = i; });
+      if (page.stateKeys) Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "moveTo"); if (i >= 0) page.cursorTo(i); });
       return;
     }
     if (it.kind === "band") {
@@ -932,7 +1002,30 @@ Item {
       else page.followStop();
       return;
     }
-    if (it.kind === "prop") { const pr = page.props[it.index]; if (pr && page.secretShown(pr)) page.copyText(pr.value); return; }
+    // A hidden property is shown first, as a click shows it; then Return copies it.
+    if (it.kind === "prop") { const pr = page.props[it.index]; if (pr) { if (page.secretShown(pr)) page.copyText(pr.value); else page.showSecret(pr); } return; }
+    if (it.kind === "docFile") { page.read("file:" + page.doc.path); return; }
+    if (it.kind === "retry") { if (page.reading) page.fetchDoc(); else page.retryHeading(); return; }
+    // The floor's thread: its runs, its fold, and each message or turn of work.
+    if (it.kind === "run") { page.runsOpen = !page.runsOpen; return; }
+    if (it.kind === "runPick") { page.threadPick = it.index; page.runsOpen = false; page.cursorTo(Math.max(0, page.navItems.findIndex(x => x.kind === "run"))); return; }
+    if (it.kind === "more") { page.threadShow += 40; return; }
+    if (it.kind === "middle") {
+      const first = page.threadView.rows[page.threadFold.from]?.key;
+      page.middleOpen = !page.middleOpen;
+      const to = page.middleOpen ? page.navItems.findIndex(x => x.key === "msg:" + first) : -1;
+      if (to >= 0) page.cursorTo(to);
+      return;
+    }
+    if (it.kind === "live") { page.stepsOpen = !page.stepsOpen; return; }
+    if (it.kind === "msg") {
+      const row = page.threadView.rows[it.index];
+      if (!row) return;
+      if (row.kind === "work") page.toggleWork(row.key);
+      else if (it.index === 0 && row.kind === "you" && page.promptLong) page.promptOpen = !page.promptOpen;
+      else page.followStop();
+      return;
+    }
     if (it.kind === "earlier") { page.earlierOpened = !page.earlierOpen; return; }
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
@@ -952,12 +1045,62 @@ Item {
     if (it.kind === "schedule" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return; }
     if (it.kind === "deadline" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return; }
   }
-  // The first link in the row the cursor is on, as Return and o open it.
+  // The first link in the row or message the cursor is on, or else its pictures and files, as Return and o open it.
+  // (m letters each of them.)
   function followStop() {
+    const it = currentItem();
+    if (it?.kind === "msg") {
+      const row = threadView.rows[it.index];
+      const href = /<a href="([^"]+)"/.exec(row && row.kind !== "work" ? Board.threadHtml(row.text, "") : "");
+      if (!href) return showMedia(row?.media, page.host);
+      page.follow(href[1].replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+      return true;
+    }
     const st = currentStop;
-    const link = st === null ? "" : Heading.firstLink(st.item ? { kind: "para", runs: st.item.runs } : st.row.block);
-    if (link !== "") page.follow(link);
-    return link !== "";
+    if (st === null) return false;
+    const link = Heading.firstLink(st.item ? { kind: "para", runs: st.item.runs } : st.row.block);
+    if (link === "") return showMedia(st.item ? st.item.media : st.row.block?.media, page.readHost);
+    page.follow(link);
+    return true;
+  }
+  // REFS (board.mjs mediaRefs) over the window, the first on show; whether there were any.
+  function showMedia(refs, from) {
+    if ((refs ?? []).length === 0 || page.mediaBase === "") return false;
+    const set = refs.map(m => Board.mediaPreview(m, Board.mediaUrl(page.mediaBase, from, m.path)));
+    mediaPreview.show(Object.assign({}, set[0], { set: set, at: 0 }));
+    return true;
+  }
+  function toggleWork(key) { const m = Object.assign({}, openWork); m[key] = !(m[key] ?? false); openWork = m; }
+  // The words of the row the cursor is on, for c; "" on one without any.
+  function stopWords() {
+    const it = currentItem();
+    const plain = runs => (runs ?? []).map(r => r.text).join("");
+    if (it?.kind === "asked") return page.asked?.text ?? "";
+    if (it?.kind === "entry") return page.earlier[it.index]?.text ?? "";
+    if (it?.kind === "prop") { const pr = page.props[it.index]; return pr && page.secretShown(pr) ? pr.value : ""; }
+    if (it?.kind === "msg") {
+      const row = threadView.rows[it.index];
+      return !row ? "" : row.kind === "work" ? (row.steps ?? []).map(x => x.text).join("\n") : row.text;
+    }
+    const st = currentStop;
+    if (st === null) return "";
+    if (st.item) return plain(st.item.runs);
+    if (st.row.type === "head") return st.row.section.label ?? "";
+    const b = st.row.block;
+    return b.kind === "table" ? (b.cells ?? []).map(c => c.map(plain).join("\t")).join("\n") : b.runs ? plain(b.runs) : b.text ?? "";
+  }
+  // Files for the reply, from + or SPC a: the same picker as the reply's own +.
+  function attachFiles() {
+    if (page.attach === null || !page.editable) return false;
+    page.view = "dialog";
+    replyPicker.open();
+    return true;
+  }
+  function pickCandidate(i) {
+    const pick = page.assignCandidates[i];
+    if (!pick) return;
+    page.handoff = { agent: pick.agent, name: pick.name, host: pick.host, when: "", fixed: pick.fixed };
+    scrollToBottom();
   }
   function handleKey(ev) {
     if (!ev || ev.ctrl || ev.alt) return false;
@@ -965,9 +1108,8 @@ Item {
     const k = ev.key || "";
     const t = ev.text || "";
     if (mediaPreview.open) {
-      if (k === "Escape" || k === "Backspace" || t === "q") mediaPreview.close();
-      else if (k === "Right" || t === "l") mediaPreview.next();
-      else if (k === "Left" || t === "h") mediaPreview.previous();
+      if (t === "?") return false;
+      mediaPreview.run(KeyNav.dispatchNormalKey(ev, { previewOpen: true, previewZoomed: mediaPreview.zoom > 1 }));
       return true;
     }
     if (k === "Space" || t === " " || t === "?") return false;
@@ -979,6 +1121,7 @@ Item {
         const opt = page.stateOptions[i];
         if (opt.key === t) {
           page.statePick = false;
+          if (opt.archive) { page.send({ action: "archive" }); page.back(); return true; }
           page.send(opt.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: opt.state });
           return true;
         }
@@ -988,28 +1131,11 @@ Item {
     }
     if (page.assignPick) {
       const list = page.assignCandidates;
-      if (k === "Escape" || k === "Backspace" || t === "q") { page.assignPick = false; return true; }
-      if (t >= "1" && t <= "9") {
-        const idx = Number(t) - 1;
-        if (idx >= 0 && idx < list.length) {
-          const pick = list[idx];
-          page.handoff = { agent: pick.agent, name: pick.name, host: pick.host, when: "", fixed: pick.fixed };
-          page.assignPick = false;
-          scrollToBottom();
-        }
-        return true;
-      }
-      if (t === "j" || k === "Down") { page.assignIndex = KeyNav.stepCursor(list.length, page.assignIndex, 1); return true; }
-      if (t === "k" || k === "Up") { page.assignIndex = KeyNav.stepCursor(list.length, page.assignIndex, -1); return true; }
-      if (k === "Return" || k === "Enter") {
-        if (page.assignIndex >= 0 && page.assignIndex < list.length) {
-          const pick = list[page.assignIndex];
-          page.handoff = { agent: pick.agent, name: pick.name, host: pick.host, when: "", fixed: pick.fixed };
-          page.assignPick = false;
-          scrollToBottom();
-        }
-        return true;
-      }
+      if (k === "Escape" || k === "Backspace" || t === "q") { page.assignPick = false; page.assignOpen = false; }
+      else if (t >= "1" && t <= "9") pickCandidate(Number(t) - 1);
+      else if (t === "j" || t === "l" || k === "Down" || k === "Right") page.assignIndex = KeyNav.stepCursor(list.length, page.assignIndex, 1);
+      else if (t === "k" || t === "h" || k === "Up" || k === "Left") page.assignIndex = KeyNav.stepCursor(list.length, page.assignIndex, -1);
+      else if (k === "Return" || k === "Enter") pickCandidate(page.assignIndex);
       return true;
     }
     if (page.handoff !== null) {
@@ -1056,27 +1182,34 @@ Item {
       page.stepView(d);
       return true;
     }
+    // A task's runs, older and newer, and . the newest, as < > and . step June's days.
+    if (page.view === "dialog" && page.threadList.length > 1 && (t === "<" || t === ">" || t === ".")) {
+      if (t === ".") page.threadPick = 0; else page.stepRun(t === "<" ? -1 : 1);
+      return true;
+    }
     if (t === "[") {
-      if (navItems.length > 0) cursorIndex = KeyNav.stepGroup(navItems, cursorIndex, -1);
+      if (navItems.length > 0) cursorTo(KeyNav.stepGroup(navItems, cursorAt, -1));
       else scrollBy(-160);
       return true;
     }
     if (t === "]") {
-      if (navItems.length > 0) cursorIndex = KeyNav.stepGroup(navItems, cursorIndex, 1);
+      if (navItems.length > 0) cursorTo(KeyNav.stepGroup(navItems, cursorAt, 1));
       else scrollBy(160);
       return true;
     }
     // j and k step the cursor, and the view scrolls to it; where there is no stop to step to (a view without any,
     // or past the last), they scroll the view itself, and k goes back up to the ticket only from the view's top.
     if (t === "j" || k === "Down") {
-      if (navItems.length > 0 && cursorIndex < navItems.length - 1 && cur?.kind !== "view") cursorIndex = KeyNav.stepCursor(navItems.length, cursorIndex, 1);
+      if (readOn(1)) return true;
+      if (navItems.length > 0 && cursorAt < navItems.length - 1 && cur?.kind !== "view") cursorTo(KeyNav.stepCursor(navItems.length, cursorAt, 1));
       else scrollBy(96);
       return true;
     }
     if (t === "k" || k === "Up") {
+      if (readOn(-1)) return true;
       const firstStop = navItems.findIndex(x => x.group === "view");
-      if ((cur?.kind === "view" || cursorIndex === firstStop) && flick.contentY > 0) scrollBy(-96);
-      else if (navItems.length > 0) cursorIndex = KeyNav.stepCursor(navItems.length, cursorIndex, -1);
+      if ((cur?.kind === "view" || cursorAt === firstStop) && flick.contentY > 0) scrollBy(-96);
+      else if (navItems.length > 0) cursorTo(KeyNav.stepCursor(navItems.length, cursorAt, -1));
       else scrollBy(-96);
       return true;
     }
@@ -1084,14 +1217,17 @@ Item {
     if (t === "P" || k === "PageUp") { scrollBy(-Math.max(160, flick.height * 0.75)); return true; }
     if (t === "Z" || (ev.shift && k === "Z")) {
       const maxY = Math.max(0, flick.contentHeight - flick.height);
-      const atEnd = (navItems.length > 0 && cursorIndex >= navItems.length - 1) || flick.contentY >= maxY - 8;
-      if (navItems.length > 0) cursorIndex = atEnd ? 0 : navItems.length - 1;
+      const atEnd = (navItems.length > 0 && cursorAt >= navItems.length - 1) || flick.contentY >= maxY - 8;
+      if (navItems.length > 0) cursorTo(atEnd ? 0 : navItems.length - 1);
       flick.contentY = atEnd ? 0 : maxY;
       return true;
     }
     if (k === "Return" || k === "Enter") { activateCurrent(); return true; }
-    if (k === "Tab" && page.view === "dialog") { cycleDialogEntries(Boolean(ev.shift)); return true; }
-    if (t === "o" && cur && cur.kind === "row") return page.followStop();
+    if (k === "Tab") {
+      if (page.view === "dialog") cycleDialogEntries(Boolean(ev.shift)); else cycleDesk(Boolean(ev.shift));
+      return true;
+    }
+    if (t === "o" && cur && (cur.kind === "row" || cur.kind === "msg")) { page.followStop(); return true; }
     if (t === "o") {
       if (cur && cur.kind === "asked") toggleSingleEntry(cur.entryKey, true);
       else if (cur && cur.kind === "entry") toggleSingleEntry(cur.entryKey, false);
@@ -1103,7 +1239,8 @@ Item {
     if (t === "r" && page.editable) { page.view = "dialog"; Qt.callLater(() => reply.focusField()); return true; }
     if (t === "w" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return true; }
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
-    if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
+    if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.handoff = null; page.unfold(); page.openStub("handTo"); return true; }
+    if (t === "+" && page.attachFiles()) return true;
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
     // Reading a document: the Editor has it at the same place, its own task's sheet, and straight back to this task.
     if (page.reading && page.view === "task") {
@@ -1120,10 +1257,8 @@ Item {
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
     if (t === "y" && page.copyReply()) return true;
     if (t === "c" && page.detail) {
-      let out = "";
-      if (cur && cur.kind === "asked" && page.asked) out = page.asked.text ?? "";
-      else if (cur && cur.kind === "entry" && page.earlier[cur.index]) out = page.earlier[cur.index].text ?? "";
-      else {
+      let out = page.stopWords();
+      if (out === "") {
         const parts = [page.detail.title ?? ""];
         if ((page.detail.headline ?? "") !== "") parts.push(page.detail.headline);
         else if (page.asked && (page.asked.text ?? "") !== "") parts.push(page.asked.text);
@@ -1303,7 +1438,7 @@ Item {
             objectName: "taskDetailStamp"
             x: 10; y: 10
             size: 38
-            orgState: page.orgState
+            orgState: page.orgState; working: page.atWork
             selected: page.keyboardFocused && page.activeItemKey === "ticket"
             clickable: page.moveToStates.length > 0 && !page.busy
             pressed: page.stateKeys
@@ -1569,7 +1704,7 @@ Item {
           x: 12
           anchors.verticalCenter: parent.verticalCenter
           size: 28
-          orgState: page.orgState
+          orgState: page.orgState; working: page.atWork
           pressed: page.stateKeys
           clickable: page.moveToStates.length > 0 && !page.busy
           onClicked: { page.stateKeys = !page.stateKeys; if (page.stateKeys) page.unfold(); }
@@ -1781,6 +1916,7 @@ Item {
         visible: page.view !== "dialog" && !page.reading && page.org === null && (page.heading?.error ?? "") !== ""
         text: "try again"; kind: "quiet"; small: true
         onClicked: page.retryHeading()
+        StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "retry" }
       }
       Words {
         visible: (page.heading?.stale ?? false) && !page.reading
@@ -1807,6 +1943,7 @@ Item {
           role: "meta"
           elide: Text.ElideLeft
           textFormat: Text.StyledText
+          StopMark { anchors.fill: parent; anchors.margins: -3; shown: page.keyboardFocused && page.activeItemKey === "docFile" }
           readonly property string file: Heading.runsHtml([{ kind: "text", text: page.doc?.path ?? "" }])
           text: page.docReply?.line !== undefined ? "in <a href=\"whole\">" + file + "</a>" : file
           color: Theme.muted
@@ -1835,6 +1972,7 @@ Item {
           visible: page.docReply?.error !== undefined
           text: "try again"; kind: "quiet"; small: true
           onClicked: page.fetchDoc()
+          StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "retry" }
         }
       }
 
@@ -2152,6 +2290,9 @@ Item {
         visible: page.view === "dialog" && page.thread !== null
         width: column.width
         height: Math.max(40, runWho.implicitHeight + 8)
+        readonly property bool selected: page.keyboardFocused && page.activeItemKey === "run"
+        onSelectedChanged: if (selected) page.ensureVisible(runBar)
+        StopMark { anchors.fill: parent; anchors.margins: -3; shown: runBar.selected }
         Clanker { id: runArt; anchors.verticalCenter: parent.verticalCenter; size: 24; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: page.thread?.working ? "work" : "rest" }
         Column {
           id: runWho
@@ -2167,9 +2308,9 @@ Item {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           spacing: 4
-          PressTab { small: true; kind: "quiet"; text: "‹"; enabled: page.threadIndex < page.threadList.length - 1; onClicked: page.threadPick = page.threadIndex + 1; Accessible.name: "Older run" }
+          PressTab { small: true; kind: "quiet"; text: "‹"; enabled: page.threadIndex < page.threadList.length - 1; onClicked: page.stepRun(-1); Accessible.name: "Older run" }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: (page.threadList.length - page.threadIndex) + "/" + page.threadList.length; color: Theme.pageInk }
-          PressTab { small: true; kind: "quiet"; text: "›"; enabled: page.threadIndex > 0; onClicked: page.threadPick = page.threadIndex - 1; Accessible.name: "Newer run" }
+          PressTab { small: true; kind: "quiet"; text: "›"; enabled: page.threadIndex > 0; onClicked: page.stepRun(1); Accessible.name: "Newer run" }
           PressTab { objectName: "taskDetailRunsToggle"; small: true; kind: "secondary"; text: page.runsOpen ? "runs ▴" : "runs ▾"; onClicked: page.runsOpen = !page.runsOpen }
         }
       }
@@ -2186,6 +2327,9 @@ Item {
             required property int index
             width: column.width
             height: 40
+            readonly property bool selected: page.keyboardFocused && page.activeItemKey === "run:" + index
+            onSelectedChanged: if (selected) page.ensureVisible(runRow)
+            StopMark { anchors.fill: parent; shown: runRow.selected }
             Rectangle { anchors.fill: parent; radius: 6; color: runRow.index === page.threadIndex ? Qt.alpha(Theme.accent, 0.12) : runArea.containsMouse ? Qt.alpha(Theme.pageInk, 0.05) : "transparent" }
             Clanker { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 20; claws: false; harness: Board.harnessOf(runRow.modelData.agent); mood: runRow.modelData.working ? "work" : "rest" }
             Words { x: 36; width: parent.width - 120; anchors.verticalCenter: parent.verticalCenter; role: "meta"; elide: Text.ElideRight; color: Theme.pageInk; text: runRow.modelData.who + " · " + runRow.modelData.agent + "@" + runRow.modelData.host + (runRow.modelData.terminal !== "" ? " · " + runRow.modelData.terminal : "") }
@@ -2243,6 +2387,9 @@ Item {
         role: "label"
         text: (Theme.consoleLook ? "[" : "▴ ") + "show " + Math.min(40, page.threadView.hidden) + " earlier" + (Theme.consoleLook ? "]" : "")
         color: Theme.accent
+        readonly property bool selected: page.keyboardFocused && page.activeItemKey === "more"
+        onSelectedChanged: if (selected) page.ensureVisible(threadEarlier)
+        StopMark { anchors.fill: parent; anchors.margins: -4; shown: threadEarlier.selected }
         MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: page.threadShow += 40 }
       }
       Repeater {
@@ -2256,7 +2403,16 @@ Item {
           readonly property bool opened: page.openWork[modelData.key] ?? false
           readonly property bool folded: page.rowFolded(index)
           // The first prompt, clamped to a few lines until opened.
-          readonly property bool clamped: index === 0 && you && !page.promptOpen && rowText.height > 150
+          readonly property bool clampable: index === 0 && you && rowText.height > 150
+          onClampableChanged: if (index === 0) page.promptLong = clampable
+          readonly property bool clamped: clampable && !page.promptOpen
+          // The keyboard's stop (keys.mjs threadStops); as the entries, one a refresh rebuilds leaves the scroll alone.
+          readonly property bool selected: page.keyboardFocused && page.activeItemKey === "msg:" + modelData.key
+          readonly property bool onMiddle: page.keyboardFocused && page.activeItemKey === "middle" && page.threadFold.hidden > 0 && index === (page.middleOpen ? page.threadFold.to - 1 : page.threadFold.from)
+          property bool laidOut: false
+          Component.onCompleted: Qt.callLater(() => { row.laidOut = true; })
+          onSelectedChanged: if (selected && laidOut) page.ensureVisible(row)
+          onOnMiddleChanged: if (onMiddle && laidOut) page.ensureVisible(page.middleOpen ? middleFold : row)
           width: column.width
           spacing: 2
           // The fold: in the first folded row's place, the count and a way to open it.
@@ -2271,6 +2427,7 @@ Item {
               small: true; kind: "secondary"
               text: "⋯ " + page.threadFold.hidden + " in the middle · show"
               onClicked: page.middleOpen = true
+              StopMark { anchors.fill: parent; anchors.margins: -3; shown: row.onMiddle }
             }
           }
           // A chat's bubbles (Jon, 2026-12-13: as chatting with an agent in Telegram): the user's words on the right,
@@ -2374,7 +2531,7 @@ Item {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: { const m = Object.assign({}, page.openWork); m[row.modelData.key] = !row.opened; page.openWork = m; }
+              onClicked: page.toggleWork(row.modelData.key)
             }
           }
           Words {
@@ -2409,13 +2566,19 @@ Item {
           }
           // Open, the middle ends with a way to fold it again.
           PressTab {
+            id: middleFold
             visible: page.middleOpen && page.threadFold.hidden > 0 && row.index === page.threadFold.to - 1
             anchors.horizontalCenter: parent.horizontalCenter
             small: true; kind: "quiet"
             text: "fold the middle again"
             onClicked: page.middleOpen = false
+            StopMark { anchors.fill: parent; anchors.margins: -3; shown: row.onMiddle }
           }
-          Item { visible: !row.folded; width: 1; height: 4 }
+          // The row's end; the cursor's box is drawn from here around all of it, where the Column gives it no place.
+          Item {
+            visible: !row.folded; width: 1; height: 4
+            StopMark { shown: row.selected; x: -5; y: -parent.y - 3; width: row.width + 10; height: parent.y + 6; color: Qt.alpha(Theme.accent, 0.07) }
+          }
         }
       }
 
@@ -2441,6 +2604,9 @@ Item {
           leftPadding: 30; topPadding: 2; bottomPadding: 4
           role: "meta"
           color: stepsArea.containsMouse ? Theme.accent : Theme.muted
+          readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
+          onSelectedChanged: if (selected) page.ensureVisible(liveRow)
+          StopMark { anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: -6; shown: parent.selected }
           text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleLook ? "[-] " : "▾ ") : (Theme.consoleLook ? "[+] " : "▸ ")) + page.live.count
           MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
         }
@@ -2537,7 +2703,7 @@ Item {
         memo: true
         canAttach: page.attach !== null
         selected: page.keyboardFocused && page.activeItemKey === "reply"
-        onSelectedChanged: if (selected && page.view === "dialog") flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+        onSelectedChanged: if (selected && page.view === "dialog" && !page.restoringScroll) flick.contentY = Math.max(0, flick.contentHeight - flick.height)
         placeholder: (page.toSession ? "reply to " + page.listener.who + (page.listener.working ? ", which is working; it reads this next" : "") : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleLook ? "" : "…")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }

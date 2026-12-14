@@ -46,6 +46,7 @@ Item {
     }
     HoverHandler { id: arrowHover; enabled: arrow.can; cursorShape: Qt.PointingHandCursor }
     TapHandler { enabled: arrow.can; onTapped: rail.page(arrow.back ? -1 : 1) }
+    property var hintPress: can ? () => rail.page(arrow.back ? -1 : 1) : null
   }
 
   Row {
@@ -102,6 +103,7 @@ Item {
         }
         HoverHandler { id: cellHover; enabled: cell.modelData.open; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: cell.modelData.open; onTapped: rail.picked(cell.modelData.date) }
+        property var hintPress: cell.modelData.open ? () => rail.picked(cell.modelData.date) : null
       }
     }
     Arrow { objectName: "laterWeek"; back: false; can: rail.later }

@@ -12,7 +12,7 @@ MouseArea {
   signal chosen(var action)
   acceptedButtons: Qt.RightButton
   enabled: actions.length > 0
-  onClicked: mouse => menu.popup(mouse.x, mouse.y)
+  onClicked: mouse => mouse ? menu.popup(mouse.x, mouse.y) : menu.popup()
 
   Menu {
     id: menu

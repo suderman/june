@@ -129,6 +129,7 @@ Rectangle {
     Words { anchors.centerIn: parent; role: "title"; text: square.label; color: Theme.surfaceInk }
     HoverHandler { id: squareHover; enabled: square.can; cursorShape: Qt.PointingHandCursor }
     TapHandler { enabled: square.can; onTapped: square.hit() }
+    property var hintPress: can ? () => square.hit() : null
   }
 
   // The month, while nothing is typed.
@@ -216,6 +217,7 @@ Rectangle {
         }
         HoverHandler { id: cellHover; enabled: cell.opens; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: cell.opens; onTapped: find.chooseDay(cell.key) }
+        property var hintPress: cell.opens ? () => find.chooseDay(cell.key) : null
       }
     }
     Words {
@@ -287,6 +289,7 @@ Rectangle {
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { find.selectedHit = row.modelData.hit; find.chooseHit(row.modelData.item.id); } }
+        property var hintPress: () => { find.selectedHit = row.modelData.hit; find.chooseHit(row.modelData.item.id); }
       }
     }
     footer: Words {

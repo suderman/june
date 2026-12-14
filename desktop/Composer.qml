@@ -252,6 +252,10 @@ Rectangle {
           event.accepted = true;
           return;
         }
+        // Ctrl+I: the newest picture, as its button; one further back each press.
+        if (event.key === Qt.Key_I && (event.modifiers & Qt.ControlModifier) && composer.hasRecent) { composer.attachRecent(); event.accepted = true; return; }
+        // Backspace before any words takes the last file off.
+        if (event.key === Qt.Key_Backspace && input.text === "" && composer.attachments.length > 0) { composer.unattach(composer.attachments.length - 1); event.accepted = true; return; }
         // Ctrl+V, or Shift+Insert (keyd sends it for Super+V on Jon's desktops).
         if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
           composer.paste(() => input.paste());

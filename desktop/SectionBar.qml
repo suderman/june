@@ -77,6 +77,7 @@ Rectangle {
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bar.picked(cellItem.modelData.id) }
+        property var hintPress: () => bar.picked(cellItem.modelData.id)
       }
     }
   }
