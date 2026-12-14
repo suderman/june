@@ -179,13 +179,13 @@ internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: (
     }
 }
 
-/** A clanker in the crew grid (crewView clankers): its figure, name and place, ringed when broken. */
+/** A clanker in the crew grid (crewView clankers): its figure, name and place, ringed when broken or PICKED. */
 @Composable
-internal fun ClankerTile(c: JSONObject, colours: Colours, modifier: Modifier, onClick: () -> Unit) {
+internal fun ClankerTile(c: JSONObject, colours: Colours, modifier: Modifier, picked: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     val mood = c.optString("mood")
     Column(
-        modifier.height(84.dp).inked(edge = if (c.optBoolean("problem")) p.keyTone("TODO") else null, lift = 1.dp, width = 1.5.dp)
+        modifier.height(84.dp).inked(edge = if (picked) p.accent else if (c.optBoolean("problem")) p.keyTone("TODO") else null, lift = 1.dp, width = if (picked) 2.5.dp else 1.5.dp)
             .semantics { role = Role.Button }.clickable(onClick = onClick).padding(horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {

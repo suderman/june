@@ -165,16 +165,8 @@ internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (!p.console) Box(Modifier.size(width = 36.dp, height = 4.dp).background(p.muted.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
-            androidx.compose.foundation.Canvas(Modifier.padding(top = 3.dp).size(width = 16.dp, height = 8.dp)) {
-                val w = 1.8.dp.toPx()
-                drawPath(
-                    androidx.compose.ui.graphics.Path().apply { moveTo(w, w); lineTo(size.width / 2, size.height - w); lineTo(size.width - w, w) },
-                    p.muted, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
-                )
-            }
-        }
+        // The bar alone (Jon, 2026-12-14: no chevron under it).
+        Box(Modifier.size(width = 36.dp, height = 4.dp).background(p.muted.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
     }
 }
 

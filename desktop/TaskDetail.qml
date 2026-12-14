@@ -82,7 +82,7 @@ Item {
   readonly property bool watchable: (detail?.id ?? "") !== "" && threads !== null && threads.watchHeld !== undefined
   readonly property bool watched: {
     const held = threads?.watchHeld?.[detail?.key ?? ""];
-    return held !== undefined ? held : (threads?.watchedIds ?? []).indexOf(detail?.id ?? "") >= 0;
+    return held !== undefined ? held.on : (threads?.watchedIds ?? []).indexOf(detail?.id ?? "") >= 0;
   }
   function toggleWatch() { if (watchable && !locked) page.edit({ action: "watch", on: !watched }); }
   property bool swipingViews: false
@@ -424,7 +424,7 @@ Item {
     askedLinks: page.view === "dialog" ? page.entryLinks(page.asked).length : 0,
     earlierLinks: page.view === "dialog" ? page.earlier.map(e => page.entryLinks(e).length) : [],
     editable: page.editable,
-    stateCount: page.changing || page.stateKeys ? page.moveToStates.length : 0,
+    stateCount: page.stateKeys ? page.moveToStates.length : 0,
     assignable: page.changing && page.orgState !== "" && page.assignable && page.handoff === null,
     assignCount: page.assignCandidates.length,
   })
@@ -451,10 +451,12 @@ Item {
       if (at >= 0 && currentItem()?.kind === "row") cursorIndex = at;
     });
   }
+  // A stub field opens in place of the fields: Assigned its panel, a date its picker.
   function openStub(opens) {
-    page.changing = true;
-    Qt.callLater(() => { page.cursorIndex = Math.max(0, page.navItems.findIndex(x => x.kind === opens)); });
-    if (opens !== "handTo") page.picking = opens;
+    page.stateKeys = false;
+    page.handoff = null;
+    if (opens === "handTo") { page.picking = ""; page.assignOpen = true; }
+    else { page.assignOpen = false; page.picking = opens; }
   }
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
   function currentItem() {
@@ -721,10 +723,11 @@ Item {
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
   }
-  // The ticket's change box opens under it; bring it into view once it has laid out.
+  // A handoff or a date opens in the ticket, in place of its fields: the ticket unfolds to show it.
   function scrollToBottom() {
-    page.changing = true;
-    Qt.callLater(() => ensureVisible(changeBox));
+    page.assignOpen = false;
+    page.stateKeys = false;
+    page.unfold();
   }
   function confirmHandoff() {
     if (page.handoff === null) return;
@@ -843,6 +846,9 @@ Item {
     if (k === "Escape" || k === "Backspace" || t === "q") {
       if (page.renaming) { page.renaming = false; return true; }
       if (page.changing) { page.changing = false; return true; }
+      if (page.handoff !== null || page.picking !== "") { page.handoff = null; page.picking = ""; return true; }
+      if (page.assignOpen) { page.assignOpen = false; return true; }
+      if (page.stateKeys) { page.stateKeys = false; return true; }
       page.back();
       return true;
     }
@@ -1162,7 +1168,7 @@ Item {
         Perforation {}
         Row {
           x: 12
-          visible: !page.assignOpen
+          visible: !page.assignOpen && !ticketEdit.visible
           width: parent.width - 24
           spacing: 8
           bottomPadding: 10
@@ -1217,11 +1223,85 @@ Item {
             }
           }
         }
+        // A handoff to confirm, or a date being picked, in place of the fields (Jon, 2026-12-14: they had opened the
+        // old change box down in desk); Set, Hand off or Cancel puts the fields back.
+        Column {
+          id: ticketEdit
+          objectName: "taskDetailTicketEdit"
+          visible: page.handoff !== null || page.picking === "schedule" || page.picking === "deadline"
+          x: 12
+          width: parent.width - 24
+          bottomPadding: 10
+        // Nothing is queued until the user confirms who, where and when.
+        Column {
+          visible: page.handoff !== null
+          width: parent.width
+          spacing: 8
+          topPadding: 10; bottomPadding: 10
+          Words {
+            width: parent.width
+            role: "row"
+            wrapMode: Text.Wrap
+            text: "Hand to " + (page.handoff?.name ?? "") + (page.handoff?.fixed ? " on " + page.handoff.host : "") + ", starting " + ((page.handoff?.when ?? "") !== ""
+              ? Board.dayWord(page.handoff.when.slice(0, 10), page.today) + page.handoff.when.slice(10)
+              : page.detail?.starts === "now" ? "now" : "at its schedule, " + (page.detail?.starts ?? "")) + "."
+          }
+          Flow {
+            visible: !(page.handoff?.fixed ?? false) && (page.dispatch?.hosts ?? []).length > 1
+            width: parent.width
+            spacing: 5
+            Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: "ON"; color: Theme.surfaceMuted }
+            Repeater {
+              model: page.dispatch?.hosts ?? []
+              delegate: Stamp {
+                required property string modelData
+                text: modelData; tone: Theme.edge; on: (page.handoff?.host ?? "") === modelData; clickable: true; tilt: 0
+                onClicked: page.handoff = Object.assign({}, page.handoff, { host: modelData })
+              }
+            }
+          }
+          WhenPicker {
+            id: handoffPicker
+            visible: page.picking === "handoff"
+            width: parent.width
+            title: "Start at"
+            today: page.today
+            start: page.detail?.scheduled ?? ({ date: page.today, time: "" })
+            setLabel: "Use this start"
+            onPicked: when => { page.handoff = Object.assign({}, page.handoff, { when: when }); page.picking = ""; }
+            onCancelled: page.picking = ""
+          }
+          Flow {
+            width: parent.width
+            spacing: 8
+            PressTab {
+              text: (page.handoff?.when ?? "") === "" && page.detail?.starts === "now" ? "Hand off now" : "Hand off"
+              kind: "primary"
+              onClicked: page.confirmHandoff()
+            }
+            PressTab { visible: page.picking !== "handoff"; text: (page.handoff?.when ?? "") !== "" ? "Change start" : "Start later…"; onClicked: page.picking = "handoff" }
+            PressTab { text: "Cancel"; kind: "quiet"; onClicked: { page.handoff = null; page.picking = ""; } }
+          }
+        }
+        WhenPicker {
+          id: datePicker
+          visible: page.picking === "schedule" || page.picking === "deadline"
+          slot: page.picking + "|" + (page.detail?.key ?? "")
+          width: parent.width
+          title: page.picking === "schedule" ? (page.detail?.repeats ? "Scheduled, keeping its repeat" : "Scheduled") : "Deadline"
+          today: page.today
+          start: page.picking === "deadline" ? (page.detail?.deadline ?? ({ date: page.today, time: "" })) : (page.detail?.scheduled ?? ({ date: page.today, time: "" }))
+          canClear: page.picking === "schedule" ? (page.detail?.hasScheduled ?? false) : (page.detail?.hasDeadline ?? false)
+          onPicked: when => page.send({ action: page.picking, when: when })
+          onCleared: page.send({ action: page.picking, when: "none" })
+          onCancelled: page.picking = ""
+        }
+        }
         // Assigned, opened: who has it (its harness, host and state), and the clankers to hand it to, each opening the
         // handoff's confirmation below (Jon, 2026-12-14).
         Column {
           objectName: "taskDetailAssign"
-          visible: page.assignOpen
+          visible: page.assignOpen && !ticketEdit.visible
           x: 12
           width: parent.width - 24
           spacing: 8
@@ -1252,18 +1332,22 @@ Item {
             PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
           }
           Words { visible: page.assignable; role: "label"; text: Theme.consoleLook ? "hand to:" : "HAND TO"; color: Theme.surfaceMuted }
-          Flow {
+          // The roster as the crew draws it (Jon, 2026-12-14), the one it names picked.
+          Grid {
+            id: handTiles
             visible: page.assignable
             width: parent.width
-            spacing: 5
+            columns: Math.max(3, Math.min(5, Math.floor(width / 104)))
+            spacing: 6
+            readonly property real cell: (width - spacing * (columns - 1)) / columns
             Repeater {
               model: page.assignable ? page.clankers : []
-              delegate: Stamp {
+              delegate: ClankerTile {
                 required property var modelData
-                text: modelData.name
-                tone: Theme.harnessTone(modelData.clanker ?? Board.harnessOf(modelData.harness))
-                on: modelData.slug === page.agent
-                clickable: true; tilt: 0
+                width: handTiles.cell
+                cloneable: false
+                picked: modelData.slug === page.agent
+                clanker: ({ name: modelData.name, harness: modelData.clanker ?? Board.harnessOf(modelData.harness), where: (modelData.harness ?? "") + " · " + modelData.host, mood: modelData.slug === page.agent ? "work" : "rest" })
                 onClicked: { page.assignOpen = false; page.handoff = { agent: modelData.slug, name: modelData.name, host: modelData.host, when: "", fixed: true }; }
               }
             }
@@ -1312,7 +1396,7 @@ Item {
           id: foldedWords
           x: 52
           anchors.verticalCenter: parent.verticalCenter
-          width: (foldedDone.visible ? foldedDone.x - 8 : parent.width - 12) - x
+          width: parent.width - 12 - x
           Words { width: parent.width; role: "row"; elide: Text.ElideRight; maximumLineCount: 1; text: page.detail?.title ?? "" }
           Words {
             width: parent.width
@@ -1323,17 +1407,6 @@ Item {
           }
         }
         MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.unfold() }
-        PressTab {
-          id: foldedDone
-          visible: page.closable && page.orgState !== "DONE"
-          anchors.right: parent.right
-          anchors.rightMargin: 10
-          anchors.verticalCenter: parent.verticalCenter
-          text: page.hasNext ? "done ›" : "done"
-          kind: "secondary"; small: true
-          enabled: !page.busy
-          onClicked: page.doneAndNext()
-        }
       }
     }
     // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the
@@ -1492,7 +1565,12 @@ Item {
       if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
       // The reader's scrolling folds the ticket away from the top and opens it back there; the page putting a view
       // back where it was leaves it as it is.
-      if (!page.applyingScroll && !page.restoringScroll) { if (contentY > 56) page.folded = true; else if (contentY < 4) page.folded = false; }
+      // It folds only when there is more below than folding would make room for (Jon, 2026-12-14: no folding for
+      // nothing), or a short page would fold, fit, fall back to its top and open again.
+      if (!page.applyingScroll && !page.restoringScroll) {
+        if (contentY > 56 && (page.folded || contentHeight - height > slip.height - 56)) page.folded = true;
+        else if (contentY < 4) page.folded = false;
+      }
       page.placeToEnd();
     }
     onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
@@ -1511,194 +1589,6 @@ Item {
       visible: page.detail !== null
       transform: Translate { id: viewShift }
 
-      // What the ticket's stamp and fields open: where its state can go, who to hand it to, and its dates. It shows
-      // only while one of them is being changed, from a click or the keyboard.
-      Item {
-        id: changeBox
-        visible: page.changeShown && page.moveToStates.length + (page.assignable ? 1 : 0) > 0
-        width: parent.width
-        height: change.implicitHeight
-        Inked { anchors.fill: parent; lift: 2 }
-        Column {
-          id: change
-          width: parent.width
-          // Back to AUTO is a handoff to the clanker it already names, keeping its schedule.
-          readonly property var requeue: page.agent !== "" && page.host !== "" ? { action: "assign", agent: page.agent, host: page.host } : null
-          FieldRow {
-            id: moveRow
-            label: "Move to"
-            last: !page.editable && !page.assignable
-            selected: page.keyboardFocused && page.activeItemKey === "moveTo"
-            onSelectedChanged: if (selected) page.ensureVisible(moveRow)
-            Flow {
-              width: parent.width
-              spacing: 12
-              Repeater {
-                model: page.moveToStates
-                delegate: StateKey {
-                  required property var modelData
-                  required property int index
-                  orgState: modelData.state
-                  size: 30
-                  labelled: true
-                  selected: moveRow.selected && page.stateCursor === index
-                  clickable: true
-                  onClicked: page.send(modelData.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: modelData.state })
-                }
-              }
-              // A DONE task goes to the archive.org beside its file; the desk's ARCHIVED list restores it.
-              PressTab {
-                visible: page.orgState === "DONE" && !page.locked
-                text: "Archive"; kind: "secondary"; small: true
-                onClicked: { page.send({ action: "archive" }); page.back(); }
-              }
-            }
-          }
-          Words {
-            visible: page.locked
-            x: 10; width: parent.width - 20
-            topPadding: 6; bottomPadding: 8
-            role: "meta"
-            wrapMode: Text.Wrap
-            text: (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here; DONE may sync back."
-            color: Theme.surfaceMuted
-          }
-          // The roster's clankers first, each on its own host; then, on a line of its own, a bare harness, which runs
-          // nameless and needs a host picked.
-          FieldRow {
-            id: handRow
-            visible: page.assignable && page.handoff === null
-            label: "Hand to"
-            selected: page.keyboardFocused && page.activeItemKey === "handTo"
-            onSelectedChanged: if (selected) page.ensureVisible(handRow)
-            Column {
-            width: parent.width
-            spacing: 8
-            Flow {
-              width: parent.width
-              spacing: 5
-              Repeater {
-                model: page.clankers
-                delegate: Stamp {
-                  required property var modelData
-                  required property int index
-                  text: modelData.name
-                  tone: Theme.harnessTone(modelData.clanker ?? Board.harnessOf(modelData.harness))
-                  on: handRow.selected && page.handCursor === index
-                  clickable: true; tilt: 0
-                  onClicked: page.handoff = { agent: modelData.slug, name: modelData.name, host: modelData.host, when: "", fixed: true }
-                }
-              }
-            }
-            Flow {
-              width: parent.width
-              spacing: 5
-              Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleLook ? "nameless:" : "NAMELESS"; color: Theme.surfaceMuted }
-              Repeater {
-                model: page.dispatch?.agents ?? ["pi", "claude"]
-                delegate: Stamp {
-                  required property string modelData
-                  required property int index
-                  text: modelData
-                  tone: Theme.harnessTone(Board.harnessOf(modelData))
-                  on: handRow.selected && page.handCursor === (page.clankers.length + index)
-                  clickable: true; tilt: 0
-                  onClicked: page.handoff = { agent: modelData, name: modelData, host: page.host !== "" ? page.host : (page.dispatch?.host ?? ""), when: "", fixed: false }
-                }
-              }
-            }
-            }
-          }
-          // Nothing is queued until the user confirms who, where and when.
-          Column {
-            visible: page.handoff !== null
-            x: 10
-            width: parent.width - 20
-            spacing: 8
-            topPadding: 10; bottomPadding: 10
-            Words {
-              width: parent.width
-              role: "row"
-              wrapMode: Text.Wrap
-              text: "Hand to " + (page.handoff?.name ?? "") + (page.handoff?.fixed ? " on " + page.handoff.host : "") + ", starting " + ((page.handoff?.when ?? "") !== ""
-                ? Board.dayWord(page.handoff.when.slice(0, 10), page.today) + page.handoff.when.slice(10)
-                : page.detail?.starts === "now" ? "now" : "at its schedule, " + (page.detail?.starts ?? "")) + "."
-            }
-            Flow {
-              visible: !(page.handoff?.fixed ?? false) && (page.dispatch?.hosts ?? []).length > 1
-              width: parent.width
-              spacing: 5
-              Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: "ON"; color: Theme.surfaceMuted }
-              Repeater {
-                model: page.dispatch?.hosts ?? []
-                delegate: Stamp {
-                  required property string modelData
-                  text: modelData; tone: Theme.edge; on: (page.handoff?.host ?? "") === modelData; clickable: true; tilt: 0
-                  onClicked: page.handoff = Object.assign({}, page.handoff, { host: modelData })
-                }
-              }
-            }
-            WhenPicker {
-              id: handoffPicker
-              visible: page.picking === "handoff"
-              width: parent.width
-              title: "Start at"
-              today: page.today
-              start: page.detail?.scheduled ?? ({ date: page.today, time: "" })
-              setLabel: "Use this start"
-              onPicked: when => { page.handoff = Object.assign({}, page.handoff, { when: when }); page.picking = ""; }
-              onCancelled: page.picking = ""
-            }
-            Flow {
-              width: parent.width
-              spacing: 8
-              PressTab {
-                text: (page.handoff?.when ?? "") === "" && page.detail?.starts === "now" ? "Hand off now" : "Hand off"
-                kind: "primary"
-                onClicked: page.confirmHandoff()
-              }
-              PressTab { visible: page.picking !== "handoff"; text: (page.handoff?.when ?? "") !== "" ? "Change start" : "Start later…"; onClicked: page.picking = "handoff" }
-              PressTab { text: "Cancel"; kind: "quiet"; onClicked: { page.handoff = null; page.picking = ""; } }
-            }
-          }
-          // SCHEDULED and DEADLINE, each picked on a calendar; a queued task's start moves through reschedule-task.
-          FieldRow {
-            id: schedRow
-            visible: page.editable && page.handoff === null
-            label: "Scheduled"
-            clickable: true
-            selected: page.keyboardFocused && page.activeItemKey === "schedule"
-            onSelectedChanged: if (selected) page.ensureVisible(schedRow)
-            onClicked: page.picking = page.picking === "schedule" ? "" : "schedule"
-            Words { width: parent.width; role: "value"; elide: Text.ElideRight; text: page.detail?.hasScheduled ? page.detail.scheduledLabel : "not scheduled"; color: page.detail?.hasScheduled ? Theme.surfaceInk : Theme.surfaceMuted }
-          }
-          FieldRow {
-            id: dueRow
-            visible: page.editable && page.handoff === null
-            label: "Due"
-            clickable: true
-            selected: page.keyboardFocused && page.activeItemKey === "deadline"
-            onSelectedChanged: if (selected) page.ensureVisible(dueRow)
-            last: page.picking !== "schedule" && page.picking !== "deadline"
-            onClicked: page.picking = page.picking === "deadline" ? "" : "deadline"
-            Words { width: parent.width; role: "value"; elide: Text.ElideRight; text: page.detail?.hasDeadline ? page.detail.deadlineLabel : "no deadline"; color: page.detail?.hasDeadline ? Theme.surfaceInk : Theme.surfaceMuted }
-          }
-          WhenPicker {
-            id: datePicker
-            visible: page.picking === "schedule" || page.picking === "deadline"
-            slot: page.picking + "|" + (page.detail?.key ?? "")
-            x: 10
-            width: parent.width - 20
-            title: page.picking === "schedule" ? (page.detail?.repeats ? "Scheduled, keeping its repeat" : "Scheduled") : "Deadline"
-            today: page.today
-            start: page.picking === "deadline" ? (page.detail?.deadline ?? ({ date: page.today, time: "" })) : (page.detail?.scheduled ?? ({ date: page.today, time: "" }))
-            canClear: page.picking === "schedule" ? (page.detail?.hasScheduled ?? false) : (page.detail?.hasDeadline ?? false)
-            onPicked: when => page.send({ action: page.picking, when: when })
-            onCleared: page.send({ action: page.picking, when: "none" })
-            onCancelled: page.picking = ""
-          }
-        }
-      }
       Words {
         visible: page.view !== "dialog" && page.org === null
         width: parent.width

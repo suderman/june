@@ -8,6 +8,8 @@ Item {
   id: cell
   property var clanker: ({})
   property bool picked: false
+  // Whether it offers its clone button: not where picking it hands a task on.
+  property bool cloneable: true
   signal clicked()
   signal clone()
   height: 84
@@ -26,7 +28,7 @@ Item {
   // Clone: a new clanker with this one's host, harness, model, effort and orders filled in, to name and change.
   Rectangle {
     objectName: "cloneClanker"
-    visible: cellOver.hovered || cell.picked
+    visible: cell.cloneable && (cellOver.hovered || cell.picked)
     anchors { top: parent.top; right: parent.right; margins: 4 }
     width: 22; height: 22; radius: Theme.consoleLook ? 0 : 6
     color: cloneArea.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.14) : Qt.alpha(Theme.surfaceInk, 0.06)

@@ -514,12 +514,20 @@ class Link(private val context: Context) {
     var doneFlash: JSONObject? by mutableStateOf(null)
     private fun toast(text: String) = android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
     private val watchAsks = mutableMapOf<String, String>()
+    private val watchAsked = mutableMapOf<String, String>()
     /** The Org IDs of the tasks June follows, from the view state. */
     val watchedIds: Set<String> get() = state.raw.optJSONArray("follows").objects().map { it.optString("id") }.filter { it.isNotEmpty() }.toSet()
     fun watchTask(key: String, on: Boolean) {
         if (status !is LinkStatus.Linked) { toast("needs a connection"); return }
         val id = requestId()
-        if (send(JSONObject().put("op", "watch").put("key", key).put("on", on), id)) { watchHeld[key] = on; watchAsks[id] = key }
+        if (send(JSONObject().put("op", "watch").put("key", key).put("on", on), id)) {
+            watchHeld[key] = on
+            watchAsks[id] = key
+            // Held until the view state's follows agree, which can be a poll after the answer, or for a minute at most.
+            val asked = id
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (watchAsked[key] == asked) { watchHeld.remove(key); watchAsked.remove(key) } }, 60_000)
+            watchAsked[key] = asked
+        }
     }
     /** Restore an archived task: HEADING from FILE, an archive.org, back to the file it came from. */
     fun restoreTask(file: String, heading: String) {
@@ -1129,8 +1137,7 @@ class Link(private val context: Context) {
                             archivedPendingId = ""
                             archived = reply.optJSONArray("tasks") ?: JSONArray()
                         }
-                        "watch" -> watchAsks.remove(reply.optString("requestId"))?.let { k ->
-                            watchHeld.remove(k)
+                        "watch" -> watchAsks.remove(reply.optString("requestId"))?.let { _ ->
                             toast(if (reply.optBoolean("on")) "June is watching this task." else "June stopped watching this task.")
                         }
                         "unarchive" -> if (restoreAsks.remove(reply.optString("requestId"))) {

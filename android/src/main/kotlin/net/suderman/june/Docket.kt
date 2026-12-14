@@ -406,13 +406,14 @@ internal class Fold(val px: MutableFloatState) {
 
 /**
  * Scrolling a view folds the ticket at the scroll's pace: moving away from the view's top folds it before the view
- * moves, and coming back unfolds it once the view is back at its top. Every view, Dialog too, starts at its top. It
- * stops where the scroll stops, as paper would.
+ * moves, while HIDDEN says the view has more below to show (Jon, 2026-12-14: no folding for nothing), and coming back
+ * unfolds it once the view is back at its top. Every view, Dialog too, starts at its top. It stops where the scroll
+ * stops, as paper would.
  */
-private class FoldScroll(val fold: Fold) : NestedScrollConnection {
+private class FoldScroll(val fold: Fold, val hidden: () -> Boolean) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         val away = -available.y
-        if (away <= 0f || fold.px.floatValue >= fold.range) return Offset.Zero
+        if (away <= 0f || fold.px.floatValue >= fold.range || !hidden()) return Offset.Zero
         val used = minOf(away, fold.range - fold.px.floatValue)
         fold.px.floatValue += used
         return Offset(0f, -used)
@@ -860,7 +861,6 @@ internal fun TaskDocket(
                             val due = d.optString("deadlineLabel").let { if (it.isEmpty()) "" else "due $it" }
                             Text(listOf(if (host.isNotEmpty() && agentName.isNotEmpty()) "$agentName · $host" else agentName, due).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { project }, style = t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (doneNext != null) PressTab(if (hasNext) "done ›" else "done", doneNext, Modifier.padding(end = 10.dp), enabled = !busy, small = true)
                     }
                 },
                 modifier = Modifier.fillMaxWidth().background(p.surface).then(ticketPull),
@@ -889,7 +889,8 @@ internal fun TaskDocket(
                 if (!busy && text == "saved" && canUndo) Text("undo", style = t.button.copy(color = p.pageInk, textDecoration = TextDecoration.Underline), modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = actions.undo).padding(horizontal = 8.dp, vertical = 14.dp))
             }
 
-            val scroll = remember(fold) { FoldScroll(fold) }
+            // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
+            val scroll = remember(fold) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
             val composer: (@Composable () -> Unit)? = if (readOnly || locked) null else ({
                 Composer(
                     reply, onReply, pending, picks,
@@ -991,19 +992,18 @@ private fun AssignSheet(
         return
     }
     if (held == null) {
-        Text(if (p.console) "clankers:" else "CLANKERS", style = t.label.copy(color = p.muted))
-        for (c in clankers) Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).inked(lift = 2.dp)
-                .semantics { role = Role.Button; selected = c.slug == d.optString("agent") }
-                .clickable { pick(Handoff(c.slug, c.host, "", c.name, fixed = true)) }.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Clanker(c.harness, colours, 36, claws = false)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text(c.name, style = t.row.copy(color = p.surfaceInk))
-                Text("${c.harness} · ${c.host}", style = t.meta.copy(color = p.surfaceMuted))
+        Text(if (p.console) "hand to:" else "HAND TO", style = t.label.copy(color = p.muted))
+        // The roster as the crew draws it, four to a row (Jon, 2026-12-14: a list ran off the sheet), the one it names
+        // picked.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (row in clankers.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (c in row) {
+                    val now = c.slug == d.optString("agent")
+                    val card = JSONObject().put("name", c.name).put("harness", c.harness).put("where", "${c.harness} · ${c.host}").put("mood", if (now) "work" else "rest")
+                    ClankerTile(card, colours, Modifier.weight(1f).semantics { selected = now }, picked = now) { pick(Handoff(c.slug, c.host, "", c.name, fixed = true)) }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
-            if (c.slug == d.optString("agent")) Stamp("NOW", p.tone("AUTO"), tilt = 0f)
         }
         Text(if (p.console) "nameless:" else "NAMELESS HARNESS", style = t.label.copy(color = p.muted))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

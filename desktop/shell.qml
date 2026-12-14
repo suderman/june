@@ -1,7 +1,11 @@
 //@ pragma AppId june
+//@ pragma DefaultEnv QT_SCALE_FACTOR=1.15
 // June's desktop client: a resident Quickshell client that shows the one conversation as a comic strip above
 // every window, fullscreen ones included, without taking the active window. It talks to the daemon over the WebSocket
 // listener with a device token (see "Client protocol for graphical clients" in docs/architecture.org).
+//
+// Its windows draw at 1.15 times the desktop's scale (Jon, 2026-12-14: beside his Emacs its text read tiny); a
+// QT_SCALE_FACTOR in the service's environment overrides that.
 //
 // Environment, set by the june-desktop wrapper: JUNE_DESKTOP_URL (the listener address), JUNE_DESKTOP_TOKEN_FILE (a 0600
 // file holding this device's token), JUNE_DESKTOP_FONTS (a directory of the strip's fonts), and JUNE_DESKTOP_ART (avatar
@@ -512,15 +516,25 @@ ShellRoot {
   Timer { id: rosterNoticeFade; interval: 4000; onTriggered: if (root.rosterNotice.text === "saved") root.rosterNotice = { text: "", busy: false, seq: root.rosterNotice.seq + 1, saved: "", deleted: false } }
   property bool agentsFetching: false
   function setPending(next) { pendingEdits = next; }
-  // The watch star on a task's sheet (op watch): June follows the task, or stops. Drawn at once as asked (watchHeld)
-  // until the daemon answers, by which time the view state's follows say so; the toast says which.
+  // The watch star on a task's sheet (op watch): June follows the task, or stops. Drawn at once as asked (watchHeld,
+  // { on, at } by key) until the view state's follows agree, which can be a poll later than the daemon's answer, or a
+  // minute has passed; the toast says which.
   property var watchHeld: ({})
+  Timer {
+    interval: 5000; repeat: true
+    running: Object.keys(root.watchHeld).length > 0
+    onTriggered: {
+      const h = {};
+      for (const k in root.watchHeld) if (Date.now() - root.watchHeld[k].at < 60000) h[k] = root.watchHeld[k];
+      if (Object.keys(h).length !== Object.keys(root.watchHeld).length) root.watchHeld = h;
+    }
+  }
   property var watchAsks: ({})
   readonly property var watchedIds: (view.state.follows ?? []).map(f => f.id)
   function watchTask(key, on) {
     const id = rid();
     if (!send({ op: "watch", requestId: id, key: key, on: on })) { say("needs a connection"); return; }
-    const h = Object.assign({}, watchHeld); h[key] = on; watchHeld = h;
+    const h = Object.assign({}, watchHeld); h[key] = { on: on, at: Date.now() }; watchHeld = h;
     const a = Object.assign({}, watchAsks); a[id] = key; watchAsks = a;
   }
   function editTask(key, change) {
@@ -1522,7 +1536,7 @@ ShellRoot {
     if ((reply.type === "watch" || reply.type === "error") && reply.requestId !== undefined && watchAsks[reply.requestId] !== undefined) {
       const key = watchAsks[reply.requestId];
       const a = Object.assign({}, watchAsks); delete a[reply.requestId]; watchAsks = a;
-      const h = Object.assign({}, watchHeld); delete h[key]; watchHeld = h;
+      if (reply.type === "error") { const h = Object.assign({}, watchHeld); delete h[key]; watchHeld = h; }
       say(reply.type === "error" ? (reply.message || "watch failed") : reply.on ? "June is watching this task." : "June stopped watching this task.");
       return;
     }
