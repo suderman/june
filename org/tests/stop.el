@@ -69,7 +69,7 @@
            (with-temp-file test-stop-file
              (insert "* PROG Task :auto:\n:PROPERTIES:\n:ID: " test-stop-id
                      "\n:HOST: kit\n:AGENT: claude\n:RETRY: 2\n:DEPENDS: id:keep\n:END:\nBody stays.\n\n** Sessions\n- [[herdr:kit/claude:"
-                     test-stop-session "@t-exact][old worker]]\n\n** Dialog\n- Jon [2026-11-09 Mon 09:39]: use pi\n"))
+                     test-stop-session "@t-exact][old worker]]\n\n** Notes\n- Jon [2026-11-09 Mon 09:39]: use pi\n"))
            (org-dispatch--save-state
             (list :id test-stop-id :file test-stop-file :heading "Task" :agent "claude" :host "kit"
                   :terminal "t-exact" :run test-stop-run :session test-stop-session :status "running" :dir root
@@ -319,7 +319,7 @@
                    (org-dispatch--edit test-stop-file test-stop-id
                      (lambda ()
                        (if (eq change 'state) (org-todo "EVAL")
-                         (org-dispatch--append "Dialog" "- Jon: A concurrent instruction."))))
+                         (org-dispatch--append "Notes" "- Jon: A concurrent instruction."))))
                    "interrupted")))
         (if (eq change 'state)
             (progn (should-error (test-stop))

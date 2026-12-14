@@ -165,7 +165,7 @@ SCHEDULED: <2026-11-03 Tue>
 :END:
 Original scope.
 
-** Dialog
+** Notes
 - Agent [2026-10-25 Sun 20:00]: Which option?
 EOF
 out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect HOLD --request inst:1 --host kit --note 'Jon chose option A. Resume.')
@@ -187,7 +187,7 @@ run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' EVAL --headline "Ne
 before=$(<"$resume")
 out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect HOLD --request inst:1 --host kit --note 'Jon chose option A. Resume.')
 check "replay reports no write after completion" has "$out" '"written":false'
-check "replay leaves task and Dialog unchanged" test "$before" = "$(<"$resume")"
+check "replay leaves the task unchanged" test "$before" = "$(<"$resume")"
 out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect HOLD --request inst:2 --host kit --note 'Jon asked again.')
 check "a new stale resume is refused" has "$out" 'expected HOLD, found EVAL'
 check "stale resume writes no metadata or note" test "$before" = "$(<"$resume")"
@@ -471,7 +471,7 @@ SCHEDULED: <2026-11-22 Sun>
 :END:
 Body.
 
-** Dialog
+** Notes
 - Agent [2026-11-18 Wed 15:40]: Kit or cog?
 
 * TODO Next
@@ -479,7 +479,7 @@ EOF
 run reply "$reply_file" id:11111111-2222-4333-8444-555555555555 '{"who":"Jon","text":"Always kit.\nCog only launches what kit hands it."}' >/dev/null
 check "a reply records the user's entry in LOGBOOK on one line" line "$reply_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Always kit\. Cog only launches what kit hands it\.$'
 check "a reply opens the LOGBOOK under the drawer" grep -Pzq ':ASKED:[^\n]*\n:END:\n:LOGBOOK:\n- Jon ' "$reply_file"
-check "a reply leaves Dialog as it was" grep -Pzq '\*\* Dialog\n- Agent [^\n]*\n\n\* TODO Next' "$reply_file"
+check "a reply leaves the task's sections as they were" grep -Pzq '\*\* Notes\n- Agent [^\n]*\n\n\* TODO Next' "$reply_file"
 check "a reply leaves state, planning and the question mark alone" bash -c "grep -q '^\* EVAL Hand off' '$reply_file' && grep -q '^SCHEDULED: <2026-11-22 Sun>' '$reply_file' && grep -q '^:ASKED:' '$reply_file'"
 check "a reply keeps the next heading apart" line "$reply_file" '^\* TODO Next$'
 cp "$reply_file" "$fixture/reply-once"
@@ -497,11 +497,11 @@ cat >"$attach_file" <<'EOF'
 :ID:       aa11bb22-3333-4444-8555-666677778888
 :DIR:      ATTACH_REPO
 :END:
-** Dialog
+** Notes
 - Agent [2026-11-21 Sat 09:00]: Done.
 
 * TODO No ID yet
-** Dialog
+** Notes
 - Agent [2026-11-21 Sat 09:00]: Hi.
 EOF
 attach_repo="$fixture/repo"; mkdir -p "$attach_repo" "$fixture/staged"
@@ -546,7 +546,7 @@ cat >"$withdraw_file" <<'EOF'
 :END:
 Body.
 
-** Dialog
+** Notes
 - Pax [2026-11-29 Sun 23:02]: Biggs or Pax?
 * TODO After
 EOF
@@ -560,7 +560,7 @@ out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$wi
 check "withdraw-question reports the write" has "$out" '"written":true'
 check "withdraw-question removes ASKED" lacks_line "$withdraw_file" '^:ASKED:'
 check "withdraw-question keeps EVAL and the agent" bash -c "grep -q '^\* EVAL Who does it' '$withdraw_file' && grep -q '^:AGENT: pax' '$withdraw_file'"
-check "withdraw-question records June's note in Dialog" line "$withdraw_file" '^- June \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Withdrew the question\. Jon had Biggs finish it in separate tasks\.$'
+check "withdraw-question records June's note in LOGBOOK" line "$withdraw_file" '^- June \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Withdrew the question\. Jon had Biggs finish it in separate tasks\.$'
 cp "$withdraw_file" "$fixture/withdraw-once"
 out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
 check "a replayed withdrawal writes nothing" bash -c "grep -q '\"written\":false' <<<'$out' && cmp -s '$withdraw_file' '$fixture/withdraw-once'"

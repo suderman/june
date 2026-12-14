@@ -193,7 +193,7 @@ Body stays.
 
 - [[herdr:kit/pi:aaaa@w1:p1][pi@kit/2026-10-14T0550]]
 
-** Dialog
+** Notes
 
 - Jon [2026-10-13 Tue 22:00]: go
 * PROG No retries granted :kit:
@@ -224,7 +224,7 @@ check "retry keeps the time of day" line "$retry_file" "^SCHEDULED: <.* 06:00>$"
 check "retry lowers RETRY" line "$retry_file" "^:RETRY: *0$"
 check "retry logs the session link" line "$retry_file" "\[\[herdr:kit/pi:aaaa@w1:p1\].*Retry <"
 check "retry removes Sessions" bash -c "! grep -q '^\*\* Sessions' '$retry_file'"
-check "retry keeps Dialog" line "$retry_file" "^- Jon \[2026-10-13 Tue 22:00\]: go$"
+check "retry keeps the task's other text" line "$retry_file" "^- Jon \[2026-10-13 Tue 22:00\]: go$"
 check "retry keeps the body" line "$retry_file" "^Body stays.$"
 run retry 00000000-0000-0000-0000-000000000008 +3d "no time given" >/dev/null
 check "retry without a time schedules a date only" line "$retry_file" "^SCHEDULED: <[0-9-]* [A-Za-z]*>$"
@@ -282,12 +282,12 @@ check "the next repeat logs its own run" bash -c "[[ \$(grep -c '^- State \"DONE
 out=$(run finish 00000000-0000-0000-0000-000000000006 DONE "Done." --headline "Done, checks pass!")
 check "finish turns DONE into EVAL when Jon reviews" has "$out" "is now EVAL"
 check "finish logs the worker's exact headline as the note of its EVAL" bash -c "grep -A1 '^- State \"EVAL\" *from \"PROG\" *\[[^]]*\] \\\\\\\\$' '$repeat_file' | grep -qx '  Done, checks pass!'"
-check "finish puts the note in Dialog as the worker's word" line "$repeat_file" '^- Agent \[[^]]*\]: Done\.$'
+check "finish puts the note in LOGBOOK as the worker's word" line "$repeat_file" '^- Agent \[[^]]*\]: Done\.$'
 check "finish keeps no report in the drawer" lacks "$(<"$repeat_file")" '^:\(HEADLINE[A-Z_]*\|DISPATCH_FINISH\):'
 check "the report is the newest entry, read back" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL Done, checks pass!$'
 run finish 00000000-0000-0000-0000-000000000006 HOLD "Which copy should I keep?" --headline "I'm stuck. Which copy do I keep?" >/dev/null
 check "HOLD logs a fresh headline" has "$(report 00000000-0000-0000-0000-000000000006)" "^HOLD HOLD I'm stuck\. Which copy do I keep?$"
-check "HOLD keeps its question in Dialog" line "$repeat_file" '^- Agent .*: Which copy should I keep?$'
+check "HOLD keeps its question in LOGBOOK" line "$repeat_file" '^- Agent .*: Which copy should I keep?$'
 check "HOLD logs a second entry, keeping the first" bash -c "[[ \$(grep -c '^- State \"\(EVAL\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
 check "finish refuses a multiline headline" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline $'two\nlines')" '--headline needs one non-empty line'
 check "finish refuses an empty headline" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline '')" '--headline needs one non-empty line'
@@ -300,13 +300,13 @@ check "finish drops :auto:" line "$repeat_file" "^\* EVAL Reviewed one-off :kit:
 check "finish refuses HOLD without what it waits for" has "$(run finish 00000000-0000-0000-0000-000000000006 HOLD)" "HOLD needs what the task waits for"
 check "finish refuses ASK without a question" has "$(run finish 00000000-0000-0000-0000-000000000006 ASK)" "ASK needs the question for Jon"
 check "finish refuses AUTO" has "$(run finish 00000000-0000-0000-0000-000000000006 AUTO note)" "STATE must be EVAL, ASK, HOLD, or DONE"
-# ASK puts a question to Jon: EVAL, the question in Dialog, an ASKED stamp; a later plain EVAL is ready for review.
+# ASK puts a question to Jon: EVAL, the question in LOGBOOK, an ASKED stamp; a later plain EVAL is ready for review.
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
 out=$(run finish 00000000-0000-0000-0000-000000000006 ASK "1. Keep the old copy?" --headline "Two copies; which do I keep?")
 check "ASK reports a question at EVAL" has "$out" "is now EVAL (asked)"
 check "ASK leaves the task at EVAL" line "$repeat_file" "^\* EVAL Reviewed one-off :kit:$"
-check "ASK keeps its question in Dialog" line "$repeat_file" '^- Agent .*: 1\. Keep the old copy?$'
+check "ASK keeps its question in LOGBOOK" line "$repeat_file" '^- Agent .*: 1\. Keep the old copy?$'
 check "ASK stamps ASKED" line "$repeat_file" '^:ASKED: *\[20[0-9-]* [A-Za-z]* [0-9:]*\]$'
 check "ASK logs its headline at EVAL" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL Two copies; which do I keep?$'
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
@@ -322,7 +322,7 @@ emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"AUTO\") (org-todo \"PROG\") (org-todo \"EVAL\")))" >/dev/null 2>&1
 check "a give-up EVAL never brings back the last round's headline" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL -$'
 check "claims and resumes log nothing" lacks "$(<"$repeat_file")" 'State "\(AUTO\|PROG\)"'
-# A roster clanker's run signs its Dialog entries with the card's name, not "Agent".
+# A roster clanker's run signs its LOGBOOK entries with the card's name, not "Agent".
 mkdir -p "$XDG_STATE_HOME/org-dispatch"
 printf '{"id":"00000000-0000-0000-0000-000000000006","agent":"claude","status":"running","card":"{\\"slug\\":\\"pax\\",\\"name\\":\\"Pax\\"}"}\n' >"$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
@@ -333,7 +333,7 @@ printf '{"id":"00000000-0000-0000-0000-000000000006","agent":"claude","status":"
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
 run finish 00000000-0000-0000-0000-000000000006 ASK "Which one?" >/dev/null
-check "a name Dialog cannot read falls back to Agent" line "$repeat_file" '^- Agent .*: Which one?$'
+check "a name the record cannot read falls back to Agent" line "$repeat_file" '^- Agent .*: Which one?$'
 rm -f "$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"
 run finish 00000000-0000-0000-0000-000000000006 EVAL "Settled." >/dev/null
 

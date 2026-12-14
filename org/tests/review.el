@@ -63,7 +63,7 @@
              (with-temp-file test-review-file
                (insert "#+TITLE: App\n\n* EVAL Build app\n:PROPERTIES:\n:ID: " test-review-id
                        "\n:HOST: kit\n:AGENT: pi\n:DIR: " test-review-repo "\n:REVIEW: yes\n:DEPLOY: no\n:END:\nOriginal scope stays.\n\n** Outcome\nImplementation and checks.\n\n** Sessions\n- [[herdr:kit/pi:"
-                       test-review-developer "@t-developer][original developer]]\n\n** Dialog\n- Jon [2026-11-09 Mon 12:00]: Fix in scope, no deployment.\n"))
+                       test-review-developer "@t-developer][original developer]]\n\n** Notes\n- Jon [2026-11-09 Mon 12:00]: Fix in scope, no deployment.\n"))
              (cl-letf (((symbol-function 'org-dispatch--hc) #'test-review-hc)
                        ((symbol-function 'sleep-for) #'ignore))
                ,@body)))

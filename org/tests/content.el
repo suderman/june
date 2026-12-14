@@ -5,7 +5,7 @@
 (defvar test-content-file)
 (defvar test-content-key "fixture:edit")
 (defconst test-content-original
-  "* TODO [#A] Old task :kit:work:\nSCHEDULED: <2026-11-23 Mon> DEADLINE: <2026-11-27 Fri>\n:PROPERTIES:\n:ID: content-task\n:DEPENDS: id:keep\n:REVIEW: yes\n:END:\nHistorical approval note.\n\n** Scope\nOld scope.\n\n** Checklist\n- [X] Keep this.\n\n** Dialog\n- Jon [2026-11-09 Mon 10:00]: Original instruction.\n\n* TODO Neighbor\nUntouched.\n")
+  "* TODO [#A] Old task :kit:work:\nSCHEDULED: <2026-11-23 Mon> DEADLINE: <2026-11-27 Fri>\n:PROPERTIES:\n:ID: content-task\n:DEPENDS: id:keep\n:REVIEW: yes\n:END:\nHistorical approval note.\n\n** Scope\nOld scope.\n\n** Checklist\n- [X] Keep this.\n\n** Notes\n- Jon [2026-11-09 Mon 10:00]: Original instruction.\n\n* TODO Neighbor\nUntouched.\n")
 
 (defmacro test-with-content (&rest body)
   (declare (indent 0))
@@ -60,7 +60,7 @@
     (should-error (test-content-update (make-string 64 ?0) :title "New"))
     (dolist (title '("" " padded" "TODO Sneak" "[#B] Sneak" "* Sibling" "Sneak :tag:" "two\nlines"))
       (should-error (test-content-update (test-content-revision) :title title)))
-    (dolist (scope '("" "** Dialog\nLost" ":PROPERTIES:\n:HOST: cog\n:END:" "SCHEDULED: <2026-11-10 Tue>" "#+TODO: BAD | GOOD"))
+    (dolist (scope '("" "** Notes\nLost" ":PROPERTIES:\n:HOST: cog\n:END:" "SCHEDULED: <2026-11-10 Tue>" "#+TODO: BAD | GOOD"))
       (should-error (test-content-update (test-content-revision) :scope scope)))
     (should (equal test-content-original (test-content-read)))))
 
@@ -78,10 +78,10 @@
 (ert-deftest content-replaces-legacy-scope-and-retains-it-in-dialog ()
   (test-with-content
     (with-temp-file test-content-file
-      (insert "* TODO Old task\nSCHEDULED: <2026-11-23 Mon>\nOld historical prose.\n\n** Dialog\n- Jon: Keep this.\n"))
+      (insert "* TODO Old task\nSCHEDULED: <2026-11-23 Mon>\nOld historical prose.\n\n** Notes\n- Jon: Keep this.\n"))
     (test-content-update (test-content-revision) :title "Verify access" :scope "Approved. Verify access next.")
     (let ((after (test-content-read)))
-      (should (string-search ":END:\n** Scope\nApproved. Verify access next.\n\n** Dialog" after))
+      (should (string-search ":END:\n** Scope\nApproved. Verify access next.\n\n** Notes" after))
       (should-not (string-search "\nOld historical prose.\n" after))
       (should (string-search "Old historical prose." after))
       (should (string-search "- Jon: Keep this." after))
