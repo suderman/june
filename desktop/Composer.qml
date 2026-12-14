@@ -2,8 +2,7 @@
 // `send(text, followUp)` returns whether the words went (or were dropped as empty); the balloon clears only then.
 // Pictures and files ride along (attach.mjs): Ctrl+V or Shift+Insert attaches a screenshot or copied files, else pastes
 // words; + (or Ctrl+O in the words; Shift+Tab there reaches the +, which Return or Space opens) picks
-// files; what is attached shows above the words, each removed with a click. As a task's reply (`memo`), Enter adds a
-// line and Ctrl+Enter sends, as the reply pad did, and Ctrl+C copies.
+// files; what is attached shows above the words, each removed with a click. As a task's reply (`memo`), Ctrl+C copies.
 import QtQuick
 import QtQuick.Controls
 import QtQml.Models
@@ -39,7 +38,7 @@ Rectangle {
   // True when the host window is in NORMAL mode: the caret and border dim; no badge says so, since a bar without the
   // keys is NORMAL (Jon, 2026-12-10).
   property bool normalMode: false
-  // A task's reply in Dialog (TaskDetail.qml): its own placeholder, Ctrl+Enter to send, the keyboard's selection marked
+  // A task's reply in Dialog (TaskDetail.qml): its own placeholder, the keyboard's selection marked
   // on its edge, and + only where files can be read (CANATTACH).
   property bool memo: false
   property string placeholder: Theme.consoleLook ? "› message june" : "to june…"
@@ -260,12 +259,6 @@ Rectangle {
           return;
         }
         if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return;
-        if (composer.memo) {
-          if (!(event.modifiers & Qt.ControlModifier)) return;
-          if (composer.send(input.text, false)) input.clear();
-          event.accepted = true;
-          return;
-        }
         if (event.modifiers & Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
         if (composer.send(input.text, Boolean(event.modifiers & Qt.ShiftModifier))) input.clear();
         event.accepted = true;

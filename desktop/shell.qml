@@ -1296,6 +1296,21 @@ ShellRoot {
   property var threadAsks: ({})
   property var threadAgain: ({})
   property var sayAsks: ({})
+  // What a live session is doing now (src/thread.ts parseActivity), by the same key: one read at a time each.
+  readonly property bool activitySupported: linked && (features ?? []).indexOf("activity") >= 0
+  property var activities: ({})
+  property var activityAsks: ({})
+  function fetchActivity(t) {
+    if (!t || !t.key || !t.live || !activitySupported) return;
+    for (const id in activityAsks) if (activityAsks[id] === t.key) return;
+    const id = rid();
+    if (send({ op: "activity", requestId: id, host: t.host, terminal: t.terminal })) { const a = Object.assign({}, activityAsks); a[id] = t.key; activityAsks = a; }
+  }
+  function activityAnswered(id, reply) {
+    const key = activityAsks[id];
+    const a = Object.assign({}, activityAsks); delete a[id]; activityAsks = a;
+    const next = Object.assign({}, activities); next[key] = reply.type === "error" ? { error: reply.message || "not read" } : reply; activities = next;
+  }
   function fetchThread(t) {
     if (!t || !t.key || !threadSupported) return;
     for (const id in threadAsks) if (threadAsks[id].key === t.key) { threadAgain[t.key] = t; return; }
@@ -1400,6 +1415,7 @@ ShellRoot {
       threadAgain = ({});
       for (const id in sayAsks) sayAsks[id].done(false, "the link dropped; look at the session before sending again");
       sayAsks = ({});
+      activityAsks = ({});
       // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
       asked = ({});
       readCache.newLink();
@@ -1540,6 +1556,7 @@ ShellRoot {
       return;
     }
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
+    if ((reply.type === "activity" || reply.type === "error") && reply.requestId !== undefined && activityAsks[reply.requestId] !== undefined) { activityAnswered(reply.requestId, reply); return; }
     if ((reply.type === "thread" || reply.type === "error") && reply.requestId !== undefined && threadAsks[reply.requestId] !== undefined) { threadAnswered(reply.requestId, reply); return; }
     if ((reply.type === "say" || reply.type === "error") && reply.requestId !== undefined && sayAsks[reply.requestId] !== undefined) {
       const a = Object.assign({}, sayAsks); const ask = a[reply.requestId]; delete a[reply.requestId]; sayAsks = a;

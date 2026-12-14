@@ -17,6 +17,22 @@ export const THREAD_BYTES = 4_000_000;
 export const THREAD_ITEMS = 400;
 export const THREAD_TEXT = 16_000;
 
+/** One step of a turn: a tool call in words, or the first line of what the agent said between them. */
+export type Step = { kind: "tool" | "note"; text: string };
+
+/**
+ * A session's newest turn as it goes (Jon, 2026-12-14: what the agent is doing while he waits for its answer): when it
+ * started, how many tool calls it has made, its newest STEPS, and whether the words that end a turn have come. PARTIAL
+ * when the turn began before what was read, so there were more; then when it started is unknown, and MOVED is when its
+ * newest words or step came.
+ */
+export type Activity = { at?: number; moved?: number; count: number; steps: Step[]; ended: boolean; partial?: true };
+
+/** The most of a session file read from its end for its activity, and the most steps it carries. */
+export const ACTIVITY_BYTES = 600_000;
+export const ACTIVITY_STEPS = 60;
+const STEP_TEXT = 160;
+
 const SESSION = /^[0-9a-f-]{36}$/;
 
 /**
@@ -65,15 +81,69 @@ export function yourWords(text: string): string {
 	return t.trim();
 }
 
+const firstLine = (value: unknown): string => {
+	const line = (typeof value === "string" ? value : "").split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+	return line.length > STEP_TEXT ? `${line.slice(0, STEP_TEXT - 1)}…` : line;
+};
+
+/** A tool call in words: what the agent itself called it, else its file, pattern or command, else the tool's name. */
+export function stepWords(name: unknown, input: unknown): string {
+	const tool = typeof name === "string" && name !== "" ? name : "tool";
+	let args: any = input;
+	if (typeof input === "string") try { args = JSON.parse(input); } catch { args = {}; }
+	if (args === null || typeof args !== "object") args = {};
+	const said = firstLine(args.description);
+	if (said !== "") return said;
+	const path = args.file_path ?? args.notebook_path ?? args.path;
+	const file = typeof path === "string" ? path.split("/").filter(Boolean).at(-1) ?? "" : "";
+	const kind = tool.toLowerCase();
+	if (file !== "" && /^(read|edit|multiedit|write|notebookedit)$/.test(kind)) return `${kind === "read" ? "Reading" : kind === "write" ? "Writing" : "Editing"} ${firstLine(file)}`;
+	const pattern = firstLine(args.pattern ?? args.query);
+	if (pattern !== "") return `Searching for ${pattern}`;
+	const command = firstLine(Array.isArray(args.command) ? args.command.join(" ") : args.command ?? args.cmd);
+	if (command !== "") return `Running ${command}`;
+	const message = firstLine(args.message);
+	return message !== "" ? message : `Using ${tool.replace(/^mcp__/, "").replace(/__/g, " ").replace(/_/g, " ")}`;
+}
+
 /** The script's output for AGENT read back; BYTES is how much of the file's end it read. */
 export function parseThread(agent: string, output: string, bytes = THREAD_BYTES): Thread {
+	const { session, size, items } = readItems(agent, output);
+	const kept = items.slice(-THREAD_ITEMS).map((i): ThreadItem => {
+		if (i.kind !== "tools") return { ...i, text: cut(i.text) };
+		const { steps: _, ...rest } = i;
+		return rest;
+	});
+	return { ...(session ? { session } : {}), items: kept, earlier: size > bytes || items.length > THREAD_ITEMS };
+}
+
+/** The newest turn in the script's output: what came after the user's last words, or after the last finished answer. */
+export function parseActivity(agent: string, output: string, bytes = ACTIVITY_BYTES): Activity {
+	const { size, items } = readItems(agent, output);
+	const last = items.at(-1);
+	const ended = last?.kind === "said" && last.final === true;
+	const upTo = ended ? items.slice(0, -1) : items;
+	const start = upTo.findLastIndex((i) => i.kind === "you" || (i.kind === "said" && i.final === true));
+	const turn = upTo.slice(start + 1);
+	const from = start >= 0 && upTo[start]!.kind === "you" ? upTo[start]! : turn[0] ?? last;
+	const steps = turn.flatMap((i): Step[] => i.kind === "tools" ? i.steps.map((text) => ({ kind: "tool", text })) : i.kind === "said" ? [{ kind: "note", text: firstLine(i.text) }] : []);
+	const partial = start < 0 && size > bytes;
+	return {
+		...(partial ? (last?.at === undefined ? {} : { moved: last.at }) : withAt(from?.at)), count: turn.reduce((n, i) => n + (i.kind === "tools" ? i.count : 0), 0), steps: steps.slice(-ACTIVITY_STEPS), ended,
+		...(partial ? { partial: true as const } : {}),
+	};
+}
+
+type ReadItem = Exclude<ThreadItem, { kind: "tools" }> | (Extract<ThreadItem, { kind: "tools" }> & { steps: string[] });
+
+function readItems(agent: string, output: string): { session?: string; size: number; items: ReadItem[] } {
 	const lines = output.split("\n");
 	const head = lines.find((l) => l.startsWith("== "));
-	if (head === undefined || head === "== none") return { items: [], earlier: false };
+	if (head === undefined || head === "== none") return { size: 0, items: [] };
 	const [, file = "", size = "0"] = /^== (.*) (\d+)$/.exec(head) ?? [];
 	const session = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
 	const entries = lines.filter((l) => l.startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return undefined; } }).filter((e) => e && typeof e === "object");
-	const items: ThreadItem[] = [];
+	const items: ReadItem[] = [];
 	// Words of one message (Claude writes a block a line) join; tool calls in a row fold into one count.
 	let said: string | undefined;
 	const you = (text: string, at: number | undefined) => { said = undefined; const t = yourWords(text); if (t !== "") items.push({ kind: "you", text: t, ...withAt(at) }); };
@@ -84,12 +154,12 @@ export function parseThread(agent: string, output: string, bytes = THREAD_BYTES)
 		said = id;
 		items.push({ kind: "said", text: text.trim(), ...withAt(at), ...(final ? { final: true as const } : {}) });
 	};
-	const tool = (name: unknown, at: number | undefined) => {
+	const tool = (name: unknown, input: unknown, at: number | undefined) => {
 		said = undefined;
 		const last = items.at(-1);
 		const n = typeof name === "string" && name !== "" ? name : "tool";
-		if (last?.kind === "tools") { last.count++; if (!last.names.includes(n)) last.names.push(n); return; }
-		items.push({ kind: "tools", count: 1, names: [n], ...withAt(at) });
+		if (last?.kind === "tools") { last.count++; last.steps.push(stepWords(name, input)); if (!last.names.includes(n)) last.names.push(n); return; }
+		items.push({ kind: "tools", count: 1, names: [n], steps: [stepWords(name, input)], ...withAt(at) });
 	};
 	for (const e of entries) {
 		const at = time(e.timestamp);
@@ -106,7 +176,7 @@ export function parseThread(agent: string, output: string, bytes = THREAD_BYTES)
 			} else if (e.type === "assistant" && Array.isArray(content)) {
 				for (const b of content) {
 					if (b?.type === "text") say(String(b.text ?? ""), at, e.message?.stop_reason === "end_turn", e.message?.id);
-					else if (b?.type === "tool_use") tool(b.name, at);
+					else if (b?.type === "tool_use") tool(b.name, b.input, at);
 				}
 			}
 		} else if (agent === "codex") {
@@ -115,7 +185,7 @@ export function parseThread(agent: string, output: string, bytes = THREAD_BYTES)
 				const text = p.content.filter((c: any) => c?.type === "input_text" || c?.type === "output_text").map((c: any) => String(c.text ?? "")).join("\n\n");
 				if (p.role === "user") you(text, at);
 				else if (p.role === "assistant") say(text, at, p.phase === "final_answer", p.id);
-			} else if (p?.type === "custom_tool_call" || p?.type === "function_call") tool(p.name, at);
+			} else if (p?.type === "custom_tool_call" || p?.type === "function_call") tool(p.name, p.arguments ?? p.input, at);
 		} else if (agent === "pi" && e.type === "message") {
 			const m = e.message;
 			const when = at ?? time(m?.timestamp);
@@ -125,13 +195,12 @@ export function parseThread(agent: string, output: string, bytes = THREAD_BYTES)
 				const lastText = content.findLastIndex((b: any) => b?.type === "text");
 				content.forEach((b: any, i: number) => {
 					if (b?.type === "text") say(String(b.text ?? ""), when, m.stopReason === "stop" && i === lastText, e.id);
-					else if (b?.type === "toolCall") tool(b.name, when);
+					else if (b?.type === "toolCall") tool(b.name, b.arguments, when);
 				});
 			}
 		}
 	}
-	const kept = items.slice(-THREAD_ITEMS).map((i) => (i.kind === "tools" ? i : { ...i, text: cut(i.text) }));
-	return { ...(session ? { session } : {}), items: kept, earlier: Number(size) > bytes || items.length > THREAD_ITEMS };
+	return { ...(session ? { session } : {}), size: Number(size), items };
 }
 
 const withAt = (at: number | undefined) => (at !== undefined ? { at } : {});

@@ -7,7 +7,9 @@
 const WHEEL_GAIN = 10;
 // How fast a glide or a coast slows: speed falls by e^(−rate·t), so a notch travels gain·120/rate px.
 const WHEEL_FRICTION = 7;
-const TOUCH_FRICTION = 4;
+// A touchpad coast leaves a little faster than the fingers did, so a flick carries (Jon, 2026-12-14).
+const TOUCH_FRICTION = 2.9;
+const TOUCH_LIFT = 1.15;
 // A touchpad gesture that does not say when its fingers lift has ended when no event has come for this long, and the
 // coast begins. One that does (Wayland's) coasts when they lift, unless they had stopped for this long first.
 const TOUCH_IDLE_MS = 45;
@@ -35,7 +37,7 @@ const fingers = (trail) => {
  * end, which carries no distance (Qt.ScrollEnd): the coast begins there. Returns the new state and a distance to move now (a touchpad's own motion).
  */
 export function wheel(state, { angleY = 0, pixelY = 0, phased = false, lifted = false, now }) {
-	if (lifted) return { state: { v: now - state.lastAt > HELD_MS ? 0 : state.v, touch: true, lastAt: now, coasting: true }, dy: 0 };
+	if (lifted) return { state: { v: now - state.lastAt > HELD_MS ? 0 : clampSpeed(state.v * TOUCH_LIFT), touch: true, lastAt: now, coasting: true }, dy: 0 };
 	// A slow move within a gesture can round to no pixels at all; it is still the fingers', not a wheel's notch.
 	if (pixelY !== 0 || phased) {
 		const going = state.touch && !state.coasting && Math.sign(state.v) * pixelY <= 0;

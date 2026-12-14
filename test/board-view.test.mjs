@@ -1,6 +1,7 @@
 // The boards as the clients draw them (desktop/board.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as Board from "../desktop/board.mjs";
 import { HARNESS, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
 
@@ -898,4 +899,24 @@ test("a long thread folds its middle between the first prompt and the user's las
 	// Too short to fold.
 	assert.equal(threadFold([row("you"), row("work"), row("said")]).hidden, 0);
 	assert.equal(threadFold(undefined).hidden, 0);
+});
+
+test("the live line says what a session is doing from the moment words go to it until its answer", () => {
+	const s = { key: "kit/t1", who: "pax", live: true, readable: true, status: "idle", working: false };
+	const now = 1_000_000_000;
+	const busy = { ...s, status: "working", working: true };
+	const a = (o) => ({ status: "working", at: now - 42_000, count: 2, ended: false, steps: [{ kind: "tool", text: "Read it" }, { kind: "tool", text: "Run the tests" }], ...o });
+	assert.equal(Board.liveLine(s, undefined, 0, now), null, "an idle session has none");
+	assert.deepEqual([Board.liveLine(s, undefined, now - 1000, now).head, Board.liveLine(s, a({ at: now - 500_000, status: "idle", ended: true }), now - 1000, now).head], ["has your message", "has your message"]);
+	assert.equal(Board.liveLine(s, undefined, now - 121_000, now), null, "words nothing took up stop waiting");
+	const line = Board.liveLine(s, a(), now - 43_000, now);
+	assert.deepEqual([`${line.who} ${line.head}`, line.text, line.count, Board.liveClock(line.since, now), line.steps.length], ["pax is working", "Run the tests", "2 steps so far", "0:42", 2], "the daemon's status is newer than the board's");
+	assert.equal(Board.liveLine(busy, a({ steps: [], count: 0 }), 0, now).text, "thinking");
+	assert.equal(Board.liveLine(busy, a({ count: 1, partial: true }), 0, now).count, "1+ steps so far");
+	assert.deepEqual([Board.liveLine(s, a({ status: "blocked" }), 0, now).blocked, Board.liveLine(s, a({ status: "idle", ended: true }), now - 43_000, now)], [true, null], "its answer ends it");
+	assert.equal(Board.liveLine({ ...busy, live: false }, undefined, now, now), null);
+	assert.deepEqual([Board.watchesActivity(busy, a({ status: "working", ended: true }), 0, now), Board.watchesActivity(s, a({ status: "idle", ended: true }), 0, now)], [true, false]);
+	assert.equal(Board.liveClock(now - 3_725_000, now), "1:02:05");
+	const thread = { items: [{ kind: "you", text: "Go" }, { kind: "tools", count: 2, names: ["Bash"] }] };
+	assert.deepEqual([Board.threadRows(thread, now).rows.length, Board.threadRows(thread, now, 40, true).rows.length], [2, 1], "the line stands for the turn still going");
 });

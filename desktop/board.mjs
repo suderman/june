@@ -961,9 +961,10 @@ export function threadHtml(text, edge) {
  * narration and tool calls folded into one "work" row, then the words that ended the turn ("said", a card). A turn
  * the user's next words closed without marked final words ends on its last words; the newest turn, still going,
  * ends on its work row, marked live, with its latest note. The newest SHOW rows; HIDDEN counts those left above, for
- * a "show earlier" control; EARLIER says the session has turns before what was read.
+ * a "show earlier" control; EARLIER says the session has turns before what was read. With LINED the turn still going
+ * is left out: the live line (liveLine) stands for it.
  */
-export function threadRows(thread, now, show) {
+export function threadRows(thread, now, show, lined) {
 	const items = Array.isArray(thread?.items) ? thread.items : [];
 	const ago = (at) => (Number.isFinite(at) ? agoWords(at, now ?? Date.now()) : "");
 	const out = [];
@@ -1005,10 +1006,58 @@ export function threadRows(thread, now, show) {
 			work.push(Object.assign({}, item, { key: String(i) }));
 		}
 	});
-	flush(true);
+	if (!lined) flush(true);
 	const limit = Math.max(1, show ?? 40);
 	const from = Math.max(0, out.length - limit);
 	return { rows: out.slice(from), hidden: from, earlier: thread?.earlier === true };
+}
+
+/** How long words just sent wait for the session to be seen taking them up, ms. */
+const TAKEN_UP_MS = 120_000;
+
+/**
+ * The live line under a session's thread, where its answer will come (Jon, 2026-12-14): { who, head, text, since,
+ * steps, count, blocked }, WHO HEAD for what it is at and TEXT its newest step, or null when the session is not working on anything. S is the session (taskThreads), ACTIVITY the
+ * daemon's newest activity reply for it (src/thread.ts parseActivity), and SENTAT when the user's words last went to it
+ * from here, 0 for none: until the session takes them up, the line says it has them.
+ */
+export function liveLine(s, activity, sentAt, now) {
+	if (!s || !s.live || !s.readable) return null;
+	const a = activity && activity.error === undefined ? activity : null;
+	const status = a?.status ?? s.status;
+	const line = (head, text, since, o) => Object.assign({ who: s.who, head, text, since, steps: [], count: "", blocked: false }, o);
+	// The host's clock may be a little off this one's.
+	const taken = a !== null && (a.at ?? a.moved ?? 0) >= sentAt - 3000;
+	const fresh = sentAt > 0 && !taken && now - sentAt < TAKEN_UP_MS;
+	const steps = a === null ? [] : a.steps ?? [];
+	const n = a?.count ?? 0;
+	const going = { steps, count: n === 0 ? "" : `${n}${a.partial ? "+" : ""} ${n === 1 && !a.partial ? "step" : "steps"} so far` };
+	if (status === "blocked") return line("needs an answer in its terminal", steps.length > 0 ? steps[steps.length - 1].text : "", 0, Object.assign({ blocked: true }, going));
+	if (status === "working" && a !== null && !a.ended) return line("is working", steps.length > 0 ? steps[steps.length - 1].text : "thinking", a.at ?? 0, going);
+	if (fresh) return line("has your message", "", sentAt);
+	if (status === "working" && a === null) return line("is working", "", 0);
+	return null;
+}
+
+/** Whether to keep asking for a session's activity: while it works or waits on a prompt, and after words go to it. */
+export function watchesActivity(s, activity, sentAt, now) {
+	if (!s || !s.live || !s.readable) return false;
+	return liveLine(s, activity, sentAt, now) !== null || s.working || s.status === "blocked" || (activity?.status ?? "") === "working";
+}
+
+/** The live line with its clock, and whether to keep WATCHing: the phone asks for all three at once, each second. */
+export function liveShow(s, activity, sentAt, now) {
+	const line = liveLine(s, activity, sentAt, now);
+	return { line, clock: line === null ? "" : liveClock(line.since, now), watch: watchesActivity(s, activity, sentAt, now) };
+}
+
+/** How long since AT, as the live line counts: "0:42", "12:05", "1:02:05"; "" without one. */
+export function liveClock(at, now) {
+	if (!at) return "";
+	const sec = Math.max(0, Math.floor((now - at) / 1000));
+	const two = (n) => String(n).padStart(2, "0");
+	const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60;
+	return (h > 0 ? `${h}:${two(m)}` : `${m}`) + `:${two(sec % 60)}`;
 }
 
 /** The agent a task's newest Herdr link names, pi or claude, else its AGENT. */

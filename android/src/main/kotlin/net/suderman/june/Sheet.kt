@@ -170,14 +170,26 @@ internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The sheets open on one board page: while there is one, the page's sub-navbar gives its room to the sheet. */
+/**
+ * The sheets open on one board page: while there is one, the page's bottom bar gives its room to the sheet, or shows the
+ * sheet's own BAR in its place, so the bar area stays put while the pages swipe by (Jon, 2026-12-14).
+ */
 internal class SheetCover {
     val open = androidx.compose.runtime.mutableStateListOf<Any>()
+    /** Each sheet's bar, by its token, for the shared capsule (Conversation.kt); a task's has one (Docket.kt). */
+    val bars = androidx.compose.runtime.mutableStateMapOf<Any, @Composable (Modifier) -> Unit>()
+    /** The newest open sheet's bar, or null: no sheet, or one without. */
+    val bar: (@Composable (Modifier) -> Unit)? get() = open.lastOrNull()?.let { bars[it] }
     /** Whether its page is the one in view: a sheet left open on a page swiped away does not take Back. */
     var showing by mutableStateOf(true)
 }
 
 internal val LocalSheetCover = androidx.compose.runtime.staticCompositionLocalOf<SheetCover?> { null }
+
+/** The sheet a page is in, for handing its bar over: its board page's cover and its token there. */
+internal class SheetSlot(val cover: SheetCover, val token: Any)
+
+internal val LocalSheetSlot = androidx.compose.runtime.staticCompositionLocalOf<SheetSlot?> { null }
 
 /**
  * A page of detail (a task, a clanker's card, a host) risen over its board as a layer, as on the desktop's Sheet.qml,
@@ -205,6 +217,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
         onDispose { cover?.open?.remove(token) }
     }
     val gate = remember { SheetGate() }
+    val slot = remember(cover, token) { cover?.let { SheetSlot(it, token) } }
     Box(Modifier.fillMaxSize().clipToBounds()) {
         if (scrim > 0.01f) Box(
             Modifier.fillMaxSize().background(p.pageInk.copy(alpha = scrim))
@@ -295,7 +308,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
                     ),
                 ) { Grabber(onDismiss, Modifier.align(Alignment.Center)) }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (bare) 0.dp else BoardMargin)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetGate provides gate, LocalSheetPull provides (if (bare) sheetPull else null)) { content() }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetGate provides gate, LocalSheetSlot provides slot, LocalSheetPull provides (if (bare) sheetPull else null)) { content() }
                 }
             }
         }

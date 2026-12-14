@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -154,18 +155,22 @@ internal class DocketActions(
 /**
  * Agent sessions' threads for the Dialog view (src/thread.ts, Link.fetchThread): whether the daemon reads them, a
  * session's thread by its taskThreads key (the daemon's reply, or { error }), a read, the user's words typed into a
- * live session, and board.mjs threadRows to draw the newest SHOW items.
+ * live session, and board.mjs threadRows to draw the newest SHOW items, without the turn still going when LINED: the
+ * live line stands for it (board.mjs liveShow), drawn from the session's ACTIVITY, which POLL asks for again.
  */
 internal class Threads(
     val supported: () -> Boolean,
     val of: (String) -> JSONObject?,
     val fetch: (JSONObject) -> Unit,
     val say: (JSONObject, String, org.json.JSONArray, (Boolean, String) -> Unit) -> Unit,
-    val rows: suspend (JSONObject?, Int) -> JSONObject?,
+    val rows: suspend (JSONObject?, Int, Boolean) -> JSONObject?,
+    val activity: (String) -> JSONObject?,
+    val poll: (JSONObject) -> Unit,
+    val live: suspend (JSONObject, JSONObject?, Long) -> JSONObject,
 )
 
-/** The floor view's sessions: all of them and the one picked. */
-internal class SessionView(val all: List<JSONObject>, val picked: JSONObject, val pick: (Int) -> Unit, val threads: Threads)
+/** The floor view's sessions: all of them and the one picked, and when words last went to it from here (0 for never). */
+internal class SessionView(val all: List<JSONObject>, val picked: JSONObject, val pick: (Int) -> Unit, val threads: Threads, val sentAt: Long = 0)
 
 /**
  * What the floor draws of a task's Dialog (board.mjs taskDetail): the question it ASKS and the user's words still to be
@@ -722,13 +727,15 @@ internal fun TaskDocket(
     var threadPick by remember(slot) { mutableStateOf(0) }
     var sayNote by remember(slot) { mutableStateOf("") }
     var saying by remember(slot) { mutableStateOf(false) }
+    var sentAt by remember(slot) { mutableStateOf(0L) }
+    var sentKey by remember(slot) { mutableStateOf("") }
     val session = sessionList.getOrNull(threadPick.coerceIn(0, maxOf(0, sessionList.size - 1)))
     val threads = actions.threads?.takeIf { it.supported() }
     val answer = d.optJSONObject("answer") ?: JSONObject()
     val listener = session?.takeIf { it.optBoolean("live") } ?: sessionList.firstOrNull { it.optBoolean("live") }
     val toSession = listener != null && threads != null && answer.optString("how") == "say"
     val resumes = answer.optString("how") == "resume"
-    val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads) else null
+    val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads, if (sentKey == session.optString("key")) sentAt else 0L) else null
     val sayToSession: () -> Unit = {
         val words = reply.trim()
         // Files go beside its terminal, their paths after the words (src/daemon.ts say).
@@ -745,6 +752,12 @@ internal fun TaskDocket(
             threads.say(listener, words, payload) { ok, why ->
                 saying = false
                 sayNote = if (ok) "" else why
+                // Sent: to the newest words, where the live line says it has them.
+                if (ok) {
+                    sentKey = listener.optString("key")
+                    sentAt = System.currentTimeMillis()
+                    scope.launch { dialogList.scrollToItem((dialogList.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+                }
                 // Refused: the words and files come back ahead of anything written or attached since.
                 if (!ok) {
                     onReply(if (reply.isBlank()) words else words + "\n\n" + reply)
@@ -782,6 +795,83 @@ internal fun TaskDocket(
         edit(JSONObject().put("action", "state").put("state", s), if (state == "AUTO") requeue else stateUndo)
     }
 
+    // The task's sections open on the desk, kept for it, under its new key if it moves; they start folded.
+    var opened by remember(slot) { mutableStateOf(OpenSections.of(context, key)) }
+    LaunchedEffect(key, opened) { OpenSections.keep(context, key, opened) }
+    val sectionKeys = remember(page) { buildList { fun all(s: JSONObject) { add(s.optString("key")); s.optJSONArray("children").objects().forEach(::all) }; page?.optJSONArray("sections").objects().forEach(::all) } }
+    val allOpen = sectionKeys.isNotEmpty() && sectionKeys.all { it in opened }
+    // The bar at the bottom, in the place every page has one (Jon, 2026-12-14): the floor's reply, always in reach, and
+    // the desk's tools, one sliding into the other with the tabs. The boards' shared capsule draws it (Conversation.kt);
+    // a sheet outside them draws its own. A task that takes no reply keeps the desk's on both tabs.
+    val canReply = !readOnly && !locked
+    val sheetSlot = LocalSheetSlot.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // The swipe holds the pager's own scroll for as long as the finger is down, so nothing else takes the tab as settled.
+    var barFrom by remember(slot) { mutableStateOf(0) }
+    val barPull = remember(pager) {
+        object : androidx.compose.foundation.gestures.DraggableState {
+            override suspend fun drag(dragPriority: androidx.compose.foundation.MutatePriority, block: suspend androidx.compose.foundation.gestures.DragScope.() -> Unit) =
+                pager.scroll(dragPriority) {
+                    val to = this
+                    block(object : androidx.compose.foundation.gestures.DragScope { override fun dragBy(pixels: Float) { to.scrollBy(-pixels) } })
+                }
+            override fun dispatchRawDelta(delta: Float) { pager.dispatchRawDelta(-delta) }
+        }
+    }
+    val bar: @Composable (Modifier) -> Unit = { mod ->
+        val at = if (canReply) (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) else 1f
+        // A sideways swipe on the bar goes between the two tabs (Jon, 2026-12-14): the views and the bars follow the
+        // finger, and far or fast enough the other tab stays.
+        val swipe = Modifier.draggable(
+            barPull, Orientation.Horizontal,
+            // Only on an empty reply: with words in it, a finger there is for the words (Jon, 2026-12-14). Settled, so a
+            // swipe in from the desk is not cut short by a draft.
+            enabled = !canReply || views[pager.settledPage] != "dialog" || reply.isEmpty(),
+            onDragStarted = { barFrom = pager.currentPage },
+            onDragStopped = { v ->
+                val moved = pager.currentPage + pager.currentPageOffsetFraction - barFrom
+                val to = if (v < -BarFling || (v <= BarFling && moved > 0.3f)) 1 else if (v > BarFling || moved < -0.3f) -1 else 0
+                // Writing ends with the floor, so its keyboard goes too.
+                if (to == 1) focusManager.clearFocus()
+                scope.launch { pager.animateScrollToPage((barFrom + to).coerceIn(0, views.size - 1)) }
+            },
+        )
+        CompositionLocalProvider(LocalPalette provides p) {
+            Box(mod.fillMaxWidth().then(swipe), contentAlignment = Alignment.BottomCenter) {
+                if (at < 0.999f) ReplyBar(
+                    Modifier.graphicsLayer { translationX = -at * size.width; alpha = 1f - at },
+                    reply, onReply, pending, picks,
+                    photos?.let { { it.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                    documents?.let { { it.launch(arrayOf("*/*")) } }, busy = busy && !toSession, onFocus = { typing = it; composing = it },
+                    placeholder = if (toSession) "reply to ${listener!!.optString("who")}${if (listener.optBoolean("working")) ", which is working; it reads this next" else ""}..."
+                        else if (resumes) (if (d.optBoolean("asked")) "answer " else "reply to ") + answer.optString("who").lowercase() + "..." else "write a note...",
+                    send = {
+                        if (toSession) sayToSession() else if (reply.isNotBlank() || pending.isNotEmpty()) {
+                            if (resumes) threadPick = 0
+                            sendReply(replyChange(resumes))
+                        }
+                    },
+                )
+                if (at > 0.001f) DeskTools(
+                    Modifier.graphicsLayer { translationX = (1f - at) * size.width; alpha = at },
+                    assign = if (assignable) ({ editor = if (editor == "assign") "" else "assign"; openTicket() }) else null,
+                    schedule = if (datable) ({ editor = "schedule" }) else null,
+                    due = if (datable) ({ editor = "deadline" }) else null,
+                    sections = if (sectionKeys.isEmpty()) null else ({ opened = if (allOpen) emptySet() else sectionKeys.toSet() }), allOpen = allOpen,
+                    previous = { onFlip(-1) }, next = if (hasNext) ({ onFlip(1) }) else null,
+                    done = doneNext, doneWords = if (hasNext) "done & next" else "done & close", busy = busy,
+                )
+            }
+        }
+    }
+    val latestBar by androidx.compose.runtime.rememberUpdatedState(bar)
+    val handed: @Composable (Modifier) -> Unit = remember(slot) { { mod -> latestBar(mod) } }
+    androidx.compose.runtime.DisposableEffect(sheetSlot, handed) {
+        if (sheetSlot != null) sheetSlot.cover.bars[sheetSlot.token] = handed
+        // A flip composes the next task's page before the last one leaves, so each takes back only its own.
+        onDispose { if (sheetSlot != null && sheetSlot.cover.bars[sheetSlot.token] === handed) sheetSlot.cover.bars.remove(sheetSlot.token) }
+    }
+
     Box(
         modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
             if (typing || e.type != KeyEventType.KeyDown || e.isCtrlPressed || e.isAltPressed || e.isMetaPressed) return@onPreviewKeyEvent false
@@ -809,12 +899,15 @@ internal fun TaskDocket(
             FoldingTicket(
                 fold,
                 band = {
-                    // The band: what it is and its number at the left, the grabber in the middle, the links at the right.
+                    // The band: what it is at the left, the grabber in the middle, its number alone at the right.
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 44.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
-                                Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier.weight(1f, fill = false), style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (sheetPull != null) Grabber(sheetPull.dismiss)
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
                                     if (p.console) docket else "№ $docket",
@@ -825,10 +918,6 @@ internal fun TaskDocket(
                                         }.padding(horizontal = 8.dp, vertical = 14.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
                                 )
-                            }
-                            if (sheetPull != null) Grabber(sheetPull.dismiss)
-                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                if (doneNext != null) PressTab(if (hasNext) "done & next" else "done & close", doneNext, Modifier.padding(end = 6.dp), enabled = !busy, small = true)
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
@@ -975,23 +1064,6 @@ internal fun TaskDocket(
 
             // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
             val scroll = remember(fold) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
-            val composer: (@Composable () -> Unit)? = if (readOnly || locked) null else ({
-                Composer(
-                    reply, onReply, pending, picks,
-                    photos?.let { { it.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                    documents?.let { { it.launch(arrayOf("*/*")) } }, busy = busy && !toSession, onFocus = { typing = it; composing = it },
-                    placeholder = if (toSession) "reply to ${listener!!.optString("who")}${if (listener.optBoolean("working")) ", which is working; it reads this next" else ""}..."
-                        else if (resumes) (if (d.optBoolean("asked")) "answer " else "reply to ") + answer.optString("who").lowercase() + "..." else "write a note...",
-                    hint = if (toSession) "" else answer.optString("hint"),
-                    note = sayNote,
-                    send = {
-                        if (toSession) sayToSession() else if (reply.isNotBlank() || pending.isNotEmpty()) {
-                            if (resumes) threadPick = 0
-                            sendReply(replyChange(resumes))
-                        }
-                    },
-                )
-            })
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     pager,
@@ -1006,13 +1078,15 @@ internal fun TaskDocket(
                             if (pageNote.startsWith("error")) "Couldn't read the heading: ${pageNote.removePrefix("error: ")}" else "Reading the heading…",
                             Modifier.fillMaxSize().padding(20.dp), style = t.meta.copy(color = p.muted),
                         )
-                        shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit) { name, value -> copy(context, name, value) }
-                        else -> DialogView(page, d, dialogList, colours, actions.open, composer, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
+                        shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit, opened, { opened = it }) { name, value -> copy(context, name, value) }
+                        else -> DialogView(page, d, dialogList, colours, actions.open, view == "dialog", { writing }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
                     }
                 }
                 ToEnd(lists[pager.currentPage], fold, Modifier.align(Alignment.BottomEnd))
             }
-
+            // What the reply has to say, over the bar: its files, and who hears it when that is not a live session.
+            if (canReply && view == "dialog") ReplyNotes(pending, picks, sayNote, if (toSession) "" else answer.optString("hint"))
+            if (sheetSlot == null) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).background(p.field, p.corner(23.dp)).border(1.dp, p.rule, p.corner(23.dp))) { bar(Modifier) }
         }
     }
 
@@ -1118,15 +1192,11 @@ private fun AssignSheet(
 
 /** The Task view: the heading's own text, then its sections in order and nesting, each folding; checklists tick. */
 @Composable
-private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit, onCopy: (String, String) -> Unit) {
+private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit, opened: Set<String>, onOpened: (Set<String>) -> Unit, onCopy: (String, String) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
-    // Sections start folded (Jon, 2026-12-14); the ones opened are kept for the task, under its new key if it moves.
-    val context = LocalContext.current
-    var opened by remember(PageSlots.of(key)) { mutableStateOf(OpenSections.of(context, key)) }
-    LaunchedEffect(key, opened) { OpenSections.keep(context, key, opened) }
     val isOpen = { k: String -> k in opened }
-    val toggle = { k: String -> opened = if (k in opened) opened - k else opened + k }
+    val toggle = { k: String -> onOpened(if (k in opened) opened - k else opened + k) }
     val tick: ((Tick) -> Unit)? = if (readOnly || revision.isEmpty()) null else { x ->
         edit(JSONObject().put("action", "checkbox").put("line", x.line).put("text", x.text).put("checked", x.checked).put("revision", revision), null)
     }
@@ -1143,19 +1213,13 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
         val body = page?.optJSONArray("body").objects()
         val planning = page?.optJSONObject("planning")
         if (sections.isNotEmpty() || (page?.optInt("all") ?: 0) > 0) item(key = "tools") {
-            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val all = page?.optInt("all") ?: 0
                 val counts = listOfNotNull(
                     if (sections.isNotEmpty()) "${sections.size} section${if (sections.size == 1) "" else "s"}" else null,
                     if (all > 0) "${page?.optInt("done")} of $all checked" else null,
                 )
                 Text(counts.joinToString(" · "), Modifier.weight(1f), style = t.meta.copy(color = p.muted))
-                if (sections.isNotEmpty()) {
-                    val anyOpen = rows.any { isOpen(it.section.optString("key")) }
-                    Text(if (anyOpen) "Fold all" else "Open all", Modifier.heightIn(min = 44.dp).semantics { role = Role.Button }.clickable {
-                        opened = if (anyOpen) emptySet() else buildSet { fun all(s: JSONObject) { add(s.optString("key")); s.optJSONArray("children").objects().forEach(::all) }; sections.forEach(::all) }
-                    }.padding(horizontal = 4.dp, vertical = 12.dp), style = t.label.copy(color = p.pageInk, textDecoration = TextDecoration.Underline))
-                }
             }
         }
         if (body.isNotEmpty()) item(key = "body") { Box(Modifier.padding(vertical = 6.dp)) { OrgBlocks(body, p.pageInk, p.muted, t.body, actions.open, tick) } }
@@ -1226,12 +1290,13 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
 
 /**
  * The floor view: the heading's Sessions section, the picked session's thread under its Dialog's older entries (folded
- * to a line while there is a thread to read), then the question the task asks, the user's words still to be read and the
- * composer; opened for an agent's reply or a question (TONEWEST), at the newest, saying so once there (ARRIVED). Without
+ * to a line while there is a thread to read) and the live line where its answer will come, then the question the task
+ * asks and the user's words still to be read. The reply is the sheet's bar, under it (WRITING while it is typed in);
+ * SHOWING says the view is the tab in front. Opened for an agent's reply or a question (TONEWEST), at the newest, saying so once there (ARRIVED). Without
  * the heading's text (an older June), the boards' Dialog entries stand in, without notices.
  */
 @Composable
-private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, composer: (@Composable () -> Unit)?, toNewest: Boolean, sv: SessionView?, arrived: () -> Unit) {
+private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, showing: Boolean, writing: () -> Boolean, toNewest: Boolean, sv: SessionView?, arrived: () -> Unit) {
     val p = LocalPalette.current
     // A boards' entry as a message: the same words without notices or grouping.
     val stand = { e: JSONObject ->
@@ -1260,7 +1325,32 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val sessionKey = s?.optString("key") ?: ""
     val read = if (s != null) sv.threads.of(sessionKey) else null
     var show by remember(sessionKey) { mutableStateOf(40) }
-    val rows by androidx.compose.runtime.produceState<JSONObject?>(null, read, show) { value = if (sv != null && read != null && !read.has("error")) runCatching { sv.threads.rows(read, show) }.getOrNull() else null }
+    // The live line (board.mjs liveShow): what the session is doing, from the moment words go to it until its answer;
+    // asked of the daemon every two seconds while this view is in front and the session is at work.
+    val inFront = showing && LocalSheetCover.current?.showing != false
+    val activity = if (sv != null) sv.threads.activity(sessionKey) else null
+    val sentAt = sv?.sentAt ?: 0L
+    var lively by remember(sessionKey) { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(s, activity, sentAt, inFront) {
+        while (sv != null && s != null && inFront) {
+            lively = runCatching { sv.threads.live(s, activity, sentAt) }.getOrNull()
+            if (lively?.optBoolean("watch") != true) break
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    val live = lively?.optJSONObject("line")
+    val watch = lively?.optBoolean("watch") == true
+    val latestSession by androidx.compose.runtime.rememberUpdatedState(s)
+    LaunchedEffect(sessionKey, inFront, watch) { while (inFront && watch) { latestSession?.let { sv?.threads?.poll(it) }; kotlinx.coroutines.delay(2_000) } }
+    // A turn begun or ended: the thread has new words to read, the user's taken up or the agent's answer.
+    val turn = activity?.takeIf { it.has("ended") }?.let { "${it.optLong("at")}|${it.optBoolean("ended")}" } ?: ""
+    var turnSeen by remember(sessionKey) { mutableStateOf("") }
+    LaunchedEffect(sessionKey, turn) {
+        if (turn.isEmpty()) return@LaunchedEffect
+        if (turnSeen.isNotEmpty() && turnSeen != turn) s?.let { sv?.threads?.fetch(it) }
+        turnSeen = turn
+    }
+    val rows by androidx.compose.runtime.produceState<JSONObject?>(null, read, show, live != null) { value = if (sv != null && read != null && !read.has("error")) runCatching { sv.threads.rows(read, show, live != null) }.getOrNull() else null }
     LaunchedEffect(sessionKey, s?.optString("stamp")) { if (s != null && s.optBoolean("readable")) sv.threads.fetch(s) }
     val rowList = rows?.optJSONArray("rows").objects()
     val hidden = rows?.optInt("hidden") ?: 0
@@ -1290,7 +1380,6 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
             Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (p.console) "-- nobody yet --" else "Nobody has worked on this yet", style = p.type.title.copy(color = p.pageInk))
             }
-            composer?.invoke()
         }
         return
     }
@@ -1298,10 +1387,10 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     var earlierOpened by remember(d.optString("key")) { mutableStateOf<Boolean?>(null) }
     val earlierFold = sv != null && said.earlier.isNotEmpty()
     val earlierOpen = earlierOpened ?: (s == null || !s.optBoolean("readable") || read?.has("error") == true)
-    // Read from the top, oldest first, as the Task view is; the composer follows the newest message. The end: the last
-    // item, the composer when there is one.
+    // Read from the top, oldest first, as the Task view is. The end: the last item, an empty foot, so going to it shows
+    // the whole of a long newest message's end.
     val end = (if (sessions != null) 1 else 0) + (if (sv != null) 1 + rowsShown else 0) + (if (earlierFold) 1 else 0) +
-        (if (earlierOpen) said.earlier.size else 0) + (if (said.asks != null) 1 else 0) + said.waiting.size - (if (composer != null) 0 else 1)
+        (if (earlierOpen) said.earlier.size else 0) + (if (said.asks != null) 1 else 0) + (if (live != null) 1 else 0) + said.waiting.size
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
     LaunchedEffect(toNewest) {
         if (toNewest) {
@@ -1316,12 +1405,21 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     LaunchedEffect(sessionKey, rowList.isNotEmpty()) {
         if (!landed && rowList.isNotEmpty()) { landed = true; list.scrollToItem(maxOf(0, end)) }
     }
-    val count = said.waiting.size + (if (said.asks != null) 1 else 0) + rowList.size
-    var seen by remember { mutableStateOf(count) }
-    LaunchedEffect(count) {
-        if (count <= seen) { seen = count; return@LaunchedEffect }
-        seen = count
+    // The live line counts too, and its answer in its place.
+    val newest = "${said.waiting.size}|${said.asks != null}|${rowList.size}|${rowList.lastOrNull()?.optString("key")}|${live != null}"
+    var seen by remember { mutableStateOf(newest) }
+    LaunchedEffect(newest) {
+        if (newest == seen) return@LaunchedEffect
+        seen = newest
         if (nearEnd(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0, list.layoutInfo.totalItemsCount)) list.animateScrollToItem(maxOf(0, end))
+    }
+    // The keyboard coming up under a reader at the newest words keeps those in view.
+    var atEnd by remember(list) { mutableStateOf(false) }
+    LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { list.isScrollInProgress }.collect { if (!it) atEnd = !list.canScrollForward } }
+    LaunchedEffect(list) {
+        androidx.compose.runtime.snapshotFlow { list.layoutInfo.viewportSize.height }.collect {
+            if (atEnd && writing() && !list.isScrollInProgress) list.scrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+        }
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
@@ -1377,6 +1475,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                 }
             }
         }
+        if (live != null && s != null) item(key = "live") { LiveLine(live, lively?.optString("clock") ?: "", s.optString("agent"), colours) }
         // The question, when the task asks one, next to where it is answered; then the user's words still to be read.
         said.asks?.let { q ->
             item(key = "asks") {
@@ -1388,8 +1487,33 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
             }
         }
         said.waiting.forEachIndexed { i, m -> item(key = "waiting|$i") { entry(m, false) } }
-        // The reply composer after the newest message, reached by scrolling like the messages above it.
-        if (composer != null) item(key = "composer") { composer() }
+        item(key = "foot") { Spacer(Modifier.height(1.dp)) }
+    }
+}
+
+/** What the session is doing now (board.mjs liveLine): who, for how long, its newest step, and all of them on a tap. */
+@Composable
+private fun LiveLine(line: JSONObject, clock: String, harness: String, colours: Colours) {
+    val p = LocalPalette.current
+    var opened by remember { mutableStateOf(false) }
+    val blocked = line.optBoolean("blocked")
+    val step = line.optString("text")
+    val count = line.optString("count")
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+            .then(if (count.isEmpty()) Modifier else Modifier.clickable(onClickLabel = if (opened) "Fold its steps" else "Show its steps") { opened = !opened }),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Clanker(harness, colours, 24, claws = false, mood = if (blocked) "alert" else "")
+            Text("${line.optString("who")} ${line.optString("head")}", Modifier.weight(1f, fill = false), style = p.type.label.copy(color = if (blocked) p.accent else p.pageInk))
+            if (clock.isNotEmpty()) Text("· $clock", style = p.type.meta.copy(color = p.muted))
+        }
+        if (step.isNotEmpty()) Text(step, Modifier.padding(start = 30.dp, top = 2.dp), style = p.type.body.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (count.isNotEmpty()) Text((if (opened) (if (p.console) "[-] " else "▾ ") else (if (p.console) "[+] " else "▸ ")) + count, Modifier.padding(start = 30.dp, top = 6.dp, bottom = 6.dp), style = p.type.meta.copy(color = p.muted))
+        if (opened) for (x in line.optJSONArray("steps").objects()) Text(
+            if (x.optString("kind") == "note") "“${x.optString("text")}”" else (if (p.console) "> " else "∴ ") + x.optString("text"),
+            Modifier.padding(start = 30.dp, bottom = 3.dp), style = p.type.meta.copy(color = p.muted),
+        )
     }
 }
 
@@ -1570,25 +1694,17 @@ private fun ThreadWords(text: String, style: androidx.compose.ui.text.TextStyle,
 private val PlanningNames = mapOf("scheduled" to "Scheduled", "deadline" to "Due", "closed" to "Closed")
 
 /**
- * The reply composer, after the newest message: the same bar as To June's and the terminals', its words growing to six
- * lines, with files and screenshots to go with them (PENDING), kept on the page until sent. HINT says what the arrow
- * does when it does more than speak to a live session (board.mjs answerPlan). One send at a time: the draft and files
- * clear as it goes, the arrow waits while it saves (BUSY), and a refused one comes back.
+ * What the reply has to say, docked over the sheet's bar: the files and screenshots to go with it (PENDING), what could
+ * not be attached or sent, and HINT, what the arrow does when it does more than speak to a live session (board.mjs
+ * answerPlan). Nothing while there is nothing to say.
  */
 @Composable
-private fun Composer(
-    text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
-    picks: ReplyPicks, photos: (() -> Unit)?, documents: (() -> Unit)?,
-    busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, hint: String = "", note: String = "", send: () -> Unit,
-) {
+private fun ReplyNotes(pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>, picks: ReplyPicks, note: String, hint: String) {
     val p = LocalPalette.current
     val t = p.type
-    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
-    LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
-    // Files still being read hold the reply back, so none is left behind; more than one reply carries, until removed.
     val over = tooManyFiles(pending.size)
-    val ready = (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0 && over.isEmpty()
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (pending.isEmpty() && picks.reading == 0 && picks.note.isEmpty() && note.isEmpty() && hint.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (pending.isNotEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -1610,26 +1726,81 @@ private fun Composer(
         if (picks.note.isNotEmpty()) Text("Not attached: ${picks.note}", style = t.meta.copy(color = p.accent))
         if (over.isNotEmpty()) Text(over, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, style = t.meta.copy(color = p.accent))
         if (note.isNotEmpty()) Text(note, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, style = t.meta.copy(color = if (note.endsWith("…")) p.muted else p.accent))
-        ComposeBar(
-            value = field,
-            onValueChange = { field = it; onText(it.text) },
-            placeholder = placeholder,
-            palette = p,
-            canSend = ready,
-            onSend = { if (ready) { picks.note = ""; send() } },
-            onRecentImage = { picks.recent() },
-            onFocusChange = onFocus,
-            attach = photos != null,
-        ) { dismiss ->
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
-                dismiss()
-                photos?.invoke()
-            })
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); documents?.invoke() })
-        }
         if (hint.isNotEmpty()) Text(hint, style = t.meta.copy(color = p.muted))
     }
 }
+
+/**
+ * The floor's reply: the same bar as To June's and the terminals', in the same place, its words growing to six lines,
+ * kept on the page until sent. One send at a time: the draft and files clear as it goes, the arrow waits while it saves
+ * (BUSY), and a refused one comes back. Files still being read hold it back, so none is left behind, as do more than
+ * one reply carries, until removed.
+ */
+@Composable
+private fun ReplyBar(
+    modifier: Modifier, text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
+    picks: ReplyPicks, photos: (() -> Unit)?, documents: (() -> Unit)?,
+    busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, send: () -> Unit,
+) {
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+    LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
+    val ready = (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0 && tooManyFiles(pending.size).isEmpty()
+    // The field leaving (the desk's tab, the sheet going) takes its focus with it.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onFocus(false) } }
+    ComposeBar(
+        value = field,
+        onValueChange = { field = it; onText(it.text) },
+        placeholder = placeholder,
+        palette = LocalPalette.current,
+        canSend = ready,
+        onSend = { if (ready) { picks.note = ""; send() } },
+        onRecentImage = { picks.recent() },
+        modifier = modifier,
+        framed = false,
+        onFocusChange = onFocus,
+        attach = photos != null,
+    ) { dismiss ->
+        androidx.compose.material3.DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = { dismiss(); photos?.invoke() })
+        androidx.compose.material3.DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); documents?.invoke() })
+    }
+}
+
+/**
+ * The sheet's bar on its desk tab, as the editor's toolbar (Jon, 2026-12-14): who has the task, its dates, its sections
+ * all open or folded, the task before and after, and done & next. A null action is drawn faint. The desktop's
+ * DeskBar.qml has the same.
+ */
+@Composable
+private fun DeskTools(
+    modifier: Modifier, assign: (() -> Unit)?, schedule: (() -> Unit)?, due: (() -> Unit)?, sections: (() -> Unit)?, allOpen: Boolean,
+    previous: (() -> Unit)?, next: (() -> Unit)?, done: (() -> Unit)?, doneWords: String, busy: Boolean,
+) {
+    val p = LocalPalette.current
+    // One group in the middle, evenly spaced, never spread thin across a wide sheet (the tablet, or folded out).
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        @Composable
+        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, act: (() -> Unit)?) = Box(
+            Modifier.weight(1f, fill = false).width(62.dp).heightIn(min = 46.dp).clickable(enabled = act != null, role = Role.Button) { act?.invoke() }, contentAlignment = Alignment.Center,
+        ) { androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = p.pageInk.copy(alpha = if (act != null) 1f else 0.3f)) }
+        tool(ToolAssign, "Assign", assign)
+        tool(ToolSchedule, "Schedule", schedule)
+        tool(ToolDue, "Due", due)
+        tool(if (allOpen) ToolFold else ToolUnfold, if (allOpen) "Fold all sections" else "Open all sections", sections)
+        tool(ToolPrevious, "Previous task", previous)
+        tool(ToolNext, "Next task", next)
+        tool(ToolDone, doneWords, done.takeIf { !busy })
+    }
+}
+
+private val ToolAssign by lazy { strokeIcon("Assign", "M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8M4.5 20.5c0-4 3.4-6 7.5-6s7.5 2 7.5 6") }
+private val ToolSchedule by lazy { strokeIcon("Schedule", "M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5ZM3.5 10h17M8 3v4M16 3v4") }
+private val ToolDone by lazy { strokeIcon("Done", "M4.5 12.5l5 5L19.5 7") }
+private val ToolDue by lazy { strokeIcon("Due", "M5.5 21V4M5.5 4.5h12.5l-3 4.25 3 4.25H5.5") }
+private val ToolUnfold by lazy { strokeIcon("Unfold", "M7 9l5-5 5 5M7 15l5 5 5-5") }
+private val ToolFold by lazy { strokeIcon("Fold", "M7 4l5 5 5-5M7 20l5-5 5 5") }
+
+/** How fast a swipe on the sheet's bar turns its tab however short, px a second. */
+private const val BarFling = 900f
 
 /** The most files one reply carries (org-edit's limit). */
 internal const val ReplyFiles = 10
@@ -1695,9 +1866,7 @@ private fun ToEnd(list: LazyListState, fold: Fold, modifier: Modifier) {
     // would leave this watching nothing. Shown until the very end.
     val wanted by remember(list, fold) { derivedStateOf { val px = fold.px.floatValue; val more = list.canScrollForward; px > 0f && more && fold.folded } }
     val scope = rememberCoroutineScope()
-    // Where Dialog's reply has come into view, the arrow rides above it, not over its send button (toEndLift).
-    val lifted = Modifier.offset { androidx.compose.ui.unit.IntOffset(0, -toEndLift(list.layoutInfo, 64.dp.roundToPx())) }
-    androidx.compose.animation.AnimatedVisibility(wanted, modifier.then(lifted).padding(end = 14.dp, bottom = 12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+    androidx.compose.animation.AnimatedVisibility(wanted, modifier.padding(end = 14.dp, bottom = 12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
         val shape = if (p.console) RoundedCornerShape(4.dp) else androidx.compose.foundation.shape.CircleShape
         Box(
             Modifier.size(44.dp).background(p.surface, shape).border(1.dp, p.rule, shape)
@@ -1707,14 +1876,6 @@ private fun ToEnd(list: LazyListState, fold: Fold, modifier: Modifier) {
         ) { Text("▼", style = p.type.meta.copy(color = p.surfaceInk)) }
     }
 }
-
-/** How far up the way down sits: the part of the reply composer (the list's "composer" item) in view, at most the
- * viewport less ROOM; nothing while it is out of view or on a view without one. */
-internal fun toEndLift(info: androidx.compose.foundation.lazy.LazyListLayoutInfo, room: Int): Int =
-    info.visibleItemsInfo.lastOrNull().let { toEndLift(it?.key, it?.offset ?: 0, info.viewportStartOffset, info.viewportEndOffset, room) }
-
-internal fun toEndLift(lastKey: Any?, lastOffset: Int, start: Int, end: Int, room: Int): Int =
-    if (lastKey != "composer") 0 else (end - lastOffset).coerceIn(0, (end - start - room).coerceAtLeast(0))
 
 /** Saved, or saved without the resume or close it asked for (board-edit.ts warning): either way the reply is written. */
 internal fun replySaved(notice: String): Boolean = notice == "saved" || notice.startsWith("Reply saved")

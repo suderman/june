@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseThread, THREAD_SCRIPT, threadArgs, yourWords } from "../src/thread.ts";
+import { parseActivity, parseThread, stepWords, THREAD_SCRIPT, threadArgs, yourWords } from "../src/thread.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -148,4 +148,30 @@ test("put sends a file beside a terminal on another hc machine and says where it
 	assert.equal(await herdr.put("bot", "t3", "/tmp/x/0-shot.png"), "/home/jon/.local/state/herdr-core/default/files/t3/shot.png");
 	assert.deepEqual(calls.at(-1), ["hc", "put", "bot/t3", "/tmp/x/0-shot.png", "--json"]);
 	await assert.rejects(herdr.put("cog", "t1", "/tmp/x"), /not on hc's network/);
+});
+
+test("a session's activity is its newest turn: when it began, its steps in words, and whether its answer has come", () => {
+	const at = (s: number) => new Date(Date.parse(T) + s * 1000).toISOString();
+	const tool = (s: number, name: string, input: object) => j({ type: "assistant", timestamp: at(s), message: { id: `t${s}`, content: [{ type: "tool_use", name, input }] } });
+	const words = (s: number, text: string, end = false) => j({ type: "assistant", timestamp: at(s), message: { id: `w${s}`, ...(end ? { stop_reason: "end_turn" } : {}), content: [{ type: "text", text }] } });
+	const you = (s: number, text: string) => j({ type: "user", timestamp: at(s), message: { content: text } });
+	const read = (lines: string[], size = 100) => parseActivity("claude", [head(`/h/.claude/projects/p/${CLAUDE}.jsonl`, size), ...lines].join("\n"));
+	const before = [you(0, "Earlier."), tool(1, "Bash", { command: "ls" }), words(2, "Done.", true)];
+	const going = [...before, you(10, "Run the tests."), words(11, "Running them.\nThen a fix."), tool(12, "Bash", { command: "npm test", description: "Run the desktop tests" }), tool(13, "Edit", { file_path: "/a/b/board.mjs" })];
+	assert.deepEqual(read(going), {
+		at: Date.parse(at(10)), count: 2, ended: false,
+		steps: [{ kind: "note", text: "Running them." }, { kind: "tool", text: "Run the desktop tests" }, { kind: "tool", text: "Editing board.mjs" }],
+	});
+	assert.deepEqual([read([...before, you(10, "Hi")]).steps, read([...before, you(10, "Hi")]).ended], [[], false], "its words taken up, nothing done yet");
+	const ended = read([...going, words(20, "All pass.", true)]);
+	assert.deepEqual([ended.ended, ended.at, ended.count], [true, Date.parse(at(10)), 2]);
+	// A turn the harness began itself, as when a background command ends, starts after the last answer.
+	assert.deepEqual([read([...before, tool(30, "Bash", {})]).at, read([...before, tool(30, "Bash", {})]).steps], [Date.parse(at(30)), [{ kind: "tool", text: "Using Bash" }]]);
+	const long = read([tool(12, "Bash", {}), tool(13, "Bash", {})], 9_000_000);
+	assert.deepEqual([long.partial, long.at, long.moved], [true, undefined, Date.parse(at(12))], "a turn longer than what was read had more, its start unknown");
+	assert.deepEqual(parseActivity("claude", "== none"), { count: 0, steps: [], ended: false });
+	assert.equal(stepWords("bash", { command: "rg -n foo\nls" }), "Running rg -n foo");
+	assert.equal(stepWords("Grep", { pattern: "liveLine", path: "/a" }), "Searching for liveLine");
+	assert.equal(stepWords("mcp__chrome-devtools__take_snapshot", {}), "Using chrome-devtools take snapshot");
+	assert.equal(stepWords("wait", "{bad"), "Using wait");
 });

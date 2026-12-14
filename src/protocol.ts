@@ -7,7 +7,7 @@ import type { Agenda, Agents } from "./board.ts";
 import type { TaskEdit } from "./board-edit.ts";
 import type { RosterEdit } from "./roster.ts";
 import type { JunePage } from "./june-page.ts";
-import type { ThreadItem } from "./thread.ts";
+import type { Activity, ThreadItem } from "./thread.ts";
 import { connect, type Socket } from "node:net";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
@@ -110,6 +110,8 @@ export type Request =
 	 * its herdr: link names by AGENT and SESSION.
 	 */
 	| { op: "thread"; requestId: string; host: string; terminal?: string; agent?: string; session?: string }
+	/** What the live session in TERMINAL on HOST is doing in its newest turn; asked every couple of seconds while watched. */
+	| { op: "activity"; requestId: string; host: string; terminal: string }
 	/** The user's words typed into the live agent session in TERMINAL on HOST, which must still run AGENT; FILES go beside
 	 * the terminal first, their paths after the words. */
 	| { op: "say"; requestId: string; host: string; terminal: string; agent: string; text: string; files?: FileAttachment[] }
@@ -151,9 +153,10 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
  * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `answer` (a blocked session's
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
- * requests: an agent session's thread on the task sheet, and the user's words typed into it).
+ * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
+ * what a live session is doing now).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "activity"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -216,6 +219,7 @@ export type Reply =
 	| { type: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny" }
 	/** A session's thread: SESSION as its file names it, its items oldest first, and whether earlier turns were left out. */
 	| { type: "thread"; requestId: string; host: string; terminal?: string; agent: string; session?: string; items: ThreadItem[]; earlier: boolean }
+	| ({ type: "activity"; requestId: string; host: string; terminal: string; status: string } & Activity)
 	/** The user's words typed into the session. */
 	| { type: "say"; requestId: string; host: string; terminal: string }
 	| { type: "june"; requestId: string; page: JunePage }

@@ -829,6 +829,17 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const thread = await scope.boards.herdr.thread(request.host, agent, session, worker?.pid);
 				return send({ type: "thread", requestId: request.requestId, host: request.host, ...(worker ? { terminal: worker.terminal } : {}), agent, ...(thread.session ?? session ? { session: thread.session ?? session } : {}), items: thread.items, earlier: thread.earlier });
 			}
+			case "activity": {
+				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("activity needs a host and a terminal");
+				const worker = (await boards().agents()).value.workers.find((w) => w.host === request.host && w.terminal === request.terminal);
+				if (worker === undefined) throw new Error("That session is no longer running there");
+				// Its status now: the boards' own is up to their next look old.
+				const [activity, status] = await Promise.all([
+					scope.boards.herdr.activity(worker.host, worker.agent, worker.session, worker.pid),
+					scope.boards.herdr.status(worker.host, worker.terminal).catch(() => worker.status),
+				]);
+				return send({ type: "activity", requestId: request.requestId, host: worker.host, terminal: worker.terminal, status: status ?? "gone", ...activity });
+			}
 			case "say": {
 				if (typeof request.host !== "string" || typeof request.terminal !== "string" || typeof request.agent !== "string") throw new Error("say needs a host, terminal and agent");
 				const words = typeof request.text === "string" ? request.text.trim() : "";

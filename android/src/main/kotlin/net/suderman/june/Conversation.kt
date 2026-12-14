@@ -855,18 +855,24 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val headerReveal = minOf(if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f, 1f - editorPos)
             // The terminal's compose bar joins the shared capsule while its page is there to hand it over; otherwise the
             // capsule slides off with the boards, as it did.
-            val terminalBarContent = terminalBar.content
+            // A task's sheet open on a page hands its own bar over in place of the page's (Docket.kt), so the capsule
+            // stays while the pages swipe by.
+            val covers = remember { HashMap<Int, SheetCover>() }
+            val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() }.also { c -> c.showing = it == pager.currentPage } }
+            val deskPage = if (pager.currentPage in projectPages.map { it + first }) pager.currentPage else projectPages.first + first
+            val terminalSheetBar = if (first == 1) coverOf(0).bar else null
+            val floorSheetBar = coverOf(first).bar
+            val deskSheetBar = coverOf(deskPage).bar
+            val terminalBarContent = terminalSheetBar ?: terminalBar.content
             val terminalWeight = if (first == 1 && terminalBarContent != null) (-pos).coerceIn(0f, 1f) else 0f
             val editorBarContent = editorBar.content
             val editorWeight = if (editorBarContent != null) editorPos else 0f
             val agentsWeight = minOf(if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - terminalWeight)
             val chatWeight = (1f - kotlin.math.abs(pos - chatPos)).coerceIn(0f, 1f)
             val projectsWeight = minOf(if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - editorPos)
-            // A board page's open sheet (a task, a card, a host) takes its sub-navbar's room: the bar slides away under it
-            // and the page reaches down to the tab bar, which stays.
-            val covers = remember { HashMap<Int, SheetCover>() }
-            val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() }.also { c -> c.showing = it == pager.currentPage } }
-            val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).open.isNotEmpty()) 1f else 0f, label = "cover")
+            // A board page's open sheet without a bar of its own (a card, a host) takes its room: the bar slides away
+            // under it and the page reaches down to the tab bar, which stays.
+            val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).let { it.open.isNotEmpty() && it.bar == null }) 1f else 0f, label = "cover")
             // The floor's and the desk's fields are in the bar too, so it stays up while typing there.
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
@@ -908,7 +914,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             val d = ready
                             val c = terminalColours
                             val shownTask = keptWhileClosing(terminalTask)
-                            DetailSheet(terminalTask.isNotEmpty(), { terminalTask = "" }, bare = true) {
+                            Box(boardArea) { DetailSheet(terminalTask.isNotEmpty(), { terminalTask = "" }, bare = true) {
                                 val order = terminalHeads.map { it.optString("task") }.filter { it.isNotEmpty() }
                                 val flip: (Int) -> Boolean = { delta ->
                                     flipTarget(order, terminalTask, delta) { link.task(it) != null }?.also { next ->
@@ -917,7 +923,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                     } != null
                                 }
                                 if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip, "terminalTaskView", home = "dialog", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null) }
-                            }
+                            } }
                             DoneFlash(link, terminalTask)
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
@@ -1044,26 +1050,23 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                     )
                                 }
                                 // The floor's find; its lenses are switched in its masthead, as the desk's are.
-                                if (agentsWeight > 0.001f) {
-                                    DeskField(
-                                        floorQuery, { floorQuery = it }, palette,
-                                        modifier = Modifier.graphicsLayer {
-                                            translationX = (agentsEnd - pos).coerceAtMost(0f) * (size.width + 16.dp.toPx())
-                                            alpha = kotlin.math.sqrt(agentsWeight)
-                                        },
-                                        placeholder = "find a session, clanker or host…",
-                                    ) { if (agentsWeight > 0.5f) floorEnter++ }
+                                if (agentsWeight > 0.001f) SheetBarOr(
+                                    floorSheetBar,
+                                    Modifier.shrinkTo(minBarPx) { agentsWeight }.graphicsLayer {
+                                        translationX = (agentsEnd - pos).coerceAtMost(0f) * (size.width + 16.dp.toPx())
+                                        alpha = kotlin.math.sqrt(agentsWeight)
+                                    },
+                                ) { mod ->
+                                    DeskField(floorQuery, { floorQuery = it }, palette, modifier = mod, placeholder = "find a session, clanker or host…") { if (agentsWeight > 0.5f) floorEnter++ }
                                 }
                                 // The desk's find-or-capture field; its lenses are switched in its masthead.
-                                if (projectsWeight > 0.001f) {
-                                    DeskField(
-                                        deskQuery, { deskQuery = it }, palette,
-                                        modifier = Modifier.graphicsLayer {
-                                            translationX = (projectsStart - pos).coerceAtLeast(0f) * (size.width + 16.dp.toPx())
-                                            alpha = kotlin.math.sqrt(projectsWeight)
-                                        },
-                                    ) { if (projectsWeight > 0.5f) deskEnter++ }
-                                }
+                                if (projectsWeight > 0.001f) SheetBarOr(
+                                    deskSheetBar,
+                                    Modifier.shrinkTo(minBarPx) { projectsWeight }.graphicsLayer {
+                                        translationX = (projectsStart - pos).coerceAtLeast(0f) * (size.width + 16.dp.toPx())
+                                        alpha = kotlin.math.sqrt(projectsWeight)
+                                    },
+                                ) { mod -> DeskField(deskQuery, { deskQuery = it }, palette, modifier = mod) { if (projectsWeight > 0.5f) deskEnter++ } }
                             }
                             if (showStop) Box(
                                 Modifier
@@ -1146,5 +1149,24 @@ private fun ItemRow(item: Item) {
         )
         "patter" -> Text(item.text, color = Color(0xFF7D8697), fontStyle = FontStyle.Italic, fontSize = 13.sp)
         else -> Text(item.text, color = Color(0xFF9AA0AE), fontSize = 13.sp)
+    }
+}
+
+/** A page's bar in the shared capsule, at least MIN pixels high and as much of the rest as WEIGHT, how far in it is. */
+private fun Modifier.shrinkTo(min: Int, weight: () -> Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val h = (min + (placeable.height - min) * weight()).roundToInt().coerceAtLeast(min)
+    layout(placeable.width, h) { placeable.place(0, h - placeable.height) }
+}
+
+/** The open sheet's BAR in place of the page's OWN, one fading into the other as the sheet opens and goes. */
+@Composable
+private fun SheetBarOr(bar: (@Composable (Modifier) -> Unit)?, modifier: Modifier, own: @Composable (Modifier) -> Unit) {
+    val k by androidx.compose.animation.core.animateFloatAsState(if (bar != null) 1f else 0f, label = "sheet bar")
+    var last by remember { mutableStateOf(bar) }
+    androidx.compose.runtime.SideEffect { if (bar != null) last = bar }
+    Box(modifier, contentAlignment = Alignment.BottomCenter) {
+        if (k < 0.999f) own(Modifier.graphicsLayer { alpha = 1f - k })
+        if (k > 0.001f) (bar ?: last)?.invoke(Modifier.graphicsLayer { alpha = k })
     }
 }

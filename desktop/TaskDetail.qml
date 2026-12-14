@@ -188,6 +188,7 @@ Item {
     restoringScroll = true;
     // A session's thread opens at its newest message, as a chat does.
     scrollWanted = scrollMemo[slot] ?? (view === "dialog" && threadList.length > 0 ? 1e9 : 0);
+    nearEnd = scrollWanted === 1e9;
     if (scrollWanted < 4) folded = false;
     applyScroll();
     // The view's rows lay out over the next frames; each growth moves it closer, until the place is reached or the
@@ -228,7 +229,7 @@ Item {
   readonly property int threadIndex: Math.max(0, Math.min(threadPick, threadList.length - 1))
   readonly property var thread: threadList.length > 0 ? threadList[threadIndex] : null
   readonly property var threadReply: thread !== null && threads ? (threads.threads[thread.key] ?? null) : null
-  readonly property var threadView: Board.threadRows(threadReply?.error === undefined ? threadReply : null, Date.now(), threadShow)
+  readonly property var threadView: Board.threadRows(threadReply?.error === undefined ? threadReply : null, Date.now(), threadShow, live !== null)
   readonly property string lastFinal: {
     const rows = threadView.rows;
     for (let i = rows.length - 1; i >= 0; i--) if (rows[i].final) return rows[i].text;
@@ -245,8 +246,45 @@ Item {
   }
   readonly property string threadWant: thread !== null && thread.readable && view === "dialog" && visible ? thread.key + "|" + thread.stamp : ""
   onThreadWantChanged: if (threadWant !== "" && threads) Qt.callLater(() => { if (page.thread !== null) page.threads.fetchThread(page.thread); })
+  // The live line (board.mjs liveLine): what the session on show is doing, from the moment words go to it until its
+  // answer, asked of the daemon every two seconds while this view shows it and it is at work. SENTAT is when words last
+  // went to SENTKEY's session from here.
+  property real sentAt: 0
+  property string sentKey: ""
+  property real liveNow: Date.now()
+  property bool stepsOpen: false
+  readonly property var activity: thread !== null ? (threads?.activities?.[thread.key] ?? null) : null
+  readonly property real sentHere: thread !== null && sentKey === thread.key ? sentAt : 0
+  readonly property var live: Board.liveLine(thread, activity, sentHere, liveNow)
+  readonly property bool liveShown: view === "dialog" && live !== null
+  readonly property bool watching: view === "dialog" && visible && opened && (threads?.activitySupported ?? false) && Board.watchesActivity(thread, activity, sentHere, liveNow)
+  Timer { interval: 2000; repeat: true; running: page.watching; triggeredOnStart: true; onTriggered: page.threads.fetchActivity(page.thread) }
+  Timer { interval: 1000; repeat: true; running: page.watching; triggeredOnStart: true; onTriggered: page.liveNow = Date.now() }
+  // A turn begun or ended: the thread has new words to read, the user's taken up or the agent's answer.
+  readonly property string turnStamp: activity === null || activity.error !== undefined ? "" : thread.key + "|" + (activity.at ?? 0) + "|" + activity.ended
+  property string turnSeen: ""
+  onTurnStampChanged: {
+    if (turnStamp === "") return;
+    const was = turnSeen; turnSeen = turnStamp;
+    if (was !== "" && was.split("|")[0] === thread.key && view === "dialog" && visible) threads.fetchThread(thread);
+  }
+  onLiveShownChanged: { if (!liveShown) stepsOpen = false; keepEnd(); }
+  onThreadReplyChanged: keepEnd()
+  // A reader at the newest words stays there as more come; one who scrolled up stays where they are.
+  property bool nearEnd: true
+  function keepEnd() {
+    if (!nearEnd || view !== "dialog" || restoringScroll || flick.moving) return;
+    toNewest();
+  }
+  function toNewest() {
+    nearEnd = true;
+    restoringScroll = true;
+    scrollWanted = 1e9;
+    applyScroll();
+    scrollSettle.restart();
+  }
   readonly property string threadKey: thread?.key ?? ""
-  onThreadKeyChanged: { threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; middleOpen = false; promptOpen = false; runsOpen = false; }
+  onThreadKeyChanged: { stepsOpen = false; threadShow = 40; sayNote = ""; openWork = ({}); threadSeen = 0; middleOpen = false; promptOpen = false; runsOpen = false; }
   // The floor's thread (Jon, 2026-12-14): its middle folded behind a count, the first prompt clamped, and the run list.
   property bool middleOpen: false
   property bool promptOpen: false
@@ -488,6 +526,20 @@ Item {
       if (at >= 0 && currentItem()?.kind === "row") cursorIndex = at;
     });
   }
+  // Every section and the ones inside them, and all of them opened or folded at once.
+  readonly property var sectionKeys: {
+    const out = [];
+    const walk = s => { out.push(s.key); for (const c of s.children ?? []) walk(c); };
+    for (const s of org?.sections ?? []) walk(s);
+    return out;
+  }
+  readonly property bool allOpen: sectionKeys.length > 0 && sectionKeys.every(k => openSections[k])
+  function openAll(open) {
+    const o = {};
+    if (open) for (const k of sectionKeys) o[k] = true;
+    openSections = o;
+    threads?.keepSections?.(detail?.key ?? "", o);
+  }
   // A stub field opens in place of the fields: Assigned its panel, a date its picker.
   function openStub(opens) {
     page.stateKeys = false;
@@ -546,13 +598,13 @@ Item {
   property var linkButtons: []
   function addLinkButton(item) { linkButtons.push(item); Qt.callLater(placeToEnd); }
   function dropLinkButton(item) { const i = linkButtons.indexOf(item); if (i >= 0) linkButtons.splice(i, 1); Qt.callLater(placeToEnd); }
-  // How far the to-end arrow rises from its place above the composer to clear any link button under it, and those
+  // How far the to-end arrow rises from its place to clear any link button under it, and those
   // stacked over that one, so it never covers one or takes its click; as low as it can be otherwise.
   function placeToEnd() {
     if (!toEnd || !flick) return;
     if (!toEnd.wanted) { toEnd.clear = 0; return; }
     const right = flick.width - toEnd.anchors.rightMargin, left = right - toEnd.width;
-    const home = flick.height - 12 - toEnd.lift;
+    const home = flick.height - 12;
     let bottom = home;
     for (let pass = 0, moved = true; moved && pass < 12; pass++) {
       moved = false;
@@ -615,12 +667,13 @@ Item {
       const files = replyFiles;
       saying = true;
       sayNote = "sending to " + t.who + "…";
+      toNewest();
       reply.text = "";
       if (attach) attach.set(key, []);
       threads.sayTo(t, text, Attach.replyPayload(files), (ok, message) => {
         page.saying = false;
         page.sayNote = ok ? "" : message;
-        if (ok) return;
+        if (ok) { page.sentKey = t.key; page.liveNow = Date.now(); page.sentAt = page.liveNow; page.toNewest(); return; }
         reply.text = reply.text.trim() === "" ? text : text + "\n\n" + reply.text;
         if (attach && files.length > 0) attach.set(key, files.concat(page.replyFiles));
       });
@@ -744,7 +797,7 @@ Item {
     z: 5
     visible: page.doneFlash !== null && doneFlashTimer.running && page.detail !== null && page.detail.key !== page.doneFlash.key
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: (keyPromptBar.visible ? keyPromptBar.height : 0) + 14
+    anchors.bottomMargin: dock.room + (keyPromptBar.visible ? keyPromptBar.height : 0) + 14
     anchors.horizontalCenter: parent.horizontalCenter
     text: page.doneFlash ? "Done: " + page.doneFlash.title : ""
     actionText: page.doneFlash?.undo ? "undo" : ""
@@ -808,7 +861,7 @@ Item {
     if (it.kind === "asked") { toggleSingleEntry(it.entryKey, true); return; }
     if (it.kind === "entry") { toggleSingleEntry(it.entryKey, false); return; }
     if (it.kind === "link") { const l = entryLinks(it.entry === "asked" ? page.asked : page.earlier[it.entry])[it.link]; if (l) page.follow(l.target); return; }
-    if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return; }
+    if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => reply.focusField()); return; }
     if (it.kind === "moveTo" && page.moveToStates.length > 0) {
       const m = page.moveToStates[Math.max(0, Math.min(page.moveToStates.length - 1, page.stateCursor))];
       page.send(m.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: m.state });
@@ -961,13 +1014,13 @@ Item {
       return true;
     }
     if (t === "s" && page.stateOptions.length > 0) { page.statePick = true; return true; }
-    if (t === "r" && page.editable) { page.view = "dialog"; Qt.callLater(() => { ensureVisible(reply); reply.focusField(); }); return true; }
+    if (t === "r" && page.editable) { page.view = "dialog"; Qt.callLater(() => reply.focusField()); return true; }
     if (t === "w" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return true; }
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.picking = ""; page.assignPick = true; page.assignIndex = 0; return true; }
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
     if (t === "e" && (page.detail?.emacs ?? "") !== "" && page.detail.emacs !== "null") { page.follow("edit:" + page.detail.emacs); return true; }
-    // D: done & next, as the band's button.
+    // D: done & next, as the desk bar's button.
     if (t === "D" && page.closable && page.orgState !== "DONE") { page.doneAndNext(); return true; }
     // June's star, as in her column: * asks her to watch the task, or to stop.
     if (t === "*" && page.watchable) { page.toggleWatch(); return true; }
@@ -1071,17 +1124,6 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
-          // Done & next on any state but DONE: done & close when this is the board's last.
-          PressTab {
-            objectName: "taskDetailDone"
-            visible: page.closable && page.orgState !== "DONE"
-            anchors.verticalCenter: parent.verticalCenter
-            text: page.hasNext ? "done & next" : "done & close"
-            kind: "secondary"; small: true
-            enabled: !page.busy
-            onClicked: page.doneAndNext()
-          }
-          Item { visible: page.closable && page.orgState !== "DONE"; width: 6; height: 1 }
         }
         Item {
           width: parent.width
@@ -1481,8 +1523,9 @@ Item {
         topLeftRadius: Theme.consoleLook ? 0 : 10
         topRightRadius: Theme.consoleLook ? 0 : 10
         Behavior on x { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        // Open at the bottom, into the view.
-        Rectangle { anchors.bottom: parent.bottom; x: tabRow.line; width: parent.width - 2 * tabRow.line; height: tabRow.line + 1; color: Theme.paper }
+        // Open at the bottom, into the view, and a little past it: on a screen with a fractional scale the edge and the
+        // ticket would show through the last pixel as a line (Jon, 2026-12-14).
+        Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: -2; x: tabRow.line; width: parent.width - 2 * tabRow.line; height: tabRow.line + 3; color: Theme.paper }
       }
       Repeater {
         model: [{ id: "dialog", at: 1 }, { id: "task", at: 3 }]
@@ -1604,7 +1647,7 @@ Item {
     objectName: "taskDetailScroll"
     anchors.fill: parent
     anchors.topMargin: header.visible ? header.height + 6 : 0
-    anchors.bottomMargin: keyPromptBar.visible ? keyPromptBar.height + 6 : 0
+    anchors.bottomMargin: dock.room + (keyPromptBar.visible ? keyPromptBar.height + 6 : 0)
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -1612,7 +1655,7 @@ Item {
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
     onContentYChanged: {
       if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
-      if (!page.applyingScroll) page.followFold();
+      if (!page.applyingScroll) { page.followFold(); page.nearEnd = contentY >= contentHeight - height - 48; }
       page.placeToEnd();
     }
     onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); else page.followFold(); page.placeToEnd(); }
@@ -2216,6 +2259,46 @@ Item {
         }
       }
 
+      // What the session is doing now, where its answer will come; its steps so far open under it.
+      Column {
+        id: liveRow
+        objectName: "taskDetailLive"
+        visible: page.liveShown
+        width: column.width
+        onHeightChanged: page.keepEnd()
+        spacing: 2
+        topPadding: 6
+        Row {
+          spacing: 6
+          Clanker { anchors.verticalCenter: parent.verticalCenter; size: 24; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: page.live?.blocked ? "rest" : "work" }
+          Words { anchors.verticalCenter: parent.verticalCenter; role: "label"; color: page.live?.blocked ? Theme.accent : Theme.pageInk; text: (page.live?.who ?? "") + " " + (page.live?.head ?? "") }
+          Words { anchors.verticalCenter: parent.verticalCenter; role: "meta"; color: Theme.muted; text: { const c = Board.liveClock(page.live?.since ?? 0, page.liveNow); return c === "" ? "" : "· " + c; } }
+        }
+        Words { objectName: "taskDetailLiveStep"; visible: text !== ""; width: parent.width; leftPadding: 30; role: "body"; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; color: Theme.muted; text: page.live?.text ?? "" }
+        Words {
+          objectName: "taskDetailLiveCount"
+          visible: text !== ""
+          leftPadding: 30; topPadding: 2; bottomPadding: 4
+          role: "meta"
+          color: stepsArea.containsMouse ? Theme.accent : Theme.muted
+          text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleLook ? "[-] " : "▾ ") : (Theme.consoleLook ? "[+] " : "▸ ")) + page.live.count
+          MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
+        }
+        Repeater {
+          model: page.liveShown && page.stepsOpen ? page.live.steps : []
+          delegate: Words {
+            required property var modelData
+            width: column.width
+            leftPadding: 30
+            role: "meta"
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            color: Theme.muted
+            text: (modelData.kind === "note" ? "“" + modelData.text + "”" : (Theme.consoleLook ? "> " : "∴ ") + modelData.text)
+          }
+        }
+      }
+
       // The question, when the task asks the user, next to where it is answered.
       SectionRule {
         id: asksRule
@@ -2246,58 +2329,152 @@ Item {
           width: column.width
         }
       }
+    }
+  }
 
-      // The reply, in the user's name, to whoever answerPlan names.
+  // The bar, fixed at the sheet's bottom where every page has one (Jon, 2026-12-14): the floor's reply, in the user's
+  // name, to whoever answerPlan names, and the desk's actions (DeskBar.qml). What the reply has to say is over it.
+  // A sideways swipe on it, two fingers on a trackpad or one on a touch screen, goes between the two tabs: the bars
+  // follow the fingers, and far or fast enough the other one stays (Jon, 2026-12-14).
+  Item {
+    id: dock
+    objectName: "taskDetailDock"
+    // A task that takes no reply (another program's file) keeps the desk's bar on both tabs.
+    readonly property bool floor: page.view === "dialog" && page.editable
+    readonly property bool shown: page.detail !== null
+    readonly property real room: shown ? height + 8 : 0
+    visible: shown
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 2 }
+    height: floor ? (dockNote.visible ? dockNote.height + 6 : 0) + reply.height : deskBar.height
+    // How far the fingers have pulled, and how far the bars have moved with them: one tab's worth at most, and only a
+    // little where there is no tab that way. SPEED is the pull's, in pixels a millisecond.
+    property real pulled: 0
+    property real speed: 0
+    property real pulledAt: 0
+    property real shift: 0
+    readonly property real span: width + 24
+    function pull(dx) {
+      settleBars.stop();
+      const now = Date.now();
+      if (now - pulledAt > 120) speed = 0;
+      const ms = Math.max(4, Math.min(40, now - pulledAt));
+      speed = speed * 0.6 + dx / ms * 0.4;
+      pulledAt = now;
+      pulled += dx;
+      const on = page.view === "dialog" ? pulled < 0 : pulled > 0;
+      shift = on ? Math.max(-span, Math.min(span, pulled)) : Math.max(-20, Math.min(20, pulled * 0.2));
+    }
+    function letGo() {
+      const way = page.view === "dialog" ? -1 : 1;
+      const fast = Date.now() - pulledAt < 80 && speed * way > 0.5 && pulled * way > 24;
+      if (pulled * way > Math.min(160, span * 0.3) || fast) {
+        const writing = reply.fieldFocused;
+        // The other bar is now the tab's own, so its place is counted from there.
+        page.stepView(-way);
+        shift -= way * span;
+        if (writing) page.restoreFocus();
+      }
+      pulled = 0; speed = 0;
+      settleBars.restart();
+    }
+    NumberAnimation { id: settleBars; target: dock; property: "shift"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+    Words {
+      id: dockNote
+      objectName: "taskDetailAnswerHint"
+      visible: dock.floor && text !== ""
+      anchors { left: parent.left; right: parent.right; bottom: bars.top; leftMargin: 8; rightMargin: 8; bottomMargin: 6 }
+      readonly property string wrong: [page.sayNote, page.replyNote, page.replyOver].filter(t => t !== "").join("; ")
+      wrapMode: Text.Wrap
+      role: "meta"
+      text: page.replyReading ? "reading…" : wrong !== "" ? wrong : page.toSession ? "" : page.answer.hint
+      color: page.replyReading || wrong === "" ? Theme.muted : Theme.accent
+    }
+    Item {
+      id: bars
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: -12; rightMargin: -12 }
+      height: dock.floor ? reply.height : deskBar.height
+      clip: dock.shift !== 0
       Composer {
         id: reply
         objectName: "taskDetailReply"
-        visible: page.editable && page.view === "dialog"
-        width: column.width
-        // The To June bar, as a reply: Ctrl+Enter sends, Enter adds a line; + and Ctrl+V add files and screenshots.
+        visible: page.editable && (dock.floor || dock.shift > 0)
+        enabled: dock.floor
+        x: 12 + dock.shift - (dock.floor ? 0 : dock.span)
+        width: dock.width
+        anchors.bottom: parent.bottom
+        // The To June bar, as a reply: Enter sends, Alt+Enter adds a line; + and Ctrl+V add files and screenshots.
         memo: true
         canAttach: page.attach !== null
         selected: page.keyboardFocused && page.activeItemKey === "reply"
-        onSelectedChanged: if (selected) page.ensureVisible(reply)
-        // A file, a screenshot or another line makes it taller; the field stays in view while it is being written.
-        onHeightChanged: if (selected || fieldFocused) Qt.callLater(() => { page.ensureVisible(replyActions); page.ensureVisible(reply); })
-        placeholder: (page.toSession ? "reply to " + page.listener.who + (page.listener.working ? ", which is working; it reads this next" : "") : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleLook ? "" : "…") + (page.attach !== null ? " (ctrl+enter sends, ctrl+o adds files)" : " (ctrl+enter sends)")
+        onSelectedChanged: if (selected && page.view === "dialog") flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+        placeholder: (page.toSession ? "reply to " + page.listener.who + (page.listener.working ? ", which is working; it reads this next" : "") : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleLook ? "" : "…")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
         pick: () => replyPicker.open()
         imageDirs: page.threads?.screenshotDirs ?? []
         recent: url => { if (page.attach && page.detail) page.attach.read(page.detail.key ?? "", page.pathsOf([url])); }
-        send: (text, followUp) => { page.sendReply(); page.restoreFocus(); return false; }
+        send: (text, followUp) => { page.sendReply(); return false; }
         escAction: () => page.restoreFocus()
         function focusField() { focusInput(); }
       }
-      Words {
-        visible: page.editable && page.view === "dialog" && (page.replyReading || page.replyNote !== "" || page.replyOver !== "" || page.sayNote !== "")
-        width: column.width
-        wrapMode: Text.Wrap
-        role: "meta"
-        text: page.replyReading ? "reading…" : [page.sayNote, page.replyNote, page.replyOver].filter(t => t !== "").join("; ")
-        color: page.replyReading ? Theme.muted : Theme.accent
-      }
-      Row {
-        id: replyActions
-        visible: page.editable && page.view === "dialog"
-        spacing: 8
-        PressTab {
-          id: replyButton
-          text: "Send"; kind: "secondary"
-          enabled: page.canReply
-          onClicked: page.sendReply()
+      DeskBar {
+        id: deskBar
+        objectName: "taskDetailDeskBar"
+        visible: !dock.floor || dock.shift < 0
+        // On a task that takes no reply it is on both tabs, and stays put.
+        x: 12 + (page.editable ? dock.shift + (dock.floor ? dock.span : 0) : 0)
+        width: dock.width
+        anchors.bottom: parent.bottom
+        busy: page.busy
+        done: page.closable && page.orgState !== "DONE" ? (page.hasNext ? "done & next" : "done & close") : ""
+        allOpen: page.allOpen
+        able: page.stubStops.concat(page.sectionKeys.length > 0 ? ["sections"] : [], ["previous"], page.hasNext ? ["next"] : [])
+        onTool: name => {
+          if (name === "done") page.doneAndNext();
+          else if (name === "previous" || name === "next") page.flip(name === "next" ? 1 : -1);
+          else if (name === "sections") page.openAll(!page.allOpen);
+          else {
+            // A field of the ticket: open there, or closed again.
+            const was = name === "handTo" ? page.assignOpen : page.picking === name;
+            page.scrollToBottom();
+            page.picking = "";
+            if (!was) page.openStub(name);
+          }
         }
-        Words {
-          objectName: "taskDetailAnswerHint"
-          visible: text !== ""
-          anchors.verticalCenter: parent.verticalCenter
-          width: column.width - replyButton.width - parent.spacing
-          wrapMode: Text.Wrap
-          role: "meta"
-          text: page.toSession ? "" : page.answer.hint
-          color: Theme.muted
+      }
+      // Over both, taking only sideways scrolls and touches: words, clicks and up-and-down scrolling go through.
+      Item {
+        objectName: "taskDetailBarSwipe"
+        anchors.fill: parent
+        WheelHandler {
+          id: barWheel
+          target: null
+          orientation: Qt.Horizontal
+          blocking: false
+          acceptedDevices: PointerDevice.TouchPad | PointerDevice.Mouse
+          // A gesture is sideways or it is not, from its first move.
+          property int way: 0
+          onWheel: event => {
+            if (event.phase === Qt.NoScrollPhase) return;
+            if (event.phase === Qt.ScrollEnd) { barLift.stop(); if (way === 1) dock.letGo(); way = 0; return; }
+            const x = event.pixelDelta.x, y = event.pixelDelta.y;
+            if (way === 0 && (x !== 0 || y !== 0)) way = Math.abs(x) > Math.abs(y) ? 1 : -1;
+            if (way === 1) dock.pull(x);
+            barLift.restart();
+          }
+          readonly property Timer lift: Timer { id: barLift; interval: 400; onTriggered: { if (barWheel.way === 1) dock.letGo(); barWheel.way = 0; } }
+        }
+        DragHandler {
+          id: barDrag
+          target: null
+          // A finger on words already written is for the words (Jon, 2026-12-14).
+          enabled: !dock.floor || reply.text === ""
+          acceptedDevices: PointerDevice.TouchScreen
+          yAxis.enabled: false
+          property real last: 0
+          onActiveChanged: { if (active) { last = 0; dock.pulled = 0; } else dock.letGo(); }
+          onActiveTranslationChanged: if (active) { dock.pull(activeTranslation.x - last); last = activeTranslation.x; }
         }
       }
     }
@@ -2308,18 +2485,16 @@ Item {
   Rectangle {
     id: toEnd
     objectName: "taskDetailToEnd"
-    // Until the very end; where the reply and its buttons have come into view, it rides above them, not over them.
+    // Until the very end.
     readonly property bool wanted: page.detail !== null && flick.contentY > 8 && flick.contentY < flick.contentHeight - flick.height - 1
-    readonly property real lift: reply.visible ? Math.max(0, Math.min(flick.height - 64, flick.contentY + flick.height - reply.y)) : 0
     // Further up, over a link button under it (page.placeToEnd).
     property real clear: 0
     onWantedChanged: page.placeToEnd()
-    onLiftChanged: page.placeToEnd()
     visible: opacity > 0
     opacity: wanted ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Qt.styleHints.accessibility.motionPreference === 1 ? 0 : 140 } }
     anchors.right: flick.right; anchors.rightMargin: 14
-    anchors.bottom: flick.bottom; anchors.bottomMargin: 12 + lift + clear
+    anchors.bottom: flick.bottom; anchors.bottomMargin: 12 + clear
     width: 40; height: 40
     radius: Theme.consoleLook ? 4 : 20
     color: Theme.surface
@@ -2339,7 +2514,7 @@ Item {
   Rectangle {
     id: keyPromptBar
     visible: page.statePick || page.assignPick || (page.handoff !== null && page.picking === "")
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 8 }
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: dock.room + 8 }
     height: promptFlow.implicitHeight + 14
     radius: 6
     color: Theme.cardFill
@@ -2404,14 +2579,16 @@ Item {
     property string kind: "editor"
     property string name: ""
     property string link: ""
-    visible: link !== "" && link !== "null"
+    // With nothing to open it stays in its place, faint (Jon, 2026-12-14), as on the phone.
+    readonly property bool usable: link !== "" && link !== "null"
+    opacity: usable ? 1 : 0.3
     width: Theme.consoleLook ? label.implicitWidth + 6 : 26
     height: 26
     Rectangle { anchors.fill: parent; radius: 5; visible: linkHover.containsMouse; color: Qt.alpha(Theme.surfaceInk, 0.1) }
     StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "band:" + bandLink.name }
     TabIcon { visible: !Theme.consoleLook; anchors.centerIn: parent; width: 18; height: 18; kind: bandLink.kind; ink: Theme.surfaceInk; paper: Theme.surface }
     Words { id: label; visible: Theme.consoleLook; anchors.centerIn: parent; role: "number"; text: "[" + bandLink.name + "]" }
-    MouseArea { id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.follow((bandLink.name === "emacs" ? "edit:" : "") + bandLink.link) }
+    MouseArea { id: linkHover; anchors.fill: parent; enabled: bandLink.usable; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.follow((bandLink.name === "emacs" ? "edit:" : "") + bandLink.link) }
   }
 
   // A Dialog entry: the user's as a blue note on the right, an agent's as a note clipped beside its clanker (LEAD, the

@@ -44,11 +44,11 @@ Rectangle {
 
   Row {
     id: row
-    anchors.verticalCenter: parent.verticalCenter
-    anchors.left: parent.left; anchors.right: parent.right
-    anchors.leftMargin: 6; anchors.rightMargin: 6
-    readonly property real size: Math.min(34, width / bar.tools.length)
-    spacing: bar.tools.length > 1 ? (width - size * bar.tools.length) / (bar.tools.length - 1) : 0
+    // One group in the middle, spaced as the task sheet's desk bar is (DeskBar.qml), never spread thin across a wide page.
+    anchors.centerIn: parent
+    readonly property real pitch: Math.min(62, (bar.width - 12) / bar.tools.length)
+    readonly property real size: Math.min(34, pitch)
+    spacing: pitch - size
     Repeater {
       model: bar.tools
       delegate: Rectangle {

@@ -40,17 +40,6 @@ class DocketTest {
         assertEquals("notes.png", replyFileName("notes.png", "application/octet-stream"))
     }
 
-    @Test fun theWayDownRidesAboveTheReplyOnlyWhileItIsInView() {
-        // No reply in view, or another view's last row: where it always sits.
-        assertEquals(0, toEndLift("dialog-3", 1500, 0, 2000, 192))
-        assertEquals(0, toEndLift(null, 0, 0, 2000, 192))
-        // The reply's top 300 px into view: up by that much.
-        assertEquals(300, toEndLift("composer", 1700, 0, 2000, 192))
-        // Never off the top, however much of the reply shows.
-        assertEquals(1808, toEndLift("composer", -400, 0, 2000, 192))
-        assertEquals(0, toEndLift("composer", 2100, 0, 2000, 192))
-    }
-
     @Test fun aReplySavedWithoutItsResumeIsStillSaved() {
         assertTrue(replySaved("saved"))
         assertTrue(replySaved("Reply saved, but not resumed: expected EVAL, found HOLD; read the task again"))

@@ -811,10 +811,11 @@ private fun EditorTools(
     view: TerminalView, ink: Color, lit: Color, ctrl: Boolean, alt: Boolean,
     setCtrl: (Boolean) -> Unit, setAlt: (Boolean) -> Unit, command: (String) -> Unit, modifier: Modifier,
 ) {
-    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // One group in the middle, spaced as the task sheet's desk bar is (Docket.kt DeskTools).
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean = false, act: () -> Unit) = Box(
-            Modifier.weight(1f).heightIn(min = 46.dp).clickable(onClick = act), contentAlignment = Alignment.Center,
+            Modifier.weight(1f, fill = false).width(62.dp).heightIn(min = 46.dp).clickable(onClick = act), contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(34.dp).then(if (on) Modifier.background(lit.copy(alpha = 0.28f), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = if (on) lit else ink)
@@ -836,7 +837,7 @@ private fun EditorTools(
 }
 
 /** Jon's toolbar icons (his Emacs config's assets/toolbar), stroked at 2 with round ends as they are there. */
-private fun strokeIcon(name: String, path: String) = androidx.compose.ui.graphics.vector.ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+internal fun strokeIcon(name: String, path: String) = androidx.compose.ui.graphics.vector.ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
     .addPath(
         androidx.compose.ui.graphics.vector.PathParser().parsePathString(path).toNodes(),
         stroke = androidx.compose.ui.graphics.SolidColor(Color.White), strokeLineWidth = 2f,
@@ -845,8 +846,8 @@ private fun strokeIcon(name: String, path: String) = androidx.compose.ui.graphic
     .build()
 private val ToolControl by lazy { strokeIcon("Control", "M18 12a6 6 0 1 1-12 0a6 6 0 1 1 12 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1") }
 private val ToolMeta by lazy { strokeIcon("Meta", "M12 2.5 21.5 12 12 21.5 2.5 12ZM12 12h.01") }
-private val ToolPrevious by lazy { strokeIcon("Previous", "M20 12H4M11 5l-7 7 7 7") }
-private val ToolNext by lazy { strokeIcon("Next", "M4 12h16M13 5l7 7-7 7") }
+internal val ToolPrevious by lazy { strokeIcon("Previous", "M20 12H4M11 5l-7 7 7 7") }
+internal val ToolNext by lazy { strokeIcon("Next", "M4 12h16M13 5l7 7-7 7") }
 private val ToolBuffers by lazy { strokeIcon("Buffers", "M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3") }
 private val ToolFiles by lazy { strokeIcon("Files", "M2.5 6a2 2 0 0 1 2-2h4.5l2.5 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z") }
 private val ToolSearch by lazy { strokeIcon("Search", "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5") }

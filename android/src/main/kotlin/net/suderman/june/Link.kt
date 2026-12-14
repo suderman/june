@@ -469,6 +469,19 @@ class Link(private val context: Context) {
     /** Each session's thread by the key board.mjs taskThreads gives it: the daemon's thread reply, or { error }. */
     var threads: Map<String, JSONObject> by mutableStateOf(emptyMap())
         private set
+    /** What each live session's newest turn has done (src/thread.ts parseActivity), by the same key. */
+    var activities: Map<String, JSONObject> by mutableStateOf(emptyMap())
+        private set
+    private var activitySupported = false
+    private val activityAsks = mutableMapOf<String, String>()
+    /** Ask what live session T is doing now; one ask at a time for each. */
+    fun fetchActivity(t: JSONObject) {
+        val key = t.optString("key")
+        if (!activitySupported || status !is LinkStatus.Linked || !t.optBoolean("live") || key in activityAsks.values) return
+        val id = requestId()
+        if (send(JSONObject().put("op", "activity").put("host", t.optString("host")).put("terminal", t.optString("terminal")), id)) activityAsks[id] = key
+    }
+    private fun activityAnswered(id: String, value: JSONObject) { activityAsks.remove(id)?.let { activities = activities + (it to value) } }
     private val threadAsks = mutableMapOf<String, JSONObject>()
     private val threadAgain = mutableMapOf<String, JSONObject>()
     private val sayAsks = mutableMapOf<String, Pair<JSONObject, (Boolean, String) -> Unit>>()
@@ -968,6 +981,7 @@ class Link(private val context: Context) {
                             answerSupported = (0 until features.length()).any { features.optString(it) == "answer" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             threadSupported = (0 until features.length()).any { features.optString(it) == "thread" }
+                            activitySupported = (0 until features.length()).any { features.optString(it) == "activity" }
                             // Reads the last link never answered go out again when their page asks; words it never
                             // confirmed are not typed again, since they may have been.
                             threadAsks.clear()
@@ -1135,6 +1149,7 @@ class Link(private val context: Context) {
                         "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
                         "thread" -> threadAnswered(reply.optString("requestId"), reply)
+                        "activity" -> activityAnswered(reply.optString("requestId"), reply)
                         "say" -> sayAsks.remove(reply.optString("requestId"))?.let { (t, done) -> done(true, ""); fetchThread(t) }
                         "answer" -> answerAsks.remove(reply.optString("requestId"))?.let { notice = if (it == "allow") "Allowed once" else "Denied" }
                         "archived" -> if (reply.optString("requestId") == archivedPendingId && archivedPendingId.isNotEmpty()) {
