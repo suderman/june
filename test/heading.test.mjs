@@ -412,3 +412,37 @@ test("a Markdown file reads as the same page: its one title lifted, sections nes
 	assert.deepEqual(words(page.sections[0].children[0].blocks[0].runs), ["quoted ", "bold:it"]);
 	assert.equal(documentPage({ format: "md", path: "~/a.md", dir: "~", text: "Plain.\n\n# One\n\n# Two\n" }).title, "a.md");
 });
+
+test("what LOGBOOK records as said joins the thread after old Dialog, and a quoted change is not a change", () => {
+	const text = `* EVAL Record in LOGBOOK
+:PROPERTIES:
+:ID:       0b5d9a52-1111-4222-8333-444455556666
+:END:
+:LOGBOOK:
+- Jon [2026-12-14 Mon 11:00]: No, keep "- State "DONE" from "EVAL" [2026-12-14 Mon 10:00]" out of it.
+- Pax [2026-12-14 Mon 10:30]: Done? See State "DONE" from "EVAL" [2026-12-14 Mon 10:00] in the log.
+- State "EVAL"       from "PROG"       [2026-12-14 Mon 10:30] \\\\
+  Asked whether it is done.
+- Note taken on [2026-12-14 Mon 09:00] \\\\
+  An Org note, not words.
+:END:
+Body.
+
+** Dialog
+- Agent [2026-12-13 Sun 09:00]: Started.
+`;
+	const h = readHeading(text);
+	assert.deepEqual(h.logbook, [{ to: "EVAL", from: "PROG", at: "[2026-12-14 Mon 10:30]" }]);
+	assert.deepEqual(h.dialog.map((e) => `${e.who} ${e.at}`), ["Agent [2026-12-13 Sun 09:00]", "Pax [2026-12-14 Mon 10:30]", "Jon [2026-12-14 Mon 11:00]"]);
+	assert.equal(h.dialog[1].text, 'Done? See State "DONE" from "EVAL" [2026-12-14 Mon 10:00] in the log.');
+	// The section stays out of Task's sections, and the body reads as before.
+	assert.deepEqual(h.sections.map((s) => s.title), []);
+	assert.equal(h.body.length, 1);
+	const thread = taskPage(text, "Jon", ROSTER, "2026-12-14", "").thread;
+	assert.deepEqual(thread.filter((x) => x.kind !== "day").map((x) => x.kind === "event" ? `state ${x.to}` : x.who.name), ["Agent", "state EVAL", "Pax", "Jon"]);
+	// No Dialog section: the LOGBOOK's words are the dialog. None: still null.
+	assert.equal(readHeading(text.replace(/\n\*\* Dialog\n.*\n$/, "\n")).dialog.length, 2);
+	assert.equal(readHeading("* TODO Plain\n:LOGBOOK:\n- State \"TODO\"       from \"PROG\"       [2026-12-14 Mon 10:30]\n:END:\n").dialog, null);
+	// A linked document is read whole, with no dialog taken out of it.
+	assert.equal(readHeading(text, true).dialog, null);
+});

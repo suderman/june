@@ -235,7 +235,7 @@ States describe the task from Jon's point of view:
 - `AUTO`: queued for an unattended agent; see "Autonomous tasks".
 - `PROG`: active investigation or implementation.
 - `EVAL`: ready for review or acceptance by Jon or an agent he delegates. With
-  an `ASKED` stamp, it holds a question or a problem for Jon in Dialog.
+  an `ASKED` stamp, it holds a question or a problem for Jon in its `LOGBOOK`.
 - `HOLD`: Jon cannot act on it now, for any reason: an external dependency,
   client approval or feedback, limited bandwidth, or a deliberate pause.
   Record the reason and any known condition for resuming; never invent one.
@@ -305,8 +305,8 @@ Prevent retries from applying the same delivery twice without changing the provi
   later.
 - Add a dated `Progress YYYY-MM-DD` section only for multi-session work,
   handoffs, or chronology that helps continuation.
-- Insert new sections above `** Dialog` when the heading has one; Dialog stays
-  last.
+- Insert new sections above `** Dialog` when an older heading has one; Dialog
+  stays last.
 - Capture independent follow-ups as separate first-level `TODO` headings.
 - Keep paths, commands, issue links, pull requests, and commit hashes that make
   the thread easier to resume. Keep failed hypotheses only when they prevent
@@ -350,7 +350,7 @@ Before reporting completion:
 5. Remove stale statements such as "pending commit" once the event happens, and
    record commit or pull request identifiers after success.
 
-When setting EVAL, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or Dialog says. Pass it as `--headline "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
+When setting EVAL, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or finish note says. Pass it as `--headline "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
 
 For manual work, use `org-edit todo FILE HEADING EVAL --headline "your line"`, choosing the state by the rules above. Both commands log the headline with the state change. Omitting the flag ends an old report. Do not write or edit these LOGBOOK entries by hand. For a repeating dispatched task, the headline states only the result in that run's finish note instead of a new Outcome.
 
@@ -412,8 +412,8 @@ on a pass, and leaves it to Jon only for named human checks or a decision.
 unattended, as it stops at its trust prompt in each new snapshot),
 `REVIEW_CHECKS` the agent checks, and `REVIEW_HUMAN` the human checks,
 separated by semicolons. Only Jon sets these, or June at his request. A task may sit at
-any level, such as under a heading in a `~/org/life` file; its `Sessions` and
-`Dialog` sections are always one level below it.
+any level, such as under a heading in a `~/org/life` file; its `Sessions`
+section, and an older task's `Dialog`, are always one level below it.
 
 The dispatcher sets `PROG` and an `:auto:` tag when it launches; the agent ends
 at `EVAL`, `ASK` (a question for Jon: EVAL with `ASKED`), `HOLD` (waiting on
@@ -421,8 +421,9 @@ something outside), or `DONE`, and leaving `PROG` removes the tag. A worker the
 dispatcher has to give up on (failed launch, time limit, no longer running,
 nudges used up) also goes to Jon as EVAL with `ASKED`. Leaving EVAL clears
 `ASKED`. Never add or
-remove `:auto:` yourself. Jon sets `AUTO` again to resume the agent after answering in
-`Dialog`, or `TODO` to take the task back. A repeating task returns to `AUTO`
+remove `:auto:` yourself. Jon answers from June's task sheet, into the worker's
+session or its `LOGBOOK`, and sets `AUTO` again to resume the agent, or `TODO`
+to take the task back. A repeating task returns to `AUTO`
 through its `REPEAT_TO_STATE` property, which the dispatcher adds.
 
 After Jon deploys the dependency-aware dispatcher, task dependencies use `:DEPENDS: id:UUID id:UUID`. The dispatcher waits without launching a worker until every prerequisite is DONE. EVAL never satisfies a dependency. IDs resolve across agenda files and their archives. `org-dispatch scan` reports waiting tasks and root blockers such as HOLD, missing or duplicate IDs, or a cycle; waiting consumes no slot or retry. The worker prompt includes immediate prerequisites' finish notes and Outcome sections. Repeating tasks return to AUTO and do not remain satisfied after an iteration.
@@ -437,16 +438,23 @@ reaches 0 the agent must use `ASK` or `HOLD`.
 
 - Coding agents never set `REVIEW`, `REVIEWER`, `REVIEW_CHECKS` or `REVIEW_HUMAN`.
 - Coding agents never set `AUTO` on an existing heading. Creating new AUTO headings through `org-dispatch plan` is allowed only for a plan Jon explicitly requested; otherwise Jon grants autonomy. Set `:HOST:` or `:AGENT:` only when Jon asks. June, Jon's assistant, is the one
-  exception. Under her `AGENTS.md` (from `~/.agents/june`), she may queue new `AUTO` tasks, starting each one's body with a line saying she queued it and why. When Jon explicitly asks, she may also resume an existing TODO, EVAL, or HOLD task through `org_resume_task`, which uses the shared `org-edit` command and records his instruction in Dialog. For explicitly approved deployment, June passes the named targets, actions and limits with the freshly read task revision. The grant covers the next dispatch and leaves the general deployment flag off. It can add `:DEPENDS:` prerequisites in the same save, after checking for missing or duplicate IDs, self-dependency, and cycles. When Jon asks to remove selected prerequisites, June uses `org_remove_dependencies` with the freshly read task revision; AUTO becomes HOLD in the same locked save as removal and an appended Dialog correction. Prior Dialog and scope stay intact. She re-reads and resolves remaining prose gates before a separate authorized resume. Do not remove DEPENDS by hand on AUTO or treat edge removal as permission to start work. `org-edit` accepting AUTO does not give coding workers permission to set it.
-- June uses `org_reassign_task` when Jon asks for a different worker on a queued AUTO task that has not started. It writes `:AGENTS:` and a Dialog entry in one locked save and keeps AUTO, ID, schedule, prerequisites, permissions, history and follows; it refuses claimed, active, remote and stale cases and starts no worker.
-- June uses `org_pause_task` when Jon changes the Scope or permissions of a queued AUTO task that has not started. It parks the task at HOLD with a Dialog entry, keeping its ID, schedule, agents and history; she then updates it and requeues it with `org_resume_task` herself, never asking Jon to park it.
-- June uses `org_stop_task` when Jon asks to stop or switch a running local dispatcher task. Read the whole task and Dialog first. The command records the stop and parks PROG at HOLD with nudges off before it touches the worker. It then checks that the worker's hc terminal still carries the run's task, run, agent and session labels, presses its stop key, waits for it to settle, and kills that one terminal only if the agent does not stop. It sends no prompt and never touches another terminal; Dialog records whether the worker had exited, was left running because it was not working, stopped at the interrupt, or was killed. An error leaves the task parked and blocks resume, finish and retry. Inspect the task and worker before retrying the same call; never use raw keys, manual AUTO, process kills or a duplicate task as a workaround. A confirmed stop preserves identity, scope, findings, schedule, prerequisites and history; the session stays resumable. Only a separate authorized `org_resume_task` selects Jon's requested agent and grants AUTO. All stopped sessions are excluded from reuse, including across repeated agent switches. While a run is active, only its own terminal (`HC_TERMINAL_ID`) may finish, retry or change the task; human shells and June's daemon retain state control. Remote tasks need that host's June or Jon. A PROG task no dispatcher run owns, as an interactive session leaves it, has nothing to stop: the same tool parks it at HOLD with a receipt and touches no terminal, so June can hand it to a clanker.
+  exception. Under her `AGENTS.md` (from `~/.agents/june`), she may queue new `AUTO` tasks, starting each one's body with a line saying she queued it and why. When Jon explicitly asks, she may also resume an existing TODO, EVAL, or HOLD task through `org_resume_task`, which uses the shared `org-edit` command and records his instruction in the `LOGBOOK`. For explicitly approved deployment, June passes the named targets, actions and limits with the freshly read task revision. The grant covers the next dispatch and leaves the general deployment flag off. It can add `:DEPENDS:` prerequisites in the same save, after checking for missing or duplicate IDs, self-dependency, and cycles. When Jon asks to remove selected prerequisites, June uses `org_remove_dependencies` with the freshly read task revision; AUTO becomes HOLD in the same locked save as removal and a `LOGBOOK` correction. What was recorded before and the scope stay intact. She re-reads and resolves remaining prose gates before a separate authorized resume. Do not remove DEPENDS by hand on AUTO or treat edge removal as permission to start work. `org-edit` accepting AUTO does not give coding workers permission to set it.
+- June uses `org_reassign_task` when Jon asks for a different worker on a queued AUTO task that has not started. It writes `:AGENTS:` and a `LOGBOOK` entry in one locked save and keeps AUTO, ID, schedule, prerequisites, permissions, history and follows; it refuses claimed, active, remote and stale cases and starts no worker.
+- June uses `org_pause_task` when Jon changes the Scope or permissions of a queued AUTO task that has not started. It parks the task at HOLD with a `LOGBOOK` entry, keeping its ID, schedule, agents and history; she then updates it and requeues it with `org_resume_task` herself, never asking Jon to park it.
+- June uses `org_stop_task` when Jon asks to stop or switch a running local dispatcher task. Read the whole task first. The command records the stop and parks PROG at HOLD with nudges off before it touches the worker. It then checks that the worker's hc terminal still carries the run's task, run, agent and session labels, presses its stop key, waits for it to settle, and kills that one terminal only if the agent does not stop. It sends no prompt and never touches another terminal; the `LOGBOOK` records whether the worker had exited, was left running because it was not working, stopped at the interrupt, or was killed. An error leaves the task parked and blocks resume, finish and retry. Inspect the task and worker before retrying the same call; never use raw keys, manual AUTO, process kills or a duplicate task as a workaround. A confirmed stop preserves identity, scope, findings, schedule, prerequisites and history; the session stays resumable. Only a separate authorized `org_resume_task` selects Jon's requested agent and grants AUTO. All stopped sessions are excluded from reuse, including across repeated agent switches. While a run is active, only its own terminal (`HC_TERMINAL_ID`) may finish, retry or change the task; human shells and June's daemon retain state control. Remote tasks need that host's June or Jon. A PROG task no dispatcher run owns, as an interactive session leaves it, has nothing to stop: the same tool parks it at HOLD with a receipt and touches no terminal, so June can hand it to a clanker.
 - In a dispatched session, follow the dispatch prompt where it differs from
   this skill, and change the TODO state only with `org-dispatch finish`.
-- `** Dialog` is the conversation between agents and Jon on a task. It stays
-  last in the heading and holds `- Agent [ts]:`, `- Jon [ts]:`, and
-  `- Dispatcher [ts]:` and `- June [ts]:` entries with inactive timestamps. Append only; never
-  edit or remove earlier entries. Read it before working on the task.
+- The conversation itself is the agent's session, which June's task sheet
+  shows and answers. What was said that should outlive a session (a finish
+  note, a question for Jon and his answer, June's receipts and the
+  dispatcher's notices) is recorded in the task's `:LOGBOOK:` beside its state
+  changes, newest first, an entry a line: `- Jon [ts]: words`, signed
+  `Agent`, a clanker's name, `Jon`, `June` or `Dispatcher`, with an inactive
+  timestamp. `org-dispatch` and `org-edit` write these entries, flattening
+  line breaks and capping each at 2,000 characters; older ones move to
+  `archive.org` with the task's run log. Never write or edit them by hand.
+  An older task may also have a `** Dialog` section, last in the heading;
+  leave it as it is. Read both before working on the task.
 - The body of a repeating task is standing instructions. Do not add `Scope`,
   `Checklist`, or other sections to it; each run is logged in `:LOGBOOK:`.
 

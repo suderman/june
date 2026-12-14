@@ -618,7 +618,7 @@
       (should (test-review-asked))
       (should (string-search "Agent review stopped: revision changed or worktree dirty" (test-review-text)))
       (should-not (string-match-p "^\\* AUTO Review" (test-review-text)))
-      (should (equal (replace-regexp-in-string "^:ASKED:.*\n\\|^- Dispatcher .*\n" "" (test-review-text)) before)))))
+      (should (equal (replace-regexp-in-string "^:LOGBOOK:\n:END:\n" "" (replace-regexp-in-string "^:ASKED:.*\n\\|^- Dispatcher .*\n" "" (test-review-text))) before)))))
 
 ;;; Where the loop keeps its state: plain properties, the contract in its section.
 

@@ -18,7 +18,10 @@ const PLAN_ITEM = /(SCHEDULED|DEADLINE|CLOSED):[ \t]*([<[][^>\]\n]+[>\]])/g;
 const DRAWER = /^[ \t]*:([A-Za-z0-9_-]+):[ \t]*$/;
 const DRAWER_END = /^[ \t]*:END:[ \t]*$/i;
 const PROPERTY = /^[ \t]*:([^:\s]+):(?:[ \t]+(.*?))?[ \t]*$/;
-const LOG_STATE = /State[ \t]+"([^"]*)"[ \t]+from[ \t]+"([^"]*)"[ \t]+(\[[^\]]+\])/;
+// Only at the start of an entry: words in LOGBOOK may quote a state change.
+const LOG_STATE = /^[ \t]*-[ \t]+State[ \t]+"([^"]*)"[ \t]+from[ \t]+"([^"]*)"[ \t]+(\[[^\]]+\])/;
+// What was said about a task, an entry a line in its LOGBOOK (org-dispatch--say): `- Who [timestamp]: words`.
+const LOG_WORD = /^[ \t]*- ([A-Z][\w-]*(?: [A-Z][\w-]*)?) (\[\d{4}-\d{2}-\d{2}[^\]]*\]): (.*)$/;
 const ITEM = /^([ \t]*)([-+]|[ \t]+\*|\d+[.)])[ \t]+(?:\[([ Xx-])\][ \t]+)?(.*)$/;
 const BLOCK = /^[ \t]*#\+begin_([A-Za-z0-9_-]+)(?:[ \t]+(.*))?$/i;
 const HERDR = /herdr:[a-z0-9-]+\/[a-z]+:[0-9a-f-]{36}(?:@[A-Za-z0-9:]+)?/g;
@@ -182,7 +185,8 @@ function unescapeBlockLine(line) {
 /**
  * The heading in TEXT (its subtree, heading line first), read for its page. Child headings nest by level; the direct
  * child named Dialog is split out as `dialog` (null when there is none), and the properties drawer and LOGBOOK as their
- * own fields, so neither shows again among the sections. WHOLE keeps Dialog a section like any other, as a linked
+ * own fields, so neither shows again among the sections. What LOGBOOK records as said joins `dialog` after the old
+ * section's entries, oldest first. WHOLE keeps Dialog a section like any other, as a linked
  * document's reader has it.
  */
 export function readHeading(text, whole) {
@@ -191,6 +195,7 @@ export function readHeading(text, whole) {
 	if (!head) return null;
 	const result = { level: head.level, state: head.state, priority: head.priority, title: head.title, tags: head.tags, planning: {}, properties: [], logbook: [], body: [], sections: [], dialog: null, sessions: [] };
 	let i = 1;
+	let words = [];
 	if (i < lines.length && PLANNING.test(lines[i])) {
 		PLAN_ITEM.lastIndex = 0;
 		let m;
@@ -211,12 +216,15 @@ export function readHeading(text, whole) {
 	if (i < lines.length && /^[ \t]*:LOGBOOK:[ \t]*$/i.test(lines[i])) {
 		let j = i + 1;
 		const log = [];
+		const said = [];
 		while (j < lines.length && !DRAWER_END.test(lines[j]) && !HEAD.test(lines[j])) {
 			const s = LOG_STATE.exec(lines[j]);
+			const w = s ? null : LOG_WORD.exec(lines[j]);
 			if (s) log.push({ to: s[1], from: s[2], at: s[3] });
+			else if (w) said.unshift({ who: w[1], at: w[2], text: w[3] });
 			j++;
 		}
-		if (j < lines.length && DRAWER_END.test(lines[j])) { result.logbook = log; i = j + 1; }
+		if (j < lines.length && DRAWER_END.test(lines[j])) { result.logbook = log; words = said; i = j + 1; }
 	}
 	const root = { level: head.level, lines: [], children: [] };
 	const stack = [root];
@@ -237,6 +245,7 @@ export function readHeading(text, whole) {
 			result.dialogLine = child.line;
 		} else result.sections.push(shape(child));
 	}
+	if (!whole && words.length > 0) result.dialog = (result.dialog ?? []).concat(words);
 	const seen = {};
 	const links = String(text ?? "").match(HERDR) ?? [];
 	for (const link of links) if (!seen[link]) { seen[link] = true; result.sessions.push(sessionOf(link, text)); }

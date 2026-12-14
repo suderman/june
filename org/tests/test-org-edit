@@ -452,7 +452,7 @@ out=$(run update-task "$accented" "Réparer la cafetière" "$spec")
 check "an accented title and scope are edited" has "$out" '"written":true'
 check "the result prints the accented title intact" has "$out" '"title":"Cafetière neuve"'
 check "the accented title is written as UTF-8" line "$accented" '^\* TODO Cafetière neuve$'
-check "the Dialog keeps the accented old content readable" line "$accented" 'Jon a dit oui, voilà. Previous content (JSON): {"title":"Réparer la cafetière","scope":"Ancien périmètre.\\n"}'
+check "the LOGBOOK keeps the accented old content readable" line "$accented" 'Jon a dit oui, voilà. Previous content (JSON): {"title":"Réparer la cafetière","scope":"Ancien périmètre.\\n"}'
 queued="$HOME/org/queued.org"
 printf '* AUTO Queued title\nWork.\n\n* AUTO Queued scope\nWork.\n' >"$queued"
 printf -v spec '{"revision":"%s","request":"fixture:queued","note":"Jon renamed it.","title":"Queued renamed"}' "$(printf '* AUTO Queued title\nWork.' | sha256sum | cut -d' ' -f1)"
@@ -460,7 +460,7 @@ check "a queued AUTO task takes a new title" has "$(run update-task "$queued" "Q
 check "a renamed queued task stays AUTO" line "$queued" '^\* AUTO Queued renamed$'
 printf -v spec '{"revision":"%s","request":"fixture:queued-scope","note":"Jon rescoped it.","scope":"Other work."}' "$(printf '* AUTO Queued scope\nWork.' | sha256sum | cut -d' ' -f1)"
 check "a queued AUTO task keeps its Scope" has "$(run update-task "$queued" "Queued scope" "$spec")" 'queued AUTO tasks only renamed'
-# Replies: the user's Dialog entry from June's boards, and nothing else.
+# Replies: the user's entry in the task's LOGBOOK from June's boards, and nothing else.
 reply_file="$HOME/org/reply.org"
 cat >"$reply_file" <<'EOF'
 * EVAL Hand off
@@ -477,8 +477,9 @@ Body.
 * TODO Next
 EOF
 run reply "$reply_file" id:11111111-2222-4333-8444-555555555555 '{"who":"Jon","text":"Always kit.\nCog only launches what kit hands it."}' >/dev/null
-check "a reply appends the user's entry to Dialog" line "$reply_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Always kit\.$'
-check "a reply indents its continuation lines" line "$reply_file" '^  Cog only launches what kit hands it\.$'
+check "a reply records the user's entry in LOGBOOK on one line" line "$reply_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Always kit\. Cog only launches what kit hands it\.$'
+check "a reply opens the LOGBOOK under the drawer" grep -Pzq ':ASKED:[^\n]*\n:END:\n:LOGBOOK:\n- Jon ' "$reply_file"
+check "a reply leaves Dialog as it was" grep -Pzq '\*\* Dialog\n- Agent [^\n]*\n\n\* TODO Next' "$reply_file"
 check "a reply leaves state, planning and the question mark alone" bash -c "grep -q '^\* EVAL Hand off' '$reply_file' && grep -q '^SCHEDULED: <2026-11-22 Sun>' '$reply_file' && grep -q '^:ASKED:' '$reply_file'"
 check "a reply keeps the next heading apart" line "$reply_file" '^\* TODO Next$'
 cp "$reply_file" "$fixture/reply-once"
@@ -510,8 +511,8 @@ run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon
 attach_dir="$HOME/org/data/aa/11bb22-3333-4444-8555-666677778888"
 check "a reply copies its files to data/ beside the Org file, by the heading's ID" bash -c "cmp -s '$attach_dir/shot.png' '$fixture/staged/shot.png' && cmp -s '$attach_dir/notes [v2].txt' '$fixture/staged/notes [v2].txt'"
 check "a reply never writes attachments to the heading's DIR" bash -c "[ -z \"\$(ls -A '$attach_repo')\" ]"
-check "a reply with files keeps its words" line "$attach_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: See these\.$'
-check "a reply links each file relative to the Org file" line "$attach_file" '^  Attached: \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/shot\.png\]\[shot\.png\]\], \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/notes \\\[v2\\\]\.txt\]\[notes \[v2\]\.txt\]\]$'
+check "a reply with files keeps its words" line "$attach_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: See these\. Attached: '
+check "a reply links each file relative to the Org file" line "$attach_file" ': See these\. Attached: \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/shot\.png\]\[shot\.png\]\], \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/notes \\\[v2\\\]\.txt\]\[notes \[v2\]\.txt\]\]$'
 run reply "$attach_file" id:aa11bb22-3333-4444-8555-666677778888 "{\"who\":\"Jon\",\"text\":\"\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"shot.png\"}]}" >/dev/null
 check "a reply of files alone needs no words, and a second file of the same name is kept apart" bash -c "cmp -s '$attach_dir/shot-2.png' '$fixture/staged/shot.png' && grep -q '^- Jon \[.*\]: Attached: \[\[file:data/aa/11bb22-3333-4444-8555-666677778888/shot-2\.png\]\[shot-2\.png\]\]$' '$attach_file'"
 run reply "$attach_file" "No ID yet" "{\"who\":\"Jon\",\"text\":\"x\",\"files\":[{\"path\":\"$fixture/staged/shot.png\",\"name\":\"shot.png\"}]}" >/dev/null

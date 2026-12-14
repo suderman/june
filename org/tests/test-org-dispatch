@@ -1832,6 +1832,9 @@ check "bounded exact-revision reviews, snapshots, handoffs and mixed acceptance"
 check "revision-checked task title and Scope updates, preservation and replay" \
   emacs -Q --batch -L "$org/dispatch" -L "$org/edit" -l "$org/tests/content.el"
 
+check "what is said is one capped line in LOGBOOK, read with old Dialog, archived apart from runs" \
+  emacs -Q --batch -L "$org/dispatch" -L "$org/edit" -L "$org/agenda" -l "$org/tests/record.el"
+
 # A run lists Jon's agenda files once, before it takes the lock, and skips its pass when the lock stays taken.
 lockroot="$fixture/lockrun"
 mkdir -p "$lockroot/work/one"

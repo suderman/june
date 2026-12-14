@@ -101,15 +101,16 @@
       (insert "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:END:\n* TODO Neighbor\nUntouched.\n"))
     (test-content-update (test-content-revision) :scope "New scope.")
     (let ((after (test-content-read)))
-      (should (string-prefix-p "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:END:\n** Scope\n" after))
-      (should (string-search "\n:END:\n** Scope\nNew scope.\n\n** Dialog\n- June [" after))
+      (should (string-prefix-p "* TODO Old task\n:PROPERTIES:\n:ID: bare\n:END:\n:LOGBOOK:\n- June [" after))
+      (should (string-search "\n:END:\n** Scope\nNew scope.\n\n* TODO Neighbor" after))
+      (should-not (string-search "Dialog" after))
       (should (string-suffix-p "\n\n* TODO Neighbor\nUntouched.\n" after)))
     ;; A later edit replaces that section instead of adding another.
     (let ((test-content-key "fixture:again"))
       (test-content-update (test-content-revision) :scope "Approved again."))
     (let ((again (test-content-read)))
       (should (= 1 (test-content-count "^\\*\\* Scope$" again)))
-      (should (string-search "** Scope\nApproved again.\n\n** Dialog" again))
+      (should (string-search "** Scope\nApproved again.\n\n* TODO Neighbor" again))
       (should (string-search "New scope." again)))
     ;; A task nested under a plain heading, last in the file.
     (with-temp-file test-content-file
@@ -119,7 +120,8 @@
       (test-content-update (test-content-revision) :scope "Nested scope."))
     (let ((after (test-content-read)))
       (should (string-search "SCHEDULED: <2027-01-03 Sun 23:59>\n:PROPERTIES:\n" after))
-      (should (string-search ":END:\n*** Scope\nNested scope.\n\n*** Dialog\n- June [" after))
+      (should (string-search ":END:\n:LOGBOOK:\n- June [" after))
+      (should (string-suffix-p ":END:\n*** Scope\nNested scope.\n" after))
       (should (string-search "Legacy prose." after))
       (org-edit--at test-content-file "Life / Old task"
         (lambda () (should (stringp (org-dispatch--approval-scope "live-content")))) t))))

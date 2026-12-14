@@ -56,6 +56,16 @@
       (save-excursion (goto-char (car bounds)) (forward-line 1) (point))
       (cdr bounds)))))
 
+(defun june-agenda--said ()
+  "What was said about this entry, oldest first, as Dialog's lines: its old
+Dialog section, then the words in its LOGBOOK (`org-dispatch--words')."
+  (let ((old (june-agenda--section "Dialog"))
+        (new (mapconcat (lambda (w) (format "- %s %s: %s" (plist-get w :who) (plist-get w :at) (plist-get w :words)))
+                        (reverse (org-dispatch--log-words)) "\n")))
+    (cond ((and old (not (string-empty-p new))) (concat old "\n" new))
+          ((not (string-empty-p new)) new)
+          (t old))))
+
 (defun june-agenda--sessions ()
   "herdr: links in this entry's subtree, in order, without repeats."
   (let ((end (save-excursion (org-end-of-subtree t t) (point)))
@@ -92,7 +102,7 @@
 (defun june-agenda--task (&optional index)
   "The entry at point, as an alist for JSON."
   (let* ((state (org-get-todo-state))
-         (dialog (june-agenda--section "Dialog"))
+         (dialog (june-agenda--said))
          (report (org-dispatch--report))
          (auto (equal state "AUTO"))
          (host (and auto (org-dispatch--resolve

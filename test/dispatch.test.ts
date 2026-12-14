@@ -756,7 +756,7 @@ test("a legacy task's Scope update lets a dated TODO be armed with live-content 
 	await assert.rejects(f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr), /one non-empty Scope section/);
 	f.run(["org-edit", "update-task", f.project, "id:resume123", JSON.stringify({ revision: await f.revision(), request: "inst:legacy1", note: "Alex approved the takedown.", scope: "Take down the campaign at the scheduled time." })]);
 	const scoped = await readFile(f.project, "utf8");
-	assert.match(scoped, /^:END:\n\*\* Scope\nTake down the campaign at the scheduled time\.\n\n\*\* Dialog\n- June .*Confirm the live actions/m);
+	assert.match(scoped, /^:LOGBOOK:\n- June .*Previous content \(JSON\): .*Confirm the live actions.*\n:END:\n\*\* Scope\nTake down the campaign at the scheduled time\.\n/m);
 	await f.dispatch.resume({ ...resume, revision: await f.revision() }, idleHerdr);
 	const auto = await readFile(f.project, "utf8");
 	assert.match(auto, /^\* AUTO Take down the campaign\nSCHEDULED: <2099-01-03 Sat 23:59>/);
@@ -1091,7 +1091,7 @@ test("reschedule changes only the queued start and records the correction; repla
 	const changed = await readFile(f.project, "utf8");
 	assert.ok(changed.includes("DEADLINE: <2036-11-21 Fri>"));
 	assert.match(changed, /^- June .*Rescheduled from <2036-11-20 Thu 23:38> to <2036-11-20 Thu 11:38>\. Jon meant 11:38 a\.m\., not 11:38 p\.m\.$/m);
-	assert.equal(changed.replace(/^.*SCHEDULED:.*$/m, original.split("\n")[1]!).replace(/^:JUNE_RESCHEDULE:.*\n/m, "").replace(/^- June .*\n/m, ""), original);
+	assert.equal(changed.replace(/^.*SCHEDULED:.*$/m, original.split("\n")[1]!).replace(/^:JUNE_RESCHEDULE:.*\n/m, "").replace(/^:LOGBOOK:\n- June .*\n:END:\n/m, ""), original);
 
 	const eligibility = (when: string) => execFileSync("emacs", ["-Q", "--batch", "-l", f.options.env.ORG_DISPATCH_EL, "--eval", `(let* ((now (org-time-string-to-time ${JSON.stringify(when)}))
 		(real-float-time (symbol-function 'float-time)))
@@ -1260,8 +1260,8 @@ test("reassign changes only who runs a queued task: a future one cannot launch e
 	assert.deepEqual(result, { file: request.file, id: "resume123", state: "AUTO", agents: ["pax"], scheduled: "<2036-11-20 Thu 23:38>", written: true });
 	const changed = await readFile(f.project, "utf8");
 	assert.match(changed, /^- June .*Reassigned from pi to pax\. Jon asked for pax, the named clanker, instead of pi\.$/m);
-	// Everything else, including SCHEDULED, DEADLINE, DEPENDS, RETRY, REVIEW, DEPLOY, Sessions and Dialog, is byte for byte the same.
-	assert.equal(changed.replace(/^:AGENTS: +pax\n/m, "").replace(/^:JUNE_REASSIGN:.*\n/m, "").replace(/^:JUNE_STOP_SESSIONS: +01a1176c-3aa6-7717-a4c6-eaa0aa0a0833\n/m, "").replace(/^- June .*\n/m, ""), original.replace(":AGENT: pi\n", ""));
+	// Everything else, including SCHEDULED, DEADLINE, DEPENDS, RETRY, REVIEW, DEPLOY, Sessions and Dialog, is byte for byte the same; June's note is the LOGBOOK's one entry.
+	assert.equal(changed.replace(/^:AGENTS: +pax\n/m, "").replace(/^:JUNE_REASSIGN:.*\n/m, "").replace(/^:JUNE_STOP_SESSIONS: +01a1176c-3aa6-7717-a4c6-eaa0aa0a0833\n/m, "").replace(/^:LOGBOOK:\n- June .*\n:END:\n/m, ""), original.replace(":AGENT: pi\n", ""));
 	assert.match(changed, /^:AGENTS: +pax$/m);
 	assert.doesNotMatch(changed, /^:AGENT:/m, "AGENTS stands in for AGENT, as on a newly queued roster task");
 	assert.equal(changed.match(/^:ID: +resume123$/gm)?.length, 1, "the same task, not a copy");

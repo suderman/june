@@ -178,7 +178,7 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	await edits.apply(handOff, { action: "reply", text: "Always kit.\nCog only launches what kit hands it.", resume: true, expect: "EVAL" }, "board:r1");
 	let text = await readFile(file, "utf8");
 	assert.match(text, /^\* AUTO Hand off/m, "reply and resume sets AUTO");
-	assert.match(text, /^- Alex \[.+\]: Always kit\.\n {2}Cog only launches what kit hands it\.$/m);
+	assert.match(text, /^:LOGBOOK:\n(?:- .*\n)*- Alex \[.+\]: Always kit\. Cog only launches what kit hands it\.\n(?:- .*\n)*:END:$/m);
 	assert.match(text, /^- Alex \[.+\]: Resumed with pi on kit from June's board\.$/m, "the resume is the user's, not June's");
 	assert.match(text, /:REVIEW: +agent/, "the user's own resume keeps the heading's review");
 	assert.doesNotMatch(text, /:DEPLOY:|June \[/);
@@ -252,7 +252,7 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	const folder = join(root, "work", "demo", "data", "5b", "0c6c4e-1111-4222-8333-444455556666");
 	assert.deepEqual(await readFile(join(folder, "screen shot.png")), shot, "the file's bytes, under its safe name, in the heading's folder");
 	const text = await readFile(file, "utf8");
-	assert.match(text, /^- Alex \[.+\]: This one\.\n {2}Attached: \[\[file:data\/5b\/0c6c4e-1111-4222-8333-444455556666\/screen shot\.png\]\[screen shot\.png\]\]$/m);
+	assert.match(text, /^- Alex \[.+\]: This one\. Attached: \[\[file:data\/5b\/0c6c4e-1111-4222-8333-444455556666\/screen shot\.png\]\[screen shot\.png\]\]$/m);
 	assert.match(text, /^\* EVAL Hand off/m, "a plain reply leaves the state");
 	assert.deepEqual(await readdir(repo), [], "nothing goes to the heading's DIR");
 	assert.deepEqual(await readdir(join(data, "attach-staging")), [], "the staged copy is gone");

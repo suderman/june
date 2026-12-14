@@ -50,7 +50,8 @@ org-conflict sweep [ROOT]   # retire every identical, junk, and contained copy
      as an older TODO state, the unchecked version of a checked item, an
      earlier wording, or an old property value. Drop it.
    - Unique: material the live file lacks, such as a heading, a checklist item,
-     a Dialog entry, a note, a verification line, or a later state or date.
+     a LOGBOOK or Dialog entry, a note, a verification line, or a later state
+     or date.
      Keep it.
 3. Merge each unique piece into the live file at the same place in its
    heading, by reading and then editing, so a change made meanwhile makes the

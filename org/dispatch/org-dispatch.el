@@ -207,6 +207,19 @@ Nil takes dispatch.settle from June's config.json, else 120.")
   "Seconds an agent must stay idle in PROG before each nudge.")
 (defvar org-dispatch-time-limit
   (string-to-number (org-dispatch--env "ORG_DISPATCH_TIME_LIMIT" "14400")))
+(defvar org-dispatch-word-max 2000
+  "The most characters of one entry of words in a LOGBOOK.")
+
+(defvar org-dispatch-words-keep 12
+  "Entries of words a LOGBOOK keeps before older ones go to archive.org.")
+
+(defvar org-dispatch-words-budget 12000
+  "Characters of words a LOGBOOK keeps before older ones go to archive.org.")
+
+(defconst org-dispatch--word-re
+  "^[ \t]*- \\([[:upper:]][[:alnum:]_-]*\\(?: [[:upper:]][[:alnum:]_-]*\\)?\\) \\(\\[[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}[^]\n]*\\]\\): \\(.*\\)$"
+  "An entry of words: WHO, its STAMP and the WORDS, matched case-sensitively.")
+
 (defvar org-dispatch-log-keep
   (string-to-number (org-dispatch--env "ORG_DISPATCH_LOG_KEEP" "14"))
   "Run entries a repeating task keeps in its LOGBOOK; older ones go to archive.org.")
@@ -387,8 +400,8 @@ in a drawer while Org looks for a repeater."
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--log-state)
 
 (defun org-dispatch--ask (who text)
-  "Put this EVAL entry to Jon: WHO's TEXT in Dialog and an ASKED stamp."
-  (org-dispatch--append "Dialog" (org-dispatch--entry who text))
+  "Put this EVAL entry to Jon: WHO's TEXT in its record and an ASKED stamp."
+  (org-dispatch--say who text)
   (org-entry-put nil "ASKED" (org-dispatch--stamp)))
 
 (defun org-dispatch--in-loop-p ()
@@ -565,8 +578,9 @@ usable, reason and next, or nil when june cannot say."
     (or (alist-get 'slug card) (plist-get state :agent) "pi")))
 
 (defun org-dispatch--state-worker-name (state)
-  "Who STATE's worker signs Dialog as: its roster card's name, else Agent.
-The name must read as a Dialog author (src/board.ts parseDialog)."
+  "Who STATE's worker signs its words as: its roster card's name, else Agent.
+The name must read as an author (`org-dispatch--word-re', src/board.ts
+parseDialog)."
   (let ((card (and (plist-get state :card)
                    (ignore-errors
                      (json-parse-string (plist-get state :card) :object-type 'alist :null-object nil :false-object nil)))))
@@ -679,9 +693,9 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                   (org-entry-put nil "HOST" new-host)
                   (org-entry-delete nil "ASKED")
                   (org-todo "AUTO")
-                  (org-dispatch--append "Dialog" (org-dispatch--entry "Dispatcher"
+                  (org-dispatch--say "Dispatcher"
                     (format "%s could not continue (%s); handed off to %s on %s (re-queued AUTO for %s)."
-                            current reason new-slug new-host new-host))))
+                            current reason new-slug new-host new-host)))
                 heading)
               (org-dispatch--log "%s: handed off from %s to %s on %s (%s)" id current new-slug new-host reason)
               t)
@@ -694,7 +708,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                  (task (list :id id :file file :heading heading :dir (plist-get state :dir)
                              :agent new-harness :model model :card card
                              :repeat (eq (plist-get state :repeat) 1)))
-                 (prompt (format "You are taking over Org task %s (\"%s\") in %s from %s, who could not continue (%s). This is a fresh handoff session. Read the whole Org heading and Dialog, and inspect the workspace (git status, git diff, recent files) before continuing the task."
+                 (prompt (format "You are taking over Org task %s (\"%s\") in %s from %s, who could not continue (%s). This is a fresh handoff session. Read the whole Org heading, what its LOGBOOK says and any Dialog, and inspect the workspace (git status, git diff, recent files) before continuing the task."
                                  id heading file current reason))
                  (space (org-dispatch--space (file-name-base file)))
                  (slug (alist-get 'slug card))
@@ -736,9 +750,9 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                         (format "- [[herdr:%s/%s:%s@%s][%s@%s/%s]]"
                                 org-dispatch-host new-harness (plist-get new-state :session) address
                                 new-harness org-dispatch-host (format-time-string "%Y-%m-%dT%H%M")))
-                      (org-dispatch--append "Dialog" (org-dispatch--entry "Dispatcher"
+                      (org-dispatch--say "Dispatcher"
                         (format "%s could not continue (%s); handed off to %s in hc terminal %s."
-                                current reason new-slug address))))
+                                current reason new-slug address)))
                     heading)
                   (org-dispatch--record-run "start" new-state)
                   (org-dispatch--log "%s: handed off from %s to %s in %s (%s)" id current new-slug address reason)
@@ -808,8 +822,8 @@ Sessions are shared between a harness's accounts, so the agent carries on."
       (org-dispatch--save-state state)
       (org-dispatch--edit (plist-get state :file) (plist-get state :id)
         (lambda ()
-          (org-dispatch--append "Dialog" (org-dispatch--entry "Dispatcher"
-            (format "%s ran out of quota (%s); the session continues on another account in hc terminal %s." slot reason address))))
+          (org-dispatch--say "Dispatcher"
+            (format "%s ran out of quota (%s); the session continues on another account in hc terminal %s." slot reason address)))
         (plist-get state :heading))
       (org-dispatch--log "%s: %s ran out of quota; continued in %s" (plist-get state :id) slot address))))
 
@@ -1073,20 +1087,11 @@ New sections go before Dialog, which stays last."
         (when (looking-at-p "\n\\*") (insert "\n"))))))
 
 (defun org-dispatch--worker-note ()
-  "The newest Dialog entry of the entry at point not by Jon, June or the
+  "The newest word of the entry at point not by the user, June or the
 dispatcher: the last word of the worker, as its finish note."
-  (let ((section (org-dispatch--section-bounds "Dialog")) note)
-    (when section
-      (save-excursion
-        (goto-char (car section))
-        (while (re-search-forward "^- \\([^[\n]+?\\) \\[[^]\n]+\\]: \\(.*\\)$" (cdr section) t)
-          (unless (member (match-string 1) '("Jon" "June" "Dispatcher"))
-            (setq note (match-string 2))
-            (forward-line 1)
-            (while (looking-at "^  +\\(\\S-.*\\)$")
-              (setq note (concat note "\n" (match-string 1)))
-              (forward-line 1))))))
-    note))
+  (when-let* ((said (seq-filter (lambda (w) (org-dispatch--worker-word-p (car w)))
+                                (org-dispatch--words))))
+    (nth 2 (car (last said)))))
 
 (defun org-dispatch--remove-section (title)
   (let ((section (org-dispatch--section-bounds title)))
@@ -1100,25 +1105,33 @@ to a run log heading for ID in archive.org beside this file, newest first."
           items)
       (when (re-search-forward "^[ \t]*:LOGBOOK:[ \t]*\n" limit t)
         (let ((end (save-excursion (re-search-forward "^[ \t]*:END:" limit) (match-beginning 0))))
+          ;; Words have their own limit (`org-dispatch--trim-words').
           (while (re-search-forward "^- " end t)
-            (push (match-beginning 0) items))
+            (unless (let ((case-fold-search nil))
+                      (save-excursion (goto-char (match-beginning 0)) (looking-at-p org-dispatch--word-re)))
+              (push (match-beginning 0) items)))
           (setq items (nreverse items))
           (when (> (length items) org-dispatch-log-keep)
-            (let ((cut (nth org-dispatch-log-keep items))
-                  (heading (org-get-heading t t t t))
-                  (olpath (save-excursion
-                            (goto-char (org-entry-beginning-position))
-                            (string-join (org-get-outline-path) "/")))
-                  (category (org-get-category))
-                  (source (abbreviate-file-name buffer-file-name)))
+            (let ((cut (nth org-dispatch-log-keep items)))
               ;; Save the archive before deleting, so a failure loses nothing.
-              (org-dispatch--edit-archive
-               (expand-file-name "archive.org" (file-name-directory buffer-file-name))
-               id (buffer-substring-no-properties cut end)
-               (format ":ARCHIVE_FILE: %s\n:ARCHIVE_OLPATH: %s\n:ARCHIVE_CATEGORY: %s\n"
-                       source olpath category)
-               heading)
+              (org-dispatch--archive-log id (buffer-substring-no-properties cut end))
               (delete-region cut end))))))))
+
+(defun org-dispatch--archive-log (id text)
+  "Put TEXT, LOGBOOK entries of the entry at point, at the top of ID's run log
+in the archive.org beside this file."
+  (let ((heading (org-get-heading t t t t))
+        (olpath (save-excursion
+                  (goto-char (org-entry-beginning-position))
+                  (string-join (org-get-outline-path) "/")))
+        (category (org-get-category))
+        (source (abbreviate-file-name buffer-file-name)))
+    (org-dispatch--edit-archive
+     (expand-file-name "archive.org" (file-name-directory buffer-file-name))
+     id text
+     (format ":ARCHIVE_FILE: %s\n:ARCHIVE_OLPATH: %s\n:ARCHIVE_CATEGORY: %s\n"
+             source olpath category)
+     heading)))
 
 (defun org-dispatch--log-run (id to from note)
   "Log this run in the LOGBOOK of the entry at point as a change FROM to TO
@@ -1158,6 +1171,111 @@ with NOTE, moving the Sessions links into it, then trim the log."
           (insert text)
           (save-buffer))
       (kill-buffer buffer))))
+
+;;; The record
+
+;; What is said about a task, by its worker, the user, June and the
+;; dispatcher, is kept in its LOGBOOK beside Org's state changes, newest
+;; first, an entry a line: "- WHO [STAMP]: WORDS" (Jon, 2026-12-14: the
+;; conversation itself is the agent's session, on the task sheet's floor; this
+;; is the record that outlives a session, a sleeping host or a change of
+;; agent).  Three rules keep the drawer readable: line breaks are flattened,
+;; an entry is at most `org-dispatch-word-max' characters, and past
+;; `org-dispatch-words-keep' entries or `org-dispatch-words-budget'
+;; characters the older ones go to archive.org, apart from the runs
+;; `org-dispatch-log-keep' counts.  Tasks from before keep their Dialog
+;; section, which every reader still reads, before the LOGBOOK's words.
+
+(defun org-dispatch--one-line (text &optional whole)
+  "TEXT as one line of a LOGBOOK, cut at `org-dispatch-word-max' unless WHOLE."
+  (let ((line (string-trim (replace-regexp-in-string "[ \t]*\n[ \t\n]*" " " (or text "")))))
+    (if (and (not whole) (> (length line) org-dispatch-word-max))
+        (concat (substring line 0 (1- org-dispatch-word-max)) "…")
+      line)))
+
+(defun org-dispatch--log-words ()
+  "The entries of words in the LOGBOOK of the entry at point, newest first, as
+plists of :who :at :words and their :begin and :end."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((limit (save-excursion (outline-next-heading) (point)))
+          (case-fold-search nil) words)
+      (when (re-search-forward "^[ \t]*:LOGBOOK:[ \t]*$" limit t)
+        (let ((end (save-excursion (and (re-search-forward "^[ \t]*:END:" limit t) (match-beginning 0)))))
+          (forward-line 1)
+          (while (and end (< (point) end))
+            (if (not (looking-at org-dispatch--word-re))
+                (forward-line 1)
+              (let ((begin (point))
+                    (word (list :who (match-string-no-properties 1) :at (match-string-no-properties 2)
+                                :words (match-string-no-properties 3))))
+                (forward-line 1)
+                (while (and (< (point) end) (not (looking-at-p "^[ \t]*- ")))
+                  (forward-line 1))
+                (push (append word (list :begin begin :end (point))) words))))))
+      (nreverse words))))
+
+(defun org-dispatch--words ()
+  "What was said about the entry at point, oldest first, as (WHO STAMP WORDS):
+its Dialog section's entries, then its LOGBOOK's."
+  (let ((said nil))
+    (when-let* ((section (org-dispatch--section-bounds "Dialog")))
+      (save-excursion
+        (goto-char (car section))
+        (while (re-search-forward "^- \\([^[\n]+?\\) \\(\\[[^]\n]+\\]\\): \\(.*\\)$" (cdr section) t)
+          (let ((who (match-string-no-properties 1)) (at (match-string-no-properties 2))
+                (words (match-string-no-properties 3)))
+            (forward-line 1)
+            (while (looking-at "^  +\\(\\S-.*\\)$")
+              (setq words (concat words "\n" (match-string-no-properties 1)))
+              (forward-line 1))
+            (push (list who at words) said)))))
+    (dolist (w (reverse (org-dispatch--log-words)))
+      (push (list (plist-get w :who) (plist-get w :at) (plist-get w :words)) said))
+    (nreverse said)))
+
+(defun org-dispatch--user-name ()
+  "How the user signs, from June's config (user.name), else Jon."
+  (let ((name (ignore-errors (gethash "name" (org-dispatch--config-object "user" (org-dispatch--config))))))
+    (if (and (stringp name) (not (string-empty-p name))) name "Jon")))
+
+(defun org-dispatch--worker-word-p (who)
+  "Whether WHO signs as a task's worker: not the user, June or the dispatcher."
+  (not (member who (list "Jon" "June" "Dispatcher" (org-dispatch--user-name)))))
+
+(defun org-dispatch--say (who text &optional whole)
+  "Record WHO's TEXT about the entry at point in its LOGBOOK, as one line,
+kept WHOLE when it holds what an edit replaced."
+  (let ((line (org-dispatch--one-line text whole)))
+    (unless (string-empty-p line)
+      (save-excursion
+        (org-back-to-heading t)
+        (goto-char (org-log-beginning t))
+        (insert (format "- %s %s: %s\n" who (org-dispatch--stamp) line)))
+      (org-dispatch--trim-words))))
+
+(defun org-dispatch--trim-words (&optional all)
+  "Move the LOGBOOK's words past `org-dispatch-words-keep' entries, or
+`org-dispatch-words-budget' characters, to archive.org beside this file, as
+`org-dispatch--trim-log' moves old runs.  The newest two always stay, unless
+ALL moves every one, as a repeat's run ends.  A heading without an ID keeps
+them all, having no run log to go to."
+  (when-let* ((id (org-entry-get nil "ID")))
+    (let ((kept 0) (size 0) (full nil) old)
+      (dolist (w (org-dispatch--log-words))
+        (let ((n (- (plist-get w :end) (plist-get w :begin))))
+          (if (and (not full) (not all) (or (< kept 2) (and (< kept org-dispatch-words-keep)
+                                                  (<= (+ size n) org-dispatch-words-budget))))
+              (setq kept (1+ kept) size (+ size n))
+            (setq full t)
+            (push w old))))
+      ;; OLD is oldest first: the run log takes them newest first, and they
+      ;; go from the bottom up, so each place stays true.
+      (when old
+        (org-dispatch--archive-log
+         id (mapconcat (lambda (w) (buffer-substring-no-properties (plist-get w :begin) (plist-get w :end)))
+                       (reverse old) ""))
+        (dolist (w old) (delete-region (plist-get w :begin) (plist-get w :end)))))))
 
 (defun org-dispatch--entry (title text)
   "Format a Dialog entry by TITLE with TEXT, indenting continuation lines."
@@ -1522,19 +1640,14 @@ TAKEN lists the roster agents given tasks earlier in this pass."
         task)))))
 
 (defun org-dispatch--new-dialog ()
-  "Dialog entries written since the agent's last entry."
-  (let ((section (org-dispatch--section-bounds "Dialog")))
-    (when section
-      (save-excursion
-        (goto-char (car section))
-        (forward-line 1)
-        (let ((start (point)))
-          (while (re-search-forward "^- Agent\\b" (cdr section) t)
-            (setq start (if (re-search-forward "^- " (cdr section) t)
-                            (match-beginning 0)
-                          (cdr section))))
-          (let ((text (string-trim (buffer-substring-no-properties start (cdr section)))))
-            (unless (string-empty-p text) text)))))))
+  "What was said since the worker's last word, as lines \"- WHO [STAMP]: WORDS\"."
+  (let ((new nil))
+    (dolist (w (org-dispatch--words))
+      (if (org-dispatch--worker-word-p (car w)) (setq new nil) (push w new)))
+    (when new
+      (mapconcat (lambda (w) (format "- %s %s: %s" (nth 0 w) (nth 1 w)
+                                     (replace-regexp-in-string "\n" "\n  " (nth 2 w))))
+                 (nreverse new) "\n"))))
 
 (defun org-dispatch--tasks (&optional agenda)
   "AUTO headings in AGENDA, or Jon's agenda files."
@@ -2151,7 +2264,7 @@ is unknown."
 (defun org-dispatch--dialog-block (task resumed)
   (cond ((not resumed) "")
         ((plist-get task :dialog)
-         (concat "Jon set this task back to AUTO. New Dialog entries since your last one:\n\n"
+         (concat "Jon set this task back to AUTO. What was said since your last word (its LOGBOOK, newest last):\n\n"
                  "#+begin_quote\n" (plist-get task :dialog) "\n#+end_quote\n"))
         (t "Jon set this task back to AUTO without replying. Proceed with the default you stated.\n")))
 
@@ -2468,7 +2581,7 @@ project's repository yet, the agent starts in the task file's folder and
              (prompt (org-dispatch--render
                       "task" task `(("DIALOG" . ,(concat
                                                  (when fresh
-                                                   "This is a fresh session, not a native resume. Read the whole Org task and Dialog before continuing.\n\n")
+                                                   "This is a fresh session, not a native resume. Read the whole Org task, what its LOGBOOK says and any Dialog, before continuing.\n\n")
                                                  (org-dispatch--dialog-block task resume))))))
              address)
         (when live
@@ -2582,8 +2695,8 @@ missing or duplicate ID still reads as nil."
         (org-todo "HOLD")
         ;; HOLD stays, since recovery checks depend on it, but this is Jon's to inspect.
         (org-entry-put nil "ASKED" (org-dispatch--stamp))
-        (org-dispatch--append "Dialog" (org-dispatch--entry "Dispatcher"
-          (concat "Review-loop launch ownership is uncertain; directory/slot remain reserved and no relaunch or terminal input is allowed. Jon must inspect hc, this receipt and child processes before recovery. " reason))))))
+        (org-dispatch--say "Dispatcher"
+          (concat "Review-loop launch ownership is uncertain; directory/slot remain reserved and no relaunch or terminal input is allowed. Jon must inspect hc, this receipt and child processes before recovery. " reason)))))
   (org-dispatch--log-event "task-changed" state "--state" "HOLD" "--note" reason)
   (org-dispatch--notify (concat "HOLD · " (plist-get state :heading)) reason))
 
@@ -3247,9 +3360,10 @@ then launch."
 
 (defun org-dispatch--launch-failed (task err)
   "Hold TASK, whose launch raised ERR, so the rest of the pass still launches.
-The task goes to Jon at EVAL with the reason in Dialog. An hc failure is only
-logged and retried next pass, since hc itself may be down and would hold every
-task. Any saved run state stays, as it may name a terminal already started."
+The task goes to Jon at EVAL with the reason in its LOGBOOK. An hc failure
+is only logged and retried next pass, since hc itself may be down and would
+hold every task. Any saved run state stays, as it may name a terminal
+already started."
   (let ((reason (org-dispatch--reason err))
         (heading (plist-get task :heading)))
     (org-dispatch--log "launch failed for %s: %s" heading reason)
@@ -3280,7 +3394,8 @@ task. Any saved run state stays, as it may name a terminal already started."
 (defun org-dispatch-finish ()
   "Finish a task: ID STATE [NOTE] [--headline LINE] from the command line.
 STATE is EVAL, DONE, HOLD (waiting on something outside, NOTE says what), or
-ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
+ASK (a question for Jon in NOTE, recorded in its LOGBOOK with the task at
+EVAL)."
   (let* ((id (pop command-line-args-left))
          (todo (upcase (or (pop command-line-args-left) "")))
          (flag (member "--headline" command-line-args-left))
@@ -3316,14 +3431,16 @@ ASK (a question for Jon in NOTE, recorded in Dialog with the task at EVAL)."
                               (org-entry-get nil "REVIEW_PARENT")))
                  (setq todo "EVAL"))
                (when ask (setq todo "EVAL"))
-               ;; The note is the worker's word in Dialog; a repeat's run is its LOGBOOK entry.
+               ;; The note is the worker's word in LOGBOOK; a repeat's run is its state entry there.
                (cond
                 (ask nil)
                 ((and (equal todo "DONE") (plist-get task :repeat))
                  (org-dispatch--remove-section "Dialog")
+                 ;; What was said in this run goes with it to the run log.
+                 (org-dispatch--trim-words t)
                  (org-dispatch--log-run id "DONE" (plist-get task :todo) note))
                 ((not (string-empty-p note))
-                 (org-dispatch--append "Dialog" (org-dispatch--entry (org-dispatch--state-worker-name state) note))))
+                 (org-dispatch--say (org-dispatch--state-worker-name state) note)))
                (org-dispatch--todo todo headline)
                ;; A plain EVAL is ready for review; only a question asks Jon.
                (org-entry-delete nil "ASKED")

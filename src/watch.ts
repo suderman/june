@@ -310,7 +310,7 @@ function parse(text: string): DispatchRun[] {
 
 const SAY: Record<string, string> = {
 	EVAL: "is now EVAL, ready for review",
-	asks: "is at EVAL with a question or a problem for them in its Dialog",
+	asks: "is at EVAL with a question or a problem for them in its LOGBOOK",
 	HOLD: "is on HOLD, waiting on something outside; nothing for them to do yet",
 	DONE: "is DONE",
 	blocked: "has an agent blocked, waiting for a person",

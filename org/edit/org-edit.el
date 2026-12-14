@@ -12,12 +12,12 @@
 ;;   org-edit-reschedule-task FILE id:UUID WHEN JSON
 ;;   org-edit-reassign-task FILE id:UUID JSON (revision, request, note, agents)
 ;;   org-edit-pause-task FILE id:UUID JSON (revision, request, note): queued AUTO to HOLD
-;;   org-edit-reply     FILE HEADING JSON (who, text): the user's Dialog reply
+;;   org-edit-reply     FILE HEADING JSON (who, text): the user's LOGBOOK reply
 ;;   org-edit-checkbox  FILE HEADING JSON (revision, line, text, checked): tick one checklist item
 ;;   org-edit-live      FILE HEADING on|off: June's :live: tag on a PROG task an agent session holds
 ;;   org-edit-live      FILE HEADING working|rest: PROG while an agent is at a TODO, EVAL or HOLD task, then back
 ;;
-;; Task content updates use a read revision and preserve old wording in Dialog.
+;; Task content updates use a read revision and preserve old wording in LOGBOOK.
 ;; States and dates go through Org, so CLOSED,
 ;; repeaters, LOGBOOK entries, and weekdays come out as Emacs makes them.
 ;; HEADING is a title without keyword, priority, or tags, an outline path
@@ -154,7 +154,7 @@ June sets ORG_EDIT_PROTECTED from its org.protected config, colon-separated.")
   (seq-some (lambda (name) (file-equal-p file (expand-file-name name org-directory))) org-edit-protected))
 
 (defun org-edit--user-name-p (who)
-  "Non-nil when WHO can sign the user's own Dialog entry: a capitalized name, not an agent's."
+  "Non-nil when WHO can sign the user's own LOGBOOK entry: a capitalized name, not an agent's."
   (and (stringp who) (string-match-p "\\`[A-Z][[:alnum:]-]*\\'" who)
        (not (member who '("Agent" "June" "Dispatcher" "Pi" "Claude")))))
 
@@ -315,7 +315,7 @@ For EVAL, DONE or HOLD, --headline LINE binds a fresh worker report to this writ
 --protected makes the user's own TODO or DONE in a file another program
 rebuilds (`org-edit-protected'), and allows nothing else.
 --who NAME makes a resume the user's own, from June's boards: the note is
-written in NAME's Dialog entry, and REVIEW and DEPLOY are left as they are.
+written in NAME's LOGBOOK entry, and REVIEW and DEPLOY are left as they are.
 June uses --request KEY --host HOST --note TEXT to resume a task once, --agent
 AGENT to change who runs it, and --depends \"id:A id:B\" to add prerequisites in
 the same save, so the dispatcher never sees the task AUTO without them.
@@ -407,7 +407,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
            (when (and revision
                       (not (equal revision (secure-hash 'sha256 (encode-coding-string
                                              (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))))
-             (error "task revision changed; read the task and Dialog again"))
+             (error "task revision changed; read the task again"))
            (when request
              (let ((content (if live-content
                                 (when grant (org-dispatch--approval-scope "live-content"))
@@ -462,18 +462,18 @@ Coding workers must not set AUTO; that permission lives in instructions."
                (org-entry-put nil "SCOPED_DEPLOY" (org-dispatch--json deployment-grant))
                (org-entry-put nil "SCOPED_DEPLOY_SCOPE" (org-dispatch--deployment-scope deployment-grant)))
              (when depends (org-entry-put nil "DEPENDS" (string-join depends " ")))
-             (org-dispatch--append "Dialog" (org-dispatch--entry (or who "June") note))
+             (org-dispatch--say (or who "June") note)
              (when deployment-grant
-               (org-dispatch--append "Dialog" (org-dispatch--entry "June"
+               (org-dispatch--say "June"
                  (format "Scoped deployment approval recorded for the next dispatch. Use it only when its worker prompt includes scoped deployment authorization. Target: %s. Allowed operations: %s. Limits: %s."
                          (alist-get 'target deployment-grant) (alist-get 'actions deployment-grant)
-                         (alist-get 'limits deployment-grant)))))
+                         (alist-get 'limits deployment-grant))))
              (when live-content
-               (org-dispatch--append "Dialog" (org-dispatch--entry "June"
+               (org-dispatch--say "June"
                  (if grant
                      (format "Scoped live-content approval: target %s; actions %s; limits %s. Code deployment remains forbidden."
                              (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))
-                   "Scoped live-content approval revoked. Production access needs separate approval.")))))
+                   "Scoped live-content approval revoked. Production access needs separate approval."))))
            (if (equal state "NONE")
                (org-todo 'none)
              (org-dispatch--todo state headline)
@@ -547,12 +547,12 @@ is parked at HOLD with the same receipt and touches no terminal."
          (when unowned
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                     (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
-             (error "task revision changed; read the task and Dialog again"))
+             (error "task revision changed; read the task again"))
            (org-entry-put nil "JUNE_STOP_REQUEST" request)
            (org-entry-put nil "JUNE_STOPPED" request)
            (org-todo "HOLD")
-           (org-dispatch--append "Dialog" (org-dispatch--entry
-             "June" (concat "Stop requested for a PROG task no dispatcher run owns; parked at HOLD without touching any terminal. An interactive session still on it has to stop by itself. " note))))
+           (org-dispatch--say
+             "June" (concat "Stop requested for a PROG task no dispatcher run owns; parked at HOLD without touching any terminal. An interactive session still on it has to stop by itself. " note)))
          (unless (or confirmed unowned)
            (unless (and state (equal (plist-get state :id) id)
                         (equal (plist-get state :file) (plist-get task :file))
@@ -572,7 +572,7 @@ is parked at HOLD with the same receipt and touches no terminal."
              (unless (equal (org-get-todo-state) "PROG") (error "only a PROG dispatcher task can stop"))
              (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                       (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
-               (error "task revision changed; read the task and Dialog again"))
+               (error "task revision changed; read the task again"))
              ;; Durable suppression precedes HOLD and any input. Recovery uses the same request.
              (setq state (plist-put state :stop-request request))
              (org-dispatch--save-state (plist-put state :status "stopping"))
@@ -583,8 +583,8 @@ is parked at HOLD with the same receipt and touches no terminal."
                          (list (org-entry-get nil "JUNE_STOP_SESSION") (plist-get state :session))))) " "))
              (org-entry-put nil "JUNE_STOP_SESSION" (plist-get state :session))
              (org-todo "HOLD")
-             (org-dispatch--append "Dialog" (org-dispatch--entry
-               "June" (concat "Stop requested; parked at HOLD before checking the worker. " note))))
+             (org-dispatch--say
+               "June" (concat "Stop requested; parked at HOLD before checking the worker. " note)))
            (unless (equal (org-get-todo-state) "HOLD")
              (error "stop pending but task is not HOLD; inspect before continuing")))
          (setq result `((id . ,id) (title . ,(org-get-heading t t t t))
@@ -614,7 +614,7 @@ is parked at HOLD with the same receipt and touches no terminal."
                       (equal (org-get-todo-state) "HOLD"))
            (error "task changed during interruption; stop remains unconfirmed"))
          (org-entry-put nil "JUNE_STOPPED" request)
-         (org-dispatch--append "Dialog" (org-dispatch--entry
+         (org-dispatch--say
            "June" (format "Worker %s %s. Task remains HOLD; reassignment needs a separate authorized resume."
                           (plist-get state :terminal)
                           (pcase outcome
@@ -622,7 +622,7 @@ is parked at HOLD with the same receipt and touches no terminal."
                             ("settled" "was not working and was left running")
                             ("interrupted" "stopped its turn at the interrupt")
                             ("background" "stopped its turn and its background tasks at the interrupt")
-                            ("killed" "did not stop at the interrupt and was killed")))))) t)
+                            ("killed" "did not stop at the interrupt and was killed"))))) t)
       (org-dispatch--save-state (plist-put state :status "stopped")))
     (princ (concat (org-dispatch--json (append result `((stopped . t) (outcome . ,(or outcome "confirmed")))))
                    "\n"))))
@@ -630,7 +630,7 @@ is parked at HOLD with the same receipt and touches no terminal."
 (defun org-edit-remove-dependencies ()
   "Remove selected edges on this host, pausing AUTO before a separate resume.
 The wrapper holds the dispatcher's lock. Compare the whole task revision,
-keep Dialog append-only, and never change prose or launch a worker here."
+keep what was said append-only, and never change prose or launch a worker here."
   (let* ((args command-line-args-left)
          (file (pop args)) (heading (pop args))
          expected revision refs request note result done (org-edit--receipt nil)
@@ -675,7 +675,7 @@ keep Dialog append-only, and never change prose or launch a worker here."
              (error "expected %s, found %s; read the task again" expected (org-get-todo-state)))
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                   (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
-             (error "task revision changed; read the task and Dialog again"))
+             (error "task revision changed; read the task again"))
            ;; A remote dispatcher cannot be locked by this process.
            (when (or (plist-get task :problem) (not (equal (plist-get task :host) org-dispatch-host)))
              (error "dependency removal must run on the task's dispatcher host"))
@@ -712,11 +712,11 @@ keep Dialog append-only, and never change prose or launch a worker here."
            (org-edit--applied :id id)
            (when (equal expected "AUTO")
              (org-todo "HOLD"))
-           (org-dispatch--append "Dialog" (org-dispatch--entry
+           (org-dispatch--say
              "June" (format "Removed DEPENDS edges %s. %s%s Other instructions remain in force."
                             (string-join refs " ") note
                             (if (equal expected "AUTO")
-                                " Paused AUTO at HOLD; re-read scope and Dialog before explicitly resuming." "")))))
+                                " Paused AUTO at HOLD; re-read Scope and LOGBOOK before explicitly resuming." ""))))
          (setq result `((id . ,id) (title . ,(org-get-heading t t t t))
                         (state . ,(org-get-todo-state))
                         (depends . ,(vconcat (split-string (or (org-entry-get nil "DEPENDS") ""))))
@@ -724,7 +724,7 @@ keep Dialog append-only, and never change prose or launch a worker here."
      t)
     (princ (concat (org-dispatch--json result) "\n"))))
 
-;; Jon's reply from June's boards: one Dialog entry in his name, nothing else, with
+;; Jon's reply from June's boards: one LOGBOOK entry in his name, nothing else, with
 ;; any files he attached copied beside the Org file and linked from that entry.
 (defvar org-attach-id-dir)
 (declare-function org-attach-dir-from-id "org-attach" (id &optional existing))
@@ -751,13 +751,13 @@ dispatched task's DIR is its working directory, often a repository."
   "Files this reply copied so far, removed again if the reply is not saved.")
 
 (defun org-edit-reply ()
-  "Append the user's reply to FILE HEADING's Dialog: JSON with who, text and
+  "Append the user's reply to FILE HEADING's LOGBOOK: JSON with who, text and
 optionally files, a list of {path, name} the daemon staged. Each file is copied
 to the heading's attachment folder (`org-edit--attach-dir'), the heading gains
 an ID when it has none, and the entry links each file relative to FILE. Text
 may then be empty. With expect, a state or NONE, the reply is refused unless
 the heading is still in it, before anything is written: a reply that goes on
-to resume or close the task checks here what that next write will. Dialog
+to resume or close the task checks here what that next write will. LOGBOOK
 stays append-only and last; no state, schedule or worker changes. Prints the
 heading, then id:UUID when it has an ID."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "reply FILE HEADING JSON"))
@@ -806,12 +806,10 @@ heading, then id:UUID when it has an ID."
                                        (concat "file:" (file-relative-name to (file-name-directory file)))
                                        (file-name-nondirectory to))))
                                   files)))))
-                 (org-dispatch--append
-                  "Dialog"
-                  (org-dispatch--entry
+                 (org-dispatch--say
                    who (string-join (delq nil (list (unless (string-empty-p (string-trim text)) (string-trim text))
                                                     (when links (concat "Attached: " (string-join links ", ")))))
-                                    "\n")))
+                                    "\n"))
                  (setq id (org-entry-get nil "ID")))))
             (setq saved t)
             ;; A heading that gained its ID here is known by it from now on: the boards' key follows.
@@ -940,7 +938,7 @@ One already as asked writes nothing."
 ;; that work he directed made moot: the task stays EVAL, ready for review.
 (defun org-edit-withdraw-question ()
   "Withdraw the question an EVAL task puts to the user: JSON with revision,
-request and note.  Removes ASKED and records the note in Dialog under the
+request and note.  Removes ASKED and records the note in LOGBOOK under the
 dispatcher lock, keeping state, ID, planning, agents and history."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "withdraw-question FILE id:UUID JSON"))
                (spec (json-parse-string json :object-type 'plist))
@@ -971,12 +969,12 @@ dispatcher lock, keeping state, ID, planning, agents and history."
            (unless (org-entry-get nil "ASKED") (error "the task asks nothing"))
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                    (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
-             (error "task revision changed; read the whole task and Dialog again"))
+             (error "task revision changed; read the whole task again"))
            (org-entry-delete nil "ASKED")
            (org-entry-delete nil "JUNE_WITHDRAW")
            (org-edit--applied :id (org-entry-get nil "ID"))
-           (org-dispatch--append "Dialog" (org-dispatch--entry "June"
-             (format "Withdrew the question. %s" (string-trim note)))))
+           (org-dispatch--say "June"
+             (format "Withdrew the question. %s" (string-trim note))))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
                         (written . ,(if replay :false t)))))) t)
     (princ (concat (org-dispatch--json result) "\n"))))
@@ -1050,7 +1048,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
          (unless replay
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                     (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
-             (error "task revision changed; read the whole task and Dialog again"))
+             (error "task revision changed; read the whole task again"))
            ;; A queued AUTO task may take a new title under this lock (its start moves through
            ;; reschedule-task), but not new Scope, which would change the work it was queued for.
            (unless (or (member (org-get-todo-state) (cons nil (org-dispatch-task-states "resumable")))
@@ -1119,10 +1117,11 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
              (org-id-get-create)
              (org-entry-delete nil "JUNE_TASK_EDIT")
              (org-edit--applied :id (org-entry-get nil "ID"))
-             (org-dispatch--append "Dialog" (org-dispatch--entry "June"
+             (org-dispatch--say "June"
                (concat note " Previous content (JSON): "
                        (org-dispatch--json (append (when title (list :title old-title))
-                                                   (when scope (list :scope old-scope)))))))
+                                                   (when scope (list :scope old-scope)))))
+               t)
              (set-marker start nil)))
          (setq result `((id . ,(org-entry-get nil "ID")) (title . ,(org-get-heading t t t t))
                         (state . ,(org-get-todo-state)) (written . ,(if replay :false t)))))) t)
@@ -1138,7 +1137,7 @@ The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
     (unless (equal state "AUTO") (error "only an AUTO task can take %s-task; found %s" verb state))
     (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                             (replace-regexp-in-string "\n+\\'" "" text) 'utf-8)))
-      (error "task revision changed; read the whole task and Dialog again"))
+      (error "task revision changed; read the whole task again"))
     (let* ((agenda (mapcar #'file-truename (org-dispatch--agenda-files t)))
            (node (gethash id (org-dispatch--dependency-index (org-dispatch--lookup-files agenda))))
            (task (org-dispatch--task)))
@@ -1192,7 +1191,7 @@ new worker would otherwise reopen another clanker's session. They stay linked."
 (defun org-edit-reassign-task ()
   "Change who runs a queued AUTO task: JSON with revision, request, note and agents.
 Writes AGENTS in place of AGENT under the dispatcher lock, appends the change to
-Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
+LOGBOOK, and keeps state, ID, planning, prerequisites, permissions and history."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "reassign-task FILE id:UUID JSON"))
                (spec (json-parse-string json :object-type 'plist :array-type 'list))
                (revision (plist-get spec :revision)) (request (plist-get spec :request))
@@ -1230,8 +1229,8 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
            (org-edit--retire-sessions)
            (org-entry-delete nil "JUNE_REASSIGN")
            (org-edit--applied :id (org-entry-get nil "ID"))
-           (org-dispatch--append "Dialog" (org-dispatch--entry "June"
-             (format "Reassigned from %s to %s. %s" (or old "the default agent") (string-join agents " ") note))))
+           (org-dispatch--say "June"
+             (format "Reassigned from %s to %s. %s" (or old "the default agent") (string-join agents " ") note)))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
                         (agents . ,(vconcat (split-string (or (org-entry-get nil "AGENTS") ""))))
                         (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
@@ -1242,7 +1241,7 @@ Dialog, and keeps state, ID, planning, prerequisites, permissions and history."
 (defun org-edit-pause-task ()
   "Park a queued, unclaimed AUTO task at HOLD: JSON with revision, request and note.
 Keeps ID, SCHEDULED, agents, prerequisites, approvals and history, and appends the
-reason to Dialog, so June can amend the task and resume it herself."
+reason to LOGBOOK, so June can amend the task and resume it herself."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "pause-task FILE id:UUID JSON"))
                (spec (json-parse-string json :object-type 'plist))
                (revision (plist-get spec :revision)) (request (plist-get spec :request))
@@ -1269,8 +1268,8 @@ reason to Dialog, so June can amend the task and resume it herself."
            (org-todo "HOLD")
            (org-entry-delete nil "JUNE_PAUSE")
            (org-edit--applied :id (org-entry-get nil "ID"))
-           (org-dispatch--append "Dialog" (org-dispatch--entry "June"
-             (format "Paused the queued task at HOLD before it started. %s Re-read Scope and Dialog before resuming." note))))
+           (org-dispatch--say "June"
+             (format "Paused the queued task at HOLD before it started. %s Re-read Scope and LOGBOOK before resuming." note)))
          (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
                         (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
                         (written . ,(if replay :false t)))))) t)
@@ -1278,7 +1277,7 @@ reason to Dialog, so June can amend the task and resume it herself."
 
 (defun org-edit-reschedule-task ()
   "Correct an AUTO start with a revision, request and note in JSON.
-With who, the user's own name, the Dialog entry is theirs rather than June's.
+With who, the user's own name, the LOGBOOK entry is theirs rather than June's.
 The wrapper holds the dispatcher lock through validation and the atomic save."
   (pcase-let* ((`(,file ,heading ,when ,json) (org-edit--args 4 "reschedule-task FILE id:UUID WHEN JSON"))
                (spec (json-parse-string json :object-type 'plist))
@@ -1322,8 +1321,8 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
              (org-back-to-heading t)
              (org-entry-delete nil "JUNE_RESCHEDULE")
              (org-edit--applied :id (org-entry-get nil "ID"))
-             (org-dispatch--append "Dialog" (org-dispatch--entry (or who "June")
-               (format "Rescheduled from %s to %s. %s" (or old "no scheduled start") stamp note)))))
+             (org-dispatch--say (or who "June")
+               (format "Rescheduled from %s to %s. %s" (or old "no scheduled start") stamp note))))
          (setq result `((id . ,id) (state . ,(or state :null)) (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
                         (written . ,(if replay :false t)))))) t)
     (princ (concat (org-dispatch--json result) "\n"))))

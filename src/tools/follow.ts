@@ -130,7 +130,7 @@ export function decide(input: FollowInput, seen: Observation, last: string, now:
 	switch (seen.state) {
 		case "EVAL":
 			if (seen.asked)
-				return { signal: "asks", done: false, say: `${Name} is at EVAL with a question or a problem for ${user()}. Read its Dialog with org_read_task and pass it on in a line or two, with what happens if they resume it without answering.` };
+				return { signal: "asks", done: false, say: `${Name} is at EVAL with a question or a problem for ${user()}. Read what its LOGBOOK (or an older Dialog section) says with org_read_task and pass it on in a line or two, with what happens if they resume it without answering.` };
 			// The dispatcher runs the review and returns any fixes; the outcome is reported when it lands.
 			if (seen.reviewing) return { signal: "reviewing", done: false, say: undefined };
 		// falls through
@@ -142,7 +142,7 @@ export function decide(input: FollowInput, seen: Observation, last: string, now:
 			};
 		case "HOLD":
 			// HOLD waits on something outside; there is nothing for the user to do yet.
-			return { signal: "HOLD", done: false, say: `${Name} is on HOLD, waiting on something outside. Read its Dialog with org_read_task and tell ${user()} in a line what it waits for; they need do nothing yet.` };
+			return { signal: "HOLD", done: false, say: `${Name} is on HOLD, waiting on something outside. Read what its LOGBOOK (or an older Dialog section) says with org_read_task and tell ${user()} in a line what it waits for; they need do nothing yet.` };
 		case "TODO":
 			// The user took it back; nothing to report.
 			return { signal: "TODO", done: true, say: undefined };

@@ -107,7 +107,7 @@ export class OrgWrites {
 		const lines = await this.#org.lines(path);
 		const line = locate(lines, heading, this.#org.rel(path));
 		if (kind === "scheduled" && parseHeading(lines[line - 1]!, line)!.state === "AUTO")
-			throw new Error("Use org_reschedule_task for a queued AUTO start; read the whole task and Dialog first");
+			throw new Error("Use org_reschedule_task for a queued AUTO start; read the whole task first");
 		const out = await this.#commands.edit([kind === "scheduled" ? "schedule" : "deadline", path, outline(lines, line).map((h) => h.title).join(" / "), when], 60_000);
 		return { file: this.#org.rel(path), heading: out.trim() };
 	}
@@ -151,14 +151,14 @@ export function createOrgWriteExtension(config: Config, org: Org, instance: stri
 			}),
 			defineTool({
 				name: "org_add_note",
-				description: "Add a paragraph or list to the end of an Org heading's own text, before its subheadings. Use it for a fact that belongs with a task or topic, such as a changed time or a reply received; not for Dialog entries on agent tasks. Writes once: text already there is not added again.",
+				description: "Add a paragraph or list to the end of an Org heading's own text, before its subheadings. Use it for a fact that belongs with a task or topic, such as a changed time or a reply received; not for what is said on agent tasks, which their LOGBOOK records. Writes once: text already there is not added again.",
 				parameters: obj({ file, heading, text: str({ description: "Org text, one physical line per paragraph or list item; no headings, dates, or drawers" }) }),
 				replay: "safe",
 				execute: async (args, api) => json(await writes.addNote(args.file, args.heading, args.text, `${instance}:${api.taskId}`)),
 			}),
 			defineTool({
 				name: "org_update_task",
-				description: `Correct an existing task's stale title and/or Scope when ${user()} asks to organize or update their work. Read the whole task and Dialog with org_read_task first and pass its revision. Keeps state, priority, tags, dates, prerequisites, checklist and history; records replaced content and the reason in Dialog. scope replaces only a direct Scope section's prose. If none exists, it replaces the heading's own prose below metadata with a new direct Scope section ahead of child sections, which a live-content or deployment approval needs. Old prose stays in Dialog. Never expand permissions, waive approval gates or rewrite Dialog. Refuses AUTO, PROG, DONE, active/unknown workers and review-contract tasks; to change a queued AUTO task, park it first with org_pause_task, then update it and requeue it with org_resume_task yourself. Stop/reconcile active work first; this tool never resumes or launches anything. A remote task needs that host's June. Requires updated installed org-edit; never bypass a refusal with raw edits.`,
+				description: `Correct an existing task's stale title and/or Scope when ${user()} asks to organize or update their work. Read the whole task with org_read_task first and pass its revision. Keeps state, priority, tags, dates, prerequisites, checklist and history; records replaced content and the reason in its LOGBOOK. scope replaces only a direct Scope section's prose. If none exists, it replaces the heading's own prose below metadata with a new direct Scope section ahead of child sections, which a live-content or deployment approval needs. Old prose stays in its LOGBOOK. Never expand permissions, waive approval gates or rewrite what its LOGBOOK or Dialog recorded. Refuses AUTO, PROG, DONE, active/unknown workers and review-contract tasks; to change a queued AUTO task, park it first with org_pause_task, then update it and requeue it with org_resume_task yourself. Stop/reconcile active work first; this tool never resumes or launches anything. A remote task needs that host's June. Requires updated installed org-edit; never bypass a refusal with raw edits.`,
 				parameters: obj({
 					file,
 					heading,

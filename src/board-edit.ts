@@ -1,5 +1,5 @@
 // The user's own edits from June's boards (see "Agents and projects" in docs/interfaces.org): a task's state, its
-// assignment to a clanker (AUTO with a host and agent, optionally from a start time), a Dialog reply, optionally
+// assignment to a clanker (AUTO with a host and agent, optionally from a start time), a reply, optionally
 // resuming the worker with it or closing the task, its SCHEDULED or DEADLINE, and its title. Each is an org-edit call, as June's own task
 // tools make them, with the state or revision the board showed, so a task changed since is refused rather than
 // overwritten. These are the user's acts, sent by their client and written in their name; June is not asked. In a
