@@ -87,7 +87,7 @@ internal fun runsText(runs: JSONArray?, ink: Color, link: Color, code: Color, op
 }
 
 /** A checklist tick: the item's line and words as the page read them, and whether it is now checked. */
-internal class Tick(val line: Int, val text: String, val checked: Boolean)
+internal class Tick(val line: Int, val text: String, val checked: Boolean, val partial: Boolean = false)
 
 /**
  * Org body blocks (heading.mjs readBlocks): paragraphs, lists with their checkboxes (tappable with ONTICK), source and
@@ -138,7 +138,7 @@ private fun ListItem(item: JSONObject, mark: String, ink: Color, muted: Color, l
     val tap = if (boxed && onTick != null) Modifier.semantics {
         role = Role.Checkbox
         stateDescription = if (checked) "checked" else if (partial) "partly done" else "not checked"
-    }.clickable { onTick(Tick(item.optInt("line"), words, !checked)) } else Modifier
+    }.clickable { onTick(Tick(item.optInt("line"), words, !checked, partial)) } else Modifier
     // A checkbox's top meets the top of its words' capitals on their first line, however many lines they wrap to. The
     // capitals are measured from the font, since Zen Kaku Gothic's sit low in its tall em: a box centred on the line
     // stood well above the words. The first line's baseline comes from the laid-out text.

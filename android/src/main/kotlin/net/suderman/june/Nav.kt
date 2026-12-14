@@ -23,6 +23,9 @@ import kotlin.reflect.KProperty
  * that way ([menu]) to jump straight to one ([jump]). June's search is a place too, as on the desktop: its words, the day
  * it keeps and the hit last opened ride along ([ASIDE]), so typing updates one place, and a moment opened is part of its
  * place, so back from it returns to the hits.
+ *
+ * What the user did to a task is a step too ("act", Jon, 2026-12-14; board.mjs actOf's JSON, made by Acts.kt): the entry
+ * it led to carries it, stepping back over that entry undoes it and forward over it makes it again ([onCross]).
  */
 class Nav {
     private var entries: List<Map<String, String>> = emptyList()
@@ -74,9 +77,88 @@ class Nav {
     private var pending: Map<String, String>? = null
     private var pendingAt = 0L
 
+    // What the user did since the place was last taken, by number; its words come after ([fill]).
+    private var doing: List<Int> = emptyList()
+    private val early = HashMap<Int, JSONObject>()
+    private var acts = 0
+    /** Counts what the user did, so the screen takes the place again though it has not moved. */
+    var done by mutableIntStateOf(0)
+        private set
+    /** The acts a step crossed, in order, to put back or, with true, make again (Acts.kt). */
+    var onCross: ((List<JSONObject>, Boolean) -> Unit)? = null
+
+    /** The user changed a task: a step of its own, with any move made in the same event (done & next). Returns its number. */
+    fun did(): Int {
+        acts++
+        doing = doing + acts
+        done++
+        return acts
+    }
+
+    private fun act(i: Int): JSONObject? = entries.getOrNull(i)?.get("act")?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    /** Act ID as board.mjs worked it out. */
+    fun fill(id: Int, act: JSONObject) {
+        if (id in doing) { early[id] = act; return }
+        entries = entries.mapIndexed { i, e -> if (act(i)?.optInt("id") == id) e + ("act" to act.toString()) else e }
+        done++
+    }
+
+    /** history.mjs forget: without the acts IDS, which were refused or have no way back; their entries stay, unless they were nothing else. */
+    fun forget(ids: Set<Int>) {
+        doing = doing - ids
+        val kept = mutableListOf<Map<String, String>>()
+        var now = at
+        entries.forEachIndexed { i, e ->
+            val lost = act(i)?.optInt("id") in ids
+            if (lost && kept.isNotEmpty() && same(kept.last(), e)) { if (i <= at) now--; return@forEachIndexed }
+            kept.add(if (lost) e - "act" else e)
+        }
+        set(kept, now)
+    }
+
+    /** history.mjs undone: the newest change to task KEY was undone by its own undo, which where it was made is the step back. */
+    fun undone(key: String) {
+        val i = (at downTo 0).firstOrNull { act(it)?.optString("key") == key } ?: return
+        if (i == at && inPlace(i)) at = i - 1 else forget(setOf(act(i)!!.optInt("id")))
+        done++
+    }
+
+    /** history.mjs moved: task FROM goes by the key TO. */
+    fun moved(from: String, to: String) {
+        entries = entries.mapIndexed { i, e ->
+            val next = e.mapValues { (k, v) -> if (k in TASKS && v == from) to else v }
+            act(i)?.takeIf { it.optString("key") == from }?.let { next + ("act" to it.put("key", to).toString()) } ?: next
+        }
+    }
+
+    private fun set(next: List<Map<String, String>>, now: Int) {
+        entries = next
+        size = next.size
+        at = now
+        done++
+    }
+
+    // Whether entry I is only a change, made where the one before it already was.
+    private fun inPlace(i: Int) = i > 0 && "act" in entries[i] && same(entries[i - 1], entries[i])
+
+    /** What a step that way undoes or makes again, as history.mjs crossing says it; "" for nothing. */
+    fun crossing(dir: Int): String {
+        done
+        val a = act(if (dir < 0) at else at + 1)?.takeIf { it.has("undo") } ?: return ""
+        return (if (dir < 0) "undoes " else "redoes ") + a.optString("did") + ": " + a.optString("title")
+    }
+
     /** The window is at PLACE: recorded, or, while a step is landing, settled into its entry. */
     fun take(place: Map<String, String>) {
         val clean = place.filterValues { it.isNotEmpty() }
+        if (doing.isNotEmpty()) {
+            val ids = doing
+            doing = emptyList()
+            pending = null
+            ids.forEach { add(clean + ("act" to (early.remove(it) ?: JSONObject().put("id", it)).toString())) }
+            return
+        }
         if (System.currentTimeMillis() - pendingAt > PENDING_MS) pending = null
         val p = pending
         if (p != null) {
@@ -90,7 +172,11 @@ class Nav {
     /** The current entry updated when it is the same place, a step back when it is the place before, else added. */
     fun record(place: Map<String, String>) {
         if (at >= 0 && same(entries[at], place)) { put(at, place); return }
-        if (at > 0 && same(entries[at - 1], place)) { put(at - 1, place); return }
+        if (at > 0 && "act" !in entries[at] && same(entries[at - 1], place)) { put(at - 1, place); return }
+        add(place)
+    }
+
+    private fun add(place: Map<String, String>) {
         val next = entries.take(at + 1) + listOf(place)
         val drop = maxOf(0, next.size - LIMIT)
         entries = next.drop(drop)
@@ -103,13 +189,33 @@ class Nav {
     }
 
     private fun put(i: Int, place: Map<String, String>) {
-        entries = entries.toMutableList().also { it[i] = place }
+        // What was done on the way there stays with the entry.
+        entries = entries.toMutableList().also { l -> l[i] = l[i]["act"]?.let { place + ("act" to it) } ?: place }
         at = i
     }
 
     fun back(): Boolean {
         if (!canBack) return false
         go(at - 1)
+        return true
+    }
+
+    // Where the system's Back goes: the entry before that is somewhere else, or -1.
+    private fun leaveTo(): Int {
+        var i = at
+        while (inPlace(i)) i--
+        return i - 1
+    }
+    val canLeave: Boolean get() = done.let { at > 0 && leaveTo() >= 0 }
+
+    /**
+     * The system's Back, which leaves what is on show: past the changes made there, keeping them, to the place before.
+     * A change that itself moved on (done & next) is undone by it, as by the bar's back.
+     */
+    fun leave(): Boolean {
+        val to = leaveTo()
+        if (at <= 0 || to < 0) return false
+        go(to, from = to + 1)
         return true
     }
 
@@ -132,14 +238,21 @@ class Nav {
         if (at < 0) return out
         var i = at + dir
         while (i in entries.indices) {
-            out.addFirst(MenuEntry(i, entries[i]["title"] ?: "", entries[i]["detail"] ?: ""))
+            val title = entries[i]["title"] ?: ""
+            val a = act(if (dir < 0) i + 1 else i)?.takeIf { it.has("undo") }
+            val what = if (a == null) null else (if (dir < 0) "undoes " else "redoes ") + a.optString("did") + if (a.optString("title") == title) "" else ": " + a.optString("title")
+            out.addFirst(MenuEntry(i, title, join(what, entries[i]["detail"])))
             i += dir
         }
         return out
     }
 
-    // The pages' parts as the place has them (the rest, OUTSIDE, Conversation puts back), then the step counted.
-    private fun go(i: Int) {
+    // The pages' parts as the place has them (the rest, OUTSIDE, Conversation puts back), then the step counted, and
+    // the changes it crossed put back or made again: going back, those of the entries after I up to FROM.
+    private fun go(i: Int, from: Int = at) {
+        val was = at
+        val undo = (from downTo i + 1).mapNotNull { n -> act(n)?.takeIf { it.has("undo") } }
+        val redo = (was + 1..i).mapNotNull { n -> act(n)?.takeIf { it.has("undo") } }
         at = i
         pending = entries[i]
         pendingAt = System.currentTimeMillis()
@@ -148,6 +261,8 @@ class Nav {
         for (k in parts.keys.toList()) if (k !in kept) parts.remove(k)
         parts.putAll(kept)
         seq++
+        if (undo.isNotEmpty()) onCross?.invoke(undo, false)
+        if (redo.isNotEmpty()) onCross?.invoke(redo, true)
     }
 
     companion object {
@@ -157,7 +272,10 @@ class Nav {
         val OUTSIDE = setOf("page", "day", "terminal", "moment", "juneSearch")
 
         /** What names a place without being part of it: the menu's title and detail, and June's search words, day and hit. */
-        val ASIDE = setOf("title", "detail", "juneQuery", "juneFilter", "juneHit")
+        val ASIDE = setOf("title", "detail", "juneQuery", "juneFilter", "juneHit", "act")
+
+        /** The parts that name a task by its key. */
+        private val TASKS = setOf("floorTask", "deskTask", "terminalTask")
 
         /** The same place, whatever its title (the wide desktop's focus the phone does not have); empty parts are none. */
         fun same(a: Map<String, String>, b: Map<String, String>): Boolean =

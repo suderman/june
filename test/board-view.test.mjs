@@ -596,6 +596,11 @@ test("a change is kept with what puts it back and what makes it again, unless th
 	assert.deepEqual(["DONE", "EVAL", "PROG"].map((state) => canRevert(done, { state }, false)), ["go", "there", "moved"]);
 	assert.deepEqual(["DONE", "EVAL", "PROG"].map((state) => canRevert(done, { state }, true)), ["there", "go", "moved"]);
 	assert.equal(canRevert(done, null, false), "moved");
+	// The phone asks for both at once, with what is on its way drawn in (Acts.kt).
+	const sent = { applied: [], change: { action: "state", state: "DONE" }, queue: [], done: false };
+	const shown = { key: "k", title: "T", state: "EVAL" };
+	assert.deepEqual(Board.revertNow(Board.actNow(sent.change, shown, null, "k", 4), shown, sent, false), { can: "go", edit: { action: "state", state: "EVAL", undo: true, expect: "DONE" } });
+	assert.equal(Board.actNow({ action: "state", state: "PROG" }, shown, sent, "k", 5).was, "DONE");
 	// A handoff until a worker takes it.
 	const hand = of({ action: "assign", agent: "pax", host: "kit" });
 	assert.deepEqual([hand.did, canRevert(hand, { state: "AUTO" }, false), canRevert(hand, { state: "PROG" }, false)], ["handed to pax", "go", "moved"]);

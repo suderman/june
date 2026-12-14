@@ -1770,6 +1770,16 @@ export function revertEdit(act, again) {
 	return again ? Object.assign({}, act.redo, { again: true, undo: true }) : act.undo;
 }
 
+/** actOf on TASK with its outbox entry HELD drawn, for the phone, which asks for both in one call (Acts.kt). */
+export function actNow(change, task, held, key, id) {
+	return actOf(change, applyEntry(task, held, ""), key, id);
+}
+
+/** canRevert and revertEdit the same way: { can, edit }. */
+export function revertNow(act, task, held, again) {
+	return { can: canRevert(act, applyEntry(task, held, ""), again), edit: revertEdit(act, again) };
+}
+
 // The boards' own notes in the user's name.
 export const BOARD_EVENT = /^(Handed to|Resumed with) (\S+) on (\S+) from June's board\.$/;
 

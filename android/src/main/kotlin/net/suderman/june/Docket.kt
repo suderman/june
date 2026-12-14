@@ -375,12 +375,12 @@ private fun WatchStar(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
  * open (desktop/TaskDetail.qml).
  */
 @Composable
-private fun StateStamp(state: String, small: Boolean, enabled: Boolean, open: Boolean, onClick: () -> Unit) {
+private fun StateStamp(state: String, small: Boolean, enabled: Boolean, open: Boolean, working: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(48.dp).semantics { role = Role.Button; contentDescription = if (state.isEmpty()) "No state; choose one" else "State $state; change it" }
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { StateKey(state, if (small) 28.dp else 38.dp, pressed = open) }
+    ) { StateKey(state, if (small) 28.dp else 38.dp, pressed = open, working = working) }
 }
 
 /** The assignee drawn: its clanker in its harness's colours (eye shut unless it is working), or a dashed ring for nobody. */
@@ -728,6 +728,7 @@ internal fun TaskDocket(
     // answers it (answerPlan; Jon, 2026-12-14: no choice of Dialog): a live one hears it now, the one picked or else the
     // newest; a question or an ended session takes the task back with it; with none, the words are kept with the task.
     val sessionList = d.optJSONArray("threads").objects()
+    val atWork = sessionList.any { it.optBoolean("working") }
     var threadPick by remember(slot) { mutableStateOf(0) }
     var sayNote by remember(slot) { mutableStateOf("") }
     var saying by remember(slot) { mutableStateOf(false) }
@@ -940,7 +941,7 @@ internal fun TaskDocket(
                 },
                 main = {
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
-                        StateStamp(state, small = false, enabled = !readOnly && !busy, open = editor == "state") { editor = if (editor == "state") "" else "state" }
+                        StateStamp(state, small = false, enabled = !readOnly && !busy, open = editor == "state", working = atWork) { editor = if (editor == "state") "" else "state" }
                         // The keys to move to, in place of the title while they are open (Jon, 2026-12-14): the moves
                         // from this state, AUTO through Assigned, and for a DONE task the archive.
                         if (editor == "state") Column(Modifier.weight(1f).padding(start = 6.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1034,7 +1035,7 @@ internal fun TaskDocket(
                 line = {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Folded, the stamp unfolds the ticket with its keys open.
-                        StateStamp(state, small = true, enabled = !readOnly && !busy, open = editor == "state") {
+                        StateStamp(state, small = true, enabled = !readOnly && !busy, open = editor == "state", working = atWork) {
                             editor = "state"
                             openTicket()
                         }
@@ -1214,7 +1215,7 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
     val isOpen = { k: String -> k in opened }
     val toggle = { k: String -> onOpened(if (k in opened) opened - k else opened + k) }
     val tick: ((Tick) -> Unit)? = if (readOnly || revision.isEmpty()) null else { x ->
-        edit(JSONObject().put("action", "checkbox").put("line", x.line).put("text", x.text).put("checked", x.checked).put("revision", revision), null)
+        edit(JSONObject().put("action", "checkbox").put("line", x.line).put("text", x.text).put("checked", x.checked).put("partial", x.partial).put("revision", revision), null)
     }
     // The sections flattened in reading order, with their depth, under the ones open.
     data class Row(val section: JSONObject, val depth: Int)

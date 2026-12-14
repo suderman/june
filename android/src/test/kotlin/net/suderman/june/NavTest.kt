@@ -157,4 +157,80 @@ class NavTest {
         assertEquals("“boat”" to "search · Nov 17", Nav.describe(at("chat", "juneSearch" to "1", "juneQuery" to "boat", "day" to "2026-11-17")).let { it["title"] to it["detail"] })
         assertEquals("Nov 17 · a moment", Nav.describe(at("chat", "day" to "2026-11-17", "moment" to "1"))["detail"])
     }
+
+    // What the user did (Acts.kt), as test/nav-history.test.mjs states the rules.
+    private fun act(id: Int, key: String, did: String = "DONE") = org.json.JSONObject().put("id", id).put("key", key).put("title", key).put("did", did).put("undo", org.json.JSONObject())
+    private class Crossed(n: Nav) { val log = mutableListOf<String>(); init { n.onCross = { a, again -> log += (if (again) "redo " else "undo ") + a.joinToString(",") { it.optString("id") } } } }
+    private fun desk(task: String) = at("projects", "deskTask" to task)
+
+    @Test fun doneAndNextIsOneStepThatBackUndoesAndForwardMakesAgain() {
+        val n = walk(at("projects"), desk("a"))
+        val c = Crossed(n)
+        val id = n.did()
+        n.take(desk("b"))
+        n.fill(id, act(id, "a"))
+        assertEquals(2, n.at)
+        assertEquals("undoes DONE: a", n.crossing(-1))
+        assertEquals("undoes DONE: a", n.menu(-1).last().detail)
+        assertTrue(n.back())
+        assertEquals("a", n.target["deskTask"])
+        n.take(desk("a"))
+        assertEquals("redoes DONE: a", n.crossing(1))
+        assertTrue(n.forward())
+        assertEquals(listOf("undo $id", "redo $id"), c.log)
+    }
+
+    @Test fun aChangeThatStaysIsItsOwnStepAndLeavingKeepsIt() {
+        val n = walk(at("projects"), desk("a"))
+        val c = Crossed(n)
+        val ids = List(2) { n.did().also { id -> n.take(desk("a")); n.fill(id, act(id, "a", "a tick")) } }
+        assertEquals(3, n.at)
+        // The system's Back leaves the sheet, past both, undoing neither; forward and back over them does.
+        assertTrue(n.canLeave)
+        assertTrue(n.leave())
+        assertEquals(0, n.at)
+        assertEquals(emptyList<String>(), c.log)
+        assertTrue(n.jump(3))
+        assertTrue(n.back())
+        assertEquals(listOf("redo ${ids[0]},${ids[1]}", "undo ${ids[1]}"), c.log)
+    }
+
+    @Test fun leavingAfterDoneAndNextUndoesIt() {
+        val n = walk(at("projects"), desk("a"))
+        val c = Crossed(n)
+        val id = n.did(); n.take(desk("b")); n.fill(id, act(id, "a"))
+        assertTrue(n.leave())
+        assertEquals("a", n.target["deskTask"])
+        assertEquals(listOf("undo $id"), c.log)
+        val alone = walk(desk("a"))
+        alone.did(); alone.take(desk("a"))
+        assertFalse(alone.canLeave)
+        assertFalse(alone.leave())
+    }
+
+    @Test fun aRefusedChangeGoesAndTheOnesOwnUndoIsTheStepBack() {
+        val n = walk(at("projects"), desk("a"))
+        val lost = n.did(); n.take(desk("a")); n.forget(setOf(lost))
+        assertEquals(1, n.at)
+        assertFalse(n.canForward)
+        // Answered before the place was taken, and forgotten before it was.
+        val early = n.did(); n.fill(early, act(early, "a")); n.take(desk("a"))
+        assertEquals("undoes DONE: a", n.crossing(-1))
+        n.undone("a")
+        assertEquals("redoes DONE: a", n.crossing(1))
+        val gone = n.did(); n.forget(setOf(gone)); n.take(desk("a"))
+        assertEquals(1, n.at)
+    }
+
+    @Test fun aTasksNewKeyIsFollowed() {
+        val n = walk(at("projects"), desk("a"))
+        val id = n.did(); n.take(desk("a")); n.fill(id, act(id, "a"))
+        n.moved("a", "id:a")
+        assertTrue(n.back())
+        assertEquals("id:a", n.target["deskTask"])
+        n.take(desk("id:a"))
+        n.forward()
+        n.undone("id:a")
+        assertEquals(1, n.at)
+    }
 }

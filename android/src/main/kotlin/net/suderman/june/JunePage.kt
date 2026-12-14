@@ -161,7 +161,7 @@ private fun JuneLine(row: JSONObject, first: Boolean, keyed: Boolean, timed: Boo
         // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Stubs.kt StubRow).
         val capTop = rememberCapTop(t.row)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-        if (keyed) StateKey(row.optString("state"), modifier = Modifier.padding(top = capTop.top))
+        if (keyed) StateKey(row.optString("state"), modifier = Modifier.padding(top = capTop.top), working = tone == "work")
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(row.optString("title"), style = t.row.copy(color = if (tone == "you") p.accent else p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis, onTextLayout = capTop.measure)
             row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, style = t.meta.copy(color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis) }
@@ -235,7 +235,7 @@ internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Uni
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (following == 0) Text("nothing", style = p.type.meta.copy(color = p.muted))
                         for (w in shown) Box(Modifier.size(26.dp, 30.dp)) {
-                            StateKey(w.optString("state"), 22.dp, Modifier.align(Alignment.CenterStart))
+                            StateKey(w.optString("state"), 22.dp, Modifier.align(Alignment.CenterStart), working = w.optString("mood") == "work")
                             val mark = w.optString("mark")
                             if (mark.isNotEmpty()) Text(
                                 mark, Modifier.offset(x = 13.dp, y = (-1).dp).size(15.dp).background(p.accent, if (p.console) RectangleShape else CircleShape),

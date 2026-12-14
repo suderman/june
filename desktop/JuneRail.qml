@@ -70,6 +70,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               size: 22
               orgState: watched.modelData.state ?? ""
+              working: watched.modelData.mood === "work"
             }
             Badge {
               visible: (watched.modelData.mark ?? "") !== ""

@@ -409,6 +409,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val firstNav by androidx.compose.runtime.rememberUpdatedState(first)
     LaunchedEffect(places) {
         androidx.compose.runtime.snapshotFlow {
+            // What the user did is a step though the place stays (Nav.did).
+            val done = places.done
             val onTerminal = pager.settledPage - firstNav == -1
             val place = places.parts.toMap() + mapOf(
                 "page" to (pageNames[pager.settledPage - firstNav] ?: ""),
@@ -423,13 +425,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 "terminal" to (if (onTerminal) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
             )
             // Its line in the arrows' menu: the open tasks' titles and the session's name.
-            Nav.describe(
+            done to Nav.describe(
                 place,
                 floorTask = place["floorTask"]?.let { link.task(it)?.optString("title") } ?: "",
                 deskTask = place["deskTask"]?.let { link.task(it)?.optString("title") } ?: "",
                 terminal = if (onTerminal) link.terminal?.let { terminalName(link, it) } ?: "" else "",
             )
-        }.collect { places.take(it) }
+        }.collect { places.take(it.second) }
     }
     LaunchedEffect(places.seq) {
         if (places.seq == 0) return@LaunchedEffect
@@ -488,7 +490,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     boardsShown[0] = boards
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
+    // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
+    val actsScope = androidx.compose.runtime.rememberCoroutineScope()
+    val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts) {
     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
         if (boards) {
@@ -496,7 +501,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 Tabs(
                     board, needs, palette, terminal = board < 0,
-                    canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() },
+                    canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() }, note = { places.crossing(it) },
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
                     // A page's lens from its tab's long-press list: the page, and there that lens, June's calendar and
                     // search, her page, or this device's settings.
@@ -884,8 +889,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             // Back goes back through the places (Nav.kt); with nowhere before, from the terminal or the editor to the board
             // last settled on, as it did. An open sheet's own Back (Sheet.kt DetailSheet) steps back the same way.
-            androidx.activity.compose.BackHandler(enabled = places.canBack || board < 0 || board == editorRel) {
-                if (!places.back()) pages.launch { settleOn(lastBoard) }
+            androidx.activity.compose.BackHandler(enabled = places.canLeave || board < 0 || board == editorRel) {
+                if (!places.leave()) pages.launch { settleOn(lastBoard) }
             }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
             // sheet leaves over at its last view would otherwise carry on into the next board. Putting the sheet away

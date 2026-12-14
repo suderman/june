@@ -104,6 +104,8 @@ private enum class Tab(val label: String, val page: Int?) {
     Editor("editor", null),
 }
 
+private fun named(step: String, note: String) = if (note.isEmpty()) step else "$step, $note"
+
 /** Height of the bottom tab bar, shared with Sheet so content rests above it until the keyboard rises past it. */
 val TabsHeight = 58.dp
 
@@ -119,6 +121,8 @@ val TabsHeight = 58.dp
 fun Tabs(
     page: Int, needs: Int, palette: Look.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null,
     canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {},
+    /** What a step back (-1) or forward (1) undoes or makes again (Nav.crossing), said over the bar while it is armed; "" for nothing. */
+    note: (Int) -> String = { "" },
     menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {},
     /** A page's lens from its long-press list (TabLenses): ("agents", "crew"), ("chat", "search"), ("projects", "tasks"). */
     onLens: ((String, String) -> Unit)? = null,
@@ -193,8 +197,8 @@ fun Tabs(
         Modifier.fillMaxWidth().height(TabsHeight).padding(top = 2.dp, bottom = 4.dp).then(rock)
             .semantics {
                 customActions = listOfNotNull(
-                    if (canBack) androidx.compose.ui.semantics.CustomAccessibilityAction("Back") { back(); true } else null,
-                    if (canForward) androidx.compose.ui.semantics.CustomAccessibilityAction("Forward") { forward(); true } else null,
+                    if (canBack) androidx.compose.ui.semantics.CustomAccessibilityAction(named("Back", note(-1))) { back(); true } else null,
+                    if (canForward) androidx.compose.ui.semantics.CustomAccessibilityAction(named("Forward", note(1))) { forward(); true } else null,
                     if (canBack) androidx.compose.ui.semantics.CustomAccessibilityAction("Places back") { listed = -1; true } else null,
                     if (canForward) androidx.compose.ui.semantics.CustomAccessibilityAction("Places forward") { listed = 1; true } else null,
                 )
@@ -210,6 +214,17 @@ fun Tabs(
             ) {
                 if (gap > 0.5f) RockerArrow(back = side < 0, progress = (gap / reach).coerceIn(0f, 1f), armed = armed == side, usable = usable(side), palette = palette)
             }
+        }
+        val crossing = if (armed == 0 || listed != 0) "" else note(armed)
+        if (crossing.isNotEmpty()) androidx.compose.ui.window.Popup(
+            alignment = if (armed < 0) Alignment.BottomStart else Alignment.BottomEnd,
+            offset = with(density) { androidx.compose.ui.unit.IntOffset((if (armed < 0) 8.dp else (-8).dp).roundToPx(), -TabsHeight.roundToPx()) },
+        ) {
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+            Text(
+                crossing, Modifier.widthIn(max = 300.dp).background(palette.pageInk, shape).padding(horizontal = 12.dp, vertical = 8.dp),
+                color = palette.page, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
         HistoryList(listed, menu, palette, onDismiss = { listed = 0 }, onJump = { listed = 0; onJump(it) })
     Row(Modifier.fillMaxSize().graphicsLayer { translationX = shift }, verticalAlignment = Alignment.CenterVertically) {
@@ -589,6 +604,9 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         fetched?.has("error") == true -> "error: " + fetched.optString("error")
         else -> ""
     }
+    // Each change is a step of the history, which back undoes (Acts.kt).
+    val acts = LocalActs.current
+    val change = { to: String, what: JSONObject, undo: JSONObject? -> if (acts != null) acts.edit(to, what, undo) else { link.editTask(to, what, undo); Unit } }
     CompositionLocalProvider(LocalTaskMedia provides media, LocalUriHandler provides open) { TaskDocket(
         d = d, page = page, pageNote = pageNote, gone = link.task(key) == null, colours = colours,
         agents = dispatch?.optJSONArray("agents").strings().ifEmpty { listOf("pi", "claude") },
@@ -623,15 +641,15 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         shownView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.parts?.get(viewPart) ?: "",
         onView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.let { nav -> { v: String -> if (v.isEmpty()) nav.parts.remove(viewPart) else nav.parts[viewPart] = v } } ?: { _: String -> },
         actions = DocketActions(
-            edit = { _, change, undo -> link.editTask(k, change, undo) },
-            undo = { link.taskUndo?.let { link.editTask(k, it) } },
+            edit = { _, what, undo -> change(k, what, undo) },
+            undo = { link.taskUndo?.let { change(k, it, null) } },
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
-            watch = { on -> link.watchTask(k, on) },
+            watch = { on -> if (acts != null) acts.watch(k, on) else link.watchTask(k, on) },
             // Done & next: DONE, then the next task in the order the sheet came from, or with none the sheet goes;
             // DoneFlash says what closed, with undo.
             done = { undo, title ->
-                link.editTask(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
+                change(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
                 link.doneFlash = JSONObject().put("key", k).put("title", title).put("at", System.currentTimeMillis()).apply { if (undo != null) put("undo", undo) }
                 if (!onFlip(1)) sheetPull?.dismiss?.invoke()
             },
@@ -1237,7 +1255,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                             StubRow(
                                 // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
                                 e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
-                                stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), overdue = e.optBoolean("overdue"), first = i == 0,
+                                stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), working = e.optBoolean("working"), overdue = e.optBoolean("overdue"), first = i == 0,
                                 art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
                                 action = if (restore != null) "restore" else "",
                                 onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },

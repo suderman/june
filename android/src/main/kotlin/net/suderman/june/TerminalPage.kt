@@ -538,7 +538,7 @@ internal fun TerminalPage(
                 .background(pillBg.copy(alpha = 0.6f)).clickable { view.hideKeyboard(); onTask(shownTask) }.heightIn(min = 36.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StateKey(shownHead.optString("state"), 18.dp)
+            StateKey(shownHead.optString("state"), 18.dp, working = shownHead.optString("status") == "working")
             val project = shownHead.optString("project")
             if (project.isNotEmpty()) Text(project, color = muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
             Text(shownHead.optString("taskTitle"), Modifier.weight(1f), color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

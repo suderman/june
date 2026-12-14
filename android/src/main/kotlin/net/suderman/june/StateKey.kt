@@ -1,5 +1,11 @@
 package net.suderman.june
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -7,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -17,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -37,20 +46,27 @@ internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE")
  * record square for TODO, play-from-start for AUTO, play for PROG, play-to-end for EVAL, pause for HOLD and a stop
  * square for DONE. PRESSED sets it in, for the task's own state while its moves are open; LABEL, when given, names it
  * underneath ("" names it by its state, EMPTY for none).
+ * WORKING while an agent is at the task right now: a PROG key then flashes until it stops, its triangle and face trading
+ * the state's colour (Jon, 2026-12-14); with the system's animations off it stays lit.
  * Paper gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
  */
 @Composable
-internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modifier, pressed: Boolean = false, label: String? = null, onClick: (() -> Unit)? = null) {
+internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modifier, pressed: Boolean = false, label: String? = null, working: Boolean = false, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val word = label?.ifEmpty { null } ?: state.ifEmpty { "EMPTY" }
+    val lit = working && state == "PROG"
+    // How far the colour has gone from the triangle to the face, read only as it draws.
+    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val glow = if (!lit) null else if (!moving) remember { mutableFloatStateOf(1f) } else rememberInfiniteTransition(label = "working")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
     val click = if (onClick != null) Modifier.semantics { role = Role.Button; if (pressed) selected = true }.clickable(onClick = onClick) else Modifier
-    Column(modifier.then(click).semantics(mergeDescendants = true) { contentDescription = word }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(size + if (p.console) 0.dp else if (size < 28.dp) 1.dp else 2.dp)) { drawKey(state, size.toPx(), pressed, p) }
+    Column(modifier.then(click).semantics(mergeDescendants = true) { contentDescription = if (lit) "$word, an agent is working" else word }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(size + if (p.console) 0.dp else if (size < 28.dp) 1.dp else 2.dp)) { drawKey(state, size.toPx(), pressed, p, glow?.value ?: 0f) }
         if (label != null) Text(word, Modifier.padding(top = 3.dp), style = p.type.label.copy(color = if (pressed) p.surfaceInk else p.surfaceMuted))
     }
 }
 
-private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Look.Palette) {
+private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Look.Palette, glow: Float = 0f) {
     val small = side < 28.dp.toPx()
     val paper = !p.console && !p.dark
     val lift = if (p.console) 0f else (if (small) 1.dp else 2.dp).toPx()
@@ -65,6 +81,7 @@ private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Look
         paper -> drawRoundRect(if (sunk) Color(0xFFECE4D4) else p.surface, at, faceSize, radius)
         else -> drawRoundRect(Brush.verticalGradient(if (sunk) listOf(Color(0xFF141119), Color(0xFF211D2B)) else listOf(Color(0xFF2C2836), Color(0xFF1B1822)), at.y, at.y + side), at, faceSize, radius)
     }
+    if (glow > 0f) drawRoundRect(tone.copy(alpha = 0.75f * glow), at, faceSize, radius)
     val edge = when {
         paper -> p.pageInk
         p.console -> if (sunk) tone else p.line
@@ -75,7 +92,7 @@ private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Look
     // The symbol, drawn on a 24-unit square.
     val span = side * (if (small) 0.72f else 0.5f)
     translate(at.x + (side - span) / 2, at.y + (side - span) / 2) {
-        scale(span / 24f, span / 24f, Offset.Zero) { glyph(state, tone) }
+        scale(span / 24f, span / 24f, Offset.Zero) { glyph(state, if (glow > 0f) lerp(tone, p.surface, glow) else tone) }
     }
 }
 

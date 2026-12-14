@@ -116,6 +116,8 @@ internal fun rememberCapTop(style: androidx.compose.ui.text.TextStyle): CapTop {
 internal fun StubRow(
     title: String, meta: String = "", lead: String = "", leadWidth: Dp = 0.dp, stamp: String = "", quote: String = "", overdue: Boolean = false,
     first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null,
+    /** An agent is at its task right now: a PROG key flashes. */
+    working: Boolean = false,
     /** A time at the row's right end, as the desk puts them, so the key keeps the left; empty takes no room. */
     trail: String = "",
     /** A button at the row's right end, such as an archived task's restore; empty draws none. */
@@ -134,7 +136,7 @@ internal fun StubRow(
         val capTop = rememberCapTop(t.row)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             if (stateKey) Column(Modifier.padding(top = capTop.top), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                StateKey(if (stamp in KEY_STATES) stamp else "")
+                StateKey(if (stamp in KEY_STATES) stamp else "", working = working)
                 // No wider than the key, whatever its own size.
                 if (art != null) Box(Modifier.width(22.dp).wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)) { art() }
             }

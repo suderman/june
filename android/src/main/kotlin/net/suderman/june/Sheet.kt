@@ -206,9 +206,10 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
     val p = LocalPalette.current
     val cover = LocalSheetCover.current
     // Back steps back through the screen's places (Nav.kt) when there is somewhere to go, which puts this sheet away
-    // when it was opened from the place before, and goes where the user came from when it was opened with a page.
+    // when it was opened from the place before, and goes where the user came from when it was opened with a page. What
+    // was changed on the sheet stays changed (Nav.leave).
     val nav = LocalNav.current
-    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false) { if (nav == null || !nav.back()) onDismiss() }
+    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false) { if (nav == null || !nav.leave()) onDismiss() }
     val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
     val token = remember { Any() }
     androidx.compose.runtime.DisposableEffect(cover, open) {
@@ -408,6 +409,7 @@ private fun Modifier.sectionTab(label: String, on: Boolean) =
 @Composable
 internal fun DoneFlash(link: Link, shown: String) {
     val flash = link.doneFlash ?: return
+    val acts = LocalActs.current
     if (flash.optString("key") == shown) return
     val p = LocalPalette.current
     val at = flash.optLong("at")
@@ -426,7 +428,7 @@ internal fun DoneFlash(link: Link, shown: String) {
             Text("Done: " + flash.optString("title"), Modifier.weight(1f, fill = false), style = p.type.button.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (undo != null) Text(
                 "undo",
-                Modifier.heightIn(min = 48.dp).semantics { role = Role.Button }.clickable { link.doneFlash = null; link.editTask(flash.optString("key"), undo) }.padding(horizontal = 12.dp, vertical = 14.dp),
+                Modifier.heightIn(min = 48.dp).semantics { role = Role.Button }.clickable { link.doneFlash = null; acts?.edit(flash.optString("key"), undo) ?: link.editTask(flash.optString("key"), undo) }.padding(horizontal = 12.dp, vertical = 14.dp),
                 style = p.type.button.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
             )
         }

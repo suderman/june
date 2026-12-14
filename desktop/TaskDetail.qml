@@ -484,7 +484,7 @@ Item {
   function tick(item) {
     // A document is only read: its boxes are ticked on its own task's sheet, or in the Editor.
     if (!item || item.check === null || reading || locked || (heading?.revision ?? "") === "") return;
-    page.send({ action: "checkbox", line: item.line, text: item.text, checked: item.check !== true, revision: heading.revision });
+    page.send({ action: "checkbox", line: item.line, text: item.text, checked: item.check !== true, partial: item.check === "partial", revision: heading.revision });
   }
   // A Dialog entry's line as it reads, folded or open: its links by their names, clickable, a link relative to the
   // heading's file starting from that file's folder (heading.mjs fromHeadingFile).

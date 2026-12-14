@@ -247,19 +247,22 @@ class Link(private val context: Context) {
     }
 
     /** The user's edit of a task (src/board-edit.ts TaskEdit), by its key; UNDO is the edit that would put it back. */
-    fun editTask(key: String, given: JSONObject, undo: JSONObject? = null) {
-        if (status !is LinkStatus.Linked) return notice(key, "needs a connection")
+    fun editTask(key: String, given: JSONObject, undo: JSONObject? = null): Boolean {
+        if (status !is LinkStatus.Linked) { notice(key, "needs a connection"); return false }
         val edit = holdFiles(given)
         val held = pending.optJSONObject(key)
         if (held != null && !held.optBoolean("done")) {
             changePending { it.put(key, JSONObject(held.toString()).put("queue", enqueue(held.optJSONArray("queue"), edit))) }
-            return
+            return true
         }
         // A saved edit the board has yet to show stays drawn under the new one.
         val applied = JSONArray(held?.optJSONArray("applied")?.toString() ?: "[]")
         held?.optJSONObject("change")?.let { applied.put(it) }
-        sendEdit(key, edit, applied, JSONArray(), undo)
+        return sendEdit(key, edit, applied, JSONArray(), undo)
     }
+
+    /** Task KEY's edits are settled (Acts.kt): saved, under its key now, or LOST, refused or never sent. */
+    var onEdited: ((key: String, now: String, lost: Boolean) -> Unit)? = null
 
     /** EDIT with any files kept aside in HELDFILES, named instead by a reference and their names. */
     private fun holdFiles(edit: JSONObject): JSONObject {
@@ -277,22 +280,27 @@ class Link(private val context: Context) {
         return JSONObject(edit.toString()).apply { remove("filesRef"); remove("fileNames"); put("files", files) }
     }
 
-    private fun sendEdit(key: String, edit: JSONObject, applied: JSONArray, queue: JSONArray, undo: JSONObject?) {
+    private fun sendEdit(key: String, edit: JSONObject, applied: JSONArray, queue: JSONArray, undo: JSONObject?): Boolean {
         val id = requestId()
         val wire = wireEdit(edit)
         if (wire == null || !send(JSONObject().put("op", "task").put("key", key).put("edit", wire), id)) {
             changePending { it.remove(key) }
-            return notice(key, "not connected")
+            notice(key, "not connected")
+            onEdited?.invoke(key, key, true)
+            return false
         }
         changePending { it.put(key, JSONObject().put("applied", applied).put("change", edit).put("queue", queue).put("id", id).put("done", false).put("at", System.currentTimeMillis()).put("undo", undo ?: JSONObject.NULL)) }
         notice(key, "")
+        return true
     }
 
-    /** board.mjs enqueue: the same kind of change replaces the last queued one; replies all go. */
+    /** board.mjs enqueue: the same kind of change replaces the last queued one, expecting what that one did; replies all go. */
     private fun enqueue(queue: JSONArray?, edit: JSONObject): JSONArray {
         val q = JSONArray(queue?.toString() ?: "[]")
         val last = if (q.length() > 0) q.optJSONObject(q.length() - 1) else null
-        if (last != null && last.optString("action") == edit.optString("action") && edit.optString("action") != "reply") q.put(q.length() - 1, edit) else q.put(edit)
+        if (last != null && last.optString("action") == edit.optString("action") && edit.optString("action") != "reply")
+            q.put(q.length() - 1, if (edit.has("expect") && last.has("expect")) JSONObject(edit.toString()).put("expect", last.getString("expect")) else edit)
+        else q.put(edit)
         return q
     }
 
@@ -549,15 +557,16 @@ class Link(private val context: Context) {
      * if there is one, and AT, when; DoneFlash shows it with undo for a few seconds, over the next task or the board.
      */
     var doneFlash: JSONObject? by mutableStateOf(null)
-    private fun toast(text: String) = android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
+    internal fun toast(text: String) = android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
     private val watchAsks = mutableMapOf<String, String>()
     private val watchAsked = mutableMapOf<String, String>()
     /** The Org IDs of the tasks June follows, from the view state. */
     val watchedIds: Set<String> get() = state.raw.optJSONArray("follows").objects().map { it.optString("id") }.filter { it.isNotEmpty() }.toSet()
-    fun watchTask(key: String, on: Boolean) {
-        if (status !is LinkStatus.Linked) { toast("needs a connection"); return }
+    fun watchTask(key: String, on: Boolean): Boolean {
+        if (status !is LinkStatus.Linked) { toast("needs a connection"); return false }
         val id = requestId()
-        if (send(JSONObject().put("op", "watch").put("key", key).put("on", on), id)) {
+        if (!send(JSONObject().put("op", "watch").put("key", key).put("on", on), id)) return false
+        run {
             watchHeld[key] = on
             watchAsks[id] = key
             // Held until the view state's follows agree, which can be a poll after the answer, or for a minute at most.
@@ -565,12 +574,13 @@ class Link(private val context: Context) {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (watchAsked[key] == asked) { watchHeld.remove(key); watchAsked.remove(key) } }, 60_000)
             watchAsked[key] = asked
         }
+        return true
     }
     /** Restore an archived task: HEADING from FILE, an archive.org, back to the file it came from. */
-    fun restoreTask(file: String, heading: String) {
-        if (!archiveSupported || status !is LinkStatus.Linked) { notice = "needs a connection"; return }
+    fun restoreTask(file: String, heading: String): Boolean {
+        if (!archiveSupported || status !is LinkStatus.Linked) { notice = "needs a connection"; return false }
         val id = requestId()
-        if (send(JSONObject().put("op", "unarchive").put("file", file).put("heading", heading), id)) restoreAsks.add(id)
+        return send(JSONObject().put("op", "unarchive").put("file", file).put("heading", heading), id).also { if (it) restoreAsks.add(id) }
     }
 
     /** Find tasks in every lens, DONE too, for the desk's field; without the daemon's find, nothing is found. */
@@ -1130,6 +1140,7 @@ class Link(private val context: Context) {
                                 changePending { p -> p.put(now, JSONObject(held.toString()).put("queue", JSONArray()).put("done", true).put("at", System.currentTimeMillis()).apply { if (from.isNotEmpty()) put("from", from) }) }
                                 if (warning.isEmpty()) notice(now, "saved", held.optJSONObject("undo")) else notice(now, warning)
                             }
+                            onEdited?.invoke(key, now, false)
                         }
                         "agenda" -> {
                             agenda = reply.optJSONObject("agenda")
@@ -1257,6 +1268,7 @@ class Link(private val context: Context) {
                                 if (reqId.isNotEmpty() && key.isNotEmpty()) {
                                     changePending { it.remove(key) }
                                     notice(key, reply.optString("message"))
+                                    onEdited?.invoke(key, key, true)
                                 } else notice = reply.optString("message")
                             }
                         }

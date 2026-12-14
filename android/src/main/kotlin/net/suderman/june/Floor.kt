@@ -171,7 +171,7 @@ internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: (
                 Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { role = Role.Button }.clickable(onClick = task).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StateKey(w.optString("state"), 18.dp)
+                StateKey(w.optString("state"), 18.dp, working = w.optString("status") == "working")
                 Text(w.optString("project"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("task ›", style = p.type.label.copy(color = p.accent))
             }
