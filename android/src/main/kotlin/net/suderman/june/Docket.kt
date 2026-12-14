@@ -1378,6 +1378,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
                 if (ago.isNotEmpty()) Text(ago, Modifier.padding(start = 8.dp), style = p.type.meta.copy(color = p.muted))
             }
             androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
+            MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
             if (copyText.isNotEmpty()) PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
         }
         return
@@ -1400,6 +1401,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
                 drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.noteFill.copy(alpha = 0f), p.noteFill), startY = size.height - h, endY = size.height), topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h))
             })
         }
+        MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 6.dp))
         if (clamp != 0) Text(
             if (clamped) "whole prompt · $clamp words" else "clamp the prompt",
             Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable(onClick = onPrompt).padding(horizontal = 4.dp, vertical = 10.dp),

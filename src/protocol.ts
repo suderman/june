@@ -153,7 +153,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
  * requests: an agent session's thread on the task sheet, and the user's words typed into it).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "media"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 

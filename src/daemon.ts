@@ -1384,7 +1384,7 @@ export function fromHome(path: string, home = homedir()): string {
 
 /**
  * A media file a task or session names (src/media.ts), as a file on this host to serve: HOST's own copy through its
- * runner (kept a few minutes in CACHE), or this host's when HOST is this one, "any", or cannot be asked. With "any",
+ * runner (kept a minute in CACHE, so a result made again shows), or this host's when HOST is this one, "any", or cannot be asked. With "any",
  * this host first, then each runner that offers read-media.
  */
 async function mediaOn(host: string, path: string, own: string, runners: RunnerHub | undefined, cache: string, log: Logger): Promise<{ path: string; name: string; mimeType: string } | undefined> {
@@ -1399,7 +1399,7 @@ async function mediaOn(host: string, path: string, own: string, runners: RunnerH
 		mkdirSync(cache, { recursive: true, mode: 0o700 });
 		const at = join(cache, createHash("sha256").update(`${from}\n${path}`).digest("hex").slice(0, 32) + ext);
 		try {
-			if (Date.now() - statSync(at).mtimeMs < 10 * 60_000) return { path: at, name: basename(path), mimeType };
+			if (Date.now() - statSync(at).mtimeMs < 60_000) return { path: at, name: basename(path), mimeType };
 		} catch {}
 		const read = (await runners!.command(from, "read-media", { path })) as MediaRead;
 		writeFileSync(at, Buffer.from(read.data, "base64"), { mode: 0o600 });

@@ -1,6 +1,8 @@
 // The media a message or a desk paragraph names (board.mjs mediaRefs), as thumbnails under it (Jon, 2026-12-14): a
 // picture as itself, a PDF as its first page, a video or a recording as a card with its mark, each with its name. A
-// click opens it over the window (TaskDetail's Preview); the file is read from whichever host holds it (src/media.ts).
+// click opens it over the window (TaskDetail's Preview), the others beside it to step through; the file is read from
+// whichever host holds it (src/media.ts). A picture or PDF that cannot be had (a path in passing, a file since gone)
+// shows nothing.
 import QtQuick
 import "board.mjs" as Board
 
@@ -14,27 +16,32 @@ Flow {
   signal opened(var item)
   visible: refs.length > 0 && base !== ""
   spacing: 8
+  function show(at) {
+    const set = refs.map(r => Board.mediaPreview(r, Board.mediaUrl(base, host, r.path)));
+    opened(Object.assign({}, set[at], { set: set, at: at }));
+  }
 
   Repeater {
     model: thumbs.visible ? thumbs.refs : []
     delegate: Item {
       id: tile
       required property var modelData
+      required property int index
       readonly property string url: Board.mediaUrl(thumbs.base, thumbs.host, modelData.path)
       readonly property bool still: modelData.kind === "picture" || modelData.kind === "pdf"
       objectName: "mediaThumb"
+      visible: !still || shot.status !== Image.Error
       width: 132; height: 112
 
       Rectangle {
         id: frame
         width: parent.width; height: 92; radius: 6
-        color: tile.still && shot.status === Image.Ready && tile.modelData.kind === "pdf" ? "#ffffff" : Theme.line
-        border.color: hover.containsMouse ? Theme.pageInk : Theme.line; border.width: 1
+        color: tile.still && shot.status === Image.Ready && tile.modelData.kind === "pdf" ? "#ffffff" : Qt.alpha(Theme.muted, 0.15)
+        border.color: hover.containsMouse ? Theme.pageInk : Qt.alpha(Theme.muted, 0.5); border.width: 1
         clip: true
         Image {
           id: shot
           anchors.fill: parent; anchors.margins: 1
-          visible: tile.still
           source: tile.modelData.kind === "picture" ? tile.url : tile.modelData.kind === "pdf" ? tile.url + "/page/1" : ""
           sourceSize.width: 264; sourceSize.height: 184
           fillMode: Image.PreserveAspectCrop
@@ -43,7 +50,7 @@ Flow {
         Text {
           anchors.centerIn: parent
           visible: !tile.still || shot.status !== Image.Ready
-          text: tile.still ? (shot.status === Image.Error ? "unavailable" : "…") : tile.modelData.kind === "audio" ? "♪" : "▶"
+          text: tile.still ? "…" : tile.modelData.kind === "audio" ? "♪" : "▶"
           font.pixelSize: tile.still ? 12 : 30; color: Theme.muted
         }
       }
@@ -57,7 +64,7 @@ Flow {
       MouseArea {
         id: hover
         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-        onClicked: thumbs.opened(Board.mediaPreview(tile.modelData, tile.url))
+        onClicked: thumbs.show(tile.index)
       }
     }
   }

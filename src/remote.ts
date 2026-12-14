@@ -180,7 +180,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						}
 						const page = await pdfPage(found.path, Number(media[5]));
 						if (page === undefined) return notFound();
-						response.writeHead(200, { "content-type": "image/png", "content-length": String(page.length), "cache-control": "private, max-age=600" });
+						response.writeHead(200, { "content-type": "image/png", "content-length": String(page.length), "cache-control": "private, max-age=60" });
 						return response.end(request.method === "HEAD" ? undefined : page);
 					}
 					let size: number;
@@ -195,7 +195,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						"content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.name)}`,
 						"content-security-policy": "sandbox",
 						"x-content-type-options": "nosniff",
-						"cache-control": "private, max-age=600",
+						"cache-control": "private, max-age=60",
 					};
 					const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ""));
 					let start = 0;

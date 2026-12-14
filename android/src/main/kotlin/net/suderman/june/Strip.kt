@@ -269,12 +269,17 @@ private fun attachmentUrl(pairing: Pairing?, base: String, path: String): String
 internal class Attachments(
     private val context: Context, private val client: okhttp3.OkHttpClient,
     private val ticket: ReadCache.Stamp, private val base: String?, private val kept: Boolean,
+    // The hello's `media`: a path "media/HOST/PATH" (PATH encoded as one segment) is a task's file there (Media.kt).
+    private val media: String? = null,
 ) {
     val linked: Boolean get() = base != null
 
-    fun url(path: String): String? = base?.takeIf { ReadCache.valid(ticket) }?.let { attachmentUrl(ticket.session.pairing, it, path) }
+    fun url(path: String): String? = (if (path.startsWith("media/")) media else base)?.takeIf { ReadCache.valid(ticket) }
+        ?.let { attachmentUrl(ticket.session.pairing, it, path.removePrefix("media/")) }
 
     suspend fun image(path: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        // A task's media is never kept on the phone.
+        if (path.startsWith("media/")) return@withContext bytes(path)?.let { sampled(it, 2048) }
         if (!Regex("^\\d+/(file/)?\\d$").matches(path)) return@withContext null
         val bytes = (if (kept) ReadCache.picture(context, ticket, path) else null) ?: bytes(path) ?: return@withContext null
         val image = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
@@ -283,7 +288,7 @@ internal class Attachments(
     }
 
     suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!Regex("^\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)$").matches(path)) return@withContext null
+        if (!Regex("^(\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)|media/[\\w.-]+/[^/]+(/pages|/page/\\d{1,5})?)$").matches(path)) return@withContext null
         val address = url(path) ?: return@withContext null
         runCatching {
             client.newCall(okhttp3.Request.Builder().url(address).build()).execute().use { if (it.isSuccessful) it.body.bytes() else null }
@@ -349,7 +354,10 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palett
  */
 internal class Pictures(val attachments: Attachments?, val open: (List<Previewing>, Int) -> Unit)
 
-/** What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "text", "file"), at `path` under the hello's `attached`. */
+/**
+ * What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "text", "file"), at `path` under the
+ * hello's `attached`; or a task's media (board.mjs mediaRefs, "video" and "audio" too), at a "media/" path.
+ */
 data class Previewing(
     val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null,
     // The user's own message (a long note's Show all), drawn as their note in the strip with this palette's colours.
@@ -378,7 +386,7 @@ val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
  * does the same on the desktop.
  */
 @Composable
-private fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, close: () -> Unit) {
+internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, close: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
     var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
@@ -450,8 +458,12 @@ private fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?
                 (shown.kind == "text" && !words.isNullOrEmpty() || shown.kind == "artifact") -> Box(still.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(6.dp)).padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, color = Look.ink)) }
                 }
+                shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
+                    Player(address, still.fillMaxWidth().then(if (shown.kind == "audio") Modifier.height(160.dp) else Modifier))
+                }
                 else -> Text(
                     when {
+                        shown.path.startsWith("media/") && (got != null || shown.kind == "pdf" && pages == 0) -> "It could not be loaded. The file may be gone, or its host asleep."
                         shown.kind == "file" -> "No preview for this kind of file."
                         shown.kind == "pdf" && pages == 0 -> "Its pages could not be read here. Open it in the browser instead."
                         shown.kind == "text" && words == "" -> "It could not be loaded. June's inbox may have dropped it."

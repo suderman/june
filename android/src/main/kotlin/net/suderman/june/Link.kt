@@ -59,6 +59,8 @@ class Link(private val context: Context) {
         private set
     /** Where the daemon serves the pictures the user's messages brought (the hello's `attached`). */
     var attachedPath: String? by mutableStateOf(null)
+    /** Where the daemon serves the media a task or session names (the hello's `media`, src/media.ts). */
+    var mediaPath: String? by mutableStateOf(null)
         private set
     /** A command's reply or an error, shown briefly. */
     internal var pictureStamp: ReadCache.Stamp? by mutableStateOf(null)
@@ -778,6 +780,7 @@ class Link(private val context: Context) {
         pictureStamp = null
         keepPictures = false
         attachedPath = null
+        mediaPath = null
     }
 
     private val boundaryChanged: () -> Unit = {
@@ -999,6 +1002,7 @@ class Link(private val context: Context) {
                                 pictureStamp = fresh
                                 keepPictures = hidden.isNotEmpty()
                                 attachedPath = greeting.optString("attached").takeIf { it.isNotEmpty() }
+                                mediaPath = greeting.optString("media").takeIf { it.isNotEmpty() }
                             } else if (hiddenSupported && rawState != null && rawState.optString("hidden") != hidden) {
                                 // A changed hidden revision is valid only on a reset.
                                 webSocket.cancel()
@@ -1247,6 +1251,7 @@ class Link(private val context: Context) {
                         dayRequest = ""
                         clearSearch()
                         attachedPath = null
+                        mediaPath = null
                         avatarPath = null
                         resetPending()
                         ReadCache.flush(context)

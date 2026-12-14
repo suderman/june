@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -484,6 +485,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
 @Composable
 internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false) {
     val sheetPull = LocalSheetPull.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
         val task = link.task(key)
         val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
@@ -491,7 +493,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held, link.agents?.optJSONArray("workers")))
         }.getOrNull()
     }
-    val open = LocalUriHandler.current
+    val outside = LocalUriHandler.current
     // A trip to another app (a file picker, a link) closes the link and empties the boards. The page keeps the copy it
     // had meanwhile, read-only, and until its detail is worked out again on return, so it keeps its view, its place and
     // a picker's answer; only both boards back without the task take it away.
@@ -501,6 +503,28 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     // Edits go to the task's key now, which the dispatcher may have changed since the page opened.
     val k = d?.optString("key")?.ifEmpty { key } ?: key
     val (noticeKey, noticeText) = link.taskNotice
+    // The media its thread and its text name (Media.kt): thumbnails there, and a link to one opens it over the page.
+    var viewing by remember(PageSlots.of(key)) { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
+    val stamp = link.pictureStamp
+    val mediaPath = link.mediaPath
+    val taskHost = d?.optString("host") ?: ""
+    val media = remember(stamp, mediaPath, taskHost) {
+        if (stamp == null || mediaPath == null) null
+        else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), taskHost) { set, at -> viewing = set to at }
+    }
+    val scope = rememberCoroutineScope()
+    val open = remember(media, outside) {
+        object : androidx.compose.ui.platform.UriHandler {
+            override fun openUri(uri: String) {
+                if (media == null || !uri.startsWith("file:")) return outside.openUri(uri)
+                scope.launch {
+                    val ref = runCatching { JSONArray(decisions.call("board.mediaRefs", "[[$uri]]")).optJSONObject(0) }.getOrNull()
+                    if (ref != null) viewing = listOf(media.previewing(ref)) to 0 else outside.openUri(uri)
+                }
+            }
+        }
+    }
+    viewing?.let { (set, at) -> media?.let { MediaOverlay(set, at, it.attachments) { viewing = null } } }
     // The reply being written belongs to the page, not to the board's copy of the task, so it outlasts a trip to another
     // app, a reconnect, and Android ending the process meanwhile.
     var reply by rememberSaveable(PageSlots.of(key)) { mutableStateOf("") }
@@ -535,7 +559,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         fetched?.has("error") == true -> "error: " + fetched.optString("error")
         else -> ""
     }
-    TaskDocket(
+    CompositionLocalProvider(LocalTaskMedia provides media, LocalUriHandler provides open) { TaskDocket(
         d = d, page = page, pageNote = pageNote, gone = link.task(key) == null, colours = colours,
         agents = dispatch?.optJSONArray("agents").strings().ifEmpty { listOf("pi", "claude") },
         clankers = recruits(link.agents, dispatch?.optJSONArray("hosts").strings() ?: emptyList()),
@@ -572,8 +596,11 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             ),
         ),
         modifier = modifier,
-    )
+    ) }
 }
+
+/** One client for every page's media: it keeps its connections between them. */
+private val mediaClient by lazy { okhttp3.OkHttpClient() }
 
 /** The boards' side margins inside their pages; a sheet spans the page, edge to edge. */
 val BoardMargin = 16.dp

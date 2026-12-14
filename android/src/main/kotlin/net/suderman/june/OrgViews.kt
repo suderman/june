@@ -99,13 +99,17 @@ internal fun OrgBlocks(blocks: List<JSONObject>, ink: Color, muted: Color, style
     val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else Color(0x14000000)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks) when (b.optString("kind")) {
-            "para" -> Text(runsText(b.optJSONArray("runs"), ink, linkInk, codeFill, open), style = style.copy(color = ink))
+            "para" -> {
+                Text(runsText(b.optJSONArray("runs"), ink, linkInk, codeFill, open), style = style.copy(color = ink))
+                MediaThumbs(b.optJSONArray("media").objects())
+            }
             "list" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val ordered = b.optBoolean("ordered")
                 var n = 0
                 for (item in b.optJSONArray("items").objects()) {
                     n++
                     ListItem(item, if (ordered) item.optString("mark").ifEmpty { "$n." } else "•", ink, muted, linkInk, codeFill, style, open, onTick)
+                    MediaThumbs(item.optJSONArray("media").objects(), Modifier.padding(start = (18 * item.optInt("depth") + 28).dp, top = 4.dp, bottom = 6.dp))
                 }
             }
             "src", "example" -> CodeBlock(b.optString("text"), b.optString("lang").takeIf { b.optString("kind") == "src" } ?: "")
