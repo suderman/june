@@ -237,6 +237,7 @@ Rectangle {
     clip: true
     spacing: 8
     boundsBehavior: Flickable.StopAtBounds
+    Glide { view: results }
     model: find.rows
     delegate: Item {
       id: row

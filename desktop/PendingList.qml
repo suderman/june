@@ -22,10 +22,12 @@ Rectangle {
   clip: true
 
   Flickable {
+    id: flick
     anchors.fill: parent
     anchors.margins: 6
     contentHeight: rows.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
+    Glide { view: flick }
     // The newest at the foot, in view.
     contentY: Math.max(0, contentHeight - height)
     Column {

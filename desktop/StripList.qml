@@ -150,13 +150,14 @@ ListView {
   // Momentum scrolling: a wheel notch glides, a touchpad coasts on when the fingers lift.
   WheelHandler {
     target: null
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     onWheel: event => {
       list.holding = -1;
       glide.stop();
       list.follow = false;
       list.landingTop = false;
       settleTop.stop();
-      const r = Scroll.wheel(list.scrollState, { angleY: event.angleDelta.y, pixelY: event.pixelDelta.y, now: Date.now() });
+      const r = Scroll.wheel(list.scrollState, { angleY: event.angleDelta.y, pixelY: event.pixelDelta.y, phased: event.phase !== Qt.NoScrollPhase, lifted: event.phase === Qt.ScrollEnd, now: Date.now() });
       list.scrollState = r.state;
       if (r.dy !== 0) list.scrollBy(r.dy);
       glider.running = true;

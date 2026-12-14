@@ -701,6 +701,22 @@ test("a touchpad follows the fingers, then coasts on when they lift", () => {
 	assert.ok(coast.ms < 2500);
 });
 
+test("a gesture that says when it ends coasts from the lift, not from a pause, and not when the fingers had stopped", () => {
+	let state = rest();
+	for (let t = 0; t <= 160; t += 8) state = wheel(state, { pixelY: -12, phased: true, now: t }).state;
+	// Events that arrive in bunches, two at once, measure the same speed.
+	let bunched = rest();
+	for (let t = 0; t <= 160; t += 16) for (let i = 0; i < 2; i++) bunched = wheel(bunched, { pixelY: -12, phased: true, now: t }).state;
+	assert.ok(Math.abs(bunched.v - state.v) < state.v * 0.15, `${Math.round(bunched.v)} and ${Math.round(state.v)} px/s`);
+	assert.equal(step(state, 1 / 60, 260).dy, 0, "resting fingers move nothing");
+	const lifted = wheel(state, { phased: true, lifted: true, now: 168 });
+	assert.equal(lifted.dy, 0);
+	assert.ok(glide(lifted.state, 168).moved > 200, "the empty event that ends the gesture starts the coast");
+	assert.equal(glide(wheel(state, { phased: true, lifted: true, now: 400 }).state, 400).moved, 0, "fingers that stopped first leave it where it is");
+	assert.equal(wheel(state, { angleY: -4, phased: true, now: 168 }).dy, 0, "a move too small for a pixel is not a wheel's notch");
+	assert.equal(step(state, 1 / 60, 2000).done, true, "a gesture whose end never came does not keep the frames running");
+});
+
 test("a page turn moves most of a view, toward newer or earlier panels, and stops at the ends", () => {
 	assert.equal(PAGE, 0.85);
 	assert.equal(pageTarget(1000, 800, 0, 4000, 1), 1680, "Ctrl+N: down toward newer panels");

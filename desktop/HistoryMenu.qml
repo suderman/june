@@ -44,6 +44,7 @@ Popup {
     clip: true
     model: menu.entries
     boundsBehavior: Flickable.StopAtBounds
+    Glide { view: list }
     highlightMoveDuration: 0
     Keys.onPressed: event => {
       if (event.key === Qt.Key_Up || event.key === Qt.Key_K) { list.currentIndex = Math.max(0, list.currentIndex - 1); event.accepted = true; }

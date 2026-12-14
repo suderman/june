@@ -541,6 +541,7 @@ Item {
       }
       ListView {
         id: choices
+        Glide { view: choices }
         anchors { left: parent.left; right: parent.right; top: pickField.bottom; bottom: parent.bottom; margins: 6 }
         clip: true
         keyNavigationEnabled: true
@@ -628,6 +629,7 @@ Item {
     }
     ListView {
       id: bufferList
+      Glide { view: bufferList }
       anchors { left: parent.left; right: parent.right; top: bufferField.bottom; bottom: parent.bottom; margins: 6 }
       clip: true
       keyNavigationEnabled: true

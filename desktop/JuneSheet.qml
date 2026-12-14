@@ -239,6 +239,7 @@ Sheet {
       contentHeight: column.implicitHeight + 16
       clip: true
       boundsBehavior: Flickable.StopAtBounds
+      Glide { view: list }
       ScrollBar.vertical: ScrollBar {}
 
       Column {

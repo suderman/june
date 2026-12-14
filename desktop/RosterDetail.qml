@@ -120,6 +120,7 @@ Item {
     contentHeight: col.implicitHeight + 20
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    Glide { view: flick }
 
     Column {
       id: col

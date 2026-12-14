@@ -5,6 +5,7 @@
 // what a message brought" in docs/interfaces.org.
 import QtQuick
 import "Code.mjs" as Code
+import "scroll.mjs" as Scroll
 
 Item {
   id: preview
@@ -43,7 +44,7 @@ Item {
   property real zoom: 1
   property real panX: 0
   property real panY: 0
-  function fit() { zoom = 1; panX = 0; panY = 0; }
+  function fit() { hand.still(); zoom = 1; panX = 0; panY = 0; }
   onPageChanged: fit()
   // Enlarges by BY about a point (X, Y from the stage's middle), which stays under the cursor or the fingers, and moves
   // by DX and DY. A side larger than the stage covers it; a smaller one stays in its middle.
@@ -166,6 +167,7 @@ Item {
         clip: true
         contentWidth: width; contentHeight: text.height
         boundsBehavior: Flickable.StopAtBounds
+        Glide { view: wordsFlick }
         TextEdit {
           id: text
           objectName: "text"
@@ -237,11 +239,33 @@ Item {
     property point last
     property bool dragged: false
     function fromMiddle(x, y) { return Qt.point(x - stage.x - stage.width / 2, y - stage.y - stage.height / 2); }
-    onPressed: mouse => { last = Qt.point(mouse.x, mouse.y); dragged = false; }
+    // The picture moved by DX and DY under the fingers or the mouse, which coasts on once they let go (scroll.mjs).
+    property var goingX: Scroll.rest()
+    property var goingY: Scroll.rest()
+    function still() { coast.stop(); goingX = Scroll.rest(); goingY = Scroll.rest(); }
+    function pan(dx, dy, lifted) {
+      coast.stop();
+      if (!lifted) preview.zoomBy(1, 0, 0, dx, dy);
+      goingX = Scroll.wheel(goingX, { pixelY: dx, phased: true, lifted: lifted, now: Date.now() }).state;
+      goingY = Scroll.wheel(goingY, { pixelY: dy, phased: true, lifted: lifted, now: Date.now() }).state;
+      if (lifted) coast.start();
+    }
+    FrameAnimation {
+      id: coast
+      onTriggered: {
+        const x = Scroll.step(hand.goingX, frameTime, Date.now()), y = Scroll.step(hand.goingY, frameTime, Date.now());
+        hand.goingX = x.state; hand.goingY = y.state;
+        const wasX = preview.panX, wasY = preview.panY;
+        preview.zoomBy(1, 0, 0, -x.dy, -y.dy);
+        if ((x.done && y.done) || (preview.panX === wasX && preview.panY === wasY)) hand.still();
+      }
+    }
+    onPressed: mouse => { still(); last = Qt.point(mouse.x, mouse.y); dragged = false; }
+    onReleased: if (dragged) pan(0, 0, true)
     onPositionChanged: mouse => {
       if (!dragged && Math.hypot(mouse.x - last.x, mouse.y - last.y) < 6) return;
       dragged = true;
-      preview.zoomBy(1, 0, 0, mouse.x - last.x, mouse.y - last.y);
+      pan(mouse.x - last.x, mouse.y - last.y, false);
       last = Qt.point(mouse.x, mouse.y);
     }
     onClicked: mouse => {
@@ -254,13 +278,14 @@ Item {
     }
     onWheel: wheel => {
       const at = fromMiddle(wheel.x, wheel.y);
-      const trackpad = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0;
-      if (trackpad && !(wheel.modifiers & Qt.ControlModifier)) preview.zoomBy(1, 0, 0, wheel.pixelDelta.x, wheel.pixelDelta.y);
-      else preview.zoomBy(Math.pow(1.2, wheel.angleDelta.y / 120), at.x, at.y, 0, 0);
+      const trackpad = wheel.phase !== Qt.NoScrollPhase || wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0;
+      if (trackpad && !(wheel.modifiers & Qt.ControlModifier)) { pan(wheel.pixelDelta.x, wheel.pixelDelta.y, wheel.phase === Qt.ScrollEnd); return; }
+      still();
+      preview.zoomBy(Math.pow(1.2, wheel.angleDelta.y / 120), at.x, at.y, 0, 0);
     }
     PinchHandler {
       target: null
-      onScaleChanged: delta => { const at = hand.fromMiddle(centroid.position.x, centroid.position.y); preview.zoomBy(delta, at.x, at.y, 0, 0); }
+      onScaleChanged: delta => { hand.still(); const at = hand.fromMiddle(centroid.position.x, centroid.position.y); preview.zoomBy(delta, at.x, at.y, 0, 0); }
     }
   }
 

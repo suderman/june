@@ -1608,6 +1608,7 @@ Item {
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    Glide { view: flick }
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
     onContentYChanged: {
       if (!page.applyingScroll && page.scrollSlot !== "") { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }

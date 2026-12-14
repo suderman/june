@@ -137,11 +137,13 @@ Item {
       MouseArea { anchors.fill: parent }
 
       Flickable {
+        id: helpFlick
         anchors.fill: parent
         anchors.margins: 14
         contentHeight: helpBody.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        Glide { view: helpFlick }
 
       Column {
         id: helpBody
