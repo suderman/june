@@ -479,21 +479,38 @@ function blockLinks(blocks) {
 	return links;
 }
 
-function sectionRuns(section, path, dir) {
-	section.key = path;
-	// Org's own progress cookie, [2/4] or [50%], is drawn from the items themselves.
-	section.label = section.title.replace(/[ \t]*\[(?:\d+\/\d+|\d+%)\][ \t]*/g, " ").trim();
+// Org's own progress cookie, [2/4] or [50%].
+const COOKIE = /[ \t]*\[(?:\d+\/\d+|\d+%)\][ \t]*/g;
+
+/**
+ * Each of SECTIONS' key under PATH: its titles from the top, a line each, without progress cookies, and a number after a
+ * repeated one. By title and not by place, so what the user left open stays so when a worker adds a section above it.
+ */
+function sectionKeys(sections, path) {
+	const seen = {};
+	return sections.map((s) => {
+		const title = path + s.title.replace(COOKIE, " ").replace(/\s+/g, " ").trim();
+		seen[title] = (seen[title] ?? 0) + 1;
+		return seen[title] > 1 ? title + "\t" + seen[title] : title;
+	});
+}
+
+function sectionRuns(section, key, dir) {
+	section.key = key;
+	// The cookie is drawn from the items themselves.
+	section.label = section.title.replace(COOKIE, " ").trim();
 	withRuns(section.blocks, dir);
 	const stats = checkStats(section.blocks, section.children);
 	section.done = stats.done;
 	section.all = stats.all;
-	section.children.forEach((child, i) => sectionRuns(child, path + "/" + i, dir));
+	const keys = sectionKeys(section.children, key + "\n");
+	section.children.forEach((child, i) => sectionRuns(child, keys[i], dir));
 	return section;
 }
 
 /**
  * Everything a task's page draws from its heading TEXT, in one call for the phone's QuickJS: readHeading's parts with
- * inline runs on every paragraph, list item and table cell, each section's key (its path of indexes, for keeping what
+ * inline runs on every paragraph, list item and table cell, each section's key (sectionKeys, for keeping what
  * is open) and checklist progress, Dialog as dialogThread's thread with each message's text read into blocks, and
  * planningLabels, each planning stamp in words relative to TODAY (YYYY-MM-DD). USER is the user's name and ROSTER the
  * clankers [{ slug, name, harness }]. DIR, the heading's Org file's folder, is where its relative file: links start
@@ -511,7 +528,8 @@ export function taskPage(text, user, roster, today, dir) {
 	const at = h.sections.findIndex((s) => s.level === h.level + 1 && s.title === "Sessions" && !s.state);
 	h.sessionSection = at >= 0 ? sectionRuns(h.sections.splice(at, 1)[0], "sessions", dir) : null;
 	h.sessionLinks = h.sessionSection ? blockLinks(h.sessionSection.blocks) : [];
-	h.sections.forEach((s, i) => sectionRuns(s, String(i), dir));
+	const keys = sectionKeys(h.sections, "");
+	h.sections.forEach((s, i) => sectionRuns(s, keys[i], dir));
 	const all = checkStats(h.body, h.sections);
 	h.done = all.done;
 	h.all = all.all;

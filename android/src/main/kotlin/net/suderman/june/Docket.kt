@@ -173,6 +173,16 @@ internal object LastViews {
     operator fun set(key: String, view: String) { views[key] = view }
 }
 
+/** The sections left open on each task's desk, by the task's key; a task with none has no entry. */
+internal object OpenSections {
+    private fun prefs(context: android.content.Context) = context.getSharedPreferences("sections", android.content.Context.MODE_PRIVATE)
+    fun of(context: android.content.Context, key: String): Set<String> = prefs(context).getStringSet(key, null)?.toSet() ?: emptySet()
+    fun keep(context: android.content.Context, key: String, open: Set<String>) {
+        if (open == of(context, key)) return
+        prefs(context).edit().apply { if (open.isEmpty()) remove(key) else putStringSet(key, open) }.apply()
+    }
+}
+
 /**
  * What a page keeps for itself (its view, its places, a draft and its files) goes by the key it opened under, so an
  * edit that gives the task a new key (an ID, from the daemon's answer; Link records the move) leaves the page as it was.
@@ -1077,9 +1087,12 @@ private fun AssignSheet(
 private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit, onCopy: (String, String) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
-    var closed by rememberSaveable(PageSlots.of(key) + "|closed") { mutableStateOf("") }
-    val isOpen = { k: String -> k !in closed.split(',') }
-    val toggle = { k: String -> closed = if (isOpen(k)) "$closed,$k" else closed.split(',').filter { it != k && it.isNotEmpty() }.joinToString(",") }
+    // Sections start folded (Jon, 2026-12-14); the ones opened are kept for the task, under its new key if it moves.
+    val context = LocalContext.current
+    var opened by remember(PageSlots.of(key)) { mutableStateOf(OpenSections.of(context, key)) }
+    LaunchedEffect(key, opened) { OpenSections.keep(context, key, opened) }
+    val isOpen = { k: String -> k in opened }
+    val toggle = { k: String -> opened = if (k in opened) opened - k else opened + k }
     val tick: ((Tick) -> Unit)? = if (readOnly || revision.isEmpty()) null else { x ->
         edit(JSONObject().put("action", "checkbox").put("line", x.line).put("text", x.text).put("checked", x.checked).put("revision", revision), null)
     }
@@ -1106,7 +1119,7 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
                 if (sections.isNotEmpty()) {
                     val anyOpen = rows.any { isOpen(it.section.optString("key")) }
                     Text(if (anyOpen) "Fold all" else "Open all", Modifier.heightIn(min = 44.dp).semantics { role = Role.Button }.clickable {
-                        closed = if (anyOpen) buildList { fun all(s: JSONObject) { add(s.optString("key")); s.optJSONArray("children").objects().forEach(::all) }; sections.forEach(::all) }.joinToString(",") else ""
+                        opened = if (anyOpen) emptySet() else buildSet { fun all(s: JSONObject) { add(s.optString("key")); s.optJSONArray("children").objects().forEach(::all) }; sections.forEach(::all) }
                     }.padding(horizontal = 4.dp, vertical = 12.dp), style = t.label.copy(color = p.pageInk, textDecoration = TextDecoration.Underline))
                 }
             }

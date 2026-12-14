@@ -296,16 +296,17 @@ Item {
   }
   Timer { id: replyCopiedTimer; interval: 1500; onTriggered: page.replyCopied = false }
   readonly property bool hasDialog: org !== null ? org.dialog !== null : (detail?.dialog ?? []).length > 0
-  // The Task view's rows: the heading's text, then each section (closed ones keep their children out), and the
-  // checklist items among them, which the keyboard steps through.
-  property var closedSections: ({})
+  // The Task view's rows: the heading's text, then each section (folded ones keep their children out), and the
+  // checklist items among them, which the keyboard steps through. Sections start folded (Jon, 2026-12-14); the ones the
+  // user opened, by key, are kept for each task by the shell (THREADS, shell.qml openSections).
+  property var openSections: ({})
   readonly property var taskRows: {
     const out = [];
     if (org === null) return out;
     for (const b of org.body ?? []) out.push({ type: "block", depth: 0, block: b });
     const walk = (s, depth) => {
       out.push({ type: "head", depth: depth, section: s });
-      if (closedSections[s.key]) return;
+      if (!openSections[s.key]) return;
       for (const b of s.blocks ?? []) out.push({ type: "block", depth: depth + 1, block: b });
       for (const c of s.children ?? []) walk(c, depth + 1);
     };
@@ -470,7 +471,8 @@ Item {
   // top while they are; the place is put back once they are laid out, and the cursor's row kept in view.
   function toggleSection(key) {
     const y = flick.contentY;
-    const c = Object.assign({}, closedSections); c[key] = !c[key]; closedSections = c;
+    const o = Object.assign({}, openSections); if (o[key]) delete o[key]; else o[key] = true; openSections = o;
+    threads?.keepSections?.(detail?.key ?? "", o);
     flick.contentY = y;
     Qt.callLater(() => {
       flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height));
@@ -666,6 +668,7 @@ Item {
       const memo = Object.assign({}, scrollMemo); for (const v of page.views) if (memo[was + "|" + v] !== undefined) memo[k + "|" + v] = memo[was + "|" + v]; scrollMemo = memo;
       if (scrollSlot === was + "|" + view) scrollSlot = k + "|" + view;
       if (sent !== null && sent.key === was) sent = Object.assign({}, sent, { key: k });
+      threads?.keepSections?.(k, openSections);
       slideKey = k;
       lastDetailKey = k;
       return;
@@ -680,7 +683,7 @@ Item {
       changing = false; stateKeys = false; assignOpen = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
       // Every task opens with its ticket open, until its view is scrolled (followFold).
       folded = false;
-      closedSections = ({});
+      openSections = threads?.openSections?.[k] ?? ({});
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
       // (Read from the detail itself: this handler can run before the asked binding catches up.)
       view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : page.home);
@@ -1671,7 +1674,7 @@ Item {
                 role: row.modelData.depth === 0 ? "row" : "meta"
                 font.weight: Font.Bold
                 elide: Text.ElideRight
-                text: (page.closedSections[row.modelData.section?.key] ? "▸ " : "▾ ") + ((row.modelData.section?.state ?? "") !== "" ? row.modelData.section.state + " " : "") + (row.modelData.section?.label ?? "")
+                text: (page.openSections[row.modelData.section?.key] ? "▾ " : "▸ ") + ((row.modelData.section?.state ?? "") !== "" ? row.modelData.section.state + " " : "") + (row.modelData.section?.label ?? "")
                 color: Theme.pageInk
               }
               Words {

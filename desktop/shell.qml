@@ -490,6 +490,24 @@ ShellRoot {
     terminalFontSize = size;
     terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
   }
+  // The sections the user left open on each task's desk (TaskDetail), by task then section key; kept across restarts,
+  // for the 200 tasks touched last.
+  property var openSections: ({})
+  FileView {
+    id: sectionPrefs
+    __printErrors: false
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/sections.json"
+    onLoaded: { try { root.openSections = JSON.parse(text()) ?? ({}); } catch (e) {} }
+  }
+  function keepSections(task, open) {
+    if (task === "" || (openSections[task] === undefined && Object.keys(open).length === 0)) return;
+    const all = Object.assign({}, openSections);
+    delete all[task];
+    if (Object.keys(open).length > 0) all[task] = open;
+    for (const old of Object.keys(all).slice(0, -200)) delete all[old];
+    openSections = all;
+    sectionPrefs.setText(JSON.stringify(all) + "\n");
+  }
   // The device token, read afresh for each terminal stream's hello.
   function terminalToken() { tokenFile.reload(); return tokenFile.text().trim(); }
   // The module could not load: Herdr from now on.

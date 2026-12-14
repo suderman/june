@@ -259,9 +259,13 @@ test("planning stamps read as words, keeping times, ranges, repeats and warnings
 	assert.deepEqual(page.planningLabels, { scheduled: "tomorrow 09:00 · every week", deadline: "Dec 19 · warns 2 days ahead" });
 	// Without the boards' day the date still reads, by its weekday.
 	assert.equal(taskPage(DELEGATED, "Jon", ROSTER).planningLabels.scheduled, "Tue 09:00 · every week");
-	// Sessions goes to the sessions view with Dialog; the Task view keeps the other sections, keyed as before.
+	// Sessions goes to the sessions view with Dialog; the Task view keeps the other sections, keyed by title.
 	assert.deepEqual(page.sections.map((s) => s.title), ["Scope", "Checklist [2/4]", "Findings", "Prototype"]);
-	assert.deepEqual(page.sections.map((s) => s.key), ["0", "1", "2", "3"]);
+	assert.deepEqual(page.sections.map((s) => s.key), ["Scope", "Checklist", "Findings", "Prototype"]);
+	// A key is its titles from the top, numbered when repeated, so it stays when a section is added above.
+	const keyed = (text) => { const out = []; const walk = (s) => { out.push(s.key); s.children.forEach(walk); }; taskPage(text, "Jon", ROSTER).sections.forEach(walk); return out; };
+	assert.deepEqual(keyed("* TODO A\n** Plan [1/2]\n*** Notes\n** Notes\n** Notes\n"), ["Plan", "Plan\nNotes", "Notes", "Notes\t2"]);
+	assert.deepEqual(keyed("* TODO A\n** New\n** Plan [2/2]\n*** Notes\n"), ["New", "Plan", "Plan\nNotes"]);
 	assert.equal(page.sessionSection.title, "Sessions");
 	assert.deepEqual(page.sessionLinks.map((l) => [l.text, l.target]), [["pi@cog/2026-12-03T1012", "herdr:cog/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@t9"], ["claude@kit/2026-12-04T2148", "herdr:kit/claude:8419644e-636d-490b-bec0-3c28856a68a5@t2q"]]);
 	// Only the heading's own Sessions, without a state; a deeper or TODO one stays a section.
