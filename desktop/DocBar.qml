@@ -25,13 +25,13 @@ Rectangle {
   border.width: 1
 
   readonly property var tools: [
-    { name: "sections", tip: "Open all sections", d: "M7 9l5-5 5 5M7 15l5 5 5-5" },
+    { name: "sections", tip: "Open all sections (S-Tab)", d: "M7 9l5-5 5 5M7 15l5 5 5-5" },
     { name: "task", tip: "Open this task's sheet (T)", d: "M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5ZM8.5 12.5l2.5 2.5 4.5-5.5" },
     { name: "editor", tip: "Open in the Editor (e)", d: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" },
     { name: "home", tip: "Back to the task (X)", d: "M5 5l14 14M19 5L5 19" },
   ]
   function can(name) { return bar.able.indexOf(name) >= 0; }
-  function tipOf(t) { return t.name === "sections" && bar.allOpen ? "Fold all sections" : t.name === "editor" && bar.editorNote !== "" ? bar.editorNote : t.tip; }
+  function tipOf(t) { return t.name === "sections" && bar.allOpen ? "Fold all sections (S-Tab)" : t.name === "editor" && bar.editorNote !== "" ? bar.editorNote : t.tip; }
   function pathOf(t) { return t.name === "sections" && bar.allOpen ? "M7 4l5 5 5-5M7 20l5-5 5 5" : t.d; }
 
   component Glyph: Shape {
