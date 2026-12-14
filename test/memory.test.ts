@@ -554,13 +554,14 @@ test("the nightly reflection waits while Alex is still talking, and refuses a da
 	const soul = join(tmp.dir, "SOUL.org");
 	const journal = join(tmp.dir, "JOURNAL.org");
 	await writeFile(soul, "* June\nBe observant.\n");
-	// A window open now, whatever the hour the test runs, and the day it looks back on.
+	// A window that opens ten minutes from now, whatever the hour the test runs, and the day it looks back on. It is
+	// shut while Alex speaks: before that the night may rightly start, and on a slow machine it would.
 	let clock = Date.now();
 	const at = () => new Date(clock);
 	const hhmm = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, "0")}:${String(new Date(ms).getMinutes()).padStart(2, "0")}`;
 	const reflection = { enabled: true, quietMinutes: 60, recentDays: 3, periods: [] };
-	const rhythm = { wake: hhmm(clock + 3 * 3_600_000), quiet: "22:00", sleep: hhmm(clock - 60_000) };
-	const date = dayFor(at(), { start: rhythm.sleep, end: rhythm.wake })!;
+	const rhythm = { wake: hhmm(clock + 3 * 3_600_000), quiet: "22:00", sleep: hhmm(clock + 10 * 60_000) };
+	const date = dayFor(new Date(clock + 15 * 60_000), { start: rhythm.sleep, end: rhythm.wake })!;
 	const text = `#+TITLE: June's journal\n\n* ${date.slice(0, 4)}\n** ${date.slice(0, 7)}\n*** ${date}\n**** 18:04 Meeting Biscuit\nAlex shared a photo of Biscuit.\n`;
 	await writeFile(journal, text);
 	const faux = fauxProvider();
@@ -577,6 +578,7 @@ test("the nightly reflection waits while Alex is still talking, and refuses a da
 	});
 	t.after(() => daemon.close());
 	await ask(tmp.paths.socket, "still up");
+	clock += 15 * 60_000;
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(faux.state.callCount, 1, "no reflection while Alex has spoken in the last hour");
 	clock += 61 * 60_000;

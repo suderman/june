@@ -3323,7 +3323,23 @@ inherits the lock, and the lock goes when that process or Emacs ends."
     (if (not (string-search "held" output))
         (progn (when (process-live-p holder) (delete-process holder)) nil)
       (unwind-protect (funcall function)
-        (when (process-live-p holder) (delete-process holder))))))
+        (org-dispatch--release-lock holder)))))
+
+(defun org-dispatch--release-lock (holder)
+  "Let the lock go: end HOLDER, the flock holding it, and wait until it has.
+Killing it returned before it died, so on a busy machine the next edit, which
+may not wait, found the lock still held.  Closing its input ends it in turn
+\(cat, sh, then flock), and the lock is free once it is gone."
+  (when (process-live-p holder)
+    (ignore-errors (process-send-eof holder))
+    (let ((deadline (+ (float-time) 5)))
+      (while (and (process-live-p holder) (< (float-time) deadline))
+        (accept-process-output holder 0.05)))
+    (when (process-live-p holder)
+      (delete-process holder)
+      (let ((deadline (+ (float-time) 2)))
+        (while (and (process-live-p holder) (< (float-time) deadline))
+          (accept-process-output nil 0.05))))))
 
 (defun org-dispatch-run ()
   "One dispatcher pass.

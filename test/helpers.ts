@@ -212,7 +212,8 @@ export function lines(items: readonly ViewItem[], user = "alex"): string[] {
 export async function until(check: () => boolean | Promise<boolean>, ms = 20_000): Promise<void> {
 	const end = Date.now() + ms;
 	while (!(await check())) {
-		if (Date.now() > end) throw new Error("timed out waiting");
+		// Named by its condition, since a test can wait several times and CI logs carry no line for it.
+		if (Date.now() > end) throw new Error(`timed out waiting for ${String(check).replace(/\s+/g, " ").slice(0, 160)}`);
 		await new Promise((r) => setTimeout(r, 20));
 	}
 }

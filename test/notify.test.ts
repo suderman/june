@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -146,6 +146,10 @@ test("a heartbeat that speaks alerts where the user last spoke; a quiet one aler
 		fauxAssistantMessage("Clinic in an hour."),
 		fauxAssistantMessage("QUIET"),
 	]);
+	// A beat was just taken, so none is due until the clock moves: on a slow machine the first one would otherwise
+	// come before "hi" and take its answer.
+	mkdirSync(tmp.paths.state, { recursive: true });
+	writeFileSync(join(tmp.paths.state, "heartbeat.json"), `${JSON.stringify({ at: clock.getTime(), lines: [] })}\n`);
 	const daemon = await openTestDaemon({
 		...tmp,
 		faux,
@@ -157,6 +161,7 @@ test("a heartbeat that speaks alerts where the user last spoke; a quiet one aler
 	t.after(() => view.close());
 
 	assert.equal((await ask(tmp.paths.socket, "hi", "h1", "tgm")).text, "hello");
+	clock = new Date(clock.getTime() + 61 * 60_000);
 	await until(() => reply(view.items(), "Heater on soon?") !== undefined, 10_000);
 	assert.equal(reply(view.items(), "Heater on soon?")!.alert, "tgm");
 

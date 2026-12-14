@@ -879,11 +879,13 @@ test("overdue progress resumes once after restart and keeps its original expiry"
 		let daemon = await openTestDaemon({ ...tmp, faux, extensions });
 		t.after(() => daemon.close());
 		const now = Date.now();
-		await daemon.harness.commit((tx) => follow(tx, task, { ...input, queuedAt: now, everyMs: 500, updatesUntil: now + (expired ? 500 : 10_000) }, Number(daemon.root.id)), BG);
+		await daemon.harness.commit((tx) => follow(tx, task, { ...input, queuedAt: now, everyMs: 2_000, updatesUntil: now + (expired ? 500 : 20_000) }, Number(daemon.root.id)), BG);
 		const live = async () => (await daemon.harness.inspect(BG)).tasks.find((task) => task.record.kind === "june.follow")!.record;
 		await until(async () => (await live()).state.status === "sleeping");
 		await daemon.close();
-		await new Promise((resolve) => setTimeout(resolve, 1100));
+		// Past one cadence, so an update is overdue; the next is a whole cadence away, more than a slow machine takes
+		// to restart and check again.
+		await new Promise((resolve) => setTimeout(resolve, 2_500));
 		daemon = await openTestDaemon({ ...tmp, faux, extensions });
 		const reports = async () => (await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow");
 		await until(async () => ((await live()).state.checkpoint as { checks: number }).checks >= 1 && !(await daemon.status()).busy);
