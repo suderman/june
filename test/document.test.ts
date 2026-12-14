@@ -3,6 +3,7 @@ import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { documentFile, markdownSection, orgTarget, readDocument } from "../src/document.ts";
+import { documentOn } from "../src/daemon.ts";
 import { tempDir } from "./helpers.ts";
 
 const ORG = `#+TITLE: Review
@@ -70,4 +71,23 @@ test("an Org file too long for a page comes back as its headings, each a link of
 	assert.equal(found.text, "#+TITLE: Long\nIntro.\n\n- TODO [[file:~/org/p/long.org::*One][One]]\n- [[file:~/org/p/long.org::80005][Same]]\n- [[file:~/org/p/long.org::80006][Same]]\n- [[file:~/org/p/long.org::80007][See the odd one]]");
 	await writeFile(join(h, "org/p/long.md"), "words\n".repeat(80_000));
 	assert.throws(() => at("~/org/p/long.md"), /too long to read here; open it in the Editor/);
+});
+
+test("a repository file is read on the task's host, and the Editor opens this host's copy when there is one", async (t) => {
+	const { tmp, h } = await home();
+	t.after(tmp.cleanup);
+	const was = process.env.HOME;
+	process.env.HOME = h;
+	t.after(() => { process.env.HOME = was; });
+	const asked: string[] = [];
+	const far = { path: "~/src/r/docs/guide.md", dir: "~/src/r/docs", format: "md", text: "# Newer" };
+	const runners = { status: () => [{ host: "kit", capabilities: ["read-document"] }, { host: "cog", capabilities: ["read-media"] }], command: async (host: string) => { asked.push(host); if (host !== "kit") throw new Error("no"); return far; } };
+	const scope = { org: { grep: async () => [] }, orgRoot: join(h, "org"), ownHost: "bot", runners, log: { info() {} } } as unknown as Parameters<typeof documentOn>[2];
+	const there = await documentOn("file:~/src/r/docs/guide.md::#use", "kit", scope);
+	assert.deepEqual([there.host, there.text, there.edit], ["kit", "# Newer", "file:~/src/r/docs/guide.md::#use"]);
+	assert.equal((await documentOn("file:~/src/r/docs/only.md", "kit", scope)).edit, "", "nothing here for the Editor");
+	const here = await documentOn("file:~/org/p/review.org", "kit", scope);
+	assert.deepEqual([here.host, here.edit], ["bot", "file:~/org/p/review.org"], "Org syncs, so this host's copy");
+	assert.deepEqual(asked, ["kit", "kit"], "an older runner is never asked");
+	assert.equal((await documentOn("file:~/src/r/docs/guide.md", "", scope)).host, "bot");
 });

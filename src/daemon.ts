@@ -1401,6 +1401,15 @@ function statSafe(file: string): { size: number } | undefined {
 	}
 }
 
+/** Whether this host has the document at PATH; one too long to read here still opens in the Editor. */
+const servedHere = (path: string) => {
+	try {
+		return documentFile(path) !== undefined;
+	} catch {
+		return true;
+	}
+};
+
 /**
  * The document LINK names (src/document.ts). An Org file's copy here comes first, since Org syncs; any other file's on
  * HOST, where the task ran, then here, then on any other runner. A heading gone from its file is looked for in the
@@ -1430,7 +1439,9 @@ export async function documentOn(link: string, host: string, scope: Pick<Scope, 
 			if (found !== undefined) return here(found);
 		} else if (others.includes(at)) {
 			try {
-				return { ...((await scope.runners!.command(at, "read-document", { path: file.path, search: file.search })) as DocumentRead), host: at, edit: "" };
+				const found = (await scope.runners!.command(at, "read-document", { path: file.path, search: file.search })) as DocumentRead;
+				// The Editor runs here: it opens this host's copy of the same file, when there is one.
+				return { ...found, host: at, edit: servedHere(file.path) ? link : "" };
 			} catch (error) {
 				scope.log.info("document_unavailable", { host: at, error: (error as Error).message.slice(0, 200) });
 			}

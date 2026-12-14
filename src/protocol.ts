@@ -211,8 +211,8 @@ export type Reply =
 	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. `dir` is
 	 * its Org file's folder, from ~ where it can be, which the heading's relative file: links start from. */
 	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; dir: string; stale?: true }
-	/** The document (DocumentRead), the host it was read on, `edit`, the link that opens it in the Editor ("" when the
-	 * Editor's host does not have it), and `task`, a link to the boards' task when the heading read is one. */
+	/** The document (DocumentRead), the host it was read on, `edit`, the link that opens it in the Editor (its own
+	 * host's copy; "" when it has none), and `task`, a link to the boards' task when the heading read is one. */
 	| ({ type: "document"; requestId: string; link: string; host: string; edit: string; task?: string } & DocumentRead)
 	/** `more` says the limit left some out. */
 	| { type: "find"; requestId: string; query: string; results: FoundTask[]; more: boolean }
