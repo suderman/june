@@ -1604,7 +1604,7 @@ Item {
     onHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
     onWidthChanged: page.placeToEnd()
     onMovementStarted: page.settleScroll()
-    WheelHandler { target: null; blocking: false; onWheel: event => { if (event.angleDelta.y > 0) page.unfoldUp(); } }
+    WheelHandler { target: null; blocking: false; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => { if (event.angleDelta.y > 0) page.unfoldUp(); } }
 
     Column {
       id: column

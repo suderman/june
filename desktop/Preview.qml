@@ -36,12 +36,34 @@ Item {
 
   readonly property int maxChars: 200000
 
+  // A picture or a PDF's page, enlarged (Jon, 2026-12-14; the phone's Media.kt zoom does the same): `zoom` times its
+  // fitted size, its middle moved by panX and panY from the stage's.
+  readonly property bool zoomable: kind === "picture" || kind === "pdf"
+  readonly property real mostZoom: 8
+  property real zoom: 1
+  property real panX: 0
+  property real panY: 0
+  function fit() { zoom = 1; panX = 0; panY = 0; }
+  onPageChanged: fit()
+  // Enlarges by BY about a point (X, Y from the stage's middle), which stays under the cursor or the fingers, and moves
+  // by DX and DY. A side larger than the stage covers it; a smaller one stays in its middle.
+  function zoomBy(by, x, y, dx, dy) {
+    if (!zoomable || picture.status !== Image.Ready) return;
+    const to = Math.max(1, Math.min(mostZoom, zoom * by));
+    const ratio = to / zoom;
+    const roomX = Math.max(0, (picture.paintedWidth * to - stage.width) / 2);
+    const roomY = Math.max(0, (picture.paintedHeight * to - stage.height) / 2);
+    zoom = to;
+    panX = Math.max(-roomX, Math.min(roomX, x + (panX - x) * ratio + dx));
+    panY = Math.max(-roomY, Math.min(roomY, y + (panY - y) * ratio + dy));
+  }
+
   function show(item) {
     set = item.set ?? [item]; at = item.at ?? 0;
     look(item);
   }
   function look(item) {
-    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null;
+    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; fit();
     if (kind === "artifact") { words = item.text; lit = item.lines ?? null; }
     if (kind === "text") ask(item.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
     if (kind === "pdf") ask(item.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
@@ -86,7 +108,7 @@ Item {
 
   Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.86 }
   // A click on the ground closes it; one on what is shown or the buttons does not.
-  MouseArea { objectName: "ground"; anchors.fill: parent; onClicked: preview.close() }
+  MouseArea { objectName: "ground"; anchors.fill: parent; onClicked: preview.close(); onWheel: wheel => wheel.accepted = true }
 
   // The area what is shown fills, between the buttons and the name.
   Item {
@@ -99,6 +121,7 @@ Item {
     Rectangle {
       anchors.centerIn: picture
       width: picture.paintedWidth; height: picture.paintedHeight
+      scale: preview.zoom
       color: "#ffffff"
       visible: preview.kind === "pdf" && picture.status === Image.Ready
     }
@@ -106,18 +129,16 @@ Item {
     Image {
       id: picture
       objectName: "picture"
-      anchors.fill: parent
+      width: parent.width; height: parent.height
+      x: preview.panX; y: preview.panY
+      scale: preview.zoom
+      mipmap: true
       visible: preview.kind === "picture" || preview.kind === "pdf"
       fillMode: Image.PreserveAspectFit
       asynchronous: true
       source: preview.kind === "picture" ? preview.what.url : preview.kind === "pdf" && preview.pages > 0 ? preview.what.url + "/page/" + preview.page : ""
-      sourceSize.width: 2400
-      sourceSize.height: 2400
-      Item {
-        anchors.centerIn: parent
-        width: picture.paintedWidth; height: picture.paintedHeight
-        MouseArea { anchors.fill: parent }
-      }
+      sourceSize.width: 4096
+      sourceSize.height: 4096
     }
 
     Rectangle {
@@ -202,6 +223,45 @@ Item {
     elide: Text.ElideMiddle
     text: preview.open ? (preview.stepping && preview.kind !== "picture" ? (preview.at + 1) + " of " + preview.set.length + "  ·  " : "") + (preview.what.name ?? "") + (preview.kind === "pdf" && preview.pages > 0 ? "  ·  page " + preview.page + " of " + preview.pages : "") : ""
     font.family: Theme.caption; font.pixelSize: 15; color: "#ffffff"
+  }
+
+  // The picture's hand, over the whole window and under the buttons: the mouse wheel zooms at the cursor, a trackpad's
+  // pinch too, its two-finger scroll moves the picture (zooming with Ctrl), a drag moves it, and a double click goes in
+  // and back out. A click beside a fitted picture closes, as one on the ground does.
+  MouseArea {
+    id: hand
+    objectName: "hand"
+    anchors.fill: parent
+    visible: preview.zoomable
+    cursorShape: preview.zoom === 1 ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+    property point last
+    property bool dragged: false
+    function fromMiddle(x, y) { return Qt.point(x - stage.x - stage.width / 2, y - stage.y - stage.height / 2); }
+    onPressed: mouse => { last = Qt.point(mouse.x, mouse.y); dragged = false; }
+    onPositionChanged: mouse => {
+      if (!dragged && Math.hypot(mouse.x - last.x, mouse.y - last.y) < 6) return;
+      dragged = true;
+      preview.zoomBy(1, 0, 0, mouse.x - last.x, mouse.y - last.y);
+      last = Qt.point(mouse.x, mouse.y);
+    }
+    onClicked: mouse => {
+      const at = fromMiddle(mouse.x, mouse.y);
+      if (!dragged && preview.zoom === 1 && (Math.abs(at.x) > picture.paintedWidth / 2 || Math.abs(at.y) > picture.paintedHeight / 2)) preview.close();
+    }
+    onDoubleClicked: mouse => {
+      const at = fromMiddle(mouse.x, mouse.y);
+      if (preview.zoom > 1) preview.fit(); else preview.zoomBy(2.5, at.x, at.y, 0, 0);
+    }
+    onWheel: wheel => {
+      const at = fromMiddle(wheel.x, wheel.y);
+      const trackpad = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0;
+      if (trackpad && !(wheel.modifiers & Qt.ControlModifier)) preview.zoomBy(1, 0, 0, wheel.pixelDelta.x, wheel.pixelDelta.y);
+      else preview.zoomBy(Math.pow(1.2, wheel.angleDelta.y / 120), at.x, at.y, 0, 0);
+    }
+    PinchHandler {
+      target: null
+      onScaleChanged: delta => { const at = hand.fromMiddle(centroid.position.x, centroid.position.y); preview.zoomBy(delta, at.x, at.y, 0, 0); }
+    }
   }
 
   Row {
