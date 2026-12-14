@@ -305,8 +305,6 @@ Prevent retries from applying the same delivery twice without changing the provi
   later.
 - Add a dated `Progress YYYY-MM-DD` section only for multi-session work,
   handoffs, or chronology that helps continuation.
-- Insert new sections above `** Dialog` when an older heading has one; Dialog
-  stays last.
 - Capture independent follow-ups as separate first-level `TODO` headings.
 - Keep paths, commands, issue links, pull requests, and commit hashes that make
   the thread easier to resume. Keep failed hypotheses only when they prevent
@@ -413,7 +411,7 @@ unattended, as it stops at its trust prompt in each new snapshot),
 `REVIEW_CHECKS` the agent checks, and `REVIEW_HUMAN` the human checks,
 separated by semicolons. Only Jon sets these, or June at his request. A task may sit at
 any level, such as under a heading in a `~/org/life` file; its `Sessions`
-section, and an older task's `Dialog`, are always one level below it.
+section is always one level below it.
 
 The dispatcher sets `PROG` and an `:auto:` tag when it launches; the agent ends
 at `EVAL`, `ASK` (a question for Jon: EVAL with `ASKED`), `HOLD` (waiting on
@@ -453,8 +451,9 @@ reaches 0 the agent must use `ASK` or `HOLD`.
   timestamp. `org-dispatch` and `org-edit` write these entries, flattening
   line breaks and capping each at 2,000 characters; older ones move to
   `archive.org` with the task's run log. Never write or edit them by hand.
-  An older task may also have a `** Dialog` section, last in the heading;
-  leave it as it is. Read both before working on the task.
+  Read them before working on the task. Tasks no longer have a `** Dialog`
+  section: what they held moved to the LOGBOOK on 2026-12-14, each whole in
+  the task's run log in `archive.org`.
 - The body of a repeating task is standing instructions. Do not add `Scope`,
   `Checklist`, or other sections to it; each run is logged in `:LOGBOOK:`.
 

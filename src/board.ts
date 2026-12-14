@@ -42,7 +42,7 @@ function identity(dir: string): string | undefined {
 	}
 }
 
-/** A Dialog entry: who wrote it (Jon, Agent, June, Dispatcher), the Org timestamp it carries, and what it says. */
+/** An entry of what was said about a task, a LOGBOOK line: who wrote it (Jon, Agent, June, Dispatcher), the Org timestamp it carries, and what it says. */
 export type DialogEntry = { who: string; at?: string; text: string };
 
 /** One Org heading. `file` is relative to the Org root; `key` is id:UUID, else FILE::*Outline/Path/Title. */
@@ -134,7 +134,7 @@ export type Need = { level: 1 | 2; kind: "blocked" | "asks" | "review"; task?: s
 
 export type Agents = {
 	generatedAt: number;
-	/** How the user signs their Dialog entries, so clients quote the others. */
+	/** How the user signs what they say about a task, so clients quote the others. */
 	user: string;
 	hosts: Host[];
 	workers: Worker[];
@@ -319,7 +319,7 @@ function shapeTask(key: string, t: any, root: string): Task {
 	});
 }
 
-/** Dialog's list items, `- Who [timestamp]: text`, with indented continuation lines joined to the entry above. */
+/** What was said, as the agenda export gives it: lines `- Who [timestamp]: text`, oldest first (indented continuation lines, which older records had, join the entry above). */
 export function parseDialog(text: string): DialogEntry[] {
 	const entries: DialogEntry[] = [];
 	for (const line of text.split("\n")) {

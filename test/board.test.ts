@@ -203,7 +203,7 @@ function stamp(days: number, time = "", open = "<", close = ">"): string {
 	return `${open}${at.toISOString().slice(0, 10)} ${weekday}${time ? ` ${time}` : ""}${close}`;
 }
 
-test("the Emacs export follows Org's agenda and reads tasks, AUTO defaults, Dialog and sessions", { skip: !hasEmacs }, async (t) => {
+test("the Emacs export follows Org's agenda and reads tasks, AUTO defaults, what was said and sessions", { skip: !hasEmacs }, async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
@@ -233,15 +233,12 @@ SCHEDULED: ${stamp(1, "23:30")}
 :ID: 5b0c6c4e-1111-4222-8333-444455556666
 :END:
 :LOGBOOK:
+- Agent [2026-11-18 Wed 15:40]: Which branch? Main or release.
 - State "HOLD"       from "PROG"       [2026-11-18 Wed 15:40] \\\\
   Which branch should it use?
 :END:
 ** Sessions
 - [[herdr:kit/claude:${SESSION}@t9][claude@kit]]
-
-** Dialog
-- Agent [2026-11-18 Wed 15:40]: Which branch?
-  Main or release.
 
 * EVAL Review of the waiting task
 :PROPERTIES:
@@ -273,7 +270,7 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.deepEqual([byTitle["Queued work"]!.host, byTitle["Queued work"]!.agent], ["cog", "claude"]);
 	const hold = byTitle["Waiting for Alex"]!;
 	assert.equal(hold.key, "id:5b0c6c4e-1111-4222-8333-444455556666");
-	assert.deepEqual(hold.dialog, [{ who: "Agent", at: "[2026-11-18 Wed 15:40]", text: "Which branch?\nMain or release." }]);
+	assert.deepEqual(hold.dialog, [{ who: "Agent", at: "[2026-11-18 Wed 15:40]", text: "Which branch? Main or release." }]);
 	assert.deepEqual(hold.sessions, [`herdr:kit/claude:${SESSION}@t9`]);
 	// The time of its LOGBOOK entry; its zone is Emacs's, whose tzdata may differ from Node's.
 	const { at: heldAt, ...held } = hold.headline!;

@@ -14,7 +14,7 @@ is finished or you need Jon.
 
 - Load and follow =project-org-tasks= for the task record. These rules take
   precedence where they differ.
-- Read the whole heading before acting. What Jon, June, the dispatcher and earlier workers said about the task is in its =LOGBOOK=, an entry a line, newest first; an older task may also have a =Dialog= section, read before the =LOGBOOK=.
+- Read the whole heading before acting. What Jon, June, the dispatcher and earlier workers said about the task is in its =LOGBOOK=, an entry a line, newest first.
 - The dispatcher already set the heading to PROG and linked this session. Do
   not change the TODO state by editing the file; use the commands below.
 - Never set an existing heading to AUTO, and never set REVIEW, REVIEWER, REVIEW_CHECKS or REVIEW_HUMAN: who reviews the work is Jon's choice. Only =org-dispatch retry= returns this task to AUTO, and only when offered below. Creating new tasks with =org-dispatch plan= is allowed only when Jon explicitly requested that plan, not for autonomous follow-ups.

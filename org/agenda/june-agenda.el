@@ -30,7 +30,7 @@
 (defconst june-agenda-closed-days 7
   "DONE headings closed within this many days are exported.")
 (defconst june-agenda-dialog-max 20000
-  "Characters of a Dialog section exported; longer ones keep their end.")
+  "Characters of what was said exported; longer keeps its end.")
 (defconst june-agenda-herdr
   "herdr:[a-z0-9-]+/[a-z]+:[0-9a-f-]\\{36\\}\\(?:@[A-Za-z0-9:]+\\)?")
 
@@ -57,14 +57,11 @@
       (cdr bounds)))))
 
 (defun june-agenda--said ()
-  "What was said about this entry, oldest first, as Dialog's lines: its old
-Dialog section, then the words in its LOGBOOK (`org-dispatch--words')."
-  (let ((old (june-agenda--section "Dialog"))
-        (new (mapconcat (lambda (w) (format "- %s %s: %s" (plist-get w :who) (plist-get w :at) (plist-get w :words)))
-                        (reverse (org-dispatch--log-words)) "\n")))
-    (cond ((and old (not (string-empty-p new))) (concat old "\n" new))
-          ((not (string-empty-p new)) new)
-          (t old))))
+  "What was said about this entry, oldest first, as lines \"- WHO [STAMP]: WORDS\"
+from its LOGBOOK (`org-dispatch--log-words'), or nil."
+  (let ((said (mapconcat (lambda (w) (format "- %s %s: %s" (plist-get w :who) (plist-get w :at) (plist-get w :words)))
+                         (reverse (org-dispatch--log-words)) "\n")))
+    (unless (string-empty-p said) said)))
 
 (defun june-agenda--sessions ()
   "herdr: links in this entry's subtree, in order, without repeats."

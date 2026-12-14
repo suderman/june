@@ -708,7 +708,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                  (task (list :id id :file file :heading heading :dir (plist-get state :dir)
                              :agent new-harness :model model :card card
                              :repeat (eq (plist-get state :repeat) 1)))
-                 (prompt (format "You are taking over Org task %s (\"%s\") in %s from %s, who could not continue (%s). This is a fresh handoff session. Read the whole Org heading, what its LOGBOOK says and any Dialog, and inspect the workspace (git status, git diff, recent files) before continuing the task."
+                 (prompt (format "You are taking over Org task %s (\"%s\") in %s from %s, who could not continue (%s). This is a fresh handoff session. Read the whole Org heading, what its LOGBOOK says, and inspect the workspace (git status, git diff, recent files) before continuing the task."
                                  id heading file current reason))
                  (space (org-dispatch--space (file-name-base file)))
                  (slug (alist-get 'slug card))
@@ -1069,16 +1069,13 @@ the file fresh so concurrent edits by agents are not overwritten."
           (cons begin (save-excursion (org-end-of-subtree t t) (point))))))))
 
 (defun org-dispatch--append (title text)
-  "Append TEXT to section TITLE of this entry, creating it when needed.
-New sections go before Dialog, which stays last."
+  "Append TEXT to section TITLE of this entry, creating it when needed."
   (save-excursion
     (let ((section (org-dispatch--section-bounds title))
           (stars (org-dispatch--section-stars)))
       (if section
           (goto-char (cdr section))
-        (goto-char (or (and (not (equal title "Dialog"))
-                            (car (org-dispatch--section-bounds "Dialog")))
-                       (save-excursion (org-end-of-subtree t t) (point)))))
+        (goto-char (save-excursion (org-end-of-subtree t t) (point))))
       (skip-chars-backward " \t\n")
       (end-of-line)
       (insert (if section "\n" (format "\n\n%s %s\n" stars title)) text)
@@ -1183,8 +1180,8 @@ with NOTE, moving the Sessions links into it, then trim the log."
 ;; an entry is at most `org-dispatch-word-max' characters, and past
 ;; `org-dispatch-words-keep' entries or `org-dispatch-words-budget'
 ;; characters the older ones go to archive.org, apart from the runs
-;; `org-dispatch-log-keep' counts.  Tasks from before keep their Dialog
-;; section, which every reader still reads, before the LOGBOOK's words.
+;; `org-dispatch-log-keep' counts.  The Dialog sections tasks had before
+;; were moved here on 2026-12-14, each whole in its task's run log too.
 
 (defun org-dispatch--one-line (text &optional whole)
   "TEXT as one line of a LOGBOOK, cut at `org-dispatch-word-max' unless WHOLE."
@@ -1216,23 +1213,9 @@ plists of :who :at :words and their :begin and :end."
       (nreverse words))))
 
 (defun org-dispatch--words ()
-  "What was said about the entry at point, oldest first, as (WHO STAMP WORDS):
-its Dialog section's entries, then its LOGBOOK's."
-  (let ((said nil))
-    (when-let* ((section (org-dispatch--section-bounds "Dialog")))
-      (save-excursion
-        (goto-char (car section))
-        (while (re-search-forward "^- \\([^[\n]+?\\) \\(\\[[^]\n]+\\]\\): \\(.*\\)$" (cdr section) t)
-          (let ((who (match-string-no-properties 1)) (at (match-string-no-properties 2))
-                (words (match-string-no-properties 3)))
-            (forward-line 1)
-            (while (looking-at "^  +\\(\\S-.*\\)$")
-              (setq words (concat words "\n" (match-string-no-properties 1)))
-              (forward-line 1))
-            (push (list who at words) said)))))
-    (dolist (w (reverse (org-dispatch--log-words)))
-      (push (list (plist-get w :who) (plist-get w :at) (plist-get w :words)) said))
-    (nreverse said)))
+  "What was said about the entry at point, oldest first, as (WHO STAMP WORDS)."
+  (mapcar (lambda (w) (list (plist-get w :who) (plist-get w :at) (plist-get w :words)))
+          (reverse (org-dispatch--log-words))))
 
 (defun org-dispatch--user-name ()
   "How the user signs, from June's config (user.name), else Jon."
@@ -1276,11 +1259,6 @@ them all, having no run log to go to."
          id (mapconcat (lambda (w) (buffer-substring-no-properties (plist-get w :begin) (plist-get w :end)))
                        (reverse old) ""))
         (dolist (w old) (delete-region (plist-get w :begin) (plist-get w :end)))))))
-
-(defun org-dispatch--entry (title text)
-  "Format a Dialog entry by TITLE with TEXT, indenting continuation lines."
-  (format "- %s %s: %s" title (org-dispatch--stamp)
-          (replace-regexp-in-string "\n" "\n  " (string-trim text))))
 
 (defun org-dispatch--project-repos (file)
   "Local repository links in FILE's preamble, in either the one-line
@@ -2581,7 +2559,7 @@ project's repository yet, the agent starts in the task file's folder and
              (prompt (org-dispatch--render
                       "task" task `(("DIALOG" . ,(concat
                                                  (when fresh
-                                                   "This is a fresh session, not a native resume. Read the whole Org task, what its LOGBOOK says and any Dialog, before continuing.\n\n")
+                                                   "This is a fresh session, not a native resume. Read the whole Org task and what its LOGBOOK says before continuing.\n\n")
                                                  (org-dispatch--dialog-block task resume))))))
              address)
         (when live
@@ -3451,7 +3429,6 @@ EVAL)."
                (cond
                 (ask nil)
                 ((and (equal todo "DONE") (plist-get task :repeat))
-                 (org-dispatch--remove-section "Dialog")
                  ;; What was said in this run goes with it to the run log.
                  (org-dispatch--trim-words t)
                  (org-dispatch--log-run id "DONE" (plist-get task :todo) note))

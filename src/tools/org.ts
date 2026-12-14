@@ -505,7 +505,7 @@ export function createOrgExtension(config: Config, org = new Org(config.org.root
 			defineTool({
 				name: "org_read_task",
 				description:
-					"Read one Org heading with scope, checklist, dialog, linked Herdr sessions and a revision for guarded dependency removal. Text is capped at 30000 characters; revision covers the full subtree. Read any truncated scope or Dialog before editing. Name it by line number, exact title, or id:UUID.",
+					"Read one Org heading with scope, checklist, what its LOGBOOK says was said, linked Herdr sessions and a revision for guarded dependency removal. Text is capped at 30000 characters; revision covers the full subtree. Read any truncated scope or Dialog before editing. Name it by line number, exact title, or id:UUID.",
 				parameters: obj({
 					file: str({ description: "Path under ~/org, as org_search returns it" }),
 					heading: union([int({ minimum: 1 }), str()]),

@@ -50,14 +50,14 @@ org-conflict sweep [ROOT]   # retire every identical, junk, and contained copy
      as an older TODO state, the unchecked version of a checked item, an
      earlier wording, or an old property value. Drop it.
    - Unique: material the live file lacks, such as a heading, a checklist item,
-     a LOGBOOK or Dialog entry, a note, a verification line, or a later state
+     a LOGBOOK entry, a note, a verification line, or a later state
      or date.
      Keep it.
 3. Merge each unique piece into the live file at the same place in its
    heading, by reading and then editing, so a change made meanwhile makes the
    edit fail instead of being lost. Keep the live file's own newer material.
-   Follow the Org writing rules: one line per paragraph or list item, Dialog
-   last, append-only.
+   Follow the Org writing rules: one line per paragraph or list item, and
+   LOGBOOK entries append-only.
 4. When both sides changed the same item differently and neither is clearly
    later, keep both versions next to each other and say so in your report.
    Never block on it.

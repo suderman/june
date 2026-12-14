@@ -18,8 +18,16 @@ SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
 :MY_OWN:
 :END:
 :LOGBOOK:
+- Pax [2026-12-04 Fri 22:03]: And one more.
+- Pax [2026-12-04 Fri 22:02]: Three things before a real trial: 1. Where should it live?
 - State "EVAL"       from "PROG"       [2026-12-04 Fri 22:02]
+- June [2026-12-04 Fri 21:48]: Pax has it on kit.
 - State "PROG"       from "AUTO"       [2026-12-04 Fri 21:48]
+- Jon [2026-12-04 Fri 21:47]: Handed to pax on kit from June's board.
+- Agent [2026-12-03 Thu 11:58]: Read the SDK and its terms.
+- Dispatcher [2026-12-03 Thu 10:40]: pi ran out of quota (5 hour at 0%); the session continues on another account.
+- Jon [2026-12-03 Thu 10:06]: Handed to gist on cog from June's board.
+- Jon [2026-12-03 Thu 10:05]: Can you look at the SDK?
 :END:
 Jon's idea: hand bounded research to an outside helper.
 See the [[https://example.com/sdk][SDK guide]].
@@ -54,16 +62,6 @@ def turn(session, text):
 ** Sessions
 - [[herdr:cog/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@t9][pi@cog/2026-12-03T1012]]
 - [[herdr:kit/claude:8419644e-636d-490b-bec0-3c28856a68a5@t2q][claude@kit/2026-12-04T2148]]
-** Dialog
-- Jon [2026-12-03 Thu 10:05]: Can you look at the SDK?
-- Jon [2026-12-03 Thu 10:06]: Handed to gist on cog from June's board.
-- Dispatcher [2026-12-03 Thu 10:40]: pi ran out of quota (5 hour at 0%); the session continues on another account.
-- Agent [2026-12-03 Thu 11:58]: Read the SDK and its terms.
-- Jon [2026-12-04 Fri 21:47]: Handed to pax on kit from June's board.
-- June [2026-12-04 Fri 21:48]: Pax has it on kit.
-- Pax [2026-12-04 Fri 22:02]: Three things before a real trial:
-  1. Where should it live?
-- Pax [2026-12-04 Fri 22:03]: And one more.
 `;
 const ROSTER = [{ slug: "pax", name: "Pax", harness: "claude" }, { slug: "gist", name: "Gist", harness: "pi" }];
 
@@ -77,7 +75,7 @@ test("a heading line gives its stars, keyword, priority, title and tags, and onl
 	assert.equal(headingLine("*bold* text"), null);
 });
 
-test("a delegated heading reads into planning, drawer, LOGBOOK, body, sections and Dialog, each once", () => {
+test("a delegated heading reads into planning, drawer, LOGBOOK, body, sections and what was said, each once", () => {
 	const h = readHeading(DELEGATED);
 	assert.equal(h.state, "EVAL");
 	assert.equal(h.priority, "A");
@@ -94,18 +92,20 @@ test("a delegated heading reads into planning, drawer, LOGBOOK, body, sections a
 	assert.deepEqual(h.logbook, [{ to: "EVAL", from: "PROG", at: "[2026-12-04 Fri 22:02]" }, { to: "PROG", from: "AUTO", at: "[2026-12-04 Fri 21:48]" }]);
 	assert.deepEqual(h.body.map((b) => b.kind), ["para"]);
 	assert.equal(h.body[0].text, "Jon's idea: hand bounded research to an outside helper.\nSee the [[https://example.com/sdk][SDK guide]].");
-	// Dialog is split out; the drawer and LOGBOOK never show as body text.
+	// The drawer and LOGBOOK never show as body text.
 	assert.deepEqual(h.sections.map((s) => s.title), ["Scope", "Checklist [2/4]", "Findings", "Prototype", "Sessions"]);
 	assert.equal(JSON.stringify(h.sections).includes(":PROPERTIES:"), false);
 	assert.equal(h.dialog.length, 8);
-	assert.equal(h.dialog[6].text, "Three things before a real trial:\n1. Where should it live?");
+	assert.equal(h.dialog[0].text, "Can you look at the SDK?", "oldest first");
+	assert.equal(h.dialog[6].text, "Three things before a real trial: 1. Where should it live?");
 	assert.deepEqual(h.sessions.map((s) => [s.host, s.harness, s.started]), [["cog", "pi", "2026-12-03 10:12"], ["kit", "claude", "2026-12-04 21:48"]]);
 });
 
-test("Dialog reads as the boards read it, so the page and the board agree", () => {
+test("what was said reads as the boards read it, so the page and the board agree", () => {
 	const h = readHeading(DELEGATED);
-	const section = DELEGATED.slice(DELEGATED.indexOf("** Dialog\n") + "** Dialog\n".length);
-	assert.deepEqual(h.dialog, boardParseDialog(section).map((e) => ({ who: e.who, at: e.at ?? "", text: e.text })));
+	// The agenda export gives the boards the LOGBOOK's words oldest first, a line each (june-agenda--said).
+	const said = DELEGATED.split("\n").filter((l) => /^- [A-Z]\w* \[/.test(l)).reverse().join("\n");
+	assert.deepEqual(h.dialog, boardParseDialog(said).map((e) => ({ who: e.who, at: e.at ?? "", text: e.text })));
 	assert.deepEqual(parseDialog("- loose note\n  more"), [{ who: "", at: "", text: "loose note\nmore" }]);
 });
 
@@ -153,11 +153,10 @@ test("a plain heading or a personal TODO without Dialog, drawer or body reads wi
 	assert.deepEqual(bare.planning, { scheduled: "<2026-12-09 Wed 10:00>" });
 	assert.deepEqual([bare.body, bare.sections, bare.sessions], [[], [], []]);
 	assert.equal(readHeading("no heading here"), null);
-	// A child task titled Dialog with a state is a task, not the conversation; so is a deeper Dialog.
-	assert.equal(readHeading("* TODO A\n** TODO Dialog\n").dialog, null);
-	assert.equal(readHeading("* TODO A\n** Notes\n*** Dialog\n- Jon [2026-12-01 Tue 10:00]: hi").dialog, null);
-	// An empty Dialog section is still there.
-	assert.deepEqual(readHeading("* TODO A\n** Dialog\n").dialog, []);
+	// A section titled Dialog is a section like any other: what was said is in LOGBOOK.
+	const old = readHeading("* TODO A\n** Dialog\n- Jon [2026-12-01 Tue 10:00]: hi");
+	assert.equal(old.dialog, null);
+	assert.deepEqual(old.sections.map((s) => s.title), ["Dialog"]);
 });
 
 test("CRLF text and a drawer without :END: read safely", () => {
@@ -218,8 +217,8 @@ test("every thread item has its own key, even the same change twice in a minute 
 	assert.ok(keys.includes("day|day:2026-12-05#2"), keys.join(" "));
 });
 
-test("a Dialog message's links are found in its lists and tables as well as its paragraphs", () => {
-	const text = "* TODO T\n** Dialog\n- Pax [2026-12-05 Sat 10:00]: Done:\n  - [[file:~/a.org][the notes]]\n  - [[herdr:kit/claude:abc@t1][the session]]\n\n  | see | [[https://example.com][site]] |\n";
+test("a message's links are all found", () => {
+	const text = "* TODO T\n:LOGBOOK:\n- Pax [2026-12-05 Sat 10:00]: Done: [[file:~/a.org][the notes]], [[herdr:kit/claude:abc@t1][the session]] and [[https://example.com][site]].\n:END:\n";
 	const page = taskPage(text, "Jon", ROSTER);
 	const message = page.thread.find((x) => x.kind === "message");
 	assert.deepEqual(message.links.map((l) => l.target), ["file:~/a.org", "herdr:kit/claude:abc@t1", "https://example.com"]);
@@ -321,10 +320,11 @@ test("a relative file: link starts from its heading's Org file folder, so a repl
 	assert.equal(fromHeadingFile("file:../../../../x", "~/a"), "file:~/../../../x", "never above ~ by popping it; the rest stays for the opener to refuse");
 	for (const kept of ["file:/etc/hosts", "file:~/org/x.org", "https://x.y/data/a", "id:abc", "file:"]) assert.equal(fromHeadingFile(kept, dir), kept);
 	assert.equal(fromHeadingFile("file:data/a", ""), "file:data/a", "with no folder it is left as written");
-	const text = "* EVAL Hand off\nSee [[file:notes/a.txt][a]].\n** Scope\nAlso [[file:../b.org][b]].\n** Dialog\n- Jon [2026-12-06 Sun 10:00]: Here.\n  Attached: [[file:data/11/1/a b.png][a b.png]]\n";
+	const text = "* EVAL Hand off\nSee [[file:notes/a.txt][a]].\n** Scope\nAlso [[file:../b.org][b]].\n** Notes\nNone.\n";
+	const said = text.replace("* EVAL Hand off\n", "* EVAL Hand off\n:LOGBOOK:\n- Jon [2026-12-06 Sun 10:00]: Here. Attached: [[file:data/11/1/a b.png][a b.png]]\n:END:\n");
 	const targets = (page) => JSON.stringify(page).match(/"target":"[^"]*"/g);
-	assert.deepEqual(targets(taskPage(text, "Jon", [], "2026-12-06", dir)), ['"target":"file:~/org/work/demo/notes/a.txt"', '"target":"file:~/org/work/b.org"', '"target":"file:~/org/work/demo/data/11/1/a b.png"', '"target":"file:~/org/work/demo/data/11/1/a b.png"']);
-	assert.deepEqual(targets(taskPage(text, "Jon", [], "2026-12-06")), ['"target":"file:notes/a.txt"', '"target":"file:../b.org"', '"target":"file:data/11/1/a b.png"', '"target":"file:data/11/1/a b.png"'], "the Org text itself is unchanged");
+	assert.deepEqual(targets(taskPage(said, "Jon", [], "2026-12-06", dir)), ['"target":"file:~/org/work/demo/notes/a.txt"', '"target":"file:~/org/work/b.org"', '"target":"file:~/org/work/demo/data/11/1/a b.png"', '"target":"file:~/org/work/demo/data/11/1/a b.png"']);
+	assert.deepEqual(targets(taskPage(said, "Jon", [], "2026-12-06")), ['"target":"file:notes/a.txt"', '"target":"file:../b.org"', '"target":"file:data/11/1/a b.png"', '"target":"file:data/11/1/a b.png"'], "the Org text itself is unchanged");
 });
 
 test("a clanker's directives read as Org: headings at their own level, blocks under them, markup as styled text", () => {
@@ -413,7 +413,7 @@ test("a Markdown file reads as the same page: its one title lifted, sections nes
 	assert.equal(documentPage({ format: "md", path: "~/a.md", dir: "~", text: "Plain.\n\n# One\n\n# Two\n" }).title, "a.md");
 });
 
-test("what LOGBOOK records as said joins the thread after old Dialog, and a quoted change is not a change", () => {
+test("what LOGBOOK records as said is the thread, and a quoted change is not a change", () => {
 	const text = `* EVAL Record in LOGBOOK
 :PROPERTIES:
 :ID:       0b5d9a52-1111-4222-8333-444455556666
@@ -429,19 +429,18 @@ test("what LOGBOOK records as said joins the thread after old Dialog, and a quot
 Body.
 
 ** Dialog
-- Agent [2026-12-13 Sun 09:00]: Started.
+- Agent [2026-12-13 Sun 09:00]: Not read any more.
 `;
 	const h = readHeading(text);
 	assert.deepEqual(h.logbook, [{ to: "EVAL", from: "PROG", at: "[2026-12-14 Mon 10:30]" }]);
-	assert.deepEqual(h.dialog.map((e) => `${e.who} ${e.at}`), ["Agent [2026-12-13 Sun 09:00]", "Pax [2026-12-14 Mon 10:30]", "Jon [2026-12-14 Mon 11:00]"]);
-	assert.equal(h.dialog[1].text, 'Done? See State "DONE" from "EVAL" [2026-12-14 Mon 10:00] in the log.');
-	// The section stays out of Task's sections, and the body reads as before.
-	assert.deepEqual(h.sections.map((s) => s.title), []);
+	assert.deepEqual(h.dialog.map((e) => `${e.who} ${e.at}`), ["Pax [2026-12-14 Mon 10:30]", "Jon [2026-12-14 Mon 11:00]"]);
+	assert.equal(h.dialog[0].text, 'Done? See State "DONE" from "EVAL" [2026-12-14 Mon 10:00] in the log.');
+	// An old Dialog section is only a section now, and the body reads as before.
+	assert.deepEqual(h.sections.map((s) => s.title), ["Dialog"]);
 	assert.equal(h.body.length, 1);
 	const thread = taskPage(text, "Jon", ROSTER, "2026-12-14", "").thread;
-	assert.deepEqual(thread.filter((x) => x.kind !== "day").map((x) => x.kind === "event" ? `state ${x.to}` : x.who.name), ["Agent", "state EVAL", "Pax", "Jon"]);
-	// No Dialog section: the LOGBOOK's words are the dialog. None: still null.
-	assert.equal(readHeading(text.replace(/\n\*\* Dialog\n.*\n$/, "\n")).dialog.length, 2);
+	assert.deepEqual(thread.filter((x) => x.kind !== "day").map((x) => x.kind === "event" ? `state ${x.to}` : x.who.name), ["state EVAL", "Pax", "Jon"]);
+	// Nothing said: null.
 	assert.equal(readHeading("* TODO Plain\n:LOGBOOK:\n- State \"TODO\"       from \"PROG\"       [2026-12-14 Mon 10:30]\n:END:\n").dialog, null);
 	// A linked document is read whole, with no dialog taken out of it.
 	assert.equal(readHeading(text, true).dialog, null);

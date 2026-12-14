@@ -1,5 +1,5 @@
 // One Org heading's own text, read for a task's page: its planning, properties drawer, LOGBOOK, body, child sections
-// and Dialog, so the Task, Dialog and Properties views draw the same source. Plain JavaScript that QML, the phone's
+// and what its LOGBOOK says, so the Task, Dialog and Properties views draw the same source. Plain JavaScript that QML, the phone's
 // QuickJS bundle (android/js/june.mjs) and Node all run. It only reads: edits still go through org-edit (see
 // src/board-edit.ts), and Org stays the record. The daemon hands over the subtree's text as org_read_task reads it
 // (src/tools/org.ts read), with the revision the boards carry, so a page knows when its copy is stale.
@@ -183,11 +183,9 @@ function unescapeBlockLine(line) {
 }
 
 /**
- * The heading in TEXT (its subtree, heading line first), read for its page. Child headings nest by level; the direct
- * child named Dialog is split out as `dialog` (null when there is none), and the properties drawer and LOGBOOK as their
- * own fields, so neither shows again among the sections. What LOGBOOK records as said joins `dialog` after the old
- * section's entries, oldest first. WHOLE keeps Dialog a section like any other, as a linked
- * document's reader has it.
+ * The heading in TEXT (its subtree, heading line first), read for its page. Child headings nest by level; the properties
+ * drawer and LOGBOOK are their own fields, so neither shows among the sections. What LOGBOOK records as said is
+ * `dialog`, oldest first (null when nothing was), unless WHOLE, as a linked document's reader has it.
  */
 export function readHeading(text, whole) {
 	const lines = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
@@ -239,24 +237,12 @@ export function readHeading(text, whole) {
 	}
 	const shape = (s) => ({ level: s.level, state: s.state, title: s.title, tags: s.tags, line: s.line, blocks: readBlocks(s.lines), children: s.children.map(shape) });
 	result.body = readBlocks(root.lines);
-	for (const child of root.children) {
-		if (!whole && result.dialog === null && child.level === head.level + 1 && child.title === "Dialog" && !child.state) {
-			result.dialog = parseDialog(dialogText(child));
-			result.dialogLine = child.line;
-		} else result.sections.push(shape(child));
-	}
-	if (!whole && words.length > 0) result.dialog = (result.dialog ?? []).concat(words);
+	for (const child of root.children) result.sections.push(shape(child));
+	if (!whole && words.length > 0) result.dialog = words;
 	const seen = {};
 	const links = String(text ?? "").match(HERDR) ?? [];
 	for (const link of links) if (!seen[link]) { seen[link] = true; result.sessions.push(sessionOf(link, text)); }
 	return result;
-}
-
-/** The Dialog section's own text, its children's too, without its heading line. */
-function dialogText(section) {
-	const out = section.lines.map((l) => l.text);
-	for (const c of section.children) out.push("*".repeat(c.level) + " " + c.title, dialogText(c));
-	return out.join("\n");
 }
 
 /** A Herdr session link: its host and harness, and the label an Org link gives it (agent@host/YYYY-MM-DDTHHMM). */

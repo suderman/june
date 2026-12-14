@@ -35,8 +35,9 @@
     (should-not (org-dispatch--report))
     (org-dispatch--todo "HOLD" "The real headline.")
     (should (equal (plist-get (org-dispatch--report) :text) "The real headline."))
-    (should (= 2 (length (org-dispatch--words))))
-    (should (equal (car (org-dispatch--words)) '("Agent" "[2026-11-01 Sun 09:00]" "Old words.")))))
+    ;; A section titled Dialog is text like any other now, not what was said.
+    (should (= 1 (length (org-dispatch--words))))
+    (should (equal (caar (org-dispatch--words)) "Jon"))))
 
 (ert-deftest record-caps-an-entry-unless-whole ()
   (test-with-record "* TODO Task\n:PROPERTIES:\n:ID: cap\n:END:\n"
@@ -49,23 +50,21 @@
     (org-dispatch--say "June" "  \n ")
     (should (= 2 (length (org-dispatch--words))))))
 
-(ert-deftest record-reads-dialog-then-logbook ()
-  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: read\n:END:\n:LOGBOOK:\n- Jon [2026-12-02 Wed 10:00]: Use kit.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- State \"EVAL\"       from \"PROG\"       [2026-12-01 Tue 10:00] \\\\\n  Asked where.\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Started.\n  A second line.\n- Jon [2026-11-02 Mon 09:00]: Fine.\n"
+(ert-deftest record-reads-logbook-oldest-first ()
+  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: read\n:END:\n:LOGBOOK:\n- Jon [2026-12-02 Wed 10:00]: Use kit.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- State \"EVAL\"       from \"PROG\"       [2026-12-01 Tue 10:00] \\\\\n  Asked where.\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Not read any more.\n"
     (should (equal (org-dispatch--words)
-                   '(("Agent" "[2026-11-01 Sun 09:00]" "Started.\nA second line.")
-                     ("Jon" "[2026-11-02 Mon 09:00]" "Fine.")
-                     ("Ada" "[2026-12-01 Tue 10:00]" "Kit or cog?")
+                   '(("Ada" "[2026-12-01 Tue 10:00]" "Kit or cog?")
                      ("Jon" "[2026-12-02 Wed 10:00]" "Use kit."))))
     ;; A roster worker's name counts as the worker; the user's does not.
     (should (equal (org-dispatch--worker-note) "Kit or cog?"))
     (should (equal (org-dispatch--new-dialog) "- Jon [2026-12-02 Wed 10:00]: Use kit."))
-    ;; The boards get both, oldest first, as Dialog's lines.
+    ;; The boards get it oldest first, a line each.
     (should (equal (june-agenda--said)
-                   "- Agent [2026-11-01 Sun 09:00]: Started.\n  A second line.\n- Jon [2026-11-02 Mon 09:00]: Fine.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- Jon [2026-12-02 Wed 10:00]: Use kit."))))
+                   "- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- Jon [2026-12-02 Wed 10:00]: Use kit."))))
 
 (ert-deftest record-new-words-after-the-workers-last ()
-  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: new\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Which?\n- Jon [2026-11-02 Mon 09:00]: This one.\n"
-    ;; The worker has not spoken in LOGBOOK yet: Jon's Dialog reply is still new.
+  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: new\n:END:\n:LOGBOOK:\n- Jon [2026-11-02 Mon 09:00]: This one.\n- Agent [2026-11-01 Sun 09:00]: Which?\n:END:\n"
+    ;; Jon's reply after the worker's question is new to it.
     (should (equal (org-dispatch--new-dialog) "- Jon [2026-11-02 Mon 09:00]: This one."))
     (org-dispatch--say "Agent" "Done with it.")
     (should-not (org-dispatch--new-dialog))
