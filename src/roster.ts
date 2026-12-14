@@ -104,6 +104,15 @@ export function ownersOf(cards: readonly Card[], file: string): Card[] {
 /** The card named NAME, by its name or slug, ignoring case. */
 export const findCard = (cards: readonly Card[], name: string) => cards.find((c) => c.slug === slugOf(name));
 
+/** The host a task naming NAMES runs on when it sets none: the first usable clanker's among them. A harness name has none. */
+export function impliedHost(cards: readonly Card[], names: readonly (string | undefined)[]): string | undefined {
+	for (const name of names) {
+		const card = name ? findCard(cards, name) : undefined;
+		if (card?.host && !card.problems.length) return card.host;
+	}
+	return undefined;
+}
+
 export const clankersDir = (dataDir: string) => join(dataDir, "clankers");
 
 /**

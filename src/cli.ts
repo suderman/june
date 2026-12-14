@@ -42,6 +42,9 @@ const USAGE = `usage:
                           another task; a harness name (pi, claude, codex, agy) is an unnamed worker on it; the
                           dispatcher passes its host, the harnesses it can start, and --taken, once for each task it
                           gave an agent earlier in its pass; --except skips agents altogether
+  june agents hosts [--json]
+                          the usable clankers and the host each works on; the dispatcher runs a task that names a clanker
+                          but no host there
   june agents owners [--json]
                           the clankers whose card owns files (:OWNS:), with their host and each owned path in full;
                           the dispatcher gives an unassigned task in an owned file to its owners
@@ -1168,6 +1171,7 @@ async function rosterStanding(p: ReturnType<typeof paths>): Promise<import("./ro
 async function agentsCommand(p: ReturnType<typeof paths>, args: string[], json: boolean): Promise<number> {
 	if (args[0] === "pick") return agentsPick(p, args.slice(1).filter((x) => x !== "--explain"), json || args.includes("--explain"));
 	if (args[0] === "owners" && args.length === 1) return agentsOwners(p, json);
+	if (args[0] === "hosts" && args.length === 1) return agentsHosts(p, json);
 	if (args[0] === "record") return agentsRecord(p, args.slice(1));
 	if (args[0] === "leaderboard" || args[0] === "stats") return agentsLeaderboard(p, json);
 	if (args[0] === "history") return agentsHistory(p, args.slice(1), json);
@@ -1452,6 +1456,15 @@ async function agentsHistory(p: ReturnType<typeof paths>, args: string[], json: 
  * `june agents pick NAME... [--explain]`: the candidate to give a task, from names in the user's order: the first one
  * available, unless a later one would otherwise lose quota at a reset within hours. Prints the name alone.
  */
+/** `june agents hosts`: the usable clankers, by slug, and the host each works on. */
+async function agentsHosts(p: ReturnType<typeof paths>, json: boolean): Promise<number> {
+	const { readClankers } = await import("./roster.ts");
+	const hosts = readClankers(p.data).filter((c) => !c.problems.length && c.host).map((c) => [c.slug, c.host!] as const);
+	if (json) console.log(JSON.stringify(Object.fromEntries(hosts)));
+	else for (const [slug, host] of hosts) console.log(`${slug}\t${host}`);
+	return 0;
+}
+
 /** `june agents owners`: the usable clankers that own files, in roster order, with ~ expanded. */
 async function agentsOwners(p: ReturnType<typeof paths>, json: boolean): Promise<number> {
 	const { readClankers } = await import("./roster.ts");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES, rank } from "../src/accounts.ts";
-import { accountBatteries, agyLaunchModel, assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
+import { accountBatteries, agyLaunchModel, assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, impliedHost, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -583,4 +583,12 @@ test("the crew sheet lists every signed-in account in order with its own level, 
 	assert.equal(a3!.weekly, 60);
 	assert.deepEqual(a4, { account: "codex4", spends: "openai 4", usable: false, reason: "no wrapper on PATH; run june accounts apply" });
 	assert.deepEqual(a5, { account: "codex5", spends: "openai 5", usable: false, reason: "no fresh quota" }, "an unread account is listed, unread");
+});
+
+test("a task's host is the first usable clanker's it names; a harness or a broken card has none", () => {
+	const card = (slug: string, host?: string, problems: string[] = []) => ({ name: slug, slug, ...(host ? { host } : {}), instructions: "", problems });
+	const cards = [card("pax", "kit"), card("cid", "cog"), card("bad", "bot", ["no harness"])];
+	assert.equal(impliedHost(cards, ["pi", "Pax", "cid"]), "kit");
+	assert.equal(impliedHost(cards, ["bad", "cid"]), "cog");
+	assert.equal(impliedHost(cards, ["claude", undefined, ""]), undefined);
 });

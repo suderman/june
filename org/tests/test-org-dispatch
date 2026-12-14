@@ -1334,6 +1334,36 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (delete-directory bin t)
       (delete-directory owned t))))
 
+(ert-deftest a-task-naming-a-clanker-but-no-host-runs-on-the-clankers-host ()
+  ;; pax works on cog whatever the default host is; a drawer or tag still wins,
+  ;; and a harness name, with no host of its own, takes the default.
+  (let* ((bin (make-temp-file "june-bin" t))
+         (org-dispatch-june (expand-file-name "june" bin))
+         (file (expand-file-name "clanker-host.org" org-dispatch-root))
+         (org-dispatch--owners 'unread)
+         (org-dispatch--clanker-hosts 'unread)
+         (host (lambda (n drawer &optional tags)
+                 (let ((id (format "00000000-0000-0000-0000-00000000022%d" n)))
+                   (with-temp-file file
+                     (insert (format "* AUTO Task %d%s\n:PROPERTIES:\n:ID: %s\n%s:END:\n" n (or tags "") id drawer)))
+                   (plist-get (org-dispatch--edit file id #'org-dispatch--task) :host)))))
+    (with-temp-file org-dispatch-june
+      (insert "#!/bin/sh\n[ \"$1 $2\" = 'agents hosts' ] && echo '{\"pax\":\"cog\",\"far\":\"nowhere\"}'\n"))
+    (set-file-modes org-dispatch-june #o755)
+    (unwind-protect
+        (progn
+          (should-not (equal (org-dispatch--default-host) "cog"))
+          (should (equal (funcall host 1 ":AGENT: pax\n") "cog"))
+          (should (equal (funcall host 2 ":AGENTS: pi Pax\n") "cog"))
+          (should (equal (funcall host 3 ":AGENT: pax\n:HOST: kit\n") "kit"))
+          (should (equal (funcall host 4 ":AGENT: pax\n" " :kit:") "kit"))
+          (should (equal (org-dispatch--clanker-host '("pi" "pax")) "cog"))
+          (should-not (org-dispatch--clanker-host '("pi")))
+          (should (equal (funcall host 5 ":AGENT: pi\n") (org-dispatch--default-host)))
+          (should (equal (funcall host 6 ":AGENT: far\n") (org-dispatch--default-host))))
+      (delete-directory bin t)
+      (delete-file file))))
+
 (ert-deftest closed-claude-sessions-in-the-shared-store-resume-on-any-account ()
   ;; June's account folders share ~/.claude/projects, so the account-picking
   ;; launcher resumes a closed session there instead of restarting it.

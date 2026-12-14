@@ -9,7 +9,7 @@ import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-sc
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { LAUNCHABLE_HARNESSES } from "../../shared/harnesses.mjs";
 import { type Config, expandHome } from "../config.ts";
-import { type Card, findCard, ownersOf, readClankers } from "../roster.ts";
+import { type Card, findCard, impliedHost, ownersOf, readClankers } from "../roster.ts";
 import { leaderboard, listRuns } from "../runs.ts";
 import { parityFile } from "../run-news.ts";
 import { mirrorFile } from "../runlog.ts";
@@ -316,6 +316,14 @@ export class Dispatch {
 		this.#created = created;
 	}
 
+	/** Where the dispatcher runs the task whose heading TEXT is: its HOST, else its clanker's host, else the default. */
+	#hostIn(text: string): string | undefined {
+		const own = text.split(/\n\*+ /, 1)[0]!;
+		const named = (property: string) => new RegExp(`^[ \\t]*:${property}:[ \\t]+(\\S.*)$`, "m").exec(own)?.[1]?.trim();
+		return named("HOST") ?? impliedHost(rosterCards(this.#config), (named("AGENTS") ?? named("AGENT") ?? "").split(/\s+/))
+			?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
+	}
+
 	/**
 	 * The other dispatch host that owns the task, as this host's copy of Org says, with the task's file; undefined for
 	 * this host's own tasks, without a runner channel, or when the task cannot be read here, which leaves the local path
@@ -325,7 +333,7 @@ export class Dispatch {
 		if (this.#runners === undefined) return undefined;
 		const task = await this.#org.read(file, heading).catch(() => undefined);
 		if (task === undefined) return undefined;
-		const host = /^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
+		const host = this.#hostIn(task.text);
 		if (host === undefined || host === this.#config.herdr.host || !this.#config.dispatch.hosts.includes(host)) return undefined;
 		return { host, file: task.file };
 	}
@@ -641,7 +649,7 @@ export class Dispatch {
 		if (owner) return this.#routed("reassign-task", owner, { heading, revision, key, note: note.trim(), agents: [...agents] });
 		const path = await this.#target(file);
 		const task = await this.#org.read(file, heading);
-		const host = /^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
+		const host = this.#hostIn(task.text);
 		if (host !== this.#config.herdr.host) throw new Error(`The task runs on ${host}; only that host's June or ${user()} can reassign it`);
 		// The dispatcher picks only clankers on its own host, so a card elsewhere would leave the task waiting.
 		for (const name of agents) {

@@ -503,13 +503,20 @@ test("a task's next edit waits for the agenda to be read again, so it sees what 
 	assert.deepEqual(saw, ["TODO", "PROG"], "the second edit saw the first one's state");
 });
 
-test("a reply hands a task with no HOST back to the host its session ran on", async (t) => {
+test("a task with no HOST runs on its clanker's host, and an unnamed harness's reply goes to its session's", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
+	const data = join(tmp.dir, "data");
+	await mkdir(join(data, "clankers", "pax"), { recursive: true });
+	await writeFile(join(data, "clankers", "pax", "CARD.org"), "* Pax\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:END:\nCareful.\n");
 	const calls: string[][] = [];
-	const edits = new TaskEdits(testConfig(tmp.dir, { dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] } }), async (argv) => { calls.push(argv.slice(5)); return "ok\n"; });
+	const edits = new TaskEdits(testConfig(tmp.dir, { dispatch: { hosts: ["kit", "cog", "bot"], host: "bot", agent: "pi", agents: ["pi", "claude"] } }), async (argv) => { calls.push(argv.slice(5)); return "ok\n"; }, undefined, data);
 	const reply = { action: "reply", text: "Go on.", resume: true, expect: "EVAL" } as const;
-	await edits.apply(task({ sessions: ["herdr:cog/claude:abc@t1"] }), reply, "r1");
-	await edits.apply(task({ host: "kit", sessions: ["herdr:cog/claude:abc@t1"] }), reply, "r2");
-	assert.deepEqual(calls.filter((c) => c.includes("AUTO")).map((c) => c[c.indexOf("--host") + 1]), ["cog", "kit"]);
+	const sessions = ["herdr:cog/claude:abc@t1"];
+	await edits.apply(task({ agent: "pax", sessions }), reply, "r1");
+	await edits.apply(task({ sessions }), reply, "r2");
+	await edits.apply(task({ host: "bot", agent: "claude", sessions }), reply, "r3");
+	await edits.apply(task({ agent: "pi" }), reply, "r4");
+	await edits.apply(task(), { action: "assign", agent: "pax" }, "r5");
+	assert.deepEqual(calls.filter((c) => c.includes("AUTO")).map((c) => c[c.indexOf("--host") + 1]), ["kit", "cog", "bot", "bot", "kit"]);
 });

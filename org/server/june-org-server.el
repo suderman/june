@@ -38,7 +38,8 @@
     (org-dispatch--configure-host-routing config))
   ;; Roster file owners are read once per process; read them again for each request.
   (setq org-dispatch--agenda-memo nil
-        org-dispatch--owners 'unread))
+        org-dispatch--owners 'unread
+        org-dispatch--clanker-hosts 'unread))
 
 (defun june-org-server--run (op args)
   "Run OP with ARGS, as the org-edit wrapper or the agenda export would, and return what it printed."

@@ -97,7 +97,7 @@
          (auto (equal state "AUTO"))
          (host (and auto (org-dispatch--resolve
                           "HOST" org-dispatch-hosts
-                          (org-dispatch--default-host))))
+                          (org-dispatch--implied-host))))
          ;; Roster agents, in order, until the dispatcher picks one; else pi or claude.
          (named (and auto (org-dispatch--roster-names)))
          (agent (and auto (not named)

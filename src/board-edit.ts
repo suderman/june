@@ -13,7 +13,7 @@ import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
 import { OrgEditError, type OrgEngine } from "./org-worker.ts";
 import { TaskCommands } from "./task-commands.ts";
-import { findCard, readClankers } from "./roster.ts";
+import { findCard, impliedHost, readClankers } from "./roster.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskEdit =
@@ -81,10 +81,14 @@ export class TaskEdits {
 		return task.agent ?? /^herdr:[^/]+\/([a-z]+):/.exec(last)?.[1] ?? this.#config.dispatch.agent ?? "pi";
 	}
 
-	/** The host a reply hands its task back to: its HOST, else its newest session's, which agentOf may have named. */
-	#sessionHost(task: Task): string {
+	#cardHost(agent: string): string | undefined {
+		return this.#dataDir ? impliedHost(readClankers(this.#dataDir), [agent]) : undefined;
+	}
+
+	/** The host a reply hands its task back to: its HOST, else its clanker's, else (an unnamed harness) its newest session's. */
+	#replyHost(task: Task, agent: string): string {
 		const last = task.sessions.length ? task.sessions[task.sessions.length - 1]! : "";
-		return task.host ?? /^herdr:([^/]+)\//.exec(last)?.[1] ?? this.hostOf(task);
+		return task.host ?? this.#cardHost(agent) ?? /^herdr:([^/]+)\//.exec(last)?.[1] ?? this.hostOf(task);
 	}
 
 	hostOf(task: Task): string {
@@ -114,7 +118,7 @@ export class TaskEdits {
 					return this.#edit("todo", file, heading, edit.state || "NONE", "--expect", from || "NONE", ...(task.protected ? ["--protected"] : []));
 				}
 				case "assign": {
-					const host = edit.host ?? this.hostOf(task);
+					const host = edit.host ?? this.#cardHost(edit.agent) ?? this.hostOf(task);
 					this.#assignable(task, edit.agent, host);
 					// A start time goes in first, so the dispatcher never sees the task AUTO without it.
 					const when = String(edit.when ?? "").trim();
@@ -128,7 +132,7 @@ export class TaskEdits {
 					if (edit.files !== undefined) validateFiles(files);
 					if ((text === "" && files.length === 0) || text.length > 4000) throw new Error("A reply needs words or files, at most 4000 characters");
 					const agent = this.agentOf(task);
-					const host = this.#sessionHost(task);
+					const host = this.#replyHost(task, agent);
 					if (edit.resume && edit.close) throw new Error("A reply either resumes the task or closes it, not both");
 					// The page's state, not this board's: the board may have moved on before the page saw it.
 					const shown = edit.resume || edit.close ? edit.expect : undefined;

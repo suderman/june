@@ -10,7 +10,7 @@ import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
-import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
+import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { SAID_AGENTS, type Said } from "./said.ts";
@@ -803,7 +803,11 @@ export class Boards {
 				const value = await loadAgenda(this.#o.config.org.agendaFiles, this.#o.config.org.root, this.#o.run, this.#o.env, Date.now(), this.#o.org);
 				const protectedFiles = new Set(protectedOf(this.#o.config.org));
 				const zone = this.#o.config.topology?.zone;
+				const cards = this.#o.dataDir ? readClankers(this.#o.dataDir) : [];
 				for (const task of Object.values(value.tasks)) {
+					// A clanker works on its card's host, so a task naming one needs no HOST of its own.
+					const host = task.host ?? impliedHost(cards, (task.agent ?? "").split(/\s+/));
+					if (host) task.host = host;
 					if (protectedFiles.has(task.file)) task.protected = true;
 					if (task.scheduled && task.scheduledAt === undefined) task.scheduledAt = orgTime(task.scheduled, zone);
 				}

@@ -1300,7 +1300,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
 (defun org-dispatch--task ()
   "Describe the entry at point."
   (let* ((host (org-dispatch--resolve "HOST" org-dispatch-hosts
-                                      (or (org-dispatch--owner-host) (org-dispatch--default-host))))
+                                      (org-dispatch--implied-host)))
          (named (org-dispatch--roster-names))
          ;; A roster task's harness is known once June picks its agent.
          (agent (if named (list :value nil)
@@ -1419,6 +1419,36 @@ in an owned file runs where its owner works."
                                       org-dispatch--owners)))
            (host (alist-get 'host owner)))
       (and (stringp host) (member host org-dispatch-hosts) host))))
+
+(defvar org-dispatch--clanker-hosts 'unread
+  "The host each roster agent works on, from `june agents hosts', read once a
+run: an alist of slug symbols and host names.")
+
+(defun org-dispatch--clanker-host (&optional names)
+  "The host of the first roster agent among NAMES, or nil.
+NAMES are by default those the entry at point has in AGENTS or AGENT.
+A dispatcher starts only the agents on its own host, so a task that
+names one and no host runs where that agent works."
+  (let ((names (seq-difference (or names
+                                   (split-string (or (org-entry-get nil "AGENTS") (org-entry-get nil "AGENT") "")))
+                               org-dispatch-agents)))
+    (when names
+      (when (eq org-dispatch--clanker-hosts 'unread)
+        (setq org-dispatch--clanker-hosts
+              (let ((june (executable-find org-dispatch-june)))
+                (when june
+                  (with-temp-buffer
+                    (when (eql 0 (call-process june nil '(t nil) nil "agents" "hosts" "--json"))
+                      (let ((hosts (ignore-errors (json-parse-string (buffer-string) :object-type 'alist))))
+                        (and (listp hosts) hosts))))))))
+      (seq-some (lambda (name)
+                  (car (member (alist-get (intern (downcase name)) org-dispatch--clanker-hosts) org-dispatch-hosts)))
+                names))))
+
+(defun org-dispatch--implied-host ()
+  "The host of the entry at point when neither its drawer nor a tag names one:
+its clanker's, else its file's owner's, else June's default."
+  (or (org-dispatch--clanker-host) (org-dispatch--owner-host) (org-dispatch--default-host)))
 
 (defun org-dispatch--roster-names ()
   "The roster agents the entry at point asks for, in order, or nil.
@@ -1756,7 +1786,11 @@ replaying the same key and spec; missing prerequisites block partial plans."
              (file (org-dispatch--plan-target (alist-get 'file task) agenda))
              (heading (org-dispatch--plan-title (alist-get 'title task)))
              (body (alist-get 'body task))
-             (host (or (alist-get 'host task) (org-dispatch--default-host)))
+             (host (or (alist-get 'host task)
+                       (when-let* ((names (or (append (alist-get 'agents task) nil)
+                                              (ensure-list (alist-get 'agent task)))))
+                         (org-dispatch--clanker-host names))
+                       (org-dispatch--default-host)))
              (agent (or (alist-get 'agent task) (org-dispatch--default "agent" "pi")))
              ;; Roster agents to choose among, in order, written as AGENTS instead.
              (agents (alist-get 'agents task))
