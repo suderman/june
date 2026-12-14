@@ -81,6 +81,12 @@ export class TaskEdits {
 		return task.agent ?? /^herdr:[^/]+\/([a-z]+):/.exec(last)?.[1] ?? this.#config.dispatch.agent ?? "pi";
 	}
 
+	/** The host a reply hands its task back to: its HOST, else its newest session's, which agentOf may have named. */
+	#sessionHost(task: Task): string {
+		const last = task.sessions.length ? task.sessions[task.sessions.length - 1]! : "";
+		return task.host ?? /^herdr:([^/]+)\//.exec(last)?.[1] ?? this.hostOf(task);
+	}
+
 	hostOf(task: Task): string {
 		return task.host ?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0] ?? this.#config.herdr.host;
 	}
@@ -122,7 +128,7 @@ export class TaskEdits {
 					if (edit.files !== undefined) validateFiles(files);
 					if ((text === "" && files.length === 0) || text.length > 4000) throw new Error("A reply needs words or files, at most 4000 characters");
 					const agent = this.agentOf(task);
-					const host = this.hostOf(task);
+					const host = this.#sessionHost(task);
 					if (edit.resume && edit.close) throw new Error("A reply either resumes the task or closes it, not both");
 					// The page's state, not this board's: the board may have moved on before the page saw it.
 					const shown = edit.resume || edit.close ? edit.expect : undefined;

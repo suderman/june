@@ -1953,10 +1953,11 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 		["band:id", "band:emacs", "band:herdr", "ticket", "title", "stub:handTo", "stub:schedule", "stub:deadline", "session:0", "session:1", "entry:0", "reply"]);
 	const stub = K.taskDetailItems({ view: "task", stubs: ["schedule"] }).find(x => x.kind === "stub");
 	assert.deepEqual([stub.opens, stub.group], ["schedule", "ticket"]);
-	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", earlierCount: 1, stateCount: 3, assignable: true, datable: true }), ["ticket", "moveTo", "handTo", "schedule", "deadline", "asked", "entry:0", "reply"]);
+	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", earlierCount: 1, stateCount: 3, assignable: true, datable: true }), ["ticket", "moveTo", "handTo", "schedule", "deadline", "entry:0", "asked", "reply"]);
+	assert.deepEqual(tv({ view: "dialog", hasAsked: true, earlierFold: true }), ["ticket", "earlier", "asked", "reply"]);
 	assert.deepEqual(tv({ view: "task", viewCount: 0 }), ["ticket", "view"]);
 	// An entry's file and session links follow it as stops of their own, named by the entry and their place in it.
-	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", askedLinks: 1, earlierCount: 2, earlierLinks: [0, 2] }), ["ticket", "asked", "link:asked:0", "entry:0", "entry:1", "link:1:0", "link:1:1", "reply"]);
+	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", askedLinks: 1, earlierCount: 2, earlierLinks: [0, 2] }), ["ticket", "entry:0", "entry:1", "link:1:0", "link:1:1", "asked", "link:asked:0", "reply"]);
 	const linkStop = K.taskDetailItems({ view: "dialog", earlierCount: 2, earlierKeys: ["k0", "k1"], earlierLinks: [0, 2] }).find(x => x.key === "link:1:1");
 	assert.deepEqual([linkStop.kind, linkStop.group, linkStop.entry, linkStop.link, linkStop.entryKey], ["link", "view", 1, 1, "k1"]);
 	assert.deepEqual(tv({ view: "task", viewCount: 1, earlierCount: 1, earlierLinks: [3] }), ["ticket", "row:0"]);

@@ -561,6 +561,8 @@ export function pendingTask(task, change, user, busy) {
 			if (!change.landed) t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text, sending: true }]);
 			if (change.resume) t.state = "AUTO";
 			if (change.close) t.state = "DONE";
+			// Either one settles the question, as leaving EVAL does.
+			if (change.resume || change.close) delete t.asked;
 			break;
 		}
 	}
@@ -1648,10 +1650,57 @@ export function undoOf(change, task) {
 	return null;
 }
 
-/** The key of the newest agent entry in DIALOG, or "". */
-function lastAgentEntry(dialog, user) {
-	for (let i = dialog.length - 1; i >= 0; i--) if (dialogKind(dialog[i].who, user) === "agent") return String(i);
+// The boards' own notes in the user's name.
+export const BOARD_EVENT = /^(Handed to|Resumed with) (\S+) on (\S+) from June's board\.$/;
+
+/** The key of what a task that asks is asking in DIALOG: its newest agent's entry, or the dispatcher's when it gave up, or "". */
+function askingEntry(dialog, user) {
+	for (let i = dialog.length - 1; i >= 0; i--) {
+		const kind = dialogKind(dialog[i].who, user);
+		if (kind === "agent" || kind === "dispatcher") return String(i);
+	}
 	return "";
+}
+
+/**
+ * The keys of the user's words in DIALOG that no session has read yet, oldest first: one still being saved, and, while
+ * the task is neither running nor done, those after the last entry by anyone else. The boards' own handoff and resume
+ * notes, written in the user's name, are not words.
+ */
+function waitingEntries(dialog, user, state) {
+	const out = [];
+	for (let i = dialog.length - 1; i >= 0; i--) {
+		if (dialogKind(dialog[i].who, user) !== "user" && !dialog[i].sending) break;
+		if (!dialog[i].sending && (state === "PROG" || state === "DONE")) break;
+		if (!BOARD_EVENT.test(String(dialog[i].text ?? "").trim())) out.unshift(String(i));
+	}
+	return out;
+}
+
+/**
+ * Where the floor's composer sends (Jon, 2026-12-14: the conversation is the session's, with no choice of Dialog).
+ * "say" types into a live session. "resume" saves the words and hands the task back, for a question or a session that
+ * ended: the dispatcher types them into the worker's session if it is still open, else resumes it, and the question is
+ * settled. "note" only keeps them with the task, when there is no session to answer or the task's state takes no
+ * handoff. WHO is the clanker meant and HINT says what sending does, "" when it only speaks.
+ */
+function answerPlan(task, threads, agent) {
+	const asked = task.asked !== undefined;
+	const live = threads.some((t) => t.live);
+	if (live && !asked) return { how: "say", who: "", hint: "" };
+	const last = threads[0];
+	const who = agent || last?.agent || "";
+	const state = task.state ?? "";
+	if ((threads.length > 0 || asked) && who && nextStates(state, task.protected === true).includes("AUTO")) {
+		const host = task.host || last?.host || "";
+		return { how: "resume", who, hint: `Sending hands the task back to ${who}${host ? " on " + host : ""}.` };
+	}
+	if (live) return { how: "say", who: "", hint: "" };
+	const hint = state === "AUTO" ? `Kept with the task; ${who || "its worker"} reads it when it starts.`
+		: state === "DONE" ? "This task is done. What you write is kept with it, and nothing runs."
+		: state === "PROG" ? "Its session has ended. What you write is kept with the task until it is handed on."
+		: "Kept with the task for whoever starts it; nothing runs.";
+	return { how: "note", who: "", hint };
 }
 
 export function taskDetail(task, user, today, now, pending, workers) {
@@ -1660,6 +1709,7 @@ export function taskDetail(task, user, today, now, pending, workers) {
 	const sessions = task.sessions ?? [];
 	const agents = assignedAgents(task);
 	const agent = agents[0] ?? "";
+	const threads = taskThreads(workers, task);
 	const facts = [];
 	if (agent) facts.push(task.host ? `${agents.join(" or ")} on ${task.host}` : agents.join(" or "));
 	if (task.scheduled) facts.push(`scheduled ${startOf(task.scheduled, today)}`);
@@ -1687,11 +1737,13 @@ export function taskDetail(task, user, today, now, pending, workers) {
 		// What its live session said when its latest turn ended (lastReply), for the sessions view to show and copy.
 		reply: lastReply(workers, task, now),
 		// Its sessions, to read each one's thread and answer a live one (taskThreads).
-		threads: taskThreads(workers, task),
+		threads,
+		answer: answerPlan(task, threads, agent),
 		docket: docketNo(task.key),
 		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), text: e.text, blocks: dialogBlocks(e.text) })),
-		// The entry to lead with when the task asks the user: the agent's latest.
-		ask: task.asked !== undefined ? lastAgentEntry(task.dialog ?? [], user) : "",
+		// The entry to lead with when the task asks the user, and the user's words still to be read; the rest is earlier.
+		ask: task.asked !== undefined ? askingEntry(task.dialog ?? [], user) : "",
+		waiting: waitingEntries(task.dialog ?? [], user, task.state ?? ""),
 	};
 }
 

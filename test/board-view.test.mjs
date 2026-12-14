@@ -340,6 +340,38 @@ test("a task's page names who works it, what it waits on, and draws its Dialog b
 	assert.equal(stampShort("nonsense"), "");
 });
 
+test("the floor's composer answers the session: a live one directly, a question or an ended one by handing the task back", () => {
+	const S = "0a1b2c3d-0000-4000-8000-000000000001";
+	const live = [{ host: "kit", terminal: "t2", agent: "claude", session: S, taskKey: "id:t", status: "idle", changedAt: 1 }];
+	const plan = (extra, workers) => taskDetail(task("id:t", { agent: "pax", host: "kit", sessions: [`herdr:kit/claude:${S}@t2`], ...extra }), "Alex", "2026-11-21", 0, undefined, workers ?? []).answer;
+	assert.deepEqual(plan({ state: "EVAL" }, live), { how: "say", who: "", hint: "" });
+	assert.equal(plan({ state: "PROG" }, live).how, "say");
+	// Typing at a worker that asked would leave the question standing, so the dispatcher types it and takes the task back.
+	assert.deepEqual(plan({ state: "EVAL", asked: "[2026-11-21 Sat 01:00]" }, live), { how: "resume", who: "pax", hint: "Sending hands the task back to pax on kit." });
+	for (const state of ["TODO", "EVAL", "HOLD"]) assert.equal(plan({ state }).how, "resume", state);
+	// A failed launch asks with no session; an interactive session's link names the agent and host the task does not.
+	assert.equal(plan({ state: "EVAL", sessions: [], asked: "[2026-11-21 Sat 01:00]" }).how, "resume");
+	assert.match(plan({ state: "EVAL", agent: undefined, host: undefined }).hint, /back to claude on kit\.$/);
+	// Nothing to answer, or a state that takes no handoff: kept, and nothing runs.
+	assert.equal(plan({ state: "TODO", sessions: [] }).how, "note");
+	for (const [state, says] of [["AUTO", /pax reads it when it starts/], ["PROG", /session has ended/], ["DONE", /done/]]) { const p = plan({ state }); assert.equal(p.how, "note"); assert.match(p.hint, says); }
+	assert.equal(plan({ state: "EVAL", protected: true }).how, "note");
+	// A resume on its way has settled the question.
+	const sent = taskDetail(task("id:t", { state: "EVAL", agent: "pax", host: "kit", asked: "[2026-11-21 Sat 01:00]", dialog: [{ who: "Pax", text: "A or B?" }] }), "Alex", "2026-11-21", 0, { change: { action: "reply", text: "B", resume: true } });
+	assert.deepEqual([sent.asked, sent.ask, sent.state, sent.waiting], [false, "", "AUTO", ["1"]]);
+});
+
+test("the user's unread words stand by the composer, and a dispatcher that gave up is what asks", () => {
+	const said = [{ who: "Alex", text: "Go." }, { who: "Pax", text: "Done." }, { who: "Alex", text: "One more." }, { who: "Alex", text: "Resumed with pax on kit from June's board." }];
+	const of = (state, dialog, extra) => taskDetail(task("id:t", { state, dialog, ...extra }), "Alex", "2026-11-21");
+	assert.deepEqual(of("AUTO", said).waiting, ["2"]);
+	assert.deepEqual(of("PROG", said).waiting, []);
+	assert.deepEqual(of("DONE", said).waiting, []);
+	assert.deepEqual(of("EVAL", said.slice(0, 2)).waiting, []);
+	assert.deepEqual(of("PROG", said.slice(0, 2).concat([{ who: "Alex", text: "Now", sending: true }])).waiting, ["2"]);
+	assert.equal(of("EVAL", [{ who: "Pax", text: "Started." }, { who: "Dispatcher", text: "No longer running." }], { asked: "[2026-11-21 Sat 01:00]" }).ask, "1");
+});
+
 test("a page follows its task when the dispatcher gives it an ID", () => {
 	const claimed = task("id:new", { title: "Set up forwarding", path: ["Clinic"], file: "work/c/c.org" });
 	const tasks = { "id:new": claimed, "id:other": task("id:other") };

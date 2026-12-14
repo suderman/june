@@ -502,3 +502,14 @@ test("a task's next edit waits for the agenda to be read again, so it sees what 
 	assert.equal(second.type, "task");
 	assert.deepEqual(saw, ["TODO", "PROG"], "the second edit saw the first one's state");
 });
+
+test("a reply hands a task with no HOST back to the host its session ran on", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const calls: string[][] = [];
+	const edits = new TaskEdits(testConfig(tmp.dir, { dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] } }), async (argv) => { calls.push(argv.slice(5)); return "ok\n"; });
+	const reply = { action: "reply", text: "Go on.", resume: true, expect: "EVAL" } as const;
+	await edits.apply(task({ sessions: ["herdr:cog/claude:abc@t1"] }), reply, "r1");
+	await edits.apply(task({ host: "kit", sessions: ["herdr:cog/claude:abc@t1"] }), reply, "r2");
+	assert.deepEqual(calls.filter((c) => c.includes("AUTO")).map((c) => c[c.indexOf("--host") + 1]), ["cog", "kit"]);
+});

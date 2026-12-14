@@ -108,6 +108,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -163,8 +164,31 @@ internal class Threads(
     val rows: suspend (JSONObject?, Int) -> JSONObject?,
 )
 
-/** The Dialog view's sessions: all of them, the one picked, and where the composer's words go. */
-internal class SessionView(val all: List<JSONObject>, val picked: JSONObject, val pick: (Int) -> Unit, val threads: Threads, val toSession: Boolean, val target: (String) -> Unit)
+/** The floor view's sessions: all of them and the one picked. */
+internal class SessionView(val all: List<JSONObject>, val picked: JSONObject, val pick: (Int) -> Unit, val threads: Threads)
+
+/**
+ * What the floor draws of a task's Dialog (board.mjs taskDetail): the question it ASKS and the user's words still to be
+ * read (WAITING), which stand by the composer, and EARLIER, the rest. THREAD is the heading's thread, and BOARD the
+ * boards' entries, whose keys the detail names; the boards may hold only the newest, so entries match by their words.
+ */
+internal class FloorDialog(val asks: JSONObject?, val waiting: List<JSONObject>, val earlier: List<JSONObject>)
+
+internal fun floorDialog(thread: List<JSONObject>, board: List<JSONObject>, ask: String, waiting: List<String>, stand: (JSONObject) -> JSONObject): FloorDialog {
+    val rest = thread.toMutableList()
+    val take = { key: String ->
+        board.firstOrNull { it.optString("key") == key }?.let { e ->
+            val at = rest.indexOfLast { it.optString("kind") != "day" && it.optString("text").trim() == e.optString("text").trim() }
+            // On its own here, so it carries its own name and time.
+            if (at >= 0) JSONObject(rest.removeAt(at).toString()).put("first", true).put("last", true) else stand(e)
+        }
+    }
+    val asks = if (ask.isEmpty()) null else take(ask)
+    val mine = waiting.mapNotNull(take)
+    // A day left with nothing under it goes too.
+    val earlier = rest.filterIndexed { i, m -> m.optString("kind") != "day" || rest.getOrNull(i + 1)?.let { it.optString("kind") != "day" } == true }
+    return FloorDialog(asks, mine, earlier)
+}
 
 /** The view a task last showed, by key, while the app runs: flipping back to a task returns to it. */
 internal object LastViews {
@@ -691,30 +715,34 @@ internal fun TaskDocket(
             pending.clear()
         }
     }
-    // The task's agent sessions (board.mjs taskThreads): the one picked shows its thread in the Dialog view, and the
-    // composer answers it while it is live, unless the task asks in Dialog or the user picked Dialog.
+    // The task's agent sessions (board.mjs taskThreads): the one picked shows its thread on the floor, and the composer
+    // answers it (answerPlan; Jon, 2026-12-14: no choice of Dialog): a live one hears it now, the one picked or else the
+    // newest; a question or an ended session takes the task back with it; with none, the words are kept with the task.
     val sessionList = d.optJSONArray("threads").objects()
     var threadPick by remember(slot) { mutableStateOf(0) }
-    var replyTo by remember(slot) { mutableStateOf("") }
     var sayNote by remember(slot) { mutableStateOf("") }
     var saying by remember(slot) { mutableStateOf(false) }
     val session = sessionList.getOrNull(threadPick.coerceIn(0, maxOf(0, sessionList.size - 1)))
     val threads = actions.threads?.takeIf { it.supported() }
-    val toSession = session != null && threads != null && session.optBoolean("live") && (replyTo == "session" || (replyTo == "" && !d.optBoolean("asked")))
-    val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads, toSession, { replyTo = it }) else null
+    val answer = d.optJSONObject("answer") ?: JSONObject()
+    val listener = session?.takeIf { it.optBoolean("live") } ?: sessionList.firstOrNull { it.optBoolean("live") }
+    val toSession = listener != null && threads != null && answer.optString("how") == "say"
+    val resumes = answer.optString("how") == "resume"
+    val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads) else null
     val sayToSession: () -> Unit = {
         val words = reply.trim()
         // Files go beside its terminal, their paths after the words (src/daemon.ts say).
         val files = pending.toList()
-        if (session != null && threads != null && (words.isNotEmpty() || files.isNotEmpty()) && !saying && files.size <= ReplyFiles) {
+        if (listener != null && threads != null && (words.isNotEmpty() || files.isNotEmpty()) && !saying && files.size <= ReplyFiles) {
             saying = true
-            sayNote = "sending to ${session.optString("who")}…"
+            threadPick = maxOf(0, sessionList.indexOf(listener))
+            sayNote = "sending to ${listener.optString("who")}…"
             onReply("")
             pending.clear()
             val payload = org.json.JSONArray().apply {
                 for (f in files) put(JSONObject().put("name", replyFileName(f.name, f.mimeType)).put("mimeType", f.mimeType).put("data", f.data))
             }
-            threads.say(session, words, payload) { ok, why ->
+            threads.say(listener, words, payload) { ok, why ->
                 saying = false
                 sayNote = if (ok) "" else why
                 // Refused: the words and files come back ahead of anything written or attached since.
@@ -951,11 +979,17 @@ internal fun TaskDocket(
                 Composer(
                     reply, onReply, pending, picks,
                     photos?.let { { it.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                    documents?.let { { it.launch(arrayOf("*/*")) } }, hasDialog, assignable, agentName.ifEmpty { agent }, host.ifEmpty { defaultHost },
-                    asks = d.optBoolean("asked"), busy = busy, onFocus = { typing = it; composing = it },
-                    to = if (toSession) session!!.optString("who") + if (session.optBoolean("working")) ", which is working; it reads this next" else "" else "",
+                    documents?.let { { it.launch(arrayOf("*/*")) } }, busy = busy && !toSession, onFocus = { typing = it; composing = it },
+                    placeholder = if (toSession) "reply to ${listener!!.optString("who")}${if (listener.optBoolean("working")) ", which is working; it reads this next" else ""}..."
+                        else if (resumes) (if (d.optBoolean("asked")) "answer " else "reply to ") + answer.optString("who").lowercase() + "..." else "write a note...",
+                    hint = if (toSession) "" else answer.optString("hint"),
                     note = sayNote,
-                    send = { resume -> if (toSession) sayToSession() else if (reply.isNotBlank() || pending.isNotEmpty()) sendReply(replyChange(resume)) },
+                    send = {
+                        if (toSession) sayToSession() else if (reply.isNotBlank() || pending.isNotEmpty()) {
+                            if (resumes) threadPick = 0
+                            sendReply(replyChange(resumes))
+                        }
+                    },
                 )
             })
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
@@ -986,7 +1020,7 @@ internal fun TaskDocket(
     if (editor == "done") AlertDialog(
         onDismissRequest = { editor = "" },
         title = { Text("Close it with your reply?") },
-        text = { Text("Your unsent reply is still in Dialog's composer." + tooManyFiles(pending.size).let { if (it.isEmpty()) "" else " $it." }) },
+        text = { Text("Your unsent reply is still on the floor." + tooManyFiles(pending.size).let { if (it.isEmpty()) "" else " $it." }) },
         confirmButton = {
             TextButton({
                 editor = ""
@@ -1191,22 +1225,25 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
 }
 
 /**
- * The sessions view: the heading's Sessions section, then its Dialog thread from its top, oldest first, the composer after the newest; opened for an agent's reply
- * or a question (TONEWEST), at the newest, saying so once there (ARRIVED). The question the task asks is marked. Without the heading's text (an older June), the boards' Dialog entries stand in, without notices.
+ * The floor view: the heading's Sessions section, the picked session's thread under its Dialog's older entries (folded
+ * to a line while there is a thread to read), then the question the task asks, the user's words still to be read and the
+ * composer; opened for an agent's reply or a question (TONEWEST), at the newest, saying so once there (ARRIVED). Without
+ * the heading's text (an older June), the boards' Dialog entries stand in, without notices.
  */
 @Composable
 private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, composer: (@Composable () -> Unit)?, toNewest: Boolean, sv: SessionView?, arrived: () -> Unit) {
     val p = LocalPalette.current
-    val thread = page?.optJSONArray("thread").objects().ifEmpty {
-        // The boards' copy: the same entries without notices or grouping.
-        d.optJSONArray("dialog").objects().mapIndexed { i, e ->
-            val kind = e.optString("kind")
-            JSONObject().put("kind", "message").put("key", e.optString("key")).put("text", e.optString("text")).put("at", "").put("first", true).put("last", true)
-                .put("who", JSONObject().put("kind", if (kind == "dispatcher") "agent" else kind).put("name", e.optString("who")).put("harness", d.optString("harness")))
-                .put("blocks", org.json.JSONArray().put(JSONObject().put("kind", "para").put("runs", org.json.JSONArray().put(JSONObject().put("kind", "text").put("text", e.optString("text"))))))
-                .put("words", e.optString("text").split(Regex("\\s+")).size).also { if (i < 0) it.remove("x") }
-        }
+    // A boards' entry as a message: the same words without notices or grouping.
+    val stand = { e: JSONObject ->
+        val kind = e.optString("kind")
+        JSONObject().put("kind", "message").put("key", e.optString("key")).put("text", e.optString("text")).put("at", "").put("first", true).put("last", true)
+            .put("who", JSONObject().put("kind", if (kind == "dispatcher") "agent" else kind).put("name", e.optString("who")).put("harness", d.optString("harness")))
+            .put("blocks", org.json.JSONArray().put(JSONObject().put("kind", "para").put("runs", org.json.JSONArray().put(JSONObject().put("kind", "text").put("text", e.optString("text"))))))
+            .put("words", e.optString("text").split(Regex("\\s+")).size)
     }
+    val board = d.optJSONArray("dialog").objects()
+    val thread = page?.optJSONArray("thread").objects().ifEmpty { board.map(stand) }
+    val said = floorDialog(thread, board, d.optString("ask"), d.optJSONArray("waiting").strings(), stand)
     // The heading's own Sessions section, above its Dialog (heading.mjs taskPage takes it out of the Task view).
     val sessions = page?.optJSONObject("sessionSection")
     val sessionsHead: @Composable () -> Unit = {
@@ -1247,24 +1284,24 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     var promptOpen by remember(sessionKey) { mutableStateOf(false) }
     val lastFinalIndex = rowList.indexOfLast { it.optBoolean("final") }
     val rowsShown = if (foldHidden == 0) rowList.size else if (middleOpen) rowList.size + 1 else rowList.size - foldHidden + 1
-    if (thread.isEmpty() && sv == null) {
+    if (thread.isEmpty() && said.waiting.isEmpty() && sv == null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             sessionsHead()
             Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (p.console) "-- no dialog --" else "No conversation yet", style = p.type.title.copy(color = p.pageInk))
-                Text((if (composer != null) "Write below to start one. " else "") + "Dialog is added to the heading only when you send.", Modifier.padding(top = 8.dp), style = p.type.body.copy(color = p.muted))
+                Text(if (p.console) "-- nobody yet --" else "Nobody has worked on this yet", style = p.type.title.copy(color = p.pageInk))
             }
             composer?.invoke()
         }
         return
     }
-    // The question the task asks: the newest agent message when it is at EVAL with ASKED.
-    val asks = if (d.optBoolean("asked")) thread.lastOrNull { it.optString("kind") == "message" && it.optJSONObject("who")?.optString("kind") == "agent" } else null
+    // Dialog's older entries fold over the session's thread, until opened or while there is no thread to read.
+    var earlierOpened by remember(d.optString("key")) { mutableStateOf<Boolean?>(null) }
+    val earlierFold = sv != null && said.earlier.isNotEmpty()
+    val earlierOpen = earlierOpened ?: (s == null || !s.optBoolean("readable") || read?.has("error") == true)
     // Read from the top, oldest first, as the Task view is; the composer follows the newest message. The end: the last
     // item, the composer when there is one.
-    val sessionItems = if (sv != null) 1 + rowsShown + (if (s?.optBoolean("live") == true && composer != null) 1 else 0) else 0
-    val dialogHead = if (sv != null && thread.isNotEmpty()) 1 else 0
-    val end = thread.size + dialogHead + sessionItems + (if (sessions != null) 1 else 0) - (if (composer != null) 0 else 1)
+    val end = (if (sessions != null) 1 else 0) + (if (sv != null) 1 + rowsShown else 0) + (if (earlierFold) 1 else 0) +
+        (if (earlierOpen) said.earlier.size else 0) + (if (said.asks != null) 1 else 0) + said.waiting.size - (if (composer != null) 0 else 1)
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
     LaunchedEffect(toNewest) {
         if (toNewest) {
@@ -1279,7 +1316,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     LaunchedEffect(sessionKey, rowList.isNotEmpty()) {
         if (!landed && rowList.isNotEmpty()) { landed = true; list.scrollToItem(maxOf(0, end)) }
     }
-    val count = thread.size + rowList.size
+    val count = said.waiting.size + (if (said.asks != null) 1 else 0) + rowList.size
     var seen by remember { mutableStateOf(count) }
     LaunchedEffect(count) {
         if (count <= seen) { seen = count; return@LaunchedEffect }
@@ -1292,6 +1329,31 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         if (sessions != null) item(key = "sessions") { sessionsHead() }
         if (sv != null && s != null) {
             item(key = "thread-head") { ThreadHead(sv, colours, note, hidden) { show += 40 } }
+        }
+        if (earlierFold) item(key = "earlier") {
+            Text(
+                (if (p.console) (if (earlierOpen) "[-] " else "[+] ") else if (earlierOpen) "▾ " else "▸ ") + "earlier · ${said.earlier.count { it.optString("kind") != "day" }}",
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { role = Role.Button; stateDescription = if (earlierOpen) "open" else "folded" }
+                    .clickable { earlierOpened = !earlierOpen }.padding(vertical = 12.dp),
+                style = p.type.label.copy(color = p.muted),
+            )
+        }
+        val entry: @Composable (JSONObject, Boolean) -> Unit = { item, asking ->
+            when (item.optString("kind")) {
+                "day" -> DaySeparator(item.optString("day"))
+                "event" -> ThreadNotice(item)
+                else -> ThreadMessage(item, colours, asking, open)
+            }
+        }
+        if (earlierOpen) {
+            val keyed = said.earlier.map { item ->
+                val k = item.optString("kind") + "|" + item.optString("key")
+                val n = keys.merge(k, 1, Int::plus)!!
+                (if (n > 1) "$k#$n" else k) to item
+            }
+            items(keyed, key = { it.first }) { (_, item) -> entry(item, false) }
+        }
+        if (sv != null && s != null) {
             rowList.forEachIndexed { i, r ->
                 if (foldHidden > 0 && !middleOpen && i >= foldFrom && i < foldTo) {
                     if (i == foldFrom) item(key = "fold|$sessionKey") {
@@ -1314,23 +1376,18 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PressTab("fold the middle again", { middleOpen = false }, kind = Press.Quiet, small = true) }
                 }
             }
-            if (s.optBoolean("live") && composer != null) item(key = "thread-target") { ThreadTarget(sv) }
         }
-        if (dialogHead > 0) item(key = "dialog-head") {
-            Text(if (p.console) "dialog:" else "DIALOG", Modifier.padding(top = 14.dp, bottom = 6.dp), style = p.type.label.copy(color = p.muted))
-        }
-        val keyed = thread.map { item ->
-            val k = item.optString("kind") + "|" + item.optString("key")
-            val n = keys.merge(k, 1, Int::plus)!!
-            (if (n > 1) "$k#$n" else k) to item
-        }
-        items(keyed, key = { it.first }) { (_, item) ->
-            when (item.optString("kind")) {
-                "day" -> DaySeparator(item.optString("day"))
-                "event" -> ThreadNotice(item)
-                else -> ThreadMessage(item, colours, item === asks, open)
+        // The question, when the task asks one, next to where it is answered; then the user's words still to be read.
+        said.asks?.let { q ->
+            item(key = "asks") {
+                Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                    val ago = d.optString("askedAgo")
+                    Text(if (p.console) "asks you:" else "ASKS YOU" + if (ago.isEmpty()) "" else " · " + ago.uppercase(), Modifier.padding(bottom = 6.dp), style = p.type.label.copy(color = p.accent))
+                    entry(q, true)
+                }
             }
         }
+        said.waiting.forEachIndexed { i, m -> item(key = "waiting|$i") { entry(m, false) } }
         // The reply composer after the newest message, reached by scrolling like the messages above it.
         if (composer != null) item(key = "composer") { composer() }
     }
@@ -1509,30 +1566,20 @@ private fun ThreadWords(text: String, style: androidx.compose.ui.text.TextStyle,
     }
 }
 
-/** Where the composer's words go while the session is live: into its terminal, or the task's Dialog. */
-@Composable
-private fun ThreadTarget(sv: SessionView) {
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PressTab("to " + sv.picked.optString("who"), { sv.target("session") }, kind = if (sv.toSession) Press.Primary else Press.Secondary, small = true)
-        PressTab("to Dialog", { sv.target("dialog") }, kind = if (sv.toSession) Press.Secondary else Press.Primary, small = true)
-    }
-}
-
 /** Planning keywords as the Task view words them. */
 private val PlanningNames = mapOf("scheduled" to "Scheduled", "deadline" to "Due", "closed" to "Closed")
 
 /**
- * The reply composer, after Dialog's newest message: the same bar as To June's and the terminals', its words growing to
- * six lines, with files and screenshots to go with them (PENDING), kept on the page until sent. The bar's arrow sends a
- * reply that runs nothing; "Reply & resume" sends and hands the task back to its clanker, saying so. One send at a
- * time: the draft and files clear as it goes, the arrow waits while it saves, and a refused one comes back.
+ * The reply composer, after the newest message: the same bar as To June's and the terminals', its words growing to six
+ * lines, with files and screenshots to go with them (PENDING), kept on the page until sent. HINT says what the arrow
+ * does when it does more than speak to a live session (board.mjs answerPlan). One send at a time: the draft and files
+ * clear as it goes, the arrow waits while it saves (BUSY), and a refused one comes back.
  */
 @Composable
 private fun Composer(
     text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
     picks: ReplyPicks, photos: (() -> Unit)?, documents: (() -> Unit)?,
-    hasDialog: Boolean, resumable: Boolean, agent: String, host: String, asks: Boolean, busy: Boolean, onFocus: (Boolean) -> Unit,
-    to: String = "", note: String = "", send: (Boolean) -> Unit,
+    busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, hint: String = "", note: String = "", send: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = p.type
@@ -1540,8 +1587,7 @@ private fun Composer(
     LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
     // Files still being read hold the reply back, so none is left behind; more than one reply carries, until removed.
     val over = tooManyFiles(pending.size)
-    // Words for a live session (TO, who it is) go into its terminal, files beside it; the task's own edits do not hold them.
-    val ready = (text.isNotBlank() || pending.isNotEmpty()) && (to.isNotEmpty() || !busy) && picks.reading == 0 && over.isEmpty()
+    val ready = (text.isNotBlank() || pending.isNotEmpty()) && !busy && picks.reading == 0 && over.isEmpty()
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (pending.isNotEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1567,10 +1613,10 @@ private fun Composer(
         ComposeBar(
             value = field,
             onValueChange = { field = it; onText(it.text) },
-            placeholder = if (to.isNotEmpty()) "reply to $to..." else if (asks) "answer ${agent.lowercase()}..." else if (hasDialog) "reply in dialog..." else "start the conversation...",
+            placeholder = placeholder,
             palette = p,
             canSend = ready,
-            onSend = { if (ready) { picks.note = ""; send(false) } },
+            onSend = { if (ready) { picks.note = ""; send() } },
             onRecentImage = { picks.recent() },
             onFocusChange = onFocus,
             attach = photos != null,
@@ -1581,11 +1627,7 @@ private fun Composer(
             })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); documents?.invoke() })
         }
-        // Resuming is offered once there is something to send with it, and someone to hand it back to.
-        if (to.isEmpty() && resumable && hasDialog && (text.isNotBlank() || pending.isNotEmpty()) && agent.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-            PressTab("Reply & resume", { if (ready) { picks.note = ""; send(true) } }, enabled = ready, small = true)
-            Text("Sends, then hands it back to $agent" + (if (host.isNotBlank()) " on $host." else "."), Modifier.padding(start = 10.dp).weight(1f), style = t.meta.copy(color = p.muted), maxLines = 2)
-        }
+        if (hint.isNotEmpty()) Text(hint, style = t.meta.copy(color = p.muted))
     }
 }
 

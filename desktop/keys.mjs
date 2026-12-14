@@ -372,15 +372,17 @@ export function taskDetailItems(opts) {
 			// Each entry's file and session links (askedLinks, earlierLinks: how many each has) follow it as stops of
 			// their own, so Return opens them as a click does.
 			const links = (n, at, entryKey) => { for (let j = 0; j < Math.max(0, Number(n) || 0); j++) out.push({ kind: "link", group: "view", key: "link:" + at + ":" + j, entry: at, link: j, entryKey }); };
-			if (o.hasAsked) {
-				out.push({ kind: "asked", group: "view", key: "asked", entryKey: o.askedKey || "asked" });
-				links(o.askedLinks, "asked", o.askedKey || "asked");
-			}
+			// The task's older record, folded behind one line over the session's thread (EARLIERFOLD), then the question.
+			if (o.earlierFold) out.push({ kind: "earlier", group: "view", key: "earlier" });
 			const keys = Array.isArray(o.earlierKeys) ? o.earlierKeys : [];
 			const counts = Array.isArray(o.earlierLinks) ? o.earlierLinks : [];
 			for (let i = 0; i < Math.max(0, Number(o.earlierCount) || 0); i++) {
 				out.push({ kind: "entry", group: "view", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
 				links(counts[i], i, keys[i] || ("entry:" + i));
+			}
+			if (o.hasAsked) {
+				out.push({ kind: "asked", group: "view", key: "asked", entryKey: o.askedKey || "asked" });
+				links(o.askedLinks, "asked", o.askedKey || "asked");
 			}
 			if (o.editable) out.push({ kind: "reply", group: "view", key: "reply" });
 		} else {
@@ -617,7 +619,7 @@ export function helpSections(surface, column, sheet) {
 					["[ / ]", "prev / next section"],
 					["N / P / Z", "scroll / bottom ↔ top"],
 					["RET", "activate / fold entry / open file"],
-					["Tab / o", "cycle / toggle Dialog"],
+					["Tab / o", "cycle / toggle earlier notes"],
 					["q / Esc / Bksp", "close docket"],
 				],
 			},
@@ -625,7 +627,7 @@ export function helpSections(surface, column, sheet) {
 				title: "Quick actions",
 				rows: [
 					["s", "state quick-pick"],
-					["r", "reply in Dialog"],
+					["r", "reply"],
 					["w / W", "schedule / deadline"],
 					["A", "assign / hand off"],
 					["R", "rename title"],

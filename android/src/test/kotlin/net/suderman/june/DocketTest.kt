@@ -134,4 +134,17 @@ class DocketTest {
         assertFalse(nearEnd(25, 30))
         assertFalse(nearEnd(8, 30))
     }
+
+    @Test fun theFloorTakesTheQuestionAndUnreadWordsOutOfDialog() {
+        fun m(kind: String, key: String, text: String = "") = org.json.JSONObject().put("kind", kind).put("key", key).put("text", text)
+        val stand = { e: org.json.JSONObject -> m("message", "board" + e.optString("key"), e.optString("text")) }
+        // The boards hold only Dialog's newest entries, so their keys differ from the heading's.
+        val thread = listOf(m("day", "d1"), m("message", "0", "Old"), m("day", "d2"), m("message", "1", "A or B?"), m("message", "2", "B"))
+        val board = listOf(m("", "0", "A or B?"), m("", "1", "B"), m("", "2", "Sending"))
+        val f = floorDialog(thread, board, "0", listOf("1", "2"), stand)
+        assertEquals("1", f.asks!!.optString("key"))
+        assertEquals(listOf("2", "board2"), f.waiting.map { it.optString("key") })
+        assertEquals(listOf("d1", "0"), f.earlier.map { it.optString("key") })
+        assertEquals(thread.size, floorDialog(thread, board, "", emptyList(), stand).earlier.size)
+    }
 }

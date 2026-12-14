@@ -5,7 +5,7 @@
 // (src/tools/org.ts read), with the revision the boards carry, so a page knows when its copy is stale.
 
 import { TASK_STATES } from "./shared/task-states.mjs";
-import { fromHeadingFile, mediaRefs, stampLabel } from "./board.mjs";
+import { BOARD_EVENT, fromHeadingFile, mediaRefs, stampLabel } from "./board.mjs";
 
 // Kept here too, where the task page's callers have always found it.
 export { fromHeadingFile };
@@ -353,8 +353,6 @@ export function checkStats(blocks, children) {
 	for (const c of children ?? []) { const s = checkStats(c.blocks, c.children); done += s.done; all += s.all; }
 	return { done, all };
 }
-
-const BOARD_EVENT = /^(Handed to|Resumed with) (\S+) on (\S+) from June's board\.$/;
 
 /**
  * Who wrote a Dialog entry, for drawing it: the user's own words; a workflow notice (a handoff or resume the boards
