@@ -83,10 +83,11 @@
 
         <FrameLayout
             android:id="@+id/agenda_chip_agenda"
-            android:layout_width="0dp"
+            android:layout_width="14dp"
             android:layout_height="match_parent"
             android:layout_weight="1.8"
-            android:paddingStart="8dp">
+            android:paddingStart="8dp"
+            android:paddingEnd="14dp">
 
             <TextView
                 android:id="@+id/agenda_chip_label"
