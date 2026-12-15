@@ -87,12 +87,7 @@ export const HARNESSES = {
 			"instructions": { "kind": "prepend-prompt" },
 			"promptFlag": "--prompt"
 		},
-		"dispatch": {
-			"launchable": true,
-			"flags": ["--auto"],
-			"resume": { "kind": "flag", "flag": "--session" },
-			"sessionLookup": "opencode"
-		}
+		"dispatch": { "launchable": false }
 	},
 	"agy": {
 		"provider": "google",

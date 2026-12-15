@@ -154,10 +154,10 @@ check "new-name dispatchers honor an explicit shared owner" has "$scan" "No host
 # An explicit override accepts either table format, regardless of its filename.
 { printf '// Legacy adapter\nexport const HARNESSES = '; cat "$org/../shared/harnesses.json"; printf ';\n'; } >"$fixture/harness.fixture"
 harnesses=$(ORG_DISPATCH_HARNESSES="$fixture/harness.fixture" emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval '(princ org-dispatch-launchable)' 2>&1 || true)
-check "a suffix-free legacy harness override preserves launch order" has "$harnesses" '(claude codex pi opencode agy)'
+check "a suffix-free legacy harness override preserves launch order" has "$harnesses" '(claude codex pi agy)'
 cp "$org/../shared/harnesses.json" "$fixture/harness.mjs"
 harnesses=$(ORG_DISPATCH_HARNESSES="$fixture/harness.mjs" emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval '(princ org-dispatch-launchable)' 2>&1 || true)
-check "an explicit JSON harness table can use an mjs suffix" has "$harnesses" '(claude codex pi opencode agy)'
+check "an explicit JSON harness table can use an mjs suffix" has "$harnesses" '(claude codex pi agy)'
 
 rm -r "$HOME/.config/june"
 for ((i = 1; i <= n; i++)); do rm -r "$ORG_DISPATCH_ROOT/scan$i"; done
@@ -1044,7 +1044,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
            (should-not (plist-get one :agent))
            (should (equal (plist-get one :roster) '("bolt" "sprocket")))
            (should (equal (mapcar (lambda (task) (plist-get task :agent)) chosen) '("claude" "claude")))
-           (should (equal org-dispatch-launchable '("claude" "codex" "pi" "opencode" "agy")))
+           (should (equal org-dispatch-launchable '("claude" "codex" "pi" "agy")))
            (should (equal (split-string (with-temp-buffer (insert-file-contents calls) (buffer-string)) "\n" t)
                           (let ((hs (string-join org-dispatch-launchable ",")))
                             (list (format "agents pick --json --host kit --harnesses %s --file %s bolt sprocket" hs (plist-get one :file))
@@ -1245,43 +1245,10 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (dolist (file (file-expand-wildcards (expand-file-name "roster-*.org" org-dispatch-root)))
         (delete-file file)))))
 
-(ert-deftest opencode-agents-launch-like-pi-and-link-the-session-opencode-lists ()
-  ;; OpenCode picks its own session ID, so the dispatcher asks `opencode session
-  ;; list' for the newest one in the task's directory, as it reads Codex's logs.
-  (let* ((bin (make-temp-file "june-bin" t))
-         (exec-path (cons bin exec-path))
-         (calls (expand-file-name "opencode-calls" bin)))
-    (unwind-protect
-        (let ((org-dispatch-june (test-fake-june bin "{\"name\":\"Loom\",\"slug\":\"loom\",\"host\":\"kit\",\"harness\":\"opencode\",\"model\":\"gpt-6.2-sol\",\"effort\":\"high\",\"instructions\":\"Stay small.\",\"problems\":[]}")))
-          (test-with-hc
-           (let* ((task (test-roster-task 7 "x"))
-                  (dir (plist-get task :dir))
-                  (opencode (expand-file-name "opencode" bin)))
-             (with-temp-file opencode
-               (insert "#!/bin/sh\necho \"$PWD $JUNE_TRUSTED $*\" >>" (shell-quote-argument calls) "\n"
-                       "case \"$1 $2\" in 'session export') [ \"$3\" = ses_new ] ;; 'session list') printf '%s' '"
-                       (json-serialize (vector `((id . "ses_old") (created . ,(* 1000 (- (float-time) 3600))) (directory . ,dir))
-                                               `((id . "ses_new") (created . ,(* 1000 (float-time))) (directory . ,dir))
-                                               `((id . "ses_elsewhere") (created . ,(* 1000 (+ (float-time) 1))) (directory . "/elsewhere"))))
-                       "' ;; esac\n"))
-             (set-file-modes opencode #o755)
-             (should (org-dispatch--launch (car (org-dispatch--eligible (list task) nil))))
-             (let ((argv (test-argv)))
-               (should (equal (seq-take argv 4) '("opencode" "--auto" "--model" "openai/gpt-6.2-sol")))
-               (should-not (member "--session-id" argv))
-               (should (equal (car (last argv 2)) "--prompt"))
-               (should (string-prefix-p "Stay small.\n\n" (car (last argv)))))
-             (should (equal (plist-get (car (org-dispatch--states)) :session) "ses_new"))
-             (should (string-search (concat (directory-file-name dir) " 1 session list --format json")
-                                    (concat (with-temp-buffer (insert-file-contents calls) (buffer-string)))))
-             (should (org-dispatch--reopenable '("opencode" . "ses_new")))
-             (should-not (org-dispatch--reopenable '("opencode" . "ses_gone")))
-             (should (equal (org-dispatch--agent-argv (plist-put (copy-sequence task) :agent "opencode") "opencode" "ses_new" nil "Continue.")
-                            '("opencode" "--auto" "--session" "ses_new" "--prompt" "Continue.")))
-             (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id))))))
-      (delete-directory bin t)
-      (dolist (file (file-expand-wildcards (expand-file-name "roster-*.org" org-dispatch-root)))
-        (delete-file file)))))
+(ert-deftest opencode-is-not-launched ()
+  ;; Jon retired OpenCode as a worker (2026-12-14): its 2.x TUI takes no model.
+  (should-not (member "opencode" org-dispatch-launchable))
+  (should-not (org-dispatch--reopenable '("opencode" . "ses_0a1b2c3d4e5f6g7h8i9j0k"))))
 
 (ert-deftest a-codex-session-resumes-through-its-subcommand ()
   (test-with-hc

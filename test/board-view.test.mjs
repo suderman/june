@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Board from "../desktop/board.mjs";
 import { HARNESS, actOf, applyEntry, canRevert, revertEdit, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
-import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES } from "../shared/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
 const plain = (s) => String(s).replace(/\u00a0/g, " ");
@@ -644,7 +644,8 @@ test("a quota level kept from the last good read is greyed and says how old it i
 });
 
 test("board harness colours and roster list come from shared/harnesses.mjs", () => {
-	assert.deepEqual(ROSTER_HARNESSES, HARNESS_NAMES);
+	assert.deepEqual(ROSTER_HARNESSES, LAUNCHABLE_HARNESSES);
+	assert.ok(!ROSTER_HARNESSES.includes("opencode"), "a clanker cannot be given a harness the dispatcher does not start");
 	assert.deepEqual(colours().harnessTones, HARNESS_TONES);
 	assert.equal(colours().aliases.antigravity, "agy");
 	for (const name of HARNESS_NAMES) {

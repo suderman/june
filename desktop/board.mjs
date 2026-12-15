@@ -2,7 +2,7 @@
 // window's layout, and the daemon's agenda and agents boards (src/board.ts) shaped into sections and rows. Plain
 // JavaScript that QML's engine, QuickJS on the phone, and Node all run: no flatMap, no .at().
 import { TASK_STATES } from "./shared/task-states.mjs";
-import { HARNESSES as HARNESS_TABLE, HARNESS_ALIASES, HARNESS_NAMES, HARNESS_TONES, OTHER_HARNESS_COLOURS } from "./shared/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE, HARNESS_ALIASES, HARNESS_NAMES, HARNESS_TONES, LAUNCHABLE_HARNESSES, OTHER_HARNESS_COLOURS } from "./shared/harnesses.mjs";
 export { HARNESS_TONES };
 
 /** The side columns' narrowest and widest widths, the gaps around them, and the strip's narrowest and widest. */
@@ -70,7 +70,8 @@ export const HARNESS = (() => {
 })();
 
 /** Harnesses and effort levels offered by the roster card editor. */
-export const ROSTER_HARNESSES = HARNESS_NAMES;
+// A clanker's harness is one the dispatcher can start (Jon retired OpenCode as a worker, 2026-12-14).
+export const ROSTER_HARNESSES = LAUNCHABLE_HARNESSES;
 export const ROSTER_EFFORTS = ["", "low", "medium", "high", "xhigh", "max"];
 
 /** The chip and clanker colours together, for clients that cannot read the constants directly (the phone). */
