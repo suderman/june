@@ -25,10 +25,9 @@ Item {
   property bool overview: false
   readonly property var tasks: Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
   readonly property var notice: shell.taskNotice ?? ({})
-  readonly property var gathered: cards.filter(c => !c.visible)
+  readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
-  property int shelfHeight: gathered.length ? 54 : 0
-  Behavior on shelfHeight { enabled: workspaceRoot.motion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+  readonly property int shelfHeight: listed.length ? 54 : 0
   Item {
     id: surface
     y: workspaceRoot.shelfHeight
@@ -65,9 +64,10 @@ Item {
       const n = cards.filter(item => item.visible && (item.source === "floor") === (source === "floor")).length % 6;
       c = factory.createObject(surface, { key: real, source, posX: source === "floor" ? 16 + n * 34 : Math.max(0, width - 556 - n * 34), posY: 14 + n * 26 });
       if (!c) return null;
+      if (preview) peek = c;
       cards = cards.concat([c]);
     }
-    if (preview) { peek = c; c.z = ++serial; return c; }
+    if (preview) { c.z = ++serial; return c; }
     c.source = source;
     // Keep the grip at the click where a usable sheet fits below it.
     if (fresh && wide && press) {
@@ -80,7 +80,7 @@ Item {
     return c;
   }
   function raise(c, fresh = false) {
-    const entering = fresh || !c.visible;
+    const entering = fresh || c.minimized || !c.visible;
     if (peek === c) peek = null;
     overview = false;
     hidden = false;
@@ -91,18 +91,24 @@ Item {
     if (!c.activeFocus) c.focusKeys();
   }
   function endPeek() { if (peek) dismiss(peek); }
-  function minimize(c) {
-    if (!c) return;
+  function minimize(c, animate = true) {
+    if (!c || c.minimized) return;
     c.stopMotion();
+    if (animate && motion && c.visible) {
+      const index = listed.indexOf(c);
+      list.positionViewAtIndex(index, ListView.Contain);
+      const chip = list.itemAtIndex(index);
+      if (chip) c.shrink(chip.mapToItem(surface, chip.width / 2, chip.height / 2));
+    }
     c.minimized = true;
     if (current === c) {
-      current = wide ? cards.filter(t => t.visible && t !== c).sort((a,b) => b.z - a.z)[0] ?? null : null;
+      current = wide ? cards.filter(t => t.visible && !t.minimized && t !== c).sort((a,b) => b.z - a.z)[0] ?? null : null;
       if (current) current.focusKeys(); else releaseKeys();
     }
   }
   function dismiss(c) {
     if (peek === c) peek = null;
-    minimize(c);
+    minimize(c, false);
     cards = cards.filter(t => t !== c);
     if (!cards.length) overview = hidden = false;
     c.destroy();
@@ -165,7 +171,8 @@ Item {
       readonly property real narrowY: Math.min(limit, inset * workspaceRoot.room)
       readonly property bool floating: workspaceRoot.wide && !maximized && !dock
       readonly property bool full: !workspaceRoot.wide || maximized
-      visible: workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
+      enabled: !minimized
+      visible: retreat.running || workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
       width: full ? maxSpan : Math.min(span, maxSpan)
       height: workspaceRoot.wide ? (floating ? Math.min(tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
       x: full ? (workspaceRoot.width - width) / 2 : dock < 0 ? 0 : dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(posX, workspaceRoot.width - width))
@@ -175,12 +182,19 @@ Item {
       opacity: reveal
       transform: Scale {
         id: opening
-        xScale: 0.74 + 0.26 * card.reveal
+        xScale: card.minimized ? card.reveal : 0.74 + 0.26 * card.reveal
         yScale: xScale
       }
       NumberAnimation { id: appear; target: card; property: "reveal"; from: 0; to: 1; duration: 130; easing.type: Easing.OutCubic }
+      NumberAnimation { id: retreat; target: card; property: "reveal"; from: 1; to: 0; duration: 155; easing.type: Easing.InOutQuad }
+      function shrink(point) {
+        opening.origin.x = point.x - x;
+        opening.origin.y = point.y - y;
+        retreat.restart();
+      }
       function enter(point) {
-        if (!workspaceRoot.motion) return;
+        retreat.stop();
+        if (!workspaceRoot.motion) { reveal = 1; return; }
         opening.origin.x = point ? point.x - x : width / 2;
         opening.origin.y = point ? point.y - surface.y - y : 20;
         appear.restart();
@@ -188,8 +202,8 @@ Item {
       NumberAnimation { id: resizeSheet; target: card; property: "inset"; duration: 125; easing.type: Easing.OutCubic }
       ParallelAnimation {
         id: coast
-        NumberAnimation { id: glideX; target: card; property: "posX"; duration: 200; easing.type: Easing.OutCubic }
-        NumberAnimation { id: glideY; target: card; property: "posY"; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { id: glideX; target: card; property: "posX"; easing.type: Easing.OutQuad }
+        NumberAnimation { id: glideY; target: card; property: "posY"; easing.type: Easing.OutQuad }
       }
       function stopMotion() {
         if (appear.running) appear.complete();
@@ -259,7 +273,7 @@ Item {
         if (!floating) return;
         let px = startX + dx, py = startY + dy;
         for (const other of workspaceRoot.cards) {
-          if (other === card || !other.visible) continue;
+          if (other === card || other.minimized || !other.visible) continue;
           if (Math.abs(px - other.x - other.width) < 12) px = other.x + other.width;
           if (Math.abs(px + width - other.x) < 12) px = other.x - width;
           if (Math.abs(py - other.y) < 12) py = other.y;
@@ -284,13 +298,17 @@ Item {
         if (!floating) return;
         if (Math.abs(dx) > 12) dock = x < 10 ? -1 : x + width > workspaceRoot.width - 10 ? 1 : 0;
         if (dock || Date.now() - lastMove > 80) return;
-        // A deliberate throw travels to the edge. Slow releases keep the exact placement.
-        const vx = velocity.x, vy = velocity.y;
-        if (Math.max(Math.abs(vx), Math.abs(vy)) < 1000 || Math.max(Math.abs(dx), Math.abs(dy)) < 48) return;
-        glideX.to = Math.abs(vx) < 1000 ? x : vx < 0 ? 0 : workspaceRoot.width - width;
-        glideY.to = Math.abs(vy) < 1000 ? y : vy < 0 ? 0 : workspaceRoot.room - height;
-        if (workspaceRoot.motion) coast.restart();
-        else { posX = glideX.to; posY = glideY.to; }
+        // Coast under constant deceleration. Bound the impulse of short, fast flicks.
+        const speed = Math.hypot(velocity.x, velocity.y);
+        const distance = Math.hypot(dx, dy);
+        if (speed < 500 || distance < 24 || !workspaceRoot.motion) return;
+        const launch = Math.min((speed - 500) * 0.65, 3000);
+        const travelPx = Math.min(launch * launch / (2 * 8500), distance * 1.25);
+        if (travelPx < 2) return;
+        glideX.to = Math.max(0, Math.min(workspaceRoot.width - width, x + travelPx * velocity.x / speed));
+        glideY.to = Math.max(0, Math.min(workspaceRoot.room - height, y + travelPx * velocity.y / speed));
+        glideX.duration = glideY.duration = Math.round(1000 * Math.sqrt(2 * travelPx / 8500));
+        coast.restart();
       }
       Rectangle {
         anchors.fill: parent
@@ -398,13 +416,17 @@ Item {
       displaced: Transition { enabled: workspaceRoot.motion; NumberAnimation { properties: "x,y"; duration: 110; easing.type: Easing.OutCubic } }
       orientation: workspaceRoot.overview ? ListView.Vertical : ListView.Horizontal
       clip: true; spacing: 6
-      model: workspaceRoot.overview ? workspaceRoot.cards : workspaceRoot.gathered
+      objectName: "taskShelf"
+      model: workspaceRoot.listed
       delegate: Rectangle {
         required property var modelData
         required property int index
         width: workspaceRoot.overview ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
-        height: 38; radius: 8; color: Theme.surface
-        border.color: modelData.page.asked || modelData.page.orgState === "EVAL" ? Theme.accent : Theme.rule
+        readonly property bool selected: workspaceRoot.current === modelData && !workspaceRoot.hidden
+        height: 38; radius: 8
+        color: selected ? Qt.alpha(Theme.accent, 0.12) : Theme.surface
+        border.width: selected ? 2 : 1
+        border.color: selected || modelData.page.asked || modelData.page.orgState === "EVAL" ? Theme.accent : Theme.rule
         StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: modelData.page.orgState }
         Text {
           anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38
@@ -424,6 +446,7 @@ Item {
             const p = mapToItem(list.contentItem, mouse.x, mouse.y);
             const i = list.indexAt(p.x, p.y);
             if (mouse.button === Qt.MiddleButton) workspaceRoot.dismiss(modelData);
+            else if (i === index && parent.selected && !workspaceRoot.overview) workspaceRoot.minimize(modelData);
             else if (i === index) workspaceRoot.raise(modelData);
             else if (i >= 0) workspaceRoot.reorder(modelData, list.model[i]);
           }
@@ -435,7 +458,7 @@ Item {
       id: overviewButton
       anchors.right: parent.right; anchors.rightMargin: 16; anchors.top: parent.top; anchors.topMargin: 8
       width: 52; height: 38
-      symbol: workspaceRoot.overview ? "⌄" : "≡ " + workspaceRoot.cards.length
+      symbol: "≡ " + workspaceRoot.listed.length
       label: "All open tasks"
       onClicked: workspaceRoot.overview = !workspaceRoot.overview
     }

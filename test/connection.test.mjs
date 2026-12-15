@@ -1201,7 +1201,7 @@ import QtTest
 import "ui"
 Item {
  id: root
- width: 1450; height: 850
+ width: 1450; height: 940
  property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task shelf",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"PROG",title:"Check the release",project:"June",file:"example.org",path:[]}}})
  property var agentsBoard: null
  property var replyAttach: null
@@ -1224,23 +1224,37 @@ Item {
     const opened=w.current;
     verify(opened !== null)
     compare(opened.x+opened.width/2,620)
-    compare(opened.y+20,250)
+    const shelf=findChild(w,"taskShelf")
+    compare(shelf.count,1)
+    compare(opened.y+w.shelfHeight+20,250)
     wait(180)
     compare(opened.reveal,1)
     mousePress(w,500,250,Qt.LeftButton)
     for(let step=1;step<=6;step++) mouseMove(w,500+step*35,250,8,Qt.LeftButton)
     mouseRelease(w,710,250,Qt.LeftButton)
-    wait(240)
-    compare(opened.x+opened.width,w.width)
-    mousePress(w,1050,250,Qt.LeftButton)
-    mouseMove(w,950,250,20,Qt.LeftButton)
-    mouseMove(w,880,250,20,Qt.LeftButton)
+    wait(400)
+    const landing=opened.x
+    verify(landing>560 && landing<=560+210*1.25,"landing "+landing)
+    mousePress(w,landing+130,250,Qt.LeftButton)
+    mouseMove(w,landing+30,250,20,Qt.LeftButton)
+    mouseMove(w,landing-40,250,20,Qt.LeftButton)
     wait(120)
-    mouseRelease(w,880,250,Qt.LeftButton)
+    mouseRelease(w,landing-40,250,Qt.LeftButton)
     wait(230)
-    compare(opened.x,w.width-opened.width-170)
-    w.dismiss(opened)
+    fuzzyCompare(opened.x,landing-170,1)
+    const chip=shelf.itemAtIndex(0)
+    verify(chip.selected)
+    mouseClick(chip,50,18)
+    wait(190)
+    verify(!opened.visible && !chip.selected)
+    compare(shelf.count,1)
+    mouseClick(chip,50,18)
+    wait(170)
+    verify(opened.visible && chip.selected)
+    compare(shelf.count,1)
+    mouseClick(chip,chip.width-16,18)
     wait(160)
+    compare(shelf.count,0)
     const a=w.open("a","floor");
     wait(170)
     const handle=findChild(a,"taskHandle");
@@ -1263,16 +1277,16 @@ Item {
     compare(a.x,0)
     a.toggleSize()
     const pressX=a.x+640
-    mousePress(w,pressX,18,Qt.LeftButton)
+    mousePress(w,pressX,w.shelfHeight+18,Qt.LeftButton)
     verify(a.maximized)
-    mouseMove(w,pressX-60,38)
+    mouseMove(w,pressX-60,w.shelfHeight+38)
     verify(a.floating)
     fuzzyCompare(a.x+originalWidth*640/854,pressX-60,1)
     compare(a.width,originalWidth)
-    mouseMove(w,pressX-360,58)
+    mouseMove(w,pressX-360,w.shelfHeight+58)
     fuzzyCompare(a.x+originalWidth*640/854,pressX-360,1)
     compare(a.y,40)
-    mouseRelease(w,pressX-360,58,Qt.LeftButton)
+    mouseRelease(w,pressX-360,w.shelfHeight+58,Qt.LeftButton)
     verify(a.visible && a.floating)
     a.dock=-1
     mouseDrag(handle,110,15,90,15,Qt.LeftButton);
@@ -1290,7 +1304,7 @@ Item {
     }
     a.focusKeys();
     reply.text="Keep this draft"
-    mouseDrag(w,a.x+a.width-3,a.y+90,400,0,Qt.LeftButton)
+    mouseDrag(w,a.x+a.width-3,w.shelfHeight+a.y+90,400,0,Qt.LeftButton)
     compare(a.width,854)
     const b=w.open("b","terminal");
     wait(170)
@@ -1298,7 +1312,7 @@ Item {
     verify(a.visible && b.visible);
     verify(b.width < w.width)
     const right=b.x+b.width
-    mouseDrag(w,b.x+3,b.y+90,-430,0,Qt.LeftButton)
+    mouseDrag(w,b.x+3,w.shelfHeight+b.y+90,-430,0,Qt.LeftButton)
     compare(b.width,854)
     compare(b.x+b.width,right)
     compare(w.open("a","desk"),a);
@@ -1328,7 +1342,7 @@ Item {
     root.width=320;
     wait(200)
     verify(!b.visible && a.visible);
-    compare(w.gathered.length,1)
+    compare(shelf.count,2)
     const bottom=a.mapToItem(w,0,a.height).y;
     compare(bottom,w.height)
     mousePress(w,110,72,Qt.LeftButton)
@@ -1357,7 +1371,12 @@ Item {
     verify(number.mapToItem(grip,0,0).x >= grip.width)
     wait(160)
     mouseClick(grip,28,15)
-    compare(w.gathered.length,2);
+    compare(shelf.count,2)
+    wait(70)
+    verify(a.reveal>0 && a.reveal<1 && a.visible)
+    wait(130)
+    verify(!a.visible)
+    compare(shelf.count,2)
     w.reorder(b,a);
     compare(w.cards[0],b)
     w.raise(a);
@@ -1365,7 +1384,7 @@ Item {
     compare(a.page.view,"dialog")
     compare(reply.text,"Keep this draft");
     keyClick(Qt.Key_Escape);
-    wait(50);
+    wait(210);
     verify(!a.visible);
     w.raise(a)
     root.width=1450;
@@ -1379,6 +1398,7 @@ Item {
     compare(w.cards.length,0)
     w.open("a","desk",true);
     verify(w.peek.visible);
+    compare(shelf.count,0)
     w.endPeek();
     compare(w.cards.length,0)
   }
