@@ -2177,8 +2177,8 @@ test("the terminal switcher lists the board's agents as the phone does: working,
 	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5m", "2h", "2d"]);
 });
 
-test("the terminal's heads follow the floor: wanting the user, at work, at rest, then the rest", async () => {
-	const { terminalAgents, floorAgents } = await import("../desktop/terminal.mjs");
+test("the terminal's heads follow the latest-first picker and keep the floor's marks", async () => {
+	const { terminalAgents, floorAgents, pickAgents } = await import("../desktop/terminal.mjs");
 	const board = {
 		workers: [
 			{ host: "kit", terminal: "t1", agent: "pi", status: "done", changedAt: 9000 },
@@ -2198,13 +2198,15 @@ test("the terminal's heads follow the floor: wanting the user, at work, at rest,
 		idle: { length: 1, 0: { key: "kit|t1", harness: "pi", state: "" } },
 	};
 	const heads = floorAgents(terminalAgents(board), floor);
-	assert.deepEqual(heads.map((a) => a.target.terminal), ["t3", "t4", "t2", "t1", "t5"]);
-	assert.deepEqual(heads.map((a) => a.mood), ["alert", "alert", "work", "rest", "rest"]);
-	assert.deepEqual(heads.map((a) => a.mark), ["!", "?", "", "", ""]);
-	assert.deepEqual([heads[2].harness, heads[2].state, heads[2].taskTitle, heads[2].project], ["claude", "PROG", "Fix the stream", "june"]);
+	const order = pickAgents(terminalAgents(board), "").map((a) => a.target.terminal);
+	assert.deepEqual(order, ["t1", "t4", "t5", "t2", "t3"]);
+	assert.deepEqual(heads.map((a) => a.target.terminal), order);
+	assert.deepEqual(heads.map((a) => a.mood), ["rest", "alert", "rest", "work", "alert"]);
+	assert.deepEqual(heads.map((a) => a.mark), ["", "?", "", "", "!"]);
+	assert.deepEqual([heads[3].harness, heads[3].state, heads[3].taskTitle, heads[3].project], ["claude", "PROG", "Fix the stream", "june"]);
 	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["EVAL", "Pick a name"]);
-	assert.deepEqual([heads[4].harness, heads[4].taskTitle], ["other", ""], "one the floor does not show keeps its place after");
-	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), ["t2", "t3", "t1", "t4", "t5"], "without a floor, the switcher's order");
+	assert.deepEqual([heads[2].harness, heads[2].taskTitle], ["other", ""]);
+	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), order);
 });
 
 test("the terminal's session picker filters by words and puts the latest first", async () => {

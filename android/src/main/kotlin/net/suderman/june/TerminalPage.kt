@@ -136,8 +136,7 @@ private fun agentsOf(link: Link): List<Agent> {
 }
 
 /**
- * The sessions as the terminal's heads show them, in the floor's order (desktop terminal.mjs terminalAgents and
- * floorAgents, as the desktop's TerminalOverlay has them): wanting the user, at work, at rest, then the rest, each with
+ * The terminal's heads follow the picker's latest-first order (desktop terminal.mjs floorAgents), each with
  * its target, name, mood and mark, and its task's key, state, title and project.
  */
 @Composable
@@ -421,7 +420,7 @@ internal fun TerminalPage(
                         placeholder = { Text("find by name, folder or task", fontSize = 13.sp) }, singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
                     )
-                    val found = agents.filter { it.answers(query) }
+                    val found = agents.filter { it.answers(query) }.sortedByDescending { it.changedAt }
                     if (agents.isNotEmpty() && found.isEmpty()) DropdownMenuItem(text = { Text("Nothing matches", color = muted) }, onClick = {}, enabled = false)
                     val now = System.currentTimeMillis()
                     for (a in found) {
@@ -499,7 +498,7 @@ internal fun TerminalPage(
                 kotlinx.coroutines.delay(3_000)
             }
         }
-        // The sessions as clanker heads, in the floor's order; the one on show is lit, and a tap switches to it. Under
+        // The sessions as clanker heads, latest first; the one on show is lit, and a tap switches to it. Under
         // them, the shown session's task strip raises its task in a sheet over the terminal (as the desktop's).
         val shown = heads.indexOfFirst { headIs(it, target) }
         val strip = bar?.heads ?: androidx.compose.foundation.lazy.rememberLazyListState()

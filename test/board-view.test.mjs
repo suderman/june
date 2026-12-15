@@ -227,7 +227,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual([asked.line, asked.answer], ["Bash: date > now.txt", { host: "kit", terminal: "t7", expect: "approve Bash: date > now.txt" }]);
 	const question = { ...agents, workers: [{ ...agents.workers[0], agent: "claude", dialog: { app: "claude-code", kind: "question", msg: "answer: Tea or coffee?" } }, ...agents.workers.slice(1)] };
 	assert.equal(agentsView(question, now, "2026-11-21", "Alex").needs[0].answer, undefined, "a question still opens its terminal");
-	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest], [["alert", "alert", "alert"], [["claude", "work", ""]], []], "the rail: who wants the user, who works, and named clankers at rest (none here)");
+	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest.map((h) => [h.harness, h.mood, h.terminal])], [["alert", "alert", "alert"], [["claude", "work", ""]], [["pi", "rest", "t2"]]], "the rail: who wants the user, who works, and who rests");
 	assert.ok(v.rail.walk.every((h) => h.host !== "" && h.terminal !== ""), "a working head without a link still has its address");
 	assert.ok(v.rail.move.every((h) => {
 		if (h.key.startsWith("blocked|")) return h.terminal !== "";
@@ -684,6 +684,16 @@ test("agentsView names a worker by its clanker from terminal match or rosterAgen
 	assert.equal(av.working[0].where, "Bolt · claude · kit/t2");
 	assert.equal(av.idle[0].name, "Rivet");
 	assert.equal(av.idle[0].where, "Rivet · codex · kit/t9");
+
+	agents.workers[1].changedAt = 20;
+	agents.workers.push(
+		{ host: "kit", terminal: "t3", agent: "pi", status: "idle" },
+		{ host: "kit", terminal: "t4", agent: "claude", status: "idle", changedAt: 10 },
+		{ host: "kit", terminal: "t5", agent: "pi", status: "idle", changedAt: 30 },
+	);
+	const recent = agentsView(agents, 40, "2026-11-25", "Alex");
+	assert.deepEqual(recent.idle.map(w => w.terminal), ["t5", "t9", "t4", "t3"]);
+	assert.deepEqual(recent.rail.rest.map(h => [h.name, h.harness]), [["pi", "pi"], ["Rivet", "codex"], ["claude", "claude"]]);
 });
 
 test("roster host choices use board data and an empty board leaves the host unnamed", () => {

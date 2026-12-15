@@ -654,7 +654,7 @@ Item {
 
         SectionRule {
           id: recentRule
-          text: "EARLIER TODAY · " + board.view.recent.length
+          text: "LAST 24 HOURS · " + board.view.recent.length
           collapsible: true
           expanded: board.sectionOpen("recent")
           visible: board.view.recent.length > 0

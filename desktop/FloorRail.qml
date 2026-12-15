@@ -1,5 +1,5 @@
 // The floor's patrol rail: the clankers that want the user hover at its left with their marks, the ones at work
-// pace their own lanes across the middle, and named clankers at rest settle low on the right with their eyes shut.
+// pace their own lanes across the middle, and the latest resting sessions settle low on the right with their eyes shut.
 // Each opens what it is for: a session its terminal, a waiting task its page (picked). With reduced motion asked for,
 // or while hidden, the walkers stand still in their lanes. Crowded, the sides fan together and the walkers that still
 // lack a lane stand side by side (board.mjs railFit).

@@ -4,7 +4,7 @@
 // Herdr" to show the same session in the Herdr app, and a close.
 // Closing, or the panel hiding, only detaches; the agent keeps running. The terminal itself (TerminalPane.qml) needs the
 // JuneTerminal module from the june-desktop package; without it `unavailable` fires and the shell opens Herdr instead.
-// Under the line, a row of clanker heads, one per session in the floor's order, switches between them; under that, the
+// Under the line, a row of clanker heads, one per session, latest first, switches between them; under that, the
 // shown session's task strip (its key and title) raises the task sheet over the terminal, and putting the sheet away
 // comes back to it. Sideways on the ticket steps through the sessions' tasks in the same order, the terminal following.
 import QtQuick
@@ -165,7 +165,7 @@ Item {
   signal external(string host, string terminal, string link)
   signal unavailable()
 
-  // The shell (shell.qml), for the floor's order and the task sheet's tasks, edits and headings; null leaves both out.
+  // The shell (shell.qml), for the floor's badges and the task sheet's tasks, edits and headings; null leaves both out.
   property var shell: null
   readonly property var agents: editor ? [] : Terms.floorAgents(Terms.terminalAgents(board), shell?.agentsView ?? null)
   // The picker's sessions: those the filter's words match, the latest first (terminal.mjs pickAgents).
@@ -384,7 +384,7 @@ Item {
       }
     }
 
-    // The sessions as clanker heads, in the floor's order; the one on show is lit. A click switches to it.
+    // The sessions as clanker heads, latest first; the one on show is lit. A click switches to it.
     Flickable {
       id: heads
       objectName: "terminalHeads"

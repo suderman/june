@@ -893,7 +893,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                         }
                     }
                     val recent = v.optJSONArray("recent").objects()
-                    if (recent.isNotEmpty()) item { SectionRule("EARLIER TODAY · ${recent.size}", expanded = sectionOpen("recent"), onClick = { toggleSection("recent") }) }
+                    if (recent.isNotEmpty()) item { SectionRule("LAST 24 HOURS · ${recent.size}", expanded = sectionOpen("recent"), onClick = { toggleSection("recent") }) }
                     if (sectionOpen("recent") && recent.isNotEmpty()) item(key = "recent") {
                         Pad {
                             recent.take(6).forEachIndexed { i, r ->

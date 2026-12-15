@@ -1404,9 +1404,9 @@ export function agentsView(agents, now, today, user, pending) {
 		};
 	};
 	const working = agents.workers.filter((w) => w.status === "working").map(worker);
-	// Resting: named clankers first, then raw sessions, each in the order hc lists them.
-	const idle = agents.workers.filter((w) => w.status !== "working" && !blocked.has(`blocked|${w.host}|${w.terminal}`)).map(worker)
-		.sort((a, b) => Number(b.clanker) - Number(a.clanker));
+	// Most recently at rest first, whether or not the session has a roster name.
+	const idle = agents.workers.filter((w) => w.status !== "working" && !blocked.has(`blocked|${w.host}|${w.terminal}`))
+		.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0)).map(worker);
 	const queued = agents.queued.map((key) => {
 		const t = tasks[key];
 		const dep = t.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
@@ -1424,7 +1424,7 @@ export function agentsView(agents, now, today, user, pending) {
 	const hosts = agents.hosts.filter((h) => h.ok).map((h) => h.host);
 	const down = agents.hosts.filter((h) => !h.ok).map((h) => h.host);
 	const summary = [`${working.length} at work`, ...(needs.length ? [`${needs.length} your move`] : []), ...down.map((h) => `${h} out of reach`)].join(" · ");
-	// The patrol rail: who wants the user at its left, who works pacing the middle, named clankers at rest on the right.
+	// The patrol rail: who wants the user at its left, who works pacing the middle, the latest resting sessions on the right.
 	// Its host and terminal too, so a session without a herdr: link still opens by its address.
 	const head = (x, mood) => {
 		const at = String(x.key).replace(/^blocked\|/, "").split("|");
@@ -1434,7 +1434,7 @@ export function agentsView(agents, now, today, user, pending) {
 	const rail = {
 		move: needs.slice(0, 3).map((n) => head(n, "alert")),
 		walk: working.slice(0, 4).map((w) => head(w, "work")),
-		rest: idle.filter((w) => w.clanker).slice(0, 3).map((w) => head(w, "rest")),
+		rest: idle.slice(0, 3).map((w) => head(w, "rest")),
 	};
 	// Each host work goes to, as the hosts tab lists it: reachable or not, its sessions, and the clankers that work there.
 	const hostRows = agents.hosts.map((h) => {
