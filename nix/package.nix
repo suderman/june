@@ -23,7 +23,7 @@
   timezoneData = callPackage ./icu-timezone-data.nix {};
   src = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../skills ../desktop/strip.mjs ../desktop/strip.d.mts ../desktop/clankers.mjs ../desktop/shared ../shared ../org/agenda ../org/dispatch/org-dispatch.el ../org/edit ../org/links ../org/server];
+    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../skills ../desktop/strip.mjs ../desktop/strip.d.mts ../desktop/clankers.mjs ../desktop/shared ../shared ../org/agenda ../org/bin/session-file.sh ../org/dispatch/org-dispatch.el ../org/edit ../org/links ../org/server];
   };
   # The tests also cover org-dispatch and org-edit, whose Emacs Lisp lives beside the daemon.
   testSrc = lib.fileset.toSource {
