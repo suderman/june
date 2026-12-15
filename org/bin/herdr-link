@@ -28,17 +28,21 @@ this_host() { cat /proc/sys/kernel/hostname; }
 # it; from a checkout, it is beside this script.
 : "${HERDR_LINK_SESSION_FILE:=$(dirname "$(readlink -f "$0")")/session-file.sh}"
 
-# Codex and agy tell the commands they run nothing of their session. Print
-# "AGENT SESSION" for the nearest of this process's ancestors that is one, read
-# from the lock or files it holds (session-file.sh).
+# Print "AGENT SESSION" for the nearest of this process's ancestors that is Codex
+# or agy. Codex tells its commands their session, which matters when its shared
+# app-server runs several; an older one and agy do not, so theirs is read from
+# the lock or files they hold (session-file.sh). The variable is trusted only
+# under a Codex: a terminal a Codex command opened carries it too.
 ancestor_session() {
   local p=$PPID comm id
   while [[ $p =~ ^[0-9]+$ && $p -gt 1 ]]; do
     comm=$(cat "/proc/$p/comm" 2>/dev/null) || return 1
     case $comm in
       codex | agy)
+        id=
+        [[ $comm != codex ]] || id=${CODEX_SESSION_ID:-${CODEX_THREAD_ID:-}}
         # shellcheck disable=SC2016
-        id=$(sh -c 'a=$1 s=- p=$2; . "$3"; echo "$s"' sh "$comm" "$p" "$HERDR_LINK_SESSION_FILE")
+        [[ -n $id ]] || id=$(sh -c 'a=$1 s=- p=$2; . "$3"; echo "$s"' sh "$comm" "$p" "$HERDR_LINK_SESSION_FILE")
         if [[ -n $id && $id != - ]]; then
           echo "$comm $id"
           return 0

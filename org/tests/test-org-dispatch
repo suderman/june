@@ -13,7 +13,7 @@ export XDG_STATE_HOME="$fixture/state"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_RUNTIME_DIR="$fixture/runtime"
 mkdir -p "$XDG_RUNTIME_DIR"
-unset JUNE_CONFIG_DIR HC_TERMINAL_ID CLAUDECODE PI_SESSION_ID
+unset JUNE_CONFIG_DIR HC_TERMINAL_ID CLAUDECODE PI_SESSION_ID CODEX_SESSION_ID CODEX_THREAD_ID
 export ORG_DISPATCH_EMACS_INIT="$fixture/no-init.el"
 export ORG_DISPATCH_ROOT="$fixture/org"
 export ORG_DISPATCH_PROMPTS="$org/prompts"
@@ -498,6 +498,12 @@ mkdir -p "$locks"
 : >"$locks/$FAKE_SESSION.lock"
 out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= flock -F "$locks/$FAKE_SESSION.lock" "$fixture/agents/codex" /dev/null "$org/bin/herdr-link")
 check "stamp finds a Codex session from the lock its program holds" has "$out" "^\[\[herdr:$host/codex:$FAKE_SESSION@t9\]"
+# Codex names its commands' session, the one certain answer when a shared app-server holds several.
+told=01a26ced-aba8-7af0-a81d-48d5e9b69c22
+out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= CODEX_SESSION_ID=$told flock -F "$locks/$FAKE_SESSION.lock" "$fixture/agents/codex" /dev/null "$org/bin/herdr-link")
+check "and takes the session Codex names over any lock" has "$out" "^\[\[herdr:$host/codex:$told@t9\]"
+out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= CODEX_SESSION_ID=$told "$org/bin/herdr-link" stamp 2>&1 || true)
+check "but not one inherited outside a Codex" has "$out" "no agent session in this terminal"
 # A session only one account holds resumes as that account.
 own="$HOME/.local/state/june/accounts"
 mkdir -p "$own/codex2/sessions/2026/12/15" "$own/claude2/projects/x" "$own/agy1/conversations"
