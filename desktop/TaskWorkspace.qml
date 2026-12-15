@@ -26,7 +26,22 @@ Item {
   readonly property var tasks: Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var gathered: cards.filter(c => !c.visible)
-  readonly property int shelfHeight: gathered.length ? 54 : 0
+  readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
+  property int shelfHeight: gathered.length ? 54 : 0
+  Behavior on shelfHeight { enabled: workspaceRoot.motion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+  Item {
+    id: surface
+    y: workspaceRoot.shelfHeight
+    width: parent.width; height: workspaceRoot.room
+  }
+  // Observe the click without taking it from the board or terminal underneath.
+  property var press: null
+  PointHandler {
+    onActiveChanged: {
+      if (active) workspaceRoot.press = point.position;
+      else Qt.callLater(() => workspaceRoot.press = null);
+    }
+  }
   readonly property real room: Math.max(0, height - shelfHeight)
   readonly property bool hasKeys: current?.activeFocus ?? false
   onNoticeChanged: {
@@ -34,7 +49,7 @@ Item {
     if (c && notice.key) c.key = notice.key;
   }
   function leavePage() {
-    if (!wide && current && !current.half) minimize(current);
+    if (!wide && current && !current.lowered) minimize(current);
   }
   function forSource(source) { return current?.visible && current.source === source ? current : null; }
   function rows(source) {
@@ -45,30 +60,40 @@ Item {
     const real = Board.findTask(tasks, key)?.key ?? key;
     let c = cards.find(item => item.key === real || item.page.detail?.key === real);
     if (preview && c) return null;
+    const fresh = !c;
     if (!c) {
       const n = cards.filter(item => item.visible && (item.source === "floor") === (source === "floor")).length % 6;
-      c = factory.createObject(workspaceRoot, { key: real, source, posX: source === "floor" ? 16 + n * 34 : Math.max(0, width - 556 - n * 34), posY: 14 + n * 26 });
+      c = factory.createObject(surface, { key: real, source, posX: source === "floor" ? 16 + n * 34 : Math.max(0, width - 556 - n * 34), posY: 14 + n * 26 });
       if (!c) return null;
       cards = cards.concat([c]);
     }
     if (preview) { peek = c; c.z = ++serial; return c; }
     c.source = source;
-    raise(c);
+    // Keep the grip at the click where a usable sheet fits below it.
+    if (fresh && wide && press) {
+      c.posX = press.x - c.width / 2;
+      c.posY = Math.max(0, press.y - surface.y - 20);
+      c.tall = Math.min(c.tall, Math.max(420, room - c.posY));
+    }
+    raise(c, fresh);
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
-  function raise(c) {
+  function raise(c, fresh = false) {
+    const entering = fresh || !c.visible;
     if (peek === c) peek = null;
     overview = false;
     hidden = false;
     current = c;
     c.minimized = false;
     c.z = ++serial;
+    if (entering) c.enter(press);
     if (!c.activeFocus) c.focusKeys();
   }
   function endPeek() { if (peek) dismiss(peek); }
   function minimize(c) {
     if (!c) return;
+    c.stopMotion();
     c.minimized = true;
     if (current === c) {
       current = wide ? cards.filter(t => t.visible && t !== c).sort((a,b) => b.z - a.z)[0] ?? null : null;
@@ -123,9 +148,11 @@ Item {
       required property real posY
       property alias page: detail
       property bool minimized: false
-      property bool half: false
+      property real inset: 0
+      readonly property bool lowered: inset > 0
+      readonly property real limit: Math.max(0, workspaceRoot.room - 240)
       property bool previousFold: false
-      readonly property bool compact: half && !workspaceRoot.wide
+      readonly property bool compact: inset >= 0.4 && !workspaceRoot.wide
       onCompactChanged: {
         if (compact) previousFold = detail.folded;
         detail.folded = compact || previousFold;
@@ -135,8 +162,7 @@ Item {
       readonly property real maxSpan: Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
       property real span: 540
       property real tall: 790
-      property real pull: 0
-      readonly property real narrowY: Math.max(0, Math.min(workspaceRoot.room, (half ? workspaceRoot.room * 0.5 : 0) + pull))
+      readonly property real narrowY: Math.min(limit, inset * workspaceRoot.room)
       readonly property bool floating: workspaceRoot.wide && !maximized && !dock
       readonly property bool full: !workspaceRoot.wide || maximized
       visible: workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
@@ -145,6 +171,31 @@ Item {
       x: full ? (workspaceRoot.width - width) / 2 : dock < 0 ? 0 : dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(posX, workspaceRoot.width - width))
       y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(posY, workspaceRoot.room - Math.min(tall, workspaceRoot.room))) : 0) : narrowY
       clip: true
+      property real reveal: 1
+      opacity: reveal
+      transform: Scale {
+        id: opening
+        xScale: 0.74 + 0.26 * card.reveal
+        yScale: xScale
+      }
+      NumberAnimation { id: appear; target: card; property: "reveal"; from: 0; to: 1; duration: 130; easing.type: Easing.OutCubic }
+      function enter(point) {
+        if (!workspaceRoot.motion) return;
+        opening.origin.x = point ? point.x - x : width / 2;
+        opening.origin.y = point ? point.y - surface.y - y : 20;
+        appear.restart();
+      }
+      NumberAnimation { id: resizeSheet; target: card; property: "inset"; duration: 125; easing.type: Easing.OutCubic }
+      ParallelAnimation {
+        id: coast
+        NumberAnimation { id: glideX; target: card; property: "posX"; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { id: glideY; target: card; property: "posY"; duration: 200; easing.type: Easing.OutCubic }
+      }
+      function stopMotion() {
+        if (appear.running) appear.complete();
+        coast.stop();
+        resizeSheet.stop();
+      }
       function focusKeys() { catcher.forceActiveFocus(); }
       function minimize() { workspaceRoot.minimize(card); }
       // Qt clears activeTranslation before onActiveChanged reports release.
@@ -152,14 +203,23 @@ Item {
       property real startY
       readonly property bool wide: workspaceRoot.wide
       function toggleSize() {
+        coast.stop();
         if (wide) maximized = !maximized;
-        else half = !half;
+        else {
+          const to = lowered ? 0 : 0.5;
+          if (workspaceRoot.motion) { resizeSheet.to = to; resizeSheet.restart(); }
+          else inset = to;
+        }
       }
       property point travel
+      property real lastMove: 0
+      property real originalInset
       function startMove(press, pointer) {
+        stopMotion();
+        originalInset = inset;
         travel = Qt.point(0, 0);
         startX = x; startY = y;
-        if (!wide) return;
+        if (!wide) { moveBy(pointer.x - press.x, pointer.y - press.y); return; }
         // Keep the grabbed point at the same fraction of the restored header.
         if (maximized) {
           const fraction = mapFromItem(null, press.x, press.y).x / width;
@@ -191,7 +251,11 @@ Item {
       }
       function moveBy(dx, dy) {
         travel = Qt.point(dx, dy);
-        if (!workspaceRoot.wide) { pull = dy; return; }
+        lastMove = Date.now();
+        if (!wide) {
+          if (Math.abs(dy) >= Math.abs(dx)) inset = Math.max(0, Math.min(limit, startY + dy)) / Math.max(1, workspaceRoot.room);
+          return;
+        }
         if (!floating) return;
         let px = startX + dx, py = startY + dy;
         for (const other of workspaceRoot.cards) {
@@ -205,16 +269,28 @@ Item {
         posX = Math.max(0, Math.min(workspaceRoot.width - width, px));
         posY = py < 12 ? 0 : Math.min(workspaceRoot.room - height, py > workspaceRoot.room - height - 12 ? workspaceRoot.room - height : py);
       }
-      function settle() {
+      function settle(velocity) {
         const dx = travel.x, dy = travel.y;
-        if (workspaceRoot.wide) {
-          if (floating && Math.abs(dx) > 12) dock = x < 10 ? -1 : x + width > workspaceRoot.width - 10 ? 1 : 0;
-        } else {
-          pull = 0;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) workspaceRoot.cycle(dx < 0 ? 1 : -1);
-          else if (dy > 64 && (half || dy > workspaceRoot.room * 0.7)) workspaceRoot.minimize(card);
-          else if (Math.abs(dy) > 48) half = dy > 0;
+        if (!wide) {
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
+            inset = originalInset;
+            workspaceRoot.cycle(dx < 0 ? 1 : -1);
+          } else if (startY + dy > workspaceRoot.room * 0.9) {
+            inset = originalInset;
+            workspaceRoot.minimize(card);
+          }
+          return;
         }
+        if (!floating) return;
+        if (Math.abs(dx) > 12) dock = x < 10 ? -1 : x + width > workspaceRoot.width - 10 ? 1 : 0;
+        if (dock || Date.now() - lastMove > 80) return;
+        // A deliberate throw travels to the edge. Slow releases keep the exact placement.
+        const vx = velocity.x, vy = velocity.y;
+        if (Math.max(Math.abs(vx), Math.abs(vy)) < 1000 || Math.max(Math.abs(dx), Math.abs(dy)) < 48) return;
+        glideX.to = Math.abs(vx) < 1000 ? x : vx < 0 ? 0 : workspaceRoot.width - width;
+        glideY.to = Math.abs(vy) < 1000 ? y : vy < 0 ? 0 : workspaceRoot.room - height;
+        if (workspaceRoot.motion) coast.restart();
+        else { posX = glideX.to; posY = glideY.to; }
       }
       Rectangle {
         anchors.fill: parent
@@ -224,7 +300,7 @@ Item {
         border.color: workspaceRoot.current === card ? Theme.accent : Theme.muted
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
       }
-      FocusTap { anchors.fill: parent; onTouched: workspaceRoot.raise(card) }
+      FocusTap { anchors.fill: parent; onTouched: { card.stopMotion(); workspaceRoot.raise(card); } }
       Item {
         id: catcher
         focus: true
@@ -283,6 +359,7 @@ Item {
           property point origin
           property rect initial
           onPressed: mouse => {
+            coast.stop();
             origin = mapToItem(workspaceRoot, mouse.x, mouse.y);
             initial = Qt.rect(card.x, card.y, card.width, card.height);
           }
@@ -308,7 +385,8 @@ Item {
 
   Rectangle {
     visible: workspaceRoot.shelfHeight > 0 || workspaceRoot.overview
-    width: parent.width; anchors.bottom: parent.bottom
+    width: parent.width; anchors.top: parent.top
+    clip: true
     height: workspaceRoot.overview ? Math.min(workspaceRoot.height, workspaceRoot.cards.length * 44 + 10) : workspaceRoot.shelfHeight
     z: workspaceRoot.serial + 1
     color: Theme.paper
@@ -317,6 +395,7 @@ Item {
       anchors.fill: parent
       anchors.leftMargin: 16; anchors.rightMargin: 16 + overviewButton.width + spacing
       anchors.topMargin: 8; anchors.bottomMargin: 8
+      displaced: Transition { enabled: workspaceRoot.motion; NumberAnimation { properties: "x,y"; duration: 110; easing.type: Easing.OutCubic } }
       orientation: workspaceRoot.overview ? ListView.Vertical : ListView.Horizontal
       clip: true; spacing: 6
       model: workspaceRoot.overview ? workspaceRoot.cards : workspaceRoot.gathered

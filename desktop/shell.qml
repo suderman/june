@@ -2286,6 +2286,7 @@ ShellRoot {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
+            anchors.topMargin: 16 + overlayTasks.shelfHeight
             linked: root.linked
             refusals: root.refusals
             offline: root.offlineLine
@@ -2354,7 +2355,7 @@ ShellRoot {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
-            anchors.bottomMargin: 8 + overlayTasks.shelfHeight
+            anchors.bottomMargin: 8
             view: root.agentsView
       request: root.agentsRequest
             rosterNotice: root.rosterNotice
@@ -2384,7 +2385,7 @@ ShellRoot {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
-            anchors.bottomMargin: 8 + overlayTasks.shelfHeight
+            anchors.bottomMargin: 8
             agents: root.agentsBoard
             found: root.found
             onFind: query => root.findTasks(query)
@@ -2538,7 +2539,7 @@ ShellRoot {
         anchors.leftMargin: 16
         anchors.rightMargin: 16
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: (boardsPaper.fits ? 22 : 10 + 46 + 8) + overlayTasks.shelfHeight
+        anchors.bottomMargin: (boardsPaper.fits ? 22 : 10 + 46 + 8)
         visible: (boardsPaper.fits || root.overlayTab === "chat") && !masthead.onDays
         normalMode: root.overlayNormal
         // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
@@ -2589,9 +2590,9 @@ ShellRoot {
       Item {
         anchors.fill: parent
         anchors.margins: Board.GAP
-        anchors.topMargin: 16
+        anchors.topMargin: 16 + overlayTasks.shelfHeight
         // The compose bar's line, so the section bars end where it does.
-        anchors.bottomMargin: 22 + overlayTasks.shelfHeight
+        anchors.bottomMargin: 22
         AgentsBoard {
           workspace: overlayTasks
           id: wideAgents
@@ -2632,9 +2633,9 @@ ShellRoot {
       Item {
         anchors.fill: parent
         anchors.margins: Board.GAP
-        anchors.topMargin: 16
+        anchors.topMargin: 16 + overlayTasks.shelfHeight
         // The compose bar's line, so the section bars end where it does.
-        anchors.bottomMargin: 22 + overlayTasks.shelfHeight
+        anchors.bottomMargin: 22
         ProjectsBoard {
           workspace: overlayTasks
           id: wideProjects
@@ -2705,7 +2706,8 @@ ShellRoot {
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0) + overlayTasks.shelfHeight
+      anchors.topMargin: overlayTasks.shelfHeight
+      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0)
       ask: root.terminalAsk
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize
@@ -2737,7 +2739,8 @@ ShellRoot {
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0) + overlayTasks.shelfHeight
+      anchors.topMargin: overlayTasks.shelfHeight
+      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0)
       ask: root.editorAsk
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize

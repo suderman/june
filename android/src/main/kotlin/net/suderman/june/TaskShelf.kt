@@ -1,13 +1,14 @@
 package net.suderman.june
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,11 +19,16 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // Only the foreground sheet participates in navigation. The other tickets are local to this conversation.
@@ -31,17 +37,20 @@ internal class Ticket(key: String, var source: String, var from: String) {
     val tabs = SheetTabs()
     var view = ""
     var docs = ""
-    var half by mutableStateOf(false)
+    var top by mutableFloatStateOf(0f)
+        private set
     private var previousFold = 0f
 
-    // A half-height sheet needs room for the text. Returning to full height restores the reader's header.
-    fun resize(toHalf: Boolean) {
-        if (half == toHalf) return
+    // Store a fraction so rotation and changes to the shelf preserve the chosen height.
+    fun resize(position: Float) {
+        val wasCompact = top >= 0.4f
+        top = position.coerceIn(0f, 1f)
+        val compact = top >= 0.4f
+        if (wasCompact == compact) return
         val fold = tabs.fold
-        fold.startCompact = toHalf && fold.range == 0f
-        if (toHalf) previousFold = fold.progress
-        fold.px.floatValue = if (toHalf) fold.range else previousFold * fold.range
-        half = toHalf
+        fold.startCompact = compact && fold.range == 0f
+        if (compact) previousFold = fold.progress
+        fold.px.floatValue = if (compact) fold.range else previousFold * fold.range
     }
 }
 
@@ -50,6 +59,8 @@ internal class TaskShelf(private val nav: Nav) {
     val tickets = mutableStateListOf<Ticket>()
     val orders = mutableStateMapOf<String, List<String>>()
     var overview by mutableStateOf(false)
+    var lastPress: Offset? = null
+    var pressedAt = 0L
     val source get() = sources.firstOrNull { !nav.parts[it].isNullOrEmpty() }
     val active get() = source?.let { nav.parts[it] }
     val gathered get() = tickets.filter { it.key != active }
@@ -57,7 +68,7 @@ internal class TaskShelf(private val nav: Nav) {
 
     fun leavePage() {
         overview = false
-        if (current?.half == false) minimize()
+        if (current?.top == 0f) minimize()
     }
 
     fun back() {
@@ -93,7 +104,7 @@ internal class TaskShelf(private val nav: Nav) {
 
     fun peek(key: String, source: String) {
         open(key, source, "reopen")
-        current?.resize(true)
+        current?.resize(0.5f)
     }
 
     fun moved(old: String, new: String) {
@@ -124,10 +135,19 @@ internal class TaskShelf(private val nav: Nav) {
 }
 
 internal val LocalTaskShelf = staticCompositionLocalOf<TaskShelf> { error("Task shelf missing") }
-internal val ShelfHeight = 48.dp
+internal val ShelfHeight = 56.dp
+
+// Observe the original touch, including a long press for a preview. Leave gestures to the board.
+internal fun Modifier.sheetOrigin(shelf: TaskShelf) = pointerInput(shelf) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        shelf.lastPress = down.position
+        shelf.pressedAt = down.uptimeMillis
+    }
+}
 
 @Composable
-private fun ShelfButton(label: String, glyph: String, action: () -> Unit) {
+internal fun ShelfButton(label: String, glyph: String, action: () -> Unit) {
     Box(Modifier.size(48.dp).semantics { contentDescription = label }.clickable(onClick = action), contentAlignment = Alignment.Center) {
         Text(glyph, style = LocalPalette.current.type.button.copy(color = LocalPalette.current.pageInk))
     }
@@ -144,7 +164,7 @@ private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, dismiss: () 
             .background(p.surface, p.corner(10.dp)).border(1.dp, if (attention) p.accent else p.rule, p.corner(10.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f).height(ShelfHeight).combinedClickable(
+        Row(Modifier.weight(1f).height(48.dp).combinedClickable(
             onClick = { shelf.open(ticket.key, ticket.source) },
             onLongClickLabel = "Preview at half height",
             onLongClick = { shelf.peek(ticket.key, ticket.source) },
@@ -162,7 +182,7 @@ private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, dismiss: () 
 }
 
 @Composable
-internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf: TaskShelf, terminal: (String) -> Unit) {
+internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf: TaskShelf, shelfSpace: Dp, terminal: (String) -> Unit) {
     val p = LocalPalette.current
     val saved = rememberSaveableStateHolder()
     val ticket = shelf.current
@@ -196,30 +216,45 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 shelf.back()
             }
             val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            val limit = with(LocalDensity.current) { 52.dp.toPx() }
-            var dy by remember { mutableFloatStateOf(0f) }
-            val pull = SheetPull({ dy += it }, { speed ->
-                if (dy > limit || speed > 1550f) {
-                    if (ticket.half || speed > 2400f) shelf.minimize() else ticket.resize(true)
-                } else if (dy < -limit || speed < -1550f) ticket.resize(false)
-                dy = 0f
-            }, { dismiss(ticket) })
-            BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = if (others.isEmpty()) 0.dp else ShelfHeight).clipToBounds()) {
-                val offset = ((if (ticket.half && !ime) maxHeight / 2 else 0.dp) + with(LocalDensity.current) { dy.toDp() })
-                    .coerceIn(0.dp, maxOf(0.dp, maxHeight - 48.dp))
-                Column(Modifier.fillMaxSize().padding(top = offset).background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-                    var dx by remember { mutableFloatStateOf(0f) }
-                    Row(Modifier.fillMaxWidth().draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical,
-                        onDragStopped = { pull.release(it) }).draggable(rememberDraggableState { dx += it }, Orientation.Horizontal,
-                        onDragStopped = { if (kotlin.math.abs(dx) > limit) shelf.cycle(if (dx < 0) 1 else -1); dx = 0f }),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        Grabber({ ticket.resize(!ticket.half) }, label = "Toggle half height")
-                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                            ShelfButton("Minimize", "−") { shelf.minimize() }
-                            ShelfButton("Dismiss", "×") { dismiss(ticket) }
+            BoxWithConstraints(Modifier.fillMaxSize().padding(top = shelfSpace).clipToBounds()) {
+                val room = constraints.maxHeight.coerceAtLeast(1).toFloat()
+                val density = LocalDensity.current
+                val lowest = (room - with(density) { 240.dp.toPx() }).coerceAtLeast(0f)
+                val target = if (ime) 0f else (ticket.top * room).coerceAtMost(lowest)
+                var dragging by remember { mutableStateOf(false) }
+                var position by remember { mutableFloatStateOf(0f) }
+                val resting by animateFloatAsState(if (dragging) position.coerceAtMost(lowest) else target,
+                    tween(if (dragging) 0 else 125), label = "Sheet height")
+                val pull = remember(ticket, room, ime) {
+                    SheetPull({ delta ->
+                        if (!dragging) position = resting
+                        dragging = true
+                        position = (position + delta).coerceIn(0f, room)
+                    }, {
+                        if (dragging) {
+                            if (position > room * 0.9f) shelf.minimize()
+                            else if (!ime) ticket.resize(position.coerceAtMost(lowest) / room)
                         }
-                    }
+                        dragging = false
+                    }, { dismiss(ticket) })
+                }
+                val offset = with(density) { (if (dragging) position.coerceAtMost(lowest) else resting).toDp() }
+                val origin = remember(ticket) {
+                    shelf.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - shelf.pressedAt < 850 }
+                }
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { shown = true }
+                val enter by animateFloatAsState(if (shown) 1f else 0f, tween(130), label = "Open sheet")
+                Column(Modifier.fillMaxSize().padding(top = offset).graphicsLayer {
+                    alpha = enter
+                    transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
+                        (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                        ((origin.y - shelfSpace.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    )
+                    scaleX = 0.78f + enter * 0.22f
+                    scaleY = scaleX
+                    if (dragging) translationY = (position - lowest).coerceAtLeast(0f) * 0.35f
+                }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
                             TaskPage(link, decisions, colours, ticket.key, Modifier.fillMaxSize(), ticket.from, flip, source + "View",
@@ -231,7 +266,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
         }
         if (others.isNotEmpty() || shelf.overview) {
             BackHandler(enabled = shelf.overview) { shelf.overview = false }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(p.page), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 if (shelf.overview) LazyColumn(Modifier.weight(1f).heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(shelf.tickets, key = { it.key }) { item -> ShelfItem(link, shelf, item) { dismiss(item) } }
                 } else LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -508,7 +508,7 @@ internal fun replyFileName(name: String, mimeType: String): String =
 
 /**
  * The ticket, folding: BAND, MAIN (stamp and title), REST (headline, tear and stub) and the folded LINE are measured
- * at full size. The first pixels folded tip REST back under the tear like paper; then the band slides away as MAIN
+ * at full size. The first pixels folded tip REST back under the tear like paper; then MAIN
  * gives way to LINE. Its height is always its full height less what has folded, so it moves with the scroll.
  */
 @Composable
@@ -527,7 +527,7 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
         val mh = mp.sumOf { it.height }
         val rh = rp.sumOf { it.height }
         val lh = lp.sumOf { it.height }
-        val range = (bh + mh + rh - lh).coerceAtLeast(0).toFloat()
+        val range = (mh + rh - lh).coerceAtLeast(0).toFloat()
         val f = if (fold.startCompact) range else resizedFold(px, fold.range, range)
         if (fold.range != range) {
             fold.startCompact = false
@@ -535,7 +535,7 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
             fold.range = range
         }
         val restGone = minOf(f, rh.toFloat())
-        val top = (f - restGone) / maxOf(1f, (bh + mh - lh).toFloat())
+        val top = (f - restGone) / maxOf(1f, (mh - lh).toFloat())
         val height = (bh + mh + rh - f).roundToInt().coerceAtLeast(lh)
         // The open ticket fades out over the first half of the last stage and the folded line in over the second, never
         // both at once, so a scroll stopped midway shows one printing, not two. Each is placed only while it shows, so
@@ -543,9 +543,8 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
         val out = (1f - top / 0.5f).coerceIn(0f, 1f)
         val into = ((top - 0.5f) / 0.5f).coerceIn(0f, 1f)
         layout(constraints.maxWidth, height) {
-            val shift = (-top * bh).roundToInt()
-            if (out > 0f) bp.forEach { it.placeWithLayer(0, shift) { alpha = out } }
-            if (out > 0f) mp.forEach { it.placeWithLayer(0, bh + shift) { alpha = out } }
+            bp.forEach { it.place(0, 0) }
+            if (out > 0f) mp.forEach { it.placeWithLayer(0, bh) { alpha = out } }
             val restY = (bh + mh - (f - restGone)).roundToInt()
             val q = if (rh == 0) 0f else restGone / rh
             rp.forEach {
@@ -556,7 +555,7 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
                     alpha = 1f - q * q
                 }
             }
-            if (into > 0f) lp.forEach { it.placeWithLayer(0, 0) { alpha = into } }
+            if (into > 0f) lp.forEach { it.placeWithLayer(0, bh) { alpha = into } }
         }
     }
 }
@@ -580,8 +579,14 @@ internal fun TaskDocket(
     val p = LocalPalette.current
     val t = p.type
     val context = LocalContext.current
+    val shelf = LocalTaskShelf.current
+    val ticket = shelf.current
+    val sheetPull = LocalSheetPull.current
     if (d == null) {
-        Box(modifier.padding(16.dp)) { if (gone) Text("That task is no longer on the boards.", style = t.lettering.copy(color = p.muted)) }
+        Row(modifier.padding(8.dp)) {
+            if (gone) Text("That task is no longer on the boards.", Modifier.weight(1f), style = t.lettering.copy(color = p.muted))
+            ShelfButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
+        }
         return
     }
     val key = d.optString("key")
@@ -865,7 +870,8 @@ internal fun TaskDocket(
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             val herdr = sessions.lastOrNull()
             // A pull on the ticket moves the sheet. The reading area only scrolls.
-            val sheetPull = LocalSheetPull.current
+            var dx by remember { mutableFloatStateOf(0f) }
+            val swipe = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.toPx() }
             val ticketPull = if (sheetPull == null) Modifier else Modifier.draggable(
                 rememberDraggableState { dy -> sheetPull.drag(dy) },
                 Orientation.Vertical,
@@ -875,23 +881,33 @@ internal fun TaskDocket(
                 fold,
                 band = {
                     // Project and tags on the left, task number on the right.
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 44.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { dx += it }, Orientation.Horizontal,
+                        onDragStopped = {
+                            if (kotlin.math.abs(dx) > swipe) shelf.cycle(if (dx < 0) 1 else -1)
+                            dx = 0f
+                        })) {
+                        Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
                                 Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            Grabber({ shelf.minimize() }, Modifier.width(52.dp), "Minimize")
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
-                                    if (p.console) docket else "№ $docket",
-                                    Modifier.heightIn(min = 44.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
+                                    if (p.console || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380) docket else "№ $docket",
+                                    Modifier.weight(1f, fill = false).heightIn(min = 44.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
                                         .clickable {
                                             if (id.isNotEmpty()) copy(context, "ID", id)
                                             else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
-                                        }.padding(horizontal = 8.dp, vertical = 14.dp),
+                                        }.padding(horizontal = 3.dp, vertical = 14.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
                                 )
+                                val lowered = ticket != null && ticket.top > 0f
+                                ShelfButton(if (lowered) "Full height" else "Half height", if (lowered) "⌃" else "⌄") {
+                                    ticket?.resize(if (lowered) 0f else 0.5f)
+                                }
+                                ShelfButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))

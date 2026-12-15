@@ -473,7 +473,7 @@ FloatingWindow {
     id: column
     anchors.top: parent.top
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin + windowTasks.shelfHeight : 0
+    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : 0
     anchors.horizontalCenter: parent.horizontalCenter
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
@@ -486,7 +486,7 @@ FloatingWindow {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.leftMargin: 16
-      anchors.topMargin: 16
+      anchors.topMargin: 16 + windowTasks.shelfHeight
       anchors.rightMargin: 16
       linked: win.shell.linked
       refusals: win.shell.refusals
@@ -625,7 +625,7 @@ FloatingWindow {
       anchors.leftMargin: 16
       anchors.rightMargin: 16
       anchors.topMargin: 10
-      anchors.bottomMargin: 8 + windowTasks.shelfHeight
+      anchors.bottomMargin: 8
       view: win.shell.agentsView
       request: win.shell.agentsRequest
     rosterNotice: win.shell.rosterNotice
@@ -656,7 +656,7 @@ FloatingWindow {
       anchors.leftMargin: 16
       anchors.rightMargin: 16
       anchors.topMargin: 10
-      anchors.bottomMargin: 8 + windowTasks.shelfHeight
+      anchors.bottomMargin: 8
       agents: win.shell.agentsBoard
       found: win.shell.found
       onFind: query => win.shell.findTasks(query)
@@ -773,7 +773,7 @@ FloatingWindow {
       anchors.bottom: win.layout.columns ? parent.bottom : tabBar.top
       anchors.leftMargin: 16
       anchors.rightMargin: 16
-      anchors.bottomMargin: win.layout.columns ? 16 : 8 + windowTasks.shelfHeight
+      anchors.bottomMargin: win.layout.columns ? 16 : 8
       send: (text, followUp) => win.shell.submit(text, followUp)
       stop: () => win.shell.stopJune()
       draft: win.shell.draft
@@ -858,8 +858,8 @@ FloatingWindow {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.right: column.left
-    anchors.topMargin: 16
-    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin + windowTasks.shelfHeight
+    anchors.topMargin: 16 + windowTasks.shelfHeight
+    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.rightMargin: win.layout.gap - 16
     width: win.layout.side
     view: win.shell.agentsView
@@ -888,8 +888,8 @@ FloatingWindow {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.left: column.right
-    anchors.topMargin: 16
-    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin + windowTasks.shelfHeight
+    anchors.topMargin: 16 + windowTasks.shelfHeight
+    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.leftMargin: win.layout.gap - 16
     width: win.layout.side
     agents: win.shell.agentsBoard
@@ -993,7 +993,8 @@ FloatingWindow {
     workspace: windowTasks
     id: windowTerminal
     anchors.fill: parent
-    anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin) + windowTasks.shelfHeight
+    anchors.topMargin: windowTasks.shelfHeight
+    anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin)
     docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()
@@ -1023,7 +1024,8 @@ FloatingWindow {
     id: windowEditor
     editor: true
     anchors.fill: parent
-    anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin) + windowTasks.shelfHeight
+    anchors.topMargin: windowTasks.shelfHeight
+    anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin)
     docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()

@@ -491,13 +491,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     androidx.compose.runtime.SideEffect { if (boardsAvailable && !hadBoards) hadBoards = true }
     val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
     boardsShown[0] = boards
+    val shelfSpace by androidx.compose.animation.core.animateDpAsState(
+        if (boards && shelf.gathered.isNotEmpty()) ShelfHeight else 0.dp,
+        androidx.compose.animation.core.tween(120), label = "Task shelf",
+    )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
     // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
     val actsScope = androidx.compose.runtime.rememberCoroutineScope()
     val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts, LocalTaskShelf provides shelf) {
-    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().sheetOrigin(shelf).padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
         if (boards) {
             val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
@@ -544,10 +548,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         Column(
             Modifier.fillMaxWidth().layout { measurable, constraints ->
                 val pad = maxOf(if (boards) TabsHeight.roundToPx() else 0, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)) +
-                    if (boards && shelf.gathered.isNotEmpty()) ShelfHeight.roundToPx() else 0
+                    shelfSpace.roundToPx()
                 val h = (constraints.maxHeight - pad).coerceAtLeast(0)
                 val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                layout(placeable.width, placeable.height + shelfSpace.roundToPx()) { placeable.place(0, shelfSpace.roundToPx()) }
             },
         ) {
         // June's masthead, shaped as the floor's and the desk's (Jon's redesign; desktop Masthead.qml): her name, and
@@ -1114,7 +1118,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, shelf) { next ->
+                TaskLayer(link, ready, terminalColours, shelf, shelfSpace) { next ->
                     terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
                 }
             }

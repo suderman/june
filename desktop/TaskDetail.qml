@@ -1265,7 +1265,7 @@ Item {
       DragHandler {
         target: null
         enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition); else page.sheet.settle()
+        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition); else page.sheet.settle(centroid.velocity)
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
       Item {
@@ -1300,8 +1300,8 @@ Item {
             }
           }
           TaskTool {
-            label: page.sheet?.wide ? (page.sheet.maximized ? "Restore" : "Maximize") : "Toggle half height"
-            symbol: page.sheet?.wide ? (page.sheet.maximized ? "↙" : "↗") : page.sheet?.half ? "⌃" : "⌄"
+            label: page.sheet?.wide ? (page.sheet.maximized ? "Restore" : "Maximize") : page.sheet?.lowered ? "Full height" : "Half height"
+            symbol: page.sheet?.wide ? (page.sheet.maximized ? "↙" : "↗") : page.sheet?.lowered ? "⌃" : "⌄"
             onClicked: page.sheet.toggleSize()
           }
           TaskTool { label: "Dismiss"; symbol: "×"; onClicked: page.sheet.dismissed() }

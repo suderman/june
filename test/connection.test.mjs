@@ -1213,14 +1213,36 @@ Item {
  property var agents: navItems
  function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
  function fetchHeading(k) {}
+ MouseArea { anchors.fill: parent; onClicked: w.open("a","desk") }
  TaskWorkspace {
   id: w; anchors.fill: parent; wide: width > 950; shell: root; terminal: root; deskBoard: root; floorBoard: root
  }
  TestCase {
   name: "Workspace"; when: windowShown
   function test_cards() {
+    mouseClick(root,620,250);
+    const opened=w.current;
+    verify(opened !== null)
+    compare(opened.x+opened.width/2,620)
+    compare(opened.y+20,250)
+    wait(180)
+    compare(opened.reveal,1)
+    mousePress(w,500,250,Qt.LeftButton)
+    for(let step=1;step<=6;step++) mouseMove(w,500+step*35,250,8,Qt.LeftButton)
+    mouseRelease(w,710,250,Qt.LeftButton)
+    wait(240)
+    compare(opened.x+opened.width,w.width)
+    mousePress(w,1050,250,Qt.LeftButton)
+    mouseMove(w,950,250,20,Qt.LeftButton)
+    mouseMove(w,880,250,20,Qt.LeftButton)
+    wait(120)
+    mouseRelease(w,880,250,Qt.LeftButton)
+    wait(230)
+    compare(opened.x,w.width-opened.width-170)
+    w.dismiss(opened)
+    wait(160)
     const a=w.open("a","floor");
-    wait(100)
+    wait(170)
     const handle=findChild(a,"taskHandle");
     const before=a.x;
     const originalWidth=a.width;
@@ -1271,7 +1293,7 @@ Item {
     mouseDrag(w,a.x+a.width-3,a.y+90,400,0,Qt.LeftButton)
     compare(a.width,854)
     const b=w.open("b","terminal");
-    wait(100)
+    wait(170)
     compare(w.cards.length,2);
     verify(a.visible && b.visible);
     verify(b.width < w.width)
@@ -1307,9 +1329,25 @@ Item {
     wait(200)
     verify(!b.visible && a.visible);
     compare(w.gathered.length,1)
+    const bottom=a.mapToItem(w,0,a.height).y;
+    compare(bottom,w.height)
+    mousePress(w,110,72,Qt.LeftButton)
+    mouseMove(w,110,112,Qt.LeftButton)
+    mouseRelease(w,110,112,Qt.LeftButton)
+    wait(160)
+    compare(a.y,40)
+    compare(a.mapToItem(w,0,a.height).y,bottom)
+    a.toggleSize()
+    wait(160)
+    compare(a.y,0)
+    a.toggleSize()
+    wait(160)
+    compare(a.y,w.room/2)
+    a.toggleSize()
+    wait(160)
     mouseDrag(handle,110,15,0,110,Qt.LeftButton);
     wait(200);
-    verify(a.half);
+    verify(a.lowered && a.y < w.room / 2);
     mouseDrag(handle,170,15,-90,0,Qt.LeftButton);
     compare(w.current,b)
     keyClick(Qt.Key_Tab,Qt.ControlModifier);
@@ -1317,6 +1355,7 @@ Item {
     compare(w.current,a)
     const number=findChild(a,"taskNumber");
     verify(number.mapToItem(grip,0,0).x >= grip.width)
+    wait(160)
     mouseClick(grip,28,15)
     compare(w.gathered.length,2);
     w.reorder(b,a);
