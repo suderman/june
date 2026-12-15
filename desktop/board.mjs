@@ -142,7 +142,7 @@ export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "ev
  * last seven days).
  */
 // NONE picks headings without a keyword. An empty pick clears the filter.
-const DESK_LISTS = [["NONE", "NO STATE", "none"], LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
+const DESK_LISTS = [["NONE", "NOTES", "note"], LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
 /** How many of a state's tasks the open lens shows before "all N ›". */
 const PREVIEW = 3;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
@@ -287,7 +287,7 @@ export function captureWhere(view, agenda) {
 	if (on && on.kind === "day" && !on.today) {
 		const date = (agenda?.days ?? [])[Number(on.id.slice(4))]?.date;
 		pick = date ? dayHeading(date).toLowerCase().replace(/(^| )(\w)/g, (m, s, c) => s + c.toUpperCase()) : "";
-	} else if (on && on.kind === "key") pick = on.state || "no state";
+	} else if (on && on.kind === "key") pick = on.state || "note";
 	else if (on && on.kind === "area") pick = on.top.toLowerCase();
 	const parts = [`the desk, ${words[view.lens] ?? "agenda lens"}${pick ? `: ${pick}` : ""}`];
 	if (view.searching && !view.waiting) {
@@ -328,7 +328,8 @@ export const PLAIN = TASK_STATES.plain;
 export function nextStates(state, locked) {
 	if (locked) return state === "TODO" ? ["DONE"] : state === "DONE" ? ["TODO"] : [];
 	if (!state) return PLAIN.slice();
-	return (FLOW[state] ?? []).concat(PLAIN.includes(state) ? [""] : []);
+	const allowed = FLOW[state] ?? [];
+	return ["", ...TASK_STATES.open, ...TASK_STATES.closed].filter((s) => s === "" ? PLAIN.includes(state) : allowed.includes(s));
 }
 
 

@@ -229,7 +229,10 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.equal(agentsView(question, now, "2026-11-21", "Alex").needs[0].answer, undefined, "a question still opens its terminal");
 	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest], [["alert", "alert", "alert"], [["claude", "work", ""]], []], "the rail: who wants the user, who works, and named clankers at rest (none here)");
 	assert.ok(v.rail.walk.every((h) => h.host !== "" && h.terminal !== ""), "a working head without a link still has its address");
-	assert.ok(v.rail.move.every((h) => h.key.indexOf("|id:") >= 0 || h.key.startsWith("blocked|") ? (h.key.startsWith("blocked|") ? h.terminal !== "" : h.terminal === "") : true), "a blocked head has its address; a task's need has none");
+	assert.ok(v.rail.move.every((h) => {
+		if (h.key.startsWith("blocked|")) return h.terminal !== "";
+		return !h.key.includes("|id:") || h.terminal === "";
+	}), "a blocked head has its address; a task's need has none");
 	assert.deepEqual(v.down, ["cog"]);
 	assert.deepEqual(v.crew.hosts.map((h) => [h.host, h.state, h.sessions, h.memText, h.memLevel]), [
 		["kit", "online", "1 working · 1 waiting · 3 sessions", "10.7/31.1 GB", 34],
@@ -474,7 +477,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 		projects: [{ file: "old.org", title: "Old", counts: {}, changed: 100 }, { file: "new.org", title: "Uptime", counts: {}, changed: 900 }] };
 	const v = deskView(agenda, { lens: "tasks", now: new Date(2026, 10, 21, 10, 0).getTime() });
 	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["IN PROGRESS · 1", 1, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out, the rest in Jon's order");
-	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:NONE", "", "none", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
+	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:NONE", "", "note", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
 	assert.equal(v.queued, 2);
 	assert.deepEqual(v.sections[1].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
 	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 d ago"]], "done: the last first, with how long ago");
@@ -538,14 +541,14 @@ test("the boards show the week of an agenda that carries a fortnight, for the ph
 test("a task's page offers the states its state flows to, and a protected file's only TODO and DONE", async () => {
 	const { nextStates } = await import("../desktop/board.mjs");
 	// "" is no state: TODO, HOLD and DONE go back to none, and a plain heading takes them.
-	assert.deepEqual(nextStates("TODO"), ["AUTO", "PROG", "HOLD", "DONE", ""]);
+	assert.deepEqual(nextStates("TODO"), ["", "AUTO", "PROG", "HOLD", "DONE"]);
 	assert.deepEqual(nextStates("PROG"), ["TODO", "EVAL", "HOLD", "DONE"]);
-	assert.deepEqual(nextStates("EVAL"), ["TODO", "PROG", "AUTO", "HOLD", "DONE"]);
+	assert.deepEqual(nextStates("EVAL"), ["TODO", "AUTO", "PROG", "HOLD", "DONE"]);
 	assert.deepEqual(nextStates("AUTO"), ["TODO", "HOLD", "DONE"]);
-	assert.deepEqual(nextStates("HOLD"), ["TODO", "PROG", "AUTO", "DONE", ""]);
-	assert.deepEqual(nextStates("DONE"), ["TODO", ""]);
+	assert.deepEqual(nextStates("HOLD"), ["", "TODO", "AUTO", "PROG", "DONE"]);
+	assert.deepEqual(nextStates("DONE"), ["", "TODO"]);
 	assert.deepEqual([nextStates("TODO", true), nextStates("DONE", true), nextStates("", true), nextStates("")], [["DONE"], ["TODO"], [], ["TODO", "HOLD", "DONE"]]);
-	assert.deepEqual(taskDetail(task("id:x", { state: "HOLD" }), "Alex", "2026-11-21").next, ["TODO", "PROG", "AUTO", "DONE", ""]);
+	assert.deepEqual(taskDetail(task("id:x", { state: "HOLD" }), "Alex", "2026-11-21").next, ["", "TODO", "AUTO", "PROG", "DONE"]);
 	assert.equal(taskDetail(task("id:4f2a9c00-1111", { id: "4f2a9c00-1111" }), "Alex", "2026-11-21").id, "4f2a9c00-1111", "the page has the full ID the short number copies");
 });
 

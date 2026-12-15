@@ -377,7 +377,7 @@ private fun WatchStar(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun StateStamp(state: String, small: Boolean, enabled: Boolean, open: Boolean, working: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).semantics { role = Role.Button; contentDescription = if (state.isEmpty()) "No state; choose one" else "State $state; change it" }
+        Modifier.size(48.dp).semantics { role = Role.Button; contentDescription = if (state.isEmpty()) "Note; choose a state" else "State $state; change it" }
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { StateKey(state, if (small) 28.dp else 38.dp, pressed = open, working = working) }
@@ -947,7 +947,7 @@ internal fun TaskDocket(
                         if (editor == "state") Column(Modifier.weight(1f).padding(start = 6.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for (s in next) when (s) {
-                                    "AUTO" -> if (assignable) StateKey("AUTO", 34.dp, label = "AUTO…") { editor = "assign" }
+                                    "AUTO" -> if (assignable) StateKey("AUTO", 34.dp, label = "AUTO") { editor = "assign" }
                                     "DONE" -> StateKey("DONE", 34.dp, label = "") { if ((reply.isNotBlank() || pending.isNotEmpty()) && hasDialog) editor = "done" else setState("DONE") }
                                     else -> StateKey(s, 34.dp, label = "") { setState(s) }
                                 }
@@ -958,10 +958,10 @@ internal fun TaskDocket(
                                 Text(
                                     when {
                                         locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."
-                                        state.isEmpty() -> "NONE removes the task keyword and keeps the heading."
+                                        state.isEmpty() -> "NOTE is a heading without a task keyword."
                                         state == "AUTO" -> "Queued. To change who runs it, move it to TODO first."
                                         state == "PROG" -> "Running. Moving it does not stop the worker."
-                                        else -> "AUTO hands it to a clanker, so it goes through Assigned."
+                                        else -> "Choose AUTO to pick an agent in Assigned."
                                     },
                                     Modifier.weight(1f), style = t.meta.copy(color = p.surfaceMuted),
                                 )

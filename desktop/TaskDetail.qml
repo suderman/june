@@ -548,12 +548,11 @@ Item {
   property int handCursor: 0
   property var openEntries: ({})
   property var entryTabCycle: null
-  readonly property var stateOptions: KeyNav.taskStateOptions(page.detail, page.locked, page.assignable, page.agent !== "" && page.host !== "")
-  readonly property var moveToStates: {
-    // "" is no state: a plain heading again.
-    const out = (page.detail?.next ?? []).filter(s => page.locked || s !== "AUTO").map(s => ({ state: s, isRequeue: false }));
-    if (page.assignable && page.agent !== "" && page.host !== "") out.push({ state: "AUTO", isRequeue: true });
-    return out;
+  readonly property var stateOptions: KeyNav.taskStateOptions(page.detail, page.locked)
+  readonly property var moveToStates: page.detail?.next ?? []
+  function chooseState(state) {
+    if (state === "AUTO") { page.unfold(); page.openStub("handTo"); }
+    else page.send({ action: "state", state: state });
   }
   readonly property var assignCandidates: {
     const out = [];
@@ -1032,8 +1031,7 @@ Item {
     if (it.kind === "link") { const l = entryLinks(it.entry === "asked" ? page.asked : page.earlier[it.entry])[it.link]; if (l) page.follow(l.target); return; }
     if (it.kind === "reply" && page.editable) { page.view = "dialog"; Qt.callLater(() => reply.focusField()); return; }
     if (it.kind === "moveTo" && page.moveToStates.length > 0) {
-      const m = page.moveToStates[Math.max(0, Math.min(page.moveToStates.length - 1, page.stateCursor))];
-      page.send(m.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: m.state });
+      page.chooseState(page.moveToStates[Math.max(0, Math.min(page.moveToStates.length - 1, page.stateCursor))]);
       return;
     }
     if (it.kind === "handTo" && page.assignCandidates.length > 0) {
@@ -1122,7 +1120,7 @@ Item {
         if (opt.key === t) {
           page.statePick = false;
           if (opt.archive) { page.send({ action: "archive" }); page.back(); return true; }
-          page.send(opt.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: opt.state });
+          page.chooseState(opt.state);
           return true;
         }
       }
@@ -1371,12 +1369,12 @@ Item {
                 delegate: StateKey {
                   required property var modelData
                   required property int index
-                  orgState: modelData.state
+                  orgState: modelData
                   size: 34
                   labelled: true
                   clickable: true
                   selected: page.keyboardFocused && page.activeItemKey === "moveTo" && page.stateCursor === index
-                  onClicked: page.send(modelData.isRequeue ? { action: "assign", agent: page.agent, host: page.host } : { action: "state", state: modelData.state })
+                  onClicked: page.chooseState(modelData)
                 }
               }
               PressTab {
@@ -1396,10 +1394,10 @@ Item {
                 wrapMode: Text.Wrap
                 color: Theme.surfaceMuted
                 text: page.locked ? (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here."
-                  : page.orgState === "" ? "NONE removes the task keyword and keeps the heading."
+                  : page.orgState === "" ? "NOTE is a heading without a task keyword."
                   : page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first."
                   : page.orgState === "PROG" ? "Running. Moving it does not stop the worker."
-                  : "AUTO hands it to a clanker, so it goes through Assigned."
+                  : "Choose AUTO to pick an agent in Assigned."
               }
               PressTab { id: keysCancel; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "cancel"; kind: "quiet"; small: true; onClicked: page.stateKeys = false }
             }
@@ -2829,7 +2827,7 @@ Item {
         model: page.statePick ? page.stateOptions : []
         delegate: Text {
           required property var modelData
-          text: "[" + modelData.key + "] " + (modelData.state !== "" ? modelData.state : "no state")
+          text: "[" + modelData.key + "] " + (modelData.state !== "" ? modelData.state : "NOTE")
           font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 11
           color: Theme.cardInk
         }

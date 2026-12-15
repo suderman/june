@@ -1897,12 +1897,10 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.equal(K.stepIsoDate("2026-12-01", -1), "2026-11-30");
 	assert.equal(K.stepIsoDate("2026-11-27", 7), "2026-12-04");
 
-	// State quick-pick respects locked / assignable / requeue rules.
-	const opts = K.taskStateOptions({ next: ["TODO", "AUTO", "EVAL", "HOLD", "DONE"] }, false, true, true);
-	assert.deepEqual(opts.map(o => o.key + ":" + o.state + (o.isRequeue ? "*" : "")), ["t:TODO", "e:EVAL", "h:HOLD", "d:DONE", "a:AUTO*"]);
-	const noRequeue = K.taskStateOptions({ next: ["TODO", "AUTO", "DONE"] }, false, true, false);
-	assert.deepEqual(noRequeue.map(o => o.state), ["TODO", "DONE"]);
-	const locked = K.taskStateOptions({ next: ["TODO", "DONE"] }, true, false, false);
+	// Quick-pick keeps the same order as the task sheet, even without a prior assignment.
+	const opts = K.taskStateOptions({ next: ["", "AUTO", "PROG", "HOLD", "DONE"] }, false);
+	assert.deepEqual(opts.map(o => o.key + ":" + o.state), ["x:", "a:AUTO", "p:PROG", "h:HOLD", "d:DONE"]);
+	const locked = K.taskStateOptions({ next: ["TODO", "DONE"] }, true);
 	assert.deepEqual(locked.map(o => o.key + ":" + o.state), ["t:TODO", "d:DONE"]);
 
 	// Agents board flattening across hosts, clankers, and activity (with queue/idle toggles).

@@ -233,20 +233,14 @@ export const STATE_KEY_MAP = [
 ];
 
 /** Returns allowed single-key state transitions for a TaskDetail page. */
-export function taskStateOptions(detail, locked, assignable, hasRequeue) {
-	const next = Array.isArray(detail && detail.next) ? detail.next : [];
-	const states = [];
-	for (let i = 0; i < next.length; i++) {
-		const s = next[i];
-		if (locked || s !== "AUTO") states.push({ state: s, isRequeue: false });
-	}
-	if (assignable && hasRequeue) states.push({ state: "AUTO", isRequeue: true });
+export function taskStateOptions(detail, locked) {
+	const states = Array.isArray(detail && detail.next) ? detail.next : [];
 	// A DONE task can go to its archive, by Org's own key for it.
 	const archive = !locked && detail && detail.state === "DONE" ? [{ key: "$", state: "archive", archive: true }] : [];
 	const out = [];
 	const used = {};
 	for (let i = 0; i < states.length; i++) {
-		const st = states[i].state;
+		const st = states[i];
 		let key = "";
 		for (let j = 0; j < STATE_KEY_MAP.length; j++) {
 			if (STATE_KEY_MAP[j][0] === st) { key = STATE_KEY_MAP[j][1]; break; }
@@ -254,7 +248,7 @@ export function taskStateOptions(detail, locked, assignable, hasRequeue) {
 		if (!key) key = st.slice(0, 1).toLowerCase();
 		if (used[key]) continue;
 		used[key] = true;
-		out.push({ key: key, state: st, isRequeue: states[i].isRequeue });
+		out.push({ key: key, state: st });
 	}
 	return out.concat(archive);
 }

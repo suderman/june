@@ -79,7 +79,7 @@ class AgendaWidget : AppWidgetProvider() {
             View_("week", "This week", "Today and the next six days"),
             View_("open", "Open tasks", "Everything not DONE, newest-touched projects first") { true },
             View_("unscheduled", "Unscheduled", "Open tasks with no SCHEDULED or DEADLINE") { !dated(it) },
-            View_("empty", "No state", "Headings without a task state", from = "empty") { true },
+            View_("empty", "Notes", "Headings without a task state", from = "empty") { true },
             View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
             View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
             View_("prog", "In progress", "PROG") { it.optString("state") == "PROG" },
@@ -276,7 +276,7 @@ class AgendaWidget : AppWidgetProvider() {
                 val state = ticked[key] ?: task?.optString("state") ?: ""
                 val stateKey = KEYS[state] ?: KEYS.getValue("")
                 v.setImageViewResource(R.id.agenda_state, stateKey)
-                v.setContentDescription(R.id.agenda_state, if (state in FLOW) "$state, change state" else "No state")
+                v.setContentDescription(R.id.agenda_state, if (state in FLOW) "$state, change state" else "Note")
                 if (state == "DONE") v.setColorStateList(R.id.agenda_title, "setTextColor", R.color.agenda_muted)
                 if (state in FLOW) v.setOnClickFillInIntent(R.id.agenda_state, Intent().setData(taskUri(key)).putExtra("action", "state")
                     .putExtra("state", state).putExtra("title", task?.optString("title") ?: "").putExtra("protected", task?.optBoolean("protected") == true))

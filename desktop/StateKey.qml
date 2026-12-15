@@ -32,7 +32,7 @@ Item {
   }
   onLitChanged: if (!moving) glow = lit ? 1 : 0
 
-  readonly property string word: orgState !== "" ? orgState : "NONE"
+  readonly property string word: orgState !== "" ? orgState : "NOTE"
   readonly property color tone: Theme.keyTone(orgState)
   readonly property bool small: size < 28
   readonly property real lift: Theme.consoleLook ? 0 : small ? 1 : 2

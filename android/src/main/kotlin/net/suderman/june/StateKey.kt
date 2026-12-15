@@ -45,7 +45,7 @@ internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE")
  * A task's Org state as a square transport key, as desktop/StateKey.qml draws it: an asterisk for no state, a hollow
  * record square for TODO, play-from-start for AUTO, play for PROG, play-to-end for EVAL, pause for HOLD and a stop
  * square for DONE. PRESSED sets it in, for the task's own state while its moves are open; LABEL, when given, names it
- * underneath ("" names it by its state, NONE for no state).
+ * underneath ("" names it by its state, NOTE for no state).
  * WORKING while an agent is at the task right now: a PROG key then flashes until it stops, its triangle and face trading
  * the state's colour (Jon, 2026-12-14); with the system's animations off it stays lit.
  * Paper gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
@@ -53,7 +53,7 @@ internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE")
 @Composable
 internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modifier, pressed: Boolean = false, label: String? = null, working: Boolean = false, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    val word = label?.ifEmpty { null } ?: state.ifEmpty { "NONE" }
+    val word = label?.ifEmpty { null } ?: state.ifEmpty { "NOTE" }
     val lit = working && state == "PROG"
     // How far the colour has gone from the triangle to the face, read only as it draws.
     val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }

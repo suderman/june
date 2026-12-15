@@ -99,9 +99,9 @@ class TaskEditJob : JobService() {
 val FLOW = mapOf(
     "TODO" to listOf("AUTO", "PROG", "HOLD", "DONE"),
     "PROG" to listOf("TODO", "EVAL", "HOLD", "DONE"),
-    "EVAL" to listOf("TODO", "PROG", "AUTO", "HOLD", "DONE"),
+    "EVAL" to listOf("TODO", "AUTO", "PROG", "HOLD", "DONE"),
     "AUTO" to listOf("TODO", "HOLD", "DONE"),
-    "HOLD" to listOf("TODO", "PROG", "AUTO", "DONE"),
+    "HOLD" to listOf("TODO", "AUTO", "PROG", "DONE"),
     "DONE" to listOf("TODO"),
 )
 
