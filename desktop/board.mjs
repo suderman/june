@@ -660,7 +660,7 @@ export function agoWords(at, now) {
  */
 export function lastReply(workers, task, now) {
 	if (!task || !Array.isArray(workers)) return null;
-	const linked = new Set((task.sessions ?? []).map((l) => /:([0-9a-f-]{36})/.exec(l)?.[1]).filter(Boolean));
+	const linked = new Set((task.sessions ?? []).map((l) => /:((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))/.exec(l)?.[1]).filter(Boolean));
 	let best = null;
 	for (const w of workers) {
 		if (!w?.said?.text || !(w.taskKey === task.key || (w.session && linked.has(w.session)))) continue;
@@ -676,7 +676,7 @@ export function lastReply(workers, task, now) {
 }
 
 // Harnesses whose session files the daemon reads into a thread (src/thread.ts).
-const THREADED = ["claude", "codex", "pi", "agy"];
+const THREADED = ["claude", "codex", "pi", "agy", "opencode"];
 
 /**
  * A task's agent sessions for its sessions view (Jon, 2026-12-13): the live ones the boards join to it or its :SESSIONS:
@@ -686,7 +686,7 @@ const THREADED = ["claude", "codex", "pi", "agy"];
  */
 export function taskThreads(workers, task) {
 	if (!task) return [];
-	const links = (task.sessions ?? []).map((l) => /^herdr:([^/\s]+)\/([a-z0-9-]+):([0-9a-f-]{36})(?:@([A-Za-z0-9_-]+))?/.exec(l)).filter(Boolean);
+	const links = (task.sessions ?? []).map((l) => /^herdr:([^/\s]+)\/([a-z0-9-]+):((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))(?:@([A-Za-z0-9_-]+))?/.exec(l)).filter(Boolean);
 	const linked = new Set(links.map((m) => m[3]));
 	const out = [];
 	const seen = new Set();

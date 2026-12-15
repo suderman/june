@@ -49,7 +49,7 @@ export type TerminalOptions = {
 	readonly spawn?: (argv: string[]) => ChildProcess;
 };
 
-const LINK = /^herdr:([a-z0-9-]+)\/([a-z]+):([0-9a-f-]{36})(?:@[A-Za-z0-9:]+)?$/;
+const LINK = /^herdr:([a-z0-9-]+)\/([a-z]+):((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))(?:@[A-Za-z0-9:]+)?$/;
 const ADDRESS = /^t[0-9a-z]{1,8}$/;
 const size = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 1000 ? n : undefined);
 

@@ -150,7 +150,7 @@ which means waiting on something outside."
   "Refuse active/unknown linked workers; never send terminal input."
   (when-let* ((text (org-dispatch--sessions-text)))
     (let ((start 0))
-      (while (string-match "herdr:\\([^/]+\\)/\\([^:]+\\):\\([0-9a-f-]\\{36\\}\\)" text start)
+      (while (string-match (concat "herdr:\\([^/]+\\)/\\([^:]+\\):\\(" org-dispatch-session-re "\\)") text start)
         (let ((host (match-string 1 text)) (agent (match-string 2 text)) (session (match-string 3 text)))
           (setq start (match-end 0))
           (unless (equal host org-dispatch-host) (error "remote session needs its host's coordinator"))

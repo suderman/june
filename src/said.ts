@@ -10,17 +10,20 @@ export type Said = { text: string; at?: number };
 export type SaidAsk = { key: string; agent: string; session?: string; pid?: number };
 
 /** Harnesses whose session files this reads. */
-export const SAID_AGENTS: ReadonlySet<string> = new Set(["claude", "codex", "pi", "agy"]);
+export const SAID_AGENTS: ReadonlySet<string> = new Set(["claude", "codex", "pi", "agy", "opencode"]);
 
 /** The most of a reply the boards carry. */
 export const SAID_MAX = 16_000;
 
 const KEY = /^[A-Za-z0-9_.:/-]{1,64}$/;
-const SESSION = /^[0-9a-f-]{36}$/;
+/** A session ID: a UUID (Claude, Codex, pi, agy), or OpenCode's ses_ and letters and digits. */
+export const SESSION_ID = /^(?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40})$/;
+const SESSION = SESSION_ID;
 
 /**
- * Shell lines that set f to the file of session $s of agent $a (claude, codex, pi or agy), or to nothing, looked for in
- * the harnesses' own folders and in June's account folders, which on some hosts keep their own. The program $p (its
+ * Shell lines that set f to the file of session $s of agent $a (claude, codex, pi, agy or opencode), or to nothing,
+ * looked for in the harnesses' own folders and in June's account folders, which on some hosts keep their own. OpenCode
+ * keeps every session in one database, which all its accounts share; f is that file when it holds anything. The program $p (its
  * PID, or 0) names its current session, so /clear, a resume or a session started by hand without a label still finds
  * its file: Claude's in sessions/PID.json, Codex's and agy's in the files it holds open.
  * A session of - finds nothing unless $p does. No single quote, for SSH's shell.
@@ -52,6 +55,7 @@ export const SESSION_FILE = [
 	"claude) f=$(ls -t \"$HOME\"/.claude/projects/*/\"$s\".jsonl \"$A\"/claude*/projects/*/\"$s\".jsonl 2>/dev/null | head -n 1);;",
 	"codex) f=$(ls -t \"$HOME\"/.codex/sessions/*/*/*/rollout-*-\"$s\".jsonl \"$A\"/codex*/sessions/*/*/*/rollout-*-\"$s\".jsonl 2>/dev/null | head -n 1);;",
 	"agy) f=$(ls -t \"$HOME\"/.gemini/antigravity-cli/conversations/\"$s\".db \"$A\"/agy*/conversations/\"$s\".db 2>/dev/null | head -n 1);;",
+	"opencode) [ -s \"$HOME/.local/share/opencode/opencode.db\" ] && f=$HOME/.local/share/opencode/opencode.db;;",
 	"pi) f=$(ls -t \"$HOME\"/.pi/agent/sessions/*/*_\"$s\".jsonl \"$HOME\"/.local/state/pi/sessions/*/*_\"$s\".jsonl \"$A\"/pi*/sessions/*/*_\"$s\".jsonl 2>/dev/null | head -n 1);;",
 	"esac",
 	"fi",
@@ -59,7 +63,8 @@ export const SESSION_FILE = [
 
 /**
  * For each KEY AGENT SESSION PID argument group, "== KEY" and then the last few lines of that session's file
- * (SESSION_FILE) marking a turn's end; an agy conversation's steps come through `june agy-steps` (agy.ts). Runs as
+ * (SESSION_FILE) marking a turn's end; an agy conversation's steps come through `june agy-steps` (agy.ts), an OpenCode
+ * session's through `june opencode-steps` (opencode.ts). Runs as
  * `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH.
  */
 export const SAID_SCRIPT = [
@@ -70,10 +75,10 @@ export const SAID_SCRIPT = [
 	"case $a in",
 	"claude) m=\"\\\"stop_reason\\\":\\\"end_turn\\\"\";;",
 	"codex) m=\"\\\"type\\\":\\\"task_complete\\\"\";;",
-	"agy) m=\"\\\"final\\\":true\";;",
+	"agy|opencode) m=\"\\\"final\\\":true\";;",
 	"*) m=\"\\\"stopReason\\\":\\\"stop\\\"\";;",
 	"esac",
-	"if [ -z \"$f\" ]; then :; elif [ \"$a\" = agy ]; then june agy-steps \"$f\" --said 2>/dev/null | grep -F \"$m\" | tail -n 6; else grep -F \"$m\" \"$f\" | tail -n 6; fi",
+	"if [ -z \"$f\" ]; then :; elif [ \"$a\" = agy ]; then june agy-steps \"$f\" --said 2>/dev/null | grep -F \"$m\" | tail -n 6; elif [ \"$a\" = opencode ]; then june opencode-steps \"$f\" \"$s\" --said 2>/dev/null | grep -F \"$m\" | tail -n 6; else grep -F \"$m\" \"$f\" | tail -n 6; fi",
 	"done",
 	"exit 0",
 ].join("\n");
@@ -134,8 +139,8 @@ export function lastSaid(agent: string, lines: readonly string[]): Said | undefi
 		const text = parts.join("\n\n").trim();
 		return text === "" ? undefined : { text: cut(text), ...withAt(time(last.timestamp)) };
 	}
-	if (agent === "agy") {
-		const last = entries.findLast((e) => e.type === "agy" && e.kind === "said" && e.final === true && typeof e.text === "string" && e.text.trim() !== "");
+	if (agent === "agy" || agent === "opencode") {
+		const last = entries.findLast((e) => e.type === agent && e.kind === "said" && e.final === true && typeof e.text === "string" && e.text.trim() !== "");
 		return last === undefined ? undefined : { text: cut(last.text.trim()), ...withAt(time(last.at)) };
 	}
 	if (agent === "pi") {

@@ -167,7 +167,7 @@ export function caption(item) {
 const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** A herdr: link to an agent's session, HOST/AGENT:SESSION[@PANE], as org/bin/herdr-link stamps it. */
-const HERDR = /^herdr:[a-z0-9-]+\/[a-z]+:[0-9a-f-]{36}(?:@[A-Za-z0-9:]+)?$/;
+const HERDR = /^herdr:[a-z0-9-]+\/[a-z]+:(?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40})(?:@[A-Za-z0-9:]+)?$/;
 
 /**
  * What a link in June's words opens, or null for one a tap leaves alone: "web" for an http or https page, "herdr" for an

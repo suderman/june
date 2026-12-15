@@ -76,7 +76,7 @@ export class Herdr {
 		if (await this.#native(host)) return { argv: ["hc", ...args], prefix: host === this.#config.host ? "" : `${host}/` };
 		const remote = this.#config.hosts[host];
 		if (remote === undefined) throw new Error(`Unknown host ${host}; known: ${this.hosts().join(", ")}`);
-		if (!args.every((arg) => TARGET.test(arg) || /^--?[a-z-]+$/.test(arg) || /^[a-z.]+=[0-9a-f-]+$/.test(arg)))
+		if (!args.every((arg) => TARGET.test(arg) || /^--?[a-z-]+$/.test(arg) || /^[a-z.]+=(?:[0-9a-f-]+|ses_[0-9A-Za-z]+)$/.test(arg)))
 			throw new Error("Remote hc calls take simple arguments only");
 		return { argv: ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, "hc", ...args], prefix: "" };
 	}

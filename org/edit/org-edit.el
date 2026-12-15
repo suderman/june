@@ -690,8 +690,8 @@ keep what was said append-only, and never change prose or launch a worker here."
            ;; June checks remote sessions before invoking us.
            (let ((end (save-excursion (org-end-of-subtree t t) (point))) sessions)
              (save-excursion
-               (while (re-search-forward (format "herdr:%s/[^: \n]+:\\([0-9a-f-]+\\)"
-                                                (regexp-quote org-dispatch-host)) end t)
+               (while (re-search-forward (format "herdr:%s/[^: \n]+:\\(%s\\)"
+                                                (regexp-quote org-dispatch-host) org-dispatch-session-re) end t)
                  (push (match-string 1) sessions)))
              (dolist (session (delete-dups sessions))
                (dolist (row (condition-case nil (org-dispatch--session-terminals session)
@@ -1080,7 +1080,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
            ;; Check every linked session, including links outside :SESSIONS:.
            ;; This confirms settlement/exit only; it sends no terminal input.
            (let ((text (org-dispatch--subtree-text)) (offset 0))
-             (while (string-match "herdr:\\([^/]+\\)/\\([^:]+\\):\\([0-9a-f-]\\{36\\}\\)" text offset)
+             (while (string-match (concat "herdr:\\([^/]+\\)/\\([^:]+\\):\\(" org-dispatch-session-re "\\)") text offset)
                (let ((host (match-string 1 text)) (agent (match-string 2 text)) (session (match-string 3 text)))
                  (setq offset (match-end 0))
                  (unless (equal host org-dispatch-host) (error "remote session needs its host's coordinator"))
@@ -1159,7 +1159,7 @@ The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
             (error "task has active or uncertain dispatcher state; inspect before you %s it" verb)))))
     ;; Check historical links too. A remote session cannot be checked under this host's lock.
     (let ((offset 0))
-      (while (string-match "herdr:\\([^/ \n]+\\)/\\([^: \n]+\\):\\([0-9a-f-]\\{36\\}\\)" text offset)
+      (while (string-match (concat "herdr:\\([^/ \n]+\\)/\\([^: \n]+\\):\\(" org-dispatch-session-re "\\)") text offset)
         (let ((host (match-string 1 text)) (agent (match-string 2 text)) (session (match-string 3 text)))
           (setq offset (match-end 0))
           (unless (equal host org-dispatch-host) (error "remote session needs its host's coordinator"))
@@ -1182,7 +1182,7 @@ The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
 The dispatcher resumes the newest linked session of the chosen harness, so a
 new worker would otherwise reopen another clanker's session. They stay linked."
   (let ((text (or (org-dispatch--sessions-text) "")) (start 0) sessions)
-    (while (string-match "herdr:[^/ \n]+/[^: \n]+:\\([0-9a-f-]\\{36\\}\\)" text start)
+    (while (string-match (concat "herdr:[^/ \n]+/[^: \n]+:\\(" org-dispatch-session-re "\\)") text start)
       (push (match-string 1 text) sessions)
       (setq start (match-end 0)))
     (when sessions
@@ -1434,7 +1434,7 @@ the --2d in <... +1w --2d>; this writes the rest back on the planning line."
 :SESSIONS: drawer unless that session is listed there already; print LINK.
 The org-edit script stamps the link and passes it here."
   (pcase-let ((`(,file ,heading ,link) (org-edit--args 3 "session FILE HEADING [ROLE]")))
-    (unless (string-match (concat "\\`\\[\\[\\(herdr:[a-z0-9-]+/[a-z]+:[0-9a-f-]\\{36\\}\\)"
+    (unless (string-match (concat "\\`\\[\\[\\(herdr:[a-z0-9-]+/[a-z]+:" org-dispatch-session-re "\\)"
                                   "@[A-Za-z0-9:]+\\]\\[[^]\n]+\\]\\]\\'")
                           link)
       (error "not a herdr-link stamp link: %s" link))

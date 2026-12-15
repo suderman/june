@@ -10,7 +10,7 @@ import type { Config } from "../config.ts";
 import { type Run, runProcess } from "./herdr.ts";
 
 const HEADING = new RegExp(String.raw`^(\*+)\s+(?:(${STATE_PATTERN})\s+)?(?:\[#[A-Z]\]\s+)?(.*?)(?:\s+(:[\w@#%:]+:))?\s*$`);
-const HERDR_LINK = /herdr:([a-z0-9-]+)\/([a-z]+):([0-9a-f-]{36})(?:@([A-Za-z0-9:]+))?/g;
+const HERDR_LINK = /herdr:([a-z0-9-]+)\/([a-z]+):((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))(?:@([A-Za-z0-9:]+))?/g;
 
 export type Heading = { line: number; level: number; state?: string; title: string; tags: string[] };
 

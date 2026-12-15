@@ -36,6 +36,10 @@
   (let ((value (getenv name)))
     (if (and value (not (string-empty-p value))) value default)))
 
+(defconst org-dispatch-session-re "\\(?:[0-9a-f-]\\{36\\}\\|ses_[0-9A-Za-z]+\\)"
+  "A session ID in a herdr link.
+A UUID (Claude, Codex, pi, agy), or OpenCode's ses_ and letters and digits.")
+
 (defconst org-dispatch--shared
   (expand-file-name "../../shared" (file-name-directory (or load-file-name buffer-file-name)))
   "Shared data beside this revision's Org and desktop sources.")
@@ -1456,9 +1460,10 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
       (save-excursion
         (goto-char (car section))
         (while (re-search-forward
-                (format "herdr:%s/\\(%s\\):\\([0-9a-f-]+\\)"
+                (format "herdr:%s/\\(%s\\):\\(%s\\)"
                         (regexp-quote org-dispatch-host)
-                        (mapconcat #'regexp-quote org-dispatch-launchable "\\|"))
+                        (mapconcat #'regexp-quote org-dispatch-launchable "\\|")
+                        org-dispatch-session-re)
                 (cdr section) t)
           (push (cons (match-string 1) (match-string 2)) sessions))))
     (list :file buffer-file-name
@@ -3036,7 +3041,7 @@ only files whose text contains one of those strings."
     ("claude" (org-dispatch--shared-claude-session-p (cdr session)))
     ("codex" (file-expand-wildcards (format (expand-file-name "~/.codex/sessions/*/*/*/rollout-*-%s.jsonl") (cdr session))))
     ("agy" (file-exists-p (expand-file-name (concat (cdr session) ".db") "~/.gemini/antigravity-cli/conversations")))
-    ("opencode" (org-dispatch--opencode-sessions (car session) "~" "export" (cdr session)))))
+    ("opencode" (org-dispatch--opencode-sessions (car session) "~" "session" "export" (cdr session)))))
 
 (defun org-dispatch--retire-file ()
   (expand-file-name "retire.json" org-dispatch-state-dir))

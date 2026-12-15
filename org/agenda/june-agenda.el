@@ -32,7 +32,7 @@
 (defconst june-agenda-dialog-max 20000
   "Characters of what was said exported; longer keeps its end.")
 (defconst june-agenda-herdr
-  "herdr:[a-z0-9-]+/[a-z]+:[0-9a-f-]\\{36\\}\\(?:@[A-Za-z0-9:]+\\)?")
+  "herdr:[a-z0-9-]+/[a-z]+:\\(?:[0-9a-f-]\\{36\\}\\|ses_[0-9A-Za-z]+\\)\\(?:@[A-Za-z0-9:]+\\)?")
 
 (defun june-agenda--files (list)
   "Agenda files named in LIST that exist, without sync conflicts or archives."

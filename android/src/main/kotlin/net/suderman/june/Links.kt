@@ -16,7 +16,7 @@ import androidx.compose.ui.platform.UriHandler
  */
 object Links {
     /** HOST/AGENT:SESSION[@WHERE], as org/bin/herdr-link stamps it and src/tools/org.ts reads it. WHERE is an hc terminal or an old Herdr pane. */
-    private val HERDR = Regex("""^herdr:([a-z0-9-]+)/([a-z]+):([0-9a-f-]{36})(?:@([A-Za-z0-9:]+))?$""")
+    private val HERDR = Regex("""^herdr:([a-z0-9-]+)/([a-z]+):((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))(?:@([A-Za-z0-9:]+))?$""")
 
     /** file:PATH or file:PATH::SEARCH, PATH from ~ or /, as desktop/strip.mjs linkKind reads it. */
     private val FILE = Regex("""^file:(~/|/)[^\n<>"]*$""")

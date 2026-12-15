@@ -24,7 +24,8 @@ const LOG_STATE = /^[ \t]*-[ \t]+State[ \t]+"([^"]*)"[ \t]+from[ \t]+"([^"]*)"[ 
 const LOG_WORD = /^[ \t]*- ([A-Z][\w-]*(?: [A-Z][\w-]*)?) (\[\d{4}-\d{2}-\d{2}[^\]]*\]): (.*)$/;
 const ITEM = /^([ \t]*)([-+]|[ \t]+\*|\d+[.)])[ \t]+(?:\[([ Xx-])\][ \t]+)?(.*)$/;
 const BLOCK = /^[ \t]*#\+begin_([A-Za-z0-9_-]+)(?:[ \t]+(.*))?$/i;
-const HERDR = /herdr:[a-z0-9-]+\/[a-z]+:[0-9a-f-]{36}(?:@[A-Za-z0-9:]+)?/g;
+// A session is a UUID (Claude, Codex, pi, agy) or OpenCode's ses_ and letters and digits (src/said.ts SESSION_ID).
+const HERDR = /herdr:[a-z0-9-]+\/[a-z]+:(?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40})(?:@[A-Za-z0-9:]+)?/g;
 
 /** How the Properties view groups a drawer property: shown on the ticket (AGENT, AGENTS, HOST), an identifier that
  * links and replays depend on, one the workflow writes and checks, or an ordinary setting. Unknown names are settings. */

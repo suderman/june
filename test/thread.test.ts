@@ -125,7 +125,7 @@ test("the thread script finds a session in an account folder and sends only the 
 	const some = parseThread("claude", run(threadArgs("claude", CLAUDE, undefined, 1500, 100_000)!), 1500, 100_000);
 	assert.deepEqual([some.items.length, some.earlier], [3, true], "the line cut by what is sent stays out");
 	assert.equal(run(threadArgs("claude", "not-a-session", undefined)!).trim(), "== none");
-	assert.equal(threadArgs("opencode", CLAUDE, undefined), undefined);
+	assert.equal(threadArgs("hermes", CLAUDE, undefined), undefined);
 	assert.deepEqual(threadArgs("pi", "$(touch x)", -1, 5), ["pi", "-", "0", "1000", "1000"]);
 });
 

@@ -103,6 +103,8 @@ const USAGE = `usage:
   june serve              run the daemon
   june agy-steps FILE [--said]
                           an Antigravity conversation's steps as JSON lines, for the session readers
+  june opencode-steps DB SESSION [--said]
+                          an OpenCode session's messages as JSON lines, for the session readers
   june host               run this host's runner: the resident Org engine for June's daemon and, when
                           JUNE_HOST_DISPATCH names org-dispatch, its pass each minute in place of the timer
   june host status [--json]
@@ -204,6 +206,10 @@ async function main(argv: string[]): Promise<number> {
 		case "agy-steps": {
 			const { agyStepsCommand } = await import("./agy.ts");
 			return agyStepsCommand(args);
+		}
+		case "opencode-steps": {
+			const { opencodeStepsCommand } = await import("./opencode.ts");
+			return opencodeStepsCommand(args);
 		}
 		case "help":
 		case "--help":

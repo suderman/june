@@ -383,7 +383,7 @@ export function sessionTasks(agenda: Pick<Agenda, "tasks">): Map<string, Task> {
 	const bySession = new Map<string, Task>();
 	for (const task of Object.values(agenda.tasks)) {
 		for (const link of task.sessions) {
-			const session = /:([0-9a-f-]{36})/.exec(link)?.[1];
+			const session = /:((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))/.exec(link)?.[1];
 			const held = session ? bySession.get(session) : undefined;
 			if (session && (held === undefined || later(task, held))) bySession.set(session, task);
 		}

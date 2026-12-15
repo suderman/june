@@ -829,6 +829,10 @@ printf '#!/bin/sh\necho "herdr-link: not in an hc terminal" >&2; exit 1\n' >"$fi
 out=$(PATH="$fixture/stamp:$PATH" run session "$session_file" "Linked work")
 check "session outside an hc terminal says why and writes nothing" has "$out" "not in an hc terminal"
 check "and leaves the file" test "$before" = "$(<"$session_file")"
+printf '#!/bin/sh\nprintf "[[herdr:kit/opencode:ses_d88d0e851ffeuEasHBqY7kvS9o@t6][opencode@kit/2026-12-14T1800]]\\n"\n' >"$fixture/stamp/herdr-link"
+out=$(PATH="$fixture/stamp:$PATH" run session "$session_file" "Linked work")
+check "session takes an OpenCode link, whose ID is not a UUID" has "$out" '^\[\[herdr:kit/opencode:ses_d88d0e851ffeuEasHBqY7kvS9o@t6\]'
+check "and adds it to the drawer" grep -q '^- \[\[herdr:kit/opencode:ses_d88d0e851ffeuEasHBqY7kvS9o@t6\]' "$session_file"
 out=$(run session "$session_file")
 check "session needs a file and heading" has "$out" "usage: org-edit session FILE HEADING \[ROLE\]"
 

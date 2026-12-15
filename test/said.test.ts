@@ -66,7 +66,7 @@ test("the script finds each session's file, a Claude session by its process, and
 		{ key: "t3", agent: "pi", session: PI },
 		{ key: "t4", agent: "claude" },
 		{ key: "t5; rm -rf /", agent: "pi", session: PI },
-		{ key: "t6", agent: "opencode", session: PI },
+		{ key: "t6", agent: "hermes", session: PI },
 		{ key: "t7", agent: "pi", session: "$(touch x)" },
 	];
 	const args = saidArgs(asks);
