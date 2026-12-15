@@ -254,7 +254,6 @@ Item {
     // A session's thread opens at its newest message, as a chat does.
     scrollWanted = scrollMemo[slot] ?? (view === "dialog" && threadList.length > 0 ? 1e9 : 0);
     nearEnd = scrollWanted === 1e9;
-    if (scrollWanted < 4) folded = false;
     applyScroll();
     // The view's rows lay out over the next frames; each growth moves it closer, until the place is reached or the
     // reader scrolls.
@@ -266,20 +265,12 @@ Item {
     applyingScroll = true;
     flick.contentY = Math.max(0, Math.min(scrollWanted, flick.contentHeight - flick.height));
     applyingScroll = false;
-    followFold();
   }
-  function settleScroll() { scrollSettle.stop(); scrollWanted = -1; restoringScroll = false; followFold(); }
-  // The ticket is folded while its view is scrolled away from the top and open at the top, whoever scrolled it: the
-  // reader, or the page opening a thread at its newest message or putting a view back (Jon, 2026-12-14). Words that fit
-  // under the open ticket never fold it (no folding for nothing). Words that fit only once it is folded fall back to
-  // their top as it folds; it stays folded then, until the reader scrolls up there (unfoldUp).
+  function settleScroll() { scrollSettle.stop(); scrollWanted = -1; restoringScroll = false; }
+  // The header belongs to the task. Only the reader's movement changes it, never a restored tab or a new reply.
   function followFold() {
-    // At the top only because the rows still to come are not laid out yet, it waits for them.
-    const waiting = restoringScroll && scrollWanted > 56;
-    const room = flick.contentHeight - flick.height;
-    if (room + slip.height - ticket.height <= 0) { if (!waiting) folded = false; }
-    else if (flick.contentY > 56) folded = true;
-    else if (flick.contentY < 4 && room > 4 && !waiting) folded = false;
+    if (flick.contentY > 56) folded = true;
+    else if (flick.contentY < 4 && flick.contentHeight > flick.height + 4) folded = false;
   }
   function unfoldUp() { if (folded && flick.contentY < 4) folded = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
@@ -959,6 +950,7 @@ Item {
     if (dy < 0) unfoldUp();
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
+    followFold();
   }
   // A handoff or a date opens in the ticket, in place of its fields: the ticket unfolds to show it.
   function scrollToBottom() {
@@ -1721,7 +1713,7 @@ Item {
             text: [page.agentName !== "" ? page.agentName + (page.host !== "" ? " · " + page.host : "") : "", (page.detail?.deadlineLabel ?? "") !== "" ? "due " + page.detail.deadlineLabel : ""].filter(x => x !== "").join(" · ") || (page.detail?.project ?? "")
           }
         }
-        MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.unfold() }
+        MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.folded = false }
       }
     }
     // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the
@@ -1876,15 +1868,15 @@ Item {
     contentHeight: column.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    Glide { view: flick }
+    Glide { id: glide; view: flick }
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
     onContentYChanged: {
       // (A document's rows go before the place changes to the next one's: what that does to the scroll is nobody's.)
       if (!page.applyingScroll && page.scrollSlot !== "" && page.scrollSlot === page.slotNow()) { page.scrollMemo[page.scrollSlot] = contentY; if (page.restoringScroll) page.settleScroll(); }
-      if (!page.applyingScroll) { page.followFold(); page.nearEnd = contentY >= contentHeight - height - 48; }
+      if (!page.applyingScroll) { if (moving || glide.coast.running) page.followFold(); page.nearEnd = contentY >= contentHeight - height - 48; }
       page.placeToEnd();
     }
-    onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); else page.followFold(); page.placeToEnd(); }
+    onContentHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
     onHeightChanged: { if (page.restoringScroll) page.applyScroll(); page.placeToEnd(); }
     onWidthChanged: page.placeToEnd()
     onMovementStarted: page.settleScroll()

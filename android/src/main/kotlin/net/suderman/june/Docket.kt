@@ -438,7 +438,7 @@ private fun StubField(label: String, value: String, set: Boolean, enabled: Boole
 
 /** The ticket's fold, in pixels folded away, and how far it can go (expanded height less the folded line). */
 internal class Fold(val px: MutableFloatState) {
-    /** How far it folds, as last measured; state, so a ticket that grows while folded stays folded (followFold). */
+    /** How far it folds, as last measured; state, so a ticket that grows while folded stays folded. */
     var range by mutableFloatStateOf(0f)
     val folded get() = range > 0f && px.floatValue >= range - 0.5f
     val progress get() = if (range <= 0f) 0f else (px.floatValue / range).coerceIn(0f, 1f)
@@ -470,41 +470,9 @@ private class FoldScroll(val fold: Fold, val hidden: () -> Boolean) : NestedScro
 
 private fun atTop(l: LazyListState) = l.firstVisibleItemIndex == 0 && l.firstVisibleItemScrollOffset == 0
 
-/**
- * Keeps the ticket folded while the view showing (PAGE of LISTS) is away from its top, whoever moved it there: a thread
- * opened at its newest message, a new message, a view coming back to its place (Jon, 2026-12-14: scrolled down with the
- * ticket open should not be possible). The reader's own scrolling folds it at its pace before the view moves
- * (FoldScroll), so this finds nothing to do then. Turning to a view at its top opens it, unless HELD (the keyboard is
- * up and keeps it folded).
- */
-private suspend fun followFold(fold: Fold, lists: List<LazyListState>, page: () -> Int, held: () -> Boolean) {
-    var at = page()
-    var range = 0f
-    val glide: suspend (Float) -> Unit = { to -> Animatable(fold.px.floatValue).animateTo(to, tween(180, easing = FastOutSlowInEasing)) { fold.px.floatValue = value } }
-    androidx.compose.runtime.snapshotFlow { Triple(page(), !atTop(lists[page()]), fold.range) }.collect { (now, away, measured) ->
-        if (measured <= 0f) return@collect
-        val turned = now != at
-        val wasFolded = range > 0f && fold.px.floatValue >= range - 0.5f
-        at = now
-        range = measured
-        val list = lists[now]
-        if (away && !fold.folded) {
-            if (turned || list.isScrollInProgress) glide(measured) else fold.px.floatValue = measured
-            // Folding can make room for everything: then only as far as that needs, so short words keep their ticket.
-            androidx.compose.runtime.withFrameNanos { }
-            androidx.compose.runtime.withFrameNanos { }
-            if (atTop(list) && !list.canScrollForward) fold.px.floatValue = foldFor(measured, spare(list.layoutInfo))
-        } else if (!away && turned && fold.px.floatValue > 0f && !held()) glide(0f)
-        else if (wasFolded) fold.px.floatValue = measured
-    }
-}
-
-/** The room left under a view's last item. */
-private fun spare(info: androidx.compose.foundation.lazy.LazyListLayoutInfo): Int =
-    info.visibleItemsInfo.lastOrNull()?.let { info.viewportEndOffset - info.afterContentPadding - it.offset - it.size } ?: 0
-
-/** How far to fold a ticket of RANGE when folding it whole leaves SPARE under the view's last item. */
-internal fun foldFor(range: Float, spare: Int): Float = (range - spare.coerceAtLeast(0)).coerceIn(0f, range)
+/** Keep the same fold as the ticket changes size. Only FoldScroll and explicit controls move it. */
+internal fun resizedFold(px: Float, old: Float, new: Float): Float =
+    if (old > 0f) (px / old).coerceIn(0f, 1f) * new else 0f
 
 /**
  * Whether Dialog, opened on VIEW from FROM, goes to its newest message: for an agent's reply (a notification, June's
@@ -559,8 +527,11 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
         val rh = rp.sumOf { it.height }
         val lh = lp.sumOf { it.height }
         val range = (bh + mh + rh - lh).coerceAtLeast(0).toFloat()
-        if (fold.range != range) fold.range = range
-        val f = px.coerceIn(0f, range)
+        val f = resizedFold(px, fold.range, range)
+        if (fold.range != range) {
+            fold.px.floatValue = f
+            fold.range = range
+        }
         val restGone = minOf(f, rh.toFloat())
         val top = (f - restGone) / maxOf(1f, (bh + mh - lh).toFloat())
         val height = (bh + mh + rh - f).roundToInt().coerceAtLeast(lh)
@@ -773,17 +744,6 @@ internal fun TaskDocket(
     }
     val keyboard = WindowInsets.isImeVisible
     val writing by androidx.compose.runtime.rememberUpdatedState(composing && keyboard)
-    LaunchedEffect(fold, pager, deskList) { followFold(fold, lists, { pager.currentPage }) { writing } }
-    // A document at its top opens the ticket, as turning to a tab at its top does.
-    LaunchedEffect(deskList) {
-        if (views[pager.currentPage] == "task" && atTop(deskList) && fold.px.floatValue > 0f)
-            Animatable(fold.px.floatValue).animateTo(0f, tween(180, easing = FastOutSlowInEasing)) { fold.px.floatValue = value }
-    }
-    LaunchedEffect(composing && keyboard) {
-        if (composing && keyboard && fold.range > 0f && !fold.folded) {
-            androidx.compose.animation.core.animate(fold.px.floatValue, fold.range) { v, _ -> fold.px.floatValue = v }
-        }
-    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(key) { runCatching { focus.requestFocus() } }
 
@@ -1042,7 +1002,7 @@ internal fun TaskDocket(
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Unfold the ticket" }
                                 // Unfolds, and takes the view showing back to its top.
-                                .clickable(onClick = openTicket)
+                                .clickable { fold.px.floatValue = 0f }
                                 .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
