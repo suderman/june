@@ -592,3 +592,31 @@ test("a task's host is the first usable clanker's it names; a harness or a broke
 	assert.equal(impliedHost(cards, ["bad", "cid"]), "cog");
 	assert.equal(impliedHost(cards, ["claude", undefined, ""]), undefined);
 });
+
+test("Crew keeps agy's Gemini windows together even when another pool wins routing", () => {
+	const now = Date.UTC(2026, 11, 14);
+	const slot = { name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, loggedIn: true, problems: [] };
+	const pool = (group: string, week: number, hours: number, five: number, fiveHours: number) => [
+		{ group, name: "Weekly", remaining: week, resetAt: now / 1000 + hours * 3600 },
+		{ group, name: "5 hour", remaining: five, resetAt: now / 1000 + fiveHours * 3600 },
+	];
+	const other = pool("Claude and GPT models", 94, 12, 62, 1);
+	const gemini = pool("Gemini Models", 71, 155, 37, 4);
+	const quota = { provider: slot.provider, number: 1, fetched: now / 1000, windows: [...gemini, ...other] };
+	const row = (windows: typeof quota.windows) => accountBatteries([slot], [{ ...quota, windows }], now)[0]!.accounts[0]!;
+	const expected = { account: "agy1", spends: "google 1", usable: true, next: true, weekly: 71, hours: 155, five: 37, fiveHours: 4 };
+	assert.deepEqual(row(quota.windows), expected);
+	assert.deepEqual(row([...other, ...gemini]), expected);
+	for (const [weekly, five, reason] of [[0, 37, "weekly at 0%"], [71, 3, "5 hour at 3%"]] as const) {
+		const blocked = row([...other, ...pool("Gemini Models", weekly, 155, five, 4)]);
+		assert.deepEqual(blocked, { account: "agy1", spends: "google 1", usable: false, weekly, hours: 155, five, fiveHours: 4, reason });
+	}
+	assert.deepEqual(row(other), { account: "agy1", spends: "google 1", usable: false, reason: "Gemini quota unavailable" });
+	assert.deepEqual(row([...other, gemini[1]!]), { account: "agy1", spends: "google 1", usable: true, next: true, weeklyUnread: true, five: 37, fiveHours: 4 });
+	assert.equal(row([...other, gemini[0]!]).five, undefined);
+	assert.equal(rank([{ slot, quota }], now)[0]!.budget?.weekly, 94);
+	// The ring follows the actual login choice even when the second account has the better Gemini rate.
+	const second = { ...slot, name: "agy2", number: 2 };
+	const rows = accountBatteries([slot, second], [quota, { ...quota, number: 2, windows: pool("Gemini Models", 89, 24, 90, 2) }], now);
+	assert.deepEqual(rows[0]!.accounts.map((a) => [a.weekly, a.next]), [[71, true], [89, undefined]]);
+});

@@ -10,7 +10,7 @@ import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
-import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
+import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { SAID_AGENTS, type Said } from "./said.ts";
@@ -949,7 +949,7 @@ export class Boards {
 		}
 	}
 
-	#readRoster(agenda: Agenda): { roster?: RosterEntry[]; workers: AgentSummary[] } {
+	#readRoster(agenda: Agenda, quotas: Quota[]): { roster?: RosterEntry[]; workers: AgentSummary[] } {
 		const rawWorkers = this.#workers!.workers;
 		if (!this.#o.dataDir) return { workers: rawWorkers };
 		const cards = readClankers(this.#o.dataDir);
@@ -983,7 +983,7 @@ export class Boards {
 			if (host === this.#o.here) return dispatchActive(id) || task?.state === "PROG";
 			return task ? task.state === "PROG" : status === "working";
 		};
-		const entries = computeStanding(cards, byHost, this.#roster?.logins ?? [], this.#roster?.quotas ?? [], this.#o.here, active);
+		const entries = computeStanding(cards, byHost, this.#roster?.logins ?? [], quotas, this.#o.here, active);
 		if (!this.#o.stateDir) return { roster: entries, workers };
 		try {
 			const { stats, recent } = statsByAgent(join(this.#o.stateDir, "june.sqlite"));
@@ -1031,15 +1031,16 @@ export class Boards {
 		if (this.#workers) {
 			const { hosts, host, agent, agents } = this.#o.config.dispatch;
 			const dispatch = { hosts: [...hosts], ...(host ?? hosts[0] ? { host: host ?? hosts[0] } : {}), agents: [...(agents ?? [agent ?? "pi"])] };
-			const { roster, workers } = this.#readRoster(agenda);
 			const r = this.#roster;
-			const harnesses = r ? harnessBatteries(r.logins, r.quotas) : [];
+			const quotas = r?.quotas.map(boardQuota) ?? [];
+			const { roster, workers } = this.#readRoster(agenda, quotas);
+			const harnesses = r ? harnessBatteries(r.logins, quotas) : [];
 			const accounts = r ? accountBatteries(r.logins, r.quotas) : [];
 			// Each answering host's own: plain agy there opens its pinned model, whose group's quota it spends.
 			const hostRows = this.#workers.hosts.map((h) => {
 				if (!r || !h.ok) return h;
 				const model = agyLaunchModel(r.logins, this.#agy.get(h.host)?.settings);
-				return { ...h, harnesses: harnessBatteries(r.logins, r.quotas, Date.now(), model ? { agy: model } : {}) };
+				return { ...h, harnesses: harnessBatteries(r.logins, quotas, Date.now(), model ? { agy: model } : {}) };
 			});
 			const places = deployPlaces(workers);
 			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };

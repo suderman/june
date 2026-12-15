@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
-import { HARNESSES, type HarnessName, type Quota, rank, type SlotStatus } from "./accounts.ts";
+import { HARNESSES, type HarnessName, type Quota, rank, resolveGroup, type SlotStatus } from "./accounts.ts";
 import { expandHome } from "./config.ts";
 import type { AgentSummary } from "./tools/herdr.ts";
 
@@ -495,6 +495,14 @@ export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly
 	return Object.keys(HARNESS_TABLE).filter((h) => signed.has(h)).map((harness) => ({ harness, battery: batteryOf(harness, logins, quotas, now, models[harness]) }));
 }
 
+/** Board bars and detail text show only Gemini for Antigravity. Leave the provider snapshot intact for routing. */
+export function boardQuota(q: Quota): Quota {
+	if (q.provider !== "google") return q;
+	const group = resolveGroup(q, "gemini");
+	return group ? { ...q, windows: q.windows.filter((w) => w.group === group) }
+		: { ...q, windows: [], error: q.error ?? "Gemini quota unavailable" };
+}
+
 /** One account's level for the crew sheet: its weekly and five-hour quota left, or why none is known or usable. */
 // SPENDS names the provider account behind the login ("openai 1"), so the boards can tell a harness that spends another's
 // accounts (pi spends codex's) and show those once.
@@ -510,25 +518,29 @@ export function accountBatteries(logins: readonly SlotStatus[], quotas: readonly
 		const mine = logins.filter((r) => r.harness === harness && r.loggedIn);
 		if (!mine.length) continue;
 		const clean = mine.filter((r) => !r.problems.length);
-		const ranked = rank(clean.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now);
-		const next = ranked.find((r) => r.usable)?.slot;
+		const candidates = clean.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) }));
+		const routing = rank(candidates, now);
+		const next = routing.find((r) => r.usable)?.slot;
+		const ranked = harness === "agy" ? rank(candidates.map(({ slot, quota }) => ({ slot, quota: quota && boardQuota(quota) })), now) : routing;
 		const accounts = mine.map((slot): AccountBattery => {
 			const label = { ...(slot.label ? { label: slot.label } : {}), spends: `${slot.provider} ${slot.number}` };
 			if (slot.problems.length) return { account: slot.name, ...label, usable: false, reason: slot.problems.join("; ") };
 			const r = ranked.find((x) => x.slot === slot.name)!;
 			const b = r.budget;
+			// With only a five-hour reading, rank uses it for scoring. Crew must not call its reset weekly.
+			const week = harness === "agy" && b?.weeklyMissing ? undefined : b;
 			const row = quotas.find((q) => q.provider === slot.provider && q.number === slot.number);
 			return {
 				account: slot.name, ...label, usable: r.usable,
-				...(b?.weekly !== undefined ? { weekly: b.weekly } : {}),
-				...(b?.hours !== undefined ? { hours: b.hours } : {}),
+				...(week?.weekly !== undefined ? { weekly: week.weekly } : {}),
+				...(week?.hours !== undefined ? { hours: week.hours } : {}),
 				...(b?.five !== undefined ? { five: b.five } : {}),
 				...(b?.fiveHours !== undefined ? { fiveHours: b.fiveHours } : {}),
 				...(r.usable ? {} : { reason: r.reason }),
 				...(row?.stale ? { stale: true as const } : {}),
 				...(b?.weeklyMissing ? { weeklyUnread: true as const } : {}),
-				...(b && b.weekly !== undefined && !b.resetAt ? { resetUnknown: true as const } : {}),
-				...(slot.name === next ? { next: true as const } : {}),
+				...(week?.weekly !== undefined && !week.resetAt ? { resetUnknown: true as const } : {}),
+				...(r.usable && slot.name === next ? { next: true as const } : {}),
 			};
 		});
 		out.push({ harness, accounts });
