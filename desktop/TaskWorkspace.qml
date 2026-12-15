@@ -132,6 +132,7 @@ Item {
       }
       property bool maximized: false
       property int dock: 0
+      readonly property real maxSpan: Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
       property real span: 540
       property real tall: 790
       property real pull: 0
@@ -139,9 +140,9 @@ Item {
       readonly property bool floating: workspaceRoot.wide && !maximized && !dock
       readonly property bool full: !workspaceRoot.wide || maximized
       visible: workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
-      width: full ? workspaceRoot.width : Math.min(span, workspaceRoot.width)
+      width: full ? maxSpan : Math.min(span, maxSpan)
       height: workspaceRoot.wide ? (floating ? Math.min(tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
-      x: full || dock < 0 ? 0 : dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(posX, workspaceRoot.width - width))
+      x: full ? (workspaceRoot.width - width) / 2 : dock < 0 ? 0 : dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(posX, workspaceRoot.width - width))
       y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(posY, workspaceRoot.room - Math.min(tall, workspaceRoot.room))) : 0) : narrowY
       clip: true
       function focusKeys() { catcher.forceActiveFocus(); }
@@ -228,7 +229,7 @@ Item {
         id: detail
         y: 2
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(850, parent.width - 4)
+        width: parent.width - 4
         height: Math.max(0, parent.height - y - 3)
         sheet: card
         backLabel: ""
@@ -260,6 +261,7 @@ Item {
         delegate: MouseArea {
           required property string modelData
           objectName: "resize-" + modelData
+          preventStealing: true
           readonly property bool horizontal: modelData === "north" || modelData === "south"
           readonly property bool corner: modelData === "corner"
           visible: card.floating
@@ -279,9 +281,10 @@ Item {
             const p = mapToItem(workspaceRoot, mouse.x, mouse.y);
             const dx = p.x - origin.x, dy = p.y - origin.y;
             if (modelData === "west") {
-              card.posX = Math.max(0, Math.min(initial.x + initial.width - 380, initial.x + dx));
-              card.span = initial.x + initial.width - card.posX;
-            } else if (!horizontal) card.span = Math.max(380, Math.min(workspaceRoot.width - initial.x, initial.width + dx));
+              const right = initial.x + initial.width;
+              card.span = Math.min(card.maxSpan, right, Math.max(380, initial.width - dx));
+              card.posX = right - card.span;
+            } else if (!horizontal) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(380, initial.width + dx));
             if (modelData === "north") {
               card.posY = Math.max(0, Math.min(initial.y + initial.height - 420, initial.y + dy));
               card.tall = initial.y + initial.height - card.posY;

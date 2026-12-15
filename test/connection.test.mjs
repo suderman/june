@@ -1223,6 +1223,15 @@ Item {
     wait(100)
     const handle=findChild(a,"taskHandle");
     const before=a.x;
+    const originalWidth=a.width;
+    a.toggleSize()
+    compare(a.width,854)
+    compare(a.page.width,850)
+    compare(a.x,(w.width-a.width)/2)
+    compare(a.height,w.room)
+    a.toggleSize()
+    compare(a.width,originalWidth)
+    compare(a.x,before)
     const grip=findChild(a,"taskGrip");
     mouseDrag(grip,28,15,130,30,Qt.LeftButton);
     wait(80);
@@ -1245,11 +1254,17 @@ Item {
     }
     a.focusKeys();
     reply.text="Keep this draft"
+    mouseDrag(w,a.x+a.width-3,a.y+90,400,0,Qt.LeftButton)
+    compare(a.width,854)
     const b=w.open("b","terminal");
     wait(100)
     compare(w.cards.length,2);
     verify(a.visible && b.visible);
     verify(b.width < w.width)
+    const right=b.x+b.width
+    mouseDrag(w,b.x+3,b.y+90,-430,0,Qt.LeftButton)
+    compare(b.width,854)
+    compare(b.x+b.width,right)
     compare(w.open("a","desk"),a);
     compare(w.cards.length,2)
     a.page.view="task";
