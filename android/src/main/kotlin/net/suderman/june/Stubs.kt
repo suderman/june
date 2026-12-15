@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,9 +41,10 @@ internal fun clickOf(w: JSONObject, go: () -> Unit): (() -> Unit)? =
 @Composable
 internal fun NeedDocket(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, open: (String) -> Unit) {
     val p = LocalPalette.current
+    val shelf = LocalTaskShelf.current
     val urgent = n.optInt("level") == 1
     val kind = n.optString("kind")
-    Column(Modifier.fillMaxWidth().inked(edge = if (urgent) p.tone("TODO") else if (kind == "asks") p.accent else null, lift = 3.dp, width = if (urgent) 2.5.dp else 2.dp).clickable(onClick = page)) {
+    Column(Modifier.fillMaxWidth().inked(edge = if (urgent) p.tone("TODO") else if (kind == "asks") p.accent else null, lift = 3.dp, width = if (urgent) 2.5.dp else 2.dp).combinedClickable(onClick = page, onLongClickLabel = "Preview at half height", onLongClick = { shelf.peek(n.optString("task"), "floorTask") })) {
         Band(n.optString("label"), "") { Text(n.optString("where"), Modifier.padding(end = 6.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1) }
         Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Clanker(n.optString("harness"), colours, 38, if (kind == "blocked") "!" else if (kind == "asks") "?" else "", if (kind == "blocked") p.tone("TODO") else p.accent)
@@ -121,14 +123,14 @@ internal fun StubRow(
     /** A time at the row's right end, as the desk puts them, so the key keeps the left; empty takes no room. */
     trail: String = "",
     /** A button at the row's right end, such as an archived task's restore; empty draws none. */
-    action: String = "", onAction: (() -> Unit)? = null,
+    action: String = "", onAction: (() -> Unit)? = null, preview: (() -> Unit)? = null,
     onClick: (() -> Unit)?,
 ) {
     val p = LocalPalette.current
     val t = p.type
     if (!first) Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.rule))
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 12.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = preview, onLongClickLabel = if (preview != null) "Preview at half height" else null) else Modifier).padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadWidth > 0.dp) Text(lead, Modifier.width(leadWidth), style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted))

@@ -498,7 +498,7 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false) {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }) {
     val sheetPull = LocalSheetPull.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
@@ -528,7 +528,6 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     val nav = LocalNav.current?.takeIf { viewPart.isNotEmpty() }
     val docsPart = viewPart.removeSuffix("View") + "Docs"
     val trail = nav?.parts?.get(docsPart) ?: ""
-    val tabs = remember { SheetTabs() }
     val docs = remember(trail) { Trail.docs(trail) }
     val docAt = docs.lastOrNull()
     val docReply = docAt?.let { link.documents[link.documentSlot(it.optString("link"), it.optString("host"))] }
@@ -583,8 +582,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     val user = link.agents?.optString("user") ?: ""
     val roster = link.agents?.optJSONArray("roster").objects().mapNotNull { it.optJSONObject("card") }
     // Whose heading PAGE holds: the slot of the key it was read under (K), which follows that heading to a new ID.
-    // FlipCards keeps this composable for the next task, and for a moment after a flip K is still the last task's,
-    // so the slot goes by K, never by the page's own key.
+    // The slot follows the key the fetched heading was read under.
     val readSlot = PageSlots.of(k)
     val pageSlot = remember { arrayOf("") }
     val page by produceState<JSONObject?>(null, readSlot, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
@@ -749,8 +747,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     fun sectionOpen(id: String) = hasToken(openSections, id)
     fun toggleSection(id: String) { openSections = toggleToken(openSections, id) }
     // The task sheet.
-    var page by nav.part("floorTask")
-    var pageFrom by rememberSaveable { mutableStateOf("") }
+    val shelf = LocalTaskShelf.current
     // The clanker sheet: a card, a new one ("+"), or a clone of CLONEOF.
     var rosterSlug by nav.part("floorClanker")
     var rosterCreating by nav.flag("floorNew")
@@ -761,15 +758,13 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     // The host sheet, and the harness being deployed from it.
     var hostKey by nav.part("floorHost")
     var deploying by rememberSaveable { mutableStateOf("") }
-    val closeAll = { page = ""; closeClanker(); hostKey = ""; deploying = "" }
+    val closeAll = { closeClanker(); hostKey = ""; deploying = "" }
     // The Floor tab tapped again: back to activity, sheets away.
     OnReset(reset) { closeAll(); lens = "activity" }
-    LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
     // June's page asked for a task she follows (Link.openAgents): its page, when the board has it.
     LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "agents" && it.second.isNotEmpty() }?.let { (_, key) ->
-            page = if (link.task(key) != null) key else ""
-            pageFrom = "reply"
+            if (link.task(key) != null) shelf.open(key, "floorTask", "reply")
             link.requested = null
         }
     }
@@ -790,9 +785,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     // A row with a task opens its page; one without opens where it can.
     val show: (String, String) -> Unit = { task, target ->
         if (task.isNotEmpty() && link.task(task) != null) {
-            page = task
-            // A task opened before comes back on the view it was left on, as on the desk.
-            pageFrom = if (LastViews[task] != null) "reopen" else ""
+            shelf.open(task, "floorTask", if (LastViews[task] != null) "reopen" else "")
             // Opening a page counts as seeing a task's review or question, on every device.
             if (v?.optJSONArray("needs").objects().any { it.optString("task") == task && it.optString("kind") != "blocked" }) link.markSeen(task)
         } else if (target.isNotEmpty() && target != "null") open.openUri(target)
@@ -879,7 +872,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                 if (v != null && colours != null && !searching && lens == "activity") {
                     if (needs.isNotEmpty()) item { SectionRule("YOUR MOVE · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
                     else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
-                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); pageFrom = "needs" }, if (link.answerSupported) link::answerDialog else null) { url -> open.openUri(url) } }
+                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); shelf.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null) { url -> open.openUri(url) } }
                     val working = v.optJSONArray("working").objects()
                     if (working.isNotEmpty()) item { SectionRule("AT WORK · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
                     if (sectionOpen("working")) for (w in working) item(key = "work|" + w.optString("key")) { WorkTile(w, colours, { visit(w) }) { show(w.optString("task"), "") } }
@@ -937,12 +930,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                 for (s in listOf("working", "idle", "recent", "reviewing")) if (sectionOpen(s))
                     v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
             }.filter { it.isNotEmpty() }
-            val shownTask = keptWhileClosing(page)
-            DetailSheet(page.isNotEmpty(), { page = "" }, bare = true) {
-                val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { show(it, ""); pageFrom = "reopen" } != null }
-                if (shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), pageFrom, flip, "floorTaskView", home = "dialog", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null) }
-            }
-            DoneFlash(link, page)
+            androidx.compose.runtime.SideEffect { shelf.orders["floorTask"] = order }
             // The clanker sheet: its card, its form, or where it deploys.
             val shownClanker = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
             DetailSheet(clankerOpen, closeClanker) {
@@ -1157,25 +1145,23 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     }
     val open = LocalUriHandler.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var page by nav.part("deskTask")
+    val shelf = LocalTaskShelf.current
     var seenReset by remember { mutableStateOf(reset) }
     LaunchedEffect(reset) {
         if (reset != seenReset) {
             seenReset = reset
-            page = ""
             day = 0; pickState = ""; pickArea = ""
             onLens(0)
         }
     }
-    LaunchedEffect(link.taskMoved) { if (link.taskMoved.first == page && page.isNotEmpty()) page = link.taskMoved.second }
     // The agenda widget or a reminder asked for this task's page, or for the agenda.
     LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "projects" }?.let { (_, key) ->
-            page = key
+            shelf.open(key, "deskTask")
             link.requested = null
         }
     }
-    val show: (JSONObject) -> Unit = { e -> val task = e.optString("task"); if (task.isNotEmpty() && link.task(task) != null) page = task else e.optString("link").takeIf { it.isNotEmpty() && it != "null" }?.let { open.openUri(it) } }
+    val show: (JSONObject) -> Unit = { e -> val task = e.optString("task"); if (task.isNotEmpty() && link.task(task) != null) shelf.open(task, "deskTask", if (LastViews[task] != null) "reopen" else "") else e.optString("link").takeIf { it.isNotEmpty() && it != "null" }?.let { open.openUri(it) } }
     val v = view
     // Kept for June with what the desk showed (board.mjs captureWhere); the field empties once it is kept.
     val capture: () -> Unit = capture@{
@@ -1257,6 +1243,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                                 e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
                                 stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), working = e.optBoolean("working"), overdue = e.optBoolean("overdue"), first = i == 0,
                                 art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
+                                preview = e.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { shelf.peek(key, "deskTask") } },
                                 action = if (restore != null) "restore" else "",
                                 onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },
                             ) { show(e) }
@@ -1276,14 +1263,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     }
     // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
     val order = v?.optJSONArray("sections").objects().flatMap { sec -> sec.optJSONArray("rows").objects().map { it.optString("task") } }.filter { it.isNotEmpty() }
-    if (colours != null) DetailSheet(page.isNotEmpty(), { page = "" }, bare = true) {
-        val shown = keptWhileClosing(page)
-        val flip: (Int) -> Boolean = { d -> flipTarget(order, page, d) { link.task(it) != null }?.also { page = it } != null }
-        if (shown.isNotEmpty()) FlipCards(shown, flip) { k ->
-            TaskPage(link, decisions, colours, k, Modifier.fillMaxSize(), "reopen".takeIf { LastViews[k] != null } ?: "", flip, "deskTaskView", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null)
-        }
-    }
-    DoneFlash(link, page)
+    androidx.compose.runtime.SideEffect { shelf.orders["deskTask"] = order }
     }
 }
 

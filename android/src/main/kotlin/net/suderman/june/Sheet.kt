@@ -1,11 +1,9 @@
 package net.suderman.june
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,13 +46,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -88,55 +84,6 @@ internal fun flipTarget(order: List<String>, current: String, delta: Int, has: (
     return list.getOrNull(at + if (delta < 0) -1 else 1)
 }
 
-/** How far a card is dragged sideways before letting go flips it, and how fast a fling does. */
-private val FlipDistance = 64.dp
-private const val FlipVelocity = 1500f
-
-/**
- * A task's page in its sheet as one card of a stack: a sideways drag moves it with the finger, and far or fast enough
- * flips to the neighbouring task (ONFLIP, true when there was one), which comes in from the side it was pulled from;
- * otherwise the card springs back. It takes the drag before the board's pager does, so the sections stay put while a
- * task is open. CONTENT draws the page for KEY.
- */
-@Composable
-internal fun FlipCards(key: String, onFlip: (Int) -> Boolean, content: @Composable (String) -> Unit) {
-    val limit = with(LocalDensity.current) { FlipDistance.toPx() }
-    var width by remember { mutableFloatStateOf(1f) }
-    var dragged by remember { mutableFloatStateOf(0f) }
-    val shift = remember { Animatable(0f) }
-    val fade = remember { Animatable(1f) }
-    Box(
-        Modifier.fillMaxSize()
-            .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-            .draggable(
-                rememberDraggableState { delta -> dragged += delta * 0.6f },
-                Orientation.Horizontal,
-                onDragStopped = { velocity ->
-                    val at = dragged + shift.value
-                    dragged = 0f
-                    shift.snapTo(at)
-                    val d = when {
-                        at < -limit || velocity < -FlipVelocity -> 1
-                        at > limit || velocity > FlipVelocity -> -1
-                        else -> 0
-                    }
-                    if (d != 0 && onFlip(d)) {
-                        shift.snapTo(d * minOf(width * 0.4f, 600f))
-                        fade.snapTo(0.35f)
-                        launch { fade.animateTo(1f, tween(110)) }
-                        shift.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
-                    } else shift.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 700f))
-                },
-            )
-            .graphicsLayer {
-                val x = dragged + shift.value
-                translationX = x
-                rotationZ = x / width * 5f
-                alpha = fade.value
-            },
-    ) { content(key) }
-}
-
 /**
  * What a sheet's content says about where it is: ATTOP, whether a pull down from here would be past its very top (a
  * task's docket: the view showing at its top, the ticket open). Content that sets nothing is at its top when its own
@@ -158,10 +105,10 @@ internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<
 
 /** The sheet's grabber: a short bar over a down chevron, the way it goes. A tap puts the sheet away. */
 @Composable
-internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label: String = "Close") {
     val p = LocalPalette.current
     Box(
-        modifier.size(width = 72.dp, height = 44.dp).semantics { role = Role.Button; contentDescription = "Close" }
+        modifier.size(width = 72.dp, height = 44.dp).semantics { role = Role.Button; contentDescription = label }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {

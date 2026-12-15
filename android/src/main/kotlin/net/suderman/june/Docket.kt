@@ -438,6 +438,7 @@ private fun StubField(label: String, value: String, set: Boolean, enabled: Boole
 
 /** The ticket's fold, in pixels folded away, and how far it can go (expanded height less the folded line). */
 internal class Fold(val px: MutableFloatState) {
+    var startCompact = false
     /** How far it folds, as last measured; state, so a ticket that grows while folded stays folded. */
     var range by mutableFloatStateOf(0f)
     val folded get() = range > 0f && px.floatValue >= range - 0.5f
@@ -481,7 +482,7 @@ internal fun resizedFold(px: Float, old: Float, new: Float): Float =
 internal fun dialogAtNewest(from: String, view: String): Boolean = view == "dialog" && (from == "reply" || from == "needs")
 
 /** A reply on its way: its words and files, put back in the composer if it is refused. */
-private class Sent(val text: String, val files: List<Attachment>)
+internal class Sent(val text: String, val files: List<Attachment>)
 
 /**
  * A refused reply back in the composer, as desktop's TaskDetail does it: its words SENT ahead of the words written since
@@ -527,8 +528,9 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
         val rh = rp.sumOf { it.height }
         val lh = lp.sumOf { it.height }
         val range = (bh + mh + rh - lh).coerceAtLeast(0).toFloat()
-        val f = resizedFold(px, fold.range, range)
+        val f = if (fold.startCompact) range else resizedFold(px, fold.range, range)
         if (fold.range != range) {
+            fold.startCompact = false
             fold.px.floatValue = f
             fold.range = range
         }
@@ -622,7 +624,7 @@ internal fun TaskDocket(
         val want = views.indexOf(shownView.ifEmpty { opening })
         if (want >= 0 && want != pager.settledPage) pager.animateScrollToPage(want)
     }
-    val fold = remember(slot) { Fold(mutableFloatStateOf(0f)) }
+    val fold = tabs.fold
     val scope = rememberCoroutineScope()
     // The view back at its top, then the ticket open: never open over a view scrolled down, even when a touch stops it.
     val openTicket: () -> Unit = {
@@ -652,11 +654,9 @@ internal fun TaskDocket(
     var contentFocused by remember { mutableStateOf(false) }
     // While a text field has focus, keys are its words, never navigation.
     var typing by remember { mutableStateOf(false) }
-    // Writing a reply with the keyboard up folds the ticket, so the conversation keeps the room it needs on a phone;
-    // scrolling back to the newest message unfolds it as usual.
     var composing by remember { mutableStateOf(false) }
     // Files and screenshots waiting to go with the reply, kept with the page while the app runs.
-    val pending = remember(slot) { androidx.compose.runtime.mutableStateListOf<Attachment>() }
+    val pending = tabs.pending
     // The pickers answer after a trip to another app, while the link is closed and the composer not drawn, so they
     // belong to the page, which outlasts the trip. Pickers need an activity; the assistant's sheet has none.
     val canAttach = androidx.activity.compose.LocalActivityResultRegistryOwner.current != null
@@ -665,7 +665,7 @@ internal fun TaskDocket(
     val documents = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { picks.take(it) } else null
     // A reply that was refused comes back to the composer, words and files, ahead of anything written or attached
     // meanwhile, so neither is lost.
-    var sending by remember(slot) { mutableStateOf<Sent?>(null) }
+    var sending by tabs.sending
     LaunchedEffect(notice, sending) {
         val s = sending ?: return@LaunchedEffect
         if (notice.isNotEmpty() && !replySaved(notice)) {
@@ -700,7 +700,7 @@ internal fun TaskDocket(
     // newest; a question or an ended session takes the task back with it; with none, the words are kept with the task.
     val sessionList = d.optJSONArray("threads").objects()
     val atWork = sessionList.any { it.optBoolean("working") }
-    var threadPick by remember(slot) { mutableStateOf(0) }
+    var threadPick by rememberSaveable(slot) { mutableStateOf(0) }
     var sayNote by remember(slot) { mutableStateOf("") }
     var saying by remember(slot) { mutableStateOf(false) }
     var sentAt by remember(slot) { mutableStateOf(0L) }
@@ -864,8 +864,7 @@ internal fun TaskDocket(
             val sessions = page?.optJSONArray("sessions").objects().map { it.optString("link") }.ifEmpty { listOfNotNull(d.optString("herdr").takeIf { it.isNotEmpty() && it != "null" }) }
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             val herdr = sessions.lastOrNull()
-            // The ticket is the sheet's top (Jon, 2026-12-14): a drag down on it pulls the sheet, and far or fast enough
-            // puts it away; sideways it flips to the next task (FlipCards). Below it the views only scroll.
+            // A pull on the ticket moves the sheet. The reading area only scrolls.
             val sheetPull = LocalSheetPull.current
             val ticketPull = if (sheetPull == null) Modifier else Modifier.draggable(
                 rememberDraggableState { dy -> sheetPull.drag(dy) },
@@ -875,14 +874,13 @@ internal fun TaskDocket(
             FoldingTicket(
                 fold,
                 band = {
-                    // The band: what it is at the left, the grabber in the middle, its number alone at the right.
+                    // Project and tags on the left, task number on the right.
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 44.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
                                 Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (sheetPull != null) Grabber(sheetPull.dismiss)
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
@@ -1001,7 +999,6 @@ internal fun TaskDocket(
                         }
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Unfold the ticket" }
-                                // Unfolds, and takes the view showing back to its top.
                                 .clickable { fold.px.floatValue = 0f }
                                 .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalArrangement = Arrangement.Center,
@@ -1256,6 +1253,9 @@ private fun keysUnder(section: JSONObject): List<String> = listOf(section.optStr
  * trail, and the sections open in it once the reader has folded or opened one, by its link.
  */
 internal class SheetTabs {
+    val fold = Fold(mutableFloatStateOf(0f))
+    val pending = androidx.compose.runtime.mutableStateListOf<Attachment>()
+    val sending = mutableStateOf<Sent?>(null)
     var at = "task"
     var opening = "task"
     val lists = mutableMapOf<String, LazyListState>()

@@ -242,6 +242,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val leave = LocalLeave.current
     // Where the full screen has been (Nav.kt), whose parts hold what makes a place; the assistant sheet's own, unused.
     val places = LocalNav.current ?: remember { Nav() }
+    val shelf = remember(places) { TaskShelf(places) }
     // June's page (JunePage.kt), opened from the status line, which says who is waiting on whom (june-page.mjs presence).
     var pageOpen by places.flag("juneSheet")
     var pageTab by remember { mutableStateOf("now") }
@@ -394,11 +395,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The Editor tab or a ticket's Emacs link: its page.
     LaunchedEffect(link.editorWanted, editorOn) {
         if (!link.editorWanted || !editorOn) return@LaunchedEffect
+        shelf.leavePage()
         // Cleared only once there: clearing it first changes this effect's key, which cancels the scroll it starts.
         try { settleOn(first + editorRel) } finally { link.editorWanted = false }
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
+        if (shelf.source != "terminalTask") shelf.leavePage()
         link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
     }
@@ -481,7 +484,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The terminal page's heads and task strip (TerminalPage), in the floor's order, and the task its sheet shows.
     val terminalHeads = ready?.let { rememberTerminalHeads(link, it) } ?: emptyList()
     val terminalColours = ready?.let { rememberColours(it) }
-    var terminalTask by places.part("terminalTask")
+    androidx.compose.runtime.SideEffect { shelf.orders["terminalTask"] = terminalHeads.map { it.optString("task") }.filter { it.isNotEmpty() } }
     // Keep the pager mounted through an ordinary disconnect, even while a board is still loading.
     val boardsAvailable = link.status is LinkStatus.Linked || link.agenda != null || link.agents != null
     var hadBoards by remember(link.presentation) { mutableStateOf(false) }
@@ -493,7 +496,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
     val actsScope = androidx.compose.runtime.rememberCoroutineScope()
     val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts, LocalTaskShelf provides shelf) {
     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
         if (boards) {
@@ -506,6 +509,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     // A page's lens from its tab's long-press list: the page, and there that lens, June's calendar and
                     // search, her page, or this device's settings.
                     onLens = { page, lens ->
+                        shelf.leavePage()
                         val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
                         when {
                             page == "agents" -> floorLens = lens
@@ -518,19 +522,20 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         if (lens != "settings" && board != target) pages.launch { pager.animateScrollToPage(first + target) }
                     },
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
-                    onTerminal = { if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
+                    onTerminal = { shelf.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
                     // The Editor tab: June's terminal Emacs, right of the projects board.
                     editor = board == editorRel,
-                    onEditor = { link.openEditor() },
+                    onEditor = { shelf.leavePage(); link.openEditor() },
                 ) { page ->
+                    shelf.leavePage()
                     if (board == page) {
                         // The tab of the page on show: a sheet up on it goes away (Jon, 2026-12-11), as the desktop's
                         // icons do; with none, the page goes home as before.
-                        val floorSheets = listOf("floorTask", "floorTaskView", "floorTaskDocs", "floorClanker", "floorNew", "floorHost")
+                        val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
                         when (page) {
                             chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
                             chatPage -> if (pageOpen) pageOpen = false else if (onDays) juneToChat() else link.backToToday()
-                            chatPage + 1 -> if ("deskTask" in places.parts) { listOf("deskTask", "deskTaskView", "deskTaskDocs").forEach { places.parts.remove(it) } } else projectsReset++
+                            chatPage + 1 -> projectsReset++
                         }
                     } else pages.launch { pager.animateScrollToPage(first + page) }
                 }
@@ -538,7 +543,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         Column(
             Modifier.fillMaxWidth().layout { measurable, constraints ->
-                val pad = maxOf(if (boards) TabsHeight.roundToPx() else 0, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0))
+                val pad = maxOf(if (boards) TabsHeight.roundToPx() else 0, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)) +
+                    if (boards && shelf.gathered.isNotEmpty()) ShelfHeight.roundToPx() else 0
                 val h = (constraints.maxHeight - pad).coerceAtLeast(0)
                 val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
@@ -914,28 +920,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             } else if (target != null) androidx.compose.runtime.key(target) {
                                 TerminalPage(
                                     link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar,
-                                    heads = terminalHeads, colours = terminalColours, onTask = { terminalTask = it },
+                                    heads = terminalHeads, colours = terminalColours, onTask = { shelf.open(it, "terminalTask") },
                                 )
                             } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
                             }
-                            // The session's task over the terminal, outside the terminal's own key so it stays up while
-                            // its flips move the terminal along: sideways steps through the sessions' tasks in the heads'
-                            // order, the terminal following, so putting the sheet away lands on the last one seen.
-                            val d = ready
-                            val c = terminalColours
-                            val shownTask = keptWhileClosing(terminalTask)
-                            Box(boardArea) { DetailSheet(terminalTask.isNotEmpty(), { terminalTask = "" }, bare = true) {
-                                val order = terminalHeads.map { it.optString("task") }.filter { it.isNotEmpty() }
-                                val flip: (Int) -> Boolean = { delta ->
-                                    flipTarget(order, terminalTask, delta) { link.task(it) != null }?.also { next ->
-                                        terminalTask = next
-                                        terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
-                                    } != null
-                                }
-                                if (c != null && shownTask.isNotEmpty()) FlipCards(shownTask, flip) { k -> TaskPage(link, d, c, k, Modifier.fillMaxSize(), "", flip, "terminalTaskView", home = "dialog", hasNext = flipTarget(order, k, 1) { link.task(it) != null } != null) }
-                            } }
-                            DoneFlash(link, terminalTask)
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset, query = floorQuery, enter = floorEnter) }
@@ -1112,6 +1101,22 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     Modifier.padding(bottom = 5.dp).size(36.dp).background(palette.accent, androidx.compose.foundation.shape.CircleShape).clickable(onClick = link::stop),
                     contentAlignment = Alignment.Center,
                 ) { androidx.compose.material3.Icon(StopSquareIcon, "Stop", Modifier.size(18.dp), tint = if (palette.dark) palette.page else Color.White) }
+            }
+        }
+    }
+    if (boards && ready != null && terminalColours != null) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+            Box(Modifier.fillMaxSize().layout { measurable, constraints ->
+                val pad = maxOf(TabsHeight.roundToPx(), ime.getBottom(this) - nav.getBottom(this))
+                val h = (constraints.maxHeight - pad).coerceAtLeast(0)
+                val margin = 16.dp.roundToPx()
+                val w = constraints.maxWidth + margin * 2
+                val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+                layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
+            }) {
+                TaskLayer(link, ready, terminalColours, shelf) { next ->
+                    terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
+                }
             }
         }
     }
