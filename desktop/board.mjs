@@ -141,7 +141,8 @@ export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "ev
  * (moved here from the floor), the open states, then what was done this week (the agenda's DONE tasks closed in the
  * last seven days).
  */
-const DESK_LISTS = [LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
+// NONE picks headings without a keyword. An empty pick clears the filter.
+const DESK_LISTS = [["NONE", "NO STATE", "empty"], LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
 /** How many of a state's tasks the open lens shows before "all N ›". */
 const PREVIEW = 3;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
@@ -220,7 +221,8 @@ export function deskView(agenda, opts) {
 		const picked = DESK_LISTS.some((l) => l[0] === o.state) || o.state === "ARCHIVED" ? o.state : "";
 		const now = o.now ?? Date.now();
 		const lists = DESK_LISTS.map(([state, title, word]) => {
-			let rows = stateRows(agenda, state, o.pending, o.user);
+			const keyword = state === "NONE" ? "" : state;
+			let rows = stateRows(agenda, keyword, o.pending, o.user);
 			if (state === "AUTO") {
 				// Who it waits for and when, as the floor's queue said it.
 				rows = rows.map((r) => {
@@ -233,9 +235,9 @@ export function deskView(agenda, opts) {
 				const at = (r) => stampMs(agenda.tasks[r.task]?.closed);
 				rows = rows.sort((a, b) => (at(b) || 0) - (at(a) || 0)).map((r) => Object.assign(r, { meta: agenda.tasks[r.task]?.project ?? "", overdue: false, lead: Number.isFinite(at(r)) ? `${since(at(r), now)} ago` : "" }));
 			}
-			return { state, title, word, rows };
+			return { state, keyword, title, word, rows };
 		});
-		out.rail = lists.map((l) => ({ id: `key:${l.state}`, kind: "key", on: l.state === picked, state: l.state, top: "", big: String(l.rows.length), word: l.word }));
+		out.rail = lists.map((l) => ({ id: `key:${l.state}`, kind: "key", on: l.state === picked, state: l.keyword, top: "", big: String(l.rows.length), word: l.word }));
 		if (query === "" && picked === "ARCHIVED") {
 			const tasks = Array.isArray(o.archived) ? o.archived : null;
 			const rows = (tasks ?? []).map((t) => ({ key: `archived|${t.file}|${t.line}`, task: "", state: t.state ?? "", showKey: true, title: t.title,
@@ -285,7 +287,7 @@ export function captureWhere(view, agenda) {
 	if (on && on.kind === "day" && !on.today) {
 		const date = (agenda?.days ?? [])[Number(on.id.slice(4))]?.date;
 		pick = date ? dayHeading(date).toLowerCase().replace(/(^| )(\w)/g, (m, s, c) => s + c.toUpperCase()) : "";
-	} else if (on && on.kind === "key") pick = on.state;
+	} else if (on && on.kind === "key") pick = on.state || "no state";
 	else if (on && on.kind === "area") pick = on.top.toLowerCase();
 	const parts = [`the desk, ${words[view.lens] ?? "agenda lens"}${pick ? `: ${pick}` : ""}`];
 	if (view.searching && !view.waiting) {
@@ -337,7 +339,7 @@ export function stateRows(agenda, state, pending, user) {
 	// The projects touched most recently first, each in its file's order, so a project's tasks stay together.
 	const changed = {};
 	for (const p of agenda.projects ?? []) changed[p.file] = p.changed ?? 0;
-	const tasks = Object.keys(agenda.tasks).map((k) => agenda.tasks[k]).filter((t) => t.state === state);
+	const tasks = Object.keys(agenda.tasks).map((k) => agenda.tasks[k]).filter((t) => (t.state ?? "") === state);
 	tasks.sort((a, b) => (changed[b.file] ?? 0) - (changed[a.file] ?? 0) || a.file.localeCompare(b.file) || a.line - b.line);
 	return tasks.map((t) => {
 		// Its dates, so a task without one shows as such.

@@ -79,7 +79,7 @@ class AgendaWidget : AppWidgetProvider() {
             View_("week", "This week", "Today and the next six days"),
             View_("open", "Open tasks", "Everything not DONE, newest-touched projects first") { true },
             View_("unscheduled", "Unscheduled", "Open tasks with no SCHEDULED or DEADLINE") { !dated(it) },
-            // The states in the chips' order (Jon, 2026-12-11): TODO, AUTO, PROG, EVAL, HOLD, DONE.
+            View_("empty", "No state", "Headings without a task state", from = "empty") { true },
             View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
             View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
             View_("prog", "In progress", "PROG") { it.optString("state") == "PROG" },
@@ -109,6 +109,7 @@ class AgendaWidget : AppWidgetProvider() {
         )
         /** The view chips' keys pressed in, for the chosen one. */
         private val PRESSED = mapOf(
+            "" to R.drawable.agenda_key_empty_on,
             "TODO" to R.drawable.agenda_key_todo_on,
             "AUTO" to R.drawable.agenda_key_auto_on,
             "PROG" to R.drawable.agenda_key_prog_on,
@@ -153,6 +154,7 @@ class AgendaWidget : AppWidgetProvider() {
             // chosen key is pressed in, as the app's are; Agenda is inked when chosen.
             val chips = listOf(
                 Triple(R.id.agenda_chip_agenda, "agenda", null),
+                Triple(R.id.agenda_chip_empty, "empty", ""),
                 Triple(R.id.agenda_chip_todo, "todo", "TODO"),
                 Triple(R.id.agenda_chip_auto, "auto", "AUTO"),
                 Triple(R.id.agenda_chip_prog, "prog", "PROG"),
@@ -223,6 +225,7 @@ class AgendaWidget : AppWidgetProvider() {
             val listed = view.tasks?.let { keep -> agenda.optJSONArray(view.from).objects().filter(keep) }
             val summary = buildString {
                 append(when {
+                    view.id == "empty" && listed != null -> "${listed.size} ${if (listed.size == 1) "heading" else "headings"}"
                     listed != null -> "${listed.size} ${if (listed.size == 1) "task" else "tasks"}"
                     view.id == "overdue" -> "${overdue.size} overdue"
                     view.id == "today" -> "$todayCount today"

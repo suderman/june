@@ -69,6 +69,11 @@ test("the desk's agenda reads as overdue, then a section for every day of the we
 	const mixed = deskView({ ...agenda, days: [{ date: "2026-11-21", entries: [{ task: "c", type: "timestamp", time: "10:30" }, { task: "e", type: "block", extra: "(2/5):" }] }] });
 	assert.deepEqual(mixed.sections[1].rows.map((r) => [r.title, r.allDay === true]), [["e", true], ["c", false]], "an all-day entry comes first in its day");
 	assert.equal(v.sections[1].rows[0].link, "file:~/org/work/demo/demo.org::7");
+	const empty = deskView(agenda, { lens: "tasks", state: "NONE" });
+	assert.equal(empty.rail[0].on, true);
+	assert.equal(empty.rail[0].big, "2");
+	assert.deepEqual(empty.sections.map((s) => s.rows.map((r) => [r.title, r.state])), [[["c", ""], ["e", ""]]]);
+	assert.equal(empty.summary.open, v.summary.open);
 	assert.deepEqual(stateRows(agenda, "TODO").map((r) => r.title), ["a", "d"]);
 	assert.deepEqual(deskView(null).sections, []);
 });
@@ -469,7 +474,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 		projects: [{ file: "old.org", title: "Old", counts: {}, changed: 100 }, { file: "new.org", title: "Uptime", counts: {}, changed: 900 }] };
 	const v = deskView(agenda, { lens: "tasks", now: new Date(2026, 10, 21, 10, 0).getTime() });
 	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["IN PROGRESS · 1", 1, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out, the rest in Jon's order");
-	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
+	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:NONE", "", "empty", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:PROG", "PROG", "prog", "1"], ["key:EVAL", "EVAL", "eval", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
 	assert.equal(v.queued, 2);
 	assert.deepEqual(v.sections[1].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
 	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 d ago"]], "done: the last first, with how long ago");
@@ -479,7 +484,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	assert.equal(v.sections[0].rows[1].overdue, true);
 	const todo = deskView(agenda, { lens: "tasks", state: "TODO" });
 	assert.deepEqual(todo.sections.map((s) => [s.label, s.rows.length, s.more]), [["TO DO · 9", 9, ""]], "a state picked shows all of it alone");
-	assert.equal(todo.rail[0].on, true);
+	assert.equal(todo.rail[1].on, true);
 	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["TO DO · 8", "QUEUED · 2", "IN PROGRESS · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
 	// Where the daemon archives, ARCHIVED ends the lens, a pick away; picked, the archived tasks the daemon sent.
 	const now = new Date(2026, 10, 21, 10, 0).getTime();
