@@ -156,10 +156,20 @@ Item {
         else half = !half;
       }
       property point travel
-      function startMove() {
+      function startMove(press, pointer) {
         travel = Qt.point(0, 0);
         startX = x; startY = y;
-        if (!maximized && dock) { posX = x; posY = 0; dock = 0; }
+        if (!wide) return;
+        // Keep the grabbed point at the same fraction of the restored header.
+        if (maximized) {
+          const fraction = mapFromItem(null, press.x, press.y).x / width;
+          startX += fraction * (width - Math.min(span, maxSpan));
+        }
+        if (maximized || dock) {
+          dock = 0;
+          maximized = false;
+          moveBy(pointer.x - press.x, pointer.y - press.y);
+        }
       }
       function dismissed() { workspaceRoot.dismiss(card); }
       function neighbor(delta) {

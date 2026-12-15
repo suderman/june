@@ -1239,6 +1239,20 @@ Item {
     mouseDrag(handle,110,15,-a.x-15,0,Qt.LeftButton);
     compare(a.dock,-1);
     compare(a.x,0)
+    a.toggleSize()
+    const pressX=a.x+640
+    mousePress(w,pressX,18,Qt.LeftButton)
+    verify(a.maximized)
+    mouseMove(w,pressX-60,38)
+    verify(a.floating)
+    fuzzyCompare(a.x+originalWidth*640/854,pressX-60,1)
+    compare(a.width,originalWidth)
+    mouseMove(w,pressX-360,58)
+    fuzzyCompare(a.x+originalWidth*640/854,pressX-360,1)
+    compare(a.y,40)
+    mouseRelease(w,pressX-360,58,Qt.LeftButton)
+    verify(a.visible && a.floating)
+    a.dock=-1
     mouseDrag(handle,110,15,90,15,Qt.LeftButton);
     compare(a.dock,0)
     const corner=findChild(a,"resize-corner"), span=a.width

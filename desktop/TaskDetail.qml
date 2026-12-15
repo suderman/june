@@ -1265,7 +1265,7 @@ Item {
       DragHandler {
         target: null
         enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(); else page.sheet.settle()
+        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition); else page.sheet.settle()
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
       Item {
