@@ -676,7 +676,7 @@ export function lastReply(workers, task, now) {
 }
 
 // Harnesses whose session files the daemon reads into a thread (src/thread.ts).
-const THREADED = ["claude", "codex", "pi"];
+const THREADED = ["claude", "codex", "pi", "agy"];
 
 /**
  * A task's agent sessions for its sessions view (Jon, 2026-12-13): the live ones the boards join to it or its :SESSIONS:

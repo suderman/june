@@ -8,8 +8,9 @@ set -euo pipefail
 #   herdr-link attach LINK  attach this terminal to it, resuming likewise
 #   herdr-link pick         choose a live agent on this host and attach to it
 #
-# LINK is [herdr:]HOST/AGENT:SESSION[@WHERE]. SESSION is the Claude session ID or
-# the Pi session UUID; it finds the terminal through hc's org.session label.
+# LINK is [herdr:]HOST/AGENT:SESSION[@WHERE]. SESSION is the Claude, Codex or
+# Pi session ID, or the Antigravity (agy) conversation ID; it finds the terminal
+# through hc's org.session label.
 # WHERE records the hc terminal (t7) or old Herdr pane the link was stamped in,
 # for people reading it; only the label proves where the session runs now.
 # The same link works on every client: jump picks the
@@ -23,16 +24,44 @@ die() {
 
 this_host() { cat /proc/sys/kernel/hostname; }
 
+# Codex and agy tell the commands they run nothing of their session. Print
+# "AGENT SESSION" for the nearest of this process's ancestors that is one, read
+# from the files it holds open: Codex its rollout, agy its log, which names each
+# conversation the user writes to (the same as src/said.ts SESSION_FILE).
+ancestor_session() {
+  local p=$PPID comm id log
+  while [[ $p =~ ^[0-9]+$ && $p -gt 1 ]]; do
+    comm=$(cat "/proc/$p/comm" 2>/dev/null) || return 1
+    id=
+    case $comm in
+      codex)
+        id=$(ls -l "/proc/$p/fd" 2>/dev/null |
+          sed -n 's/.*rollout-.*-\([0-9a-f]\{8\}-[0-9a-f]\{4\}-[0-9a-f]\{4\}-[0-9a-f]\{4\}-[0-9a-f]\{12\}\)\.jsonl$/\1/p' | head -n1) ;;
+      agy)
+        log=$(ls -l "/proc/$p/fd" 2>/dev/null | sed -n 's/.* -> \(.*\/cli-[0-9_]*\.log\)$/\1/p' | head -n1)
+        [[ -z $log ]] || id=$(grep -o 'Sending user message to conversation [0-9a-f-]\{36\}' "$log" | tail -n1 | sed 's/.* //') ;;
+    esac
+    if [[ -n $id ]]; then
+      echo "$comm $id"
+      return 0
+    fi
+    p=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f2)
+  done
+  return 1
+}
+
 # The label reads AGENT@HOST/YYYY-MM-DDTHHMM, ending in #TAG as a lowercase slug
 # when TAG is given. Stamping also labels this terminal with its agent and
 # session, so jump, June and the dispatcher can find it again.
 stamp() {
-  local agent session tag
+  local agent session tag found
   [[ -n ${HC_TERMINAL_ID:-} ]] || die "not in an hc terminal"
   if [[ -n ${CLAUDE_CODE_SESSION_ID:-} ]]; then
     agent=claude session=$CLAUDE_CODE_SESSION_ID
   elif [[ -n ${PI_SESSION_ID:-} ]]; then
     agent=pi session=$PI_SESSION_ID
+  elif found=$(ancestor_session); then
+    agent=${found%% *} session=${found#* }
   else
     die "no agent session in this terminal"
   fi
@@ -89,6 +118,14 @@ case $1 in
     if command -v claude-direct >/dev/null 2>&1; then run="CLAUDE_CONFIG_DIR='$d' claude-direct"
     else run="CLAUDE_CONFIG_DIR='$d' claude"; fi ;;
   pi) f=$(ls ~/.local/state/pi/sessions/*/*_"$2".jsonl ~/.pi/agent/sessions/*/*_"$2".jsonl 2>/dev/null | head -n1) ;;
+  codex) f=$(ls -t ~/.codex/sessions/*/*/*/rollout-*-"$2".jsonl ~/.local/state/june/accounts/codex*/sessions/*/*/*/rollout-*-"$2".jsonl 2>/dev/null | head -n1) ;;
+  agy)
+    # SQLite, not JSON lines: its folder is in agy's history of what was typed into it.
+    f=$(ls -t ~/.gemini/antigravity-cli/conversations/"$2".db 2>/dev/null | head -n1)
+    [ -n "$f" ] || exit 1
+    printf '%s\n%s\n\n\n' "$(grep -F "\"conversationId\":\"$2\"" ~/.gemini/antigravity-cli/history.jsonl 2>/dev/null |
+      tail -n1 | jq -r '.workspace // empty')" "$f"
+    exit 0 ;;
 esac
 [ -n "$f" ] || exit 1
 printf '%s\n%s\n%s\n%s\n' "$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)" "$f" \
@@ -102,7 +139,10 @@ EOF
     # Clearing CLAUDE_CODE_DISABLE_TERMINAL_TITLE lets Claude report its status to hc.
     claude) cmd="$(sed -n 4p <<<"$found") --resume $session --settings '{\"env\":{\"CLAUDE_CODE_DISABLE_TERMINAL_TITLE\":\"\"}}'" ;;
     pi) cmd="pi --session $(printf '%q' "$(sed -n 2p <<<"$found")")" ;;
+    codex) cmd="codex resume $session" ;;
+    agy) cmd="agy --conversation $session" ;;
   esac
+  [[ -n $cwd ]] || cwd=$HOME
 }
 
 # The herdr-app space named NAME, from a live terminal whose place reads
@@ -199,7 +239,7 @@ pick() {
   local rows
   rows=$(hc ls --json | jq -r '
     .terminals[] | select(.state == "live" and ((.status // null) != null or (.agent // "") != ""))
-    | select((.agent // "") | test("^(pi|claude|claude-code|codex)$"))
+    | select((.agent // "") | test("^(pi|claude|claude-code|codex|antigravity|agy)$"))
     | [.address, "\(.where // (.cwd | sub("^/home/[^/]+"; "~"))) · \(.agent) · \(.status // "unknown")"] | @tsv')
   [[ -n $rows ]] || die "no agents running"
   mapfile -t terminals < <(cut -f1 <<<"$rows")

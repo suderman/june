@@ -10,7 +10,7 @@ export type Said = { text: string; at?: number };
 export type SaidAsk = { key: string; agent: string; session?: string; pid?: number };
 
 /** Harnesses whose session files this reads. */
-export const SAID_AGENTS: ReadonlySet<string> = new Set(["claude", "codex", "pi"]);
+export const SAID_AGENTS: ReadonlySet<string> = new Set(["claude", "codex", "pi", "agy"]);
 
 /** The most of a reply the boards carry. */
 export const SAID_MAX = 16_000;
@@ -19,9 +19,10 @@ const KEY = /^[A-Za-z0-9_.:/-]{1,64}$/;
 const SESSION = /^[0-9a-f-]{36}$/;
 
 /**
- * Shell lines that set f to the file of session $s of agent $a (claude, codex or pi), or to nothing, looked for in
- * the harnesses' own folders and in June's account folders, which on some hosts keep their own. Claude's program $p
- * (its PID, or 0) names its current session in sessions/PID.json, so /clear or a resume does not leave a stale one.
+ * Shell lines that set f to the file of session $s of agent $a (claude, codex, pi or agy), or to nothing, looked for in
+ * the harnesses' own folders and in June's account folders, which on some hosts keep their own. The program $p (its
+ * PID, or 0) names its current session, so /clear, a resume or a session started by hand without a label still finds
+ * its file: Claude's in sessions/PID.json, Codex's and agy's in the files it holds open.
  * A session of - finds nothing unless $p does. No single quote, for SSH's shell.
  */
 export const SESSION_FILE = [
@@ -34,10 +35,23 @@ export const SESSION_FILE = [
 	"[ -n \"$c\" ] && s=$c && break",
 	"done",
 	"fi",
+	// Codex and agy name their session nowhere a terminal shows; their program does in the files it holds open. Codex
+	// keeps its rollout open; agy its log, which names each conversation the user writes to. A label can be stale
+	// when either starts a new session, so the program wins, as Claude's does.
+	"if [ \"$p\" != 0 ] && [ -d /proc/$p/fd ]; then",
+	"c=",
+	"case $a in",
+	"codex) c=$(ls -l /proc/$p/fd 2>/dev/null | sed -n \"s/.*rollout-.*-\\([0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{12\\}\\)\\.jsonl$/\\1/p\" | head -n 1);;",
+	"agy) l=$(ls -l /proc/$p/fd 2>/dev/null | sed -n \"s/.* -> \\(.*\\/cli-[0-9_]*\\.log\\)$/\\1/p\" | head -n 1)",
+	"[ -n \"$l\" ] && c=$(grep -o \"Sending user message to conversation [0-9a-f-]\\{36\\}\" \"$l\" | tail -n 1 | sed \"s/.* //\");;",
+	"esac",
+	"[ -n \"$c\" ] && s=$c",
+	"fi",
 	"if [ \"$s\" != - ]; then",
 	"case $a in",
 	"claude) f=$(ls -t \"$HOME\"/.claude/projects/*/\"$s\".jsonl \"$A\"/claude*/projects/*/\"$s\".jsonl 2>/dev/null | head -n 1);;",
 	"codex) f=$(ls -t \"$HOME\"/.codex/sessions/*/*/*/rollout-*-\"$s\".jsonl \"$A\"/codex*/sessions/*/*/*/rollout-*-\"$s\".jsonl 2>/dev/null | head -n 1);;",
+	"agy) f=$(ls -t \"$HOME\"/.gemini/antigravity-cli/conversations/\"$s\".db \"$A\"/agy*/conversations/\"$s\".db 2>/dev/null | head -n 1);;",
 	"pi) f=$(ls -t \"$HOME\"/.pi/agent/sessions/*/*_\"$s\".jsonl \"$HOME\"/.local/state/pi/sessions/*/*_\"$s\".jsonl \"$A\"/pi*/sessions/*/*_\"$s\".jsonl 2>/dev/null | head -n 1);;",
 	"esac",
 	"fi",
@@ -45,7 +59,8 @@ export const SESSION_FILE = [
 
 /**
  * For each KEY AGENT SESSION PID argument group, "== KEY" and then the last few lines of that session's file
- * (SESSION_FILE) marking a turn's end. Runs as `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH.
+ * (SESSION_FILE) marking a turn's end; an agy conversation's steps come through `june agy-steps` (agy.ts). Runs as
+ * `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH.
  */
 export const SAID_SCRIPT = [
 	"while [ $# -ge 4 ]; do",
@@ -55,9 +70,10 @@ export const SAID_SCRIPT = [
 	"case $a in",
 	"claude) m=\"\\\"stop_reason\\\":\\\"end_turn\\\"\";;",
 	"codex) m=\"\\\"type\\\":\\\"task_complete\\\"\";;",
+	"agy) m=\"\\\"final\\\":true\";;",
 	"*) m=\"\\\"stopReason\\\":\\\"stop\\\"\";;",
 	"esac",
-	"[ -n \"$f\" ] && grep -F \"$m\" \"$f\" | tail -n 6",
+	"if [ -z \"$f\" ]; then :; elif [ \"$a\" = agy ]; then june agy-steps \"$f\" --said 2>/dev/null | grep -F \"$m\" | tail -n 6; else grep -F \"$m\" \"$f\" | tail -n 6; fi",
 	"done",
 	"exit 0",
 ].join("\n");
@@ -117,6 +133,10 @@ export function lastSaid(agent: string, lines: readonly string[]): Said | undefi
 		const parts = id === undefined ? texts(last.message.content) : ends.filter((e) => e.message.id === id).flatMap((e) => texts(e.message.content));
 		const text = parts.join("\n\n").trim();
 		return text === "" ? undefined : { text: cut(text), ...withAt(time(last.timestamp)) };
+	}
+	if (agent === "agy") {
+		const last = entries.findLast((e) => e.type === "agy" && e.kind === "said" && e.final === true && typeof e.text === "string" && e.text.trim() !== "");
+		return last === undefined ? undefined : { text: cut(last.text.trim()), ...withAt(time(last.at)) };
 	}
 	if (agent === "pi") {
 		for (let i = entries.length - 1; i >= 0; i--) {

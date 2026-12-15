@@ -50,11 +50,13 @@ export const THREAD_SCRIPT = [
 	"a=$1; s=$2; p=$3; b=$4; r=$5",
 	...SESSION_FILE,
 	"[ -n \"$f\" ] || { echo \"== none\"; exit 0; }",
-	"n=$(wc -c < \"$f\")",
+	// An agy conversation is SQLite, read whole into lines by `june agy-steps` (agy.ts); its file size says nothing.
+	"n=$(wc -c < \"$f\"); [ \"$a\" = agy ] && n=0",
 	"echo \"== $f $n\"",
-	"if [ \"$n\" -gt \"$r\" ]; then tail -c \"$r\" \"$f\" | sed 1d; else cat \"$f\"; fi | case $a in",
+	"if [ \"$a\" = agy ]; then june agy-steps \"$f\" 2>/dev/null; elif [ \"$n\" -gt \"$r\" ]; then tail -c \"$r\" \"$f\" | sed 1d; else cat \"$f\"; fi | case $a in",
 	"claude) grep -F -e \"\\\"type\\\":\\\"user\\\"\" -e \"\\\"type\\\":\\\"assistant\\\"\" -e \"\\\"type\\\":\\\"queued_command\\\"\" | grep -v -F -e \"\\\"type\\\":\\\"tool_result\\\"\" -e \"\\\"isSidechain\\\":true\" -e \"\\\"type\\\":\\\"thinking\\\"\";;",
 	"codex) grep -F -e \"\\\"payload\\\":{\\\"type\\\":\\\"message\\\"\" -e \"\\\"type\\\":\\\"custom_tool_call\\\",\" -e \"\\\"type\\\":\\\"function_call\\\",\";;",
+	"agy) cat;;",
 	"*) grep -F \"\\\"type\\\":\\\"message\\\"\" | grep -v -F \"\\\"role\\\":\\\"toolResult\\\"\";;",
 	"esac | sed \"s/\\\"data\\\":\\\"[A-Za-z0-9+\\/=]\\{200,\\}\\\"/\\\"data\\\":\\\"\\\"/g\" | tail -c \"$b\"",
 	"exit 0",
@@ -148,7 +150,7 @@ function readItems(agent: string, output: string): { session?: string; size: num
 	const head = lines.find((l) => l.startsWith("== "));
 	if (head === undefined || head === "== none") return { size: 0, items: [] };
 	const [, file = "", size = "0"] = /^== (.*) (\d+)$/.exec(head) ?? [];
-	const session = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
+	const session = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(?:jsonl|db)$/.exec(file)?.[1];
 	const entries = lines.filter((l) => l.startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return undefined; } }).filter((e) => e && typeof e === "object");
 	const items: ReadItem[] = [];
 	// Words of one message (Claude writes a block a line) join; tool calls in a row fold into one count.
@@ -198,6 +200,11 @@ function readItems(agent: string, output: string): { session?: string; size: num
 				if (p.role === "user") you(text, at);
 				else if (p.role === "assistant") say(text, at, p.phase === "final_answer", p.id);
 			} else if (p?.type === "custom_tool_call" || p?.type === "function_call") tool(p.name, p.arguments ?? p.input, at);
+		} else if (agent === "agy" && e.type === "agy") {
+			// agy.ts has already read its steps: the user's words, the model's (final when they end the turn), tool calls.
+			if (e.kind === "you" && typeof e.text === "string") you(e.text, at ?? time(e.at));
+			else if (e.kind === "said" && typeof e.text === "string") say(e.text, time(e.at), e.final === true, typeof e.id === "string" ? e.id : undefined);
+			else if (e.kind === "tool") tool(e.name, e.input, time(e.at));
 		} else if (agent === "pi" && e.type === "message") {
 			const m = e.message;
 			const when = at ?? time(m?.timestamp);

@@ -476,6 +476,32 @@ check "stamp prints a link with the terminal address" has "$out" "^\[\[herdr:$ho
 check "stamp labels the terminal with its session" has "$(cat "$FAKE_HC_LOG")" "^label t9 org.agent=claude org.session=$FAKE_SESSION$"
 out=$(HC_TERMINAL_ID= "$org/bin/herdr-link" stamp 2>&1 || true)
 check "stamp refuses outside an hc terminal" has "$out" "not in an hc terminal"
+# Codex and agy tell their commands nothing of the session: stamp finds it in the files the nearest agent holds open.
+mkdir -p "$fixture/agents"
+printf '#!%s\nexec 3>>"$1"\n"$2" stamp\ntrue\n' "$(command -v bash)" >"$fixture/agents/codex"
+cp "$fixture/agents/codex" "$fixture/agents/agy"
+chmod +x "$fixture/agents/codex" "$fixture/agents/agy"
+rm -f "$FAKE_HC_LOG"
+out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= "$fixture/agents/codex" \
+  "$fixture/rollout-2026-12-14T10-00-00-$FAKE_SESSION.jsonl" "$org/bin/herdr-link")
+check "stamp finds a Codex session from the rollout its program holds open" has "$out" "^\[\[herdr:$host/codex:$FAKE_SESSION@t9\]\[codex@$host/"
+check "and labels the terminal with it" has "$(cat "$FAKE_HC_LOG")" "^label t9 org.agent=codex org.session=$FAKE_SESSION$"
+printf 'I1214 Sending user message to conversation 00000000-0000-4000-8000-000000000001\nI1214 Sending user message to conversation %s\n' "$FAKE_SESSION" \
+  >"$fixture/cli-20261214_100000.log"
+out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= "$fixture/agents/agy" "$fixture/cli-20261214_100000.log" "$org/bin/herdr-link")
+check "stamp finds an agy conversation from the log its program holds open, the newest it wrote to" has "$out" "^\[\[herdr:$host/agy:$FAKE_SESSION@t9\]"
+out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= "$org/bin/herdr-link" stamp 2>&1 || true)
+check "stamp outside an agent says so" has "$out" "no agent session in this terminal"
+# A closed Codex session resumes by ID in its folder; an agy conversation in the folder its history gives.
+mkdir -p "$HOME/.codex/sessions/2026/12/14" "$HOME/.gemini/antigravity-cli/conversations"
+printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/tmp/codex-work"}}\n' "$FAKE_SESSION" \
+  >"$HOME/.codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-$FAKE_SESSION.jsonl"
+calls=$(FAKE_TERMINALS='[]' link codex)
+check "herdr-link resumes Codex by ID in its folder" has "$calls" "^run --json --bg --no-parent --cwd /tmp/codex-work --label org.agent=codex --label org.session=$FAKE_SESSION -- sh -c exec codex resume $FAKE_SESSION$"
+: >"$HOME/.gemini/antigravity-cli/conversations/$FAKE_SESSION.db"
+printf '{"display":"go","workspace":"/tmp/agy-work","conversationId":"%s","type":"prompt"}\n' "$FAKE_SESSION" >"$HOME/.gemini/antigravity-cli/history.jsonl"
+calls=$(FAKE_TERMINALS='[]' link agy)
+check "herdr-link resumes an agy conversation in its folder" has "$calls" "^run --json --bg --no-parent --cwd /tmp/agy-work --label org.agent=agy --label org.session=$FAKE_SESSION -- sh -c exec agy --conversation $FAKE_SESSION$"
 printf '#!/bin/sh\nexit 1\n' >"$fixture/bin/hc"
 
 # herdr-notify: a fake hc replays a snapshot and status events, and a fake curl records each notice.

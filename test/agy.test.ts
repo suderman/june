@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { agySteps, protoFields } from "../src/agy.ts";
+import { lastSaid, parseSaid, SAID_SCRIPT, saidArgs } from "../src/said.ts";
+import { parseActivity, parseThread, THREAD_SCRIPT, threadArgs } from "../src/thread.ts";
+import { tempDir } from "./helpers.ts";
+
+const AGY = "0a1b2c3d-0000-4000-8000-0000000000a9";
+
+// A protobuf encoder for fixtures in the shape antigravity-cli 1.5 writes (agy.ts names the fields).
+type Value = number | string | Uint8Array | Value[][];
+const varint = (n: number): number[] => { const out: number[] = []; do { let b = n % 128; n = Math.floor(n / 128); if (n > 0) b |= 128; out.push(b); } while (n > 0); return out; };
+function msg(...fields: [number, Value][]): Uint8Array {
+	const out: number[] = [];
+	for (const [f, v] of fields) {
+		if (typeof v === "number") { out.push(...varint(f * 8), ...varint(v)); continue; }
+		const bytes = typeof v === "string" ? new TextEncoder().encode(v) : v instanceof Uint8Array ? v : msg(...(v as [number, Value][]));
+		out.push(...varint(f * 8 + 2), ...varint(bytes.length), ...bytes);
+	}
+	return Uint8Array.from(out);
+}
+const at = (s: number): [number, Value] => [5, [[1, [[1, s], [2, 500_000_000]]], [12, "a-step-id"]] as Value[][]];
+const you = (s: number, text: string) => msg([1, 14], at(s), [19, [[3, [[1, text]]]] as Value[][]]);
+const model = (s: number, text?: string) => msg([1, 15], at(s), [20, [...(text === undefined ? [] : [[1, text]]), [15, "response-id"]] as Value[][]]);
+const tool = (s: number, call: [number, Value][]) => msg([1, 132], at(s), [140, [[2, [[3, call]]]] as Value[][]]);
+
+async function conversation(dir: string): Promise<string> {
+	const file = join(dir, `${AGY}.db`);
+	const db = new DatabaseSync(file);
+	db.exec("CREATE TABLE steps (idx integer, step_type integer NOT NULL DEFAULT 0, status integer NOT NULL DEFAULT 0, has_subtrajectory numeric NOT NULL DEFAULT false, metadata blob, error_details blob, permissions blob, task_details blob, render_info blob, step_payload blob, step_format integer NOT NULL DEFAULT 0, PRIMARY KEY (idx))");
+	const add = db.prepare("INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, ?, ?)");
+	const steps: [number, number, Uint8Array | null][] = [
+		[14, 5, you(1000, "Check the mail for Taza.")],
+		[15, 5, model(1001)],
+		[132, 5, tool(1002, [[5, "Ran"], [6, "terminal"], [7, "terminal"], [9, [[1, "check recent Taza emails"]]], [10, [[3, [[1, "notmuch search taza"], [2, "/work"], [4, "thread:1 Robert"]]]]]])],
+		[132, 5, tool(1003, [[5, "Analyzed"], [6, "description"], [7, "files"], [9, [[2, [[1, "file:///work/taza%20rfq.org"], [2, 1]]]]]])],
+		[23, 3, msg([1, 23], at(1004))],
+		[15, 5, model(1005, "Robert forwarded the **RFQ** on Friday.")],
+		[14, 3, you(1010, "And the deadline?")],
+		[15, 3, model(1011)],
+		[132, 7, tool(1012, [[5, "Ran"], [7, "terminal"], [10, [[3, [[1, "rg deadline"]]]]]])],
+		[15, 3, model(1013, "Tuesday at noon.")],
+		[101, 5, msg([1, 101], at(1014))],
+		[14, 5, Uint8Array.from([0xff, 0xff, 0xff])],
+		[14, 5, null],
+		[14, 5, you(1020, "Draft the reply.")],
+		[15, 2, model(1021, "Drafting…")],
+	];
+	steps.forEach(([type, status, payload], idx) => add.run(idx, type, status, payload));
+	db.close();
+	return file;
+}
+
+test("protobuf fields read as written, and anything else is not a message", () => {
+	assert.deepEqual(protoFields(msg([1, 300], [2, "hi"]))?.map(([f, v]) => [f, typeof v === "number" ? v : new TextDecoder().decode(v)]), [[1, 300], [2, "hi"]]);
+	for (const bad of [[0xff], [0x0a, 0x05, 0x61], [0x0b]]) assert.equal(protoFields(Uint8Array.from(bad)), undefined);
+});
+
+test("an agy conversation reads into the user's words, agy's and its tool calls, leaving out what it cannot read", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const file = await conversation(tmp.dir);
+	const lines = agySteps(file);
+	assert.deepEqual(lines.map((l) => l.kind === "tool" ? `tool ${l.name} ${JSON.stringify(l.input)}` : `${l.kind} ${l.text}${l.kind === "said" ? ` ${l.final}` : ""}`), [
+		"you Check the mail for Taza.",
+		'tool terminal {"description":"check recent Taza emails","command":"notmuch search taza"}',
+		'tool read {"file_path":"/work/taza rfq.org"}',
+		"said Robert forwarded the **RFQ** on Friday. true",
+		"you And the deadline?",
+		'tool terminal {"command":"rg deadline"}',
+		"said Tuesday at noon. true",
+		"you Draft the reply.",
+		"said Drafting… false",
+	]);
+	assert.equal(lines[0]!.at, 1_000_500, "when each step was made, in milliseconds");
+	assert.deepEqual(agySteps(file, true).map((l) => l.kind === "said" && l.text), ["Robert forwarded the **RFQ** on Friday.", "Tuesday at noon."], "only finished turns' words");
+	const output = [`== ${file} 0`, ...lines.map((l) => JSON.stringify(l))].join("\n");
+	const thread = parseThread("agy", output);
+	assert.equal(thread.session, AGY);
+	assert.deepEqual(thread.items.map((i) => i.kind === "tools" ? `tools ${i.count} ${i.names.join(",")}` : `${i.kind} ${i.text}`), [
+		"you Check the mail for Taza.", "tools 2 terminal,read", "said Robert forwarded the **RFQ** on Friday.", "you And the deadline?", "tools 1 terminal", "said Tuesday at noon.", "you Draft the reply.", "said Drafting…",
+	]);
+	const activity = parseActivity("agy", output);
+	assert.deepEqual([activity.ended, activity.count, activity.steps.map((s) => s.text)], [false, 0, ["Drafting…"]], "the newest turn is still being written");
+	const before = parseActivity("agy", [`== ${file} 0`, ...lines.slice(0, 7).map((l) => JSON.stringify(l))].join("\n"));
+	assert.deepEqual([before.ended, before.count, before.steps.map((s) => s.text)], [true, 1, ["Running rg deadline"]]);
+	assert.deepEqual(lastSaid("agy", lines.map((l) => JSON.stringify(l))), { text: "Tuesday at noon.", at: 1_013_500 });
+	assert.equal(lastSaid("agy", ["not json", JSON.stringify({ type: "agy", kind: "said", text: "x", final: false })]), undefined);
+	// A file that is not a conversation gives nothing rather than failing.
+	await writeFile(join(tmp.dir, "junk.db"), "not sqlite");
+	assert.throws(() => agySteps(join(tmp.dir, "junk.db")));
+});
+
+test("the session scripts find an agy conversation in its account folder and read it through june agy-steps", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const folder = join(home, ".local/state/june/accounts/agy1/conversations");
+	await mkdir(folder, { recursive: true });
+	await conversation(folder);
+	// The june on the session's host, here this checkout's CLI.
+	const bin = join(home, "bin");
+	await mkdir(bin);
+	await writeFile(join(bin, "june"), `#!/bin/sh\nexec ${process.execPath} --disable-warning=ExperimentalWarning ${join(process.cwd(), "src/cli.ts")} "$@"\n`);
+	await chmod(join(bin, "june"), 0o755);
+	const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home };
+	const out = execFileSync("sh", ["-c", THREAD_SCRIPT, "sh", ...threadArgs("agy", AGY, undefined)!], { encoding: "utf8", env });
+	assert.match(out.split("\n")[0]!, new RegExp(`^== .*/agy1/conversations/${AGY}\\.db 0$`), "its size says nothing about what it holds");
+	const thread = parseThread("agy", out);
+	assert.deepEqual([thread.items.length, thread.earlier, (() => { const last = thread.items.at(-1); return last?.kind === "said" ? last.text : undefined; })()], [8, false, "Drafting…"]);
+	const asks = [{ key: "t1", agent: "agy", session: AGY }, { key: "t2", agent: "agy", session: "0a1b2c3d-0000-4000-8000-000000000000" }];
+	const said = parseSaid(execFileSync("sh", ["-c", SAID_SCRIPT, "sh", ...saidArgs(asks)], { encoding: "utf8", env }), new Map(asks.map((a) => [a.key, a.agent])));
+	assert.deepEqual([...said].map(([k, v]) => [k, v?.text]), [["t1", "Tuesday at noon."], ["t2", undefined]]);
+});
+
+test("a Codex or agy session with no label is found by its program, from the files it holds open", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const CODEX = "0a1b2c3d-0000-4000-8000-00000000c0de";
+	const rollout = join(home, `.codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-${CODEX}.jsonl`);
+	await mkdir(join(home, ".codex/sessions/2026/12/14"), { recursive: true });
+	await writeFile(rollout, JSON.stringify({ timestamp: "2026-12-14T10:00:00Z", type: "event_msg", payload: { type: "task_complete", last_agent_message: "Codex, found by its process." } }) + "\n");
+	const conversations = join(home, ".gemini/antigravity-cli/conversations");
+	await mkdir(conversations, { recursive: true });
+	await conversation(conversations);
+	// agy's log names each conversation the user writes to; the newest is its own.
+	const log = join(home, ".gemini/antigravity-cli/cli-20261214_100000.log");
+	await writeFile(log, `I1214 Sending user message to conversation 0a1b2c3d-0000-4000-8000-000000000001\nI1214 Sending user message to conversation ${AGY}\n`);
+	const { spawn } = await import("node:child_process");
+	const hold = (file: string) => spawn("sh", ["-c", "exec 3<\"$1\"; exec sleep 30", "sh", file], { stdio: "ignore" });
+	const codex = hold(rollout);
+	const agy = hold(log);
+	t.after(() => { codex.kill(); agy.kill(); });
+	await new Promise((r) => setTimeout(r, 300));
+	const bin = join(home, "bin");
+	await mkdir(bin);
+	await writeFile(join(bin, "june"), `#!/bin/sh\nexec ${process.execPath} --disable-warning=ExperimentalWarning ${join(process.cwd(), "src/cli.ts")} "$@"\n`);
+	await chmod(join(bin, "june"), 0o755);
+	const asks = [
+		{ key: "t1", agent: "codex", pid: codex.pid },
+		{ key: "t2", agent: "agy", pid: agy.pid },
+		{ key: "t3", agent: "codex", pid: agy.pid },
+		{ key: "t4", agent: "agy", session: "0a1b2c3d-0000-4000-8000-000000000002", pid: agy.pid },
+	];
+	const out = execFileSync("sh", ["-c", SAID_SCRIPT, "sh", ...saidArgs(asks)], { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: home } });
+	assert.deepEqual([...parseSaid(out, new Map(asks.map((a) => [a.key, a.agent])))].map(([k, v]) => [k, v?.text]), [
+		["t1", "Codex, found by its process."],
+		["t2", "Tuesday at noon."],
+		["t3", undefined],
+		["t4", "Tuesday at noon."],
+	], "a program that holds no rollout finds nothing, and the program beats a stale label");
+});

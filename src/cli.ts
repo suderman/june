@@ -101,6 +101,8 @@ const USAGE = `usage:
   june doctor             check configuration and dependencies
   june init [NAME]        create missing personal files from the templates, for NAME or user.name
   june serve              run the daemon
+  june agy-steps FILE [--said]
+                          an Antigravity conversation's steps as JSON lines, for the session readers
   june host               run this host's runner: the resident Org engine for June's daemon and, when
                           JUNE_HOST_DISPATCH names org-dispatch, its pass each minute in place of the timer
   june host status [--json]
@@ -198,6 +200,10 @@ async function main(argv: string[]): Promise<number> {
 			const name = args.join(" ") || String(readConfigFile(p).user?.name ?? "");
 			for (const { path, created } of init(p, name)) console.log(`${created ? "created" : "kept   "} ${path}`);
 			return 0;
+		}
+		case "agy-steps": {
+			const { agyStepsCommand } = await import("./agy.ts");
+			return agyStepsCommand(args);
 		}
 		case "help":
 		case "--help":
