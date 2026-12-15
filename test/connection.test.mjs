@@ -1223,7 +1223,8 @@ Item {
     wait(100)
     const handle=findChild(a,"taskHandle");
     const before=a.x;
-    mouseDrag(handle,110,15,130,30,Qt.LeftButton);
+    const grip=findChild(a,"taskGrip");
+    mouseDrag(grip,28,15,130,30,Qt.LeftButton);
     wait(80);
     verify(a.x>before+50,"move "+a.x)
     mouseDrag(handle,110,15,-a.x-15,0,Qt.LeftButton);
@@ -1235,6 +1236,14 @@ Item {
     mouseDrag(corner,10,10,60,-60,Qt.LeftButton);
     verify(a.width>span)
     const reply=findChild(a,"taskDetailReply");
+    verify(reply.visible)
+    wait(150)
+    for (const y of [reply.height / 2, 3, reply.height - 3]) {
+      a.focusKeys();
+      mouseClick(reply,120,y);
+      verify(reply.fieldFocused,"Composer click at "+y)
+    }
+    a.focusKeys();
     reply.text="Keep this draft"
     const b=w.open("b","terminal");
     wait(100)
@@ -1264,7 +1273,8 @@ Item {
     verify(a.page.folded)
 
     const old=b.x;
-    root.width=412;
+    Theme.dark=true;
+    root.width=320;
     wait(200)
     verify(!b.visible && a.visible);
     compare(w.gathered.length,1)
@@ -1276,7 +1286,9 @@ Item {
     keyClick(Qt.Key_Tab,Qt.ControlModifier);
     wait(50);
     compare(w.current,a)
-    w.minimize(a);
+    const number=findChild(a,"taskNumber");
+    verify(number.mapToItem(grip,0,0).x >= grip.width)
+    mouseClick(grip,28,15)
     compare(w.gathered.length,2);
     w.reorder(b,a);
     compare(w.cards[0],b)

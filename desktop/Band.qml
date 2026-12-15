@@ -9,6 +9,7 @@ Item {
   default property alias trailing: trail.data
   // Room kept clear in the middle (a sheet's grabber), and round top corners (a sheet's top).
   property real middle: 0
+  readonly property real middleX: Math.min(num.x - middle - 6, (width - middle) / 2)
   property real radius: 0
   width: parent ? parent.width : 0
   height: 32
@@ -18,7 +19,7 @@ Item {
   Words {
     anchors.left: parent.left
     anchors.leftMargin: 10
-    width: Math.max(0, (band.middle > 0 ? Math.min(num.x - 6, (band.width - band.middle) / 2) : num.x - 6) - 10)
+    width: Math.max(0, (band.middle > 0 ? band.middleX : num.x - 6) - 10)
     anchors.verticalCenter: parent.verticalCenter
     role: "label"
     elide: Text.ElideRight

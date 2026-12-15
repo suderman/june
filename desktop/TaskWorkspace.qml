@@ -1,7 +1,6 @@
 // One live TaskDetail per open task. Shelf order is independent of stacking order.
 // Narrow layout changes visibility only, leaving the wide positions and sizes intact.
 import QtQuick
-import QtQuick.Controls
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
 
@@ -27,7 +26,7 @@ Item {
   readonly property var tasks: Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var gathered: cards.filter(c => !c.visible)
-  readonly property int shelfHeight: gathered.length ? 44 : 0
+  readonly property int shelfHeight: gathered.length ? 54 : 0
   readonly property real room: Math.max(0, height - shelfHeight)
   readonly property bool hasKeys: current?.activeFocus ?? false
   onNoticeChanged: {
@@ -148,10 +147,17 @@ Item {
       function focusKeys() { catcher.forceActiveFocus(); }
       function minimize() { workspaceRoot.minimize(card); }
       // Qt clears activeTranslation before onActiveChanged reports release.
+      property real startX
+      property real startY
+      readonly property bool wide: workspaceRoot.wide
+      function toggleSize() {
+        if (wide) maximized = !maximized;
+        else half = !half;
+      }
       property point travel
       function startMove() {
         travel = Qt.point(0, 0);
-        drag.startX = x; drag.startY = y;
+        startX = x; startY = y;
         if (!maximized && dock) { posX = x; posY = 0; dock = 0; }
       }
       function dismissed() { workspaceRoot.dismiss(card); }
@@ -176,7 +182,7 @@ Item {
         travel = Qt.point(dx, dy);
         if (!workspaceRoot.wide) { pull = dy; return; }
         if (!floating) return;
-        let px = drag.startX + dx, py = drag.startY + dy;
+        let px = startX + dx, py = startY + dy;
         for (const other of workspaceRoot.cards) {
           if (other === card || !other.visible) continue;
           if (Math.abs(px - other.x - other.width) < 12) px = other.x + other.width;
@@ -218,43 +224,9 @@ Item {
           else workspaceRoot.unhandled(event);
         }
       }
-      Item {
-        id: handle
-        objectName: "taskHandle"
-        x: 4; y: 2; width: parent.width - 8; height: 34
-        HoverHandler { cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
-        DragHandler {
-          id: drag
-          target: null
-          property real startX
-          property real startY
-          onActiveChanged: {
-            if (active) card.startMove(); else card.settle();
-          }
-          onActiveTranslationChanged: if (active) card.moveBy(activeTranslation.x, activeTranslation.y)
-        }
-        TapHandler { onDoubleTapped: if (workspaceRoot.wide) card.maximized = !card.maximized; else card.half = !card.half }
-        Rectangle { anchors.centerIn: parent; width: 38; height: 4; radius: 2; color: Theme.muted }
-        Row {
-          anchors.right: parent.right
-          Tool { label: "Minimize"; symbol: "−"; onClicked: workspaceRoot.minimize(card) }
-          Tool {
-            label: workspaceRoot.wide ? (card.maximized ? "Restore" : "Maximize") : "Toggle half height"
-            symbol: workspaceRoot.wide ? (card.maximized ? "❐" : "□") : card.half ? "⌃" : "⌄"
-            onClicked: if (workspaceRoot.wide) card.maximized = !card.maximized; else card.half = !card.half
-          }
-          Tool { label: "Dismiss"; symbol: "×"; onClicked: card.dismissed() }
-        }
-      }
-      Text {
-        visible: !detail.detail
-        anchors.centerIn: parent
-        text: "Task unavailable"
-        color: Theme.muted
-      }
       TaskDetail {
         id: detail
-        y: handle.y + handle.height
+        y: 2
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(850, parent.width - 4)
         height: Math.max(0, parent.height - y - 3)
@@ -320,36 +292,25 @@ Item {
       }
     }
   }
-  component Tool: MouseArea {
-    required property string symbol
-    required property string label
-    width: 36; height: 34
-    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-    Accessible.role: Accessible.Button
-    Accessible.name: label
-    Accessible.onPressAction: clicked(null)
-    ToolTip.visible: containsMouse
-    ToolTip.delay: 500
-    ToolTip.text: label
-    Rectangle { anchors.fill: parent; radius: 6; color: parent.containsMouse ? Theme.rule : "transparent" }
-    Text { anchors.centerIn: parent; color: Theme.surfaceInk; text: parent.symbol; font.pixelSize: 19 }
-  }
+
   Rectangle {
     visible: workspaceRoot.shelfHeight > 0 || workspaceRoot.overview
     width: parent.width; anchors.bottom: parent.bottom
-    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, workspaceRoot.cards.length * 42 + 44) : workspaceRoot.shelfHeight
+    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, workspaceRoot.cards.length * 44 + 10) : workspaceRoot.shelfHeight
     z: workspaceRoot.serial + 1
     color: Theme.paper
     ListView {
       id: list
-      anchors.fill: parent; anchors.rightMargin: 54
+      anchors.fill: parent
+      anchors.leftMargin: 16; anchors.rightMargin: 16 + overviewButton.width + spacing
+      anchors.topMargin: 8; anchors.bottomMargin: 8
       orientation: workspaceRoot.overview ? ListView.Vertical : ListView.Horizontal
-      clip: true; spacing: 4
+      clip: true; spacing: 6
       model: workspaceRoot.overview ? workspaceRoot.cards : workspaceRoot.gathered
       delegate: Rectangle {
         required property var modelData
         required property int index
-        width: workspaceRoot.overview ? list.width : Math.min(212, list.width * 0.8)
+        width: workspaceRoot.overview ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
         height: 38; radius: 8; color: Theme.surface
         border.color: modelData.page.asked || modelData.page.orgState === "EVAL" ? Theme.accent : Theme.rule
         StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: modelData.page.orgState }
@@ -375,11 +336,13 @@ Item {
             else if (i >= 0) workspaceRoot.reorder(modelData, list.model[i]);
           }
         }
-        Tool { anchors.right: parent.right; label: "Dismiss"; symbol: "×"; onClicked: workspaceRoot.dismiss(modelData) }
+        TaskTool { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: "Dismiss"; symbol: "×"; onClicked: workspaceRoot.dismiss(modelData) }
       }
     }
-    Tool {
-      anchors.right: parent.right; width: 52
+    TaskTool {
+      id: overviewButton
+      anchors.right: parent.right; anchors.rightMargin: 16; anchors.top: parent.top; anchors.topMargin: 8
+      width: 52; height: 38
       symbol: workspaceRoot.overview ? "⌄" : "≡ " + workspaceRoot.cards.length
       label: "All open tasks"
       onClicked: workspaceRoot.overview = !workspaceRoot.overview

@@ -222,13 +222,15 @@ Rectangle {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
     anchors.rightMargin: 18
-    anchors.topMargin: 12 + composer.shelf
-    anchors.bottomMargin: 12
+    anchors.topMargin: composer.shelf
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {
       id: input
       placeholderText: composer.placeholder
       wrapMode: TextEdit.Wrap
       padding: 0
+      topPadding: 12
+      bottomPadding: 12
       font.family: Theme.lettering
       font.pixelSize: 15
       color: Theme.balloonInk

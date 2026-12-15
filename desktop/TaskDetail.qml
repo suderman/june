@@ -1237,6 +1237,7 @@ Item {
   // The page's task left the boards: archived, or no longer in an agenda file.
   Column {
     visible: page.detail === null
+    y: ticket.height + 8
     width: parent.width
     spacing: 10
     BackLink {}
@@ -1250,37 +1251,41 @@ Item {
     objectName: "taskDetailHeader"
     width: parent.width
     spacing: 0
-    visible: page.detail !== null
 
     // The slip: band, title and stamp, then its stub of who and when below the tear; folded, one line.
     Item {
       id: ticket
       width: parent.width
-      height: page.folded ? foldedLine.height : slip.implicitHeight
+      height: band.height + (!page.detail ? 0 : page.folded ? foldedLine.height : slip.implicitHeight)
       clip: true
       Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-      readonly property real corner: page.sheet && !Theme.consoleLook ? 12.5 : 0
+      readonly property real corner: page.sheet && !page.sheet.full && !Theme.consoleLook ? 12.5 : 0
       Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
-      // The ticket and the window controls share the same drag and swipe gestures.
+      // Drag anywhere on the ticket, including the grip.
       DragHandler {
         target: null
         enabled: page.sheet !== null
         onActiveChanged: if (active) page.sheet.startMove(); else page.sheet.settle()
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
-      Column {
-        id: slip
-        visible: !page.folded
+      Item {
+        id: band
+        objectName: "taskHandle"
         width: parent.width
+        height: 36
+        HoverHandler { cursorShape: Qt.OpenHandCursor }
+        TapHandler { onDoubleTapped: page.sheet.toggleSize() }
         Band {
-          height: 32
-          middle: 0
+          id: docketBand
+          height: parent.height
+          middle: grip.width
           radius: ticket.corner
           label: ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + ((page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : "")
           // The short number copies the whole ID, for links and Emacs.
           Words {
             anchors.verticalCenter: parent.verticalCenter
-            rightPadding: 6
+            rightPadding: 4
+            objectName: "taskNumber"
             role: "number"
             text: (Theme.consoleLook ? "" : "№ ") + (page.detail?.docket ?? "")
             color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
@@ -1294,7 +1299,34 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
+          TaskTool {
+            label: page.sheet?.wide ? (page.sheet.maximized ? "Restore" : "Maximize") : "Toggle half height"
+            symbol: page.sheet?.wide ? (page.sheet.maximized ? "↙" : "↗") : page.sheet?.half ? "⌃" : "⌄"
+            onClicked: page.sheet.toggleSize()
+          }
+          TaskTool { label: "Dismiss"; symbol: "×"; onClicked: page.sheet.dismissed() }
         }
+        TaskTool {
+          id: grip
+          objectName: "taskGrip"
+          x: docketBand.middleX
+          anchors.verticalCenter: parent.verticalCenter
+          width: 56
+          label: "Minimize"
+          symbol: ""
+          onClicked: page.sheet.minimize()
+          Rectangle {
+            anchors.centerIn: parent
+            width: 36; height: 4; radius: 2
+            color: grip.containsMouse ? Theme.accent : Theme.surfaceMuted
+          }
+        }
+      }
+      Column {
+        id: slip
+        y: band.height
+        visible: !!page.detail && !page.folded
+        width: parent.width
         Item {
           width: parent.width
           height: Math.max(page.stateKeys ? keysBlock.implicitHeight : titleBlock.implicitHeight, stateStamp.height) + 18
@@ -1640,7 +1672,8 @@ Item {
       // unfolds it and takes the view back to its top, as on the phone.
       Item {
         id: foldedLine
-        visible: page.folded
+        y: band.height
+        visible: !!page.detail && page.folded
         width: parent.width
         height: 56
         StateKey {
@@ -1674,6 +1707,7 @@ Item {
     // showing is a folder tab open to the view under it; its door, inside it, opens the raw view of the same thing.
     Item {
       id: tabRow
+      visible: !!page.detail
       objectName: "taskDetailTabs"
       width: parent.width
       height: 42
@@ -2611,9 +2645,9 @@ Item {
     // A task that takes no reply (another program's file) keeps the desk's bar on both tabs.
     readonly property bool floor: page.view === "dialog" && page.editable
     readonly property bool shown: page.detail !== null
-    readonly property real room: shown ? height + 8 : 0
+    readonly property real room: shown ? height + anchors.bottomMargin + 6 : 0
     visible: shown
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 2 }
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 9 }
     height: floor ? (dockNote.visible ? dockNote.height + 6 : 0) + reply.height : deskBar.height
     // The swipe between the tabs (BarSwipe.qml): how far the bars have moved with the fingers.
     readonly property real shift: barSwipe.shift
