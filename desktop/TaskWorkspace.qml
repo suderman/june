@@ -13,6 +13,7 @@ Item {
   required property var deskBoard
   required property var terminal
   property bool inWindow: false
+  property bool commandPending: false
   signal edited(var action)
   signal copyText(string text)
   signal releaseKeys()
@@ -99,6 +100,7 @@ Item {
     if (c && docs !== undefined) c.page.trail = docs || "";
   }
   function previewRow(board) {
+    if (peek || hasKeys || !board) return;
     const it = board?.currentItem();
     open(it?.task || it?.entry?.task, board === floorBoard ? "floor" : "desk", true);
   }
@@ -123,6 +125,12 @@ Item {
       property alias page: detail
       property bool minimized: false
       property bool half: false
+      property bool previousFold: false
+      readonly property bool compact: half && !workspaceRoot.wide
+      onCompactChanged: {
+        if (compact) previousFold = detail.folded;
+        detail.folded = compact || previousFold;
+      }
       property bool maximized: false
       property int dock: 0
       property real span: 540
@@ -139,7 +147,10 @@ Item {
       clip: true
       function focusKeys() { catcher.forceActiveFocus(); }
       function minimize() { workspaceRoot.minimize(card); }
+      // Qt clears activeTranslation before onActiveChanged reports release.
+      property point travel
       function startMove() {
+        travel = Qt.point(0, 0);
         drag.startX = x; drag.startY = y;
         if (!maximized && dock) { posX = x; posY = 0; dock = 0; }
       }
@@ -155,13 +166,14 @@ Item {
         else (source === "floor" ? workspaceRoot.floorBoard : workspaceRoot.deskBoard).cursorIndex = i;
         const next = workspaceRoot.open(it.task || it.entry?.task, source);
         if (!next || next === card) return;
-        if (detail.doneFlash) {
+        if (detail.doneFlash?.key === key) {
           next.page.showDone(detail.doneFlash);
           workspaceRoot.dismiss(card);
         } else workspaceRoot.minimize(card);
         next.page.flipIn(delta);
       }
       function moveBy(dx, dy) {
+        travel = Qt.point(dx, dy);
         if (!workspaceRoot.wide) { pull = dy; return; }
         if (!floating) return;
         let px = drag.startX + dx, py = drag.startY + dy;
@@ -176,7 +188,8 @@ Item {
         posX = Math.max(0, Math.min(workspaceRoot.width - width, px));
         posY = py < 12 ? 0 : Math.min(workspaceRoot.room - height, py > workspaceRoot.room - height - 12 ? workspaceRoot.room - height : py);
       }
-      function settle(dx, dy) {
+      function settle() {
+        const dx = travel.x, dy = travel.y;
         if (workspaceRoot.wide) {
           if (floating && Math.abs(dx) > 12) dock = x < 10 ? -1 : x + width > workspaceRoot.width - 10 ? 1 : 0;
         } else {
@@ -198,9 +211,10 @@ Item {
       Item {
         id: catcher
         focus: true
+        Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) workspaceRoot.endPeek(); }
         Keys.onPressed: event => {
           const ev = workspaceRoot.shell.keyEv(event);
-          if (detail.handleKey(ev)) event.accepted = true;
+          if (!workspaceRoot.commandPending && detail.handleKey(ev)) event.accepted = true;
           else workspaceRoot.unhandled(event);
         }
       }
@@ -215,7 +229,7 @@ Item {
           property real startX
           property real startY
           onActiveChanged: {
-            if (active) card.startMove(); else card.settle(activeTranslation.x, activeTranslation.y);
+            if (active) card.startMove(); else card.settle();
           }
           onActiveTranslationChanged: if (active) card.moveBy(activeTranslation.x, activeTranslation.y)
         }
@@ -251,7 +265,7 @@ Item {
         threads: workspaceRoot.shell
         attach: threads.replyAttach
         dispatch: threads.agentsBoard?.dispatch ?? null
-        roster: threads.agentsView?.roster ?? []
+        roster: threads.rosterCards ?? threads.agentsView?.roster ?? []
         user: threads.agentsBoard?.user ?? ""
         today: threads.agendaBoard?.today ?? ""
         detail: Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? [])
@@ -273,6 +287,7 @@ Item {
         model: ["north", "south", "west", "east", "corner"]
         delegate: MouseArea {
           required property string modelData
+          objectName: "resize-" + modelData
           readonly property bool horizontal: modelData === "north" || modelData === "south"
           readonly property bool corner: modelData === "corner"
           visible: card.floating
@@ -347,7 +362,7 @@ Item {
           anchors.fill: parent
           acceptedButtons: Qt.LeftButton | Qt.MiddleButton
           cursorShape: Qt.PointingHandCursor
-          preventStealing: workspaceRoot.overview
+          preventStealing: workspaceRoot.overview || !workspaceRoot.wide && list.contentWidth <= list.width
           onWheel: event => {
             if (workspaceRoot.overview) { event.accepted = false; return; }
             list.contentX = Math.max(0, Math.min(list.contentWidth - list.width, list.contentX - (event.angleDelta.y || event.angleDelta.x)));

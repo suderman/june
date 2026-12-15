@@ -1997,8 +1997,8 @@ ShellRoot {
       overlayTabBar.openHistory(delta, overlayTabBar.visible ? overlayTabBar : composer);
     }
     function handleNormalKey(event) {
-      if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier) && !event.isAutoRepeat) {
-        overlayTasks.previewRow(window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null);
+      if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier)) {
+        if (!event.isAutoRepeat) overlayTasks.previewRow(window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null);
         event.accepted = true;
         return;
       }
@@ -2133,7 +2133,6 @@ ShellRoot {
         return;
       }
       if (res.action === "attach") {
-        const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
         if (!(overlayTasks.hasKeys && overlayTasks.current.page.attachFiles())) filePicker.open();
         return;
       }
@@ -2358,8 +2357,6 @@ ShellRoot {
             anchors.bottomMargin: 8 + overlayTasks.shelfHeight
             view: root.agentsView
       request: root.agentsRequest
-            onSeen: key => root.markSeen(key)
-            notice: root.taskNotice
             rosterNotice: root.rosterNotice
             onRosterEdit: edit => root.editRoster(edit)
             deployNotice: root.deployNotice
@@ -2368,17 +2365,7 @@ ShellRoot {
             canAnswer: root.answerSupported
             onAnswer: (request, answer) => root.answerDialog(request, answer)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
-            dispatch: root.agentsBoard?.dispatch ?? null
-            pending: root.pendingEdits
-            onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
-            headings: root.headings
-            threadSource: root
-            replyAttach: root.replyAttach
-            onWantHeading: key => root.fetchHeading(key)
             tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
-            workers: root.agentsBoard?.workers ?? []
-            user: root.agentsBoard?.user ?? ""
-            today: root.agendaBoard?.today ?? ""
             loaded: root.agentsBoard !== null
             keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
             onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
@@ -2406,15 +2393,7 @@ ShellRoot {
             onWantArchived: root.fetchArchived()
             onRestore: (file, heading) => root.restoreTask(file, heading)
             onCapture: (text, where) => root.captureTask(text, where)
-            notice: root.taskNotice
-            dispatch: root.agentsBoard?.dispatch ?? null
-            roster: root.rosterCards
             pending: root.pendingEdits
-            onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
-            headings: root.headings
-            threadSource: root
-            replyAttach: root.replyAttach
-            onWantHeading: key => root.fetchHeading(key)
             user: root.agentsBoard?.user ?? ""
             agenda: root.agendaBoard
             loaded: root.agendaBoard !== null
@@ -2620,8 +2599,6 @@ ShellRoot {
           height: parent.height
           view: root.agentsView
       request: root.agentsRequest
-    onSeen: key => root.markSeen(key)
-    notice: root.taskNotice
     rosterNotice: root.rosterNotice
     onRosterEdit: edit => root.editRoster(edit)
             deployNotice: root.deployNotice
@@ -2630,17 +2607,7 @@ ShellRoot {
             canAnswer: root.answerSupported
             onAnswer: (request, answer) => root.answerDialog(request, answer)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
-    dispatch: root.agentsBoard?.dispatch ?? null
-    pending: root.pendingEdits
-    onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
-    headings: root.headings
-    threadSource: root
-    replyAttach: root.replyAttach
-    onWantHeading: key => root.fetchHeading(key)
     tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
-    workers: root.agentsBoard?.workers ?? []
-    user: root.agentsBoard?.user ?? ""
-    today: root.agendaBoard?.today ?? ""
           loaded: root.agentsBoard !== null
           keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
@@ -2682,15 +2649,7 @@ ShellRoot {
           onWantArchived: root.fetchArchived()
           onRestore: (file, heading) => root.restoreTask(file, heading)
           onCapture: (text, where) => root.captureTask(text, where)
-    notice: root.taskNotice
-    dispatch: root.agentsBoard?.dispatch ?? null
-    roster: root.rosterCards
     pending: root.pendingEdits
-    onEdit: (key, change) => overlayHistory.did(root.editTask(key, change))
-    headings: root.headings
-    threadSource: root
-    replyAttach: root.replyAttach
-    onWantHeading: key => root.fetchHeading(key)
     user: root.agentsBoard?.user ?? ""
           agenda: root.agendaBoard
           loaded: root.agendaBoard !== null
@@ -2721,6 +2680,7 @@ ShellRoot {
     }
     TaskWorkspace {
       id: overlayTasks
+      commandPending: root.overlayLeader || root.overlayHelp || window.hints.length > 0
       anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottomMargin: boardsPaper.fits ? 0 : overlayTabBar.height + overlayTabBar.anchors.bottomMargin
       width: boardsPaper.fits ? parent.width : Math.min(parent.width, page.width)
@@ -2818,7 +2778,7 @@ ShellRoot {
       hintTyped: window.hintTyped
       surface: "overlay"
       column: root.terminalOpen ? "terminal" : window.activeColumn
-      sheet: preview.open ? "preview" : root.terminalOpen ? terminalOverlay.helpSheet : window.activeColumn === "agents" ? window.activeAgentsBoard().helpSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().helpSheet : ""
+      sheet: preview.open ? "preview" : overlayTasks.hasKeys ? overlayTasks.current.page.helpSheet : root.terminalOpen ? terminalOverlay.helpSheet : window.activeColumn === "agents" ? window.activeAgentsBoard().helpSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().helpSheet : ""
       onCloseHelp: root.overlayHelp = false
     }
   }

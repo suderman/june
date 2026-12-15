@@ -1208,7 +1208,7 @@ Item {
  property var agentsView: null
  property var pendingEdits: ({})
  property var taskNotice: ({})
- property var headings: ({})
+ property var headings: ({a:{text:"* TODO Design a task shelf\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
  property var navItems: [{task:"a"},{task:"b"}]
  property var agents: navItems
  function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
@@ -1219,23 +1219,88 @@ Item {
  TestCase {
   name: "Workspace"; when: windowShown
   function test_cards() {
-    const a=w.open("a","floor"); wait(100)
-    const handle=findChild(a,"taskHandle"); const before=a.x; mouseDrag(handle,110,15,130,30,Qt.LeftButton); wait(80); verify(a.x>before+50,"move "+a.x)
-    const reply=findChild(a,"taskDetailReply"); reply.text="Keep this draft"
-    const b=w.open("b","terminal"); wait(100)
-    compare(w.cards.length,2); verify(a.visible && b.visible); verify(b.width < w.width)
-    compare(w.open("a","desk"),a); compare(w.cards.length,2)
-    a.page.folded=true; a.page.view="task"; wait(350); verify(a.page.folded)
-    a.page.view="dialog"; wait(350); verify(a.page.folded)
+    const a=w.open("a","floor");
+    wait(100)
+    const handle=findChild(a,"taskHandle");
+    const before=a.x;
+    mouseDrag(handle,110,15,130,30,Qt.LeftButton);
+    wait(80);
+    verify(a.x>before+50,"move "+a.x)
+    mouseDrag(handle,110,15,-a.x-15,0,Qt.LeftButton);
+    compare(a.dock,-1);
+    compare(a.x,0)
+    mouseDrag(handle,110,15,90,15,Qt.LeftButton);
+    compare(a.dock,0)
+    const corner=findChild(a,"resize-corner"), span=a.width
+    mouseDrag(corner,10,10,60,-60,Qt.LeftButton);
+    verify(a.width>span)
+    const reply=findChild(a,"taskDetailReply");
+    reply.text="Keep this draft"
+    const b=w.open("b","terminal");
+    wait(100)
+    compare(w.cards.length,2);
+    verify(a.visible && b.visible);
+    verify(b.width < w.width)
+    compare(w.open("a","desk"),a);
+    compare(w.cards.length,2)
+    a.page.view="task";
+    wait(350);
+    verify(!a.page.folded)
+    const sc=findChild(a,"taskDetailScroll");
+    verify(sc.contentHeight>sc.height)
+    a.page.scrollBy(260);
+    wait(300);
+    verify(a.page.folded)
+    const place=sc.contentY
+    a.page.view="dialog";
+    wait(350);
+    verify(a.page.folded)
+    a.page.view="task";
+    wait(350);
+    compare(sc.contentY,place);
+    verify(a.page.folded)
+    a.page.view="dialog";
+    wait(350);
+    verify(a.page.folded)
 
-    const old=b.x; root.width=412; wait(200)
-    verify(!b.visible && a.visible); compare(w.gathered.length,1)
-    a.settle(0,110); wait(200); verify(a.half);
-    w.minimize(a); compare(w.gathered.length,2); w.reorder(b,a); compare(w.cards[0],b)
-    w.raise(a); verify(a.page.folded); compare(a.page.view,"dialog")
-    compare(reply.text,"Keep this draft"); keyClick(Qt.Key_Escape); wait(50); verify(!a.visible); w.raise(a)
-    root.width=1450; wait(150); verify(b.visible); compare(b.x,old)
-    w.dismiss(a); w.dismiss(b); compare(w.cards.length,0)
+    const old=b.x;
+    root.width=412;
+    wait(200)
+    verify(!b.visible && a.visible);
+    compare(w.gathered.length,1)
+    mouseDrag(handle,110,15,0,110,Qt.LeftButton);
+    wait(200);
+    verify(a.half);
+    mouseDrag(handle,170,15,-90,0,Qt.LeftButton);
+    compare(w.current,b)
+    keyClick(Qt.Key_Tab,Qt.ControlModifier);
+    wait(50);
+    compare(w.current,a)
+    w.minimize(a);
+    compare(w.gathered.length,2);
+    w.reorder(b,a);
+    compare(w.cards[0],b)
+    w.raise(a);
+    verify(a.page.folded);
+    compare(a.page.view,"dialog")
+    compare(reply.text,"Keep this draft");
+    keyClick(Qt.Key_Escape);
+    wait(50);
+    verify(!a.visible);
+    w.raise(a)
+    root.width=1450;
+    wait(150);
+    verify(b.visible);
+    compare(b.x,old)
+    keyClick(Qt.Key_W,Qt.ControlModifier);
+    wait(80);
+    compare(w.cards.length,1);
+    w.dismiss(b);
+    compare(w.cards.length,0)
+    w.open("a","desk",true);
+    verify(w.peek.visible);
+    w.endPeek();
+    compare(w.cards.length,0)
   }
  }
 }

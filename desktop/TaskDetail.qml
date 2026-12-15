@@ -1183,6 +1183,7 @@ Item {
       const atEnd = (navItems.length > 0 && cursorAt >= navItems.length - 1) || flick.contentY >= maxY - 8;
       if (navItems.length > 0) cursorTo(atEnd ? 0 : navItems.length - 1);
       flick.contentY = atEnd ? 0 : maxY;
+      followFold();
       return true;
     }
     if (k === "Return" || k === "Enter") { activateCurrent(); return true; }
@@ -1264,7 +1265,7 @@ Item {
       DragHandler {
         target: null
         enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(); else page.sheet.settle(activeTranslation.x, activeTranslation.y)
+        onActiveChanged: if (active) page.sheet.startMove(); else page.sheet.settle()
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
       Column {

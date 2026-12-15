@@ -118,35 +118,12 @@ Item {
   }
   // Every task the board names, by key, and how the user signs Dialog, for a task's page; the page open, or "".
   property var tasks: ({})
-  // The agents board's live sessions, each with its last reply, for the task page (board.mjs lastReply).
-  property var workers: []
-  property string user: ""
-  property string today: ""
   property var workspace: null
   readonly property var activeTask: workspace?.forSource("floor") ?? null
   readonly property string detailKey: activeTask?.key ?? ""
   readonly property string detailView: activeTask?.page.view ?? ""
   readonly property string detailDocs: activeTask?.page.trail ?? ""
   signal open(string link)
-  // An edit from a task's page, and what the last one said for the task on show.
-  signal edit(string key, var change)
-  // Task headings as the daemon read them, by key, for the task page's views; the page asks for one with wantHeading.
-  property var headings: ({})
-  // The shell, which reads agent sessions' threads and types into them (shell.qml fetchThread, sayTo).
-  property var threadSource: null
-  // The shell's files for task replies (shell.qml replyAttach), null where there are none to read.
-  property var replyAttach: null
-  signal wantHeading(string key)
-  property var notice: ({ key: "", text: "" })
-  // Who a task can be handed to, and where by default (the agents board's dispatch).
-  property var dispatch: null
-  // The user's edits on their way (shell.qml pendingEdits), shown as made.
-  property var pending: ({})
-
-
-  // Opening a page counts as seeing a task's review or question, on every device.
-  signal seen(string key)
-
   // Return to the default subsection (activity) and close any open sheet.
   function resetHome() {
     mode = "activity";
@@ -259,8 +236,6 @@ Item {
     if (hostKey !== "") return deployingHarness !== "" ? hostDeployPicker.handleKey(ev) : hostPage.handleKey(ev);
     return false;
   }
-  // Files for the open task's reply (SPC a); whether there is one to take them.
-  function attachToTask() { return workspace?.hasKeys && workspace.current.page.attachFiles(); }
   readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;

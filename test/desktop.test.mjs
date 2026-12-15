@@ -2126,12 +2126,12 @@ test("a docket flips to the previous or next task as its board lists them, each 
 	assert.equal(K.flipTask(items, "id:elsewhere", 1, has), -1, "a page opened from elsewhere has no neighbours");
 });
 
-test("every task board, in the overlay and the ordinary window alike, reads headings through the shell", async () => {
+test("boards and Terminal use one workspace per desktop surface to fetch headings", async () => {
 	for (const file of ["../desktop/shell.qml", "../desktop/StripWindow.qml"]) {
 		const qml = await readFile(new URL(file, import.meta.url), "utf8");
 		// Each board's own block, by counting its braces.
 		const boards = [];
-		for (const m of qml.matchAll(/\b(?:AgentsBoard|ProjectsBoard) \{/g)) {
+		for (const m of qml.matchAll(/\b(?:AgentsBoard|ProjectsBoard|TerminalOverlay) \{/g)) {
 			let depth = 0, end = m.index;
 			for (let i = m.index; i < qml.length; i++) {
 				if (qml[i] === "{") depth++;
@@ -2139,13 +2139,15 @@ test("every task board, in the overlay and the ordinary window alike, reads head
 			}
 			boards.push(qml.slice(m.index, end));
 		}
-		assert.ok(boards.length >= 4, `${file} has its four boards`);
-		for (const b of boards) {
-			const name = /id: (\w+)/.exec(b)?.[1];
-			assert.match(b, /headings: (?:root|win\.shell)\.headings\n/, `${file} ${name} passes the headings`);
-			assert.match(b, /onWantHeading: key => (?:root|win\.shell)\.fetchHeading\(key\)/, `${file} ${name} asks for a heading`);
-		}
+		assert.equal(boards.length, 6, file + " has four boards and two terminal surfaces");
+		const workspace = /TaskWorkspace \{\s+id: (\w+)/.exec(qml)?.[1];
+		assert.ok(workspace);
+		for (const b of boards) assert.equal(/workspace: (\w+)/.exec(b)?.[1], workspace);
+		assert.match(qml, /TaskWorkspace \{[^}]*shell: (?:root|win\.shell)\n/);
 	}
+	const workspace = await readFile(new URL("../desktop/TaskWorkspace.qml", import.meta.url), "utf8");
+	assert.match(workspace, /heading: threads\.headings\[/);
+	assert.match(workspace, /onWantHeading: key => threads\.fetchHeading\(key\)/);
 });
 
 test("the terminal switcher lists the board's agents as the phone does: working, blocked, then the most recently changed", async () => {

@@ -158,8 +158,8 @@ FloatingWindow {
     bar.openHistory(delta, bar);
   }
   function handleNormalKey(event) {
-    if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier) && !event.isAutoRepeat) {
-      windowTasks.previewRow(win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null);
+    if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier)) {
+      if (!event.isAutoRepeat) windowTasks.previewRow(win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null);
       event.accepted = true;
       return;
     }
@@ -297,7 +297,6 @@ FloatingWindow {
       return;
     }
     if (res.action === "attach") {
-      const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
       if (!(windowTasks.hasKeys && windowTasks.current.page.attachFiles())) windowPicker.open();
       return;
     }
@@ -629,8 +628,6 @@ FloatingWindow {
       anchors.bottomMargin: 8 + windowTasks.shelfHeight
       view: win.shell.agentsView
       request: win.shell.agentsRequest
-    onSeen: key => win.shell.markSeen(key)
-    notice: win.shell.taskNotice
     rosterNotice: win.shell.rosterNotice
     onRosterEdit: edit => win.shell.editRoster(edit)
       deployNotice: win.shell.deployNotice
@@ -640,17 +637,7 @@ FloatingWindow {
       onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
-    dispatch: win.shell.agentsBoard?.dispatch ?? null
-    pending: win.shell.pendingEdits
-    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
-    headings: win.shell.headings
-    threadSource: win.shell
-    replyAttach: win.shell.replyAttach
-    onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
-    workers: win.shell.agentsBoard?.workers ?? []
-    user: win.shell.agentsBoard?.user ?? ""
-    today: win.shell.agendaBoard?.today ?? ""
       loaded: win.shell.agentsBoard !== null
       keyboardFocused: win.normalMode && win.activeColumn === "agents"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
@@ -680,14 +667,7 @@ FloatingWindow {
       onCapture: (text, where) => win.shell.captureTask(text, where)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "projects"; win.enterNormal(); }
-    notice: win.shell.taskNotice
-    dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
-    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
-    headings: win.shell.headings
-    threadSource: win.shell
-    replyAttach: win.shell.replyAttach
-    onWantHeading: key => win.shell.fetchHeading(key)
     user: win.shell.agentsBoard?.user ?? ""
       agenda: win.shell.agendaBoard
       loaded: win.shell.agendaBoard !== null
@@ -884,8 +864,6 @@ FloatingWindow {
     width: win.layout.side
     view: win.shell.agentsView
       request: win.shell.agentsRequest
-    onSeen: key => win.shell.markSeen(key)
-    notice: win.shell.taskNotice
     rosterNotice: win.shell.rosterNotice
     onRosterEdit: edit => win.shell.editRoster(edit)
       deployNotice: win.shell.deployNotice
@@ -895,17 +873,7 @@ FloatingWindow {
       onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
-    dispatch: win.shell.agentsBoard?.dispatch ?? null
-    pending: win.shell.pendingEdits
-    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
-    headings: win.shell.headings
-    threadSource: win.shell
-    replyAttach: win.shell.replyAttach
-    onWantHeading: key => win.shell.fetchHeading(key)
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
-    workers: win.shell.agentsBoard?.workers ?? []
-    user: win.shell.agentsBoard?.user ?? ""
-    today: win.shell.agendaBoard?.today ?? ""
     loaded: win.shell.agentsBoard !== null
     keyboardFocused: win.normalMode && win.activeColumn === "agents"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
@@ -934,14 +902,7 @@ FloatingWindow {
     onCapture: (text, where) => win.shell.captureTask(text, where)
     onFindLeft: win.findDone()
     onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "projects"; win.enterNormal(); }
-    notice: win.shell.taskNotice
-    dispatch: win.shell.agentsBoard?.dispatch ?? null
     pending: win.shell.pendingEdits
-    onEdit: (key, change) => windowHistory.did(win.shell.editTask(key, change))
-    headings: win.shell.headings
-    threadSource: win.shell
-    replyAttach: win.shell.replyAttach
-    onWantHeading: key => win.shell.fetchHeading(key)
     user: win.shell.agentsBoard?.user ?? ""
     agenda: win.shell.agendaBoard
     loaded: win.shell.agendaBoard !== null
@@ -1009,6 +970,7 @@ FloatingWindow {
   }
   TaskWorkspace {
     id: windowTasks
+    commandPending: win.leader || win.helpOpen || win.hints.length > 0
     inWindow: true
     anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
@@ -1103,7 +1065,7 @@ FloatingWindow {
     hintTyped: win.hintTyped
     surface: "window"
     column: win.shell.windowTerminalOpen ? "terminal" : win.activeColumn
-    sheet: preview.open ? "preview" : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
+    sheet: preview.open ? "preview" : windowTasks.hasKeys ? windowTasks.current.page.helpSheet : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
     onCloseHelp: win.helpOpen = false
   }
 

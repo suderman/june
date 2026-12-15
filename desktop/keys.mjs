@@ -666,7 +666,7 @@ export function helpSections(surface, column, sheet) {
 					["m", "a letter on everything clickable"],
 				].concat(reading
 					? [["Esc / Bksp / q", "back a level"], ["X", "straight back to the task"]]
-					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest run"], ["q / Esc / Bksp", "close the sheet, keeping what changed"]]),
+					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest run"], ["Esc", "minimize to the shelf"], ["Ctrl+W / q / Bksp", "dismiss the sheet"], ["Ctrl+Tab", "cycle open tasks"], ["Ctrl+Shift+H", "hide or restore sheets"]]),
 			},
 			{
 				title: "Do",
@@ -725,6 +725,7 @@ export function helpSections(surface, column, sheet) {
 		["Alt+h j k l", "h j k l from anywhere, typing included: in the terminal h / l leave and j / k scroll; in the editor only h / l, so Emacs keeps M-j and M-k"],
 		["Alt+← / →, Alt+b / f", "back / forward through where you have been, undoing and redoing changes to tasks on the way (b / f in NORMAL; B / F list the places)"],
 		["n / p", "next / prev heading"],
+		["Shift+Space", "hold to preview a task"],
 		["j / k", "step down / up"],
 		["N / P", "page down / up"],
 		["Z", "bottom ↔ top"],
