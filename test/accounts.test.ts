@@ -90,6 +90,32 @@ test("apply makes account folders that keep their own login and share the rest, 
 	assert.equal(existsSync(claude2), true);
 });
 
+test("accounts share a harness's sessions from the start, and one that kept its own is told how to join them", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const p = places(home);
+	for (const base of [".claude", ".codex", ".pi/agent", ".gemini/antigravity-cli"]) mkdirSync(join(home, base), { recursive: true });
+	// codex2 ran before there was a shared store.
+	const own = join(p.root, "codex2/sessions/2026/12/15");
+	mkdirSync(own, { recursive: true });
+	writeFileSync(join(own, "rollout-a.jsonl"), "a");
+	writeFileSync(join(own, "rollout-b.jsonl"), "theirs");
+	mkdirSync(join(home, ".codex/sessions/2026/12/15"), { recursive: true });
+	writeFileSync(join(home, ".codex/sessions/2026/12/15/rollout-b.jsonl"), "shared");
+	const config = accountsConfig({ claude: 1, codex: 2, pi: 1, agy: 1 });
+	const first = apply(config, p, () => undefined);
+	for (const [link, store] of [["claude1/projects", ".claude/projects"], ["claude1/sessions", ".claude/sessions"], ["codex1/sessions", ".codex/sessions"], ["codex2/thread-writer-locks", ".codex/thread-writer-locks"], ["pi1/sessions", ".pi/agent/sessions"], ["agy1/conversations", ".gemini/antigravity-cli/conversations"]] as const)
+		assert.equal(readlinkSync(join(p.root, link)), join(home, store), `${link} is shared before anything has run`);
+	assert.equal(first.problems.length, 1);
+	assert.match(first.problems[0]!, /^codex2: sessions holds this account's own sessions/);
+	execFileSync("sh", ["-c", first.problems[0]!.slice(first.problems[0]!.indexOf(": cp -a") + 2)]);
+	assert.deepEqual(apply(config, p, () => undefined).problems, []);
+	assert.equal(readlinkSync(join(p.root, "codex2/sessions")), join(home, ".codex/sessions"));
+	assert.equal(readFileSync(join(home, ".codex/sessions/2026/12/15/rollout-a.jsonl"), "utf8"), "a");
+	assert.equal(readFileSync(join(home, ".codex/sessions/2026/12/15/rollout-b.jsonl"), "utf8"), "shared", "joining replaces nothing");
+});
+
 test("a wrapper runs the real command with its account folder, skipping June's own wrappers", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

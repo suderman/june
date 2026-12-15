@@ -900,7 +900,12 @@ test("a thread's rows go a turn at a time: the user's words, the work folded, th
 	const two = threadRows({ items }, now, 2);
 	assert.deepEqual(two.rows.map((r) => r.kind), ["you", "work"]);
 	assert.equal(two.hidden, 6);
-	assert.deepEqual(threadRows(null, now), { rows: [], hidden: 0, earlier: false });
+	assert.deepEqual(threadRows(null, now), { rows: [], hidden: 0, earlier: false, empty: "Nothing said in this session yet." });
+	// A session June could not find or read is not called a quiet one.
+	assert.match(threadRows({ items: [], missing: "file", host: "cog" }, now).empty, /no saved session on cog/);
+	assert.match(threadRows({ items: [], missing: "words" }, now).empty, /could read nothing in it/);
+	assert.match(threadRows({ items: [], earlier: true }, now).empty, /further back/);
+	assert.equal(all.empty, "");
 });
 
 test("an agent's Markdown becomes escaped rich text with spaced paragraphs and lists", () => {

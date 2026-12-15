@@ -841,7 +841,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const session = worker?.session ?? request.session;
 				if (typeof agent !== "string" || (worker === undefined && typeof session !== "string")) throw new Error("That session is no longer running; open it from its link");
 				const thread = await scope.boards.herdr.thread(request.host, agent, session, worker?.pid);
-				return send({ type: "thread", requestId: request.requestId, host: request.host, ...(worker ? { terminal: worker.terminal } : {}), agent, ...(thread.session ?? session ? { session: thread.session ?? session } : {}), items: thread.items, earlier: thread.earlier });
+				if (thread.missing) scope.log.info("session_missing", { host: request.host, agent, session: session ?? "unknown", terminal: worker?.terminal ?? "none", missing: thread.missing });
+				return send({ type: "thread", requestId: request.requestId, host: request.host, ...(worker ? { terminal: worker.terminal } : {}), agent, ...(thread.session ?? session ? { session: thread.session ?? session } : {}), items: thread.items, earlier: thread.earlier, ...(thread.missing ? { missing: thread.missing } : {}) });
 			}
 			case "activity": {
 				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("activity needs a host and a terminal");

@@ -24,27 +24,26 @@ die() {
 
 this_host() { cat /proc/sys/kernel/hostname; }
 
+# The lookup of a session's file that the boards and the dispatcher use too. The Nix wrapper of a packaged copy names
+# it; from a checkout, it is beside this script.
+: "${HERDR_LINK_SESSION_FILE:=$(dirname "$(readlink -f "$0")")/session-file.sh}"
+
 # Codex and agy tell the commands they run nothing of their session. Print
 # "AGENT SESSION" for the nearest of this process's ancestors that is one, read
-# from the files it holds open: Codex its rollout, agy its log, which names each
-# conversation the user writes to (the same as src/said.ts SESSION_FILE).
+# from the lock or files it holds (session-file.sh).
 ancestor_session() {
-  local p=$PPID comm id log
+  local p=$PPID comm id
   while [[ $p =~ ^[0-9]+$ && $p -gt 1 ]]; do
     comm=$(cat "/proc/$p/comm" 2>/dev/null) || return 1
-    id=
     case $comm in
-      codex)
-        id=$(ls -l "/proc/$p/fd" 2>/dev/null |
-          sed -n 's/.*rollout-.*-\([0-9a-f]\{8\}-[0-9a-f]\{4\}-[0-9a-f]\{4\}-[0-9a-f]\{4\}-[0-9a-f]\{12\}\)\.jsonl$/\1/p' | head -n1) ;;
-      agy)
-        log=$(ls -l "/proc/$p/fd" 2>/dev/null | sed -n 's/.* -> \(.*\/cli-[0-9_]*\.log\)$/\1/p' | head -n1)
-        [[ -z $log ]] || id=$(grep -o 'Sending user message to conversation [0-9a-f-]\{36\}' "$log" | tail -n1 | sed 's/.* //') ;;
+      codex | agy)
+        # shellcheck disable=SC2016
+        id=$(sh -c 'a=$1 s=- p=$2; . "$3"; echo "$s"' sh "$comm" "$p" "$HERDR_LINK_SESSION_FILE")
+        if [[ -n $id && $id != - ]]; then
+          echo "$comm $id"
+          return 0
+        fi ;;
     esac
-    if [[ -n $id ]]; then
-      echo "$comm $id"
-      return 0
-    fi
     p=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f2)
   done
   return 1
@@ -104,49 +103,53 @@ live_terminal() {
 }
 
 # Find the session file on its host and set the directory and resume command.
-# Claude keeps sessions in ~/.claude/projects, which June's account folders
-# share. Resume with claude-direct (or claude) and CLAUDE_CONFIG_DIR set.
+# June's account folders share each harness's sessions; one only in a single
+# account's folder resumes as that account. Claude resumes with claude-direct
+# (or claude) and CLAUDE_CONFIG_DIR set.
 find_session() {
-  local found
-  found=$(on_host sh -s -- "$agent" "$session" <<'EOF'
-f= run=
-case $1 in
-  claude)
-    d=~/.claude
-    f=$(ls "$d"/projects/*/"$2".jsonl 2>/dev/null | head -n1)
-    [ -n "$f" ] || exit 1
-    if command -v claude-direct >/dev/null 2>&1; then run="CLAUDE_CONFIG_DIR='$d' claude-direct"
-    else run="CLAUDE_CONFIG_DIR='$d' claude"; fi ;;
-  pi) f=$(ls ~/.local/state/pi/sessions/*/*_"$2".jsonl ~/.pi/agent/sessions/*/*_"$2".jsonl 2>/dev/null | head -n1) ;;
-  codex) f=$(ls -t ~/.codex/sessions/*/*/*/rollout-*-"$2".jsonl ~/.local/state/june/accounts/codex*/sessions/*/*/*/rollout-*-"$2".jsonl 2>/dev/null | head -n1) ;;
+  local found slot
+  found=$(
+    {
+      # shellcheck disable=SC2016
+      echo 'a=$1 s=$2 p=0'
+      cat "$HERDR_LINK_SESSION_FILE"
+      cat <<'EOF'
+d= name= run=
+# OpenCode's own export says whether it has the session.
+[ -n "$f" ] || [ "$a" = opencode ] || exit 1
+slot=$(echo "$f" | sed -n 's|.*/\.local/state/june/accounts/\([a-z]*[0-9]*\)/.*|\1|p')
+case $a in
   agy)
     # SQLite, not JSON lines: its folder is in agy's history of what was typed into it.
-    f=$(ls -t ~/.gemini/antigravity-cli/conversations/"$2".db 2>/dev/null | head -n1)
-    [ -n "$f" ] || exit 1
-    printf '%s\n%s\n\n\n' "$(grep -F "\"conversationId\":\"$2\"" ~/.gemini/antigravity-cli/history.jsonl 2>/dev/null |
-      tail -n1 | jq -r '.workspace // empty')" "$f"
-    exit 0 ;;
+    d=$(cat ~/.gemini/antigravity-cli/history.jsonl ~/.local/state/june/accounts/agy*/history.jsonl 2>/dev/null |
+      grep -F "\"conversationId\":\"$s\"" | tail -n1 | jq -r '.workspace // empty') ;;
   opencode)
     # One database holds every session; OpenCode's export names the session's folder.
-    d=$(JUNE_TRUSTED=1 opencode session export "$2" 2>/dev/null | jq -r '.info.location.directory // .info.directory // empty' 2>/dev/null) || exit 1
-    [ -n "$d" ] || exit 1
-    printf '%s\n\n\n\n' "$d"
-    exit 0 ;;
+    d=$(JUNE_TRUSTED=1 opencode session export "$s" 2>/dev/null | jq -r '.info.location.directory // .info.directory // empty' 2>/dev/null) || exit 1
+    [ -n "$d" ] || exit 1 ;;
+  *)
+    d=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)
+    name=$(jq -r 'select(.type == "session_info" or .type == "custom-title") | .name // .customTitle // empty' "$f" | tail -n1) ;;
 esac
-[ -n "$f" ] || exit 1
-printf '%s\n%s\n%s\n%s\n' "$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)" "$f" \
-  "$(jq -r 'select(.type == "session_info" or .type == "custom-title") | .name // .customTitle // empty' "$f" | tail -n1)" \
-  "$run"
+if [ "$a" = claude ]; then
+  c=~/.claude
+  [ -z "$slot" ] || c=~/.local/state/june/accounts/$slot
+  if command -v claude-direct >/dev/null 2>&1; then run="CLAUDE_CONFIG_DIR='$c' claude-direct"
+  else run="CLAUDE_CONFIG_DIR='$c' claude"; fi
+fi
+printf '%s\n%s\n%s\n%s\n%s\n' "$d" "$f" "$name" "$run" "$slot"
 EOF
+    } | on_host sh -s -- "$agent" "$session"
   ) || die "session $agent:$session not found on $host; it may have been deleted"
   cwd=$(sed -n 1p <<<"$found")
   name=$(sed -n 3p <<<"$found")
+  slot=$(sed -n 5p <<<"$found")
   case $agent in
     # Clearing CLAUDE_CODE_DISABLE_TERMINAL_TITLE lets Claude report its status to hc.
     claude) cmd="$(sed -n 4p <<<"$found") --resume $session --settings '{\"env\":{\"CLAUDE_CODE_DISABLE_TERMINAL_TITLE\":\"\"}}'" ;;
     pi) cmd="pi --session $(printf '%q' "$(sed -n 2p <<<"$found")")" ;;
-    codex) cmd="codex resume $session" ;;
-    agy) cmd="agy --conversation $session" ;;
+    codex) cmd="${slot:-codex} resume $session" ;;
+    agy) cmd="${slot:-agy} --conversation $session" ;;
     opencode) cmd="opencode --session $session" ;;
   esac
   [[ -n $cwd ]] || cwd=$HOME

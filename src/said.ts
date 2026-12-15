@@ -3,6 +3,8 @@
 // for the floor, the terminal and the task sheet to show, copy and (later) speak. Read only when a session's status
 // changes, in one call per host that greps each file for its turn-ending lines.
 
+import { readFileSync } from "node:fs";
+
 /** What a session said at the end of its latest finished turn, and when. */
 export type Said = { text: string; at?: number };
 
@@ -21,45 +23,11 @@ export const SESSION_ID = /^(?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40})$/;
 const SESSION = SESSION_ID;
 
 /**
- * Shell lines that set f to the file of session $s of agent $a (claude, codex, pi, agy or opencode), or to nothing,
- * looked for in the harnesses' own folders and in June's account folders, which on some hosts keep their own. OpenCode
- * keeps every session in one database, which all its accounts share; f is that file when it holds anything. The program $p (its
- * PID, or 0) names its current session, so /clear, a resume or a session started by hand without a label still finds
- * its file: Claude's in sessions/PID.json, Codex's and agy's in the files it holds open.
- * A session of - finds nothing unless $p does. No single quote, for SSH's shell.
+ * Shell lines that set f to the file of session $s of agent $a, or to nothing, and $s to the session the program $p (its
+ * PID, or 0) is at now: org/bin/session-file.sh, the lookup herdr-link and the dispatcher use too. Without its
+ * comments, so it holds no single quote, for SSH's shell.
  */
-export const SESSION_FILE = [
-	"A=\"$HOME/.local/state/june/accounts\"",
-	"f=",
-	"if [ \"$a\" = claude ]; then",
-	"for j in \"$HOME/.claude/sessions/$p.json\" \"$A\"/claude*/sessions/\"$p.json\"; do",
-	"[ -f \"$j\" ] || continue",
-	"c=$(sed -n \"s/.*\\\"sessionId\\\":\\\"\\([0-9a-f-]*\\)\\\".*/\\1/p\" \"$j\")",
-	"[ -n \"$c\" ] && s=$c && break",
-	"done",
-	"fi",
-	// Codex and agy name their session nowhere a terminal shows; their program does in the files it holds open. Codex
-	// keeps its rollout open; agy its log, which names each conversation the user writes to. A label can be stale
-	// when either starts a new session, so the program wins, as Claude's does.
-	"if [ \"$p\" != 0 ] && [ -d /proc/$p/fd ]; then",
-	"c=",
-	"case $a in",
-	"codex) c=$(ls -l /proc/$p/fd 2>/dev/null | sed -n \"s/.*rollout-.*-\\([0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{12\\}\\)\\.jsonl$/\\1/p\" | head -n 1);;",
-	"agy) l=$(ls -l /proc/$p/fd 2>/dev/null | sed -n \"s/.* -> \\(.*\\/cli-[0-9_]*\\.log\\)$/\\1/p\" | head -n 1)",
-	"[ -n \"$l\" ] && c=$(grep -o \"Sending user message to conversation [0-9a-f-]\\{36\\}\" \"$l\" | tail -n 1 | sed \"s/.* //\");;",
-	"esac",
-	"[ -n \"$c\" ] && s=$c",
-	"fi",
-	"if [ \"$s\" != - ]; then",
-	"case $a in",
-	"claude) f=$(ls -t \"$HOME\"/.claude/projects/*/\"$s\".jsonl \"$A\"/claude*/projects/*/\"$s\".jsonl 2>/dev/null | head -n 1);;",
-	"codex) f=$(ls -t \"$HOME\"/.codex/sessions/*/*/*/rollout-*-\"$s\".jsonl \"$A\"/codex*/sessions/*/*/*/rollout-*-\"$s\".jsonl 2>/dev/null | head -n 1);;",
-	"agy) f=$(ls -t \"$HOME\"/.gemini/antigravity-cli/conversations/\"$s\".db \"$A\"/agy*/conversations/\"$s\".db 2>/dev/null | head -n 1);;",
-	"opencode) [ -s \"$HOME/.local/share/opencode/opencode.db\" ] && f=$HOME/.local/share/opencode/opencode.db;;",
-	"pi) f=$(ls -t \"$HOME\"/.pi/agent/sessions/*/*_\"$s\".jsonl \"$HOME\"/.local/state/pi/sessions/*/*_\"$s\".jsonl \"$A\"/pi*/sessions/*/*_\"$s\".jsonl 2>/dev/null | head -n 1);;",
-	"esac",
-	"fi",
-];
+export const SESSION_FILE = readFileSync(new URL("../org/bin/session-file.sh", import.meta.url), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#"));
 
 /**
  * For each KEY AGENT SESSION PID argument group, "== KEY" and then the last few lines of that session's file

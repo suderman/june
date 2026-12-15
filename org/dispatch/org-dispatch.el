@@ -40,6 +40,9 @@
   "A session ID in a herdr link.
 A UUID (Claude, Codex, pi, agy), or OpenCode's ses_ and letters and digits.")
 
+(defconst org-dispatch--directory
+  (file-name-directory (or load-file-name buffer-file-name default-directory)))
+
 (defconst org-dispatch--shared
   (expand-file-name "../../shared" (file-name-directory (or load-file-name buffer-file-name)))
   "Shared data beside this revision's Org and desktop sources.")
@@ -750,10 +753,8 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                   (org-dispatch--edit file id
                     (lambda ()
                       (org-entry-put nil "AGENT" new-slug)
-                      (org-dispatch--add-session
-                        (format "- [[herdr:%s/%s:%s@%s][%s@%s/%s]]"
-                                org-dispatch-host new-harness (plist-get new-state :session) address
-                                new-harness org-dispatch-host (format-time-string "%Y-%m-%dT%H%M")))
+                      (when-let* ((session (org-dispatch--known-session new-state)))
+                        (org-dispatch--add-session (org-dispatch--session-link new-harness session address)))
                       (org-dispatch--say "Dispatcher"
                         (format "%s could not continue (%s); handed off to %s in hc terminal %s."
                                 current reason new-slug address)))
@@ -779,11 +780,12 @@ Return non-nil when handled; nil leaves the worker to the usual nudges."
     (when (and check (not (alist-get 'usable check)))
       (let ((next (alist-get 'next check))
             (reason (alist-get 'reason check))
-            (switches (or (plist-get state :switches) 0)))
-        (if (or (null next) (>= switches org-dispatch-max-switches) (null (plist-get state :session)))
+            (switches (or (plist-get state :switches) 0))
+            (shared (org-dispatch--shared-session-p (plist-get state :agent) (org-dispatch--known-session state))))
+        (if (or (null next) (>= switches org-dispatch-max-switches) (not shared))
             (let ((why (format "%s ran out of quota (%s), and %s" slot reason
-                               (cond ((null (plist-get state :session)) "its session is unknown, so it cannot continue elsewhere")
-                                     ((null next) "no other account can continue it")
+                               (cond ((null next) "no other account can continue it")
+                                     ((not shared) "its session was not found where another account can resume it")
                                      (t (format "it already moved %d times" switches))))))
               (unless (org-dispatch--handoff state why)
                 (org-dispatch--park state (concat why "."))))
@@ -887,17 +889,6 @@ Spaces only decide where the app shows a worker; nil, with neither, keeps it
 hidden. Without main, a worker opened from a link would join whatever space
 the app was showing."
   (or (org-dispatch--named-space project) (org-dispatch--named-space "main")))
-
-(defun org-dispatch--shared-claude-session-p (uuid)
-  "Non-nil when Claude session UUID is in ~/.claude/projects, which June's
-account folders (claude1, claude2, ...) share, so any of them resumes it."
-  (file-expand-wildcards (format "~/.claude/projects/*/%s.jsonl" uuid)))
-
-(defun org-dispatch--session-file (uuid)
-  (car (append (file-expand-wildcards
-                (format "~/.local/state/pi/sessions/*/*_%s.jsonl" uuid) t)
-               (file-expand-wildcards
-                (format "~/.pi/agent/sessions/*/*_%s.jsonl" uuid) t))))
 
 (defun org-dispatch--notify (title body &optional link)
   "Send a task-level notification through herdr-notify, when it is installed.
@@ -2357,9 +2348,7 @@ start, nothing is linked."
        (org-toggle-tag "auto" 'on)
        (unless (or (null terminal) (null session)
                    (string-search (concat link "@" terminal) (or (org-dispatch--sessions-text) "")))
-         (org-dispatch--add-session
-          (format "- [[%s@%s][%s@%s/%s]]" link terminal agent org-dispatch-host
-                  (format-time-string "%Y-%m-%dT%H%M")))))
+         (org-dispatch--add-session (org-dispatch--session-link agent session terminal))))
      (plist-get task :heading))))
 
 (defun org-dispatch--prompt (state text)
@@ -2401,7 +2390,7 @@ RESUME names the session to continue; nil starts SESSION fresh."
       ((and resume (equal resume-kind "subcommand")) (list resume))
       ((and resume (equal resume-kind "flag")) (list (alist-get 'flag resume-spec) resume))
       ((and resume (equal resume-kind "session-file"))
-       (list (alist-get 'flag resume-spec) (or (org-dispatch--session-file resume) resume)))
+       (list (alist-get 'flag resume-spec) (or (org-dispatch--session-file agent resume) resume)))
       ((and (not resume) session-id-flag) (list session-id-flag session)))
      (if prompt-flag (list prompt-flag full-prompt) (list full-prompt)))))
 
@@ -2428,6 +2417,46 @@ The card's model comes through the task's :model."
          ("flag" (list (alist-get 'flag ins-spec) instructions))
          ("config" (list (alist-get 'flag ins-spec)
                          (concat (alist-get 'key ins-spec) "=" (org-dispatch--json instructions)))))))))
+
+;; The lookup the boards and herdr-link use (org/bin/session-file.sh), so a
+;; session June can show is one the dispatcher can find, and the reverse.
+(defun org-dispatch--session-lookup (agent session &optional pid)
+  "(ID . FILE) of AGENT's SESSION, or of the one the program PID is at now.
+Either is nil when unknown."
+  (with-temp-buffer
+    (let ((status (call-process
+                   "sh" nil '(t nil) nil "-c"
+                   "a=$1; s=$2; p=$3; . \"$4\"; printf \"%s\\n%s\\n\" \"$s\" \"$f\""
+                   "sh" agent (or session "-") (number-to-string (or pid 0))
+                   (expand-file-name "../bin/session-file.sh" org-dispatch--directory))))
+      (if (not (eq status 0))
+          (progn (org-dispatch--log "the session lookup for %s failed (%s)" agent status) nil)
+        (pcase-let ((`(,id ,file) (split-string (buffer-string) "\n")))
+          (cons (and (not (member id '(nil "" "-"))) id)
+                (and (not (member file '(nil ""))) file)))))))
+
+(defun org-dispatch--session-file (agent session)
+  "The file of AGENT's SESSION on this host, in whichever store holds it, or nil."
+  (and session (cdr (org-dispatch--session-lookup agent session))))
+
+(defconst org-dispatch--accounts "~/.local/state/june/accounts/"
+  "June's account folders, one a login (src/accounts.ts).")
+
+(defun org-dispatch--shared-session-p (agent session)
+  "Non-nil when any of AGENT's accounts can resume SESSION.
+Account folders link to the sessions in the harness's usual home; one whose
+file is really in a single account's folder is out of the others' reach,
+unless the harness resumes from the file itself, as pi does."
+  (when-let* ((file (org-dispatch--session-file agent session)))
+    (or (equal (alist-get 'kind (alist-get 'resume (alist-get 'dispatch (org-dispatch--harness agent)))) "session-file")
+        (not (string-prefix-p (file-truename org-dispatch--accounts) (file-truename file))))))
+
+(defun org-dispatch--store-files (agent pattern)
+  "AGENT's session files matching PATTERN, newest first, in every store."
+  (let ((base (alist-get 'base (alist-get 'account (org-dispatch--harness agent)))))
+    (sort (append (file-expand-wildcards (expand-file-name (concat "~/" base "/" pattern)))
+                  (file-expand-wildcards (expand-file-name (concat org-dispatch--accounts agent "*/" pattern))))
+          #'file-newer-than-file-p)))
 
 ;; A session that already labels a terminal belongs to another worker, one
 ;; started moments earlier in the same directory.
@@ -2456,8 +2485,7 @@ Harnesses that pick their own IDs declare a sessionLookup in the shared table."
                           (and (equal (alist-get 'cwd payload) dir)
                                started (< (- since 5) started)
                                (org-dispatch--unclaimed (alist-get 'id payload)))))))
-               (sort (file-expand-wildcards (expand-file-name "~/.codex/sessions/*/*/*/rollout-*.jsonl"))
-                     #'file-newer-than-file-p)))
+               (org-dispatch--store-files agent "sessions/*/*/*/rollout-*.jsonl")))
     ("agy"
      (seq-some (lambda (file)
                  (and (time-less-p (seconds-to-time (- since 5)) (file-attribute-modification-time (file-attributes file)))
@@ -2467,21 +2495,60 @@ Harnesses that pick their own IDs declare a sessionLookup in the shared table."
                         (when (file-exists-p (concat file "-wal")) (insert-file-contents-literally (concat file "-wal")))
                         (search-forward (encode-coding-string dir 'utf-8) nil t))
                       (org-dispatch--unclaimed (file-name-base file))))
-               (sort (file-expand-wildcards (expand-file-name "~/.gemini/antigravity-cli/conversations/*.db"))
-                     #'file-newer-than-file-p)))))
+               (org-dispatch--store-files agent "conversations/*.db")))))
+
+(defun org-dispatch--worker-session (state agent dir since)
+  "The session STATE's worker runs: the one its program names, else the one
+AGENT started in DIR after SINCE."
+  (or (when-let* ((pid (alist-get 'pid (org-dispatch--terminal (plist-get state :terminal)))))
+        (car (org-dispatch--session-lookup agent nil pid)))
+      (org-dispatch--find-session agent dir since)))
+
+(defun org-dispatch--adopt-session (state found)
+  "STATE at its worker's own session FOUND, its terminal labelled with it."
+  (org-dispatch--hc "label" (plist-get state :terminal) (concat "org.session=" found))
+  (plist-put (plist-put (plist-put state :session found) :session-found t) :session-pending 0))
+
+(defun org-dispatch--known-session (state)
+  "STATE's session, or nil while it is only the ID reserved for the terminal label."
+  (unless (eq (plist-get state :session-pending) 1) (plist-get state :session)))
+
+(defun org-dispatch--session-link (agent session terminal)
+  "The :SESSIONS: item for AGENT's SESSION in TERMINAL on this host."
+  (format "- [[herdr:%s/%s:%s@%s][%s@%s/%s]]" org-dispatch-host agent session terminal
+          agent org-dispatch-host (format-time-string "%Y-%m-%dT%H%M")))
+
+(defun org-dispatch--resolve-session (state)
+  "STATE, with its worker's session found and linked if it was not at launch.
+Each pass, and the worker's own finish, looks again until it shows."
+  (when (eq (plist-get state :session-pending) 1)
+    (condition-case err
+        (when-let* (((org-dispatch--worker state))
+                    (agent (plist-get state :agent))
+                    (found (org-dispatch--worker-session state agent (plist-get state :dir) (plist-get state :started))))
+          (setq state (org-dispatch--adopt-session state found))
+          (org-dispatch--save-state state)
+          (org-dispatch--log "%s: found its %s session %s" (plist-get state :id) agent found)
+          (org-dispatch--edit (plist-get state :file) (plist-get state :id)
+            (lambda ()
+              (org-dispatch--add-session (org-dispatch--session-link agent found (plist-get state :terminal))))
+            (plist-get state :heading)))
+      (error (org-dispatch--log "%s: could not record its session: %s" (plist-get state :id) (org-dispatch--reason err)))))
+  state)
 
 (defun org-dispatch--await-session (state agent dir since)
   "STATE with the session AGENT started in DIR, once it shows within 30 s.
-The terminal is relabelled with it; STATE is unchanged when none shows."
+The terminal is relabelled with it. When none shows, STATE is marked pending:
+its session ID is made up, so nothing may link or resume it, and
+`org-dispatch--resolve-session' keeps looking."
   (let ((deadline (+ (float-time) 30)) found)
-    (while (and (not (setq found (org-dispatch--find-session agent dir since)))
+    (while (and (not (setq found (org-dispatch--worker-session state agent dir since)))
                 (< (float-time) deadline))
       (sleep-for 1))
     (if (not found)
-        (progn (org-dispatch--log "%s at %s: no session found; the task restarts fresh if resumed" agent (plist-get state :terminal))
-               state)
-      (org-dispatch--hc "label" (plist-get state :terminal) (concat "org.session=" found))
-      (plist-put (plist-put state :session found) :session-found t))))
+        (progn (org-dispatch--log "%s at %s: no session found yet; looking again each pass" agent (plist-get state :terminal))
+               (plist-put state :session-pending 1))
+      (org-dispatch--adopt-session state found))))
 
 (defvar org-dispatch-blocked-grace 30
   "Seconds a worker may report blocked during startup before it is held.
@@ -2557,13 +2624,14 @@ project's repository yet, the agent starts in the task file's folder and
              (lookup (alist-get 'sessionLookup (alist-get 'dispatch (org-dispatch--harness agent))))
              (custom (unless live (org-dispatch--command agent)))
              (command (or custom agent))
-             ;; A custom launcher may choose another account. June's account
-             ;; folders share ~/.claude's session store, so a session there
-             ;; resumes on any of them; one only in a separate store restarts
-             ;; from the Org record.
-             (fresh (and resume custom
-                         (not (and (equal lookup "claude")
-                                   (org-dispatch--shared-claude-session-p resume)))))
+             ;; June's launchers choose an account by its quota, and its account
+             ;; folders share each harness's session store, so a session there
+             ;; resumes on any of them. One whose file is missing, or only in a
+             ;; separate store, restarts from the Org record; so does any but
+             ;; Claude's under a custom launcher, which may keep its own.
+             (fresh (and resume (not live)
+                         (or (and custom (not (equal lookup "claude")))
+                             (not (org-dispatch--shared-session-p agent resume)))))
              (name (format "auto-%s-%s" (org-dispatch--id8 id) (format-time-string "%H%M%S")))
              (state (list :id id :file (plist-get task :file) :heading (plist-get task :heading)
                           :dir (plist-get task :dir) :agent agent :status "starting"
@@ -2624,7 +2692,7 @@ project's repository yet, the agent starts in the task file's folder and
                   (when (and (org-dispatch--awaits-session-p agent) (not (and resume (not fresh))))
                     (setq state (org-dispatch--await-session state agent (plist-get task :dir) (plist-get state :started)))
                     (org-dispatch--save-state state))))
-              (org-dispatch--claim task address (plist-get state :session))
+              (org-dispatch--claim task address (org-dispatch--known-session state))
               (setq state (plist-put state :status "running"))
               (org-dispatch--save-state state)
               (org-dispatch--record-run "start" state)
@@ -2700,6 +2768,7 @@ missing or duplicate ID still reads as nil."
   (org-dispatch--notify (concat "HOLD · " (plist-get state :heading)) reason))
 
 (defun org-dispatch--watch (state)
+  (setq state (org-dispatch--resolve-session state))
   (let* ((id (plist-get state :id))
          ;; Only a running run or an uncertain launch reads its task's state;
          ;; a stopped receipt is never acted on, so it costs no lookup.
@@ -2746,7 +2815,7 @@ missing or duplicate ID still reads as nil."
       ;; here would let this pass launch a second worker beside the first.
       (org-dispatch--claim (list :file (plist-get state :file) :id id :agent (plist-get state :agent)
                                  :heading (plist-get state :heading))
-                           (plist-get state :terminal) (plist-get state :session))
+                           (plist-get state :terminal) (org-dispatch--known-session state))
       (org-dispatch--log "reclaimed %s: back at AUTO while its worker in %s is %s"
                          id (plist-get state :terminal) status))
      ((not (equal todo "PROG"))
@@ -2811,9 +2880,6 @@ missing or duplicate ID still reads as nil."
 (declare-function org-review--git "org-review" (dir &rest args))
 (declare-function org-review--start "org-review" (spec))
 (declare-function org-review--advance "org-review" (spec))
-
-(defconst org-dispatch--directory
-  (file-name-directory (or load-file-name buffer-file-name default-directory)))
 
 (defun org-dispatch--require-review ()
   "Load org-review.el from the edit directory beside this file."
@@ -3016,11 +3082,8 @@ only files whose text contains one of those strings."
 
 (defun org-dispatch--reopenable (session)
   "Non-nil when SESSION (AGENT . UUID) can be reopened from its Org link."
-  (pcase (alist-get 'sessionLookup (alist-get 'dispatch (org-dispatch--harness (car session))))
-    ("pi" (org-dispatch--session-file (cdr session)))
-    ("claude" (org-dispatch--shared-claude-session-p (cdr session)))
-    ("codex" (file-expand-wildcards (format (expand-file-name "~/.codex/sessions/*/*/*/rollout-*-%s.jsonl") (cdr session))))
-    ("agy" (file-exists-p (expand-file-name (concat (cdr session) ".db") "~/.gemini/antigravity-cli/conversations")))))
+  (and (alist-get 'sessionLookup (alist-get 'dispatch (org-dispatch--harness (car session))))
+       (org-dispatch--session-file (car session) (cdr session))))
 
 (defun org-dispatch--retire-file ()
   (expand-file-name "retire.json" org-dispatch-state-dir))
@@ -3433,6 +3496,8 @@ EVAL)."
       (error "ASK needs the question for Jon"))
     (when (and (equal todo "HOLD") (string-empty-p note))
       (error "HOLD needs what the task waits for"))
+    ;; The worker is still here to say which session it is; after this its run is over.
+    (when state (setq state (org-dispatch--resolve-session state)))
     (setq result
           (org-dispatch--edit
            file id

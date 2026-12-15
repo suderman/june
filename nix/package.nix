@@ -54,7 +54,7 @@ in
       # The daemon's Org worker, board edits and terminal Emacs run these from its own root (src/org-worker.ts,
       # src/board-edit.ts, src/editor.ts), and this copy is what every June command falls back to, so a missing one must
       # fail the build.
-      for file in org/server/june-org-server.el org/edit/org-edit org/edit/org-edit.el org/edit/org-author.el org/edit/org-review.el org/agenda/june-agenda.el org/dispatch/org-dispatch.el org/links/june-links.el shared/harnesses.json shared/harnesses.mjs shared/task-states.json shared/task-states.mjs shared/sources.ts; do
+      for file in org/server/june-org-server.el org/edit/org-edit org/edit/org-edit.el org/edit/org-author.el org/edit/org-review.el org/agenda/june-agenda.el org/dispatch/org-dispatch.el org/links/june-links.el org/bin/session-file.sh shared/harnesses.json shared/harnesses.mjs shared/task-states.json shared/task-states.mjs shared/sources.ts; do
         [[ -f $out/lib/june/$file ]] || { echo "missing $file in the package" >&2; exit 1; }
       done
       makeWrapper ${nodejs}/bin/node $out/bin/june \

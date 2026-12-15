@@ -82,7 +82,10 @@ test("a pi thread reads each message's blocks in order, without thinking", () =>
 		{ kind: "tools", count: 1, names: ["bash"], at },
 		{ kind: "said", text: "Fixed.", at, final: true },
 	]);
-	assert.deepEqual(parseThread("pi", "== none"), { items: [], earlier: false });
+	assert.deepEqual(parseThread("pi", "== none"), { items: [], earlier: false, missing: "file" });
+	// A new session is quiet; a long one with no words June knows is one she misreads.
+	assert.equal(parseThread("pi", head(`/h/.pi/agent/sessions/x/2026_${PI}.jsonl`, 900)).missing, undefined);
+	assert.equal(parseThread("pi", head(`/h/.pi/agent/sessions/x/2026_${PI}.jsonl`, 4_000_000)).missing, "words");
 });
 
 test("the user's words lose only what a harness wraps around them", () => {

@@ -30,6 +30,8 @@ type Harness = {
 	extraEnv?: () => string[];
 	/** Files each account folder keeps for itself. */
 	own: readonly string[];
+	/** Folders of `base` holding sessions, which every account must share. */
+	stores: readonly string[];
 	/** What the wrapper runs: the first of this name on PATH that is not one of June's wrappers. */
 	command: string;
 	/** A settings file an account folder keeps as an adapted copy of the shared one. */
@@ -65,6 +67,7 @@ export const HARNESSES: Record<HarnessName, Harness> = Object.fromEntries(
 					? { extraEnv: () => Object.entries(a.extraEnv!).map(([k, v]) => `export ${k}="\${${k}:-${v}}"`) }
 					: {}),
 				own: a.own,
+				stores: a.stores ?? [],
 				command: a.command,
 				...(name === "pi" ? { settings: PI_SETTINGS } : {}),
 			} satisfies Harness,
@@ -228,6 +231,11 @@ function asideCommand(dir: string, entry: string, now = new Date()): string {
 	return `cd ${shellQuote(dir)} && for f in ${names.map(shellQuote).join(" ")}; do [ -e "$f" ] && [ ! -L "$f" ] && mv -n "$f" "$f${suffix}"; done`;
 }
 
+/** A command that copies an account folder's own session store `entry` into the shared `target`, replacing nothing there, then sets it aside. */
+function joinCommand(dir: string, entry: string, target: string): string {
+	return `cp -a --update=none ${shellQuote(join(dir, entry) + "/.")} ${shellQuote(target + "/")} && ${asideCommand(dir, entry)}`;
+}
+
 /** The one Antigravity login in the shared keyring item, as agy stores it there; undefined when there is none. */
 export type Keyring = () => string | undefined;
 const systemKeyring: Keyring = () => {
@@ -263,6 +271,10 @@ export function apply(config: AccountsConfig, p: Places = places(), keyring: Key
 					const target = join(srcDir, entry);
 					const link = join(dstDir, entry);
 					if (isLinkTo(link, target)) continue;
+					if (exists(link) && srcDir === base && spec.stores.includes(entry)) {
+						result.problems.push(`${slot.name}: ${entry} holds this account's own sessions, which other accounts cannot resume; once nothing runs as ${slot.name}, join them to ${target}, then run june accounts apply: ${joinCommand(dstDir, entry, target)}`);
+						continue;
+					}
 					if (exists(link)) {
 						result.problems.push(`${slot.name}: ${entry} is the folder's own copy, not shared; once nothing runs as ${slot.name}, share ${target} by moving it aside, then run june accounts apply: ${asideCommand(dstDir, entry)}`);
 						continue;
@@ -279,6 +291,9 @@ export function apply(config: AccountsConfig, p: Places = places(), keyring: Key
 				if (!existsSync(targetDir)) mkdirSync(targetDir, { recursive: true, mode: 0o700 });
 				chmodSync(targetDir, 0o700);
 			}
+			// Only what exists can be linked: an account that ran first would keep sessions no other account, and no reader
+			// that looks in the usual home, could find (cog's codex2, 2026-12-15).
+			for (const store of spec.stores) mkdirSync(join(base, store), { recursive: true, mode: 0o700 });
 			linkEntries(base, targetDir, spec.own);
 			if (spec.marker) freshMarker(join(slot.dir, spec.marker));
 			if (slot.harness === "agy") agySettings(slot, p);

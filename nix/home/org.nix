@@ -14,7 +14,7 @@ self: {
   hc = lib.optional (cfg.hcPackage != null) cfg.hcPackage;
 
   # Each command runs its script from the checkout every June command selects (../source.nix), else the packaged
-  # script, which writeShellApplication has checked. `files` names the Emacs Lisp and prompts it reads, under org/.
+  # script, which writeShellApplication has checked. `files` names the Emacs Lisp, prompts and scripts it reads, under org/.
   command = {
     name,
     script,
@@ -54,7 +54,7 @@ self: {
   orgDispatch = command {
     name = "org-dispatch";
     script = "dispatch/org-dispatch";
-    runtimeInputs = [pkgs.coreutils cfg.emacsPackage pkgs.git pkgs.util-linux] ++ hc ++ notify;
+    runtimeInputs = [pkgs.coreutils cfg.emacsPackage pkgs.git pkgs.gnugrep pkgs.gnused pkgs.util-linux] ++ hc ++ notify;
     runtimeEnv = {
       TZDIR = tzdir;
       # June picks the roster agent for each task (june agents pick).
@@ -83,6 +83,7 @@ self: {
     name = "herdr-link";
     script = "bin/herdr-link";
     runtimeInputs = with pkgs; [coreutils jq openssh procps gawk gnugrep gnused util-linux] ++ hc;
+    files.HERDR_LINK_SESSION_FILE = "bin/session-file.sh";
   };
 in {
   config = lib.mkIf cfg.enable {

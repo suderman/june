@@ -1017,7 +1017,17 @@ export function threadRows(thread, now, show, lined) {
 	if (!lined) flush(true);
 	const limit = Math.max(1, show ?? 40);
 	const from = Math.max(0, out.length - limit);
-	return { rows: out.slice(from), hidden: from, earlier: thread?.earlier === true };
+	return { rows: out.slice(from), hidden: from, earlier: thread?.earlier === true, empty: out.length === 0 ? emptyThread(thread) : "" };
+}
+
+/**
+ * Why a thread has no rows, in words: a session June cannot find or read is never called a quiet one (Jon, 2026-12-15:
+ * "Nothing said" over a terminal full of words).
+ */
+function emptyThread(thread) {
+	if (thread?.missing === "file") return `June found no saved session${thread.host ? ` on ${thread.host}` : ""}. Its terminal may still show it.`;
+	if (thread?.missing === "words") return "June found this session but could read nothing in it. Its terminal may still show it.";
+	return thread?.earlier === true ? "What was said is further back, in the session's terminal." : "Nothing said in this session yet.";
 }
 
 /** How long words just sent wait for the session to be seen taking them up, ms. */

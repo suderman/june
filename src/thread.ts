@@ -9,7 +9,14 @@ export type ThreadItem =
 	| { kind: "said"; text: string; at?: number; final?: true }
 	| { kind: "tools"; count: number; names: string[]; at?: number };
 
-export type Thread = { session?: string; items: ThreadItem[]; earlier: boolean };
+/**
+ * MISSING says why ITEMS is empty when that is June's failing, not a quiet session: "file" when no file of the session
+ * was found, "words" when one far too big to hold nothing gave none, as after a harness changes its format.
+ */
+export type Thread = { session?: string; items: ThreadItem[]; earlier: boolean; missing?: "file" | "words" };
+
+/** A session file larger than this with no words June can read is one she misreads: a new session's is mostly its instructions. */
+const WORDLESS_BYTES = 300_000;
 
 /**
  * The most of a session's lines that matter taken from its end, and the most of its file they are looked for in; turns
@@ -118,13 +125,14 @@ export function stepWords(name: unknown, input: unknown): string {
 
 /** The script's output for AGENT read back; BYTES and RAW are the most it gave and read. */
 export function parseThread(agent: string, output: string, bytes = THREAD_BYTES, raw = THREAD_RAW_BYTES): Thread {
-	const { session, size, items } = readItems(agent, output);
+	const { session, size, found, items } = readItems(agent, output);
+	const missing = !found ? "file" : items.length === 0 && size > WORDLESS_BYTES && size <= raw ? "words" : undefined;
 	const kept = items.slice(-THREAD_ITEMS).map((i): ThreadItem => {
 		if (i.kind !== "tools") return { ...i, text: cut(i.text) };
 		const { steps: _, ...rest } = i;
 		return rest;
 	});
-	return { ...(session ? { session } : {}), items: kept, earlier: size > raw || Buffer.byteLength(output) - output.indexOf("\n") > bytes || items.length > THREAD_ITEMS };
+	return { ...(session ? { session } : {}), items: kept, earlier: size > raw || Buffer.byteLength(output) - output.indexOf("\n") > bytes || items.length > THREAD_ITEMS, ...(missing ? { missing } : {}) };
 }
 
 /** The newest turn in the script's output: what came after the user's last words, or after the last finished answer. */
@@ -146,10 +154,10 @@ export function parseActivity(agent: string, output: string, bytes = ACTIVITY_BY
 
 type ReadItem = Exclude<ThreadItem, { kind: "tools" }> | (Extract<ThreadItem, { kind: "tools" }> & { steps: string[] });
 
-function readItems(agent: string, output: string): { session?: string; size: number; items: ReadItem[] } {
+function readItems(agent: string, output: string): { session?: string; size: number; found: boolean; items: ReadItem[] } {
 	const lines = output.split("\n");
 	const head = lines.find((l) => l.startsWith("== "));
-	if (head === undefined || head === "== none") return { size: 0, items: [] };
+	if (head === undefined || head === "== none") return { size: 0, found: false, items: [] };
 	const [, file = "", size = "0"] = /^== (.*) (\d+)$/.exec(head) ?? [];
 	const session = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(?:jsonl|db)$/.exec(file)?.[1] ?? /#(ses_[0-9A-Za-z]+)$/.exec(file)?.[1];
 	const entries = lines.filter((l) => l.startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return undefined; } }).filter((e) => e && typeof e === "object");
@@ -221,7 +229,7 @@ function readItems(agent: string, output: string): { session?: string; size: num
 			}
 		}
 	}
-	return { ...(session ? { session } : {}), size: Number(size), items };
+	return { ...(session ? { session } : {}), size: Number(size), found: true, items };
 }
 
 const withAt = (at: number | undefined) => (at !== undefined ? { at } : {});

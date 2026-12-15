@@ -225,7 +225,7 @@ export type Reply =
 	/** The answer's keys pressed. */
 	| { type: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny" }
 	/** A session's thread: SESSION as its file names it, its items oldest first, and whether earlier turns were left out. */
-	| { type: "thread"; requestId: string; host: string; terminal?: string; agent: string; session?: string; items: ThreadItem[]; earlier: boolean }
+	| { type: "thread"; requestId: string; host: string; terminal?: string; agent: string; session?: string; items: ThreadItem[]; earlier: boolean; missing?: "file" | "words" }
 	| ({ type: "activity"; requestId: string; host: string; terminal: string; status: string } & Activity)
 	/** The user's words typed into the session. */
 	| { type: "say"; requestId: string; host: string; terminal: string }

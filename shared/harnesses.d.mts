@@ -30,6 +30,8 @@ export type HarnessSpec = {
 		readonly base: string;
 		readonly subdir?: string;
 		readonly own: readonly string[];
+		/** Folders of `base` holding its sessions, made before the harness first runs so that no account starts its own. */
+		readonly stores?: readonly string[];
 		readonly extraEnv?: Readonly<Record<string, string>>;
 		readonly command: string;
 	};

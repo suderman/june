@@ -8,6 +8,7 @@ export const HARNESSES = {
 			"env": "CLAUDE_CONFIG_DIR",
 			"base": ".claude",
 			"own": [".credentials.json", ".claude.json"],
+			"stores": ["projects", "sessions"],
 			"command": "claude-direct"
 		},
 		"cli": {
@@ -31,6 +32,7 @@ export const HARNESSES = {
 			"env": "CODEX_HOME",
 			"base": ".codex",
 			"own": ["auth.json", "auth.json.lock", "auth.lock", "models_cache.json"],
+			"stores": ["sessions", "thread-writer-locks"],
 			"command": "codex"
 		},
 		"cli": {
@@ -52,6 +54,7 @@ export const HARNESSES = {
 			"env": "PI_CODING_AGENT_DIR",
 			"base": ".pi/agent",
 			"own": ["auth.json", "settings.json"],
+			"stores": ["sessions"],
 			"command": "pi"
 		},
 		"cli": {
@@ -96,6 +99,7 @@ export const HARNESSES = {
 		"account": {
 			"base": ".gemini/antigravity-cli",
 			"own": ["antigravity-oauth-token", "cache", "cli.log", "jetbox_summaries_proto.pb", "settings.json"],
+			"stores": ["conversations"],
 			"folderFlag": { "flag": "--app_data_dir", "relativeTo": ".gemini" },
 			"marker": "cache/antigravity-keyring-unavailable",
 			"command": "agy"

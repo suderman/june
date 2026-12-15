@@ -478,7 +478,7 @@ out=$(HC_TERMINAL_ID= "$org/bin/herdr-link" stamp 2>&1 || true)
 check "stamp refuses outside an hc terminal" has "$out" "not in an hc terminal"
 # Codex and agy tell their commands nothing of the session: stamp finds it in the files the nearest agent holds open.
 mkdir -p "$fixture/agents"
-printf '#!%s\nexec 3>>"$1"\n"$2" stamp\ntrue\n' "$(command -v bash)" >"$fixture/agents/codex"
+printf '#!%s\nexec 9>>"$1"\n"$2" stamp\ntrue\n' "$(command -v bash)" >"$fixture/agents/codex"
 cp "$fixture/agents/codex" "$fixture/agents/agy"
 chmod +x "$fixture/agents/codex" "$fixture/agents/agy"
 rm -f "$FAKE_HC_LOG"
@@ -492,6 +492,27 @@ out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= "$fixture/agents/
 check "stamp finds an agy conversation from the log its program holds open, the newest it wrote to" has "$out" "^\[\[herdr:$host/agy:$FAKE_SESSION@t9\]"
 out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= "$org/bin/herdr-link" stamp 2>&1 || true)
 check "stamp outside an agent says so" has "$out" "no agent session in this terminal"
+# Codex usually hides its open files; the lock it holds names its session all the same.
+locks="$HOME/.local/state/june/accounts/codex2/thread-writer-locks"
+mkdir -p "$locks"
+: >"$locks/$FAKE_SESSION.lock"
+out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= flock -F "$locks/$FAKE_SESSION.lock" "$fixture/agents/codex" /dev/null "$org/bin/herdr-link")
+check "stamp finds a Codex session from the lock its program holds" has "$out" "^\[\[herdr:$host/codex:$FAKE_SESSION@t9\]"
+# A session only one account holds resumes as that account.
+own="$HOME/.local/state/june/accounts"
+mkdir -p "$own/codex2/sessions/2026/12/15" "$own/claude2/projects/x" "$own/agy1/conversations"
+printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/tmp/codex-work"}}\n' "$FAKE_SESSION" \
+  >"$own/codex2/sessions/2026/12/15/rollout-2026-12-15T10-00-00-$FAKE_SESSION.jsonl"
+calls=$(FAKE_TERMINALS='[]' link codex)
+check "herdr-link resumes an account's own Codex session as that account" has "$calls" "--cwd /tmp/codex-work .* -- sh -c exec codex2 resume $FAKE_SESSION$"
+printf '{"type":"user","cwd":"/tmp"}\n' >"$own/claude2/projects/x/$FAKE_SESSION.jsonl"
+calls=$(FAKE_TERMINALS='[]' link claude)
+check "and an account's own Claude session in its folder" has "$calls" "CLAUDE_CONFIG_DIR='$own/claude2' claude[a-z-]* --resume $FAKE_SESSION "
+: >"$own/agy1/conversations/$FAKE_SESSION.db"
+printf '{"workspace":"/tmp/agy-own","conversationId":"%s"}\n' "$FAKE_SESSION" >"$own/agy1/history.jsonl"
+calls=$(FAKE_TERMINALS='[]' link agy)
+check "and an account's own agy conversation, in the folder its history gives" has "$calls" "--cwd /tmp/agy-own .* -- sh -c exec agy1 --conversation $FAKE_SESSION$"
+rm -rf "$own"
 # A closed Codex session resumes by ID in its folder; an agy conversation in the folder its history gives.
 mkdir -p "$HOME/.codex/sessions/2026/12/14" "$HOME/.gemini/antigravity-cli/conversations"
 printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/tmp/codex-work"}}\n' "$FAKE_SESSION" \
@@ -657,6 +678,23 @@ cat >"$fixture/launch-tests.el" <<'EOF'
      (cl-letf (((symbol-function 'org-dispatch--hc) #'test-hc)
                ((symbol-function 'sleep-for) #'ignore))
        ,@body)))
+
+(defun test-save-session (agent id &optional account cwd)
+  "Write a session file for AGENT's session ID, in ACCOUNT's own folder when given."
+  (let* ((base (if account (concat "~/.local/state/june/accounts/" account "/")
+                 (pcase agent ("claude" "~/.claude/") ("codex" "~/.codex/") ("pi" "~/.pi/agent/"))))
+         (file (expand-file-name
+                (concat base (pcase agent
+                               ("claude" (format "projects/x/%s.jsonl" id))
+                               ("codex" (format "sessions/2026/12/15/rollout-2026-12-15T11-25-07-%s.jsonl" id))
+                               ("pi" (format "sessions/x/2026_%s.jsonl" id)))))))
+    (make-directory (file-name-directory file) t)
+    (write-region (concat (json-serialize `((type . "session_meta")
+                                            (payload . ((id . ,id) (cwd . ,(or cwd "/tmp"))
+                                                        (timestamp . ,(format-time-string "%FT%T.000Z" nil t))))))
+                          "\n")
+                  nil file)
+    file))
 
 (defun test-run-call ()
   (seq-find (lambda (args) (equal (car args) "run")) test-calls))
@@ -849,8 +887,8 @@ cat >"$fixture/launch-tests.el" <<'EOF'
    (dolist (test-agent '("pi" "claude"))
      (let* ((task (test-task test-agent t))
             (session-file (expand-file-name (concat "~/.pi/agent/sessions/x/2026_" test-session ".jsonl"))))
-       (make-directory (file-name-directory session-file) t)
-       (with-temp-file session-file (insert "{}\n"))
+       (test-save-session "pi" test-session)
+       (test-save-session "claude" test-session)
        (setq test-calls nil)
        (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id)))
        (should (org-dispatch--launch task))
@@ -1245,6 +1283,71 @@ cat >"$fixture/launch-tests.el" <<'EOF'
       (dolist (file (file-expand-wildcards (expand-file-name "roster-*.org" org-dispatch-root)))
         (delete-file file)))))
 
+(ert-deftest a-codex-session-in-its-accounts-own-store-is-found-and-linked ()
+  ;; Cog, 2026-12-15: ~/.codex had no sessions folder, so codex2 kept its own and June never looked there.
+  (let ((id "01a27abc-8e20-7700-b1a3-7a98a13280f4"))
+    (unwind-protect
+        (test-with-hc
+         (let ((task (plist-put (copy-sequence (test-task "codex")) :card nil)))
+           (test-save-session "codex" id "codex2" (plist-get task :dir))
+           (should (org-dispatch--launch task))
+           (should (equal (plist-get (car (org-dispatch--states)) :session) id))
+           (org-dispatch--edit (plist-get task :file) (plist-get task :id)
+                               (lambda () (should (string-search (concat "codex:" id "@t-new") (org-dispatch--sessions-text)))))
+           (should (org-dispatch--reopenable (cons "codex" id)))
+           ;; Only that account can resume it, and the plain launcher may pick another.
+           (should-not (org-dispatch--shared-session-p "codex" id))
+           ;; pi is given the file, so its account does not matter.
+           (test-save-session "pi" id "pi1")
+           (should (org-dispatch--shared-session-p "pi" id))
+           (test-save-session "codex" id)
+           (delete-directory (expand-file-name "~/.local/state/june/accounts") t)
+           (should (org-dispatch--shared-session-p "codex" id))))
+      (dolist (dir '("~/.codex" "~/.local/state/june/accounts")) (delete-directory (expand-file-name dir) t)))))
+
+(ert-deftest a-session-not-found-at-launch-is-never-linked-and-is-found-later ()
+  (let ((id "01a27abc-8e20-7700-b1a3-7a98a13280f5") (clock (float-time)))
+    (unwind-protect
+        (test-with-hc
+         (let ((task (plist-put (copy-sequence (test-task "codex")) :card nil)) state
+               (linked (lambda (task) (org-dispatch--edit (plist-get task :file) (plist-get task :id) #'org-dispatch--sessions-text))))
+           (let ((real (symbol-function 'float-time)))
+             (cl-letf (((symbol-function 'float-time) (lambda (&optional time) (if time (funcall real time) (setq clock (+ clock 5))))))
+               (should (org-dispatch--launch task))))
+           (setq state (car (org-dispatch--states)))
+           (should (eq (plist-get state :session-pending) 1))
+           (should-not (org-dispatch--known-session state))
+           (should (string-empty-p (or (funcall linked task) "")))
+           ;; A pass that finds none changes nothing; the worker is still this run's.
+           (setq state (org-dispatch--resolve-session state))
+           (should (eq (plist-get state :session-pending) 1))
+           (test-save-session "codex" id "codex2" (plist-get task :dir))
+           ;; The clock above ran ahead of the session's own start.
+           (org-dispatch--save-state (plist-put state :started (float-time)))
+           (org-dispatch--watch (car (org-dispatch--states)))
+           (setq state (car (org-dispatch--states)))
+           (should (equal (org-dispatch--known-session state) id))
+           (should (org-dispatch--worker state))
+           (should (string-search (concat "codex:" id "@t-new") (funcall linked task)))
+           ;; Once, however many passes follow.
+           (org-dispatch--watch state)
+           (should (= 1 (how-many-in id (funcall linked task))))))
+      (dolist (dir '("~/.local/state/june/accounts")) (delete-directory (expand-file-name dir) t)))))
+
+(defun how-many-in (needle text)
+  (1- (length (split-string text (regexp-quote needle)))))
+
+(ert-deftest a-session-whose-file-is-gone-restarts-from-the-org-record ()
+  ;; An agent asked to resume a session it does not have fails at once, or starts an empty one.
+  (dolist (agent '("claude" "codex" "pi"))
+    (dolist (dir '("~/.claude" "~/.codex" "~/.pi")) (when (file-directory-p (expand-file-name dir)) (delete-directory (expand-file-name dir) t)))
+    (test-with-hc
+     (cl-letf (((symbol-function 'org-dispatch--await-session) (lambda (state &rest _) (plist-put state :session-pending 1))))
+       (let ((task (plist-put (plist-put (copy-sequence (test-task agent t)) :agent agent) :card nil)))
+         (should (org-dispatch--launch (plist-put task :session test-session)))
+         (should-not (member test-session (test-argv)))
+         (should (string-search "fresh session" (car (last (test-argv))))))))))
+
 (ert-deftest opencode-is-not-launched ()
   ;; Jon retired OpenCode as a worker (2026-12-14): its 2.x TUI takes no model.
   (should-not (member "opencode" org-dispatch-launchable))
@@ -1377,7 +1480,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
            (test-with-command "claude" "claude"
              (make-directory dir t)
              (write-region "{}\n" nil (expand-file-name (concat test-session ".jsonl") dir))
-             (should (org-dispatch--shared-claude-session-p test-session))
+             (should (org-dispatch--shared-session-p "claude" test-session))
              (let ((task (test-task test-agent t)))
                (should (org-dispatch--launch task))
                (let ((argv (test-argv)))
@@ -1596,6 +1699,7 @@ When LOG is given, each invocation's arguments are appended there."
                                  :card '((slug . "bolt") (model . "claude-opus-5-5") (effort . "high"))))
                 (org-dispatch-nudge-after 0) (clock 1000))
            (should (org-dispatch--launch task))
+           (test-save-session "claude" (plist-get (car (org-dispatch--states)) :session))
            ;; Jon moved the worker to a space of his own; the continuation stays there.
            (test-hc "label" "t-new" "herdr.space=sp-moved")
            (cl-letf (((symbol-function 'float-time) (lambda (&rest _) (setq clock (+ clock 10))))

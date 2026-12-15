@@ -155,3 +155,37 @@ test("a Codex or agy session with no label is found by its program, from the fil
 		["t4", "Tuesday at noon."],
 	], "a program that holds no rollout finds nothing, and the program beats a stale label");
 });
+
+test("a Codex that hides its open files is found by the lock it holds, in its own account's store, past a made-up label", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const [OWN, CHILD, STALE] = ["01a27abc-8e20-7700-b1a3-7a98a13280f4", "01a27abd-0000-7000-8000-00000000c41d", "b645268c-7e00-45a3-a1dc-f2e0881f0c52"];
+	// As on cog (2026-12-15): codex2 ran before ~/.codex had sessions to share, so it keeps its own.
+	const account = join(home, ".local/state/june/accounts/codex2");
+	const day = join(account, "sessions/2026/12/15");
+	const locks = join(account, "thread-writer-locks");
+	await mkdir(day, { recursive: true });
+	await mkdir(locks);
+	const j = (o: unknown) => JSON.stringify(o) + "\n";
+	const rollout = async (id: string, words: string, meta: object) => writeFile(join(day, `rollout-2026-12-15T11-25-07-${id}.jsonl`),
+		j({ type: "session_meta", payload: { id, ...meta } }) + j({ timestamp: "2026-12-15T17:31:00Z", type: "event_msg", payload: { type: "task_complete", last_agent_message: words } }));
+	await rollout(OWN, "Ready for review on cog.", {});
+	// A subagent's rollout, written since, is not the session on the screen.
+	await rollout(CHILD, "A subagent's answer.", { parent_thread_id: OWN });
+	const { utimes } = await import("node:fs/promises");
+	await utimes(join(day, `rollout-2026-12-15T11-25-07-${OWN}.jsonl`), new Date(1_000_000), new Date(1_000_000));
+	for (const id of [OWN, CHILD]) await writeFile(join(locks, `${id}.lock`), "");
+	const { spawn } = await import("node:child_process");
+	const codex = spawn("flock", ["-F", join(locks, `${CHILD}.lock`), "flock", "-F", join(locks, `${OWN}.lock`), "sleep", "30"], { stdio: "ignore" });
+	t.after(() => { codex.kill(); });
+	await new Promise((r) => setTimeout(r, 300));
+	const asks = [{ key: "t1", agent: "codex", session: STALE, pid: codex.pid }, { key: "t2", agent: "codex", session: STALE }, { key: "t3", agent: "codex", session: OWN }];
+	const env = { PATH: process.env.PATH, HOME: home };
+	const said = parseSaid(execFileSync("sh", ["-c", SAID_SCRIPT, "sh", ...saidArgs(asks)], { encoding: "utf8", env }), new Map(asks.map((a) => [a.key, a.agent])));
+	assert.deepEqual([...said].map(([k, v]) => [k, v?.text]), [["t1", "Ready for review on cog."], ["t2", undefined], ["t3", "Ready for review on cog."]]);
+	const read = (session: string, pid?: number) => parseThread("codex", execFileSync("sh", ["-c", THREAD_SCRIPT, "sh", ...threadArgs("codex", session, pid)!], { encoding: "utf8", env }));
+	assert.equal(read(STALE, codex.pid).session, OWN);
+	assert.equal(read(STALE).missing, "file", "a session with no file says so");
+	assert.ok(!THREAD_SCRIPT.includes("'") && !SAID_SCRIPT.includes("'"), "SSH passes the scripts in single quotes");
+});
