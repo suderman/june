@@ -5,16 +5,17 @@
     android:id="@+id/agenda_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="40dp"
+    android:minHeight="48dp"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingTop="4dp"
-    android:paddingBottom="4dp">
+    android:paddingEnd="12dp">
 
     <ImageView
         android:id="@+id/agenda_state"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
-        android:layout_marginEnd="8dp"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
         android:contentDescription="Change state"
         android:scaleType="fitCenter"
         android:src="@drawable/agenda_key_empty" />
@@ -23,6 +24,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
+        android:paddingVertical="4dp"
         android:orientation="vertical">
 
         <TextView

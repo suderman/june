@@ -3,6 +3,7 @@
     android:id="@+id/agenda_section"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:paddingHorizontal="16dp"
     android:paddingTop="10dp"
     android:paddingBottom="2dp"
     android:letterSpacing="0.08"

@@ -203,7 +203,7 @@ class QuickAddActivity : ComponentActivity() {
     }
 }
 
-/** The widget's views (AgendaWidget.VIEWS), picked by tapping its title, one for each widget. */
+/** The title menu leaves the state filters to the widget's icon strip. */
 class ViewPickerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -215,7 +215,7 @@ class ViewPickerActivity : ComponentActivity() {
                 Surface {
                     androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(vertical = 12.dp).fillMaxWidth()) {
                         item { Text("Show in widget", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge) }
-                        for (view in AgendaWidget.VIEWS) item {
+                        for (view in AgendaWidget.menuViews) item {
                             Row(
                                 Modifier.fillMaxWidth().clickable { AgendaWidget.setView(this@ViewPickerActivity, widget, view.id); finish() }
                                     .padding(horizontal = 20.dp, vertical = 10.dp),

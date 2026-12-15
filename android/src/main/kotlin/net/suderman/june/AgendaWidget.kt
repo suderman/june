@@ -72,13 +72,15 @@ class AgendaWidget : AppWidgetProvider() {
         class View_(val id: String, val name: String, val about: String, val from: String = "open", val tasks: ((JSONObject) -> Boolean)? = null)
 
         private fun dated(t: JSONObject) = t.optString("scheduled").isNotEmpty() || t.optString("deadline").isNotEmpty()
-        val VIEWS = listOf(
+        val menuViews = listOf(
             View_("agenda", "Agenda", "Overdue, then the next 14 days"),
             View_("today", "Today", "What today holds"),
             View_("overdue", "Overdue", "Late deadlines and scheduled tasks"),
             View_("week", "This week", "Today and the next six days"),
             View_("open", "Open tasks", "Everything not DONE, newest-touched projects first") { true },
             View_("unscheduled", "Unscheduled", "Open tasks with no SCHEDULED or DEADLINE") { !dated(it) },
+        )
+        private val viewsById = (menuViews + listOf(
             View_("empty", "Notes", "Headings without a task state", from = "empty") { true },
             View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
             View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
@@ -86,10 +88,10 @@ class AgendaWidget : AppWidgetProvider() {
             View_("eval", "In review", "EVAL") { it.optString("state") == "EVAL" },
             View_("hold", "On hold", "HOLD") { it.optString("state") == "HOLD" },
             View_("done", "Done this week", "DONE in the last seven days, the last first", from = "done") { true },
-        )
+        )).associateBy { it.id }
 
         private fun views(context: Context) = context.getSharedPreferences("widget_views", Context.MODE_PRIVATE)
-        fun viewOf(context: Context, id: Int): View_ = VIEWS.find { it.id == views(context).getString(id.toString(), "agenda") } ?: VIEWS[0]
+        fun viewOf(context: Context, id: Int): View_ = viewsById[views(context).getString(id.toString(), "agenda")] ?: menuViews.first()
 
         fun setView(context: Context, id: Int, view: String) {
             views(context).edit().putString(id.toString(), view).apply()
@@ -166,8 +168,8 @@ class AgendaWidget : AppWidgetProvider() {
                 val active = view.id == viewId
                 if (stateKey != null) views.setImageViewResource(chipId, (if (active) PRESSED else KEYS)[stateKey] ?: KEYS.getValue(""))
                 else {
-                    views.setInt(chipId, "setBackgroundResource", if (active) R.drawable.agenda_chip_on else R.drawable.agenda_chip_off)
-                    views.setColorStateList(chipId, "setTextColor", if (active) R.color.agenda_paper else R.color.agenda_muted)
+                    views.setInt(R.id.agenda_chip_label, "setBackgroundResource", if (active) R.drawable.agenda_chip_on else R.drawable.agenda_chip_off)
+                    views.setColorStateList(R.id.agenda_chip_label, "setTextColor", if (active) R.color.agenda_paper else R.color.agenda_muted)
                 }
                 val switchIntent = Intent(context, AgendaWidget::class.java).setAction(SWITCH)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)
