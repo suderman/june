@@ -268,8 +268,12 @@ States describe the task from Jon's point of view:
 
 1. Resolve the project and read its file.
 2. Find a matching first-level thread before creating one. Mark a new thread
-   `PROG` with a concise verb-led heading, and move a matching `TODO`, `EVAL`,
-   or `HOLD` thread to `PROG`.
+   `PROG` with a concise verb-led heading. For a fix or tweak to the same
+   work, reuse the original heading, even after acceptance. Run
+   `org-edit todo FILE HEADING PROG` for a matching `TODO`, `EVAL`, `HOLD`
+   or `DONE`, and also for a temporary `PROG` with `LIVE_FROM` so it stays
+   open until you finish it. Match the requested work, not just the session.
+   A question or acknowledgment alone does not reopen completed work.
 3. Add a short `Scope` stating the outcome and important constraints.
 4. Add or update a `Checklist` early, so Jon can see the real work unfold.
    Leave out routine mechanics such as reading files or editing the Org record.

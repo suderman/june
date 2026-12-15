@@ -700,6 +700,7 @@ export function taskThreads(workers, task) {
 		if (w.session) seen.add(w.session);
 		out.push({
 			key: `${w.host}/${w.terminal}`, host: w.host, terminal: w.terminal, agent: w.agent, session: w.session ?? "",
+			followUp: task.state === "DONE" ? task.key : "",
 			who: w.rosterAgent || w.agent, label: `${w.rosterAgent || w.agent}@${w.host} · ${w.terminal}`, live: true,
 			status: w.status, working: w.status === "working", readable: THREADED.indexOf(w.agent) >= 0, link: w.herdrLink ?? "",
 			stamp: `${w.status}:${w.changedAt ?? ""}:${w.line ?? ""}:${w.said?.at ?? ""}:${w.session ?? ""}`,

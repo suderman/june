@@ -457,9 +457,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
 		const edits = options.edits ?? taskEdits;
 		// June's :live: tag on the PROG tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
-		const stopLive = options.boards === undefined || options.liveClock
-			? new LiveTags({ boards, edits: options.liveClock?.edits ?? taskEdits, log, ...(options.liveClock ? { tickMs: options.liveClock.tickMs, settleMs: options.liveClock.settleMs, now: options.liveClock.now } : {}) }).start()
+		const liveTags = options.boards === undefined || options.liveClock
+			? new LiveTags({ boards, edits: options.liveClock?.edits ?? taskEdits, log, ...(options.liveClock ? { tickMs: options.liveClock.tickMs, settleMs: options.liveClock.settleMs, now: options.liveClock.now } : {}) })
 			: undefined;
+		const stopLive = liveTags?.start();
 		// A phone's push address: the agenda changed, so its widget and reminders refresh at once (src/push.ts).
 		const pushes = new Pushes({ file: `${paths.state}/push.json`, origin: config.ntfy ? new URL(config.ntfy.url).origin : undefined, boards, log, ...(options.pushPost ? { post: options.pushPost } : {}) });
 		// How many connections have the phone app's conversation open (ntfy.ts pushes only while none does).
@@ -481,7 +482,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
-		const scope: Scope = { page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -562,7 +563,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks" | "grep">;
+type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks" | "grep">;
 	/** The runner hosts, which read their own documents, and this host's name among them. */
 	runners?: RunnerHub;
 	ownHost?: string;
@@ -864,6 +865,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// Only into the session the sheet showed: the same terminal, still running that agent.
 				const worker = (await boards().agents(5_000)).value.workers.find((w) => w.host === request.host && w.terminal === request.terminal);
 				if (worker === undefined || worker.agent !== request.agent) throw new Error("That session is no longer running there");
+				const followUp = request.followUp;
+				if (followUp && (typeof followUp.key !== "string" || followUp.session !== (worker.session ?? ""))) throw new Error("That session has changed; open the task again");
 				scope.log.info("board_say", { host: request.host, terminal: request.terminal, agent: request.agent, chars: words.length, files: files.length, device: device ?? "socket" });
 				// Files go beside the terminal first (hc put), and their paths after the words, as a picture pasted
 				// into the terminal arrives: Claude Code attaches an image by its path, and other agents can read one.
@@ -882,6 +885,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				}
 				const typed = paths.length === 0 ? words : words === "" ? paths.join("\n") : `${words}\n\n${paths.join("\n")}`;
 				await scope.boards.herdr.say(request.host, request.terminal, typed);
+				if (followUp) scope.liveTags?.followUp(worker, followUp.key);
 				send({ type: "say", requestId: request.requestId, host: request.host, terminal: request.terminal });
 				void scope.boards.agents(0).catch(() => {});
 				return;

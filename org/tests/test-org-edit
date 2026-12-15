@@ -706,6 +706,12 @@ check "the move is not logged" [ "$(grep -c '^- State' "$live_file")" = 1 ]
 run live "$live_file" id:live-1 rest >/dev/null
 check "its turn over, it is as it was" cmp -s "$live_file" "$fixture/live-before"
 check "a DONE task is left to the user" has "$(run live "$live_file" "Buy gifts" working)" "only a TODO, EVAL or HOLD"
+check "a stale follow-up cannot claim an open task" has "$(run live "$live_file" id:live-1 reopen)" "only a DONE"
+run live "$live_file" "Buy gifts" reopen >/dev/null
+check "a follow-up temporarily reopens DONE" line "$live_file" '^\* PROG Buy gifts :live:$'
+check "the old closure waits for the turn to finish" lacks_line "$live_file" '^CLOSED:'
+run live "$live_file" "Buy gifts" rest >/dev/null
+check "a reply alone preserves the original closure" cmp -s "$live_file" "$fixture/live-before"
 check "a task under review keeps its state" has "$(run live "$live_file" id:live-3 working)" "under review"
 check "working refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run live "$live_file" id:live-1 working)" "not a coding worker"
 run live "$live_file" id:live-1 working >/dev/null

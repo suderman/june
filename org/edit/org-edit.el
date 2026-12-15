@@ -16,7 +16,7 @@
 ;;   org-edit-reply     FILE HEADING JSON (who, text): the user's LOGBOOK reply
 ;;   org-edit-checkbox  FILE HEADING JSON (revision, line, text, checked): tick one checklist item
 ;;   org-edit-live      FILE HEADING on|off: June's :live: tag on a PROG task an agent session holds
-;;   org-edit-live      FILE HEADING working|rest: PROG while an agent is at a TODO, EVAL or HOLD task, then back
+;;   org-edit-live      FILE HEADING working|reopen|rest: PROG while an agent works, then back
 ;;
 ;; Task content updates use a read revision and preserve old wording in LOGBOOK.
 ;; States and dates go through Org, so CLOSED,
@@ -886,7 +886,7 @@ statistics cookies above it, as a C-c C-c on the box does."
 ;; A task an agent is at is PROG until its turn ends (Jon, 2026-12-14), though
 ;; the agent itself left it at EVAL, TODO or HOLD. June sets it (working) and,
 ;; when the turn ends with the task still as she left it, puts it back (rest):
-;; LIVE_FROM holds the state it had, and its ASKED after a space. Neither is
+;; LIVE_FROM holds the prior state and its ASKED or CLOSED stamp. Neither is
 ;; logged, since nobody decided anything, so the last report in LOGBOOK stands.
 ;; Any other state change, or an agent's own PROG, settles it and drops
 ;; LIVE_FROM.
@@ -898,30 +898,37 @@ dispatcher's, which would end the report a return to its state brings back."
          (remq 'org-dispatch--log-state org-after-todo-state-change-hook)))
     (org-todo state)))
 
-(defun org-edit--live-working ()
-  (let ((state (org-get-todo-state)) (asked (org-entry-get nil "ASKED")))
-    (unless (member state '("TODO" "EVAL" "HOLD"))
-      (error "only a TODO, EVAL or HOLD task goes to PROG with its agent"))
+(defun org-edit--live-working (reopen)
+  (let ((state (org-get-todo-state))
+        (stamp (org-entry-get nil (if reopen "CLOSED" "ASKED"))))
+    ;; A delayed ordinary turn must never undo an explicit completion.
+    (if reopen
+        (unless (equal state "DONE") (error "only a DONE task can reopen"))
+      (unless (member state '("TODO" "EVAL" "HOLD"))
+        (error "only a TODO, EVAL or HOLD task goes to PROG with its agent")))
     (when (org-dispatch--in-loop-p) (error "a task under review changes state only with its review"))
     (org-edit--quiet-todo "PROG")
-    (org-entry-put nil "LIVE_FROM" (string-join (delq nil (list state asked)) " "))
+    (when (and reopen stamp) (org-add-planning-info nil nil 'closed))
+    (org-entry-put nil "LIVE_FROM" (string-join (delq nil (list state stamp)) " "))
     (org-toggle-tag "live" 'on)))
 
 (defun org-edit--live-rest ()
   (when-let* ((from (org-entry-get nil "LIVE_FROM")))
     (when (and (equal (org-get-todo-state) "PROG")
-               (string-match "\\`\\(TODO\\|EVAL\\|HOLD\\)\\(?: \\(.+\\)\\)?\\'" from))
-      (let ((state (match-string 1 from)) (asked (match-string 2 from)))
+               (string-match "\\`\\(TODO\\|EVAL\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
+      (let ((state (match-string 1 from)) (stamp (match-string 2 from)))
         (org-edit--quiet-todo state)
-        (when asked (org-entry-put nil "ASKED" asked))))
+        (when stamp
+          (if (equal state "DONE") (org-add-planning-info 'closed stamp)
+            (org-entry-put nil "ASKED" stamp)))))
     (org-entry-delete nil "LIVE_FROM")))
 
 (defun org-edit-live ()
   "Put June's :live: tag on FILE HEADING (on), which must be in PROG, or take it off (off).
 Or set it to PROG while an agent works on it (working), and back (rest).
 One already as asked writes nothing."
-  (pcase-let ((`(,file ,heading ,turn) (org-edit--args 3 "live FILE HEADING on|off|working|rest")))
-    (unless (member turn '("on" "off" "working" "rest")) (error "live takes on or off, working or rest"))
+  (pcase-let ((`(,file ,heading ,turn) (org-edit--args 3 "live FILE HEADING on|off|working|reopen|rest")))
+    (unless (member turn '("on" "off" "working" "reopen" "rest")) (error "live takes on or off, working, reopen or rest"))
     (when (org-edit--worker-p) (error ":live: is June's, from the sessions she sees, not a coding worker's"))
     (setq file (org-edit--live-file file))
     (org-edit--at
@@ -929,7 +936,7 @@ One already as asked writes nothing."
      (lambda ()
        (let ((has (member "live" (org-get-tags nil t))))
          (cond
-          ((equal turn "working") (org-edit--live-working))
+          ((member turn '("working" "reopen")) (org-edit--live-working (equal turn "reopen")))
           ((equal turn "rest") (org-edit--live-rest))
           ((and (equal turn "on") (not has))
            (unless (equal (org-get-todo-state) "PROG") (error "only a PROG task is live"))

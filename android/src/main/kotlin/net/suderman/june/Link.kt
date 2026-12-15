@@ -537,6 +537,7 @@ class Link(private val context: Context) {
         val id = requestId()
         val op = JSONObject().put("op", "say").put("host", t.optString("host")).put("terminal", t.optString("terminal")).put("agent", t.optString("agent")).put("text", text)
         if (files.length() > 0) op.put("files", files)
+        if (t.optString("followUp").isNotEmpty()) op.put("followUp", JSONObject().put("key", t.getString("followUp")).put("session", t.optString("session")))
         if (send(op, id)) sayAsks[id] = t to done else done(false, "not connected")
     }
 

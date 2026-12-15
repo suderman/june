@@ -858,6 +858,8 @@ test("a task's sessions are its live ones, newest change first, then the ones it
 		[`bot/pi:${s3}`, "pi@bot · ended", false, false, true],
 	]);
 	assert.equal(threads[1].stamp, `done:1::9:${s1}`);
+	assert.equal(threads[1].followUp, "");
+	assert.equal(taskThreads(workers, { ...task, state: "DONE" })[1].followUp, task.key);
 	assert.equal(threads[2].link, `herdr:bot/pi:${s3}@t3`);
 	assert.deepEqual(taskThreads(undefined, { key: "x", sessions: [`herdr:kit/agy:${s1}@t1`, "herdr:kit/opencode:ses_d88d0e851ffeuEasHBqY7kvS9o@t2", `herdr:kit/hermes:0a1b2c3d-0000-4000-8000-0000000000ff@t3`] }).map((t) => [t.label, t.readable]), [["hermes@kit · ended", false], ["opencode@kit · ended", true], ["agy@kit · ended", true]], "agy and OpenCode, whose IDs are not UUIDs, are read; a harness June cannot read is not");
 	assert.deepEqual(taskThreads([], null), []);

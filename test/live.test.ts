@@ -70,6 +70,54 @@ test("a tag changes once its change has held for a minute, once, and a refusal i
 	assert.deepEqual(made.length, 2, "a session that comes back within the minute does not flap its tag");
 });
 
+test("only a delivered reply on the completed heading reopens it for that session's turn", async () => {
+	let now = 0;
+	const session = "040bd076-128e-42de-86a9-7e68de752c32";
+	const target = task("answered", "DONE", { sessions: [`herdr:kit/claude:${session}@t1`] });
+	const agenda = { tasks: tasks(target, task("other", "DONE"), task("unlinked", "DONE")) } as Agenda;
+	const w = { ...worker("other", "idle"), session };
+	const edits: string[] = [];
+	const live = new LiveTags({
+		boards: {
+			agents: async () => ({ value: { workers: [w], hosts: kit } as Agents, revision: "a", at: now }),
+			agenda: async () => ({ value: agenda, revision: "g", at: now }),
+			onChange: () => () => {}, watchAgenda: () => () => {},
+		},
+		edits: { live: async () => "ok", turn: async (t, working) => { edits.push(`${t.key}:${working}`); return "ok"; } },
+		now: () => now, log: createLogger({ sink: () => {} }),
+	});
+	const tick = async (s: number) => { now = s * 1000; await live.tick(); };
+	live.followUp(w, target.key);
+	await tick(0);
+	w.status = "working";
+	await tick(1);
+	await tick(22);
+	assert.deepEqual(edits, ["answered:true"]);
+	target.state = "PROG";
+	target.liveFrom = "DONE [2026-12-15 Tue 07:00]";
+	await tick(25);
+	await tick(50);
+	assert.deepEqual(edits, ["answered:true"], "the shared session is still working on the selected task");
+	w.status = "idle";
+	await tick(51);
+	await tick(72);
+	assert.deepEqual(edits, ["answered:true", "answered:false"]);
+	target.state = "DONE";
+	delete target.liveFrom;
+	w.status = "working";
+	await tick(80);
+	await tick(300);
+	assert.equal(edits.length, 2, "another turn in the same terminal is not a new reply");
+	live.followUp(w, "unlinked");
+	await tick(301);
+	await tick(325);
+	live.followUp(w, target.key);
+	w.session = "replacement";
+	await tick(330);
+	await tick(360);
+	assert.equal(edits.length, 2, "unrelated headings and replacement sessions cannot reopen the task");
+});
+
 test("a task an agent is at is PROG until its turn ends, then what it was, unless the agent said otherwise", async () => {
 	let now = 0;
 	let list: Task[] = [];

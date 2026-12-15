@@ -8,7 +8,7 @@
 // always be PROG until it finishes its turn"): words typed to the session of a task in EVAL start a turn that nothing
 // else moves the task for. When the turn ends with the task still as June set it, it goes back to the state it had; an
 // agent that set a state of its own has settled that. Org logs neither (org-edit live working|rest).
-import type { Agenda, Agents, Task } from "./board.ts";
+import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Logger } from "./runtime.ts";
 
 type Held<T> = { value: T; revision: string; at: number };
@@ -43,7 +43,7 @@ export function liveChanges(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, 
 	return out;
 }
 
-/** The states June takes a task from while an agent is at it: not DONE, which is the user's word, nor AUTO, the dispatcher's. */
+/** A session link alone never reopens DONE. Only a reply from that task's page can do that. */
 const FROM = new Set(["TODO", "EVAL", "HOLD"]);
 
 /**
@@ -56,6 +56,8 @@ type Turn = { state: string; since: number; seen: boolean; asked?: number };
 export class LiveTags {
 	readonly #o: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs: number; tickMs: number; turnMs: number; lateMs: number; now: () => number };
 	readonly #turns = new Map<string, Turn>();
+	readonly #replies = new Map<string, { key: string; session?: string; expires: number; phase: "waiting" | "working" | "reopened" }>();
+
 	/** Tasks to put back, since when, and whether it was asked for. */
 	readonly #rests = new Map<string, { since: number; asked?: number }>();
 	/** The sessions in a turn when she last looked; undefined before the first look. */
@@ -71,6 +73,11 @@ export class LiveTags {
 
 	constructor(options: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs?: number; tickMs?: number; /** How long a turn runs before its task goes to PROG, and is over before it goes back. */ turnMs?: number; /** The same for a state set while the turn ran. */ lateMs?: number; now?: () => number }) {
 		this.#o = { settleMs: 60_000, tickMs: 60_000, turnMs: 20_000, lateMs: 180_000, now: Date.now, ...options };
+	}
+
+	/** Only called after hc accepted the reply. Wait for work, not just an open terminal. */
+	followUp(worker: Worker, key: string): void {
+		this.#replies.set(`${worker.host}|${worker.terminal}`, { key, session: worker.session, expires: this.#o.now() + 60_000, phase: "waiting" });
 	}
 
 	/** Look every tickMs, and whenever the boards change, until the returned function is called. */
@@ -90,23 +97,56 @@ export class LiveTags {
 
 	/** One look: the sessions (at most a little under a tick old, or as they are after a change) against the tags and states. */
 	tick(maxAgeMs = this.#o.tickMs - 10_000): Promise<void> {
-		return (this.#running ??= (async () => {
+		this.#running ??= (async () => {
 			try {
 				const agents = (await this.#o.boards.agents(maxAgeMs)).value;
 				const agenda = (await this.#o.boards.agenda()).value;
-				await this.#turn(agenda, agents);
-				await this.#apply(liveChanges(agenda, agents));
+				const { workers, replies } = this.#targets(agenda, agents.workers);
+				const active = { workers, hosts: agents.hosts };
+				await this.#turn(agenda, active, replies);
+				await this.#apply(liveChanges(agenda, active));
 			} catch (error) {
 				this.#o.log.warn("live_tags_failed", { error: (error as Error).message });
 			} finally {
 				this.#running = undefined;
 			}
-		})());
+		})();
+		return this.#running;
+	}
+
+	/** A session can be linked from several headings. Bind a delivered reply to just one turn. */
+	#targets(agenda: Agenda, current: Worker[]) {
+		const replies = new Set<string>();
+		const workers = current.slice();
+		for (const [address, reply] of this.#replies) {
+			const i = workers.findIndex((w) => `${w.host}|${w.terminal}` === address && w.session === reply.session);
+			const w = workers[i];
+			const task = agenda.tasks[reply.key];
+			const linked = w?.session && task?.sessions.some((link) => link.split("@")[0] === `herdr:${w.host}/${w.agent}:${w.session}`);
+			const waiting = reply.phase === "waiting";
+			if (!w || !task || (w.taskKey !== reply.key && !linked) ||
+				(waiting && this.#o.now() >= reply.expires) ||
+				(!waiting && w.status !== "working" && w.status !== "blocked")) {
+				this.#replies.delete(address);
+				continue;
+			}
+			if (task.state === "PROG" && !waiting) reply.phase = "reopened";
+			else if (task.state !== "DONE" || reply.phase === "reopened") {
+				this.#replies.delete(address);
+				continue;
+			}
+			if (waiting && w.status !== "working") continue;
+			if (waiting) reply.phase = "working";
+			if (reply.phase === "working") replies.add(reply.key);
+			workers[i] = { ...w, taskKey: reply.key };
+		}
+		return { workers, replies };
 	}
 
 	/** PROG for the tasks agents are at, and back once their turns are over. */
-	async #turn(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, "workers" | "hosts">): Promise<void> {
+	async #turn(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, "workers" | "hosts">, replies: Set<string>): Promise<void> {
 		const now = this.#o.now();
+		const name = (w: Worker) => `${w.host}|${w.terminal}`;
 		const at = (status: string[]) => new Set(agents.workers.filter((w) => w.taskKey !== undefined && status.includes(w.status)).map((w) => w.taskKey!));
 		const working = at(["working"]);
 		// A session waiting on its own permission dialog is still in its turn.
@@ -114,7 +154,6 @@ export class LiveTags {
 		const down = new Set(agents.hosts.filter((h) => !h.ok).map((h) => h.host));
 		// A task whose session she saw at rest, and now at work, is at the start of its turn. One session may be linked
 		// from several tasks, and turns to another as it finishes one: that is the same turn.
-		const name = (w: Agents["workers"][number]) => `${w.host}|${w.terminal}`;
 		const before = this.#sessions;
 		this.#sessions = new Set(agents.workers.filter((w) => w.status === "working" || w.status === "blocked").map(name));
 		const began = (key: string) => before !== undefined && !agents.workers.some((w) => w.taskKey === key && w.status === "working" && before.has(name(w)));
@@ -139,9 +178,12 @@ export class LiveTags {
 			if (!task) continue;
 			const state = task.state ?? "";
 			let turn = this.#turns.get(key);
-			if (turn === undefined || turn.state !== state) this.#turns.set(key, (turn = { state, since: now, seen: turn === undefined && began(key) }));
-			if (!FROM.has(state) || task.protected || task.devReview || task.reviewPhase !== undefined || task.reviewParent !== undefined) continue;
-			if (due(turn.since, turn.seen ? this.#o.turnMs : this.#o.lateMs)) await edit(task, true, turn);
+			if (turn === undefined || turn.state !== state) {
+				turn = { state, since: now, seen: turn === undefined && began(key) };
+				this.#turns.set(key, turn);
+			}
+			if ((!FROM.has(state) && !replies.has(key)) || task.protected || task.devReview || task.reviewPhase !== undefined || task.reviewParent !== undefined) continue;
+			if (due(turn.since, turn.seen || replies.has(key) ? this.#o.turnMs : this.#o.lateMs)) await edit(task, true, turn);
 		}
 		const over = Object.values(agenda.tasks).filter((t) => t.liveFrom !== undefined && !t.protected && (t.state !== "PROG" || !busy.has(t.key)) &&
 			// Its session is on a host out of reach, so whether its turn is over cannot be seen.
@@ -150,7 +192,10 @@ export class LiveTags {
 		for (const key of [...this.#rests.keys()]) if (!keys.has(key)) this.#rests.delete(key);
 		for (const task of over) {
 			let rest = this.#rests.get(task.key);
-			if (rest === undefined) this.#rests.set(task.key, (rest = { since: now }));
+			if (rest === undefined) {
+				rest = { since: now };
+				this.#rests.set(task.key, rest);
+			}
 			if (due(rest.since, this.#o.turnMs)) await edit(task, false, rest);
 		}
 		// Looked at again as soon as one is due, rather than a minute on.

@@ -1394,6 +1394,7 @@ ShellRoot {
     if (!threadSupported || !t || !t.live) { done(false, "answering a session needs a connection to a newer June"); return; }
     const id = rid();
     const request = { op: "say", requestId: id, host: t.host, terminal: t.terminal, agent: t.agent, text: text };
+    if (t.followUp) request.followUp = { key: t.followUp, session: t.session };
     if ((files ?? []).length > 0) request.files = files;
     if (!send(request)) { done(false, "not connected"); return; }
     const a = Object.assign({}, sayAsks); a[id] = { t: t, done: done }; sayAsks = a;

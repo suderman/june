@@ -25,7 +25,7 @@ set -euo pipefail
 #   org-edit archive FILE HEADING               the user's: a DONE task to the archive.org beside FILE
 #   org-edit restore ARCHIVE HEADING            the user's: an archived task back to the file it came from
 #   org-edit live FILE HEADING on|off           June's :live: tag on a PROG task an agent session holds
-#   org-edit live FILE HEADING working|rest     June's: PROG while an agent is at a TODO, EVAL or HOLD task, then back
+#   org-edit live FILE HEADING working|reopen|rest  PROG during work or a follow-up on DONE, then back
 #   org-edit queue-task FILE JSON               queue with a request key and optional SCHEDULED
 #   org-edit add-task|add-heading|add-note FILE JSON   capture with a request key
 #   org-edit create-project JSON                 create a project keyed by its destination
