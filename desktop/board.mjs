@@ -142,7 +142,7 @@ export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "ev
  * last seven days).
  */
 // NONE picks headings without a keyword. An empty pick clears the filter.
-const DESK_LISTS = [["NONE", "NO STATE", "empty"], LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
+const DESK_LISTS = [["NONE", "NO STATE", "none"], LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
 /** How many of a state's tasks the open lens shows before "all N ›". */
 const PREVIEW = 3;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */

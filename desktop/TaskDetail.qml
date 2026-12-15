@@ -1396,7 +1396,7 @@ Item {
                 wrapMode: Text.Wrap
                 color: Theme.surfaceMuted
                 text: page.locked ? (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here."
-                  : page.orgState === "" ? "A plain heading. A state puts it on your lists; NO STATE takes it off again."
+                  : page.orgState === "" ? "NONE removes the task keyword and keeps the heading."
                   : page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first."
                   : page.orgState === "PROG" ? "Running. Moving it does not stop the worker."
                   : "AUTO hands it to a clanker, so it goes through Assigned."

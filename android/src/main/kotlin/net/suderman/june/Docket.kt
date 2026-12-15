@@ -958,7 +958,7 @@ internal fun TaskDocket(
                                 Text(
                                     when {
                                         locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."
-                                        state.isEmpty() -> "A plain heading. A state puts it on your lists; NO STATE takes it off again."
+                                        state.isEmpty() -> "NONE removes the task keyword and keeps the heading."
                                         state == "AUTO" -> "Queued. To change who runs it, move it to TODO first."
                                         state == "PROG" -> "Running. Moving it does not stop the worker."
                                         else -> "AUTO hands it to a clanker, so it goes through Assigned."
