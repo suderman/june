@@ -492,7 +492,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
     boardsShown[0] = boards
     val shelfSpace by androidx.compose.animation.core.animateDpAsState(
-        if (boards && shelf.gathered.isNotEmpty()) ShelfHeight else 0.dp,
+        if (boards && shelf.tickets.isNotEmpty()) ShelfHeight else 0.dp,
         androidx.compose.animation.core.tween(120), label = "Task shelf",
     )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime

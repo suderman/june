@@ -580,7 +580,6 @@ internal fun TaskDocket(
     val t = p.type
     val context = LocalContext.current
     val shelf = LocalTaskShelf.current
-    val ticket = shelf.current
     val sheetPull = LocalSheetPull.current
     if (d == null) {
         Row(modifier.padding(8.dp)) {
@@ -895,7 +894,7 @@ internal fun TaskDocket(
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
-                                    if (p.console || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380) docket else "№ $docket",
+                                    if (p.console) docket else "№ $docket",
                                     Modifier.weight(1f, fill = false).heightIn(min = 44.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
                                         .clickable {
                                             if (id.isNotEmpty()) copy(context, "ID", id)
@@ -903,10 +902,6 @@ internal fun TaskDocket(
                                         }.padding(horizontal = 3.dp, vertical = 14.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
                                 )
-                                val lowered = ticket != null && ticket.top > 0f
-                                ShelfButton(if (lowered) "Full height" else "Half height", if (lowered) "⌃" else "⌄") {
-                                    ticket?.resize(if (lowered) 0f else 0.5f)
-                                }
                                 ShelfButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
                             }
                         }

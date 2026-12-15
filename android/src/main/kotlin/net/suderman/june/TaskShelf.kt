@@ -1,18 +1,22 @@
 package net.suderman.june
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -24,12 +28,19 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 // Only the foreground sheet participates in navigation. The other tickets are local to this conversation.
 internal class Ticket(key: String, var source: String, var from: String) {
@@ -63,7 +74,8 @@ internal class TaskShelf(private val nav: Nav) {
     var pressedAt = 0L
     val source get() = sources.firstOrNull { !nav.parts[it].isNullOrEmpty() }
     val active get() = source?.let { nav.parts[it] }
-    val gathered get() = tickets.filter { it.key != active }
+    var returning by mutableStateOf<Ticket?>(null)
+        private set
     val current get() = tickets.firstOrNull { it.key == active }
 
     fun leavePage() {
@@ -77,6 +89,15 @@ internal class TaskShelf(private val nav: Nav) {
     }
 
     fun minimize() {
+        returning = current
+        detach()
+    }
+
+    fun returned(ticket: Ticket) {
+        if (returning === ticket) returning = null
+    }
+
+    private fun detach() {
         val part = source ?: return
         current?.let {
             it.view = nav.parts[part + "View"] ?: it.tabs.at
@@ -93,8 +114,9 @@ internal class TaskShelf(private val nav: Nav) {
     fun open(key: String, part: String, from: String = "") {
         if (key.isEmpty()) return
         overview = false
+        returning = null
         if (key == active && current != null) return
-        minimize()
+        detach()
         val ticket = tickets.find { it.key == key } ?: Ticket(key, part, from).also { tickets.add(it) }
         ticket.source = part
         nav.parts[part] = key
@@ -116,7 +138,8 @@ internal class TaskShelf(private val nav: Nav) {
     }
 
     fun dismiss(ticket: Ticket) {
-        if (ticket === current) minimize()
+        returned(ticket)
+        if (ticket === current) detach()
         tickets.remove(ticket)
         if (tickets.isEmpty()) overview = false
     }
@@ -154,39 +177,117 @@ internal fun ShelfButton(label: String, glyph: String, action: () -> Unit) {
 }
 
 @Composable
-private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, dismiss: () -> Unit) {
+private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, modifier: Modifier, dismiss: () -> Unit) {
     val p = LocalPalette.current
     val task = link.task(ticket.key)
     val state = task?.optString("state").orEmpty()
     val attention = state == "EVAL" || task?.optString("asked").orEmpty() !in listOf("", "false", "null")
+    val active = shelf.current === ticket
+    val edge = if (active || attention) p.accent else p.rule
     Row(
-        (if (shelf.overview) Modifier.fillMaxWidth() else Modifier.width(200.dp))
-            .background(p.surface, p.corner(10.dp)).border(1.dp, if (attention) p.accent else p.rule, p.corner(10.dp)),
+        modifier.then(if (shelf.overview) Modifier.fillMaxWidth() else Modifier.width(200.dp))
+            .background(if (active) p.accent.copy(alpha = 0.12f) else p.surface, p.corner(10.dp))
+            .border(if (active) 2.dp else 1.dp, edge, p.corner(10.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f).height(48.dp).combinedClickable(
-            onClick = { shelf.open(ticket.key, ticket.source) },
-            onLongClickLabel = "Preview at half height",
-            onLongClick = { shelf.peek(ticket.key, ticket.source) },
-        ).padding(start = 8.dp),
+        Row(Modifier.weight(1f).height(48.dp).semantics {
+            selected = active
+            customActions = buildList {
+                if (shelf.tickets.firstOrNull() !== ticket) add(CustomAccessibilityAction("Move earlier") { shelf.move(ticket, -1); true })
+                if (shelf.tickets.lastOrNull() !== ticket) add(CustomAccessibilityAction("Move later") { shelf.move(ticket, 1); true })
+            }
+        }.clickable {
+            if (active && !shelf.overview) shelf.minimize() else shelf.open(ticket.key, ticket.source)
+        }.padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StateKey(state)
             Text(task?.optString("title") ?: "Task unavailable", style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (shelf.overview) {
-            ShelfButton("Move earlier", "↑") { shelf.move(ticket, -1) }
-            ShelfButton("Move later", "↓") { shelf.move(ticket, 1) }
-        }
         ShelfButton("Dismiss", "×", dismiss)
     }
+}
+
+// Track the finger in list coordinates so moving a keyed row never resets the gesture.
+@Composable
+private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, modifier: Modifier, dismiss: (Ticket) -> Unit) {
+    val vertical = shelf.overview
+    val haptic = LocalHapticFeedback.current
+    var held by remember(vertical) { mutableStateOf<Ticket?>(null) }
+    var center by remember { mutableFloatStateOf(0f) }
+    fun Offset.axis() = if (vertical) y else x
+    fun reorder() {
+        val item = held ?: return
+        val target = state.layoutInfo.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - center) } ?: return
+        val index = shelf.tickets.indexOf(item)
+        if (index < 0 || index == target.index) return
+        val first = state.firstVisibleItemIndex
+        val offset = state.firstVisibleItemScrollOffset
+        shelf.move(item, target.index - index)
+        // Keep the viewport fixed even when the first visible item changes places.
+        state.requestScrollToItem(first, offset)
+    }
+    val drag = modifier.pointerInput(vertical, state) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            val info = state.layoutInfo.visibleItemsInfo.firstOrNull {
+                press.position.axis() in it.offset.toFloat()..(it.offset + it.size).toFloat()
+            } ?: return@awaitEachGesture
+            held = shelf.tickets.getOrNull(info.index) ?: return@awaitEachGesture
+            center = info.offset + info.size / 2f
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            try {
+                // Once held, consume even a fast first move before the lazy list can start scrolling.
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == press.id } ?: break
+                    val delta = change.positionChange().axis()
+                    change.consume()
+                    if (!change.pressed) break
+                    center += delta
+                    reorder()
+                }
+            } finally {
+                held = null
+            }
+        }
+    }
+    val edge = with(LocalDensity.current) { 24.dp.toPx() }
+    LaunchedEffect(held) {
+        while (held != null) {
+            withFrameNanos { }
+            val end = state.layoutInfo.viewportEndOffset
+            val step = when {
+                center < edge -> -edge
+                center > end - edge -> edge
+                else -> 0f
+            }
+            if (step != 0f && state.scrollBy(step / 3) != 0f) reorder()
+        }
+    }
+    val rows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        items(shelf.tickets, key = { it.key }) { item ->
+            val moving = held === item
+            val placement = if (!moving) Modifier.animateItem(placementSpec = tween(120)) else Modifier.zIndex(1f).graphicsLayer {
+                val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.key }
+                val delta = if (info == null) 0f else center - info.offset - info.size / 2f
+                if (vertical) translationY = delta else translationX = delta
+                alpha = 0.86f
+            }
+            ShelfItem(link, shelf, item, placement) { dismiss(item) }
+        }
+    }
+    if (vertical) LazyColumn(drag.heightIn(max = 440.dp), state, verticalArrangement = Arrangement.spacedBy(4.dp), content = rows)
+    else LazyRow(drag, state, horizontalArrangement = Arrangement.spacedBy(6.dp), content = rows)
 }
 
 @Composable
 internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf: TaskShelf, shelfSpace: Dp, terminal: (String) -> Unit) {
     val p = LocalPalette.current
     val saved = rememberSaveableStateHolder()
-    val ticket = shelf.current
+    val strip = rememberLazyListState()
+    val overview = rememberLazyListState()
     val active = shelf.active
+    val ticket = shelf.current
     // History can restore a task directly, without a tap on its row.
     LaunchedEffect(active, shelf.source) {
         val source = shelf.source ?: return@LaunchedEffect
@@ -197,9 +298,11 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
         saved.removeState(PageSlots.of(item.key))
         shelf.dismiss(item)
     }
-    val others = shelf.gathered
+    val displayed = ticket ?: shelf.returning?.takeIf { active == null }
     Box(Modifier.fillMaxSize()) {
-        if (ticket != null) key(PageSlots.of(ticket.key)) {
+        if (displayed != null) key(PageSlots.of(displayed.key)) {
+            val ticket = displayed
+            val returning = ticket === shelf.returning
             val source = shelf.source ?: ticket.source
             val order = shelf.orders[source].orEmpty()
             fun neighbor(delta: Int) = flipTarget(order, ticket.key, delta) { link.task(it) != null }
@@ -212,7 +315,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 }
                 next != null
             }
-            BackHandler {
+            BackHandler(enabled = !returning) {
                 shelf.back()
             }
             val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -242,10 +345,25 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 val origin = remember(ticket) {
                     shelf.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - shelf.pressedAt < 850 }
                 }
-                var shown by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { shown = true }
-                val enter by animateFloatAsState(if (shown) 1f else 0f, tween(130), label = "Open sheet")
+                val progress = remember { Animatable(0f) }
+                var destination by remember { mutableStateOf(Offset.Zero) }
+                LaunchedEffect(returning) {
+                    if (!returning) {
+                        progress.animateTo(1f, tween(130))
+                    } else {
+                        val index = shelf.tickets.indexOf(ticket)
+                        if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.key == ticket.key }) strip.scrollToItem(index)
+                        val chip = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.key == ticket.key }
+                        destination = Offset(with(density) { 8.dp.toPx() } + (chip?.let { it.offset + it.size / 2f } ?: 0f),
+                            with(density) { -shelfSpace.toPx() / 2 - offset.toPx() })
+                        progress.animateTo(0f, tween(155))
+                        shelf.returned(ticket)
+                    }
+                }
                 Column(Modifier.fillMaxSize().padding(top = offset).graphicsLayer {
+                    val enter = progress.value
+                    translationX = 0f
+                    translationY = 0f
                     alpha = enter
                     transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
                         (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
@@ -253,7 +371,13 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     )
                     scaleX = 0.78f + enter * 0.22f
                     scaleY = scaleX
-                    if (dragging) translationY = (position - lowest).coerceAtLeast(0f) * 0.35f
+                    if (returning) {
+                        transformOrigin = TransformOrigin.Center
+                        scaleX = 0.12f + 0.88f * enter
+                        scaleY = scaleX
+                        translationX = (destination.x - size.width / 2) * (1 - enter)
+                        translationY = (destination.y - size.height / 2) * (1 - enter)
+                    } else if (dragging) translationY = (position - lowest).coerceAtLeast(0f) * 0.35f
                 }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
@@ -264,15 +388,11 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 }
             }
         }
-        if (others.isNotEmpty() || shelf.overview) {
+        if (shelf.tickets.isNotEmpty()) {
             BackHandler(enabled = shelf.overview) { shelf.overview = false }
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
-                if (shelf.overview) LazyColumn(Modifier.weight(1f).heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(shelf.tickets, key = { it.key }) { item -> ShelfItem(link, shelf, item) { dismiss(item) } }
-                } else LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(others, key = { it.key }) { item -> ShelfItem(link, shelf, item) { dismiss(item) } }
-                }
-                ShelfButton("All open tasks", if (shelf.overview) "⌄" else "≡ ${shelf.tickets.size}") { shelf.overview = !shelf.overview }
+                ShelfList(link, shelf, if (shelf.overview) overview else strip, Modifier.weight(1f), ::dismiss)
+                ShelfButton(if (shelf.overview) "Collapse tasks" else "All open tasks", "≡ ${shelf.tickets.size}") { shelf.overview = !shelf.overview }
             }
         }
         DoneFlash(link, active.orEmpty())

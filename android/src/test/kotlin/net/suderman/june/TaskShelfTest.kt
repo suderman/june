@@ -15,7 +15,7 @@ class TaskShelfTest {
         assertFalse(ticket.tabs.fold.startCompact)
         shelf.leavePage()
         assertNull(shelf.active)
-        assertSame(ticket, shelf.gathered.single())
+        assertSame(ticket, shelf.tickets.single())
         shelf.open("new", "floorTask")
         assertSame(ticket, shelf.current)
     }
@@ -29,11 +29,16 @@ class TaskShelfTest {
         nav.parts["floorTaskDocs"] = "notes"
         a.resize(0.27f)
         shelf.open("b", "deskTask")
-        assertEquals(listOf(a), shelf.gathered)
+        assertEquals(listOf("a", "b"), shelf.tickets.map { it.key })
+        val b = shelf.current!!
         assertEquals(mapOf("deskTask" to "b"), nav.parts.toMap())
         shelf.minimize()
         assertTrue(nav.parts.isEmpty())
+        assertSame(b, shelf.returning)
+        assertEquals(listOf(a, b), shelf.tickets.toList())
         shelf.open("a", "terminalTask")
+        shelf.returned(b)
+        assertNull(shelf.returning)
         assertSame(a, shelf.current)
         assertEquals("task", nav.parts["terminalTaskView"])
         assertEquals("notes", nav.parts["terminalTaskDocs"])
@@ -49,5 +54,20 @@ class TaskShelfTest {
         shelf.dismiss(shelf.current!!)
         assertTrue(shelf.tickets.isEmpty())
         assertTrue(nav.parts.isEmpty())
+        assertNull(shelf.returning)
+    }
+
+    @Test fun reorderPreservesActiveTicketAndMinimizingKeepsItsSlot() {
+        val shelf = TaskShelf(Nav())
+        for (key in listOf("a", "b", "c")) shelf.open(key, "deskTask")
+        val active = shelf.current!!
+        shelf.move(active, -2)
+        assertSame(active, shelf.current)
+        shelf.minimize()
+        assertEquals(listOf("c", "a", "b"), shelf.tickets.map { it.key })
+        shelf.returned(active)
+        assertNull(shelf.returning)
+        shelf.open("c", "deskTask")
+        assertSame(active, shelf.tickets.first())
     }
 }
