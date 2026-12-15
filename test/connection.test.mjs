@@ -1213,6 +1213,14 @@ Item {
  property var agents: navItems
  function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
  function fetchHeading(k) {}
+ property string stored: ""
+ function taskShelfFile(inWindow) { return root }
+ function text() { return stored }
+ function setText(value) { stored=value }
+ Component {
+  id: restart
+  TaskWorkspace { anchors.fill: parent; wide: true; shell: root; terminal: root; floorBoard: root; deskBoard: root }
+ }
  MouseArea { anchors.fill: parent; onClicked: w.open("a","desk") }
  TaskWorkspace {
   id: w; anchors.fill: parent; wide: width > 950; shell: root; terminal: root; deskBoard: root; floorBoard: root
@@ -1449,11 +1457,33 @@ Item {
     compare(w.cards.length,1);
     w.dismiss(b);
     compare(w.cards.length,0)
+    compare(root.stored.trim(),"[]")
     w.open("a","desk",true);
     verify(w.peek.visible);
+    compare(root.stored.trim(),"[]")
     compare(shelf.count,0)
     w.endPeek();
     compare(w.cards.length,0)
+    wait(180)
+    const one=w.open("a","desk"), two=w.open("b","floor")
+    w.minimize(one,false)
+    w.reorder(two,one)
+    root.taskNotice={from:"b",key:"id:b"}
+    const saved=root.stored
+    const restored=restart.createObject(root)
+    compare(restored.cards.length,2)
+    compare(restored.cards[0].key,"id:b")
+    compare(restored.cards[0].source,"floor")
+    compare(restored.cards[1].key,"a")
+    compare(restored.cards[1].source,"desk")
+    verify(restored.cards.every(c=>c.minimized && !c.visible))
+    compare(restored.current,null)
+    compare(root.stored,saved)
+    restored.dismiss(restored.cards[0])
+    compare(JSON.parse(root.stored).length,1)
+    restored.destroy()
+    w.dismiss(one)
+    w.dismiss(two)
     wait(180)
     for(let i=0;i<11;i++) w.open("extra-"+i,"floor")
     wait(180)

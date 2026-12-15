@@ -15,6 +15,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -879,18 +881,23 @@ internal fun TaskDocket(
             FoldingTicket(
                 fold,
                 band = {
+                    val partial = shelf.current?.takeIf { it.top > 0f }
+                    val expand: (() -> Unit)? = partial?.let { { it.resize(0f) } }
+                    val taps = if (expand == null) Modifier else Modifier.pointerInput(partial) {
+                        detectTapGestures(onDoubleTap = { expand() })
+                    }
                     // Project and tags on the left, task number on the right.
                     Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { dx += it }, Orientation.Horizontal,
                         onDragStopped = {
                             if (kotlin.math.abs(dx) > swipe) shelf.cycle(if (dx < 0) 1 else -1)
                             dx = 0f
                         })) {
-                        Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
                                 Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Grabber({ shelf.minimize() }, Modifier.width(52.dp), "Minimize")
+                            Grabber({ shelf.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(

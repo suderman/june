@@ -2,6 +2,7 @@ package net.suderman.june
 
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -73,9 +74,36 @@ internal class Ticket(key: String, var source: String, var from: String) {
     }
 }
 
-internal class TaskShelf(private val nav: Nav) {
+internal class TaskShelf(private val nav: Nav, saved: String = "", private val save: (String) -> Unit = {}) {
     private val sources = listOf("floorTask", "deskTask", "terminalTask")
     val tickets = mutableStateListOf<Ticket>()
+    // Restore the strip without navigating, marking anything read, or needing the boards online.
+    init {
+        val rows = runCatching { JSONArray(saved) }.getOrNull()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until (rows?.length() ?: 0)) {
+            val row = rows?.optJSONArray(i) ?: continue
+            val key = row.opt(0) as? String ?: continue
+            val part = row.opt(1) as? String ?: continue
+            if (key.isNotBlank() && part in sources && seen.add(key)) tickets.add(Ticket(key, part, "reopen"))
+        }
+    }
+
+    private fun persist() {
+        val rows = JSONArray()
+        tickets.forEach { rows.put(JSONArray().put(it.key).put(it.source)) }
+        save(rows.toString())
+    }
+
+    fun include(key: String, part: String, from: String): Ticket {
+        val ticket = tickets.find { it.key == key }
+        if (ticket != null && ticket.source == part) return ticket
+        val result = ticket ?: Ticket(key, part, from).also { tickets.add(it) }
+        result.source = part
+        persist()
+        return result
+    }
+
     val orders = mutableStateMapOf<String, List<String>>()
     var overview by mutableStateOf(false)
     var lastPress: Offset? = null
@@ -125,8 +153,7 @@ internal class TaskShelf(private val nav: Nav) {
         returning = null
         if (key == active && current != null) return
         detach()
-        val ticket = tickets.find { it.key == key } ?: Ticket(key, part, from).also { tickets.add(it) }
-        ticket.source = part
+        val ticket = include(key, part, from)
         nav.parts[part] = key
         if (ticket.view.isNotEmpty()) nav.parts[part + "View"] = ticket.view
         if (ticket.docs.isNotEmpty()) nav.parts[part + "Docs"] = ticket.docs
@@ -143,18 +170,22 @@ internal class TaskShelf(private val nav: Nav) {
         source?.takeIf { active == old }?.let { nav.parts[it] = new }
         tickets.removeAll { it.key == new }
         ticket.key = new
+        persist()
     }
 
     fun dismiss(ticket: Ticket) {
         returned(ticket)
         if (ticket === current) detach()
-        tickets.remove(ticket)
+        if (tickets.remove(ticket)) persist()
         if (tickets.isEmpty()) overview = false
     }
 
     fun move(ticket: Ticket, delta: Int) {
         val index = tickets.indexOf(ticket)
-        if (index >= 0 && index + delta in tickets.indices) tickets.add(index + delta, tickets.removeAt(index))
+        if (index >= 0 && index + delta in tickets.indices) {
+            tickets.add(index + delta, tickets.removeAt(index))
+            persist()
+        }
     }
 
     fun cycle(delta: Int): Boolean {
@@ -304,7 +335,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
     // History can restore a task directly, without a tap on its row.
     LaunchedEffect(active, shelf.source) {
         val source = shelf.source ?: return@LaunchedEffect
-        if (active != null && ticket == null) shelf.tickets.add(Ticket(active, source, "reopen"))
+        if (active != null && ticket == null) shelf.include(active, source, "reopen")
     }
     LaunchedEffect(link.taskMoved) { shelf.moved(link.taskMoved.first, link.taskMoved.second) }
     val scope = rememberCoroutineScope()

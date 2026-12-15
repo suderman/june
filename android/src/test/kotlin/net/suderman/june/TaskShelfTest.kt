@@ -4,6 +4,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TaskShelfTest {
+    @Test fun reopenInSavedOrderWithoutTakingFocusOrReopeningClosedTickets() {
+        var saved = ""
+        fun restart() = TaskShelf(Nav(), saved) { saved = it }
+        val shelf = restart()
+        shelf.open("a", "floorTask")
+        shelf.minimize()
+        shelf.open("b", "deskTask")
+        shelf.move(shelf.current!!, -1)
+        shelf.moved("a", "id:a")
+        shelf.open("id:a", "terminalTask")
+        val restored = restart()
+        assertNull(restored.active)
+        assertEquals(listOf("b", "id:a"), restored.tickets.map { it.key })
+        assertEquals(listOf("deskTask", "terminalTask"), restored.tickets.map { it.source })
+        restored.dismiss(restored.tickets.first())
+        assertEquals("id:a", restart().tickets.single().key)
+        restored.dismiss(restored.tickets.single())
+        assertTrue(restart().tickets.isEmpty())
+    }
+
+    @Test fun skipDamagedAndDuplicateSavedTickets() {
+        assertTrue(TaskShelf(Nav(), "broken").tickets.isEmpty())
+        val saved = """[null,["","deskTask"],["a","invalid"],["a","deskTask"],["a","floorTask"]]"""
+        assertEquals("deskTask", TaskShelf(Nav(), saved).tickets.single().source)
+    }
+
     @Test fun previewKeepsATaskHandyAcrossTabsAndRestoresItsHeader() {
         val shelf = TaskShelf(Nav())
         shelf.peek("new", "deskTask")

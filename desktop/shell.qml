@@ -491,6 +491,22 @@ ShellRoot {
     terminalFontSize = size;
     terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
   }
+  // The overlay and the ordinary window have independent taskbars.
+  component ShelfFile: FileView {
+    __printErrors: false
+    blockLoading: true
+    atomicWrites: true
+  }
+  ShelfFile { id: windowShelf }
+  ShelfFile { id: overlayShelf }
+  function taskShelfFile(inWindow) {
+    const owner = pairingKey();
+    if (!owner) return null;
+    const file = inWindow ? windowShelf : overlayShelf;
+    const base = Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state";
+    file.path = base + "/june-desktop/tasks-" + (inWindow ? "window-" : "overlay-") + owner + ".json";
+    return file;
+  }
   // The sections the user left open on each task's desk (TaskDetail), by task then section key; kept across restarts,
   // for the 200 tasks touched last.
   property var openSections: ({})

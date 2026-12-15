@@ -242,7 +242,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val leave = LocalLeave.current
     // Where the full screen has been (Nav.kt), whose parts hold what makes a place; the assistant sheet's own, unused.
     val places = LocalNav.current ?: remember { Nav() }
-    val shelf = remember(places) { TaskShelf(places) }
+    val shelf = remember(places, fromSheet) {
+        val pairing = if (fromSheet) null else Pairing.load(context)
+        if (pairing == null) TaskShelf(places) else {
+            val prefs = context.getSharedPreferences("task-shelf", android.content.Context.MODE_PRIVATE)
+            val owner = OutboxSteps.pairingHash(pairing.url, pairing.token)
+            TaskShelf(places, prefs.getString(owner, null).orEmpty()) { saved ->
+                prefs.edit().putString(owner, saved).apply()
+            }
+        }
+    }
     // June's page (JunePage.kt), opened from the status line, which says who is waiting on whom (june-page.mjs presence).
     var pageOpen by places.flag("juneSheet")
     var pageTab by remember { mutableStateOf("now") }

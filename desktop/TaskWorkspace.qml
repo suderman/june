@@ -26,6 +26,30 @@ Item {
   readonly property var tasks: Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
+  property var shelfFile: null
+  readonly property string savedTasks: JSON.stringify(listed.map(c => [c.key, c.source]))
+  onSavedTasksChanged: if (shelfFile) shelfFile.setText(savedTasks + "\n")
+  Component.onCompleted: {
+    const file = shell.taskShelfFile(inWindow);
+    if (!file) return;
+    restoreShelf(file.text());
+    shelfFile = file;
+  }
+  // Rebuild minimized, even before either board has arrived. Opening a task would
+  // steal focus and mark requests seen. Keyboard previews never enter this list.
+  function restoreShelf(text) {
+    let rows;
+    try { rows = JSON.parse(text); } catch (e) { return; }
+    if (!Array.isArray(rows)) return;
+    const seen = new Set();
+    for (const row of rows) {
+      if (!Array.isArray(row)) continue;
+      const [key, source] = row;
+      if (typeof key !== "string" || !key.trim() || seen.has(key) || !["floor", "desk", "terminal"].includes(source)) continue;
+      seen.add(key);
+      createCard(key, source, false, true);
+    }
+  }
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
   readonly property int shelfHeight: listed.length ? 54 : 0
   Item {
@@ -54,20 +78,23 @@ Item {
   function rows(source) {
     return source === "terminal" ? terminal.agents : source === "floor" ? floorBoard.navItems : deskBoard.navItems;
   }
+  function createCard(key, source, preview, minimized) {
+    const n = cards.filter(item => item.visible && (item.source === "floor") === (source === "floor")).length % 6;
+    const c = factory.createObject(surface, { key, source, minimized, posX: source === "floor" ? 16 + n * 34 : Math.max(0, width - 556 - n * 34), posY: 14 + n * 26 });
+    if (!c) return null;
+    if (preview) peek = c;
+    cards = cards.concat([c]);
+    if (!preview) chips.append({ ticket: c });
+    return c;
+  }
   function open(key, source, preview = false) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
-    let c = cards.find(item => item.key === real || item.page.detail?.key === real);
-    if (preview && c) return null;
-    const fresh = !c;
-    if (!c) {
-      const n = cards.filter(item => item.visible && (item.source === "floor") === (source === "floor")).length % 6;
-      c = factory.createObject(surface, { key: real, source, posX: source === "floor" ? 16 + n * 34 : Math.max(0, width - 556 - n * 34), posY: 14 + n * 26 });
-      if (!c) return null;
-      if (preview) peek = c;
-      cards = cards.concat([c]);
-      if (!preview) chips.append({ ticket: c });
-    }
+    const existing = cards.find(item => item.key === real || item.page.detail?.key === real);
+    if (preview && existing) return null;
+    const fresh = !existing;
+    const c = existing ?? createCard(real, source, preview, false);
+    if (!c) return null;
     if (preview) { c.z = ++serial; return c; }
     c.source = source;
     // Keep the grip at the click where a usable sheet fits below it.
@@ -112,9 +139,9 @@ Item {
     const index = listed.indexOf(c);
     if (index >= 0 && motion && c.visible && !c.minimized) c.closeSheet();
     if (index >= 0) chips.remove(index);
-    if (peek === c) peek = null;
     minimize(c, false);
     cards = cards.filter(t => t !== c);
+    if (peek === c) peek = null;
     if (!cards.length) overview = hidden = false;
     c.destroy(motion ? 160 : 0);
   }

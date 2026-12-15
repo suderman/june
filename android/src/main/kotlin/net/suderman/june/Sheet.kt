@@ -12,6 +12,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -103,13 +104,13 @@ internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit
 
 internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<SheetPull?> { null }
 
-/** The sheet's grabber: a short bar over a down chevron, the way it goes. A tap puts the sheet away. */
+/** The sheet's grabber: a short bar. A tap puts the sheet away. */
 @Composable
-internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label: String = "Close") {
+internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label: String = "Close", onDoubleTap: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Box(
         modifier.size(width = 72.dp, height = 44.dp).semantics { role = Role.Button; contentDescription = label }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss, onDoubleClick = onDoubleTap),
         contentAlignment = Alignment.Center,
     ) {
         // The bar alone (Jon, 2026-12-14: no chevron under it).
