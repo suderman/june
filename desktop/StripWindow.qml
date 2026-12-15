@@ -118,6 +118,7 @@ FloatingWindow {
 
   Item {
     id: normalCatcher
+    Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) windowTasks.endPeek(); }
     focus: win.normalMode
     Keys.onPressed: event => { if (win.normalMode) win.handleNormalKey(event); }
   }
@@ -144,7 +145,7 @@ FloatingWindow {
   function showHints() {
     const to = win.contentItem;
     const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
-    const found = board ? Hints.clickables(board, to) : (strip.visible && !win.shell.pageOpen ? strip.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
+    const found = windowTasks.hasKeys ? Hints.clickables(windowTasks.current, to) : board ? Hints.clickables(board, to) : (strip.visible && !win.shell.pageOpen ? strip.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
     if (found.length === 0) { win.shell.say("nothing to click in view"); return; }
     const codes = KeyNav.hintLabels(found.length);
     found.forEach((h, i) => { h.code = codes[i]; });
@@ -157,6 +158,11 @@ FloatingWindow {
     bar.openHistory(delta, bar);
   }
   function handleNormalKey(event) {
+    if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier) && !event.isAutoRepeat) {
+      windowTasks.previewRow(win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null);
+      event.accepted = true;
+      return;
+    }
     const ev = win.shell.keyEv(event);
     if (win.hints.length > 0) {
       event.accepted = true;
@@ -292,7 +298,7 @@ FloatingWindow {
     }
     if (res.action === "attach") {
       const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
-      if (!board || !board.attachToTask()) windowPicker.open();
+      if (!(windowTasks.hasKeys && windowTasks.current.page.attachFiles())) windowPicker.open();
       return;
     }
     win.shell.runLeaderCommand(res.action, res.app ?? "", false);
@@ -300,7 +306,7 @@ FloatingWindow {
 
   Shortcut { sequence: "Ctrl+N"; onActivated: strip.page(1) }
   Shortcut { sequence: "Ctrl+P"; onActivated: strip.page(-1) }
-  Shortcut { sequence: "Ctrl+W"; onActivated: win.shell.windowShown = false }
+  Shortcut { sequence: "Ctrl+W"; enabled: !windowTasks.current?.visible; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.pageKey(1) }
   // Floor, June and desk: a tab when narrow, the column's keys when wide (Jon, 2026-12-10: five pages either way).
@@ -396,7 +402,7 @@ FloatingWindow {
     if (p.page === "terminal") {
       win.shell.openTerminal(true);
       if (p.terminal) windowTerminal.showTarget(JSON.parse(p.terminal));
-      windowTerminal.taskKey = p.terminalTask ?? "";
+      windowTasks.restore("terminal", p.terminalTask);
     } else if (p.page === "editor") {
       if (win.shell.editorAsk) win.shell.showEditor(true); else win.shell.openEditor(true);
     } else win.showPage(p.page === "columns" ? (p.focus || "chat") : p.page);
@@ -443,7 +449,7 @@ FloatingWindow {
   }
   Shortcut {
     sequence: "Escape"
-    enabled: !win.normalMode && !masthead.browseOpen
+    enabled: !win.normalMode && !masthead.browseOpen && !windowTasks.hasKeys
     onActivated: {
       if (preview.open) preview.close();
       // Typing with her page up: Esc gives it the keys first; a second Esc puts it away.
@@ -468,7 +474,7 @@ FloatingWindow {
     id: column
     anchors.top: parent.top
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : 0
+    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin + windowTasks.shelfHeight : 0
     anchors.horizontalCenter: parent.horizontalCenter
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
@@ -609,6 +615,7 @@ FloatingWindow {
     }
 
     AgentsBoard {
+      workspace: windowTasks
       id: narrowAgents
       compact: true
       visible: !win.layout.columns && win.tab === "agents"
@@ -619,7 +626,7 @@ FloatingWindow {
       anchors.leftMargin: 16
       anchors.rightMargin: 16
       anchors.topMargin: 10
-      anchors.bottomMargin: 8
+      anchors.bottomMargin: 8 + windowTasks.shelfHeight
       view: win.shell.agentsView
       request: win.shell.agentsRequest
     onSeen: key => win.shell.markSeen(key)
@@ -651,6 +658,7 @@ FloatingWindow {
       onOpen: link => win.shell.openLink(link, true)
     }
     ProjectsBoard {
+      workspace: windowTasks
       id: narrowProjects
       compact: true
       visible: !win.layout.columns && win.tab === "projects"
@@ -661,7 +669,7 @@ FloatingWindow {
       anchors.leftMargin: 16
       anchors.rightMargin: 16
       anchors.topMargin: 10
-      anchors.bottomMargin: 8
+      anchors.bottomMargin: 8 + windowTasks.shelfHeight
       agents: win.shell.agentsBoard
       found: win.shell.found
       onFind: query => win.shell.findTasks(query)
@@ -785,7 +793,7 @@ FloatingWindow {
       anchors.bottom: win.layout.columns ? parent.bottom : tabBar.top
       anchors.leftMargin: 16
       anchors.rightMargin: 16
-      anchors.bottomMargin: win.layout.columns ? 16 : 8
+      anchors.bottomMargin: win.layout.columns ? 16 : 8 + windowTasks.shelfHeight
       send: (text, followUp) => win.shell.submit(text, followUp)
       stop: () => win.shell.stopJune()
       draft: win.shell.draft
@@ -833,12 +841,13 @@ FloatingWindow {
       onJump: i => windowHistory.jump(i)
       onLens: (page, lens) => win.openLens(page, lens)
       onChooseTab: name => {
+        windowTasks.leavePage();
         // From the terminal, a tab only leaves it for that page.
         if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
         else if (win.tab === name) win.pageAgain(name);
         else win.shell.windowTab = name;
       }
-      onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
+      onLaunch: app => { windowTasks.leavePage(); if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
     }
     // A picker for +, inside this window: a dialog needs a window to open in.
     FileDialog {
@@ -862,6 +871,7 @@ FloatingWindow {
 
   // Wide, the boards take the margins on either side of the strip.
   AgentsBoard {
+    workspace: windowTasks
     id: wideAgents
     visible: win.layout.columns
     headBand: win.headBand
@@ -869,7 +879,7 @@ FloatingWindow {
     anchors.bottom: parent.bottom
     anchors.right: column.left
     anchors.topMargin: 16
-    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
+    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin + windowTasks.shelfHeight
     anchors.rightMargin: win.layout.gap - 16
     width: win.layout.side
     view: win.shell.agentsView
@@ -903,6 +913,7 @@ FloatingWindow {
     onOpen: link => win.shell.openLink(link, true)
   }
   ProjectsBoard {
+    workspace: windowTasks
     id: wideProjects
     visible: win.layout.columns
     headBand: win.headBand
@@ -910,7 +921,7 @@ FloatingWindow {
     anchors.bottom: parent.bottom
     anchors.left: column.right
     anchors.topMargin: 16
-    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
+    anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin + windowTasks.shelfHeight
     anchors.leftMargin: win.layout.gap - 16
     width: win.layout.side
     agents: win.shell.agentsBoard
@@ -992,12 +1003,35 @@ FloatingWindow {
     Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
   }
 
+  Connections {
+    target: win.shell
+    function onTaskRequested(key, inWindow) { if (inWindow) windowTasks.open(key, "floor"); }
+  }
+  TaskWorkspace {
+    id: windowTasks
+    inWindow: true
+    anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
+    width: win.layout.columns ? parent.width : Math.min(parent.width, column.width)
+    z: 30
+    shell: win.shell
+    wide: win.layout.columns
+    floorBoard: win.activeAgentsBoard()
+    deskBoard: win.activeProjectsBoard()
+    terminal: windowTerminal
+    onEdited: act => windowHistory.did(act)
+    onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
+    onReleaseKeys: if (windowTerminal.open) windowTerminal.focusScreen(); else if (windowEditor.open) windowEditor.focusScreen(); else win.keysBack()
+    onUnhandled: event => win.handleNormalKey(event)
+  }
+
   // The Terminal tab, over the whole window until closed (TerminalOverlay.qml): a page above the tab bar, which the wide
   // layout keeps too.
   TerminalOverlay {
+    workspace: windowTasks
     id: windowTerminal
     anchors.fill: parent
-    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
+    anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin) + windowTasks.shelfHeight
     docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()
@@ -1023,9 +1057,11 @@ FloatingWindow {
   }
   // The Editor tab's surface, as in the panel.
   TerminalOverlay {
+    workspace: windowTasks
+    id: windowEditor
     editor: true
     anchors.fill: parent
-    anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
+    anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin) + windowTasks.shelfHeight
     docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()

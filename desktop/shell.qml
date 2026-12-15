@@ -263,7 +263,7 @@ ShellRoot {
     if (!outside && (kind === "file" || kind === "id")) {
       const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
       if (key !== "") {
-        openAgents(key);
+        openAgents(key, inWindow);
         if (!shown && !windowShown) show();
         return false;
       }
@@ -767,7 +767,13 @@ ShellRoot {
   function closeIdentity() { identity = { name: "", text: "", revision: "", truncated: false, busy: false, notice: "" }; identityPendingId = ""; }
   // A row on the page opens a task on the Agents board, or the Needs You list; the boards act on AGENTSREQUEST.
   property var agentsRequest: null
-  function openAgents(task) {
+  signal taskRequested(string key, bool inWindow)
+  function openAgents(task, inWindow) {
+    if (task) {
+      pageOpen = false;
+      taskRequested(task, inWindow ?? (windowShown && !shown));
+      return;
+    }
     agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
     terminalOpen = false;
     windowTerminalOpen = false;
@@ -1943,7 +1949,7 @@ ShellRoot {
       if (p.page === "terminal") {
         root.openTerminal();
         if (p.terminal) terminalOverlay.showTarget(JSON.parse(p.terminal));
-        terminalOverlay.taskKey = p.terminalTask ?? "";
+        overlayTasks.restore("terminal", p.terminalTask);
       } else if (p.page === "editor") {
         if (root.editorAsk) root.showEditor(false); else root.overlayPageKey(5);
       } else root.overlayPage(p.page === "columns" ? (p.focus || "chat") : p.page);
@@ -1980,7 +1986,7 @@ ShellRoot {
     function showHints() {
       const to = window.contentItem;
       const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
-      const found = board ? Hints.clickables(board, to) : (list.visible && !root.pageOpen ? list.collectVisibleHints(to) : []).concat(Hints.clickables(page, to, list));
+      const found = overlayTasks.hasKeys ? Hints.clickables(overlayTasks.current, to) : board ? Hints.clickables(board, to) : (list.visible && !root.pageOpen ? list.collectVisibleHints(to) : []).concat(Hints.clickables(page, to, list));
       if (found.length === 0) { root.say("nothing to click in view"); return; }
       const codes = KeyNav.hintLabels(found.length);
       found.forEach((h, i) => { h.code = codes[i]; });
@@ -1991,6 +1997,11 @@ ShellRoot {
       overlayTabBar.openHistory(delta, overlayTabBar.visible ? overlayTabBar : composer);
     }
     function handleNormalKey(event) {
+      if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier) && !event.isAutoRepeat) {
+        overlayTasks.previewRow(window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null);
+        event.accepted = true;
+        return;
+      }
       const ev = root.keyEv(event);
       if (window.hints.length > 0) {
         event.accepted = true;
@@ -2123,7 +2134,7 @@ ShellRoot {
       }
       if (res.action === "attach") {
         const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
-        if (!board || !board.attachToTask()) filePicker.open();
+        if (!(overlayTasks.hasKeys && overlayTasks.current.page.attachFiles())) filePicker.open();
         return;
       }
       root.runLeaderCommand(res.action, res.app ?? "", true);
@@ -2131,6 +2142,7 @@ ShellRoot {
 
     Item {
       id: overlayNormalCatcher
+      Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) overlayTasks.endPeek(); }
       focus: root.overlayNormal
       Keys.onPressed: event => { if (root.overlayNormal) window.handleNormalKey(event); }
     }
@@ -2176,7 +2188,7 @@ ShellRoot {
     }
     Shortcut {
       sequence: "Escape"
-      enabled: !root.overlayNormal && !masthead.browseOpen
+      enabled: !root.overlayNormal && !masthead.browseOpen && !overlayTasks.hasKeys
       onActivated: {
         if (preview.open) preview.close();
         else if (root.pageOpen) window.enterNormal();
@@ -2334,6 +2346,7 @@ ShellRoot {
           }
 
           AgentsBoard {
+            workspace: overlayTasks
             id: overlayAgents
             compact: true
             visible: !boardsPaper.fits && root.overlayTab === "agents"
@@ -2342,7 +2355,7 @@ ShellRoot {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
-            anchors.bottomMargin: 8
+            anchors.bottomMargin: 8 + overlayTasks.shelfHeight
             view: root.agentsView
       request: root.agentsRequest
             onSeen: key => root.markSeen(key)
@@ -2374,6 +2387,7 @@ ShellRoot {
           }
 
           ProjectsBoard {
+            workspace: overlayTasks
             id: overlayProjects
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
             compact: true
@@ -2383,7 +2397,7 @@ ShellRoot {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
-            anchors.bottomMargin: 8
+            anchors.bottomMargin: 8 + overlayTasks.shelfHeight
             agents: root.agentsBoard
             found: root.found
             onFind: query => root.findTasks(query)
@@ -2493,12 +2507,13 @@ ShellRoot {
             onJump: i => overlayHistory.jump(i)
             onLens: (page, lens) => window.openLens(page, lens)
             onChooseTab: name => {
+          overlayTasks.leavePage();
               // From the terminal, a tab only leaves it for that page.
               if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }
               else if (root.overlayTab === name) window.pageAgain(name);
               else root.overlayTab = name;
             }
-            onLaunch: app => { if (app === "terminal") root.openTerminal(); else if (root.openApp(app)) root.hide(); }
+            onLaunch: app => { overlayTasks.leavePage(); if (app === "terminal") root.openTerminal(); else if (root.openApp(app)) root.hide(); }
           }
         }
       }
@@ -2544,7 +2559,7 @@ ShellRoot {
         anchors.leftMargin: 16
         anchors.rightMargin: 16
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: boardsPaper.fits ? 22 : 10 + 46 + 8
+        anchors.bottomMargin: (boardsPaper.fits ? 22 : 10 + 46 + 8) + overlayTasks.shelfHeight
         visible: (boardsPaper.fits || root.overlayTab === "chat") && !masthead.onDays
         normalMode: root.overlayNormal
         // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
@@ -2597,8 +2612,9 @@ ShellRoot {
         anchors.margins: Board.GAP
         anchors.topMargin: 16
         // The compose bar's line, so the section bars end where it does.
-        anchors.bottomMargin: 22
+        anchors.bottomMargin: 22 + overlayTasks.shelfHeight
         AgentsBoard {
+          workspace: overlayTasks
           id: wideAgents
           width: boardsPaper.layout.side
           height: parent.height
@@ -2651,8 +2667,9 @@ ShellRoot {
         anchors.margins: Board.GAP
         anchors.topMargin: 16
         // The compose bar's line, so the section bars end where it does.
-        anchors.bottomMargin: 22
+        anchors.bottomMargin: 22 + overlayTasks.shelfHeight
         ProjectsBoard {
+          workspace: overlayTasks
           id: wideProjects
           onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
           width: boardsPaper.layout.side
@@ -2698,15 +2715,37 @@ ShellRoot {
       Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     }
 
+    Connections {
+      target: root
+      function onTaskRequested(key, inWindow) { if (!inWindow) overlayTasks.open(key, "floor"); }
+    }
+    TaskWorkspace {
+      id: overlayTasks
+      anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+      anchors.bottomMargin: boardsPaper.fits ? 0 : overlayTabBar.height + overlayTabBar.anchors.bottomMargin
+      width: boardsPaper.fits ? parent.width : Math.min(parent.width, page.width)
+      z: 30
+      shell: root
+      wide: boardsPaper.fits
+      floorBoard: window.activeAgentsBoard()
+      deskBoard: window.activeProjectsBoard()
+      terminal: terminalOverlay
+      onEdited: act => overlayHistory.did(act)
+      onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
+      onReleaseKeys: if (terminalOverlay.open) terminalOverlay.focusScreen(); else if (editorOverlay.open) editorOverlay.focusScreen(); else window.keysBack()
+      onUnhandled: event => window.handleNormalKey(event)
+    }
+
     // The Terminal tab (TerminalOverlay.qml): with the boards beside the strip, over everything until closed; without
     // them, a page in the strip above its tab bar, the composer under it.
     TerminalOverlay {
+      workspace: overlayTasks
       id: terminalOverlay
       docked: !boardsPaper.fits
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0
+      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0) + overlayTasks.shelfHeight
       ask: root.terminalAsk
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize
@@ -2731,13 +2770,14 @@ ShellRoot {
     }
     // The Editor tab's surface: June's terminal Emacs; q there goes back to what was on show, often the task sheet.
     TerminalOverlay {
+      workspace: overlayTasks
       id: editorOverlay
       editor: true
       docked: !boardsPaper.fits
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.bottomMargin: docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0
+      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0) + overlayTasks.shelfHeight
       ask: root.editorAsk
       imageDirs: root.screenshotDirs
       fontSize: root.terminalFontSize

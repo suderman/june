@@ -56,7 +56,7 @@ Item {
     if (!request) return;
     dismissSheet();
     mode = "activity";
-    if (request.task !== "") show(request.task, "");
+    if (request.task !== "" && workspace?.floorBoard === board) show(request.task, "");
     else flick.contentY = 0;
   }
   // hosts, clankers (cards and editor), or activity (needs, workers, queued, recent).
@@ -122,13 +122,11 @@ Item {
   property var workers: []
   property string user: ""
   property string today: ""
-  property string detailKey: ""
-  // The open task sheet's view (task, dialog, properties), for back and forward (history.mjs boardsPlace).
-  property alias detailView: detailPage.view
-  property alias detailDocs: detailPage.trail
-  // The page the task sheet shows: the open one, else the last, while the sheet slides away.
-  property string shownTask: ""
-  onDetailKeyChanged: if (detailKey !== "") shownTask = detailKey
+  property var workspace: null
+  readonly property var activeTask: workspace?.forSource("floor") ?? null
+  readonly property string detailKey: activeTask?.key ?? ""
+  readonly property string detailView: activeTask?.page.view ?? ""
+  readonly property string detailDocs: activeTask?.page.trail ?? ""
   signal open(string link)
   // An edit from a task's page, and what the last one said for the task on show.
   signal edit(string key, var change)
@@ -144,8 +142,6 @@ Item {
   property var dispatch: null
   // The user's edits on their way (shell.qml pendingEdits), shown as made.
   property var pending: ({})
-  // A rename moves a task without an ID to a new key; its page follows.
-  onNoticeChanged: if ((notice.from ?? "") !== "" && notice.from === detailKey) detailKey = notice.key
 
 
   // Opening a page counts as seeing a task's review or question, on every device.
@@ -154,15 +150,14 @@ Item {
   // Return to the default subsection (activity) and close any open sheet.
   function resetHome() {
     mode = "activity";
-    detailKey = "";
     rosterSlug = "";
     rosterNew = false;
     hostKey = "";
   }
 
   // Whether a sheet is open, so Esc has something to put away.
-  readonly property bool sheetOpen: detailKey !== "" || rosterSlug !== "" || rosterNew || hostKey !== ""
-  readonly property string activeSheet: detailKey !== "" ? "task" : (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
+  readonly property bool sheetOpen: rosterSlug !== "" || rosterNew || hostKey !== ""
+  readonly property string activeSheet: (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
   // The find field at the bottom (Jon, 2026-12-10): while it holds words, the floor shows what answers to them
@@ -259,24 +254,14 @@ Item {
     if (!it) return;
     if (it.section) { board.toggleSection(it.section); return; }
   }
-  // The open task's neighbour on this board, as the rows list it: its page comes in from that side, and the cursor
-  // follows, so closing the docket lands on the last task seen.
-  function flipTask(delta) {
-    const i = KeyNav.flipTask(navItems, detailKey, delta, k => Board.findTask(board.tasks, k) !== null);
-    if (i < 0) { detailPage.bump(delta); return; }
-    cursorIndex = i;
-    board.show(navItems[i].task, "");
-    detailPage.flipIn(delta);
-  }
   function handleSheetKey(ev) {
-    if (detailKey !== "") return detailPage.handleKey(ev);
     if (rosterSlug !== "" || rosterNew) return clankerDeploying ? clankerDeployPicker.handleKey(ev) : rosterPage.handleKey(ev);
     if (hostKey !== "") return deployingHarness !== "" ? hostDeployPicker.handleKey(ev) : hostPage.handleKey(ev);
     return false;
   }
   // Files for the open task's reply (SPC a); whether there is one to take them.
-  function attachToTask() { return detailKey !== "" && detailPage.attachFiles(); }
-  readonly property string helpSheet: detailKey !== "" ? detailPage.helpSheet : activeSheet
+  function attachToTask() { return workspace?.hasKeys && workspace.current.page.attachFiles(); }
+  readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;
     if (mode === "crew") {
@@ -287,8 +272,7 @@ Item {
 
   // The showing section again: put its sheet away and go back to its top.
   function resetSection() {
-    if (mode === "activity") detailKey = "";
-    else { rosterSlug = ""; rosterNew = false; hostKey = ""; }
+    if (mode !== "activity") { rosterSlug = ""; rosterNew = false; hostKey = ""; }
     flick.contentY = 0;
   }
 
@@ -297,8 +281,7 @@ Item {
 
   // Put away the open sheet, if there is one; whether there was.
   function dismissSheet() {
-    if (detailKey !== "") detailKey = "";
-    else if (rosterSlug !== "" || rosterNew) { rosterSlug = ""; rosterNew = false; }
+    if (rosterSlug !== "" || rosterNew) { rosterSlug = ""; rosterNew = false; }
     else if (hostKey !== "") hostKey = "";
     else return false;
     return true;
@@ -316,48 +299,8 @@ Item {
   // A row with a task opens its page; one without opens where it can.
   function show(task, link) {
     if (task !== "" && Board.findTask(board.tasks, task) !== null) {
-      board.detailKey = task;
-      if (board.view.needs.some(n => n.task === task && n.kind !== "blocked")) board.seen(task);
+      board.workspace.open(task, "floor");
     } else if (link !== "") board.open(link);
-  }
-
-  Sheet {
-    id: taskSheet
-    bare: true
-    // Over the sections bar too, as on the phone: while a sheet is open, putting it away is the way back to the board.
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
-    z: 2
-    open: board.detailKey !== ""
-    onDismissed: board.detailKey = ""
-    TaskDetail {
-      sheet: taskSheet
-      anchors.fill: parent
-      backLabel: ""
-      // Opened from the floor, it opens on the floor tab.
-      home: "dialog"
-      id: detailPage
-      onFlip: delta => board.flipTask(delta)
-      hasNext: KeyNav.flipTask(board.navItems, board.detailKey, 1, k => Board.findTask(board.tasks, k) !== null) >= 0
-      onEditTask: (key, change) => board.edit(key, change)
-      keyboardFocused: board.keyboardFocused && board.detailKey !== ""
-      detail: board.shownTask !== "" ? Board.taskPage(board.tasks, board.shownTask, board.pending, board.user, board.today, Date.now(), board.workers) : null
-      today: board.today
-      undo: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? (board.notice.undo ?? null) : null
-      dispatch: board.dispatch
-      roster: board.view.roster ?? []
-      onBack: board.detailKey = ""
-      onOpen: link => board.open(link)
-      onCopyText: text => board.copyText(text)
-      onRestoreFocus: board.restoreFocus()
-      notice: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? board.notice.text : ""
-      onEdit: change => board.edit(detailPage.detail?.key ?? board.shownTask, change)
-      attach: board.replyAttach
-      opened: board.detailKey !== ""
-      threads: board.threadSource
-      heading: board.headings[detailPage.detail?.key ?? board.shownTask] ?? null
-      user: board.user
-      onWantHeading: key => board.wantHeading(key)
-    }
   }
 
   Sheet {
@@ -435,7 +378,7 @@ Item {
   // The head and the rail stay put over either lens while it scrolls.
   Column {
     id: top
-    visible: !(taskSheet.covers || clankerSheet.covers || hostSheet.covers)
+    visible: !(clankerSheet.covers || hostSheet.covers)
     anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 4 }
     spacing: 6
 

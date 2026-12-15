@@ -38,13 +38,11 @@ Item {
   // Return with several tasks found: the keys go to them, j and k to walk, Return to open (as the floor's find).
   signal findToRows()
   property string user: ""
-  property string detailKey: ""
-  // The open task sheet's view (task, dialog, properties), for back and forward (history.mjs boardsPlace).
-  property alias detailView: detailPage.view
-  property alias detailDocs: detailPage.trail
-  // The page the task sheet shows: the open one, else the last, while the sheet slides away.
-  property string shownTask: ""
-  onDetailKeyChanged: if (detailKey !== "") shownTask = detailKey
+  property var workspace: null
+  readonly property var activeTask: workspace?.forSource("desk") ?? null
+  readonly property string detailKey: activeTask?.key ?? ""
+  readonly property string detailView: activeTask?.page.view ?? ""
+  readonly property string detailDocs: activeTask?.page.trail ?? ""
   signal open(string link)
   // An edit from a task's page, and what the last one said for the task on show.
   signal edit(string key, var change)
@@ -61,8 +59,6 @@ Item {
   property var roster: []
   // The user's edits on their way (shell.qml pendingEdits), shown as made.
   property var pending: ({})
-  // A rename moves a task without an ID to a new key; its page follows.
-  onNoticeChanged: if ((notice.from ?? "") !== "" && notice.from === detailKey) detailKey = notice.key
 
 
   // The pointer is over the board, so Esc puts its sheet away (shell.qml).
@@ -70,8 +66,8 @@ Item {
   HoverHandler { id: hover }
 
   // Whether a sheet is open, so Esc has something to put away.
-  readonly property bool sheetOpen: detailKey !== ""
-  readonly property string activeSheet: detailKey !== "" ? "task" : ""
+  readonly property bool sheetOpen: false
+  readonly property string activeSheet: ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
 
@@ -107,7 +103,6 @@ Item {
   }
   function setSection(next) {
     if (!next || next === mode) return;
-    detailKey = "";
     mode = next;
     cursorIndex = 0;
     flick.contentY = 0;
@@ -182,17 +177,7 @@ Item {
     board.capture(text, Board.captureWhere(board.view, board.agenda));
     field.text = "";
   }
-  // The open task's neighbour on this board, as the rows list it: its page comes in from that side, and the cursor
-  // follows, so closing the docket lands on the last task seen.
-  function flipTask(delta) {
-    const i = KeyNav.flipTask(navItems, detailKey, delta, k => Board.findTask(board.agenda?.tasks, k) !== null);
-    if (i < 0) { detailPage.bump(delta); return; }
-    cursorIndex = i;
-    board.show(navItems[i].entry);
-    detailPage.flipIn(delta);
-  }
   function handleSheetKey(ev) {
-    if (detailKey !== "") return detailPage.handleKey(ev);
     return false;
   }
   // < and > step the rail's pick (the day, the state, the area), as they step June's day, and past either end lets go;
@@ -209,14 +194,12 @@ Item {
     return true;
   }
   // Files for the open task's reply (SPC a); whether there is one to take them.
-  function attachToTask() { return detailKey !== "" && detailPage.attachFiles(); }
-  readonly property string helpSheet: detailKey !== "" ? detailPage.helpSheet : activeSheet
+  function attachToTask() { return workspace?.hasKeys && workspace.current.page.attachFiles(); }
+  readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
 
   // Put away the open task page, if there is one; whether there was.
   function dismissSheet() {
-    if (detailKey === "") return false;
-    detailKey = "";
-    return true;
+    return false;
   }
 
   // Return to the default lens (agenda, today) and close any open detail.
@@ -226,50 +209,11 @@ Item {
   function resetHome() {
     mode = "agenda";
     day = 0;
-    detailKey = "";
-  }
-
-  Sheet {
-    id: taskSheet
-    bare: true
-    // Over the find field too, as on the phone: while a sheet is open, putting it away is the way back to the board.
-    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
-    z: 2
-    open: board.detailKey !== ""
-    onDismissed: board.detailKey = ""
-    TaskDetail {
-      sheet: taskSheet
-      anchors.fill: parent
-      backLabel: ""
-      home: "task"
-      id: detailPage
-      onFlip: delta => board.flipTask(delta)
-      hasNext: KeyNav.flipTask(board.navItems, board.detailKey, 1, k => Board.findTask(board.agenda?.tasks, k) !== null) >= 0
-      onEditTask: (key, change) => board.edit(key, change)
-      keyboardFocused: board.keyboardFocused && board.detailKey !== ""
-      detail: board.shownTask !== "" ? Board.taskPage(board.agenda?.tasks, board.shownTask, board.pending, board.user, board.agenda?.today ?? "", Date.now(), board.agents?.workers ?? []) : null
-      today: board.agenda?.today ?? ""
-      undo: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? (board.notice.undo ?? null) : null
-      dispatch: board.dispatch
-      roster: board.roster
-      onBack: board.detailKey = ""
-      onOpen: link => board.open(link)
-      onCopyText: text => board.copyText(text)
-      onRestoreFocus: board.restoreFocus()
-      notice: board.notice.key === board.shownTask || board.notice.key === (detailPage.detail?.key ?? "") ? board.notice.text : ""
-      onEdit: change => board.edit(detailPage.detail?.key ?? board.shownTask, change)
-      attach: board.replyAttach
-      opened: board.detailKey !== ""
-      threads: board.threadSource
-      heading: board.headings[detailPage.detail?.key ?? board.shownTask] ?? null
-      user: board.user
-      onWantHeading: key => board.wantHeading(key)
-    }
   }
 
   // A row with a task opens its page; one without opens where it can.
   function show(entry) {
-    if ((entry.task ?? "") !== "" && Board.findTask(board.agenda?.tasks, entry.task) !== null) board.detailKey = entry.task;
+    if ((entry.task ?? "") !== "" && Board.findTask(board.agenda?.tasks, entry.task) !== null) board.workspace.open(entry.task, "desk");
     else if ((entry.link ?? "") !== "") board.open(entry.link);
   }
 
@@ -279,7 +223,6 @@ Item {
   // The head: the desk's name and summary (left), the lenses (right); in the narrow layout the summary alone.
   Item {
     id: head
-    visible: !taskSheet.covers
     anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 4 }
     height: Math.max(board.headNatural, board.headBand)
     Column {
@@ -325,7 +268,6 @@ Item {
   // The lens showing again: its rail's pick goes, its sheet is put away and the list goes back to its top.
   function resetLens() {
     day = 0; pickState = ""; pickArea = "";
-    detailKey = "";
     cursorIndex = 0;
     flick.contentY = 0;
   }
@@ -333,7 +275,6 @@ Item {
   // The rail: one height for every lens, so switching does not move the list.
   Item {
     id: rail
-    visible: !taskSheet.covers
     anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 6; rightMargin: 4 }
     height: Theme.railHeight
     Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
@@ -423,7 +364,6 @@ Item {
 
   Flickable {
     id: flick
-    visible: !taskSheet.covers
     anchors { left: parent.left; right: parent.right; top: rail.bottom; topMargin: 10; bottom: field.top; bottomMargin: 8 }
     contentHeight: column.implicitHeight + 16
     clip: true
@@ -534,7 +474,6 @@ Item {
   FindField {
     id: field
     // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it.
-    enabled: !taskSheet.open
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
     placeholder: "find or capture…"
     onAccepted: ctrl => {

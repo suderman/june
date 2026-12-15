@@ -1184,3 +1184,69 @@ Item {
 	assert.equal(code, 0, output);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
+
+test("Task sheets keep drafts, header state and geometry across gathering and layout changes", { skip: !qml, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-task-sheets-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_workspace.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+ id: root
+ width: 1450; height: 850
+ property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task shelf",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"PROG",title:"Check the release",project:"June",file:"example.org",path:[]}}})
+ property var agentsBoard: null
+ property var replyAttach: null
+ property var agentsView: null
+ property var pendingEdits: ({})
+ property var taskNotice: ({})
+ property var headings: ({})
+ property var navItems: [{task:"a"},{task:"b"}]
+ property var agents: navItems
+ function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
+ function fetchHeading(k) {}
+ TaskWorkspace {
+  id: w; anchors.fill: parent; wide: width > 950; shell: root; terminal: root; deskBoard: root; floorBoard: root
+ }
+ TestCase {
+  name: "Workspace"; when: windowShown
+  function test_cards() {
+    const a=w.open("a","floor"); wait(100)
+    const handle=findChild(a,"taskHandle"); const before=a.x; mouseDrag(handle,110,15,130,30,Qt.LeftButton); wait(80); verify(a.x>before+50,"move "+a.x)
+    const reply=findChild(a,"taskDetailReply"); reply.text="Keep this draft"
+    const b=w.open("b","terminal"); wait(100)
+    compare(w.cards.length,2); verify(a.visible && b.visible); verify(b.width < w.width)
+    compare(w.open("a","desk"),a); compare(w.cards.length,2)
+    a.page.folded=true; a.page.view="task"; wait(350); verify(a.page.folded)
+    a.page.view="dialog"; wait(350); verify(a.page.folded)
+
+    const old=b.x; root.width=412; wait(200)
+    verify(!b.visible && a.visible); compare(w.gathered.length,1)
+    a.settle(0,110); wait(200); verify(a.half);
+    w.minimize(a); compare(w.gathered.length,2); w.reorder(b,a); compare(w.cards[0],b)
+    w.raise(a); verify(a.page.folded); compare(a.page.view,"dialog")
+    compare(reply.text,"Keep this draft"); keyClick(Qt.Key_Escape); wait(50); verify(!a.visible); w.raise(a)
+    root.width=1450; wait(150); verify(b.visible); compare(b.x,old)
+    w.dismiss(a); w.dismiss(b); compare(w.cards.length,0)
+  }
+ }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.match(output, /Totals: 3 passed, 0 failed/);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});

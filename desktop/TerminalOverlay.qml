@@ -112,16 +112,16 @@ Item {
   // keys until one is typed, then give them back first, so what it does may move them.
   property var hints: []
   property string hintTyped: ""
-  readonly property string helpSheet: taskKey !== "" ? detailPage.helpSheet : ""
+  readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : ""
   function showHints() {
-    const found = Hints.clickables(taskKey !== "" ? taskSheet : card, overlay);
+    const found = Hints.clickables(workspace?.hasKeys ? workspace.current : card, overlay);
     if (found.length === 0) return;
     const codes = KeyNav.hintLabels(found.length);
     found.forEach((h, i) => { h.code = codes[i]; });
     hints = found; hintTyped = "";
     hintKeys.forceActiveFocus();
   }
-  function keysBack() { if (taskKey !== "") sheetKeys.forceActiveFocus(); else focusScreen(); }
+  function keysBack() { if (workspace?.hasKeys) workspace.current.focusKeys(); else focusScreen(); }
   Item {
     id: hintKeys
     onActiveFocusChanged: if (!activeFocus) overlay.hints = []
@@ -176,34 +176,9 @@ Item {
     if (choosing) Qt.callLater(() => pickInput.forceActiveFocus());
     else if (open) Qt.callLater(focusScreen);
   }
-  // The task the sheet shows over the terminal, or ""; and the last, while the sheet slides away.
-  property string taskKey: ""
-  property string shownTask: ""
-  onTaskKeyChanged: if (taskKey !== "") shownTask = taskKey
-  readonly property var tasks: Object.assign({}, shell?.agendaBoard?.tasks ?? {}, shell?.agentsBoard?.tasks ?? {})
-  function openTask(key) {
-    if (key === "" || Board.findTask(tasks, key) === null) return;
-    taskKey = key;
-    if ((shell?.agentsView?.needs ?? []).some(n => n.task === key && n.kind !== "blocked")) shell.markSeen(key);
-    Qt.callLater(() => sheetKeys.forceActiveFocus());
-  }
-  function closeTask() {
-    taskKey = "";
-    focusScreen();
-  }
-  // The next session's task on the ticket, by the heads' order: the terminal follows, so putting the sheet away lands
-  // on the session whose task was last seen.
-  function flipTask(delta) {
-    const withTasks = agents.filter(a => a.task !== "" && Board.findTask(tasks, a.task) !== null);
-    const at = withTasks.findIndex(a => a.task === taskKey);
-    const next = at < 0 ? null : withTasks[at + delta] ?? null;
-    if (!next) { detailPage.bump(delta); return; }
-    target = next.target;
-    asked = false;
-    editing = "";
-    taskKey = next.task;
-    detailPage.flipIn(delta);
-  }
+  property var workspace: null
+  readonly property string taskKey: workspace?.forSource("terminal")?.key ?? ""
+  function openTask(key) { workspace?.open(key, "terminal"); }
   readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
   readonly property var pane: paneLoader.item
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
@@ -244,7 +219,6 @@ Item {
   }
 
   visible: open
-  onVisibleChanged: if (!visible) taskKey = ""
   onOpenChanged: {
     if (open) console.info("terminal overlay: board", board === null ? "null" : typeof board, "workers", board?.workers?.length ?? "none", "agents", agents.length);
     choosing = false;
@@ -454,7 +428,7 @@ Item {
     Item {
       id: taskStrip
       objectName: "terminalTaskStrip"
-      readonly property bool has: !overlay.editor && overlay.shell !== null && (overlay.current?.task ?? "") !== "" && Board.findTask(overlay.tasks, overlay.current.task) !== null
+      readonly property bool has: !overlay.editor && overlay.shell !== null && (overlay.current?.task ?? "") !== "" && Board.findTask(overlay.workspace?.tasks, overlay.current.task) !== null
       visible: has
       anchors.top: heads.bottom; anchors.left: parent.left; anchors.right: parent.right
       anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: has ? 4 : 0
@@ -693,67 +667,6 @@ Item {
         }
         MouseArea { id: bufferArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.chooseBuffer(modelData) }
       }
-    }
-  }
-
-  // The task sheet over the terminal, as the boards raise it (AgentsBoard.qml); putting it away comes back to the
-  // terminal. Its keys come here while it is up.
-  Sheet {
-    id: taskSheet
-    bare: true
-    objectName: "terminalTaskSheet"
-    anchors.fill: card
-    z: 15
-    open: overlay.taskKey !== ""
-    onDismissed: overlay.closeTask()
-    TaskDetail {
-      sheet: taskSheet
-      // Opened from a session, it opens on the floor tab, where the session's thread is.
-      home: "dialog"
-      id: detailPage
-      anchors.fill: parent
-      backLabel: ""
-      onFlip: delta => overlay.flipTask(delta)
-      hasNext: {
-        const withTasks = overlay.agents.filter(a => a.task !== "" && Board.findTask(overlay.tasks, a.task) !== null);
-        const at = withTasks.findIndex(a => a.task === overlay.taskKey);
-        return at >= 0 && at + 1 < withTasks.length;
-      }
-      onEditTask: (key, change) => overlay.edited(overlay.shell.editTask(key, change))
-      keyboardFocused: sheetKeys.activeFocus
-      detail: overlay.shownTask !== "" ? Board.taskPage(overlay.tasks, overlay.shownTask, overlay.shell?.pendingEdits ?? ({}), overlay.shell?.agentsBoard?.user ?? "", overlay.shell?.agendaBoard?.today ?? "", Date.now(), overlay.shell?.agentsBoard?.workers ?? []) : null
-      today: overlay.shell?.agendaBoard?.today ?? ""
-      readonly property var taskNotice: overlay.shell?.taskNotice ?? ({ key: "" })
-      readonly property bool noticed: taskNotice.key === overlay.shownTask || taskNotice.key === (detail?.key ?? "")
-      undo: noticed ? (taskNotice.undo ?? null) : null
-      notice: noticed ? (taskNotice.text ?? "") : ""
-      dispatch: overlay.shell?.agentsBoard?.dispatch ?? null
-      roster: overlay.shell?.agentsView?.roster ?? []
-      onBack: overlay.closeTask()
-      onOpen: link => overlay.openLink(link)
-      onCopyText: text => { Quickshell.clipboardText = text; overlay.shell.say("copied"); }
-      onRestoreFocus: sheetKeys.forceActiveFocus()
-      onEdit: change => overlay.edited(overlay.shell.editTask(detail?.key ?? overlay.shownTask, change))
-      attach: overlay.shell?.replyAttach ?? null
-      opened: overlay.taskKey !== ""
-      threads: overlay.shell ?? null
-      heading: overlay.shell?.headings[detail?.key ?? overlay.shownTask] ?? null
-      user: overlay.shell?.agentsBoard?.user ?? ""
-      onWantHeading: key => overlay.shell.fetchHeading(key)
-    }
-  }
-  Item {
-    id: sheetKeys
-    Keys.onPressed: event => {
-      const ev = overlay.shell.keyEv(event);
-      if (overlay.helpOpen) { overlay.help(); event.accepted = true; return; }
-      if (detailPage.handleKey(ev)) { event.accepted = true; return; }
-      if (!ev.ctrl && !ev.alt && ["m", "b", "f", "?"].indexOf(ev.text) >= 0) {
-        event.accepted = true;
-        if (ev.text === "m") overlay.showHints(); else if (ev.text === "?") overlay.help(); else overlay.history(ev.text === "b" ? -1 : 1);
-        return;
-      }
-      if (ev.key === "Escape" || ev.text === "q") { overlay.closeTask(); event.accepted = true; }
     }
   }
 

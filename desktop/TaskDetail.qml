@@ -137,12 +137,8 @@ Item {
     }
     NumberAnimation { target: flipTurn; property: "angle"; to: 0; duration: 200; easing.type: Easing.OutCubic }
   }
-  // A sideways swipe on a touch screen. On the ticket the card follows the finger, and far enough flips it; under the
-  // ticket the view follows it instead, and far enough steps to the next view, else settles back, as on the phone.
-  // The Sheet that holds the page, which its ticket pulls down and its grabber puts away; null where it has none.
   property var sheet: null
-  // Folded to one line while the view under it is scrolled away from its top, and open again back at the top (Jon,
-  // 2026-12-14: as the phone does); every task opens with it open.
+  // Shared by both views. Loading a thread or restoring a reading position leaves the ticket alone.
   property bool folded: false
   function unfold() { folded = false; flick.contentY = 0; }
   // Whether June watches the task (Jon, 2026-12-14: a plain star, filled while she does): as last asked until the
@@ -153,30 +149,6 @@ Item {
     return held !== undefined ? held.on : (threads?.watchedIds ?? []).indexOf(detail?.id ?? "") >= 0;
   }
   function toggleWatch() { if (watchable && !locked) page.edit({ action: "watch", on: !watched }); }
-  property bool swipingViews: false
-  DragHandler {
-    id: swipe
-    target: null
-    yAxis.enabled: false
-    acceptedDevices: PointerDevice.TouchScreen
-    grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-    // Under the ticket the view only scrolls (Jon, 2026-12-14): a sideways swipe there does nothing.
-    onActiveTranslationChanged: if (active) {
-      if (page.swipingViews) return;
-      if (!flipAnim.running) {
-        flipShift.x = activeTranslation.x * 0.6;
-        flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
-      }
-    }
-    onActiveChanged: {
-      if (active) { page.swipingViews = header.visible && centroid.pressPosition.y > header.y + header.height; return; }
-      if (page.swipingViews) { page.swipingViews = false; return; }
-      const dx = flipShift.x;
-      if (Math.abs(dx) > 40) page.flip(dx < 0 ? 1 : -1);
-      // Not far enough, or nothing that way: it settles back.
-      if (!flipAnim.running && !bumpAnim.running) flipAnim.restart();
-    }
-  }
   // Who a task can be handed to, and where by default: { hosts, host, agents }.
   property var dispatch: null
   // The roster's cards (board.mjs rosterView), so a task can be handed to a clanker on its own host.
@@ -901,6 +873,7 @@ Item {
   // Done & next (Jon, 2026-12-14): DONE, then the next task in the order the sheet was opened from, or with none the
   // sheet closes; a toast names what closed, with undo, which puts its state back. DONE from the state keys stays.
   property var doneFlash: null
+  function showDone(was) { doneFlash = was; doneFlashTimer.restart(); }
   function doneAndNext() {
     if (!closable || busy || orgState === "DONE") return;
     const change = { action: "state", state: "DONE" };
@@ -914,7 +887,7 @@ Item {
     }
     // The last: the sheet goes, and the shell's toast keeps the undo.
     doneFlash = was;
-    threads?.say?.("Done: " + was.title, was.undo ? () => page.undoDone() : undefined);
+    threads?.say?.("Done: " + was.title, was.undo ? threads.editTask.bind(threads, was.key, was.undo) : undefined);
     if (page.sheet) page.sheet.dismissed();
     else page.back();
   }
@@ -1151,7 +1124,7 @@ Item {
       if (page.assignOpen) { page.assignOpen = false; return true; }
       if (page.stateKeys) { page.stateKeys = false; return true; }
       if (page.reading && page.view === "task") { page.readBack(); return true; }
-      page.back();
+      if (k === "Escape" && page.sheet) page.sheet.minimize(); else page.back();
       return true;
     }
     // n and p flip to the next or previous task wherever the cursor is; N, P and the page keys scroll.
@@ -1287,41 +1260,20 @@ Item {
       Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       readonly property real corner: page.sheet && !Theme.consoleLook ? 12.5 : 0
       Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
-      // A drag down on the ticket pulls the sheet, and far enough puts it away; the view under it only scrolls.
+      // The ticket and the window controls share the same drag and swipe gestures.
       DragHandler {
         target: null
-        xAxis.enabled: false
         enabled: page.sheet !== null
-        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-        onTranslationChanged: if (active) page.sheet.pullTo(translation.y)
-        onActiveChanged: if (!active) page.sheet.letGo()
+        onActiveChanged: if (active) page.sheet.startMove(); else page.sheet.settle(activeTranslation.x, activeTranslation.y)
+        onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
-      // With a mouse, the ticket itself drags sideways and far enough flips, as a finger does anywhere on the card
-      // (Jon, 2026-12-10); a click on it still lands, since the drag only starts past the threshold.
-      DragHandler {
-        target: null
-        yAxis.enabled: false
-        acceptedDevices: PointerDevice.Mouse
-        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-        cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
-        onActiveTranslationChanged: if (active && !flipAnim.running) {
-          flipShift.x = activeTranslation.x * 0.6;
-          flipTurn.angle = activeTranslation.x / Math.max(1, page.width) * 6;
-        }
-        onActiveChanged: if (!active) {
-          const dx = flipShift.x;
-          if (Math.abs(dx) > 40) page.flip(dx < 0 ? 1 : -1);
-          if (!flipAnim.running && !bumpAnim.running) flipAnim.restart();
-        }
-      }
-      Grabber { visible: page.sheet !== null && !page.folded; x: (ticket.width - width) / 2; y: 3; z: 3; onClicked: page.sheet.dismissed() }
       Column {
         id: slip
         visible: !page.folded
         width: parent.width
         Band {
-          height: page.sheet ? 40 : 32
-          middle: page.sheet ? 80 : 0
+          height: 32
+          middle: 0
           radius: ticket.corner
           label: ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + ((page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : "")
           // The short number copies the whole ID, for links and Emacs.

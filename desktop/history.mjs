@@ -263,22 +263,24 @@ export function restoreBoards(ab, pb, place) {
 	if (ab && place.floor) {
 		if (ab.mode !== place.floor) ab.setSection(place.floor);
 		const [kind, value] = splitSheet(place.floorSheet);
-		ab.detailKey = kind === "task" ? value : "";
+		if (ab.workspace) ab.workspace.restore("floor", kind === "task" ? value : "", place.floorView, place.floorDocs);
+		else ab.detailKey = kind === "task" ? value : "";
 		ab.rosterNew = kind === "new";
 		ab.rosterSlug = kind === "clanker" ? value : "";
 		ab.hostKey = kind === "host" ? value : "";
 		// After the task, whose change puts its sheet on the view it opens on.
-		if (kind === "task" && place.floorView && ab.detailView !== undefined) ab.detailView = place.floorView;
-		if (ab.detailDocs !== undefined) ab.detailDocs = kind === "task" ? place.floorDocs || "" : "";
+		if (!ab.workspace && kind === "task" && place.floorView && ab.detailView !== undefined) ab.detailView = place.floorView;
+		if (!ab.workspace && ab.detailDocs !== undefined) ab.detailDocs = kind === "task" ? place.floorDocs || "" : "";
 	}
 	if (pb && place.desk) {
 		if (pb.mode !== place.desk) pb.setSection(place.desk);
 		pb.day = Number(place.deskDay || 0);
 		pb.pickState = place.deskState || "";
 		pb.pickArea = place.deskArea || "";
-		pb.detailKey = place.deskSheet || "";
-		if (place.deskSheet && place.deskView && pb.detailView !== undefined) pb.detailView = place.deskView;
-		if (pb.detailDocs !== undefined) pb.detailDocs = place.deskSheet ? place.deskDocs || "" : "";
+		if (pb.workspace) pb.workspace.restore("desk", place.deskSheet, place.deskView, place.deskDocs);
+		else pb.detailKey = place.deskSheet || "";
+		if (!pb.workspace && place.deskSheet && place.deskView && pb.detailView !== undefined) pb.detailView = place.deskView;
+		if (!pb.workspace && pb.detailDocs !== undefined) pb.detailDocs = place.deskSheet ? place.deskDocs || "" : "";
 	}
 }
 
