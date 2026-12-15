@@ -384,41 +384,47 @@ Item {
         onWantHeading: key => threads.fetchHeading(key)
       }
       Repeater {
-        model: ["north", "south", "west", "east", "corner"]
+        model: ["north", "south", "west", "east", "northwest", "northeast", "southwest", "southeast"]
         delegate: MouseArea {
           required property string modelData
           objectName: "resize-" + modelData
           preventStealing: true
-          readonly property bool horizontal: modelData === "north" || modelData === "south"
-          readonly property bool corner: modelData === "corner"
+          readonly property bool north: modelData.startsWith("north")
+          readonly property bool south: modelData.startsWith("south")
+          readonly property bool west: modelData.endsWith("west")
+          readonly property bool east: modelData.endsWith("east")
+          readonly property bool corner: (north || south) && (west || east)
           visible: card.floating || (!card.full && (card.dock < 0 ? modelData === "east" : modelData === "west"))
-          width: corner ? 18 : horizontal ? parent.width : 6
-          height: corner ? 18 : horizontal ? 6 : parent.height
-          x: corner || modelData === "east" ? parent.width - width : 0
-          y: corner || modelData === "south" ? parent.height - height : 0
-          cursorShape: corner ? Qt.SizeFDiagCursor : horizontal ? Qt.SizeVerCursor : Qt.SizeHorCursor
+          width: corner ? 18 : west || east ? 6 : parent.width
+          height: corner ? 18 : north || south ? 6 : parent.height
+          x: east ? parent.width - width : 0
+          y: south ? parent.height - height : 0
+          cursorShape: corner ? (north === west ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
+                              : north || south ? Qt.SizeVerCursor : Qt.SizeHorCursor
           property point origin
           property rect initial
           onPressed: mouse => {
             coast.stop();
             origin = mapToItem(workspaceRoot, mouse.x, mouse.y);
             initial = Qt.rect(card.x, card.y, card.width, card.height);
+            // Pin the visible origin even when layout has clamped a stored position.
+            if (card.floating && east) card.posX = initial.x;
+            if (card.floating && south) card.posY = initial.y;
           }
           onPositionChanged: mouse => {
             if (!pressed) return;
             const p = mapToItem(workspaceRoot, mouse.x, mouse.y);
             const dx = p.x - origin.x, dy = p.y - origin.y;
-            if (modelData === "west") {
+            if (west) {
               const right = initial.x + initial.width;
               card.span = Math.min(card.maxSpan, right, Math.max(380, initial.width - dx));
               if (!card.dock) card.posX = right - card.span;
-            } else if (!horizontal) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(380, initial.width + dx));
-            if (modelData === "north") {
+            } else if (east) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(380, initial.width + dx));
+            if (north) {
               card.posY = Math.max(0, Math.min(initial.y + initial.height - 420, initial.y + dy));
               card.tall = initial.y + initial.height - card.posY;
-            } else if (horizontal || corner) card.tall = Math.max(420, Math.min(workspaceRoot.room - initial.y, initial.height + dy));
+            } else if (south) card.tall = Math.max(420, Math.min(workspaceRoot.room - initial.y, initial.height + dy));
           }
-          Text { visible: parent.corner; text: "◢"; color: Theme.muted; anchors.centerIn: parent }
         }
       }
     }

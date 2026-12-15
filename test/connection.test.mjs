@@ -1302,9 +1302,22 @@ Item {
     a.dock=-1
     mouseDrag(handle,110,15,90,15,Qt.LeftButton);
     compare(a.dock,0)
-    const corner=findChild(a,"resize-corner"), span=a.width
-    mouseDrag(corner,10,10,60,-60,Qt.LeftButton);
-    verify(a.width>span)
+    wait(400)
+    for (const left of [false,true]) for (const top of [false,true]) {
+      const x=a.x, y=a.y, width=a.width, height=a.height
+      mouseDrag(w,x+(left?9:width-9),w.shelfHeight+y+(top?9:height-9),
+                left?24:-24,top?30:-30,Qt.LeftButton)
+      compare(a.width,width-24)
+      compare(a.height,height-30)
+      compare(a.x,left?x+24:x)
+      compare(a.y,top?y+30:y)
+      mouseDrag(w,a.x+(left?9:a.width-9),w.shelfHeight+a.y+(top?9:a.height-9),
+                left?-24:24,top?-30:30,Qt.LeftButton)
+      compare(a.width,width)
+      compare(a.height,height)
+      compare(a.x,x)
+      compare(a.y,y)
+    }
     const reply=findChild(a,"taskDetailReply");
     verify(reply.visible)
     wait(150)
