@@ -73,7 +73,8 @@ test("/stop kills a running command, and a restart reports an interrupted one in
 	let daemon = await openTestDaemon({ ...tmp, faux, extensions: [createCodingExtension()] });
 	const client = await Client.open(tmp.paths.socket);
 	await client.request({ op: "submit", requestId: "a", text: "run it", source: "kitty" });
-	await until(() => existsSync(pidFile));
+	// The shell creates the PID file before writing it. The log entry confirms both writes finished.
+	await until(async () => (await readFile(log, "utf8").catch(() => "")).includes("stop"));
 	const first = Number(await readFile(pidFile, "utf8"));
 	await client.request({ op: "command", requestId: "s", name: "stop" });
 	await until(() => !alive(first));
