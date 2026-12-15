@@ -66,6 +66,7 @@ Item {
       if (!c) return null;
       if (preview) peek = c;
       cards = cards.concat([c]);
+      if (!preview) chips.append({ ticket: c });
     }
     if (preview) { c.z = ++serial; return c; }
     c.source = source;
@@ -81,7 +82,7 @@ Item {
   }
   function raise(c, fresh = false) {
     const entering = fresh || c.minimized || !c.visible;
-    if (peek === c) peek = null;
+    if (peek === c) { peek = null; chips.insert(cards.indexOf(c), { ticket: c }); }
     overview = false;
     hidden = false;
     current = c;
@@ -107,17 +108,22 @@ Item {
     }
   }
   function dismiss(c) {
+    if (!c || !cards.includes(c)) return;
+    const index = listed.indexOf(c);
+    if (index >= 0 && motion && c.visible && !c.minimized) c.closeSheet();
+    if (index >= 0) chips.remove(index);
     if (peek === c) peek = null;
     minimize(c, false);
     cards = cards.filter(t => t !== c);
     if (!cards.length) overview = hidden = false;
-    c.destroy();
+    c.destroy(motion ? 160 : 0);
   }
   function cycle(delta) {
     if (cards.length) raise(cards[(cards.indexOf(current) + delta + cards.length) % cards.length]);
   }
   function reorder(c, target) {
-    if (!target || target === c) return;
+    if (!target || target === c || !listed.includes(c)) return;
+    chips.move(listed.indexOf(c), listed.indexOf(target), 1);
     const ordered = cards.slice();
     ordered.splice(ordered.indexOf(c), 1);
     ordered.splice(cards.indexOf(target), 0, c);
@@ -172,19 +178,32 @@ Item {
       readonly property bool floating: workspaceRoot.wide && !maximized && !dock
       readonly property bool full: !workspaceRoot.wide || maximized
       enabled: !minimized
-      visible: retreat.running || workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
+      visible: closing.running || retreat.running || workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
       width: full ? maxSpan : Math.min(span, maxSpan)
       height: workspaceRoot.wide ? (floating ? Math.min(tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
       x: full ? (workspaceRoot.width - width) / 2 : dock < 0 ? 0 : dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(posX, workspaceRoot.width - width))
       y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(posY, workspaceRoot.room - Math.min(tall, workspaceRoot.room))) : 0) : narrowY
       clip: true
       property real reveal: 1
-      opacity: reveal
-      transform: Scale {
+      property real presence: 1
+      opacity: reveal * presence
+      scale: 0.93 + 0.07 * presence
+      NumberAnimation { id: closing; target: card; property: "presence"; to: 0; duration: 105; easing.type: Easing.OutQuad }
+      function closeSheet() { closing.start(); }
+      property rect previous
+      property real progress: 1
+      NumberAnimation { id: zoom; target: card; property: "progress"; from: 0; to: 1; duration: 145; easing.type: Easing.OutCubic }
+      transform: [Scale {
         id: opening
         xScale: card.minimized ? card.reveal : 0.74 + 0.26 * card.reveal
         yScale: xScale
-      }
+      }, Scale {
+        xScale: 1 + (card.previous.width / Math.max(1, card.width) - 1) * (1 - card.progress)
+        yScale: 1 + (card.previous.height / Math.max(1, card.height) - 1) * (1 - card.progress)
+      }, Translate {
+        x: (card.previous.x - card.x) * (1 - card.progress)
+        y: (card.previous.y - card.y) * (1 - card.progress)
+      }]
       NumberAnimation { id: appear; target: card; property: "reveal"; from: 0; to: 1; duration: 130; easing.type: Easing.OutCubic }
       NumberAnimation { id: retreat; target: card; property: "reveal"; from: 1; to: 0; duration: 155; easing.type: Easing.InOutQuad }
       function shrink(point) {
@@ -206,6 +225,7 @@ Item {
         NumberAnimation { id: glideY; target: card; property: "posY"; easing.type: Easing.OutQuad }
       }
       function stopMotion() {
+        if (zoom.running) zoom.complete();
         if (appear.running) appear.complete();
         coast.stop();
         resizeSheet.stop();
@@ -218,8 +238,11 @@ Item {
       readonly property bool wide: workspaceRoot.wide
       function toggleSize() {
         coast.stop();
-        if (wide) maximized = !maximized;
-        else {
+        if (wide) {
+          previous = Qt.rect(x, y, width, height);
+          maximized = !maximized;
+          if (workspaceRoot.motion) zoom.restart();
+        } else {
           const to = lowered ? 0 : 0.5;
           if (workspaceRoot.motion) { resizeSheet.to = to; resizeSheet.restart(); }
           else inset = to;
@@ -368,7 +391,7 @@ Item {
           preventStealing: true
           readonly property bool horizontal: modelData === "north" || modelData === "south"
           readonly property bool corner: modelData === "corner"
-          visible: card.floating
+          visible: card.floating || (!card.full && (card.dock < 0 ? modelData === "east" : modelData === "west"))
           width: corner ? 18 : horizontal ? parent.width : 6
           height: corner ? 18 : horizontal ? 6 : parent.height
           x: corner || modelData === "east" ? parent.width - width : 0
@@ -388,7 +411,7 @@ Item {
             if (modelData === "west") {
               const right = initial.x + initial.width;
               card.span = Math.min(card.maxSpan, right, Math.max(380, initial.width - dx));
-              card.posX = right - card.span;
+              if (!card.dock) card.posX = right - card.span;
             } else if (!horizontal) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(380, initial.width + dx));
             if (modelData === "north") {
               card.posY = Math.max(0, Math.min(initial.y + initial.height - 420, initial.y + dy));
@@ -401,57 +424,135 @@ Item {
     }
   }
 
+  // Retain delegates across moves so the pointer grab and displacement animations survive.
+  ListModel { id: chips }
+  MouseArea {
+    anchors.fill: parent
+    visible: workspaceRoot.overview
+    z: workspaceRoot.serial + 1
+    onClicked: workspaceRoot.overview = false
+  }
   Rectangle {
-    visible: workspaceRoot.shelfHeight > 0 || workspaceRoot.overview
-    width: parent.width; anchors.top: parent.top
+    visible: height > 0
+    Behavior on height { enabled: workspaceRoot.motion; NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
+    anchors.right: parent.right
+    width: workspaceRoot.overview ? Math.min(parent.width, 620) : parent.width
     clip: true
-    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, workspaceRoot.cards.length * 44 + 10) : workspaceRoot.shelfHeight
+    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, chips.count * 44 + 10) : workspaceRoot.shelfHeight
     z: workspaceRoot.serial + 1
     color: Theme.paper
+    bottomLeftRadius: workspaceRoot.overview ? 12 : 0
+    MouseArea { anchors.fill: parent }
     ListView {
       id: list
       anchors.fill: parent
       anchors.leftMargin: 16; anchors.rightMargin: 16 + overviewButton.width + spacing
       anchors.topMargin: 8; anchors.bottomMargin: 8
       displaced: Transition { enabled: workspaceRoot.motion; NumberAnimation { properties: "x,y"; duration: 110; easing.type: Easing.OutCubic } }
+      removeDisplaced: Transition {
+        enabled: workspaceRoot.motion
+        SequentialAnimation {
+          PauseAnimation { duration: 55 }
+          NumberAnimation { properties: "x,y"; duration: 115; easing.type: Easing.OutCubic }
+        }
+      }
       orientation: workspaceRoot.overview ? ListView.Vertical : ListView.Horizontal
       clip: true; spacing: 6
       objectName: "taskShelf"
-      model: workspaceRoot.listed
+      model: chips
+      readonly property bool vertical: orientation === ListView.Vertical
+      onVerticalChanged: {
+        positionViewAtBeginning()
+        if (workspaceRoot.motion) unveil.restart()
+      }
+      NumberAnimation { id: unveil; target: list; property: "opacity"; from: 0.35; to: 1; duration: 145 }
+      add: Transition {
+        enabled: workspaceRoot.motion
+        NumberAnimation { properties: "scale,opacity"; from: 0; to: 1; duration: 120; easing.type: Easing.OutCubic }
+      }
+      remove: Transition {
+        enabled: workspaceRoot.motion
+        NumberAnimation { property: "scale"; to: 0; duration: 105; easing.type: Easing.InQuad }
+        NumberAnimation { property: "opacity"; to: 0; duration: 95 }
+      }
       delegate: Rectangle {
-        required property var modelData
+        id: chip
+        required property var ticket
         required property int index
-        width: workspaceRoot.overview ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
-        readonly property bool selected: workspaceRoot.current === modelData && !workspaceRoot.hidden
+        width: list.vertical ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
+        readonly property bool selected: workspaceRoot.current === ticket && !workspaceRoot.hidden
+        property bool held: false
+        property real grab
+        property real pointer
+        readonly property real offset: pointer - grab + (list.vertical ? list.contentY - y : list.contentX - x)
+        z: held ? 5 : 1
+        transform: Translate {
+          x: chip.held && !list.vertical ? chip.offset : 0
+          y: chip.held && list.vertical ? chip.offset : 0
+          Behavior on x { enabled: !chip.held && workspaceRoot.motion; NumberAnimation { duration: 95; easing.type: Easing.OutCubic } }
+          Behavior on y { enabled: !chip.held && workspaceRoot.motion; NumberAnimation { duration: 95; easing.type: Easing.OutCubic } }
+        }
+        function place() {
+          if (index < 0) return
+          const step = (list.vertical ? height : width) + list.spacing
+          const start = list.vertical ? list.contentY - list.originY : list.contentX - list.originX
+          const target = Math.max(0, Math.min(list.count - 1, Math.round((start + pointer - grab) / step)))
+          if (index !== target) workspaceRoot.reorder(ticket, workspaceRoot.listed[target])
+        }
+        Timer {
+          interval: 16; repeat: true; running: chip.held
+          onTriggered: {
+            const end = list.vertical ? list.height : list.width
+            const delta = chip.pointer < 22 ? -9 : chip.pointer > end - 22 ? 9 : 0
+            if (!delta) return
+            if (list.vertical) list.contentY = list.originY + Math.max(0, Math.min(list.contentHeight - end, list.contentY - list.originY + delta))
+            else list.contentX = list.originX + Math.max(0, Math.min(list.contentWidth - end, list.contentX - list.originX + delta))
+            chip.place()
+          }
+        }
         height: 38; radius: 8
-        color: selected ? Qt.alpha(Theme.accent, 0.12) : Theme.surface
-        border.width: selected ? 2 : 1
-        border.color: selected || modelData.page.asked || modelData.page.orgState === "EVAL" ? Theme.accent : Theme.rule
-        StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: modelData.page.orgState }
+        color: held ? Qt.tint(Theme.surface, Qt.alpha(Theme.accent, 0.28))
+                    : selected ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+                    : hit.containsMouse ? Qt.tint(Theme.surface, Theme.rule) : Theme.surface
+        Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
+        border.width: held || selected ? 2 : 1
+        border.color: held || selected || ticket?.page.asked || ticket?.page.orgState === "EVAL" ? Theme.accent : Theme.rule
+        StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page.orgState ?? "" }
         Text {
           anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38
           verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; color: Theme.surfaceInk
-          text: modelData.page.detail?.title ?? modelData.key
+          text: chip.ticket?.page.detail?.title ?? chip.ticket?.key ?? ""
         }
         MouseArea {
+          id: hit
           anchors.fill: parent
           acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-          cursorShape: Qt.PointingHandCursor
-          preventStealing: workspaceRoot.overview || !workspaceRoot.wide && list.contentWidth <= list.width
+          hoverEnabled: true
+          cursorShape: chip.held ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+          preventStealing: true
           onWheel: event => {
-            if (workspaceRoot.overview) { event.accepted = false; return; }
-            list.contentX = Math.max(0, Math.min(list.contentWidth - list.width, list.contentX - (event.angleDelta.y || event.angleDelta.x)));
+            if (list.vertical) { event.accepted = false; return; }
+            list.contentX = list.originX + Math.max(0, Math.min(list.contentWidth - list.width, list.contentX - list.originX - (event.angleDelta.y || event.angleDelta.x)));
           }
+          onPressed: mouse => chip.grab = list.vertical ? mouse.y : mouse.x
+          onPositionChanged: mouse => {
+            if (!(pressedButtons & Qt.LeftButton)) return
+            const p = mapToItem(list, mouse.x, mouse.y)
+            chip.pointer = list.vertical ? p.y : p.x
+            if (!chip.held && Math.abs(chip.offset) < 6) return
+            chip.held = true
+            chip.place()
+          }
+          onCanceled: chip.held = false
           onReleased: mouse => {
-            const p = mapToItem(list.contentItem, mouse.x, mouse.y);
-            const i = list.indexAt(p.x, p.y);
-            if (mouse.button === Qt.MiddleButton) workspaceRoot.dismiss(modelData);
-            else if (i === index && parent.selected && !workspaceRoot.overview) workspaceRoot.minimize(modelData);
-            else if (i === index) workspaceRoot.raise(modelData);
-            else if (i >= 0) workspaceRoot.reorder(modelData, list.model[i]);
+            if (chip.held) { chip.held = false; return }
+            if (!containsMouse) return
+            if (mouse.button === Qt.MiddleButton) workspaceRoot.dismiss(chip.ticket)
+            else if (chip.selected && !list.vertical) workspaceRoot.minimize(chip.ticket)
+            else workspaceRoot.raise(chip.ticket)
           }
         }
-        TaskTool { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: "Dismiss"; symbol: "×"; onClicked: workspaceRoot.dismiss(modelData) }
+        TaskTool { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: "Dismiss"; symbol: "×"; onClicked: workspaceRoot.dismiss(chip.ticket) }
       }
     }
     TaskTool {
@@ -459,7 +560,7 @@ Item {
       anchors.right: parent.right; anchors.rightMargin: 16; anchors.top: parent.top; anchors.topMargin: 8
       width: 52; height: 38
       symbol: "≡ " + workspaceRoot.listed.length
-      label: "All open tasks"
+      label: workspaceRoot.overview ? "Collapse tasks" : "All open tasks"
       onClicked: workspaceRoot.overview = !workspaceRoot.overview
     }
   }

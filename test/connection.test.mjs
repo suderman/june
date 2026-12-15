@@ -1260,22 +1260,33 @@ Item {
     const handle=findChild(a,"taskHandle");
     const before=a.x;
     const originalWidth=a.width;
-    a.toggleSize()
+    mouseDoubleClickSequence(handle,110,15,Qt.LeftButton)
+    wait(175)
     compare(a.width,854)
     compare(a.page.width,850)
     compare(a.x,(w.width-a.width)/2)
     compare(a.height,w.room)
-    a.toggleSize()
+    const grip=findChild(a,"taskGrip");
+    mouseDoubleClickSequence(grip,28,15,Qt.LeftButton)
+    wait(175)
     compare(a.width,originalWidth)
     compare(a.x,before)
-    const grip=findChild(a,"taskGrip");
     mouseDrag(grip,28,15,130,30,Qt.LeftButton);
     wait(80);
     verify(a.x>before+50,"move "+a.x)
     mouseDrag(handle,110,15,-a.x-15,0,Qt.LeftButton);
     compare(a.dock,-1);
     compare(a.x,0)
+    mouseDrag(w,a.width-3,w.shelfHeight+300,80,0,Qt.LeftButton)
+    compare(a.width,originalWidth+80)
+    compare(a.x,0)
+    a.dock=1
+    mouseDrag(w,a.x+3,w.shelfHeight+300,80,0,Qt.LeftButton)
+    compare(a.width,originalWidth)
+    compare(a.x+a.width,w.width)
+    a.dock=-1
     a.toggleSize()
+    wait(170)
     const pressX=a.x+640
     mousePress(w,pressX,w.shelfHeight+18,Qt.LeftButton)
     verify(a.maximized)
@@ -1315,6 +1326,28 @@ Item {
     mouseDrag(w,b.x+3,w.shelfHeight+b.y+90,-430,0,Qt.LeftButton)
     compare(b.width,854)
     compare(b.x+b.width,right)
+    const first=shelf.itemAtIndex(0)
+    mousePress(shelf,50,18,Qt.LeftButton)
+    mouseMove(shelf,245,18,20,Qt.LeftButton)
+    wait(60)
+    verify(first.held)
+    fuzzyCompare(first.mapToItem(shelf,50,18).x,245,1)
+    compare(w.cards[0],b)
+    mouseRelease(shelf,245,18,Qt.LeftButton)
+    wait(150)
+    verify(!first.held)
+    mouseClick(w,w.width-40,25)
+    verify(w.overview)
+    wait(55)
+    verify(shelf.height>38 && shelf.height<82)
+    wait(120)
+    mousePress(shelf,50,18,Qt.LeftButton)
+    mouseMove(shelf,50,56,20,Qt.LeftButton)
+    wait(60)
+    compare(w.cards[0],a)
+    fuzzyCompare(shelf.itemAtIndex(1).mapToItem(shelf,50,18).y,56,1)
+    mouseRelease(shelf,50,56,Qt.LeftButton)
+    wait(140)
     compare(w.open("a","desk"),a);
     compare(w.cards.length,2)
     a.page.view="task";
@@ -1391,8 +1424,15 @@ Item {
     wait(150);
     verify(b.visible);
     compare(b.x,old)
+    w.reorder(a,b)
+    wait(155)
+    const closing=shelf.itemAtIndex(0), following=shelf.itemAtIndex(1)
     keyClick(Qt.Key_W,Qt.ControlModifier);
-    wait(80);
+    wait(55);
+    verify(closing.scale>0 && closing.scale<1)
+    wait(50)
+    verify(following.x>0 && following.x<246,"closing gap "+following.x)
+    wait(100);
     compare(w.cards.length,1);
     w.dismiss(b);
     compare(w.cards.length,0)
@@ -1401,6 +1441,20 @@ Item {
     compare(shelf.count,0)
     w.endPeek();
     compare(w.cards.length,0)
+    wait(180)
+    for(let i=0;i<11;i++) w.open("extra-"+i,"floor")
+    wait(180)
+    const dragged=w.cards[0]
+    mousePress(shelf,45,18,Qt.LeftButton)
+    mouseMove(shelf,shelf.width-5,18,25,Qt.LeftButton)
+    tryVerify(()=>w.cards[10]===dragged,1800)
+    mouseRelease(shelf,shelf.width-5,18,Qt.LeftButton)
+    verify(shelf.contentX>shelf.originX)
+    mouseClick(w,w.width-40,25)
+    wait(180)
+    verify(w.overview)
+    mouseClick(w,20,100)
+    verify(!w.overview)
   }
  }
 }

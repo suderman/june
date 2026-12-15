@@ -1273,8 +1273,11 @@ Item {
         objectName: "taskHandle"
         width: parent.width
         height: 36
-        HoverHandler { cursorShape: Qt.OpenHandCursor }
-        TapHandler { onDoubleTapped: page.sheet.toggleSize() }
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.OpenHandCursor
+          onDoubleClicked: page.sheet.toggleSize()
+        }
         Band {
           id: docketBand
           height: parent.height
@@ -1299,11 +1302,6 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
-          TaskTool {
-            label: page.sheet?.wide ? (page.sheet.maximized ? "Restore" : "Maximize") : page.sheet?.lowered ? "Full height" : "Half height"
-            symbol: page.sheet?.wide ? (page.sheet.maximized ? "↙" : "↗") : page.sheet?.lowered ? "⌃" : "⌄"
-            onClicked: page.sheet.toggleSize()
-          }
           TaskTool { label: "Dismiss"; symbol: "×"; onClicked: page.sheet.dismissed() }
         }
         TaskTool {
@@ -1314,7 +1312,11 @@ Item {
           width: 56
           label: "Minimize"
           symbol: ""
-          onClicked: page.sheet.minimize()
+          // Let a double click anywhere on the band restore or maximize.
+          Timer { id: single; interval: Qt.styleHints.mouseDoubleClickInterval; onTriggered: page.sheet.minimize() }
+          onClicked: mouse => { if (mouse && page.sheet.wide) single.restart(); else page.sheet.minimize() }
+          onDoubleClicked: { single.stop(); page.sheet.toggleSize() }
+          onCanceled: single.stop()
           Rectangle {
             anchors.centerIn: parent
             width: 36; height: 4; radius: 2
