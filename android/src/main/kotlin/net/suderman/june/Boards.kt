@@ -846,7 +846,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     val summary = v?.optString("summary") ?: ""
                     if (summary.isNotEmpty()) Text(summary, style = p.type.meta.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size)) { i ->
+                LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size), swipe = swipe) { i ->
                     if (FloorLenses[i] == lens) closeAll() else { closeAll(); lens = FloorLenses[i] }
                 }
             }
@@ -1197,78 +1197,76 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             "area" -> pickArea = if (pickArea == value) "" else value
         }
     }
-    LensPages(ProjectsSections, lens, swipe, modifier) { shown, layer ->
-    val v = viewFor(shown)
-    if (shown == lens) androidx.compose.runtime.SideEffect { currentView = v }
-    LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // The masthead: the desk's name, what is open and overdue, and the lens switch.
-        item(key = "head") {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
-                    val s = v?.optJSONObject("summary")
-                    if (s != null) Text(
-                        androidx.compose.ui.text.buildAnnotatedString {
-                            append("${s.optInt("open")} open")
-                            if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
-                        },
-                        style = p.type.meta.copy(color = p.muted),
-                    )
-                }
-                LensSwitch(ProjectsLabels, ProjectsSections.indexOf(shown), onPick = onLens)
+    Column(modifier.clipToBounds()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
+                val s = v?.optJSONObject("summary")
+                if (s != null) Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append("${s.optInt("open")} open")
+                        if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
+                    },
+                    style = p.type.meta.copy(color = p.muted),
+                )
             }
+            LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
         }
         val label = when {
             link.status is LinkStatus.Linked -> if (v == null) "asking Emacs…" else ""
             link.agendaFetchedAt > 0 -> "Agenda as of ${asOf(link.agendaFetchedAt)} · changes need a connection"
             else -> "No agenda saved"
         }
-        if (label.isNotEmpty()) item { Text(label, Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted)) }
-        if (v != null && colours != null) {
-            val rail = v.optJSONArray("rail").objects()
-            if (rail.isNotEmpty()) item(key = "rail") { DeskRail(rail) { pickRail(it) } }
-            for (sec in v.optJSONArray("sections").objects()) {
-                val id = sec.optString("id")
-                val more = sec.optString("more")
-                val pick = sec.optString("pick")
-                item(key = "s|$id") {
-                    SectionRule(sec.optString("label"), alert = sec.optBoolean("alert")) {
-                        if (more.isNotEmpty()) Text(
-                            more, Modifier.then(if (pick.isNotEmpty()) Modifier.heightIn(min = 40.dp).clickable { pickRail(pick) }.padding(start = 8.dp, top = 10.dp, bottom = 10.dp) else Modifier.padding(start = 8.dp)),
-                            style = p.type.meta.copy(color = if (pick.isNotEmpty()) p.pageInk else p.muted),
-                        )
-                    }
-                }
-                val rows = sec.optJSONArray("rows").objects()
-                if (rows.isNotEmpty()) item(key = "r|$id") {
-                    Pad {
-                        rows.forEachIndexed { i, e ->
-                            val harness = e.optString("harness")
-                            val restore = e.optJSONObject("restore")
-                            StubRow(
-                                // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
-                                e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
-                                stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), working = e.optBoolean("working"), overdue = e.optBoolean("overdue"), first = i == 0,
-                                art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
-                                addToBar = e.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { shelf.addMinimized(key, "deskTask") } },
-                                action = if (restore != null) "restore" else "",
-                                onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },
-                            ) { show(e) }
+        if (label.isNotEmpty()) Text(label, Modifier.padding(horizontal = BoardMargin).padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
+        LensPages(ProjectsSections, lens, swipe, Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp)) { shown, layer ->
+            val v = viewFor(shown)
+            if (shown == lens && (v != null || link.agenda == null)) androidx.compose.runtime.SideEffect { currentView = v }
+            LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (v != null && colours != null) {
+                    val rail = v.optJSONArray("rail").objects()
+                    if (rail.isNotEmpty()) item(key = "rail") { DeskRail(rail) { pickRail(it) } }
+                    for (sec in v.optJSONArray("sections").objects()) {
+                        val id = sec.optString("id")
+                        val more = sec.optString("more")
+                        val pick = sec.optString("pick")
+                        item(key = "s|$id") {
+                            SectionRule(sec.optString("label"), alert = sec.optBoolean("alert")) {
+                                if (more.isNotEmpty()) Text(
+                                    more, Modifier.then(if (pick.isNotEmpty()) Modifier.heightIn(min = 40.dp).clickable { pickRail(pick) }.padding(start = 8.dp, top = 10.dp, bottom = 10.dp) else Modifier.padding(start = 8.dp)),
+                                    style = p.type.meta.copy(color = if (pick.isNotEmpty()) p.pageInk else p.muted),
+                                )
+                            }
+                        }
+                        val rows = sec.optJSONArray("rows").objects()
+                        if (rows.isNotEmpty()) item(key = "r|$id") {
+                            Pad {
+                                rows.forEachIndexed { i, e ->
+                                    val harness = e.optString("harness")
+                                    val restore = e.optJSONObject("restore")
+                                    StubRow(
+                                        // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
+                                        e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
+                                        stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), working = e.optBoolean("working"), overdue = e.optBoolean("overdue"), first = i == 0,
+                                        art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
+                                        addToBar = e.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { shelf.addMinimized(key, "deskTask") } },
+                                        action = if (restore != null) "restore" else "",
+                                        onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },
+                                    ) { show(e) }
+                                }
+                            }
                         }
                     }
+                    // While finding: capture the words, once the find has answered.
+                    if (v.optBoolean("searching") && !v.optBoolean("waiting")) item(key = "capture") {
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { role = Role.Button }.clickable(onClick = capture)
+                                .dashedBorder(p.line, if (p.console) 0.dp else 10.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) { Text("+ capture “$q”", style = p.type.row.copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
                 }
-            }
-            // While finding: capture the words, once the find has answered.
-            if (v.optBoolean("searching") && !v.optBoolean("waiting")) item(key = "capture") {
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { role = Role.Button }.clickable(onClick = capture)
-                        .dashedBorder(p.line, if (p.console) 0.dp else 10.dp).padding(horizontal = 14.dp, vertical = 12.dp),
-                ) { Text("+ capture “$q”", style = p.type.row.copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                item { Spacer(Modifier.height(16.dp)) }
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
-    }
-
     }
 }
 

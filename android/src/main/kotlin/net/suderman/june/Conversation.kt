@@ -597,7 +597,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                         // Days again, as on the desktop: the search put away and back to today (Jon, 2026-12-11).
-                        LensSwitch(JuneLenses, if (onDays) 1 else 0) { i ->
+                        LensSwitch(JuneLenses, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
                             when {
                                 i == 0 -> juneToChat()
                                 onDays -> { juneQuery = ""; juneFilter = ""; link.backToToday(); juneLens = "days" }

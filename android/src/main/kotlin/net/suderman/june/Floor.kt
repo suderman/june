@@ -1,6 +1,6 @@
 package net.suderman.june
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -32,11 +32,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -318,28 +328,52 @@ private fun Meter(label: String, level: Int, text: String, tone: String) {
     }
 }
 
+// Interpolate the two edges separately: labels and badges have different widths.
+internal fun lensEdge(widths: Map<Int, Int>, position: Float, edge: Int): Float {
+    val index = position.toInt()
+    val end = index + edge
+    return (0 until end).sumOf { widths[it] ?: 0 } + (position - index) * (widths[end] ?: 0)
+}
+
 /**
  * The floor's or the desk's lens switch in its masthead: the lenses by name, the one showing filled; BADGES puts a count
  * beside a lens (what needs the user, beside activity).
  */
 @Composable
-internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = emptyMap(), onPick: (Int) -> Unit) {
+internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = emptyMap(), swipe: BarSwipe? = null, onPick: (Int) -> Unit) {
     val p = LocalPalette.current
     val shape = if (p.console) RectangleShape else RoundedCornerShape(17.dp)
-    Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape)) {
+    val widths = remember(labels.size) { mutableStateMapOf<Int, Int>() }
+    val shift = if (swipe == null) 0f else pageShift(swipe.shift, swipe.width)
+    val following = shift != 0f || swipe?.turned == true
+    val tapped by animateFloatAsState(at.toFloat(), tween(if (following) 0 else 220), label = "Lens position")
+    val position = (if (following) at - shift else tapped).coerceIn(0f, labels.lastIndex.toFloat())
+    val fill = if (p.neon && !p.console) p.chipFill else p.pageInk
+    val left = lensEdge(widths, position, 0)
+    val width = lensEdge(widths, position, 1) - left
+    val radius = if (p.console) 0.dp else 17.dp
+    Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape).drawBehind {
+        drawRoundRect(fill, Offset(left, 0f), Size(width, size.height), CornerRadius(radius.toPx()))
+    }) {
         labels.forEachIndexed { i, word ->
             val on = i == at
-            val selectedFill = if (p.neon && !p.console) p.chipFill else p.pageInk
-            val fill by animateColorAsState(if (on) selectedFill else selectedFill.copy(alpha = 0f), tween(180), label = "Lens fill")
-            val ink by animateColorAsState(if (on) (if (p.neon) p.chipInk else p.page) else p.muted, tween(180), label = "Lens ink")
+            val start = lensEdge(widths, i.toFloat(), 0)
             Row(
-                Modifier.heightIn(min = 40.dp).semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
-                    .background(fill).padding(horizontal = 11.dp),
+                Modifier.heightIn(min = 40.dp).onSizeChanged { widths[i] = it.width }.semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
+                    .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     if (p.console && on) "[$word]" else word,
-                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = ink),
+                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = p.muted),
+                    // Tint only the part of the lettering covered by the moving highlight.
+                    modifier = Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+                        drawContent()
+                        val height = 40.dp.toPx().coerceAtLeast(size.height)
+                        drawRoundRect(if (p.neon) p.chipInk else p.page,
+                            Offset(left - start - 11.dp.toPx(), (size.height - height) / 2f),
+                            Size(width, height), CornerRadius(radius.toPx()), blendMode = BlendMode.SrcAtop)
+                    },
                 )
                 val n = badges[i] ?: 0
                 if (n > 0) Text(
