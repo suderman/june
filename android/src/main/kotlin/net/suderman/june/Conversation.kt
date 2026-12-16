@@ -606,17 +606,21 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                 }
-                // The month takes the strip's room while it shows, so it fits above the keyboard.
-                if (onDays && (juneSearching || !juneFocused)) Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
-                    // A tap opens a day, or while searching keeps only that day's hits.
-                    JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter) { date ->
-                        if (juneSearching) juneFilter = if (juneFilter == date) "" else date
-                        else if (date == link.today) link.backToToday() else link.openDay(date)
-                    }
-                }
-                else rail?.takeIf { linked }?.let { r ->
-                    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-                        Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { pageOpen = true } }
+                LensPages(JuneLenses, if (onDays) "days" else "chat", juneSwipe, Modifier.fillMaxWidth()) { shown, layer ->
+                    Box(layer.fillMaxWidth()) {
+                        // The month takes the strip's room while it shows, so it fits above the keyboard.
+                        if (shown == "days" && (juneSearching || !juneFocused)) Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+                            // A tap opens a day, or while searching keeps only that day's hits.
+                            JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter) { date ->
+                                if (juneSearching) juneFilter = if (juneFilter == date) "" else date
+                                else if (date == link.today) link.backToToday() else link.openDay(date)
+                            }
+                        }
+                        else rail?.takeIf { linked }?.let { r ->
+                            androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+                                Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { pageOpen = true } }
+                            }
+                        }
                     }
                 }
             }
@@ -943,12 +947,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             }
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
-                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, reset = agentsReset, query = floorQuery, enter = floorEnter) }
+                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, reset = agentsReset, query = floorQuery, enter = floorEnter) }
                         }
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             androidx.compose.runtime.key(link.presentation) {
                                 ProjectsBoard(
-                                    link, ready, palette, deskLens, boardArea, reset = projectsReset,
+                                    link, ready, palette, deskLens, boardArea, swipe = deskSwipe, reset = projectsReset,
                                     query = deskQuery, enter = deskEnter,
                                     onLens = { i -> deskLens = ProjectsSections[i] },
                                     onCaptured = { deskQuery = "" },

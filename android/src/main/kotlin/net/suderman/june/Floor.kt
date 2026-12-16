@@ -1,5 +1,6 @@
 package net.suderman.june
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -328,14 +329,17 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
     Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape)) {
         labels.forEachIndexed { i, word ->
             val on = i == at
+            val selectedFill = if (p.neon && !p.console) p.chipFill else p.pageInk
+            val fill by animateColorAsState(if (on) selectedFill else selectedFill.copy(alpha = 0f), tween(180), label = "Lens fill")
+            val ink by animateColorAsState(if (on) (if (p.neon) p.chipInk else p.page) else p.muted, tween(180), label = "Lens ink")
             Row(
                 Modifier.heightIn(min = 40.dp).semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
-                    .background(if (on) (if (p.console) p.pageInk else if (p.neon) p.chipFill else p.pageInk) else Color.Transparent).padding(horizontal = 11.dp),
+                    .background(fill).padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     if (p.console && on) "[$word]" else word,
-                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = if (on) (if (p.neon) p.chipInk else p.page) else p.muted),
+                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = ink),
                 )
                 val n = badges[i] ?: 0
                 if (n > 0) Text(

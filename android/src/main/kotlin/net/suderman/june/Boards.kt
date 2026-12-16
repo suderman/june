@@ -506,7 +506,7 @@ internal suspend fun taskDetail(link: Link, decisions: Decisions, key: String): 
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, detail: JSONObject?, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }) {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, detail: JSONObject?, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }, foreground: Boolean = true) {
     val sheetPull = LocalSheetPull.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val outside = LocalUriHandler.current
@@ -615,7 +615,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         notice = if (noticeKey == key || noticeKey == k) noticeText else "", canUndo = link.taskUndo != null,
         readOnly = link.status !is LinkStatus.Linked,
         reply = reply, onReply = { reply = it },
-        tabs = tabs,
+        tabs = tabs, foreground = foreground,
         reading = if (docAt == null || nav == null) null else Reading(
             trail = trail, link = docAt.optString("link"),
             page = if (docReply?.has("error") == true) null else docPages[docAt.optString("link")]?.second, line = docReply?.has("line") == true,
@@ -681,9 +681,9 @@ val BoardMargin = 16.dp
 val AgentsSections = listOf("floor")
 
 @Composable
-fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0, query: String = "", enter: Int = 0) {
+internal fun AgentsBoard(link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0, query: String = "", enter: Int = 0) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        FloorPage(link, decisions, modifier, reset, query, enter)
+        FloorPage(link, decisions, modifier, swipe, reset, query, enter)
     }
 }
 
@@ -736,7 +736,7 @@ internal fun keptWhileClosing(key: String): String {
  * accounts, and the hosts). A task, a clanker or a host opens in a sheet over it.
  */
 @Composable
-private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, reset: Int, query: String, enter: Int) {
+private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int) {
     val p = LocalPalette.current
     val v = rememberAgentsView(link, decisions)
     val colours = rememberColours(decisions)
@@ -852,7 +852,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             }
             AgentsWaiting(link, v)
             if (v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead) }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
+            LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
                 if (v != null && colours != null && searching) {
                     if (found.isEmpty()) item { Text("Nothing on the floor answers to that.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
@@ -874,7 +875,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                         }
                     }
                 }
-                if (v != null && colours != null && !searching && lens == "activity") {
+                if (v != null && colours != null && !searching && shown == "activity") {
                     if (needs.isNotEmpty()) item { SectionRule("YOUR MOVE · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
                     else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
                     if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); shelf.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null) { url -> open.openUri(url) } }
@@ -907,7 +908,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     val down = v.optJSONArray("down").strings()
                     if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
                 }
-                if (v != null && colours != null && !searching && lens == "crew") {
+                if (v != null && colours != null && !searching && shown == "crew") {
                     val clankers = crew?.optJSONArray("clankers").objects()
                     item {
                         SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ build", build, small = true) }
@@ -926,6 +927,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     for (h in hosts) item(key = "host|" + h.optString("host")) { HostCard(h, colours) { closeClanker(); hostKey = h.optString("host") } }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
+            }
             }
         }
         if (colours != null) {
@@ -1111,15 +1113,15 @@ val ProjectsLabels = listOf("agenda", "tasks", "projects")
  * Enter: it opens the first task found, or captures the words once the find has answered with nothing.
  */
 @Composable
-fun ProjectsBoard(
-    link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, reset: Int = 0,
+internal fun ProjectsBoard(
+    link: Link, decisions: Decisions, palette: Look.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0,
     query: String = "", enter: Int = 0, onLens: (Int) -> Unit = {}, onCaptured: () -> Unit = {},
 ) {
-    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, reset, query, enter, onLens, onCaptured) }
+    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, swipe, reset, query, enter, onLens, onCaptured) }
 }
 
 @Composable
-private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, reset: Int, query: String, enter: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
+private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
     val p = LocalPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { link.wantBoards() }
@@ -1134,12 +1136,16 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val q = query.trim()
     // The archived tasks are asked for when picked, each time, so a restore or an archive elsewhere shows.
     LaunchedEffect(pickState, lens, link.status is LinkStatus.Linked) { if (pickState == "ARCHIVED" && lens == "tasks") link.fetchArchived() }
-    val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, lens, day, pickState, pickArea, q, now) {
-        val agenda = link.agenda
-        val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
-            .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now)
-            .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
-        value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
+    @Composable
+    fun viewFor(lens: String): JSONObject? {
+        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, lens, day, pickState, pickArea, q, now) {
+            val agenda = link.agenda
+            val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
+                .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now)
+                .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
+            value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
+        }
+        return view
     }
     val open = LocalUriHandler.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1160,7 +1166,8 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         }
     }
     val show: (JSONObject) -> Unit = { e -> val task = e.optString("task"); if (task.isNotEmpty() && link.task(task) != null) shelf.open(task, "deskTask", if (LastViews[task] != null) "reopen" else "") else e.optString("link").takeIf { it.isNotEmpty() && it != "null" }?.let { open.openUri(it) } }
-    val v = view
+    var currentView by remember { mutableStateOf<JSONObject?>(null) }
+    val v = currentView
     // Kept for June with what the desk showed (board.mjs captureWhere); the field empties once it is kept.
     val capture: () -> Unit = capture@{
         val words = q
@@ -1190,8 +1197,10 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             "area" -> pickArea = if (pickArea == value) "" else value
         }
     }
-    Box(modifier.clipToBounds()) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LensPages(ProjectsSections, lens, swipe, modifier) { shown, layer ->
+    val v = viewFor(shown)
+    if (shown == lens) androidx.compose.runtime.SideEffect { currentView = v }
+    LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // The masthead: the desk's name, what is open and overdue, and the lens switch.
         item(key = "head") {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
@@ -1206,7 +1215,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                         style = p.type.meta.copy(color = p.muted),
                     )
                 }
-                LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), onPick = onLens)
+                LensSwitch(ProjectsLabels, ProjectsSections.indexOf(shown), onPick = onLens)
             }
         }
         val label = when {

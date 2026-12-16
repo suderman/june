@@ -575,7 +575,7 @@ internal fun TaskDocket(
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
     actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
-    shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false, hasNext: Boolean = false,
+    foreground: Boolean = true, shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false, hasNext: Boolean = false,
     reading: Reading? = null, tabs: SheetTabs = remember { SheetTabs() },
 ) {
     val p = LocalPalette.current
@@ -622,11 +622,12 @@ internal fun TaskDocket(
     val pager = androidx.compose.runtime.key(slot) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
     val view = views[pager.currentPage]
     androidx.compose.runtime.SideEffect { tabs.at = view; tabs.opening = opening }
-    LaunchedEffect(key, pager.settledPage) { LastViews[key] = views[pager.settledPage] }
+    LaunchedEffect(key, pager.settledPage, foreground) { if (foreground) LastViews[key] = views[pager.settledPage] }
     // History (Nav.kt): the view settled on, when not the one it opened on, is part of the place, and a step back or
     // forward that changes it turns the views there.
-    LaunchedEffect(key, pager.settledPage) { views[pager.settledPage].let { onView(if (it == opening) "" else it) } }
-    LaunchedEffect(key, shownView) {
+    LaunchedEffect(key, pager.settledPage, foreground) { if (foreground) views[pager.settledPage].let { onView(if (it == opening) "" else it) } }
+    LaunchedEffect(key, shownView, foreground) {
+        if (!foreground) return@LaunchedEffect
         val want = views.indexOf(shownView.ifEmpty { opening })
         if (want >= 0 && want != pager.settledPage) pager.animateScrollToPage(want)
     }
@@ -751,7 +752,7 @@ internal fun TaskDocket(
     val keyboard = WindowInsets.isImeVisible
     val writing by androidx.compose.runtime.rememberUpdatedState(composing && keyboard)
     val focus = remember { FocusRequester() }
-    LaunchedEffect(key) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(key, foreground) { if (foreground) runCatching { focus.requestFocus() } }
 
     // Which editor is open: "state", "assign", "schedule", "deadline", "handoff", "sessions", "done", or "".
     var editor by remember(slot) { mutableStateOf("") }
@@ -1061,7 +1062,7 @@ internal fun TaskDocket(
                             Modifier.fillMaxSize().padding(20.dp), style = t.meta.copy(color = p.muted),
                         )
                         shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit, opened, { opened = it }) { name, value -> copy(context, name, value) }
-                        else -> DialogView(page, d, dialogList, colours, actions.open, view == "dialog", { writing }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
+                        else -> DialogView(page, d, dialogList, colours, actions.open, foreground && view == "dialog", { writing }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
                     }
                 }
                 ToEnd(lists[pager.currentPage], fold, Modifier.align(Alignment.BottomEnd))

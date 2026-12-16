@@ -41,6 +41,33 @@ class FlipTest {
         assertEquals(0.45f, shelf.top, 0.001f)
     }
 
+    @Test fun previewDoesNotNavigateAndMatchesTheReleaseAcrossWraparound() {
+        val shelf = TaskShelf(Nav())
+        shelf.open("a", "deskTask")
+        assertNull(shelf.neighbor(1))
+        shelf.open("b", "floorTask")
+        shelf.open("c", "terminalTask")
+        val preview = shelf.neighbor(1)
+        assertEquals("a", preview?.key)
+        assertEquals("b", shelf.neighbor(-1)?.key)
+        assertEquals("c", shelf.active)
+        assertTrue(shelf.finishSwipe(-90f, 2f, 52f))
+        assertSame(preview, shelf.current)
+    }
+
+    @Test fun stripFollowsTheSheetsWithoutJumpingOnRelease() {
+        fun position(index: Int, shift: Float) = stripPosition(index, 3, shift, 206, 200, 320)
+        assertEquals(0f, position(0, 0f), 0.001f)
+        assertEquals(73f, position(0, -0.5f), 0.001f)
+        assertEquals(146f, position(1, 0f), 0.001f)
+        for (index in 0..2) for (step in listOf(-1, 1)) {
+            val dx = -step * 360f
+            val before = pageShift(dx, 900f)
+            val after = pageShift(dx + step * 900f, 900f)
+            assertEquals(position(index, before), position((index + step + 3) % 3, after), 0.001f)
+        }
+    }
+
     @Test fun splitAppliesToExistingNewAndRestoredTickets() {
         var saved = ""
         val shelf = TaskShelf(Nav()) { saved = it }

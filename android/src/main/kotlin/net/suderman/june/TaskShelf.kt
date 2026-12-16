@@ -222,9 +222,14 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     fun finishSwipe(dx: Float, dy: Float, threshold: Float): Boolean =
         abs(dx) > threshold && abs(dx) > abs(dy) && cycle(if (dx < 0) 1 else -1)
 
+    fun neighbor(delta: Int): Ticket? {
+        val index = tickets.indexOf(current)
+        if (tickets.size < 2 || index < 0) return null
+        return tickets[(index + delta + tickets.size) % tickets.size]
+    }
+
     fun cycle(delta: Int): Boolean {
-        if (tickets.size < 2 || current == null) return false
-        val next = tickets[(tickets.indexOf(current) + delta + tickets.size) % tickets.size]
+        val next = neighbor(delta) ?: return false
         open(next.key, next.source, step = delta)
         return true
     }
@@ -359,7 +364,7 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
 
 // The start point decides which gesture owns the drag. Leave taps, vertical
 // scrolling and the bottom bar alone, even when the sheet is partially open.
-private fun Modifier.taskSwipe(shelf: TaskShelf, swipe: MutableFloatState) = pointerInput(shelf, swipe) {
+private fun Modifier.taskSwipe(shelf: TaskShelf, swipe: BarSwipe) = pointerInput(shelf, swipe) {
     val threshold = 52.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -377,17 +382,24 @@ private fun Modifier.taskSwipe(shelf: TaskShelf, swipe: MutableFloatState) = poi
                 }
                 if (horizontal) {
                     change.consume()
-                    swipe.floatValue = delta.x.coerceIn(-size.width.toFloat(), size.width.toFloat())
+                    swipe.dragTo(delta.x, size.width.toFloat())
                 }
                 if (!change.pressed) {
-                    if (horizontal) shelf.finishSwipe(delta.x, delta.y, threshold)
+                    if (horizontal && shelf.finishSwipe(delta.x, delta.y, threshold)) swipe.turn(shelf.direction)
                     break
                 }
             }
         } finally {
-            swipe.floatValue = 0f
+            if (horizontal) swipe.settle()
         }
     }
+}
+
+internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chip: Int, width: Int): Float {
+    val last = ((count - 1) * pitch + chip - width).coerceAtLeast(0)
+    fun centered(i: Int) = (i * pitch - (width - chip) / 2f).coerceIn(0f, last.toFloat())
+    val other = (index + (if (shift < 0f) 1 else -1) + count) % count
+    return centered(index) + (centered(other) - centered(index)) * abs(shift)
 }
 
 @Composable
@@ -395,6 +407,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
     val p = LocalPalette.current
     val saved = rememberSaveableStateHolder()
     val strip = rememberLazyListState()
+    val swipe = rememberBarSwipe()
     val overview = rememberLazyListState()
     val active = shelf.active
     val ticket = shelf.current
@@ -404,16 +417,37 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
         if (active != null && ticket == null) shelf.include(active, source, "reopen")
     }
     LaunchedEffect(link.taskMoved) { shelf.moved(link.taskMoved.first, link.taskMoved.second) }
+    // Interpolate between the two chip positions, including the last-to-first wrap.
+    LaunchedEffect(strip, swipe) {
+        var moving = false
+        snapshotFlow { pageShift(swipe.shift, swipe.width) }.collect { shift ->
+            if (!moving && shift == 0f) return@collect
+            moving = shift != 0f
+            val layout = strip.layoutInfo
+            val first = layout.visibleItemsInfo.firstOrNull() ?: return@collect
+            val index = shelf.tickets.indexOf(shelf.current)
+            if (index < 0 || shelf.overview) return@collect
+            val pitch = first.size + layout.mainAxisItemSpacing
+            val target = stripPosition(index, shelf.tickets.size, shift, pitch, first.size, layout.viewportEndOffset)
+            strip.dispatchRawDelta(target - (first.index * pitch - first.offset))
+        }
+    }
     // Reveal a newly added chip without selecting it or moving the current sheet.
     LaunchedEffect(ticket, shelf.overview, shelf.added) {
         val reveal = shelf.added ?: ticket ?: return@LaunchedEffect
-        if (shelf.overview) return@LaunchedEffect
+        if (shelf.overview || swipe.shift != 0f) return@LaunchedEffect
         withFrameNanos { }
         val layout = strip.layoutInfo
         val first = layout.visibleItemsInfo.firstOrNull() ?: return@LaunchedEffect
         val index = shelf.tickets.indexOf(reveal)
         if (index < 0) return@LaunchedEffect
-        val left = first.offset + (index - first.index) * (first.size + layout.mainAxisItemSpacing)
+        val pitch = first.size + layout.mainAxisItemSpacing
+        if (reveal === ticket) {
+            val target = stripPosition(index, shelf.tickets.size, 0f, pitch, first.size, layout.viewportEndOffset)
+            strip.animateScrollBy(target - (first.index * pitch - first.offset), tween(220))
+            return@LaunchedEffect
+        }
+        val left = first.offset + (index - first.index) * pitch
         val distance = if (left < 0) left else (left + first.size - layout.viewportEndOffset).coerceAtLeast(0)
         if (distance != 0) strip.animateScrollBy(distance.toFloat(), tween(135))
     }
@@ -426,21 +460,30 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
             shelf.dismiss(item)
         }
     }
-    // Resolve the next docket before replacing the current one. An empty first frame
-    // would drop the toolbar and lose a second tap while QuickJS is still working.
     val requested = ticket ?: shelf.returning?.takeIf { active == null }
-    val ready = if (requested == null) null else {
-        val result by produceState<Pair<Ticket, JSONObject?>?>(null, requested, requested.key, link.agents, link.agenda, link.pending) {
-            val detail = taskDetail(link, decisions, requested.key)
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            value = requested to detail
-        }
-        result
+    // Prepare only the two neighbors. Their pages stay unmounted until the drag starts.
+    val details = remember { mutableStateMapOf<Ticket, JSONObject?>() }
+    val nearby = listOfNotNull(requested, shelf.neighbor(-1), shelf.neighbor(1)).distinct()
+    // A chip can jump past the prepared neighbors. Keep the old sheet until
+    // the new detail is ready, so even that jump starts with two full sheets.
+    var last by remember { mutableStateOf<Ticket?>(null) }
+    val displayed = if (ticket != null && ticket !in details && swipe.shift == 0f)
+        last?.takeIf { it in shelf.tickets } ?: requested else requested
+    LaunchedEffect(nearby, displayed) {
+        last = displayed
+        details.keys.retainAll(nearby.toSet() + listOfNotNull(displayed))
     }
-    val displayed = ready?.first?.takeIf { it in shelf.tickets && (ticket != null || it === requested) } ?: requested
+    for (item in nearby) key(item) {
+        LaunchedEffect(item.key, link.agents, link.agenda, link.pending) {
+            val detail = taskDetail(link, decisions, item.key)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            details[item] = detail
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        if (displayed != null) key(PageSlots.of(displayed.key)) {
-            val ticket = displayed
+        if (displayed != null) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),
+            { if (it in shelf.tickets) shelf.direction else 0 }, shelf::neighbor) { ticket, slide ->
+            val foreground = ticket === requested
             val returning = ticket === shelf.returning
             val source = if (ticket === requested) shelf.source ?: ticket.source else ticket.source
             val viewPart = if (ticket === requested) source + "View" else ""
@@ -449,7 +492,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 if (switched && link.doneFlash?.optString("key") == ticket.key) dismiss(ticket)
                 switched
             }
-            BackHandler(enabled = !returning) {
+            BackHandler(enabled = foreground && !returning) {
                 shelf.back()
             }
             val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -479,14 +522,8 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 val origin = remember(ticket) {
                     shelf.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - shelf.pressedAt < 850 }
                 }
-                val direction = remember(ticket) { shelf.direction }
+                val direction = remember(ticket) { if (foreground) shelf.direction else 1 }
                 val progress = remember { Animatable(if (direction == 0) 0f else 1f) }
-                val entrance = remember { Animatable(direction.toFloat()) }
-                LaunchedEffect(ticket) { if (direction != 0) entrance.animateTo(0f, tween(150)) }
-                val swipe = remember { mutableFloatStateOf(0f) }
-                val slide by animateFloatAsState(
-                    swipe.floatValue, tween(if (swipe.floatValue == 0f) 105 else 0), label = "Task swipe",
-                )
                 var destination by remember { mutableStateOf(Offset.Zero) }
                 LaunchedEffect(returning) {
                     if (!returning) {
@@ -503,9 +540,10 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 }
                 // Measure gestures in the stationary viewport. Moving the pointer handler
                 // with the sheet would feed its own translation back into the drag.
-                Column(Modifier.fillMaxSize().padding(top = offset).taskSwipe(shelf, swipe).graphicsLayer {
+                val gesture = if (foreground && !returning) Modifier.taskSwipe(shelf, swipe) else Modifier
+                Column(Modifier.fillMaxSize().padding(top = offset).then(gesture).then(slide).graphicsLayer {
                     val enter = progress.value
-                    translationX = slide + entrance.value * size.width * 0.22f
+                    translationX = 0f
                     translationY = 0f
                     alpha = enter
                     transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
@@ -527,8 +565,8 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
-                            TaskPage(link, decisions, colours, ticket.key, ready?.takeIf { it.first === ticket }?.second, Modifier.fillMaxSize(), ticket.from, flip, viewPart,
-                                home = if (source == "deskTask") "task" else "dialog", hasNext = shelf.tickets.size > 1, tabs = ticket.tabs)
+                            TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
+                                home = if (source == "deskTask") "task" else "dialog", hasNext = shelf.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)
                         }
                     }
                 }
