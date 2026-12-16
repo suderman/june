@@ -7,7 +7,6 @@ import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Controls
 import Quickshell
-import "desktop.mjs" as Desktop
 import "board.mjs" as Board
 import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
@@ -374,7 +373,7 @@ FloatingWindow {
     page: win.shell.windowTerminalOpen ? "terminal" : win.shell.windowEditorOpen ? "editor" : win.layout.columns ? "columns" : win.tab,
     focus: win.layout.columns ? win.focusColumn : "",
     day: win.shell.past?.date ?? "",
-    juneSheet: win.shell.pageOpen ? "open" : "",
+    juneSheet: win.shell.pageOpen ? (win.shell.pageTab === "settings" ? "settings" : "open") : "",
     june: masthead.onDays ? "days" : "",
     moment: win.shell.past && win.shell.past.at !== "" ? String(win.shell.past.at) : "",
     juneSearch: juneFind.searching ? "1" : "",
@@ -405,7 +404,8 @@ FloatingWindow {
     } else if (p.page === "editor") {
       if (win.shell.editorAsk) win.shell.showEditor(true); else win.shell.openEditor(true);
     } else win.showPage(p.page === "columns" ? (p.focus || "chat") : p.page);
-    win.shell.pageOpen = p.juneSheet === "open";
+    if (p.juneSheet) win.shell.pageTab = p.juneSheet === "settings" ? "settings" : "now";
+    win.shell.pageOpen = p.juneSheet === "open" || p.juneSheet === "settings";
     if (win.layout.columns && p.focus) win.focusColumn = p.focus;
     Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
     // June's day, or the moment a search opened in it; then her lens and the search itself, with its words, day and hit.
@@ -543,7 +543,6 @@ FloatingWindow {
       id: juneSheet
       z: 20
       shell: win.shell
-      settings: deviceSettings
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       anchors.left: parent.left
@@ -551,66 +550,6 @@ FloatingWindow {
       anchors.topMargin: masthead.y + 44
       anchors.leftMargin: 8
       anchors.rightMargin: 8
-    }
-
-    // This device's toggles, as the page's settings tab: gone when the desktop client restarts.
-    Component {
-      id: deviceSettings
-    Flow {
-      spacing: 8
-      Pill {
-        text: "do not disturb"
-        on: win.shell.quiet
-        onClicked: win.shell.setQuiet(!win.shell.quiet)
-      }
-      Pill {
-        text: win.shell.scheme === "system" ? (Theme.dark ? "dark · system" : "light · system") : win.shell.scheme
-        on: win.shell.scheme !== "system"
-        onClicked: win.shell.scheme = Desktop.SCHEMES[(Desktop.SCHEMES.indexOf(win.shell.scheme) + 1) % Desktop.SCHEMES.length]
-      }
-      Pill {
-        text: "live June"
-        on: win.shell.liveEnabled
-        onClicked: win.shell.liveEnabled = !win.shell.liveEnabled
-      }
-      // The console has no light to preview.
-      Pill {
-        visible: !Theme.consoleLook
-        text: win.shell.lightHour < 0 ? "light: each panel's hour" : "light: " + win.clock(win.shell.lightHour)
-        on: win.shell.lightHour >= 0
-        onClicked: win.shell.lightHour = win.shell.lightHour < 0 ? Math.round(new Date().getHours() + new Date().getMinutes() / 60) % 24 : -1
-      }
-      Slider {
-        id: hour
-        visible: win.shell.lightHour >= 0 && !Theme.consoleLook
-        width: 220
-        height: 30
-        from: 0
-        to: 24
-        stepSize: 0.25
-        value: Math.max(0, win.shell.lightHour)
-        onMoved: win.shell.lightHour = value
-        background: Rectangle {
-          x: hour.leftPadding
-          y: hour.topPadding + hour.availableHeight / 2 - height / 2
-          width: hour.availableWidth
-          height: 4
-          radius: 2
-          color: Theme.muted
-          Rectangle { width: hour.visualPosition * parent.width; height: parent.height; radius: 2; color: Theme.pageInk }
-        }
-        handle: Rectangle {
-          x: hour.leftPadding + hour.visualPosition * (hour.availableWidth - width)
-          y: hour.topPadding + hour.availableHeight / 2 - height / 2
-          width: 18
-          height: 18
-          radius: 9
-          color: Theme.balloon
-          border.color: Theme.balloonLine
-          border.width: 2
-        }
-      }
-    }
     }
 
     AgentsBoard {
@@ -1069,35 +1008,5 @@ FloatingWindow {
     column: win.shell.windowTerminalOpen ? "terminal" : win.activeColumn
     sheet: preview.open ? "preview" : windowTasks.hasKeys ? windowTasks.current.page.helpSheet : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
     onCloseHelp: win.helpOpen = false
-  }
-
-  /** An hour as a clock reading, 16.5 as 16:30. */
-  function clock(hour) {
-    const h = Math.floor(hour);
-    const m = Math.round((hour - h) * 60);
-    return String(h % 24).padStart(2, "0") + ":" + String(m).padStart(2, "0");
-  }
-
-  // A toggle in the strip's lettering.
-  component Pill: Rectangle {
-    id: pill
-    property string text: ""
-    property bool on: false
-    signal clicked()
-    width: label.implicitWidth + 24
-    height: 30
-    radius: 15
-    // Outlined when off, filled when on, so either reads on any page.
-    color: on ? Theme.pageInk : "transparent"
-    border.color: Theme.pageInk
-    border.width: 2
-    Text {
-      id: label
-      anchors.centerIn: parent
-      text: pill.text
-      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.button.size
-      color: pill.on ? Theme.paper : Theme.pageInk
-    }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
   }
 }

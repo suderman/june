@@ -146,7 +146,8 @@ test("a place is titled by what it shows most closely", () => {
 	const t = (p, names) => { const d = describe(p, names); return [d.title, d.detail]; };
 	assert.deepEqual(t(at("chat")), ["June", "today"]);
 	assert.deepEqual(t(at("chat", { day: "2026-12-09" })), ["June", "Dec 9"]);
-	assert.deepEqual(t(at("chat", { juneSheet: "open" })), ["June's page", ""]);
+	assert.deepEqual(t(at("chat", { juneSheet: "open" })), ["Plans", ""]);
+	assert.deepEqual(t(at("chat", { juneSheet: "settings" })), ["Settings", ""]);
 	assert.deepEqual(t(at("agents", { floor: "crew" })), ["Floor", "crew"]);
 	assert.deepEqual(t(at("agents", { floor: "crew", floorSheet: "clanker:pax" })), ["pax", "floor · clanker"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "host:kit" })), ["kit", "floor · host"]);

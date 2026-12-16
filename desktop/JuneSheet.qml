@@ -1,9 +1,11 @@
-// June's page, risen as a sheet from the chat masthead or her rail: what she is doing NOW, what she has PROMISED, the
-// tasks she is WATCHING (each with its transport key), her SCHEDULE, THIS DEVICE's settings and her IDENTITY files, one
-// list (june-page.mjs tabs), with the look switch in its head. A watched task opens on the floor; a file opens here,
-// read-only or, for the ones the user may change, edited with care and saved only over the version they opened
-// (src/june-page.ts). Each section folds from its rule; in normal mode j and k step through the look, the rules and
-// the lines, Enter opens or folds, h and l fold and unfold, ] and [ go to the next and previous rule (handleKey).
+// June's pages, risen as a sheet from the chat masthead or her rail, one at a time by the shell's pageTab. Plans: what
+// she is doing NOW, what she has PROMISED, the tasks she is WATCHING (each with its transport key) and her SCHEDULE
+// (june-page.mjs tabs). Settings: the APPEARANCE (system, paper or neon, and the console look apart from it), THIS
+// DEVICE's toggles and HER FILES (Jon, 2026-12-15: settings were a scroll down her page, and the look switch sat in its
+// head). A watched task opens on the floor; a file opens here, read-only or, for the ones the user may change, edited
+// with care and saved only over the version they opened (src/june-page.ts). Each section folds from its rule; in normal
+// mode j and k step through the stops, Enter opens, folds or switches, h and l fold and unfold or step the appearance,
+// ] and [ go to the next and previous rule (handleKey).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
@@ -14,8 +16,6 @@ Sheet {
 
   // The shell (shell.qml): pageTabs, pageTab, identity, junePage, look and scheme, and the calls that open and save.
   property var shell: null
-  // This device's toggles, drawn under the look switch.
-  property Component settings: null
   property bool editing: false
 
   readonly property var sections: shell?.pageTabs ?? []
@@ -23,33 +23,43 @@ Sheet {
   readonly property var file: shell?.identity ?? ({ name: "" })
   readonly property bool fileOpen: file.name !== ""
   readonly property var fileInfo: (shell?.junePage?.files ?? []).find(f => f.name === file.name) ?? ({ label: file.name, note: "", editable: false })
-  readonly property string lookNow: Theme.consoleLook ? "console" : Theme.dark ? "neon" : "paper"
+  // Which page shows: settings, or her plans.
+  readonly property bool settingsMode: (shell?.pageTab ?? "") === "settings"
+  // The colour scheme as the appearance switch names it: system follows the desktop; light and dark hold, the comic's
+  // paper and neon.
+  readonly property string appearance: (shell?.scheme ?? "system") === "system" ? "system" : Theme.dark ? "dark" : "light"
 
   open: (shell?.pageOpen ?? false) && (shell?.linked ?? false)
-  // Put away from an identity file, it goes back to her page under it; from the page, back to the chat (Jon, 2026-12-10).
+  // Put away from an identity file, it goes back to settings under it; from a page, back to the chat (Jon, 2026-12-10).
   onDismissed: if (shell) { if (fileOpen) shell.closeIdentity(); else shell.pageOpen = false; }
   onOpenChanged: {
     cursor = -1;
-    if (open) { list.contentY = 0; if (shell?.pageTab === "settings") showSoon.restart(); }
+    if (open) list.contentY = 0;
     else { editing = false; if (shell && fileOpen) shell.closeIdentity(); }
   }
+  // Switched between plans and settings while up: the other page from its top.
+  onSettingsModeChanged: { cursor = -1; list.contentY = 0; if (shell && fileOpen) shell.closeIdentity(); }
   onFileOpenChanged: if (!fileOpen) editing = false
-  // Opened for its settings (z): down to THIS DEVICE once the list has laid out.
-  Timer { id: showSoon; interval: 0; onTriggered: list.contentY = Math.max(0, Math.min(device.y - 4, list.contentHeight - list.height)) }
 
   // Folded sections by id, for this run of the client.
   property var folded: ({})
   function fold(id, shut) { const f = Object.assign({}, folded); f[id] = shut; folded = f; }
-  // The keyboard's stops, in the order they show: the look switch, then each section's rule and, unfolded, its lines.
+  // The keyboard's stops, in the order they show. Plans: each section's rule and, unfolded, its lines. Settings: the
+  // appearance switch, the console look, then the device's rule and her files.
   readonly property var navItems: {
-    const out = [{ kind: "look", id: "look" }];
+    const out = [];
+    if (settingsMode) {
+      out.push({ kind: "look", id: "look" });
+      out.push({ kind: "console", id: "console" });
+      out.push({ kind: "section", id: "device" });
+      out.push({ kind: "section", id: "identity" });
+      if (!folded.identity) (shell?.junePage?.files ?? []).forEach(f => out.push({ kind: "file", id: "identity", name: f.name }));
+      return out;
+    }
     for (const id of ["now", "promised", "watching", "schedule"]) {
       out.push({ kind: "section", id: id });
       if (!folded[id]) section(id).rows.forEach((r, i) => out.push({ kind: "row", id: id, index: i, row: r }));
     }
-    out.push({ kind: "section", id: "device" });
-    out.push({ kind: "section", id: "identity" });
-    if (!folded.identity) (shell?.junePage?.files ?? []).forEach(f => out.push({ kind: "file", id: "identity", name: f.name }));
     return out;
   }
   // The keyboard's place, -1 until a key moves it, so the mouse alone never shows it.
@@ -57,8 +67,8 @@ Sheet {
   readonly property var current: cursor >= 0 && cursor < navItems.length ? navItems[cursor] : null
   function at(kind, id, index) { return current !== null && current.kind === kind && current.id === id && (index === undefined || current.index === index); }
   function nextLook(step) {
-    const looks = ["neon", "paper", "console"];
-    pickLook(looks[(looks.indexOf(lookNow) + step + looks.length) % looks.length]);
+    const looks = ["system", "light", "dark"];
+    pickAppearance(looks[(looks.indexOf(appearance) + step + looks.length) % looks.length]);
   }
   function headerIndex(id) { return navItems.findIndex(x => x.kind === "section" && x.id === id); }
   function handleKey(ev) {
@@ -77,6 +87,7 @@ Sheet {
     if (c === null) return false;
     if (ev.key === "Return" || ev.key === "Space" || ev.text === "o") {
       if (c.kind === "look") nextLook(1);
+      else if (c.kind === "console") toggleConsole();
       else if (c.kind === "section") fold(c.id, !folded[c.id]);
       else if (c.kind === "row" && c.row.open?.task !== undefined) shell.openAgents(c.row.open.task);
       else if (c.kind === "file") shell.openIdentity(c.name);
@@ -84,11 +95,13 @@ Sheet {
     }
     if (ev.text === "h" || ev.key === "Left") {
       if (c.kind === "look") nextLook(-1);
+      else if (c.kind === "console") { if (Theme.consoleLook) toggleConsole(); }
       else { fold(c.id, true); cursor = headerIndex(c.id); }
       return true;
     }
     if (ev.text === "l" || ev.key === "Right") {
       if (c.kind === "look") nextLook(1);
+      else if (c.kind === "console") { if (!Theme.consoleLook) toggleConsole(); }
       else if (c.kind === "section") fold(c.id, false);
       return true;
     }
@@ -101,13 +114,9 @@ Sheet {
     else if (p.y + item.height > list.contentY + list.height) list.contentY = Math.min(list.contentHeight - list.height, p.y + item.height - list.height + 8);
   }
 
-  function pickLook(look) {
-    if (!shell) return;
-    if (look === "console") { shell.look = "console"; return; }
-    shell.look = "comic";
-    if (look === "neon" && !Theme.dark) shell.scheme = "dark";
-    else if (look === "paper" && Theme.dark) shell.scheme = "light";
-  }
+  // System follows the desktop's light or dark; light and dark hold whatever it does. The console keeps its own switch.
+  function pickAppearance(id) { if (shell) shell.scheme = id; }
+  function toggleConsole() { if (shell) shell.look = shell.look === "console" ? "comic" : "console"; }
 
   // One line of a section, as a pad's stub: a transport key in front, the title, then its detail and meta, and its time
   // at the right end, as the desk's rows have it (Jon, 2026-12-10).
@@ -208,26 +217,7 @@ Sheet {
         height: parent.height
         spacing: 8
         TabIcon { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; kind: "chat"; on: true; ink: Theme.accent; paper: Theme.paper }
-        Words { anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "her page"; color: Theme.pageInk }
-      }
-      // The look, at the top where it is found (Jon, 2026-12-10: under her files it was buried).
-      Rectangle {
-        visible: sheet.at("look", "look")
-        anchors.fill: lookSwitch; anchors.margins: -3
-        radius: Theme.consoleLook ? 0 : height / 2
-        color: "transparent"
-        border.color: Theme.accent; border.width: 2
-      }
-      SectionBar {
-        id: lookSwitch
-        visible: !sheet.fileOpen
-        objectName: "lookSwitch"
-        anchors.right: parent.right; anchors.rightMargin: 4
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(Theme.consoleLook ? 300 : 252, parent.width - headTitle.width - 24)
-        sections: [{ id: "neon", label: "neon" }, { id: "paper", label: "paper" }, { id: "console", label: "console" }]
-        current: sheet.lookNow
-        onPicked: id => sheet.pickLook(id)
+        Words { objectName: "junePageTitle"; anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + (sheet.settingsMode ? "settings" : "plans"); color: Theme.pageInk }
       }
     }
 
@@ -247,13 +237,87 @@ Sheet {
         width: list.width - 10
         spacing: 16
 
-        Part { sectionId: "now"; title: "NOW" }
-        Part { sectionId: "promised"; title: "PROMISED · " + sheet.section("promised").rows.length + ((sheet.section("promised").you ?? 0) > 0 ? " · " + sheet.section("promised").you + " ON YOU" : "") }
-        Part { sectionId: "watching"; title: "WATCHING · " + sheet.section("watching").rows.length; keyed: true }
-        Part { sectionId: "schedule"; title: "SCHEDULE"; timed: true }
+        Part { visible: !sheet.settingsMode; sectionId: "now"; title: "NOW" }
+        Part { visible: !sheet.settingsMode; sectionId: "promised"; title: "PROMISED · " + sheet.section("promised").rows.length + ((sheet.section("promised").you ?? 0) > 0 ? " · " + sheet.section("promised").you + " ON YOU" : "") }
+        Part { visible: !sheet.settingsMode; sectionId: "watching"; title: "WATCHING · " + sheet.section("watching").rows.length; keyed: true }
+        Part { visible: !sheet.settingsMode; sectionId: "schedule"; title: "SCHEDULE"; timed: true }
+
+        // The look: system, paper or neon, and the console apart, for a client call, in either light (Jon, 2026-12-15).
+        Column {
+          id: appearanceSection
+          visible: sheet.settingsMode
+          width: parent.width
+          spacing: 10
+          SectionRule { width: parent.width; text: "APPEARANCE" }
+          Item {
+            width: parent.width
+            height: lookSwitch.height
+            Rectangle {
+              visible: sheet.at("look", "look")
+              anchors.fill: lookSwitch; anchors.margins: -3
+              radius: Theme.consoleLook ? 0 : height / 2
+              color: "transparent"
+              border.color: Theme.accent; border.width: 2
+            }
+            SectionBar {
+              id: lookSwitch
+              objectName: "lookSwitch"
+              x: 4
+              width: Math.min(Theme.consoleLook ? 330 : 300, parent.width - 8)
+              sections: [{ id: "system", label: "system" }, { id: "light", label: Theme.consoleLook ? "light" : "paper" }, { id: "dark", label: Theme.consoleLook ? "dark" : "neon" }]
+              current: sheet.appearance
+              onPicked: id => sheet.pickAppearance(id)
+            }
+          }
+          Words {
+            width: parent.width; leftPadding: 4; role: "meta"; wrapMode: Text.Wrap; color: Theme.muted
+            text: sheet.appearance === "system" ? "Follows the desktop, which is " + (Theme.dark ? "dark" : "light") + " now." : "Stays " + (Theme.dark ? "dark" : "light") + " whatever the desktop does."
+          }
+          Item {
+            id: consoleRow
+            width: parent.width
+            height: consolePill.height + 8
+            Rectangle {
+              visible: sheet.at("console", "console")
+              anchors.fill: consolePill; anchors.margins: -3
+              radius: Theme.consoleLook ? 0 : height / 2
+              color: "transparent"
+              border.color: Theme.accent; border.width: 2
+            }
+            Rectangle {
+              id: consolePill
+              objectName: "consoleSwitch"
+              x: 4; y: 4
+              width: consoleLabel.implicitWidth + 24
+              height: 30
+              radius: Theme.consoleLook ? 0 : 15
+              color: Theme.consoleLook ? Theme.pageInk : "transparent"
+              border.color: Theme.pageInk
+              border.width: 2
+              Text {
+                id: consoleLabel
+                anchors.centerIn: parent
+                text: "console look"
+                font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.button.size
+                color: Theme.consoleLook ? Theme.paper : Theme.pageInk
+              }
+              MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sheet.toggleConsole() }
+              Accessible.role: Accessible.CheckBox
+              Accessible.checked: Theme.consoleLook
+              Accessible.name: "console look"
+            }
+            Words {
+              anchors.left: consolePill.right; anchors.leftMargin: 12; anchors.right: parent.right
+              anchors.verticalCenter: consolePill.verticalCenter
+              role: "meta"; wrapMode: Text.Wrap; color: Theme.muted
+              text: "plain text, no comic: for a client call"
+            }
+          }
+        }
 
         Column {
           id: device
+          visible: sheet.settingsMode
           width: parent.width
           spacing: 10
           SectionRule {
@@ -264,16 +328,17 @@ Sheet {
             onSelectedChanged: if (selected) sheet.ensureVisible(deviceRule)
             onClicked: sheet.fold("device", sheet.folded.device !== true)
           }
-          Loader { visible: sheet.folded.device !== true; width: parent.width; active: sheet.settings !== null; sourceComponent: sheet.settings }
+          DeviceSettings { visible: sheet.folded.device !== true; width: parent.width; shell: sheet.shell }
         }
 
         // Her files: solid, the user's to edit; dashed, the ones she rewrites herself.
         Column {
+          visible: sheet.settingsMode
           width: parent.width
           spacing: 8
           SectionRule {
             id: identityRule
-            width: parent.width; text: "IDENTITY"
+            width: parent.width; text: "HER FILES"
             collapsible: true; expanded: sheet.folded.identity !== true
             selected: sheet.at("section", "identity")
             onSelectedChanged: if (selected) sheet.ensureVisible(identityRule)

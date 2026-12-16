@@ -1,0 +1,92 @@
+// This device's toggles, under THIS DEVICE on the settings page (JuneSheet.qml), in the window and the overlay alike:
+// do not disturb, live June, and the light previewed at one hour. They are gone when the desktop client restarts. The
+// colour scheme is the page's appearance switch.
+import QtQuick
+import QtQuick.Controls
+
+Flow {
+  id: device
+  // The shell (shell.qml): quiet, liveEnabled and lightHour.
+  property var shell: null
+  spacing: 8
+
+  /** An hour as a clock reading, 16.5 as 16:30. */
+  function clock(hour) {
+    const h = Math.floor(hour);
+    const m = Math.round((hour - h) * 60);
+    return String(h % 24).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+  }
+
+  component Pill: Rectangle {
+    id: pill
+    property string text: ""
+    property bool on: false
+    signal clicked()
+    width: label.implicitWidth + 24
+    height: 30
+    radius: Theme.consoleLook ? 0 : 15
+    // Outlined when off, filled when on, so either reads on any page.
+    color: on ? Theme.pageInk : "transparent"
+    border.color: Theme.pageInk
+    border.width: 2
+    Text {
+      id: label
+      anchors.centerIn: parent
+      text: pill.text
+      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.button.size
+      color: pill.on ? Theme.paper : Theme.pageInk
+    }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
+    Accessible.role: Accessible.CheckBox
+    Accessible.checked: pill.on
+    Accessible.name: pill.text
+  }
+
+  Pill {
+    text: "do not disturb"
+    on: device.shell?.quiet ?? false
+    onClicked: device.shell.setQuiet(!device.shell.quiet)
+  }
+  Pill {
+    text: "live June"
+    on: device.shell?.liveEnabled ?? false
+    onClicked: device.shell.liveEnabled = !device.shell.liveEnabled
+  }
+  // The console has no light to preview.
+  Pill {
+    visible: !Theme.consoleLook
+    text: (device.shell?.lightHour ?? -1) < 0 ? "light: each panel's hour" : "light: " + device.clock(device.shell.lightHour)
+    on: (device.shell?.lightHour ?? -1) >= 0
+    onClicked: device.shell.lightHour = device.shell.lightHour < 0 ? Math.round(new Date().getHours() + new Date().getMinutes() / 60) % 24 : -1
+  }
+  Slider {
+    id: hour
+    visible: (device.shell?.lightHour ?? -1) >= 0 && !Theme.consoleLook
+    width: 220
+    height: 30
+    from: 0
+    to: 24
+    stepSize: 0.25
+    value: Math.max(0, device.shell?.lightHour ?? 0)
+    onMoved: device.shell.lightHour = value
+    background: Rectangle {
+      x: hour.leftPadding
+      y: hour.topPadding + hour.availableHeight / 2 - height / 2
+      width: hour.availableWidth
+      height: 4
+      radius: 2
+      color: Theme.muted
+      Rectangle { width: hour.visualPosition * parent.width; height: parent.height; radius: 2; color: Theme.pageInk }
+    }
+    handle: Rectangle {
+      x: hour.leftPadding + hour.visualPosition * (hour.availableWidth - width)
+      y: hour.topPadding + hour.availableHeight / 2 - height / 2
+      width: 18
+      height: 18
+      radius: 9
+      color: Theme.balloon
+      border.color: Theme.balloonLine
+      border.width: 2
+    }
+  }
+}

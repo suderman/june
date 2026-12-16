@@ -1938,7 +1938,7 @@ ShellRoot {
       page: root.terminalOpen ? "terminal" : root.editorOpen ? "editor" : boardsPaper.fits ? "columns" : root.overlayTab,
       focus: boardsPaper.fits ? root.overlayColumn : "",
       day: root.past?.date ?? "",
-      juneSheet: root.pageOpen ? "open" : "",
+      juneSheet: root.pageOpen ? (root.pageTab === "settings" ? "settings" : "open") : "",
       june: masthead.onDays ? "days" : "",
       moment: root.past && root.past.at !== "" ? String(root.past.at) : "",
       juneSearch: overlayFind.searching ? "1" : "",
@@ -1969,7 +1969,8 @@ ShellRoot {
       } else if (p.page === "editor") {
         if (root.editorAsk) root.showEditor(false); else root.overlayPageKey(5);
       } else root.overlayPage(p.page === "columns" ? (p.focus || "chat") : p.page);
-      root.pageOpen = p.juneSheet === "open";
+      if (p.juneSheet) root.pageTab = p.juneSheet === "settings" ? "settings" : "now";
+      root.pageOpen = p.juneSheet === "open" || p.juneSheet === "settings";
       if (boardsPaper.fits && p.focus) root.overlayColumn = p.focus;
       Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
       // June's day, or the moment a search opened in it; then her lens and the search itself, with its words, day and hit.

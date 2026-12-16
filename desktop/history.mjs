@@ -226,7 +226,7 @@ export function describe(place, names = {}) {
 	let line;
 	if (p.page === "terminal") line = { title: names.terminal || "Terminal", detail: join("terminal", p.terminalTask ? "task" : "") };
 	else if (p.page === "editor") line = { title: "Editor", detail: "" };
-	else if (p.juneSheet) line = { title: "June's page", detail: day };
+	else if (p.juneSheet) line = { title: p.juneSheet === "settings" ? "Settings" : "Plans", detail: p.juneSheet === "settings" ? "" : day };
 	else if (p.page === "agents") line = floorSheet ?? floor;
 	else if (p.page === "projects") line = deskSheet ?? desk;
 	else if (p.page === "columns") {
