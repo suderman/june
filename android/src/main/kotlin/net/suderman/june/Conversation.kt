@@ -493,7 +493,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The terminal page's heads and task strip (TerminalPage), in the floor's order, and the task its sheet shows.
     val terminalHeads = ready?.let { rememberTerminalHeads(link, it) } ?: emptyList()
     val terminalColours = ready?.let { rememberColours(it) }
-    androidx.compose.runtime.SideEffect { shelf.orders["terminalTask"] = terminalHeads.map { it.optString("task") }.filter { it.isNotEmpty() } }
     // Keep the pager mounted through an ordinary disconnect, even while a board is still loading.
     val boardsAvailable = link.status is LinkStatus.Linked || link.agenda != null || link.agents != null
     var hadBoards by remember(link.presentation) { mutableStateOf(false) }
@@ -1127,9 +1126,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, shelf, shelfSpace) { next ->
-                    terminalHeads.firstOrNull { it.optString("task") == next }?.let { link.openTerminal(headTarget(it)) }
-                }
+                TaskLayer(link, ready, terminalColours, shelf, shelfSpace)
             }
         }
     }

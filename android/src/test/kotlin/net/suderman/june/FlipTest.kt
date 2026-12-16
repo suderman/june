@@ -1,23 +1,38 @@
 package net.suderman.june
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 import org.junit.Test
 
 class FlipTest {
-    private val order = listOf("id:a", "", "id:b", "id:a", "id:gone", "id:c")
-    private val has = { k: String -> k != "id:gone" }
-
-    @Test fun flipsToTheNextAndPreviousTaskInTheOrderDrawn() {
-        assertEquals("id:b", flipTarget(order, "id:a", 1, has))
-        assertEquals("id:c", flipTarget(order, "id:b", 1, has))
-        assertEquals("id:a", flipTarget(order, "id:b", -1, has))
+    @Test fun arrowsAndSwipesFollowReorderedTicketsAcrossSources() {
+        val shelf = TaskShelf(Nav())
+        shelf.open("a", "floorTask")
+        assertFalse(shelf.cycle(1))
+        shelf.open("b", "deskTask")
+        shelf.open("c", "terminalTask")
+        shelf.move(shelf.current!!, -1)
+        assertTrue(shelf.cycle(1))
+        assertEquals("b", shelf.active)
+        assertEquals("deskTask", shelf.source)
+        assertTrue(shelf.cycle(1))
+        assertEquals("a", shelf.active)
+        assertTrue(shelf.cycle(-1))
+        assertEquals("b", shelf.active)
     }
 
-    @Test fun stopsAtEitherEndAndForAPageOpenedElsewhere() {
-        assertNull(flipTarget(order, "id:a", -1, has))
-        assertNull(flipTarget(order, "id:c", 1, has))
-        assertNull(flipTarget(order, "id:elsewhere", 1, has))
-        assertNull(flipTarget(order, "", 1, has))
+    @Test fun splitAppliesToExistingNewAndRestoredTickets() {
+        var saved = ""
+        val shelf = TaskShelf(Nav()) { saved = it }
+        shelf.open("a", "deskTask")
+        shelf.resize(0.54f)
+        shelf.open("b", "floorTask")
+        assertTrue(shelf.current!!.tabs.fold.startCompact)
+        shelf.cycle(-1)
+        assertEquals(0.54f, shelf.top, 0.001f)
+        val restored = TaskShelf(Nav(), saved)
+        assertEquals(0.54f, restored.top, 0.001f)
+        assertTrue(restored.tickets.all { it.tabs.fold.startCompact })
+        restored.resize(0f)
+        assertTrue(restored.tickets.none { it.tabs.fold.startCompact })
     }
 }

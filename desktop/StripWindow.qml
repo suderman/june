@@ -642,7 +642,7 @@ FloatingWindow {
       keyboardFocused: win.normalMode && win.activeColumn === "agents"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
       onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-      onOpen: link => win.shell.openLink(link, true)
+      onOpen: link => win.shell.openLink(link, true, "floor")
     }
     ProjectsBoard {
       workspace: windowTasks
@@ -676,7 +676,7 @@ FloatingWindow {
       keyboardFocused: win.normalMode && win.activeColumn === "projects"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
       onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-      onOpen: link => win.shell.openLink(link, true)
+      onOpen: link => win.shell.openLink(link, true, "desk")
     }
 
     StripList {
@@ -878,7 +878,7 @@ FloatingWindow {
     keyboardFocused: win.normalMode && win.activeColumn === "agents"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-    onOpen: link => win.shell.openLink(link, true)
+    onOpen: link => win.shell.openLink(link, true, "floor")
   }
   ProjectsBoard {
     workspace: windowTasks
@@ -911,7 +911,7 @@ FloatingWindow {
     keyboardFocused: win.normalMode && win.activeColumn === "projects"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
-    onOpen: link => win.shell.openLink(link, true)
+    onOpen: link => win.shell.openLink(link, true, "desk")
   }
 
   // Wide, the navbar stays (Jon, 2026-12-10): terminal and floor under the floor, June under the chat, desk and editor
@@ -966,7 +966,7 @@ FloatingWindow {
 
   Connections {
     target: win.shell
-    function onTaskRequested(key, inWindow) { if (inWindow) windowTasks.open(key, "floor"); }
+    function onTaskRequested(key, inWindow, column) { if (inWindow) windowTasks.open(key, column === "desk" ? "desk" : "floor", false, column); }
   }
   TaskWorkspace {
     id: windowTasks
@@ -979,8 +979,8 @@ FloatingWindow {
     shell: win.shell
     wide: win.layout.columns
     floorBoard: win.activeAgentsBoard()
-    deskBoard: win.activeProjectsBoard()
-    terminal: windowTerminal
+    centerWidth: win.layout.strip
+    sideWidth: win.layout.side
     onEdited: act => windowHistory.did(act)
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onReleaseKeys: if (windowTerminal.open) windowTerminal.focusScreen(); else if (windowEditor.open) windowEditor.focusScreen(); else win.keysBack()

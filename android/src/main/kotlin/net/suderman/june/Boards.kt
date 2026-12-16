@@ -644,7 +644,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
             watch = { on -> if (acts != null) acts.watch(k, on) else link.watchTask(k, on) },
-            // Done & next: DONE, then the next task in the order the sheet came from, or with none the sheet goes;
+            // Done & next: DONE, then the next task on the shelf, or with none the sheet goes;
             // DoneFlash says what closed, with undo.
             done = { undo, title ->
                 change(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
@@ -924,13 +924,6 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
             }
         }
         if (colours != null) {
-            // The task sheet.
-            val order = if (v == null) emptyList() else buildList {
-                if (sectionOpen("needs")) needs.forEach { add(it.optString("task")) }
-                for (s in listOf("working", "idle", "recent", "reviewing")) if (sectionOpen(s))
-                    v.optJSONArray(s).objects().let { if (s == "recent") it.take(6) else it }.forEach { add(it.optString("task")) }
-            }.filter { it.isNotEmpty() }
-            androidx.compose.runtime.SideEffect { shelf.orders["floorTask"] = order }
             // The clanker sheet: its card, its form, or where it deploys.
             val shownClanker = keptWhileClosing(if (rosterCreating) "+" else rosterSlug)
             DetailSheet(clankerOpen, closeClanker) {
@@ -1261,9 +1254,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
-    // The tasks its rows open, in the order drawn, for flipping from one docket to the next.
-    val order = v?.optJSONArray("sections").objects().flatMap { sec -> sec.optJSONArray("rows").objects().map { it.optString("task") } }.filter { it.isNotEmpty() }
-    androidx.compose.runtime.SideEffect { shelf.orders["deskTask"] = order }
+
     }
 }
 

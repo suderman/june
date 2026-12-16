@@ -1219,11 +1219,11 @@ Item {
  function setText(value) { stored=value }
  Component {
   id: restart
-  TaskWorkspace { anchors.fill: parent; wide: true; shell: root; terminal: root; floorBoard: root; deskBoard: root }
+  TaskWorkspace { anchors.fill: parent; wide: true; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420 }
  }
- MouseArea { anchors.fill: parent; onClicked: w.open("a","desk") }
+ MouseArea { anchors.fill: parent; onClicked: w.open("a","floor",false,"chat") }
  TaskWorkspace {
-  id: w; anchors.fill: parent; wide: width > 950; shell: root; terminal: root; deskBoard: root; floorBoard: root
+  id: w; anchors.fill: parent; wide: width > 950; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420
  }
  TestCase {
   name: "Workspace"; when: windowShown
@@ -1231,23 +1231,25 @@ Item {
     mouseClick(root,620,250);
     const opened=w.current;
     verify(opened !== null)
-    compare(opened.x+opened.width/2,620)
+    compare(opened.x,455)
+    compare(opened.width,540)
+    compare(opened.height,w.room)
     const shelf=findChild(w,"taskShelf")
     compare(shelf.count,1)
-    compare(opened.y+w.shelfHeight+20,250)
+    compare(opened.y,0)
     wait(180)
     compare(opened.reveal,1)
-    mousePress(w,500,250,Qt.LeftButton)
-    for(let step=1;step<=6;step++) mouseMove(w,500+step*35,250,8,Qt.LeftButton)
-    mouseRelease(w,710,250,Qt.LeftButton)
+    mousePress(w,560,74,Qt.LeftButton)
+    for(let step=1;step<=6;step++) mouseMove(w,560+step*35,74,8,Qt.LeftButton)
+    mouseRelease(w,770,74,Qt.LeftButton)
     wait(400)
     const landing=opened.x
-    verify(landing>560 && landing<=560+210*1.25,"landing "+landing)
-    mousePress(w,landing+130,250,Qt.LeftButton)
-    mouseMove(w,landing+30,250,20,Qt.LeftButton)
-    mouseMove(w,landing-40,250,20,Qt.LeftButton)
+    verify(landing>665 && landing<=665+210*1.25,"landing "+landing)
+    mousePress(w,landing+130,74,Qt.LeftButton)
+    mouseMove(w,landing+30,74,20,Qt.LeftButton)
+    mouseMove(w,landing-40,74,20,Qt.LeftButton)
     wait(120)
-    mouseRelease(w,landing-40,250,Qt.LeftButton)
+    mouseRelease(w,landing-40,74,Qt.LeftButton)
     wait(230)
     fuzzyCompare(opened.x,landing-170,1)
     const chip=shelf.itemAtIndex(0)
@@ -1266,6 +1268,9 @@ Item {
     const a=w.open("a","floor");
     wait(170)
     const handle=findChild(a,"taskHandle");
+    compare(a.x,15)
+    compare(a.width,420)
+    compare(a.height,w.room)
     const before=a.x;
     const originalWidth=a.width;
     mouseDoubleClickSequence(handle,110,15,Qt.LeftButton)
@@ -1336,7 +1341,7 @@ Item {
     }
     a.focusKeys();
     reply.text="Keep this draft"
-    mouseDrag(w,a.x+a.width-3,w.shelfHeight+a.y+90,400,0,Qt.LeftButton)
+    mouseDrag(w,a.x+a.width-3,w.shelfHeight+a.y+90,500,0,Qt.LeftButton)
     compare(a.width,854)
     const b=w.open("b","terminal");
     wait(170)
@@ -1418,6 +1423,14 @@ Item {
     verify(a.lowered && a.y < w.room / 2);
     mouseDrag(handle,170,15,-90,0,Qt.LeftButton);
     compare(w.current,b)
+    compare(b.y,a.y)
+    compare(b.height,a.height)
+    const third=w.open("extra","desk")
+    compare(third.y,b.y)
+    compare(third.height,b.height)
+    w.dismiss(third)
+    w.raise(b)
+    wait(170)
     keyClick(Qt.Key_Tab,Qt.ControlModifier);
     wait(50);
     compare(w.current,a)
@@ -1456,19 +1469,28 @@ Item {
     wait(100);
     compare(w.cards.length,1);
     w.dismiss(b);
+    wait(140)
     compare(w.cards.length,0)
-    compare(root.stored.trim(),"[]")
+    compare(JSON.parse(root.stored).tasks.length,0)
     w.open("a","desk",true);
     verify(w.peek.visible);
-    compare(root.stored.trim(),"[]")
+    compare(JSON.parse(root.stored).tasks.length,0)
     compare(shelf.count,0)
     w.endPeek();
     compare(w.cards.length,0)
     wait(180)
     const one=w.open("a","desk"), two=w.open("b","floor")
+    compare(one.x,1015)
+    compare(one.width,420)
+    compare(one.height,w.room)
+    wait(160)
+    mouseDrag(w,one.x+9,w.shelfHeight+9,-45,80,Qt.LeftButton)
+    compare(one.y,80)
+    compare(one.width,465)
     w.minimize(one,false)
     w.reorder(two,one)
     root.taskNotice={from:"b",key:"id:b"}
+    wait(140)
     const saved=root.stored
     const restored=restart.createObject(root)
     compare(restored.cards.length,2)
@@ -1478,16 +1500,37 @@ Item {
     compare(restored.cards[1].source,"desk")
     verify(restored.cards.every(c=>c.minimized && !c.visible))
     compare(restored.current,null)
+    compare(restored.cards[1].x,970)
+    compare(restored.cards[1].y,80)
+    compare(restored.cards[1].width,465)
+    compare(restored.cards[1].height,w.room-80)
+    compare(restored.split,w.split)
     compare(root.stored,saved)
     restored.dismiss(restored.cards[0])
-    compare(JSON.parse(root.stored).length,1)
+    wait(140)
+    compare(JSON.parse(root.stored).tasks.length,1)
     restored.destroy()
     w.dismiss(one)
     w.dismiss(two)
     wait(180)
+    const left=w.open("a","floor"), rightCard=w.open("b","desk"), middle=w.open("third","terminal")
+    w.reorder(middle,rightCard)
+    middle.page.flip(1)
+    compare(w.current,rightCard)
+    rightCard.page.flip(1)
+    compare(w.current,left)
+    left.page.flip(-1)
+    compare(w.current,rightCard)
+    compare(w.cards.length,3)
+    for(const item of [left,rightCard,middle]) w.dismiss(item)
+    wait(180)
     for(let i=0;i<11;i++) w.open("extra-"+i,"floor")
     wait(180)
     const dragged=w.cards[0]
+    verify(shelf.contentX>shelf.originX)
+    w.raise(dragged)
+    wait(100)
+    fuzzyCompare(shelf.contentX,shelf.originX,1)
     mousePress(shelf,45,18,Qt.LeftButton)
     mouseMove(shelf,shelf.width-5,18,25,Qt.LeftButton)
     tryVerify(()=>w.cards[10]===dragged,1800)
@@ -1499,6 +1542,14 @@ Item {
     mouseClick(w,20,100)
     verify(!w.overview)
   }
+  function test_legacyShelf() {
+    root.stored=JSON.stringify([["a","desk"],["b","floor"]])
+    const legacy=restart.createObject(root)
+    compare(legacy.cards.length,2)
+    compare(legacy.cards[0].x,1015)
+    compare(legacy.cards[1].x,15)
+    legacy.destroy()
+  }
  }
 }
 `);
@@ -1509,6 +1560,6 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 3 passed, 0 failed/);
+	assert.match(output, /Totals: 4 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });

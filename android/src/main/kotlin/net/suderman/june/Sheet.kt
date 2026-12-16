@@ -72,20 +72,6 @@ private val DismissDistance = 120.dp
 private const val DismissVelocity = 1800f
 
 /**
- * The task a sheet flips to from CURRENT, DELTA cards on (-1 previous, 1 next), in the order its board lists them
- * (ORDER, the task keys of its rows in open sections, "" for a row without one): null at either end. Each task is one
- * card at its first listing, as desktop/keys.mjs flipTask has it, and one HAS cannot open is passed over.
- */
-internal fun flipTarget(order: List<String>, current: String, delta: Int, has: (String) -> Boolean): String? {
-    val cards = LinkedHashSet<String>()
-    for (k in order) if (k.isNotEmpty() && (k == current || has(k))) cards.add(k)
-    val list = cards.toList()
-    val at = list.indexOf(current)
-    if (current.isEmpty() || at < 0) return null
-    return list.getOrNull(at + if (delta < 0) -1 else 1)
-}
-
-/**
  * What a sheet's content says about where it is: ATTOP, whether a pull down from here would be past its very top (a
  * task's docket: the view showing at its top, the ticket open). Content that sets nothing is at its top when its own
  * scrolling leaves a pull down unused.

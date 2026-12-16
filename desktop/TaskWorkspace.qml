@@ -2,15 +2,15 @@
 // Narrow layout changes visibility only, leaving the wide positions and sizes intact.
 import QtQuick
 import "board.mjs" as Board
-import "keys.mjs" as KeyNav
 
 Item {
   id: workspaceRoot
   required property var shell
   required property bool wide
   required property var floorBoard
-  required property var deskBoard
-  required property var terminal
+  required property real centerWidth
+  required property real sideWidth
+  property real split: 0
   property bool inWindow: false
   property bool commandPending: false
   signal edited(var action)
@@ -27,8 +27,18 @@ Item {
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
   property var shelfFile: null
-  readonly property string savedTasks: JSON.stringify(listed.map(c => [c.key, c.source]))
-  onSavedTasksChanged: if (shelfFile) shelfFile.setText(savedTasks + "\n")
+  // Keep the layout responsive until the user moves or resizes a sheet.
+  readonly property string savedTasks: JSON.stringify({
+    split, tasks: listed.map(c => [c.key, c.source, c.column, c.custom ? [c.posX, c.posY, c.span, c.tall] : null, c.dock, c.maximized])
+  })
+  // A drag can change multiple coordinates on every frame.
+  onSavedTasksChanged: if (shelfFile) saveSoon.restart()
+  Timer {
+    id: saveSoon
+    interval: 80
+    onTriggered: workspaceRoot.shelfFile.setText(workspaceRoot.savedTasks + "\n")
+  }
+  Component.onDestruction: if (saveSoon.running && shelfFile) shelfFile.setText(savedTasks + "\n")
   Component.onCompleted: {
     const file = shell.taskShelfFile(inWindow);
     if (!file) return;
@@ -38,16 +48,25 @@ Item {
   // Rebuild minimized, even before either board has arrived. Opening a task would
   // steal focus and mark requests seen. Keyboard previews never enter this list.
   function restoreShelf(text) {
-    let rows;
-    try { rows = JSON.parse(text); } catch (e) { return; }
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return; }
+    const rows = Array.isArray(data) ? data : data?.tasks;
+    if (Number.isFinite(data?.split)) split = Math.max(0, Math.min(1, data.split));
     if (!Array.isArray(rows)) return;
     const seen = new Set();
     for (const row of rows) {
       if (!Array.isArray(row)) continue;
-      const [key, source] = row;
+      const [key, source, column, bounds, dock, maximized] = row;
       if (typeof key !== "string" || !key.trim() || seen.has(key) || !["floor", "desk", "terminal"].includes(source)) continue;
       seen.add(key);
-      createCard(key, source, false, true);
+      const c = createCard(key, source, false, true, column);
+      if (!c) continue;
+      if (Array.isArray(bounds) && bounds.length === 4 && bounds.every(n => Number.isFinite(n)) && bounds[2] >= Board.MIN_SIDE && bounds[3] > 0) {
+        [c.posX, c.posY, c.span, c.tall] = bounds;
+        c.custom = true;
+      }
+      c.dock = dock === 1 || dock === -1 ? dock : 0;
+      c.maximized = maximized === true;
     }
   }
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
@@ -75,39 +94,31 @@ Item {
     if (!wide && current && !current.lowered) minimize(current);
   }
   function forSource(source) { return current?.visible && current.source === source ? current : null; }
-  function rows(source) {
-    return source === "terminal" ? terminal.agents : source === "floor" ? floorBoard.navItems : deskBoard.navItems;
-  }
-  function createCard(key, source, preview, minimized) {
-    const n = cards.filter(item => item.visible && (item.source === "floor") === (source === "floor")).length % 6;
-    const c = factory.createObject(surface, { key, source, minimized, posX: source === "floor" ? 16 + n * 34 : Math.max(0, width - 556 - n * 34), posY: 14 + n * 26 });
+  function createCard(key, source, preview, minimized, column) {
+    const home = ["desk", "floor", "chat"].includes(column) ? column : source === "terminal" ? "chat" : source;
+    const c = factory.createObject(surface, { key, source, minimized, column: home });
     if (!c) return null;
     if (preview) peek = c;
     cards = cards.concat([c]);
     if (!preview) chips.append({ ticket: c });
     return c;
   }
-  function open(key, source, preview = false) {
+  function open(key, source, preview = false, column = source) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
     const existing = cards.find(item => item.key === real || item.page.detail?.key === real);
     if (preview && existing) return null;
     const fresh = !existing;
-    const c = existing ?? createCard(real, source, preview, false);
+    const c = existing ?? createCard(real, source, preview, false, column);
     if (!c) return null;
     if (preview) { c.z = ++serial; return c; }
     c.source = source;
-    // Keep the grip at the click where a usable sheet fits below it.
-    if (fresh && wide && press) {
-      c.posX = press.x - c.width / 2;
-      c.posY = Math.max(0, press.y - surface.y - 20);
-      c.tall = Math.min(c.tall, Math.max(420, room - c.posY));
-    }
     raise(c, fresh);
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
   function raise(c, fresh = false) {
+    const switching = !wide && current && current !== c && current.visible;
     const entering = fresh || c.minimized || !c.visible;
     if (peek === c) { peek = null; chips.insert(cards.indexOf(c), { ticket: c }); }
     overview = false;
@@ -115,8 +126,15 @@ Item {
     current = c;
     c.minimized = false;
     c.z = ++serial;
-    if (entering) c.enter(press);
+    if (entering) c.enter(press, switching);
+    Qt.callLater(revealCurrent);
     if (!c.activeFocus) c.focusKeys();
+  }
+  function revealCurrent() {
+    if (!overview && current && !list.dragging) {
+      const index = listed.indexOf(current);
+      if (index >= 0) list.positionViewAtIndex(index, ListView.Contain);
+    }
   }
   function endPeek() { if (peek) dismiss(peek); }
   function minimize(c, animate = true) {
@@ -146,7 +164,11 @@ Item {
     c.destroy(motion ? 160 : 0);
   }
   function cycle(delta) {
-    if (cards.length) raise(cards[(cards.indexOf(current) + delta + cards.length) % cards.length]);
+    if (!listed.length) return;
+    const at = listed.indexOf(current);
+    const next = listed[(at + delta + listed.length) % listed.length];
+    if (next !== current) raise(next);
+    return next;
   }
   function reorder(c, target) {
     if (!target || target === c || !listed.includes(c)) return;
@@ -183,11 +205,25 @@ Item {
       id: card
       required property string key
       required property string source
-      required property real posX
-      required property real posY
+      required property string column
+      property bool custom: false
+      readonly property real centerX: Math.round((workspaceRoot.width - workspaceRoot.centerWidth) / 2)
+      property real posX: column === "floor" ? centerX - Board.GAP - span
+                        : column === "desk" ? centerX + workspaceRoot.centerWidth + Board.GAP : centerX
+      property real posY: 0
+      property real span: column === "chat" ? workspaceRoot.centerWidth : workspaceRoot.sideWidth
+      property real tall: workspaceRoot.room
+      function detachColumn() {
+        if (custom) return;
+        // Freeze the column bindings at the current window size.
+        posX = posX;
+        span = span;
+        tall = tall;
+        custom = true;
+      }
       property alias page: detail
       property bool minimized: false
-      property real inset: 0
+      readonly property real inset: workspaceRoot.split
       readonly property bool lowered: inset > 0
       readonly property real limit: Math.max(0, workspaceRoot.room - 240)
       property bool previousFold: false
@@ -199,8 +235,6 @@ Item {
       property bool maximized: false
       property int dock: 0
       readonly property real maxSpan: Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
-      property real span: 540
-      property real tall: 790
       readonly property real narrowY: Math.min(limit, inset * workspaceRoot.room)
       readonly property bool floating: workspaceRoot.wide && !maximized && !dock
       readonly property bool full: !workspaceRoot.wide || maximized
@@ -238,14 +272,14 @@ Item {
         opening.origin.y = point.y - y;
         retreat.restart();
       }
-      function enter(point) {
+      function enter(point, switching) {
         retreat.stop();
-        if (!workspaceRoot.motion) { reveal = 1; return; }
+        if (!workspaceRoot.motion || switching) { reveal = 1; return; }
         opening.origin.x = point ? point.x - x : width / 2;
         opening.origin.y = point ? point.y - surface.y - y : 20;
         appear.restart();
       }
-      NumberAnimation { id: resizeSheet; target: card; property: "inset"; duration: 125; easing.type: Easing.OutCubic }
+      NumberAnimation { id: resizeSheet; target: workspaceRoot; property: "split"; duration: 125; easing.type: Easing.OutCubic }
       ParallelAnimation {
         id: coast
         NumberAnimation { id: glideX; target: card; property: "posX"; easing.type: Easing.OutQuad }
@@ -272,11 +306,12 @@ Item {
         } else {
           const to = lowered ? 0 : 0.5;
           if (workspaceRoot.motion) { resizeSheet.to = to; resizeSheet.restart(); }
-          else inset = to;
+          else workspaceRoot.split = to;
         }
       }
       property point travel
       property real lastMove: 0
+      property real pulledHeight
       property real originalInset
       function startMove(press, pointer) {
         stopMotion();
@@ -284,6 +319,8 @@ Item {
         travel = Qt.point(0, 0);
         startX = x; startY = y;
         if (!wide) { moveBy(pointer.x - press.x, pointer.y - press.y); return; }
+        detachColumn();
+        pulledHeight = maximized || dock || tall >= workspaceRoot.room ? tall : 0;
         // Keep the grabbed point at the same fraction of the restored header.
         if (maximized) {
           const fraction = mapFromItem(null, press.x, press.y).x / width;
@@ -296,31 +333,25 @@ Item {
         }
       }
       function dismissed() { workspaceRoot.dismiss(card); }
-      function neighbor(delta) {
-        return KeyNav.flipTask(workspaceRoot.rows(source), key, delta, k => Board.findTask(workspaceRoot.tasks,k) !== null);
-      }
       function flip(delta) {
-        const i = neighbor(delta);
-        if (i < 0) { detail.bump(delta); return; }
-        const it = workspaceRoot.rows(source)[i];
-        if (source === "terminal") workspaceRoot.terminal.target = it.target;
-        else (source === "floor" ? workspaceRoot.floorBoard : workspaceRoot.deskBoard).cursorIndex = i;
-        const next = workspaceRoot.open(it.task || it.entry?.task, source);
-        if (!next || next === card) return;
+        const next = workspaceRoot.cycle(delta);
+        if (!next || next === card) { detail.bump(delta); return; }
         if (detail.doneFlash?.key === key) {
           next.page.showDone(detail.doneFlash);
           workspaceRoot.dismiss(card);
-        } else workspaceRoot.minimize(card);
+        }
         next.page.flipIn(delta);
       }
       function moveBy(dx, dy) {
         travel = Qt.point(dx, dy);
         lastMove = Date.now();
         if (!wide) {
-          if (Math.abs(dy) >= Math.abs(dx)) inset = Math.max(0, Math.min(limit, startY + dy)) / Math.max(1, workspaceRoot.room);
+          if (Math.abs(dy) >= Math.abs(dx)) workspaceRoot.split = Math.max(0, Math.min(limit, startY + dy)) / Math.max(1, workspaceRoot.room);
           return;
         }
         if (!floating) return;
+        // Give a full-height sheet room to follow a downward pull.
+        if (pulledHeight) tall = Math.min(pulledHeight, Math.max(420, workspaceRoot.room - (dy > 12 ? dy : 0)));
         let px = startX + dx, py = startY + dy;
         for (const other of workspaceRoot.cards) {
           if (other === card || other.minimized || !other.visible) continue;
@@ -337,10 +368,10 @@ Item {
         const dx = travel.x, dy = travel.y;
         if (!wide) {
           if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
-            inset = originalInset;
+            workspaceRoot.split = originalInset;
             workspaceRoot.cycle(dx < 0 ? 1 : -1);
           } else if (startY + dy > workspaceRoot.room * 0.9) {
-            inset = originalInset;
+            workspaceRoot.split = originalInset;
             workspaceRoot.minimize(card);
           }
           return;
@@ -400,10 +431,10 @@ Item {
         readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === detail?.key
         undo: noticed ? workspaceRoot.notice.undo ?? null : null
         notice: noticed ? workspaceRoot.notice.text ?? "" : ""
-        hasNext: card.neighbor(1) >= 0
+        hasNext: workspaceRoot.listed.length > 1
         onFlip: delta => card.flip(delta)
         onBack: card.dismissed()
-        onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow) && !workspaceRoot.inWindow) threads.hide(); }
+        onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
         onCopyText: text => workspaceRoot.copyText(text)
         onRestoreFocus: card.focusKeys()
         onEdit: change => workspaceRoot.edited(threads.editTask(detail?.key ?? card.key, change))
@@ -432,6 +463,7 @@ Item {
           property rect initial
           onPressed: mouse => {
             coast.stop();
+            card.detachColumn();
             origin = mapToItem(workspaceRoot, mouse.x, mouse.y);
             initial = Qt.rect(card.x, card.y, card.width, card.height);
             // Pin the visible origin even when layout has clamped a stored position.
@@ -444,9 +476,9 @@ Item {
             const dx = p.x - origin.x, dy = p.y - origin.y;
             if (west) {
               const right = initial.x + initial.width;
-              card.span = Math.min(card.maxSpan, right, Math.max(380, initial.width - dx));
+              card.span = Math.min(card.maxSpan, right, Math.max(Board.MIN_SIDE, initial.width - dx));
               if (!card.dock) card.posX = right - card.span;
-            } else if (east) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(380, initial.width + dx));
+            } else if (east) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(Board.MIN_SIDE, initial.width + dx));
             if (north) {
               card.posY = Math.max(0, Math.min(initial.y + initial.height - 420, initial.y + dy));
               card.tall = initial.y + initial.height - card.posY;

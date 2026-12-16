@@ -840,7 +840,7 @@ internal fun TaskDocket(
                     schedule = if (datable) ({ editor = "schedule" }) else null,
                     due = if (datable) ({ editor = "deadline" }) else null,
                     sections = if (sectionKeys.isEmpty()) null else ({ opened = if (allOpen) emptySet() else sectionKeys.toSet() }), allOpen = allOpen,
-                    previous = { onFlip(-1) }, next = if (hasNext) ({ onFlip(1) }) else null,
+                    previous = if (hasNext) ({ onFlip(-1) }) else null, next = if (hasNext) ({ onFlip(1) }) else null,
                     done = doneNext, doneWords = if (hasNext) "done & next" else "done & close", busy = busy,
                 )
             }
@@ -871,8 +871,6 @@ internal fun TaskDocket(
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             val herdr = sessions.lastOrNull()
             // A pull on the ticket moves the sheet. The reading area only scrolls.
-            var dx by remember { mutableFloatStateOf(0f) }
-            val swipe = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.toPx() }
             val ticketPull = if (sheetPull == null) Modifier else Modifier.draggable(
                 rememberDraggableState { dy -> sheetPull.drag(dy) },
                 Orientation.Vertical,
@@ -881,17 +879,11 @@ internal fun TaskDocket(
             FoldingTicket(
                 fold,
                 band = {
-                    val partial = shelf.current?.takeIf { it.top > 0f }
-                    val expand: (() -> Unit)? = partial?.let { { it.resize(0f) } }
-                    val taps = if (expand == null) Modifier else Modifier.pointerInput(partial) {
+                    val expand: (() -> Unit)? = if (shelf.top > 0f) ({ shelf.resize(0f) }) else null
+                    val taps = if (expand == null) Modifier else Modifier.pointerInput(shelf) {
                         detectTapGestures(onDoubleTap = { expand() })
                     }
-                    // Project and tags on the left, task number on the right.
-                    Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { dx += it }, Orientation.Horizontal,
-                        onDragStopped = {
-                            if (kotlin.math.abs(dx) > swipe) shelf.cycle(if (dx < 0) 1 else -1)
-                            dx = 0f
-                        })) {
+                    Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
@@ -1058,9 +1050,7 @@ internal fun TaskDocket(
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     pager,
-                    // The reading area only scrolls: a sideways drag here neither steps the views nor flips the task
-                    // (taken and dropped), which the ticket does.
-                    Modifier.fillMaxSize().nestedScroll(scroll).draggable(rememberDraggableState { }, Orientation.Horizontal),
+                    Modifier.fillMaxSize().nestedScroll(scroll),
                     beyondViewportPageCount = 1, key = { views[it] }, userScrollEnabled = false,
                 ) { i ->
                     val shown = views[i]

@@ -249,7 +249,7 @@ ShellRoot {
   // emacsclient. Returns whether it opened outside, so the desktop client can step aside for what did. A session link opens the embedded terminal and a link to a task its sheet, both here; Herdr and Emacs are a step
   // further, from there. "external:" (Strip.EXTERNAL) marks a link for its app straight away, as the sheet's Emacs
   // link is. INWINDOW: the link came from the ordinary window, which shows the terminal itself.
-  function openLink(url, inWindow) {
+  function openLink(url, inWindow, column = "chat") {
     url = String(url ?? "");
     if (url.startsWith(Strip.EDIT)) return editInTerminal(url.slice(Strip.EDIT.length), inWindow);
     const outside = url.startsWith(Strip.EXTERNAL);
@@ -263,7 +263,7 @@ ShellRoot {
     if (!outside && (kind === "file" || kind === "id")) {
       const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
       if (key !== "") {
-        openAgents(key, inWindow);
+        openAgents(key, inWindow, column);
         if (!shown && !windowShown) show();
         return false;
       }
@@ -783,11 +783,11 @@ ShellRoot {
   function closeIdentity() { identity = { name: "", text: "", revision: "", truncated: false, busy: false, notice: "" }; identityPendingId = ""; }
   // A row on the page opens a task on the Agents board, or the Needs You list; the boards act on AGENTSREQUEST.
   property var agentsRequest: null
-  signal taskRequested(string key, bool inWindow)
-  function openAgents(task, inWindow) {
+  signal taskRequested(string key, bool inWindow, string column)
+  function openAgents(task, inWindow, column = "chat") {
     if (task) {
       pageOpen = false;
-      taskRequested(task, inWindow ?? (windowShown && !shown));
+      taskRequested(task, inWindow ?? (windowShown && !shown), column);
       return;
     }
     agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
@@ -2387,7 +2387,7 @@ ShellRoot {
             keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
             onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
             onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-            onOpen: link => { if (root.openLink(link)) root.hide(); }
+            onOpen: link => { if (root.openLink(link, false, "floor")) root.hide(); }
           }
 
           ProjectsBoard {
@@ -2419,7 +2419,7 @@ ShellRoot {
             keyboardFocused: root.overlayNormal && window.activeColumn === "projects"
             onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
             onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-            onOpen: link => { if (root.openLink(link)) root.hide(); }
+            onOpen: link => { if (root.openLink(link, false, "desk")) root.hide(); }
           }
 
           StripList {
@@ -2629,7 +2629,7 @@ ShellRoot {
           keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onOpen: link => { if (root.openLink(link)) root.hide(); }
+          onOpen: link => { if (root.openLink(link, false, "floor")) root.hide(); }
         }
       }
     }
@@ -2675,7 +2675,7 @@ ShellRoot {
           keyboardFocused: root.overlayNormal && window.activeColumn === "projects"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onOpen: link => { if (root.openLink(link)) root.hide(); }
+          onOpen: link => { if (root.openLink(link, false, "desk")) root.hide(); }
         }
       }
     }
@@ -2693,7 +2693,7 @@ ShellRoot {
 
     Connections {
       target: root
-      function onTaskRequested(key, inWindow) { if (!inWindow) overlayTasks.open(key, "floor"); }
+      function onTaskRequested(key, inWindow, column) { if (!inWindow) overlayTasks.open(key, column === "desk" ? "desk" : "floor", false, column); }
     }
     TaskWorkspace {
       id: overlayTasks
@@ -2705,8 +2705,8 @@ ShellRoot {
       shell: root
       wide: boardsPaper.fits
       floorBoard: window.activeAgentsBoard()
-      deskBoard: window.activeProjectsBoard()
-      terminal: terminalOverlay
+      centerWidth: page.width
+      sideWidth: boardsPaper.layout.side
       onEdited: act => overlayHistory.did(act)
       onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
       onReleaseKeys: if (terminalOverlay.open) terminalOverlay.focusScreen(); else if (editorOverlay.open) editorOverlay.focusScreen(); else window.keysBack()

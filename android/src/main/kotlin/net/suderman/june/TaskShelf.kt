@@ -3,6 +3,8 @@ package net.suderman.june
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -16,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -57,16 +60,9 @@ internal class Ticket(key: String, var source: String, var from: String) {
     val presence = Animatable(1f)
     var view = ""
     var docs = ""
-    var top by mutableFloatStateOf(0f)
-        private set
     private var previousFold = 0f
 
-    // Store a fraction so rotation and changes to the shelf preserve the chosen height.
-    fun resize(position: Float) {
-        val wasCompact = top >= 0.4f
-        top = position.coerceIn(0f, 1f)
-        val compact = top >= 0.4f
-        if (wasCompact == compact) return
+    fun setCompact(compact: Boolean) {
         val fold = tabs.fold
         fold.startCompact = compact && fold.range == 0f
         if (compact) previousFold = fold.progress
@@ -77,34 +73,54 @@ internal class Ticket(key: String, var source: String, var from: String) {
 internal class TaskShelf(private val nav: Nav, saved: String = "", private val save: (String) -> Unit = {}) {
     private val sources = listOf("floorTask", "deskTask", "terminalTask")
     val tickets = mutableStateListOf<Ticket>()
+    // One fractional split for the whole workspace, including newly opened tasks.
+    var top by mutableFloatStateOf(0f)
+        private set
+
+    fun resize(position: Float) {
+        val compact = top >= 0.4f
+        top = position.coerceIn(0f, 1f)
+        if (compact != (top >= 0.4f)) tickets.forEach { it.setCompact(!compact) }
+        persist()
+    }
+
+    private fun add(key: String, source: String, from: String) = Ticket(key, source, from).also {
+        if (top >= 0.4f) it.setCompact(true)
+        tickets.add(it)
+    }
+
     // Restore the strip without navigating, marking anything read, or needing the boards online.
     init {
-        val rows = runCatching { JSONArray(saved) }.getOrNull()
+        val state = runCatching { JSONObject(saved) }.getOrNull()
+        top = state?.optDouble("top", 0.0)?.toFloat()?.takeIf { it in 0f..1f } ?: 0f
+        // The first version stored just the ordered rows.
+        val rows = state?.optJSONArray("tasks") ?: runCatching { JSONArray(saved) }.getOrNull()
         val seen = mutableSetOf<String>()
         for (i in 0 until (rows?.length() ?: 0)) {
             val row = rows?.optJSONArray(i) ?: continue
             val key = row.opt(0) as? String ?: continue
             val part = row.opt(1) as? String ?: continue
-            if (key.isNotBlank() && part in sources && seen.add(key)) tickets.add(Ticket(key, part, "reopen"))
+            if (key.isNotBlank() && part in sources && seen.add(key)) add(key, part, "reopen")
         }
     }
 
     private fun persist() {
         val rows = JSONArray()
         tickets.forEach { rows.put(JSONArray().put(it.key).put(it.source)) }
-        save(rows.toString())
+        save(JSONObject().put("top", top).put("tasks", rows).toString())
     }
 
     fun include(key: String, part: String, from: String): Ticket {
         val ticket = tickets.find { it.key == key }
         if (ticket != null && ticket.source == part) return ticket
-        val result = ticket ?: Ticket(key, part, from).also { tickets.add(it) }
+        val result = ticket ?: add(key, part, from)
         result.source = part
         persist()
         return result
     }
 
-    val orders = mutableStateMapOf<String, List<String>>()
+    var switching = false
+        private set
     var overview by mutableStateOf(false)
     var lastPress: Offset? = null
     var pressedAt = 0L
@@ -116,7 +132,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
 
     fun leavePage() {
         overview = false
-        if (current?.top == 0f) minimize()
+        if (current != null && top == 0f) minimize()
     }
 
     fun back() {
@@ -152,6 +168,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
         overview = false
         returning = null
         if (key == active && current != null) return
+        switching = current != null
         detach()
         val ticket = include(key, part, from)
         nav.parts[part] = key
@@ -161,7 +178,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
 
     fun peek(key: String, source: String) {
         open(key, source, "reopen")
-        current?.resize(0.5f)
+        if (top == 0f) resize(0.5f)
     }
 
     fun moved(old: String, new: String) {
@@ -189,7 +206,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     }
 
     fun cycle(delta: Int): Boolean {
-        if (tickets.size < 2) return false
+        if (tickets.size < 2 || current == null) return false
         val next = tickets[(tickets.indexOf(current) + delta + tickets.size) % tickets.size]
         open(next.key, next.source)
         return true
@@ -324,8 +341,35 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
     else LazyRow(drag, state, horizontalArrangement = Arrangement.spacedBy(6.dp), content = rows)
 }
 
+// The start point decides which gesture owns the drag. Leave taps, vertical
+// scrolling and the bottom bar alone, even when the sheet is partially open.
+private fun Modifier.taskSwipe(shelf: TaskShelf) = pointerInput(shelf) {
+    val threshold = 52.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.y >= size.height / 2f || shelf.tickets.size < 2) return@awaitEachGesture
+        var horizontal = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.size != 1) break
+            val change = event.changes.first()
+            val delta = change.position - down.position
+            if (!horizontal && delta.getDistance() > viewConfiguration.touchSlop) {
+                if (abs(delta.y) >= abs(delta.x)) break
+                horizontal = true
+            }
+            if (horizontal) change.consume()
+            if (!change.pressed) {
+                if (horizontal && abs(delta.x) > threshold && abs(delta.x) > abs(delta.y))
+                    shelf.cycle(if (delta.x < 0) 1 else -1)
+                break
+            }
+        }
+    }
+}
+
 @Composable
-internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf: TaskShelf, shelfSpace: Dp, terminal: (String) -> Unit) {
+internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf: TaskShelf, shelfSpace: Dp) {
     val p = LocalPalette.current
     val saved = rememberSaveableStateHolder()
     val strip = rememberLazyListState()
@@ -338,6 +382,18 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
         if (active != null && ticket == null) shelf.include(active, source, "reopen")
     }
     LaunchedEffect(link.taskMoved) { shelf.moved(link.taskMoved.first, link.taskMoved.second) }
+    // Reveal just the missing part of the selected chip. The strip has fixed-width items.
+    LaunchedEffect(ticket, shelf.overview) {
+        if (ticket == null || shelf.overview) return@LaunchedEffect
+        withFrameNanos { }
+        val layout = strip.layoutInfo
+        val first = layout.visibleItemsInfo.firstOrNull() ?: return@LaunchedEffect
+        val index = shelf.tickets.indexOf(ticket)
+        if (index < 0) return@LaunchedEffect
+        val left = first.offset + (index - first.index) * (first.size + layout.mainAxisItemSpacing)
+        val distance = if (left < 0) left else (left + first.size - layout.viewportEndOffset).coerceAtLeast(0)
+        if (distance != 0) strip.animateScrollBy(distance.toFloat(), tween(135))
+    }
     val scope = rememberCoroutineScope()
     fun dismiss(item: Ticket) {
         if (item.presence.isRunning) return
@@ -353,16 +409,10 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
             val ticket = displayed
             val returning = ticket === shelf.returning
             val source = shelf.source ?: ticket.source
-            val order = shelf.orders[source].orEmpty()
-            fun neighbor(delta: Int) = flipTarget(order, ticket.key, delta) { link.task(it) != null }
             val flip: (Int) -> Boolean = { delta ->
-                val next = neighbor(delta)
-                if (next != null) {
-                    shelf.open(next, source, "reopen")
-                    if (source == "terminalTask") terminal(next)
-                    if (link.doneFlash?.optString("key") == ticket.key) dismiss(ticket)
-                }
-                next != null
+                val switched = shelf.cycle(delta)
+                if (switched && link.doneFlash?.optString("key") == ticket.key) dismiss(ticket)
+                switched
             }
             BackHandler(enabled = !returning) {
                 shelf.back()
@@ -372,7 +422,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 val room = constraints.maxHeight.coerceAtLeast(1).toFloat()
                 val density = LocalDensity.current
                 val lowest = (room - with(density) { 240.dp.toPx() }).coerceAtLeast(0f)
-                val target = if (ime) 0f else (ticket.top * room).coerceAtMost(lowest)
+                val target = if (ime) 0f else (shelf.top * room).coerceAtMost(lowest)
                 var dragging by remember { mutableStateOf(false) }
                 var position by remember { mutableFloatStateOf(0f) }
                 val resting by animateFloatAsState(if (dragging) position.coerceAtMost(lowest) else target,
@@ -385,7 +435,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     }, {
                         if (dragging) {
                             if (position > room * 0.9f) shelf.minimize()
-                            else if (!ime) ticket.resize(position.coerceAtMost(lowest) / room)
+                            else if (!ime) shelf.resize(position.coerceAtMost(lowest) / room)
                         }
                         dragging = false
                     }, { dismiss(ticket) })
@@ -394,6 +444,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 val origin = remember(ticket) {
                     shelf.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - shelf.pressedAt < 850 }
                 }
+                val switching = remember(ticket) { shelf.switching }
                 val progress = remember { Animatable(0f) }
                 var destination by remember { mutableStateOf(Offset.Zero) }
                 LaunchedEffect(returning) {
@@ -418,7 +469,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                         (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
                         ((origin.y - shelfSpace.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
                     )
-                    scaleX = 0.78f + enter * 0.22f
+                    scaleX = if (switching) 1f else 0.78f + enter * 0.22f
                     scaleY = scaleX
                     if (returning) {
                         transformOrigin = TransformOrigin.Center
@@ -430,11 +481,11 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     alpha *= ticket.presence.value
                     scaleX *= 0.88f + 0.12f * ticket.presence.value
                     scaleY = scaleX
-                }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+                }.background(p.page).border(1.dp, p.rule).taskSwipe(shelf).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
                             TaskPage(link, decisions, colours, ticket.key, Modifier.fillMaxSize(), ticket.from, flip, source + "View",
-                                home = if (source == "deskTask") "task" else "dialog", hasNext = neighbor(1) != null, tabs = ticket.tabs)
+                                home = if (source == "deskTask") "task" else "dialog", hasNext = shelf.tickets.size > 1, tabs = ticket.tabs)
                         }
                     }
                 }

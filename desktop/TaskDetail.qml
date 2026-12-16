@@ -97,15 +97,14 @@ Item {
   signal edit(var change)
   // An edit of another task by KEY: done & next's undo, after the sheet has moved on.
   signal editTask(string key, var change)
-  // Whether the board has a task after this one to flip to, for done & next.
+  // Whether the taskbar has another task, for navigation and done & next.
   property bool hasNext: false
   signal copyText(string text)
   signal restoreFocus()
-  // h / l, the arrows, or a sideways swipe: the previous (-1) or next (1) task as its board lists them. The board
-  // answers with flipIn when it has one, else bump.
+  // The arrows and p / n select the previous or next open task.
   signal flip(int delta)
   property int flipDir: 1
-  // The new card comes in from the side it was asked for, like the next card of a stack slid over; at either end the
+  // The new card comes in from the side it was asked for, like the next card of a stack slid over; a lone
   // docket nudges and settles instead. Both only move the drawing, so a held key flips as fast as it repeats.
   transform: [
     Translate { id: flipShift },
@@ -870,7 +869,7 @@ Item {
   }
   // The state keys in place of the title (Jon, 2026-12-14: by the key that opens them, not down the page).
   property bool stateKeys: false
-  // Done & next (Jon, 2026-12-14): DONE, then the next task in the order the sheet was opened from, or with none the
+  // Done & next (Jon, 2026-12-14): DONE, then the next open task on the shelf, or with none the
   // sheet closes; a toast names what closed, with undo, which puts its state back. DONE from the state keys stays.
   property var doneFlash: null
   function showDone(was) { doneFlash = was; doneFlashTimer.restart(); }
@@ -2705,7 +2704,7 @@ Item {
         busy: page.busy
         done: page.closable && page.orgState !== "DONE" ? (page.hasNext ? "done & next" : "done & close") : ""
         allOpen: page.allOpen
-        able: page.stubStops.concat(page.sectionKeys.length > 0 ? ["sections"] : [], ["previous"], page.hasNext ? ["next"] : [])
+        able: page.stubStops.concat(page.sectionKeys.length > 0 ? ["sections"] : [], page.hasNext ? ["previous", "next"] : [])
         onTool: name => {
           if (name === "done") page.doneAndNext();
           else if (name === "previous" || name === "next") page.flip(name === "next" ? 1 : -1);

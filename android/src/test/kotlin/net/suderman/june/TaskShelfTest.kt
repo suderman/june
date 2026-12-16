@@ -37,7 +37,7 @@ class TaskShelfTest {
         assertTrue(ticket.tabs.fold.startCompact)
         shelf.leavePage()
         assertSame(ticket, shelf.current)
-        ticket.resize(0f)
+        shelf.resize(0f)
         assertFalse(ticket.tabs.fold.startCompact)
         shelf.leavePage()
         assertNull(shelf.active)
@@ -53,7 +53,7 @@ class TaskShelfTest {
         val a = shelf.current!!
         nav.parts["floorTaskView"] = "task"
         nav.parts["floorTaskDocs"] = "notes"
-        a.resize(0.27f)
+        shelf.resize(0.27f)
         shelf.open("b", "deskTask")
         assertEquals(listOf("a", "b"), shelf.tickets.map { it.key })
         val b = shelf.current!!
@@ -68,7 +68,7 @@ class TaskShelfTest {
         assertSame(a, shelf.current)
         assertEquals("task", nav.parts["terminalTaskView"])
         assertEquals("notes", nav.parts["terminalTaskDocs"])
-        assertEquals(0.27f, a.top, 0.001f)
+        assertEquals(0.27f, shelf.top, 0.001f)
         shelf.move(a, 1)
         assertSame(a, shelf.tickets.last())
         assertTrue(shelf.cycle(1))
