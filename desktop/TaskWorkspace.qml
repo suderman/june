@@ -117,8 +117,8 @@ Item {
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
-  function raise(c, fresh = false) {
-    const switching = !wide && current && current !== c && current.visible;
+  function raise(c, fresh = false, inPlace = false) {
+    const switching = inPlace || (!wide && current && current !== c && current.visible);
     const entering = fresh || c.minimized || !c.visible;
     if (peek === c) { peek = null; chips.insert(cards.indexOf(c), { ticket: c }); }
     overview = false;
@@ -162,6 +162,17 @@ Item {
     if (peek === c) peek = null;
     if (!cards.length) overview = hidden = false;
     c.destroy(motion ? 160 : 0);
+  }
+  // Arrow navigation belongs to the sheet under the pointer. Ctrl+Tab still
+  // visits every window, including those already on the desktop.
+  function neighbor(from, delta) {
+    const at = listed.indexOf(from);
+    if (at < 0) return null;
+    for (let i = 1; i < listed.length; ++i) {
+      const c = listed[(at + delta * i + listed.length) % listed.length];
+      if (!wide || (c.minimized && c.page.detail)) return c;
+    }
+    return null;
   }
   function cycle(delta) {
     if (!listed.length) return;
@@ -213,7 +224,39 @@ Item {
       property real posY: 0
       property real span: column === "chat" ? workspaceRoot.centerWidth : workspaceRoot.sideWidth
       property real tall: workspaceRoot.room
+      // Keep temporary placements out of the task's saved layout.
+      property var borrowed: null
+      readonly property var frame: borrowed ?? card
+      readonly property var previousTask: minimized ? null : workspaceRoot.neighbor(card, -1)
+      readonly property var nextTask: minimized ? null : workspaceRoot.neighbor(card, 1)
+      function useFrame(from) {
+        const f = from.frame;
+        borrowed = { posX: f.posX, posY: f.posY, span: f.span, tall: f.tall,
+                     dock: f.dock, maximized: f.maximized, view: detail.view, trail: detail.trail };
+        // Keep the arrows under the pointer even when the task came from Floor.
+        detail.trail = "";
+        detail.view = "task";
+      }
+      function releaseFrame() {
+        if (!borrowed) return;
+        if (detail.view === "task" && !detail.trail) {
+          detail.view = borrowed.view;
+          detail.trail = borrowed.trail;
+        }
+        borrowed = null;
+      }
+      onVisibleChanged: if (!visible && minimized) releaseFrame()
       function detachColumn() {
+        if (borrowed) {
+          posX = borrowed.posX;
+          posY = borrowed.posY;
+          span = borrowed.span;
+          tall = borrowed.tall;
+          dock = borrowed.dock;
+          maximized = borrowed.maximized;
+          borrowed = null;
+          custom = true;
+        }
         if (custom) return;
         // Freeze the column bindings at the current window size.
         posX = posX;
@@ -236,14 +279,14 @@ Item {
       property int dock: 0
       readonly property real maxSpan: Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
       readonly property real narrowY: Math.min(limit, inset * workspaceRoot.room)
-      readonly property bool floating: workspaceRoot.wide && !maximized && !dock
-      readonly property bool full: !workspaceRoot.wide || maximized
+      readonly property bool floating: workspaceRoot.wide && !frame.maximized && !frame.dock
+      readonly property bool full: !workspaceRoot.wide || frame.maximized
       enabled: !minimized
       visible: closing.running || retreat.running || workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
-      width: full ? maxSpan : Math.min(span, maxSpan)
-      height: workspaceRoot.wide ? (floating ? Math.min(tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
-      x: full ? (workspaceRoot.width - width) / 2 : dock < 0 ? 0 : dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(posX, workspaceRoot.width - width))
-      y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(posY, workspaceRoot.room - Math.min(tall, workspaceRoot.room))) : 0) : narrowY
+      width: full ? maxSpan : Math.min(frame.span, maxSpan)
+      height: workspaceRoot.wide ? (floating ? Math.min(frame.tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
+      x: full ? (workspaceRoot.width - width) / 2 : frame.dock < 0 ? 0 : frame.dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(frame.posX, workspaceRoot.width - width))
+      y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(frame.posY, workspaceRoot.room - Math.min(frame.tall, workspaceRoot.room))) : 0) : narrowY
       clip: true
       property real reveal: 1
       property real presence: 1
@@ -300,6 +343,7 @@ Item {
       function toggleSize() {
         coast.stop();
         if (wide) {
+          if (borrowed) detachColumn();
           previous = Qt.rect(x, y, width, height);
           maximized = !maximized;
           if (workspaceRoot.motion) zoom.restart();
@@ -334,13 +378,15 @@ Item {
       }
       function dismissed() { workspaceRoot.dismiss(card); }
       function flip(delta) {
-        const next = workspaceRoot.cycle(delta);
-        if (!next || next === card) { detail.bump(delta); return; }
+        const next = delta < 0 ? previousTask : nextTask;
+        if (!next) { detail.bump(delta); return; }
+        if (wide) next.useFrame(card);
+        workspaceRoot.raise(next, false, wide);
         if (detail.doneFlash?.key === key) {
           next.page.showDone(detail.doneFlash);
           workspaceRoot.dismiss(card);
-        }
-        next.page.flipIn(delta);
+        } else if (wide) workspaceRoot.minimize(card, false);
+        if (workspaceRoot.motion) next.page.flipIn(delta);
       }
       function moveBy(dx, dy) {
         travel = Qt.point(dx, dy);
@@ -431,7 +477,7 @@ Item {
         readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === detail?.key
         undo: noticed ? workspaceRoot.notice.undo ?? null : null
         notice: noticed ? workspaceRoot.notice.text ?? "" : ""
-        hasNext: workspaceRoot.listed.length > 1
+        hasNext: card.nextTask !== null
         onFlip: delta => card.flip(delta)
         onBack: card.dismissed()
         onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
@@ -452,7 +498,7 @@ Item {
           readonly property bool west: modelData.endsWith("west")
           readonly property bool east: modelData.endsWith("east")
           readonly property bool corner: (north || south) && (west || east)
-          visible: card.floating || (!card.full && (card.dock < 0 ? modelData === "east" : modelData === "west"))
+          visible: card.floating || (!card.full && (card.frame.dock < 0 ? modelData === "east" : modelData === "west"))
           width: corner ? 18 : west || east ? 6 : parent.width
           height: corner ? 18 : north || south ? 6 : parent.height
           x: east ? parent.width - width : 0

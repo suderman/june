@@ -113,8 +113,9 @@ Item {
   function flipIn(dir) {
     flipDir = dir;
     bumpAnim.stop();
-    flipShift.x = dir * Math.min(page.width * 0.4, 220);
-    flipTurn.angle = dir * 3;
+    // Wide sheets keep their toolbar hit targets stationary during rapid clicks.
+    flipShift.x = sheet?.wide ? 0 : dir * Math.min(page.width * 0.4, 220);
+    flipTurn.angle = sheet?.wide ? 0 : dir * 3;
     page.opacity = 0.35;
     flipAnim.restart();
   }
@@ -2696,6 +2697,8 @@ Item {
       DeskBar {
         id: deskBar
         objectName: "taskDetailDeskBar"
+        previousTitle: page.sheet?.previousTask?.page.detail?.title ?? ""
+        nextTitle: page.sheet?.nextTask?.page.detail?.title ?? ""
         visible: (!dock.floor || dock.shift < 0) && !page.reading
         // On a task that takes no reply it is on both tabs, and stays put.
         x: 12 + (page.editable ? dock.shift + (dock.floor ? dock.span : 0) : 0)

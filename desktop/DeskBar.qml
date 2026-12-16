@@ -12,6 +12,8 @@ Rectangle {
   // What can be done now: each a name in TOOLS. ALLOPEN says the sections are all open, so the button folds them.
   property var able: []
   property bool allOpen: false
+  property string previousTitle: ""
+  property string nextTitle: ""
   // What the done button does, in words ("done & next"), or "" for none.
   property string done: ""
   property bool busy: false
@@ -34,7 +36,13 @@ Rectangle {
     { name: "done", tip: "Done", d: "M4.5 12.5l5 5L19.5 7" },
   ]
   // What a button says and draws now. The list itself never changes, so a button is never remade under the pointer.
-  function tipOf(t) { return t.name === "sections" && bar.allOpen ? "Fold all sections (S-Tab)" : t.name === "done" && bar.done !== "" ? bar.done.charAt(0).toUpperCase() + bar.done.slice(1) + " (D)" : t.tip; }
+  function tipOf(t) {
+    if (t.name === "previous" && previousTitle) return "Previous (p) · " + previousTitle;
+    if (t.name === "next" && nextTitle) return "Next (n) · " + nextTitle;
+    if (t.name === "sections" && allOpen) return "Fold all sections (S-Tab)";
+    if (t.name === "done" && done !== "") return done.charAt(0).toUpperCase() + done.slice(1) + " (D)";
+    return t.tip;
+  }
   function pathOf(t) { return t.name === "sections" && bar.allOpen ? "M7 4l5 5 5-5M7 20l5-5 5 5" : t.d; }
   function can(name) { return name === "done" ? bar.done !== "" && !bar.busy : bar.able.indexOf(name) >= 0; }
 
