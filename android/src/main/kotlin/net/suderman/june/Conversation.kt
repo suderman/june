@@ -88,7 +88,7 @@ import androidx.compose.ui.unit.sp
 object LookChoice {
     var console by mutableStateOf(false)
         private set
-    /** Dark or light held, or "" to follow Android's dark mode: her page's neon and paper hold it, as the desktop's. */
+    /** Dark or light held, or "" to follow Android's dark mode: Settings' system, paper and neon, as the desktop's. */
     var scheme by mutableStateOf("")
         private set
     private var loaded = false
@@ -106,12 +106,10 @@ object LookChoice {
         context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putBoolean("console", on).apply()
     }
 
-    /** Her page's look switch: neon (the comic look, dark), paper (the comic look, light) or console. */
-    fun pick(context: android.content.Context, look: String) {
-        if (look == "console") { set(context, true); return }
-        set(context, false)
-        scheme = if (look == "neon") "dark" else "light"
-        context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putString("scheme", scheme).apply()
+    /** Settings' appearance (Jon, 2026-12-15): "" to follow Android, "light" (paper) or "dark" (neon); the console look is its own switch. */
+    fun hold(context: android.content.Context, to: String) {
+        scheme = to
+        context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putString("scheme", to).apply()
     }
 
     fun dark(system: Boolean) = when (scheme) { "dark" -> true; "light" -> false; else -> system }
@@ -253,8 +251,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
     }
     // June's page (JunePage.kt), opened from the status line, which says who is waiting on whom (june-page.mjs presence).
-    var pageOpen by places.flag("juneSheet")
-    var pageTab by remember { mutableStateOf("now") }
+    // June's sheet: "1" for Plans, "settings" for Settings, "" shut; back and forward keep which (Nav.kt).
+    var juneSheet by places.part("juneSheet")
+    val pageOpen = juneSheet.isNotEmpty()
     val linked = link.status is LinkStatus.Linked
     // Asked for while this shows: every minute, every 15 seconds while the page is open, and soon after what she is doing changes.
     LaunchedEffect(linked, pageOpen) { while (linked) { link.fetchPage(); kotlinx.coroutines.delay(if (pageOpen) 15_000 else 60_000) } }
@@ -265,7 +264,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         value = if (d != null && linked) runCatching { org.json.JSONObject(d.call("page.presence", org.json.JSONArray(link.items.map { it.raw }), link.state.raw, link.junePage ?: org.json.JSONObject.NULL)) }.getOrNull() else null
     }
     // A row on the page that opens the Agents board puts the page away.
-    LaunchedEffect(link.requested) { if (link.requested?.first == "agents") pageOpen = false }
+    LaunchedEffect(link.requested) { if (link.requested?.first == "agents") juneSheet = "" }
     // A tap on a link in June's words opens it as Links.kt allows, the sheet stepping aside for what opens.
     // A file link naming a task the boards know opens its sheet, as on the desktop (strip.mjs taskKeyOfLink); another
     // file opens in June's terminal Emacs on her host; Android Emacs only when that cannot.
@@ -519,19 +518,19 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() }, note = { places.crossing(it) },
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
                     // A page's lens from its tab's long-press list: the page, and there that lens, June's calendar and
-                    // search, her page, or this device's settings.
+                    // search, Plans, or Settings.
                     onLens = { page, lens ->
                         shelf.leavePage()
                         val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
                         when {
                             page == "agents" -> floorLens = lens
                             page == "projects" -> deskLens = lens
-                            lens == "chat" -> { pageOpen = false; juneToChat() }
-                            lens == "search" -> { pageOpen = false; juneLens = "days"; juneAsk++ }
-                            lens == "page" -> { pageTab = "now"; pageOpen = true }
-                            lens == "settings" -> settings?.invoke()
+                            lens == "chat" -> { juneSheet = ""; juneToChat() }
+                            lens == "search" -> { juneSheet = ""; juneLens = "days"; juneAsk++ }
+                            lens == "page" -> juneSheet = "1"
+                            lens == "settings" -> juneSheet = "settings"
                         }
-                        if (lens != "settings" && board != target) pages.launch { pager.animateScrollToPage(first + target) }
+                        if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
                     },
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
                     onTerminal = { shelf.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
@@ -546,7 +545,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
                         when (page) {
                             chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
-                            chatPage -> if (pageOpen) pageOpen = false else if (onDays) juneToChat() else link.backToToday()
+                            chatPage -> if (pageOpen) juneSheet = "" else if (onDays) juneToChat() else link.backToToday()
                             chatPage + 1 -> projectsReset++
                         }
                     } else pages.launch { pager.animateScrollToPage(first + page) }
@@ -563,8 +562,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             },
         ) {
         // June's masthead, shaped as the floor's and the desk's (Jon's redesign; desktop Masthead.qml): her name, and
-        // under it one live line of who is waiting on whom (june-page.mjs presence), both opening her page; the day on
-        // show on the right; and her rail under it (JuneRail), which opens her page too. It is the chat page's alone, as
+        // under it one live line of who is waiting on whom (june-page.mjs presence), both opening Plans; the day on
+        // show on the right; and her rail under it (JuneRail), which opens Plans too. It is the chat page's alone, as
         // on the desktop, where the floor and the desk have their own; what needs the user is the floor tab's badge.
         val rail by produceState<org.json.JSONObject?>(null, ready, link.junePage, linked) {
             val d = ready
@@ -580,7 +579,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f).padding(end = 8.dp).clickable(enabled = linked && ready != null) { pageOpen = true }) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp).clickable(enabled = linked && ready != null) { juneSheet = "1" }) {
                         Text((if (palette.console) "$ " else "") + "june", style = palette.type.masthead.copy(color = palette.pageInk))
                         val you = presence?.optBoolean("you") == true
                         // In days, the day on show and how much was said on it.
@@ -618,26 +617,26 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                         else rail?.takeIf { linked }?.let { r ->
                             androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-                                Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { pageOpen = true } }
+                                Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { juneSheet = "1" } }
                             }
                         }
                     }
                 }
             }
         }
-        // Her page, as a sheet over the chat (the desktop's JuneSheet): what she does behind the scenes, her identity
-        // files, and this device's settings.
+        // Plans or Settings, as a sheet over the chat (the desktop's JuneSheet): what she does behind the scenes, or the
+        // appearance, this device's settings and her identity files.
         val juneSheet: @Composable () -> Unit = {
             val d = ready
             androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-                DetailSheet(pageOpen && linked && d != null, { pageOpen = false }) {
+                DetailSheet(pageOpen && linked && d != null, { juneSheet = "" }) {
                     if (d != null) JunePage(
-                        link, d, palette, pageTab, { pageTab = it },
+                        link, d, palette, if (juneSheet == "settings") "settings" else "now", { juneSheet = if (it == "settings") "settings" else "1" },
                     settings = {
-                        // This device's settings, on the settings screen; the look is the switch at the page's top.
+                        // This device's connection, swipes and assistant role, on Android's settings screen.
                         if (settings != null) Text(
-                            "all settings ›", style = palette.type.button.copy(color = palette.pageInk),
-                            modifier = Modifier.heightIn(min = 40.dp).clickable { pageOpen = false; settings() }.padding(vertical = 10.dp),
+                            "connection, swipes, assistant ›", style = palette.type.button.copy(color = palette.pageInk),
+                            modifier = Modifier.heightIn(min = 40.dp).clickable { juneSheet = ""; settings() }.padding(vertical = 10.dp),
                         )
                     },
                         modifier = Modifier.fillMaxSize(),

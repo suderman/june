@@ -316,7 +316,10 @@ Item {
               role: "row"
               font.pixelSize: 17
               text: cell.modelData.big
-              color: cell.modelData.today ? Theme.accent : Theme.pageInk
+              // Today in ink, bold and underlined: red is for the keys and for what is late (Jon, 2026-12-15).
+              color: Theme.pageInk
+              font.bold: cell.modelData.today ?? false
+              font.underline: cell.modelData.today ?? false
             }
             // A day's entries, a dot each by state (five at most); an empty day keeps the room.
             Row {

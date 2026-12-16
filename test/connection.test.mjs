@@ -1310,12 +1310,16 @@ Item {
     mouseDrag(handle,110,15,-a.x-15,0,Qt.LeftButton);
     compare(a.dock,-1);
     compare(a.x,0)
+    // Docked, a sheet also covers the 20 px gutter between the window's edge and its board; an edge drag still
+    // changes its span by the distance dragged.
+    compare(a.width,originalWidth+20)
     mouseDrag(w,a.width-3,w.shelfHeight+300,80,0,Qt.LeftButton)
-    compare(a.width,originalWidth+80)
+    compare(a.width,originalWidth+100)
+    compare(a.span,originalWidth+80)
     compare(a.x,0)
     a.dock=1
     mouseDrag(w,a.x+3,w.shelfHeight+300,80,0,Qt.LeftButton)
-    compare(a.width,originalWidth)
+    compare(a.width,originalWidth+20)
     compare(a.x+a.width,w.width)
     a.dock=-1
     a.toggleSize()
@@ -1576,8 +1580,9 @@ Item {
     middle.dock=1
     middle.page.flip(1)
     compare(w.current,rightCard)
+    // Docked: the span and the 20 px gutter at the window's edge.
     compare(rightCard.x+rightCard.width,w.width)
-    compare(rightCard.width,540)
+    compare(rightCard.width,560)
     rightCard.toggleSize()
     wait(170)
     rightCard.page.flip(1)
@@ -1587,9 +1592,9 @@ Item {
     fourth.toggleSize()
     wait(170)
     compare(fourth.x+fourth.width,w.width)
-    compare(fourth.width,540)
+    compare(fourth.width,560)
     mouseDrag(w,fourth.x+3,w.shelfHeight+90,-35,0,Qt.LeftButton)
-    compare(fourth.width,575)
+    compare(fourth.width,595)
     compare(fourth.x+fourth.width,w.width)
     w.raise(middle)
     root.width=320

@@ -80,6 +80,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -822,7 +823,7 @@ internal fun TaskDocket(
                     reply, onReply, pending, picks,
                     photos?.let { { it.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     documents?.let { { it.launch(arrayOf("*/*")) } }, busy = busy && !toSession, onFocus = { typing = it; composing = it },
-                    placeholder = if (toSession) "reply to ${listener!!.optString("who")}${if (listener.optBoolean("working")) ", which is working; it reads this next" else ""}..."
+                    placeholder = if (toSession) "${if (listener!!.optBoolean("working")) "queue a reply to" else "reply to"} ${listener.optString("who")}..."
                         else if (resumes) (if (d.optBoolean("asked")) "answer " else "reply to ") + answer.optString("who").lowercase() + "..." else "write a note...",
                     send = {
                         if (toSession) sayToSession() else if (reply.isNotBlank() || pending.isNotEmpty()) {
@@ -955,10 +956,15 @@ internal fun TaskDocket(
                                     PressTab("Save", save, kind = Press.Primary, small = true)
                                     PressTab("Cancel", { renaming = false }, kind = Press.Quiet, small = true)
                                 }
-                            } else Text(
-                                d.optString("title") + if (renamable) "\u00A0\u00A0✎" else "", style = t.title.copy(color = p.surfaceInk),
-                                modifier = if (renamable) Modifier.semantics { role = Role.Button; contentDescription = "Edit the title" }.clickable { renaming = true; title = d.optString("title") } else Modifier,
-                            )
+                            } else {
+                                Text(
+                                    d.optString("title") + if (renamable) "\u00A0\u00A0✎" else "", style = t.title.copy(color = p.surfaceInk),
+                                    modifier = if (renamable) Modifier.semantics { role = Role.Button; contentDescription = "Edit the title" }.clickable { renaming = true; title = d.optString("title") } else Modifier,
+                                )
+                                // A calendar entry's own time, its first active timestamp (heading.mjs taskPage when).
+                                val whenLabel = page?.optJSONObject("when")?.optString("label") ?: ""
+                                if (whenLabel.isNotEmpty()) Text((if (p.console) "at " else "◷ ") + whenLabel, style = t.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 },
@@ -1239,9 +1245,13 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
         for ((group, words) in PropertyGroups) {
             val these = props.filter { it.optString("group") == group }
             if (these.isEmpty()) continue
+            // Settings starts folded, kept open with the sections as props:setting (Jon, 2026-12-15), as on the desktop.
+            val folds = group == "setting"
+            val shown = !folds || isOpen("props:setting")
             item(key = "g|$group") {
                 Column(Modifier.padding(top = 12.dp)) {
-                    SectionRule(words.first.uppercase() + " · ${these.size}")
+                    SectionRule(words.first.uppercase() + " · ${these.size}", expanded = if (folds) shown else null, onClick = if (folds) ({ toggle("props:setting") }) else null)
+                    if (!shown) return@Column
                     Text(words.second, Modifier.padding(bottom = 4.dp), style = t.meta.copy(color = p.muted))
                     these.forEachIndexed { i, prop ->
                         if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.5f)))
@@ -1874,17 +1884,29 @@ private fun DeskTools(
     val p = LocalPalette.current
     // One group in the middle, evenly spaced, never spread thin across a wide sheet (the tablet, or folded out).
     Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        // Done filled, as the one that finishes something, and a thin rule after each group (Jon, 2026-12-15), as the desktop's.
         @Composable
-        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, act: (() -> Unit)?) = Box(
+        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, act: (() -> Unit)?, filled: Boolean = false) = Box(
             Modifier.weight(1f, fill = false).width(62.dp).heightIn(min = 46.dp).clickable(enabled = act != null, role = Role.Button) { act?.invoke() }, contentAlignment = Alignment.Center,
-        ) { androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = p.pageInk.copy(alpha = if (act != null) 1f else 0.3f)) }
+        ) {
+            val solid = filled && act != null
+            Box(
+                Modifier.size(34.dp).then(if (solid) Modifier.background(p.pageInk, if (p.console) RoundedCornerShape(4.dp) else CircleShape) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) { androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = if (solid) p.page else p.pageInk.copy(alpha = if (act != null) 1f else 0.3f)) }
+        }
+        @Composable
+        fun rule() = Box(Modifier.width(1.dp).height(20.dp).background(p.rule))
         tool(ToolAssign, "Assign", assign)
         tool(ToolSchedule, "Schedule", schedule)
         tool(ToolDue, "Due", due)
+        rule()
         tool(if (allOpen) ToolFold else ToolUnfold, if (allOpen) "Fold all sections" else "Open all sections", sections)
+        rule()
         tool(ToolPrevious, "Previous task", previous)
         tool(ToolNext, "Next task", next)
-        tool(ToolDone, doneWords, done.takeIf { !busy })
+        rule()
+        tool(ToolDone, doneWords, done.takeIf { !busy }, filled = true)
     }
 }
 

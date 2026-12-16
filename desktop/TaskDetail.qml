@@ -426,12 +426,16 @@ Item {
     for (const r of taskRows) if (r.type === "block" && r.block.kind === "list") for (const it of r.block.items) if (it.check !== null) out.push(it);
     return out;
   }
-  readonly property var props: org === null ? [] : Object.keys(org.planning ?? {}).map(k => ({ name: k.toUpperCase(), value: org.planning[k], group: "ticket", secret: false }))
+  readonly property var allProps: org === null ? [] : Object.keys(org.planning ?? {}).map(k => ({ name: k.toUpperCase(), value: org.planning[k], group: "ticket", secret: false }))
     .map(x => Object.assign(x, { label: org.planningLabels?.[x.name.toLowerCase()] ?? "" }))
     .concat(org.properties ?? [])
     // In the order the view shows them, group by group, so j and k walk down the page.
     .map((x, i) => ({ x, i })).sort((a, b) => (page.propGroups.indexOf(a.x.group) - page.propGroups.indexOf(b.x.group)) || (a.i - b.i)).map(e => e.x)
   readonly property var propGroups: ["ticket", "setting", "identifier", "managed"]
+  // SETTINGS starts folded, as its own section keyed props:setting: ordinary metadata Emacs edits, which pushed the
+  // identifiers off the page (Jon, 2026-12-15). Its header opens it, and so does opening every section.
+  readonly property bool settingsShown: deskOpen["props:setting"] ?? false
+  readonly property var props: allProps.filter(x => x.group !== "setting" || settingsShown)
   // Long values opened with the mouse (the keyboard opens the selected one), by task and name.
   property var openProps: ({})
   // Secrets shown on request, each by task and name with the value that was shown: another task's property of the
@@ -593,6 +597,7 @@ Item {
     const out = [];
     const walk = s => { out.push(s.key); for (const c of s.children ?? []) walk(c); };
     for (const s of desk?.sections ?? []) walk(s);
+    if (!reading && allProps.some(x => x.group === "setting")) out.push("props:setting");
     return out;
   }
   readonly property bool allOpen: sectionKeys.length > 0 && sectionKeys.every(k => deskOpen[k])
@@ -1407,6 +1412,16 @@ Item {
                 onClicked: { page.renaming = !page.renaming; if (page.renaming) { rename.text = page.detail.title; rename.focusField(); } }
               }
             }
+            // A calendar entry's own time, its first active timestamp, under its title (heading.mjs taskPage when).
+            Words {
+              objectName: "taskWhen"
+              visible: (page.org?.when?.label ?? "") !== ""
+              width: parent.width
+              role: "meta"
+              elide: Text.ElideRight
+              text: (Theme.consoleLook ? "at " : "◷ ") + (page.org?.when?.label ?? "")
+              color: Theme.surfaceInk
+            }
           }
           // At the left, as Emacs keeps the keyword first, folded or not: the state's transport key, an asterisk on a
           // plain heading. Pressing it opens the row of keys to move to, and it stays pressed in while that is open.
@@ -2126,14 +2141,22 @@ Item {
 
       // Properties: the drawer as it is, grouped by what each property is for.
       Repeater {
-        model: page.view === "task" && !page.reading ? page.propGroups.filter(g => page.props.some(x => x.group === g)) : []
+        model: page.view === "task" && !page.reading ? page.propGroups.filter(g => page.allProps.some(x => x.group === g)) : []
         delegate: Column {
           id: group
           required property string modelData
           width: column.width
           spacing: 4
-          SectionRule { text: page.groupWords[group.modelData][0] + " · " + page.props.filter(x => x.group === group.modelData).length }
-          Words { width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: page.groupWords[group.modelData][1]; color: Theme.muted }
+          readonly property bool folds: group.modelData === "setting"
+          readonly property bool folded: folds && !page.settingsShown
+          SectionRule {
+            objectName: group.folds ? "taskSettingsRule" : ""
+            text: page.groupWords[group.modelData][0] + " · " + page.allProps.filter(x => x.group === group.modelData).length
+            collapsible: group.folds
+            expanded: !group.folded
+            onClicked: page.toggleSection("props:setting")
+          }
+          Words { visible: !group.folded; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: page.groupWords[group.modelData][1]; color: Theme.muted }
           Repeater {
             model: page.props.filter(x => x.group === group.modelData)
             delegate: Item {
@@ -2679,11 +2702,13 @@ Item {
         width: dock.width
         anchors.bottom: parent.bottom
         // The To June bar, as a reply: Enter sends, Alt+Enter adds a line; + and Ctrl+V add files and screenshots.
+        // To a clanker at work, "queue a reply": it reads it when it next stops, and a longer note wrapped and clipped in the
+        // one-line bar (Jon, 2026-12-15).
         memo: true
         canAttach: page.attach !== null
         selected: page.keyboardFocused && page.activeItemKey === "reply"
         onSelectedChanged: if (selected && page.view === "dialog" && !page.restoringScroll) flick.contentY = Math.max(0, flick.contentHeight - flick.height)
-        placeholder: (page.toSession ? "reply to " + page.listener.who + (page.listener.working ? ", which is working; it reads this next" : "") : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleLook ? "" : "…")
+        placeholder: (page.toSession ? (page.listener.working ? "queue a reply to " : "reply to ") + page.listener.who : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleLook ? "" : "…")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }

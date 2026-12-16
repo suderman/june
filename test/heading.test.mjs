@@ -181,6 +181,20 @@ test("inline runs: links, bare URLs and Org's emphasis only where its markers ma
 	assert.deepEqual(inlineRuns(""), []);
 });
 
+test("active timestamps read as stamps: a calendar entry's time in words, and under its title", () => {
+	assert.deepEqual(inlineRuns("<2026-12-15 Tue 08:30-16:30> and <2026-12-20 Sun>"), [
+		{ kind: "stamp", text: "Tue Dec 15, 08:30–16:30", target: "<2026-12-15 Tue 08:30-16:30>" },
+		{ kind: "text", text: " and " },
+		{ kind: "stamp", text: "Sun Dec 20", target: "<2026-12-20 Sun>" },
+	]);
+	// Angle brackets that are not a timestamp stay as they are.
+	for (const s of ["a <b> c", "<2026-1-1>", "x < y > z"]) assert.deepEqual(inlineRuns(s), [{ kind: "text", text: s }], s);
+	assert.equal(runsHtml(inlineRuns("<2026-12-15 Tue 09:00>")), "<b>Tue Dec 15, 09:00</b>");
+	const page = taskPage("* Day shift\n<2026-12-15 Tue 08:30-16:30>\nWard 4\n", "Jon", ROSTER, "2026-12-15", "");
+	assert.deepEqual(page.when, { stamp: "<2026-12-15 Tue 08:30-16:30>", label: "today 08:30–16:30" });
+	assert.equal(taskPage("* Plain\nNo time here.\n", "Jon", ROSTER, "2026-12-15", "").when, null);
+});
+
 test("Dialog's writers: the user's words, board notices, the dispatcher, June, and agents named only by the entry", () => {
 	assert.deepEqual(participant({ who: "Jon", text: "hi" }, "Jon", ROSTER), { kind: "user", name: "Jon" });
 	assert.deepEqual(participant({ who: "Jon", text: "Handed to pax on kit from June's board." }, "Jon", ROSTER), { kind: "event", event: "handoff", agent: "pax", host: "kit" });

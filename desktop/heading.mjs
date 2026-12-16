@@ -5,7 +5,7 @@
 // (src/tools/org.ts read), with the revision the boards carry, so a page knows when its copy is stale.
 
 import { TASK_STATES } from "./shared/task-states.mjs";
-import { BOARD_EVENT, fromHeadingFile, mediaRefs, stampLabel, threadBlocks } from "./board.mjs";
+import { BOARD_EVENT, fromHeadingFile, mediaRefs, stampLabel, stampWords, threadBlocks } from "./board.mjs";
 
 // Kept here too, where the task page's callers have always found it.
 export { fromHeadingFile };
@@ -14,6 +14,8 @@ const KEYWORDS = TASK_STATES.open.concat(TASK_STATES.closed);
 const HEAD = /^(\*+)[ \t]+(.*?)[ \t]*$/;
 const TAGS = /^(.*?)[ \t]+(:[^ \t]+:)$/;
 const PLANNING = /^[ \t]*(?:SCHEDULED|DEADLINE|CLOSED):/;
+// An active Org timestamp in running text, as a calendar entry carries its time: <2026-12-15 Tue 08:30-16:30>.
+const ACTIVE_STAMP = /^<\d{4}-\d{2}-\d{2}(?: [^\s>\d][^\s>]*)?(?: \d{1,2}:\d{2}(?:-\d{1,2}:\d{2})?)?(?: [^>\n]*)?>/;
 const PLAN_ITEM = /(SCHEDULED|DEADLINE|CLOSED):[ \t]*([<[][^>\]\n]+[>\]])/g;
 const DRAWER = /^[ \t]*:([A-Za-z0-9_-]+):[ \t]*$/;
 const DRAWER_END = /^[ \t]*:END:[ \t]*$/i;
@@ -277,7 +279,8 @@ export function runsHtml(runs) {
 	return (runs ?? []).map((r) => r.kind === "link" ? "<a href=\"" + esc(r.target) + "\">" + esc(r.text) + "</a>"
 		: r.kind === "verbatim" || r.kind === "code" ? "<tt>" + esc(r.text) + "</tt>"
 		: r.kind === "bold" ? "<b>" + esc(r.text) + "</b>" : r.kind === "italic" ? "<i>" + esc(r.text) + "</i>"
-		: r.kind === "strike" ? "<s>" + esc(r.text) + "</s>" : r.kind === "underline" ? "<u>" + esc(r.text) + "</u>" : esc(r.text)).join("");
+		: r.kind === "strike" ? "<s>" + esc(r.text) + "</s>" : r.kind === "underline" ? "<u>" + esc(r.text) + "</u>"
+		: r.kind === "stamp" ? "<b>" + esc(r.text) + "</b>" : esc(r.text)).join("");
 }
 
 /**
@@ -304,8 +307,10 @@ function emphasized(kind, runs, push) {
 }
 
 /**
- * Org inline markup as runs to draw: plain text, links ([[target][label]], [[target]] and bare http(s) URLs), and
- * =verbatim=, ~code~, *bold*, /italic/, +strike+ and _underline_ by Org's rules for where a marker may sit.
+ * Org inline markup as runs to draw: plain text, links ([[target][label]], [[target]] and bare http(s) URLs),
+ * =verbatim=, ~code~, *bold*, /italic/, +strike+ and _underline_ by Org's rules for where a marker may sit, and active
+ * timestamps as stamps: their words (stampWords) as text and the Org timestamp as target (Jon, 2026-12-15: a calendar
+ * entry showed <2026-12-15 Tue 08:30-16:30> as written).
  */
 export function inlineRuns(text) {
 	const s = String(text ?? "");
@@ -341,6 +346,10 @@ export function inlineRuns(text) {
 			push("link", s.slice(i, j), s.slice(i, j));
 			i = j;
 			continue;
+		}
+		if (s[i] === "<") {
+			const stamp = ACTIVE_STAMP.exec(s.slice(i, i + 80));
+			if (stamp) { flushPlain(); push("stamp", stampWords(stamp[0]), stamp[0]); i += stamp[0].length; continue; }
 		}
 		const kind = MARK[s[i]];
 		if (kind && pre(s[i - 1]) && s[i + 1] !== undefined && !/\s/.test(s[i + 1])) {
@@ -549,6 +558,13 @@ export function taskPage(text, user, roster, today, dir) {
 	h.planningLabels = {};
 	for (const k of Object.keys(h.planning)) h.planningLabels[k] = stampLabel(h.planning[k], today, k) || h.planning[k];
 	withRuns(h.body, dir);
+	// The first active timestamp in its own text, a calendar entry's time, in words relative to TODAY for under the
+	// title: { stamp, label }, or null.
+	h.when = null;
+	for (const b of h.body) {
+		const run = b.kind === "para" ? (b.runs ?? []).find((r) => r.kind === "stamp") : undefined;
+		if (run) { h.when = { stamp: run.target, label: stampLabel(run.target, today, "timestamp") }; break; }
+	}
 	// The :SESSIONS: drawer belongs with what was said in the sessions view, not among the Task view's sections:
 	// sessionSection, drawn as Org as a section titled Sessions, and sessionLinks, its links ({ kind: "link", text,
 	// target }) in order.

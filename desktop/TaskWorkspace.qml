@@ -301,7 +301,9 @@ Item {
       readonly property bool full: !workspaceRoot.wide || frame.maximized
       enabled: !minimized
       visible: closing.running || retreat.running || workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
-      width: full ? maxSpan : Math.min(frame.span, maxSpan)
+      // Docked at a window edge, a sheet also covers the gutter between that edge and its board, which otherwise showed
+      // a strip of the board's rows beside it (Jon, 2026-12-15).
+      width: full ? maxSpan : Math.min(frame.span + (workspaceRoot.wide && frame.dock ? Board.GAP : 0), maxSpan)
       height: workspaceRoot.wide ? (floating ? Math.min(frame.tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
       x: full ? (workspaceRoot.width - width) / 2 : frame.dock < 0 ? 0 : frame.dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(frame.posX, workspaceRoot.width - width))
       y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(frame.posY, workspaceRoot.room - Math.min(frame.tall, workspaceRoot.room))) : 0) : narrowY
@@ -528,7 +530,8 @@ Item {
             coast.stop();
             card.detachColumn();
             origin = mapToItem(workspaceRoot, mouse.x, mouse.y);
-            initial = Qt.rect(card.x, card.y, card.width, card.height);
+            // The span, without the gutter a docked sheet also covers.
+            initial = Qt.rect(card.x, card.y, card.frame.dock && !card.full ? Math.min(card.frame.span, card.maxSpan) : card.width, card.height);
             // Pin the visible origin even when layout has clamped a stored position.
             if (card.floating && east) card.posX = initial.x;
             if (card.floating && south) card.posY = initial.y;
@@ -609,6 +612,16 @@ Item {
         required property int index
         width: list.vertical ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
         readonly property bool selected: workspaceRoot.current === ticket && !workspaceRoot.hidden
+        // Red only while the keys are on its sheet, as every NORMAL-mode cursor is; ink while they are elsewhere.
+        readonly property bool keyed: selected && (ticket?.page.keyboardFocused ?? false)
+        readonly property string title: ticket?.page.detail?.title ?? ticket?.key ?? ""
+        // Tabs of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
+        readonly property string day: {
+          if (title === "" || workspaceRoot.listed.filter(c => (c.page.detail?.title ?? c.key) === title).length < 2) return "";
+          const o = ticket?.page.org;
+          const label = o?.when?.label || o?.planningLabels?.scheduled || o?.planningLabels?.deadline || "";
+          return label.split(" · ")[0].replace(/ \d{1,2}:\d{2}(–\d{1,2}:\d{2})?$/, "");
+        }
         property bool held: false
         property real grab
         property real pointer
@@ -640,16 +653,18 @@ Item {
         }
         height: 38; radius: 8
         color: held ? Qt.tint(Theme.surface, Qt.alpha(Theme.accent, 0.28))
-                    : selected ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+                    : keyed ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+                    : selected ? Qt.tint(Theme.paper, Qt.alpha(Theme.surfaceInk, 0.08))
                     : hit.containsMouse ? Qt.tint(Theme.surface, Theme.rule) : Theme.surface
         Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
         border.width: held || selected ? 2 : 1
-        border.color: held || selected ? Theme.accent : Theme.rule
+        border.color: held || keyed ? Theme.accent : selected ? Theme.surfaceInk : Theme.rule
         StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page.orgState ?? "" }
         Text {
           anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38
-          verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; color: Theme.surfaceInk
-          text: chip.ticket?.page.detail?.title ?? chip.ticket?.key ?? ""
+          verticalAlignment: Text.AlignVCenter; elide: chip.day !== "" ? Text.ElideMiddle : Text.ElideRight; color: Theme.surfaceInk
+          textFormat: Text.PlainText
+          text: chip.title + (chip.day !== "" ? " · " + chip.day : "")
         }
         MouseArea {
           id: hit
@@ -682,6 +697,17 @@ Item {
         }
         TaskTool { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: "Dismiss"; symbol: "×"; onClicked: workspaceRoot.dismiss(chip.ticket) }
       }
+    }
+    // The row fades out at an edge where more tabs are scrolled past it.
+    Rectangle {
+      visible: !list.vertical && list.contentX - list.originX > 1
+      x: list.x; y: list.y; width: 28; height: list.height
+      gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.paper } GradientStop { position: 1; color: Qt.alpha(Theme.paper, 0) } }
+    }
+    Rectangle {
+      visible: !list.vertical && list.contentX - list.originX < list.contentWidth - list.width - 1
+      x: list.x + list.width - width; y: list.y; width: 28; height: list.height
+      gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Qt.alpha(Theme.paper, 0) } GradientStop { position: 1; color: Theme.paper } }
     }
     TaskTool {
       id: overviewButton

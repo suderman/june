@@ -46,6 +46,9 @@ Rectangle {
   function pathOf(t) { return t.name === "sections" && bar.allOpen ? "M7 4l5 5 5-5M7 20l5-5 5 5" : t.d; }
   function can(name) { return name === "done" ? bar.done !== "" && !bar.busy : bar.able.indexOf(name) >= 0; }
 
+  // Who and when, the sections, moving between tasks, and done: a thin rule after the last of each group, and done filled,
+  // as the one that finishes something (Jon, 2026-12-15).
+  readonly property var groupEnds: ["deadline", "sections", "next"]
   // One group in the middle, evenly spaced: closer on a narrow sheet, never spread thin across a wide one.
   Row {
     id: row
@@ -63,7 +66,8 @@ Rectangle {
         radius: Theme.consoleLook ? 4 : width / 2
         enabled: bar.can(modelData.name)
         opacity: enabled ? 1 : 0.3
-        color: area.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.1) : "transparent"
+        readonly property bool filled: modelData.name === "done" && enabled
+        color: filled ? (area.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.8) : Theme.surfaceInk) : area.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.1) : "transparent"
         Shape {
           anchors.centerIn: parent
           width: 24; height: 24
@@ -71,8 +75,8 @@ Rectangle {
           preferredRendererType: Shape.CurveRenderer
           ShapePath {
             fillColor: "transparent"
-            strokeColor: Theme.surfaceInk
-            strokeWidth: 2
+            strokeColor: press.filled ? Theme.surface : Theme.surfaceInk
+            strokeWidth: press.filled ? 2.5 : 2
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
             PathSvg { path: bar.pathOf(press.modelData) }
@@ -86,6 +90,17 @@ Rectangle {
         ToolTip.text: bar.tipOf(modelData)
         Accessible.onPressAction: bar.tool(modelData.name)
       }
+    }
+  }
+  // Each group's rule, centred in the gap after its last button, outside the buttons so a disabled one does not fade it.
+  Repeater {
+    model: bar.groupEnds
+    delegate: Rectangle {
+      required property string modelData
+      x: row.x + (bar.tools.findIndex(t => t.name === modelData) + 1) * row.pitch - row.spacing / 2 - width / 2
+      anchors.verticalCenter: parent.verticalCenter
+      width: 1; height: 20
+      color: Theme.rule
     }
   }
 }

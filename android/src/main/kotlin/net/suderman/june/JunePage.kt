@@ -52,10 +52,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * June's page, opened from the status line (desktop/june-page.mjs, as the desktop's JunePage.qml): what she does behind
- * the scenes (now, promised, watching, schedule), her identity files, and this device's settings, as tabs. A row with a
- * task opens it on the Agents board; a file opens here, read-only or, for those the user may change, edited with care
- * and saved only over the version they opened (src/june-page.ts).
+ * June's sheet, as the desktop's JuneSheet.qml (Jon, 2026-12-15): Plans, opened from the status line, her rail or the
+ * chat tab's long-press list, is what she does behind the scenes (now, promised, watching, schedule; desktop/june-page.mjs);
+ * Settings (TAB "settings"), from the same list, is the appearance, this device's settings and her identity files. A row
+ * with a task opens it on the Agents board; a file opens here, read-only or, for those the user may change, edited with
+ * care and saved only over the version they opened (src/june-page.ts).
  */
 @Composable
 fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: String, onTab: (String) -> Unit, settings: @Composable () -> Unit, modifier: Modifier = Modifier, framed: Boolean = true) {
@@ -71,25 +72,44 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
     // Folded sections, for this run of the app, as the desktop keeps them.
     val folded = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>({ it.toList() }, { it.toMutableStateList() })) { androidx.compose.runtime.mutableStateListOf() }
     fun toggle(id: String) { if (id in folded) folded.remove(id) else folded.add(id) }
+    val settingsMode = tab == "settings"
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    // Opened for its settings: down to THIS DEVICE.
-    LaunchedEffect(tab) { if (tab == "settings") list.scrollToItem(DeviceItem) }
+    LaunchedEffect(settingsMode) { list.scrollToItem(0) }
     if (fileOpen) androidx.activity.compose.BackHandler { link.closeIdentity() }
     val shape = if (p.console) RectangleShape else RoundedCornerShape(10.dp)
-    // One list, as the desktop's JuneSheet (Jon, 2026-12-10): the look at the top, then NOW, PROMISED, WATCHING and
-    // SCHEDULE, each folding from its rule with its lines on a pad, THIS DEVICE, and her IDENTITY files as tiles.
+    // One list, as the desktop's JuneSheet: Plans' NOW, PROMISED, WATCHING and SCHEDULE, each folding from its rule with
+    // its lines on a pad; or Settings' APPEARANCE, THIS DEVICE and HER FILES as tiles.
     Column(modifier.fillMaxWidth().then(if (framed) Modifier.background(p.field, shape).border(1.dp, p.rule, shape).padding(horizontal = 12.dp, vertical = 10.dp) else Modifier)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text((if (p.console) "$ " else "") + "her page", Modifier.weight(1f), style = p.type.masthead.copy(color = p.pageInk), maxLines = 1)
-            if (!fileOpen) {
-                val looks = listOf("neon", "paper", "console")
-                val now = if (p.console) "console" else if (p.dark) "neon" else "paper"
-                LensSwitch(looks, looks.indexOf(now)) { i -> LookChoice.pick(context, looks[i]) }
-            }
+            Text((if (p.console) "$ " else "") + if (settingsMode) "settings" else "plans", Modifier.weight(1f), style = p.type.masthead.copy(color = p.pageInk), maxLines = 1)
         }
         if (fileOpen) IdentityFile(link, p, file)
         else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
-            for (id in listOf("now", "promised", "watching", "schedule")) {
+            if (settingsMode) {
+                // System follows Android's dark mode; paper and neon hold light or dark. The console look is its own
+                // switch over either, named light and dark there (desktop JuneSheet's APPEARANCE).
+                item(key = "look") {
+                    Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionRule("APPEARANCE")
+                        val schemes = listOf("", "light", "dark")
+                        val names = if (p.console) listOf("system", "light", "dark") else listOf("system", "paper", "neon")
+                        LensSwitch(names, schemes.indexOf(LookChoice.scheme).coerceAtLeast(0)) { i -> LookChoice.hold(context, schemes[i]) }
+                        val now = if (p.console) (if (p.dark) "dark" else "light") else if (p.dark) "neon" else "paper"
+                        Text(
+                            if (LookChoice.scheme == "") "Follows Android, which is $now now." else "Stays $now whatever Android does.",
+                            style = p.type.meta.copy(color = p.muted),
+                        )
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("console look", style = p.type.row.copy(color = p.pageInk))
+                                Text("plain text, no comic: for a client call", style = p.type.meta.copy(color = p.muted))
+                            }
+                            LensSwitch(listOf("off", "on"), if (LookChoice.console) 1 else 0) { i -> LookChoice.set(context, i == 1) }
+                        }
+                    }
+                }
+            }
+            if (!settingsMode) for (id in listOf("now", "promised", "watching", "schedule")) {
                 val info = section(id)
                 val rows = info.optJSONArray("rows") ?: JSONArray()
                 val you = info.optInt("you")
@@ -116,10 +136,10 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
                     }
                 }
             }
-            item(key = "device") { SectionRule("THIS DEVICE", expanded = "device" !in folded, onClick = { toggle("device") }) }
-            if ("device" !in folded) item(key = "device-body") { Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) { settings() } }
-            item(key = "identity") { SectionRule("IDENTITY", expanded = "identity" !in folded, onClick = { toggle("identity") }) }
-            if ("identity" !in folded) item(key = "identity-files") {
+            if (settingsMode) item(key = "device") { SectionRule("THIS DEVICE", expanded = "device" !in folded, onClick = { toggle("device") }) }
+            if (settingsMode && "device" !in folded) item(key = "device-body") { Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) { settings() } }
+            if (settingsMode) item(key = "identity") { SectionRule("HER FILES", expanded = "identity" !in folded, onClick = { toggle("identity") }) }
+            if (settingsMode && "identity" !in folded) item(key = "identity-files") {
                 val rows = section("identity").optJSONArray("rows") ?: JSONArray()
                 val files = link.junePage?.optJSONArray("files")
                 if (rows.length() == 0) Text(section("identity").optString("empty"), Modifier.padding(start = 4.dp, top = 4.dp), style = p.type.meta.copy(color = p.muted))
@@ -139,9 +159,6 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
         }
     }
 }
-
-/** THIS DEVICE's place in the list: four rules, three of them open with their lines, before it at most. */
-private const val DeviceItem = 8
 
 /**
  * One line of a section, as the desktop's JuneSheet Line: a transport key in front (WATCHING), the title, its detail
@@ -203,7 +220,7 @@ private fun IdentityTile(label: String, changed: String, editable: Boolean, modi
  * June's rail under her masthead, as the desktop's JuneRail.qml draws it (june-page.mjs rail): what she has promised and
  * how many of those wait on the user, the tasks she watches as their transport keys (a "?" on one waiting on the user),
  * and when she next looks of her own accord. As tall as the floor's rail and the desk's (RailHeight); a tap anywhere on
- * it opens her page.
+ * it opens Plans.
  */
 @Composable
 internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Unit) {

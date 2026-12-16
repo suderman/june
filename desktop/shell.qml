@@ -2351,13 +2351,14 @@ ShellRoot {
             onPicked: date => { if (overlayFind.searching) overlayFind.filter = overlayFind.filter === date ? "" : date; else root.openDay(date); }
           }
 
-          // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
+          // June's pages, Plans and Settings, risen as a sheet over the chat from under her name and its line (JuneSheet.qml);
+          // higher, the sheet's dimmed gap cut that line in half (Jon, 2026-12-15).
           JuneSheet {
             id: juneSheet
             z: 20
             shell: root
             anchors.fill: parent
-            anchors.topMargin: masthead.y + 44
+            anchors.topMargin: masthead.y + masthead.height + 2
             anchors.leftMargin: 8
             anchors.rightMargin: 8
           }
@@ -2453,6 +2454,7 @@ ShellRoot {
             keyboardFocused: root.overlayNormal && window.activeColumn === "chat"
             Connections { target: root; function onLanded(panel) { list.land(panel); } }
           }
+          StripFade { list: list }
 
           // Her search over the strip while it has the field or words (JuneFind.qml).
           JuneFind {

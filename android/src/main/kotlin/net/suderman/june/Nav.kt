@@ -14,7 +14,7 @@ import kotlin.reflect.KProperty
 /**
  * Back and forward through where the user has been, as a browser goes, by the rules of the desktop's history.mjs (its
  * tests, test/nav-history.test.mjs, state them; "Back and forward" in docs/interfaces.org describes both). A place is the
- * page on show and its [parts]: a board's lens and open sheet, the desk rail's pick, her page's sheet, the terminal's
+ * page on show and its [parts]: a board's lens and open sheet, the desk rail's pick, June's sheet (Plans or Settings), the terminal's
  * task, which the pages keep here rather than in their own state ([part]), so a step puts back a page that is not
  * composed as well as one that is; and June's day and the terminal's session, which the Link keeps. Conversation.kt
  * records the place whenever it changes, and goes to [target]'s page, day and session when [seq] counts a step. One
@@ -314,7 +314,8 @@ class Nav {
             val line = when {
                 place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to join("terminal", if (has("terminalTask")) "task" else "")
                 place["page"] == "editor" -> "Editor" to ""
-                place["juneSheet"] == "1" -> "June's page" to day
+                place["juneSheet"] == "settings" -> "Settings" to ""
+                place["juneSheet"] == "1" -> "Plans" to day
                 place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)
                 place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
                 place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"]), Trail.reading(place["deskTaskDocs"])) else "Desk" to deskLens

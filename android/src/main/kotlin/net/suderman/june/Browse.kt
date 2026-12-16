@@ -45,6 +45,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -197,7 +198,7 @@ internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, 
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
                 ) {
                     Text(c.optString("weekday").uppercase(), style = p.type.label.copy(fontSize = 9.sp, color = p.muted), maxLines = 1)
-                    Text(c.optInt("day").toString(), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = if (c.optBoolean("today")) p.accent else p.pageInk))
+                    Text(c.optInt("day").toString(), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = p.pageInk, fontWeight = if (c.optBoolean("today")) FontWeight.Bold else null, textDecoration = if (c.optBoolean("today")) TextDecoration.Underline else null))
                     Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         repeat(c.optInt("dots")) { Box(Modifier.size(5.dp).background(p.accent, if (p.console) RectangleShape else CircleShape)) }
                     }

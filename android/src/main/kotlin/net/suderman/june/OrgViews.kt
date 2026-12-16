@@ -81,6 +81,8 @@ internal fun runsText(runs: JSONArray?, ink: Color, link: Color, code: Color, op
             "italic" -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(text) }
             "strike" -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(text) }
             "underline" -> withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(text) }
+            // An active timestamp, read into its date and time (heading.mjs inlineRuns).
+            "stamp" -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(text) }
             else -> append(text)
         }
     }

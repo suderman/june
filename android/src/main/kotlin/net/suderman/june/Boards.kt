@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -318,14 +319,14 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Look
 
 /**
  * Each page's lenses, listed by a long press on its tab (Jon, 2026-12-11), as the desktop's NavBar lenses: another way
- * to the floor's and desk's lenses, and to June's chat, search (the calendar and search), her page and settings.
+ * to the floor's and desk's lenses, and to June's chat, search (the calendar and search), plans and settings.
  */
 // Lazy: Tab's entries read AgentsSections, declared further down this file, so naming them while the file's statics
 // are first set up found it still null and the app crashed on start (2026-12-11).
 private val TabLenses by lazy {
     mapOf(
         Tab.Agents to listOf("activity" to "activity", "crew" to "crew"),
-        Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "her page", "settings" to "settings"),
+        Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "plans", "settings" to "settings"),
         Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
     )
 }
@@ -1304,7 +1305,7 @@ private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
                         }
                         else -> {
                             Text(c.optString("top").uppercase(), style = p.type.label.copy(fontSize = 9.sp, color = p.muted), maxLines = 1)
-                            Text(c.optString("big"), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = if (c.optBoolean("today")) p.accent else p.pageInk))
+                            Text(c.optString("big"), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = p.pageInk, fontWeight = if (c.optBoolean("today")) FontWeight.Bold else null, textDecoration = if (c.optBoolean("today")) TextDecoration.Underline else null))
                             if (c.optString("kind") == "day") Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 val dots = c.optJSONArray("dots") ?: JSONArray()
                                 for (i in 0 until dots.length()) Box(Modifier.size(5.dp).background(p.keyTone(dots.optString(i)), androidx.compose.foundation.shape.CircleShape))

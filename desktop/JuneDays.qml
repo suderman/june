@@ -89,7 +89,10 @@ Item {
             role: "row"
             font.pixelSize: 17
             text: String(cell.modelData.day)
-            color: cell.modelData.today ? Theme.accent : Theme.pageInk
+            // Today in ink, bold and underlined: red is for the keys and for what is late (Jon, 2026-12-15).
+            color: Theme.pageInk
+            font.bold: cell.modelData.today ?? false
+            font.underline: cell.modelData.today ?? false
           }
           Row {
             anchors.horizontalCenter: parent.horizontalCenter

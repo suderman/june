@@ -95,6 +95,16 @@ function calendar(date) {
 	return { weekday: WEEKDAYS[at.getUTCDay()], month: MONTHS[m - 1], day: d };
 }
 
+/** An Org timestamp in words that stay true whatever the day: "Tue Dec 15, 08:30–16:30", or "" when it names no date. */
+export function stampWords(stamp) {
+	const text = String(stamp ?? "");
+	const date = /(\d{4}-\d{2}-\d{2})/.exec(text);
+	if (!date) return "";
+	const c = calendar(date[1]);
+	const time = /\s(\d{1,2}:\d{2})(?:-(\d{1,2}:\d{2}))?(?=[\s>\]]|$)/.exec(text);
+	return `${c.weekday} ${c.month} ${c.day}` + (time ? `, ${time[1]}${time[2] ? `–${time[2]}` : ""}` : "");
+}
+
 /** "SAT NOV 21" for a day heading. */
 export function dayHeading(date) {
 	const c = calendar(date);

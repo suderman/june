@@ -95,7 +95,8 @@ class NavTest {
             Nav.describe(p, floorTask, deskTask, terminal).let { it["title"] to it["detail"] }
         assertEquals("June" to "today", t(at("chat")))
         assertEquals("June" to "Dec 9", t(at("chat", "day" to "2026-12-09")))
-        assertEquals("June's page" to "", t(at("chat", "juneSheet" to "1")))
+        assertEquals("Plans" to "", t(at("chat", "juneSheet" to "1")))
+        assertEquals("Settings" to "", t(at("chat", "juneSheet" to "settings")))
         assertEquals("Floor" to "crew", t(at("agents", "floor" to "crew")))
         assertEquals("pax" to "floor · clanker", t(at("agents", "floorClanker" to "pax")))
         assertEquals("Fix the build" to "floor · activity", t(at("agents", "floorTask" to "id:a"), floorTask = "Fix the build"))

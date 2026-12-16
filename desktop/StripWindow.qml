@@ -538,7 +538,8 @@ FloatingWindow {
     // Where the strip and boards start, under the masthead and her rail.
     Item { id: toggles; anchors.top: juneRail.visible ? juneRail.bottom : juneDays.visible ? juneDays.bottom : masthead.bottom; height: 0 }
 
-    // June's page, risen as a sheet over the chat from under her name (JuneSheet.qml).
+    // June's pages, Plans and Settings, risen as a sheet over the chat from under her name and its line (JuneSheet.qml);
+    // higher, the sheet's dimmed gap cut that line in half (Jon, 2026-12-15).
     JuneSheet {
       id: juneSheet
       z: 20
@@ -547,7 +548,7 @@ FloatingWindow {
       anchors.bottom: parent.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.topMargin: masthead.y + 44
+      anchors.topMargin: masthead.y + masthead.height + 2
       anchors.leftMargin: 8
       anchors.rightMargin: 8
     }
@@ -647,6 +648,7 @@ FloatingWindow {
       keyboardFocused: win.normalMode && win.activeColumn === "chat"
       Connections { target: win.shell; function onLanded(panel) { strip.land(panel); } }
     }
+    StripFade { list: strip }
 
     // Her search over the strip while it has the field or words (JuneFind.qml).
     JuneFind {
