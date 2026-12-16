@@ -28,6 +28,9 @@ Item {
   property bool selected: false
   // A button at the row's right end, such as an archived task's restore; empty draws none.
   property string action: ""
+  property alias workspace: hover.workspace
+  property alias task: hover.task
+  property alias source: hover.source
   signal clicked()
   signal actionClicked()
   width: parent ? parent.width : 0
@@ -111,7 +114,7 @@ Item {
     text: stub.stamp
     tone: Theme.tone(stub.stamp)
   }
-  MouseArea { id: hover; anchors.fill: parent; enabled: stub.opens; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: stub.clicked() }
+  TaskHit { id: hover; enabled: stub.opens; onClicked: stub.clicked() }
   // Over the row's own click, so it takes its own.
   Rectangle {
     id: actionButton

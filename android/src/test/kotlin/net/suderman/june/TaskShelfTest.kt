@@ -30,9 +30,27 @@ class TaskShelfTest {
         assertEquals("deskTask", TaskShelf(Nav(), saved).tickets.single().source)
     }
 
-    @Test fun previewKeepsATaskHandyAcrossTabsAndRestoresItsHeader() {
+    @Test fun addMinimizedKeepsFocusSplitAndOrder() {
+        var saved = ""
+        val shelf = TaskShelf(Nav()) { saved = it }
+        shelf.addMinimized("first", "floorTask")
+        assertNull(shelf.active)
+        assertEquals(0f, shelf.top)
+        shelf.open("first", "floorTask")
+        shelf.resize(0.6f)
+        val current = shelf.current
+        shelf.addMinimized("second", "deskTask")
+        shelf.addMinimized("first", "deskTask")
+        assertSame(current, shelf.current)
+        assertEquals("floorTask", shelf.source)
+        assertEquals(0.6f, shelf.top)
+        assertEquals(listOf("first", "second"), TaskShelf(Nav(), saved).tickets.map { it.key })
+    }
+
+    @Test fun partialSheetStaysAcrossTabsAndRestoresItsHeader() {
         val shelf = TaskShelf(Nav())
-        shelf.peek("new", "deskTask")
+        shelf.resize(0.5f)
+        shelf.open("new", "deskTask")
         val ticket = shelf.current!!
         assertTrue(ticket.tabs.fold.startCompact)
         shelf.leavePage()

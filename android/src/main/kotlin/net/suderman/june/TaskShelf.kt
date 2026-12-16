@@ -141,6 +141,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     }
 
     fun minimize() {
+        added = null
         returning = current
         detach()
     }
@@ -164,6 +165,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     }
 
     fun open(key: String, part: String, from: String = "") {
+        added = null
         if (key.isEmpty()) return
         overview = false
         returning = null
@@ -176,9 +178,12 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
         if (ticket.docs.isNotEmpty()) nav.parts[part + "Docs"] = ticket.docs
     }
 
-    fun peek(key: String, source: String) {
-        open(key, source, "reopen")
-        if (top == 0f) resize(0.5f)
+    var added by mutableStateOf<Ticket?>(null)
+        private set
+
+    fun addMinimized(key: String, source: String) {
+        if (key.isBlank() || tickets.any { it.key == key }) return
+        added = include(key, source, "reopen")
     }
 
     fun moved(old: String, new: String) {
@@ -193,6 +198,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     fun dismiss(ticket: Ticket) {
         returned(ticket)
         if (ticket === current) detach()
+        if (added === ticket) added = null
         if (tickets.remove(ticket)) persist()
         if (tickets.isEmpty()) overview = false
     }
@@ -216,7 +222,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
 internal val LocalTaskShelf = staticCompositionLocalOf<TaskShelf> { error("Task shelf missing") }
 internal val ShelfHeight = 56.dp
 
-// Observe the original touch, including a long press for a preview. Leave gestures to the board.
+// Observe the original touch. Leave gestures to the board.
 internal fun Modifier.sheetOrigin(shelf: TaskShelf) = pointerInput(shelf) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -237,9 +243,8 @@ private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, vertical: Bo
     val p = LocalPalette.current
     val task = link.task(ticket.key)
     val state = task?.optString("state").orEmpty()
-    val attention = state == "EVAL" || task?.optString("asked").orEmpty() !in listOf("", "false", "null")
     val active = shelf.current === ticket
-    val edge by animateColorAsState(if (active || attention) p.accent else p.rule, tween(100), label = "Task outline")
+    val edge by animateColorAsState(if (active) p.accent else p.rule, tween(100), label = "Task outline")
     val fill by animateColorAsState(if (active) p.accent.copy(alpha = 0.12f) else p.surface, tween(100), label = "Task fill")
     Row(
         modifier.then(if (vertical) Modifier.fillMaxWidth() else Modifier.width(200.dp))
@@ -382,13 +387,14 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
         if (active != null && ticket == null) shelf.include(active, source, "reopen")
     }
     LaunchedEffect(link.taskMoved) { shelf.moved(link.taskMoved.first, link.taskMoved.second) }
-    // Reveal just the missing part of the selected chip. The strip has fixed-width items.
-    LaunchedEffect(ticket, shelf.overview) {
-        if (ticket == null || shelf.overview) return@LaunchedEffect
+    // Reveal a newly added chip without selecting it or moving the current sheet.
+    LaunchedEffect(ticket, shelf.overview, shelf.added) {
+        val reveal = shelf.added ?: ticket ?: return@LaunchedEffect
+        if (shelf.overview) return@LaunchedEffect
         withFrameNanos { }
         val layout = strip.layoutInfo
         val first = layout.visibleItemsInfo.firstOrNull() ?: return@LaunchedEffect
-        val index = shelf.tickets.indexOf(ticket)
+        val index = shelf.tickets.indexOf(reveal)
         if (index < 0) return@LaunchedEffect
         val left = first.offset + (index - first.index) * (first.size + layout.mainAxisItemSpacing)
         val distance = if (left < 0) left else (left + first.size - layout.viewportEndOffset).coerceAtLeast(0)

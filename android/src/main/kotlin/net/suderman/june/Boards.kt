@@ -783,6 +783,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
     val clankerOpen = rosterCreating || rosterSlug.isNotEmpty()
     LaunchedEffect(clankerOpen) { if (!clankerOpen) clankerDeploying = false }
     // A row with a task opens its page; one without opens where it can.
+    fun addToBar(row: JSONObject): (() -> Unit)? = row.optString("task")
+        .takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { shelf.addMinimized(key, "floorTask") } }
     val show: (String, String) -> Unit = { task, target ->
         if (task.isNotEmpty() && link.task(task) != null) {
             shelf.open(task, "floorTask", if (LastViews[task] != null) "reopen" else "")
@@ -862,6 +864,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                                     val harness = r.optString("harness")
                                     StubRow(
                                         r.optString("title"), r.optString("meta"), stamp = r.optString("stamp"), quote = r.optString("quote"), first = i == 0,
+                                        addToBar = addToBar(r),
                                         art = if (harness.isEmpty()) null else ({ Clanker(harness, colours, 24, claws = false, mood = r.optString("mood")) }),
                                     ) { openFound(r) }
                                 }
@@ -881,7 +884,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     if (sectionOpen("idle") && idle.isNotEmpty()) item(key = "idle") {
                         Pad {
                             idle.forEachIndexed { i, w ->
-                                StubRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") }, onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
+                                StubRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") }, addToBar = addToBar(w), onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
                             }
                         }
                     }
@@ -890,14 +893,14 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, rese
                     if (sectionOpen("recent") && recent.isNotEmpty()) item(key = "recent") {
                         Pad {
                             recent.take(6).forEachIndexed { i, r ->
-                                StubRow(r.optString("title"), r.optString("when").let { if (it.isEmpty()) "" else "$it ago" }, stamp = r.optString("state"), quote = r.optString("line"), first = i == 0) { show(r.optString("task"), r.optString("link")) }
+                                StubRow(r.optString("title"), r.optString("when").let { if (it.isEmpty()) "" else "$it ago" }, stamp = r.optString("state"), quote = r.optString("line"), first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) }
                             }
                         }
                     }
                     val reviewing = v.optJSONArray("reviewing").objects()
                     if (reviewing.isNotEmpty()) item { SectionRule("IN AGENT REVIEW · ${reviewing.size}", expanded = sectionOpen("reviewing"), onClick = { toggleSection("reviewing") }) }
                     if (sectionOpen("reviewing") && reviewing.isNotEmpty()) item(key = "reviewing") {
-                        Pad { reviewing.forEachIndexed { i, r -> StubRow(r.optString("title"), r.optString("who"), stamp = "EVAL", first = i == 0) { show(r.optString("task"), r.optString("link")) } } }
+                        Pad { reviewing.forEachIndexed { i, r -> StubRow(r.optString("title"), r.optString("who"), stamp = "EVAL", first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) } } }
                     }
                     val down = v.optJSONArray("down").strings()
                     if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
@@ -1236,7 +1239,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                                 e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
                                 stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), working = e.optBoolean("working"), overdue = e.optBoolean("overdue"), first = i == 0,
                                 art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
-                                preview = e.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { shelf.peek(key, "deskTask") } },
+                                addToBar = e.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { shelf.addMinimized(key, "deskTask") } },
                                 action = if (restore != null) "restore" else "",
                                 onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },
                             ) { show(e) }

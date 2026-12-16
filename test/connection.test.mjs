@@ -1222,12 +1222,25 @@ Item {
   TaskWorkspace { anchors.fill: parent; wide: true; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420 }
  }
  MouseArea { anchors.fill: parent; onClicked: w.open("a","floor",false,"chat") }
+ StubRow { id: row; y: 140; title: "Hold"; workspace: w; task: "b"; source: "desk"; onClicked: w.open(task,source) }
  TaskWorkspace {
   id: w; anchors.fill: parent; wide: width > 950; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420
  }
  TestCase {
   name: "Workspace"; when: windowShown
   function test_cards() {
+    mousePress(row,40,20)
+    wait(600)
+    compare(w.listed.length,1)
+    mouseRelease(row,40,20)
+    compare(w.current,null)
+    verify(w.listed[0].minimized)
+    compare(w.listed[0].source,"desk")
+    verify(w.addMinimized("b","floor"))
+    compare(w.listed.length,1)
+    compare(w.listed[0].source,"desk")
+    w.dismiss(w.listed[0])
+    wait(200)
     mouseClick(root,620,250);
     const opened=w.current;
     verify(opened !== null)

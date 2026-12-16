@@ -447,6 +447,7 @@ Item {
                 model: foundGroup.modelData.rows
                 delegate: StubRow {
                   id: foundRow
+                  workspace: board.workspace; task: modelData.task ?? ""
                   required property var modelData
                   required property int index
                   first: index === 0
@@ -558,6 +559,7 @@ Item {
             model: board.sectionOpen("idle") ? board.view.idle : []
             delegate: StubRow {
               id: idleRow
+              workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
               first: index === 0
@@ -586,6 +588,7 @@ Item {
             model: board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
             delegate: StubRow {
               id: recRow
+              workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
               first: index === 0
@@ -614,6 +617,7 @@ Item {
             model: board.sectionOpen("reviewing") ? board.view.reviewing : []
             delegate: StubRow {
               id: revRow
+              workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
               first: index === 0
@@ -679,7 +683,7 @@ Item {
     Inked { anchors.fill: parent; edge: card.selected ? Theme.accent : card.urgent ? Theme.tone("TODO") : card.need.kind === "asks" ? Theme.accent : Theme.edge; lift: 3; lineWidth: card.selected || card.urgent ? 2.5 : 2 }
     Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.selected || hover.containsMouse; color: card.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
     // The docket opens the task's page; its button opens Herdr or Emacs straight away.
-    MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.show(card.need.task ?? "", "") }
+    TaskHit { id: hover; workspace: board.workspace; task: card.need.task ?? ""; onClicked: board.show(card.need.task ?? "", "") }
     Column {
       id: inner
       width: parent.width
@@ -819,7 +823,7 @@ Item {
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: tile.work.project; color: Theme.surfaceMuted }
         }
         Words { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; role: "label"; text: "task ›"; color: Theme.accent }
-        MouseArea { id: stripHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: board.show(tile.work.task, "") }
+        TaskHit { id: stripHover; workspace: board.workspace; task: tile.work.task ?? ""; onClicked: board.show(tile.work.task, "") }
       }
       Item { visible: tile.work.task === ""; width: 1; height: 4 }
     }

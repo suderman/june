@@ -103,6 +103,21 @@ Item {
     if (!preview) chips.append({ ticket: c });
     return c;
   }
+  function addMinimized(key, source) {
+    const real = Board.findTask(tasks, key)?.key;
+    if (!real) return false;
+    const existing = cards.find(item => item.key === real || item.page.detail?.key === real);
+    if (existing && existing === peek) {
+      peek = null;
+      existing.minimized = true;
+      chips.insert(cards.indexOf(existing), { ticket: existing });
+    } else if (!existing && !createCard(real, source, false, true, source)) return false;
+    Qt.callLater(() => {
+      const index = listed.findIndex(item => item.key === real || item.page.detail?.key === real);
+      if (index >= 0) list.positionViewAtIndex(index, ListView.Contain);
+    });
+    return true;
+  }
   function open(key, source, preview = false, column = source) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
@@ -627,7 +642,7 @@ Item {
                     : hit.containsMouse ? Qt.tint(Theme.surface, Theme.rule) : Theme.surface
         Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
         border.width: held || selected ? 2 : 1
-        border.color: held || selected || ticket?.page.asked || ticket?.page.orgState === "EVAL" ? Theme.accent : Theme.rule
+        border.color: held || selected ? Theme.accent : Theme.rule
         StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page.orgState ?? "" }
         Text {
           anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38

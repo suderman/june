@@ -401,6 +401,7 @@ Item {
                 harness: modelData.harness ?? ""; artSize: 20; working: modelData.working === true
                 overdue: modelData.overdue ?? false
                 opens: (modelData.task ?? "") !== "" || (modelData.link ?? "") !== ""
+                workspace: board.workspace; task: modelData.task ?? ""; source: "desk"
                 onClicked: board.show(modelData)
                 action: modelData.restore ? "restore" : ""
                 onActionClicked: board.restore(modelData.restore.file, modelData.restore.heading)
