@@ -23,6 +23,24 @@ class FlipTest {
         assertEquals("b", shelf.active)
     }
 
+    @Test fun shortOrVerticalDragsKeepTheSheetAndHorizontalSwipesKeepTheSplit() {
+        val shelf = TaskShelf(Nav())
+        shelf.open("first", "deskTask")
+        assertFalse(shelf.finishSwipe(-80f, 0f, 52f))
+        shelf.open("second", "floorTask")
+        shelf.resize(0.45f)
+        assertFalse(shelf.finishSwipe(-30f, 0f, 52f))
+        assertFalse(shelf.finishSwipe(75f, 90f, 52f))
+        assertEquals("second", shelf.active)
+        assertTrue(shelf.finishSwipe(-80f, 5f, 52f))
+        assertEquals("first", shelf.active)
+        assertEquals(1, shelf.direction)
+        assertTrue(shelf.finishSwipe(80f, 5f, 52f))
+        assertEquals("second", shelf.active)
+        assertEquals(-1, shelf.direction)
+        assertEquals(0.45f, shelf.top, 0.001f)
+    }
+
     @Test fun splitAppliesToExistingNewAndRestoredTickets() {
         var saved = ""
         val shelf = TaskShelf(Nav()) { saved = it }

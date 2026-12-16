@@ -219,6 +219,9 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
         }
     }
 
+    fun finishSwipe(dx: Float, dy: Float, threshold: Float): Boolean =
+        abs(dx) > threshold && abs(dx) > abs(dy) && cycle(if (dx < 0) 1 else -1)
+
     fun cycle(delta: Int): Boolean {
         if (tickets.size < 2 || current == null) return false
         val next = tickets[(tickets.indexOf(current) + delta + tickets.size) % tickets.size]
@@ -356,7 +359,7 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
 
 // The start point decides which gesture owns the drag. Leave taps, vertical
 // scrolling and the bottom bar alone, even when the sheet is partially open.
-private fun Modifier.taskSwipe(shelf: TaskShelf, tabs: SheetTabs) = pointerInput(shelf, tabs) {
+private fun Modifier.taskSwipe(shelf: TaskShelf, swipe: MutableFloatState) = pointerInput(shelf, swipe) {
     val threshold = 52.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -374,16 +377,15 @@ private fun Modifier.taskSwipe(shelf: TaskShelf, tabs: SheetTabs) = pointerInput
                 }
                 if (horizontal) {
                     change.consume()
-                    tabs.swipe = delta.x.coerceIn(-size.width * 0.35f, size.width * 0.35f)
+                    swipe.floatValue = delta.x.coerceIn(-size.width.toFloat(), size.width.toFloat())
                 }
                 if (!change.pressed) {
-                    if (horizontal && abs(delta.x) > threshold && abs(delta.x) > abs(delta.y))
-                        shelf.cycle(if (delta.x < 0) 1 else -1)
+                    if (horizontal) shelf.finishSwipe(delta.x, delta.y, threshold)
                     break
                 }
             }
         } finally {
-            tabs.swipe = 0f
+            swipe.floatValue = 0f
         }
     }
 }
@@ -479,6 +481,12 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 }
                 val direction = remember(ticket) { shelf.direction }
                 val progress = remember { Animatable(if (direction == 0) 0f else 1f) }
+                val entrance = remember { Animatable(direction.toFloat()) }
+                LaunchedEffect(ticket) { if (direction != 0) entrance.animateTo(0f, tween(150)) }
+                val swipe = remember { mutableFloatStateOf(0f) }
+                val slide by animateFloatAsState(
+                    swipe.floatValue, tween(if (swipe.floatValue == 0f) 105 else 0), label = "Task swipe",
+                )
                 var destination by remember { mutableStateOf(Offset.Zero) }
                 LaunchedEffect(returning) {
                     if (!returning) {
@@ -493,9 +501,11 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                         shelf.returned(ticket)
                     }
                 }
-                Column(Modifier.fillMaxSize().padding(top = offset).graphicsLayer {
+                // Measure gestures in the stationary viewport. Moving the pointer handler
+                // with the sheet would feed its own translation back into the drag.
+                Column(Modifier.fillMaxSize().padding(top = offset).taskSwipe(shelf, swipe).graphicsLayer {
                     val enter = progress.value
-                    translationX = 0f
+                    translationX = slide + entrance.value * size.width * 0.22f
                     translationY = 0f
                     alpha = enter
                     transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
@@ -514,7 +524,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     alpha *= ticket.presence.value
                     scaleX *= 0.88f + 0.12f * ticket.presence.value
                     scaleY = scaleX
-                }.background(p.page).border(1.dp, p.rule).taskSwipe(shelf, ticket.tabs).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+                }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
                             TaskPage(link, decisions, colours, ticket.key, ready?.takeIf { it.first === ticket }?.second, Modifier.fillMaxSize(), ticket.from, flip, viewPart,
