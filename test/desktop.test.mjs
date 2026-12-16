@@ -1116,6 +1116,17 @@ test("the console look gives every expression a text face, never an emoji", () =
 	assert.equal(liveFace("typing", "smug"), ":>");
 });
 
+test("messages keep their own sent time across comic beats and console lines", () => {
+	const items = [
+		{ kind: "user", id: "u", text: "Hello", at: 1000 },
+		{ kind: "assistant", id: "a", text: "First. ".repeat(20) + "\n\nSecond.", at: 2000 },
+	];
+	const [panel] = panels(items);
+	assert.deepEqual(panel.elements.map(e => e.at ?? e.item.at), [1000, 2000, 2000]);
+	assert.deepEqual(consoleLines(panel).map(line => line.at), [1000, 2000, 2000]);
+	assert.deepEqual(phoneConsole(items, {})[0].lines.map(line => line.at), [1000, 2000, 2000]);
+});
+
 test("a panel becomes console lines: her name and face once a reply, tools as marked lines", () => {
 	const items = [
 		{ kind: "user", id: "u1", text: "is the deploy done?", source: "tgm" },

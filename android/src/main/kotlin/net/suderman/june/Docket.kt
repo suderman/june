@@ -1047,10 +1047,19 @@ internal fun TaskDocket(
 
             // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
             val scroll = remember(fold, deskList) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
+            // Move the reader, keeping the header, split and arrow targets in place.
+            val entrance = remember(slot) { Animatable(shelf.direction.toFloat()) }
+            LaunchedEffect(slot) { entrance.animateTo(0f, tween(150)) }
+            val swipe by androidx.compose.animation.core.animateFloatAsState(
+                tabs.swipe, tween(if (tabs.swipe == 0f) 105 else 0), label = "Task swipe",
+            )
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     pager,
-                    Modifier.fillMaxSize().nestedScroll(scroll),
+                    Modifier.fillMaxSize().nestedScroll(scroll).graphicsLayer {
+                        translationX = swipe + entrance.value * size.width * 0.22f
+                        alpha = 1f - kotlin.math.abs(entrance.value) * 0.35f
+                    },
                     beyondViewportPageCount = 1, key = { views[it] }, userScrollEnabled = false,
                 ) { i ->
                     val shown = views[i]
@@ -1261,6 +1270,9 @@ private fun keysUnder(section: JSONObject): List<String> = listOf(section.optStr
  * trail, and the sections open in it once the reader has folded or opened one, by its link.
  */
 internal class SheetTabs {
+    // Keep the parsed heading while its replacement is computed on a return visit.
+    var page: JSONObject? = null
+    var swipe by mutableFloatStateOf(0f)
     val fold = Fold(mutableFloatStateOf(0f))
     val pending = androidx.compose.runtime.mutableStateListOf<Attachment>()
     val sending = mutableStateOf<Sent?>(null)

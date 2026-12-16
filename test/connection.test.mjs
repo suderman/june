@@ -139,13 +139,14 @@ test("Qt shows still or pulsing typing dots in an empty streaming comic balloon 
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
 	await writeFile(join(dir, "tst_dots.qml"), `
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import "ui"
 import "ui/strip.mjs" as Strip
 Item {
   id: root
   width: 600; height: 500
-  function reply(text, streaming) { return JSON.stringify({ id: "a", side: "left", elements: [{ kind: "june", id: "a#0", text, streaming }] }); }
+  function reply(text, streaming) { return JSON.stringify({ id: "a", side: "left", elements: [{ kind: "june", id: "a#0", text, streaming, at: 1734555600000 }] }); }
   Panel { id: comicView; width: 600; json: root.reply("", true) }
   TestCase {
     name: "Dots"
@@ -186,6 +187,12 @@ Item {
       comicView.json = root.reply("Synthetic reply, arriving.", false);
       tryVerify(() => !dots.visible);
       verify(b.text.indexOf("\u258d") < 0);
+      compare(b.parent.sentAt, 1734555600000);
+      mouseMove(b, b.width/2, b.height/2);
+      tryVerify(() => b.parent.ToolTip.visible);
+      verify(b.parent.ToolTip.text.includes("2024"));
+      mouseMove(root, 1, 1);
+      tryVerify(() => !b.parent.ToolTip.visible);
       // A completed blank reply waits for nothing, and history never letters one.
       comicView.json = root.reply("", false);
       tryVerify(() => !b.waiting && !dots.visible);

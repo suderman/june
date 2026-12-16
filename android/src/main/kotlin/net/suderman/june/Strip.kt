@@ -11,6 +11,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -736,7 +739,11 @@ private fun PanelActions(panel: JSONObject, link: Link, modifier: Modifier = Mod
     val raw = panel.optJSONArray("takeMenu")
     val actions = if (raw == null) emptyList() else List(raw.length()) { raw.getJSONObject(it) }
     var open by remember(panel.optString("id")) { mutableStateOf(false) }
-    Box(modifier.combinedClickable(enabled = actions.isNotEmpty(), onClick = {}, onLongClickLabel = "Change June's take", onLongClick = { open = true })) {
+    Box(modifier) {
+        // Leave long presses on words to native selection. The surrounding art still opens takes.
+        if (actions.isNotEmpty()) Box(Modifier.matchParentSize().combinedClickable(
+            onClick = {}, onLongClickLabel = "Change June's take", onLongClick = { open = true },
+        ))
         content()
         DropdownMenu(expanded = open && actions.isNotEmpty(), onDismissRequest = { open = false }) {
             for (action in actions) DropdownMenuItem(
@@ -1377,6 +1384,30 @@ private fun Printout(paper: JSONObject, look: JSONObject) {
     }
 }
 
+// A tap reveals the local send time without adding a line to the measured balloon.
+@Composable
+private fun MessageWords(at: Long, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    var showing by remember(at) { mutableStateOf(false) }
+    val tap = if (at <= 0) Modifier else Modifier.clickable(onClickLabel = "Show sent time") { showing = !showing }
+    Box(modifier.then(tap)) {
+        SelectionContainer { content() }
+        if (showing) {
+            LaunchedEffect(at) {
+                kotlinx.coroutines.delay(2400)
+                showing = false
+            }
+            androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
+                Text(
+                    DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME),
+                    Modifier.background(Color(0xEE181523), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = Color.White, fontSize = 14.sp,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: Look.Palette) {
     val el = e.element
@@ -1388,7 +1419,7 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
                 Outline(box.optString("path"), palette.balloon, if (newest) 3f else 2.5f, palette.balloonLine)
                 val at = Modifier.offset(max((e.w - e.textW) / 2, 22f).dp, 14.dp).width(e.textW.dp)
                 if (awaitingWords(el)) TypingDots(palette.balloonInk, at.height((e.h - 28).dp))
-                else Box(at) { Text(juneText(el, palette), style = balloonStyle(newest, palette.balloonInk)) }
+                else MessageWords(el.optLong("at"), at) { Text(juneText(el, palette), style = balloonStyle(newest, palette.balloonInk)) }
             }
         }
         "worker" -> {
@@ -1397,7 +1428,9 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             box.optJSONObject("paper")?.let { paper -> if (look != null) Printout(paper, look) }
             // At the width the layout chose: its own, or wider over June's head.
             val words = max(e.textW, box.optDouble("w", e.w.toDouble()).toFloat() - 48)
-            Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")), modifier = Modifier.offset(24.dp, 15.dp).width(words.dp))
+            MessageWords(el.optJSONObject("item")?.optLong("at") ?: 0L, Modifier.offset(24.dp, 15.dp).width(words.dp)) {
+                Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")))
+            }
         }
         "user" -> {
             val item = el.getJSONObject("item")
@@ -1405,13 +1438,13 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
             Text(noteMarkerText(item), style = noteMarker.copy(color = palette.noteLine), modifier = Modifier.offset(14.dp, 10.dp))
             val said = el.optString("text", item.optString("text"))
             val at = Modifier.offset((14 + e.markerW + 8).dp, 10.dp).width(e.textW.dp)
-            if (!e.capped) Text(said, style = noteBody.copy(color = palette.noteInk), modifier = at)
+            if (!e.capped) MessageWords(item.optLong("at"), at) { Text(said, style = noteBody.copy(color = palette.noteInk)) }
             else {
                 val open = LocalArtifactPreview.current
                 val showAll = { open(Previewing("artifact", "", "Your message", said, null, note = palette)) }
                 var lines by remember(said) { mutableStateOf(0) }
                 Box(at.height(NOTE_CAP.dp).clipToBounds()) {
-                    Text(said, style = noteBody.copy(color = palette.noteInk), onTextLayout = { lines = it.lineCount })
+                    MessageWords(item.optLong("at")) { Text(said, style = noteBody.copy(color = palette.noteInk), onTextLayout = { lines = it.lineCount }) }
                     // The cut fades into the note.
                     Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(44.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(palette.noteFill.copy(alpha = 0f), palette.noteFill))))
                 }
@@ -1541,7 +1574,9 @@ private fun ConsoleLine(line: JSONObject, palette: Look.Palette) {
         }
         if (line.optBoolean("streaming")) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
     }
-    Text(text, color = palette.ink, fontFamily = FontFamily.Monospace, fontSize = if (quiet) 13.sp else 15.sp)
+    if (kind == "june" || kind == "user" || kind == "worker") {
+        MessageWords(line.optLong("at")) { Text(text, color = palette.ink, fontFamily = FontFamily.Monospace, fontSize = 15.sp) }
+    } else Text(text, color = palette.ink, fontFamily = FontFamily.Monospace, fontSize = if (quiet) 13.sp else 15.sp)
 }
 
 /**

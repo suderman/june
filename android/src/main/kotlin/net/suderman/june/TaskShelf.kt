@@ -2,6 +2,7 @@ package net.suderman.june
 
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -119,7 +120,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
         return result
     }
 
-    var switching = false
+    var direction = 0
         private set
     var overview by mutableStateOf(false)
     var lastPress: Offset? = null
@@ -164,13 +165,20 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
         overview = false
     }
 
-    fun open(key: String, part: String, from: String = "") {
+    fun open(key: String, part: String, from: String = "", step: Int = 0) {
         added = null
         if (key.isEmpty()) return
         overview = false
         returning = null
         if (key == active && current != null) return
-        switching = current != null
+        direction = current?.let {
+            val index = tickets.indexOfFirst { row -> row.key == key }
+            when {
+                step != 0 -> step
+                index < 0 || index > tickets.indexOf(it) -> 1
+                else -> -1
+            }
+        } ?: 0
         detach()
         val ticket = include(key, part, from)
         nav.parts[part] = key
@@ -214,7 +222,7 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     fun cycle(delta: Int): Boolean {
         if (tickets.size < 2 || current == null) return false
         val next = tickets[(tickets.indexOf(current) + delta + tickets.size) % tickets.size]
-        open(next.key, next.source)
+        open(next.key, next.source, step = delta)
         return true
     }
 }
@@ -348,27 +356,34 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
 
 // The start point decides which gesture owns the drag. Leave taps, vertical
 // scrolling and the bottom bar alone, even when the sheet is partially open.
-private fun Modifier.taskSwipe(shelf: TaskShelf) = pointerInput(shelf) {
+private fun Modifier.taskSwipe(shelf: TaskShelf, tabs: SheetTabs) = pointerInput(shelf, tabs) {
     val threshold = 52.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (down.position.y >= size.height / 2f || shelf.tickets.size < 2) return@awaitEachGesture
         var horizontal = false
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.changes.size != 1) break
-            val change = event.changes.first()
-            val delta = change.position - down.position
-            if (!horizontal && delta.getDistance() > viewConfiguration.touchSlop) {
-                if (abs(delta.y) >= abs(delta.x)) break
-                horizontal = true
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.size != 1) break
+                val change = event.changes.first()
+                val delta = change.position - down.position
+                if (!horizontal && delta.getDistance() > viewConfiguration.touchSlop) {
+                    if (abs(delta.y) >= abs(delta.x)) break
+                    horizontal = true
+                }
+                if (horizontal) {
+                    change.consume()
+                    tabs.swipe = delta.x.coerceIn(-size.width * 0.35f, size.width * 0.35f)
+                }
+                if (!change.pressed) {
+                    if (horizontal && abs(delta.x) > threshold && abs(delta.x) > abs(delta.y))
+                        shelf.cycle(if (delta.x < 0) 1 else -1)
+                    break
+                }
             }
-            if (horizontal) change.consume()
-            if (!change.pressed) {
-                if (horizontal && abs(delta.x) > threshold && abs(delta.x) > abs(delta.y))
-                    shelf.cycle(if (delta.x < 0) 1 else -1)
-                break
-            }
+        } finally {
+            tabs.swipe = 0f
         }
     }
 }
@@ -409,12 +424,24 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
             shelf.dismiss(item)
         }
     }
-    val displayed = ticket ?: shelf.returning?.takeIf { active == null }
+    // Resolve the next docket before replacing the current one. An empty first frame
+    // would drop the toolbar and lose a second tap while QuickJS is still working.
+    val requested = ticket ?: shelf.returning?.takeIf { active == null }
+    val ready = if (requested == null) null else {
+        val result by produceState<Pair<Ticket, JSONObject?>?>(null, requested, requested.key, link.agents, link.agenda, link.pending) {
+            val detail = taskDetail(link, decisions, requested.key)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            value = requested to detail
+        }
+        result
+    }
+    val displayed = ready?.first?.takeIf { it in shelf.tickets && (ticket != null || it === requested) } ?: requested
     Box(Modifier.fillMaxSize()) {
         if (displayed != null) key(PageSlots.of(displayed.key)) {
             val ticket = displayed
             val returning = ticket === shelf.returning
-            val source = shelf.source ?: ticket.source
+            val source = if (ticket === requested) shelf.source ?: ticket.source else ticket.source
+            val viewPart = if (ticket === requested) source + "View" else ""
             val flip: (Int) -> Boolean = { delta ->
                 val switched = shelf.cycle(delta)
                 if (switched && link.doneFlash?.optString("key") == ticket.key) dismiss(ticket)
@@ -450,8 +477,8 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                 val origin = remember(ticket) {
                     shelf.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - shelf.pressedAt < 850 }
                 }
-                val switching = remember(ticket) { shelf.switching }
-                val progress = remember { Animatable(0f) }
+                val direction = remember(ticket) { shelf.direction }
+                val progress = remember { Animatable(if (direction == 0) 0f else 1f) }
                 var destination by remember { mutableStateOf(Offset.Zero) }
                 LaunchedEffect(returning) {
                     if (!returning) {
@@ -475,7 +502,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                         (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
                         ((origin.y - shelfSpace.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
                     )
-                    scaleX = if (switching) 1f else 0.78f + enter * 0.22f
+                    scaleX = 0.78f + enter * 0.22f
                     scaleY = scaleX
                     if (returning) {
                         transformOrigin = TransformOrigin.Center
@@ -487,10 +514,10 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     alpha *= ticket.presence.value
                     scaleX *= 0.88f + 0.12f * ticket.presence.value
                     scaleY = scaleX
-                }.background(p.page).border(1.dp, p.rule).taskSwipe(shelf).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+                }.background(p.page).border(1.dp, p.rule).taskSwipe(shelf, ticket.tabs).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
-                            TaskPage(link, decisions, colours, ticket.key, Modifier.fillMaxSize(), ticket.from, flip, source + "View",
+                            TaskPage(link, decisions, colours, ticket.key, ready?.takeIf { it.first === ticket }?.second, Modifier.fillMaxSize(), ticket.from, flip, viewPart,
                                 home = if (source == "deskTask") "task" else "dialog", hasNext = shelf.tickets.size > 1, tabs = ticket.tabs)
                         }
                     }

@@ -2,6 +2,7 @@
 // selectable for copying. While she works in the newest panel, a quiet status line says what she is doing. See "The
 // console look" in docs/interfaces.org.
 import QtQuick
+import QtQuick.Controls as Controls
 import "console.mjs" as Console
 import "strip.mjs" as Strip
 import "keys.mjs" as KeyNav
@@ -65,6 +66,11 @@ Item {
       delegate: Column {
         id: entry
         required property var modelData
+        readonly property double sentAt: entry.modelData.at ?? 0
+        HoverHandler { id: timeHover; enabled: sentAt > 0 }
+        Controls.ToolTip.delay: 480
+        Controls.ToolTip.visible: timeHover.hovered && sentAt > 0
+        Controls.ToolTip.text: sentAt > 0 ? Qt.formatDateTime(new Date(sentAt), "ddd, MMM d yyyy · HH:mm") : ""
         width: column.width
         Artifact {
           visible: Boolean(entry.modelData.artifact)

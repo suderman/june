@@ -7,6 +7,7 @@ class FlipTest {
     @Test fun arrowsAndSwipesFollowReorderedTicketsAcrossSources() {
         val shelf = TaskShelf(Nav())
         shelf.open("a", "floorTask")
+        assertEquals(0, shelf.direction)
         assertFalse(shelf.cycle(1))
         shelf.open("b", "deskTask")
         shelf.open("c", "terminalTask")
@@ -16,7 +17,9 @@ class FlipTest {
         assertEquals("deskTask", shelf.source)
         assertTrue(shelf.cycle(1))
         assertEquals("a", shelf.active)
+        assertEquals(1, shelf.direction)
         assertTrue(shelf.cycle(-1))
+        assertEquals(-1, shelf.direction)
         assertEquals("b", shelf.active)
     }
 

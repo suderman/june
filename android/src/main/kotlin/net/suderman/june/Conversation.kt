@@ -614,7 +614,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         else if (date == link.today) link.backToToday() else link.openDay(date)
                     }
                 }
-                else rail?.takeIf { linked }?.let { r -> Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { pageOpen = true } } }
+                else rail?.takeIf { linked }?.let { r ->
+                    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+                        Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { pageOpen = true } }
+                    }
+                }
             }
         }
         // Her page, as a sheet over the chat (the desktop's JuneSheet): what she does behind the scenes, her identity

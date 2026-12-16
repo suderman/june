@@ -132,7 +132,8 @@ Item {
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
-  function raise(c, fresh = false, inPlace = false) {
+  function raise(c, fresh = false, inPlace = false, step = 0) {
+    const previous = current;
     const switching = inPlace || (!wide && current && current !== c && current.visible);
     const entering = fresh || c.minimized || !c.visible;
     if (peek === c) { peek = null; chips.insert(cards.indexOf(c), { ticket: c }); }
@@ -142,6 +143,8 @@ Item {
     c.minimized = false;
     c.z = ++serial;
     if (entering) c.enter(press, switching);
+    if (motion && switching && previous !== c)
+      c.page.flipIn(step || (listed.indexOf(c) > listed.indexOf(previous) ? 1 : -1));
     Qt.callLater(revealCurrent);
     if (!c.activeFocus) c.focusKeys();
   }
@@ -193,7 +196,7 @@ Item {
     if (!listed.length) return;
     const at = listed.indexOf(current);
     const next = listed[(at + delta + listed.length) % listed.length];
-    if (next !== current) raise(next);
+    if (next !== current) raise(next, false, false, delta);
     return next;
   }
   function reorder(c, target) {
@@ -396,12 +399,11 @@ Item {
         const next = delta < 0 ? previousTask : nextTask;
         if (!next) { detail.bump(delta); return; }
         if (wide) next.useFrame(card);
-        workspaceRoot.raise(next, false, wide);
+        workspaceRoot.raise(next, false, wide, delta);
         if (detail.doneFlash?.key === key) {
           next.page.showDone(detail.doneFlash);
           workspaceRoot.dismiss(card);
         } else if (wide) workspaceRoot.minimize(card, false);
-        if (workspaceRoot.motion) next.page.flipIn(delta);
       }
       function moveBy(dx, dy) {
         travel = Qt.point(dx, dy);

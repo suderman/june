@@ -67,6 +67,7 @@ export function lines(panel, own = "gui") {
 			const code = sourceCode(e.item.source);
 			const source = code && code !== own ? `${code} ` : "";
 			const line = { kind: "user", prefix: `${source}${e.item.captureLabel ? "+" : "›"}`, text: noteText(e.item) };
+			if (typeof e.item.at === "number") line.at = e.item.at;
 			// A capture says so, above a late message's times.
 			const label = [e.item.captureLabel, e.item.writtenLabel].filter((x) => x).join("\n");
 			if (label) line.writtenLabel = label;
@@ -74,7 +75,9 @@ export function lines(panel, own = "gui") {
 			reply = "";
 		} else if (e.kind === "worker") {
 			// A worker's own headline, under its harness's name in its colour, before June answers it.
-			out.push({ kind: "worker", prefix: `${e.harness || "worker"}:`, text: e.text, colour: clankerColours(e.harness).eye });
+			const line = { kind: "worker", prefix: `${e.harness || "worker"}:`, text: e.text, colour: clankerColours(e.harness).eye };
+			if (typeof e.item?.at === "number") line.at = e.item.at;
+			out.push(line);
 			reply = "";
 		} else if (e.kind === "june") {
 			const item = e.id.split("#")[0];
@@ -82,6 +85,7 @@ export function lines(panel, own = "gui") {
 			reply = item;
 			// A code block is already monospace here; markup drops its #+begin_src and #+end_src lines.
 			const line = { kind: "june", prefix, text: e.text.replace(/\n+$/, "") };
+			if (typeof e.at === "number") line.at = e.at;
 			if (e.artifact) line.artifact = e.artifact;
 			if (e.streaming) line.streaming = true;
 			out.push(line);

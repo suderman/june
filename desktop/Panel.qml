@@ -2,6 +2,7 @@
 // pose, and the words in reading order. compose.mjs decides every position from the words' measured sizes; this file
 // measures and draws. See "Look: a comic strip" in docs/interfaces.org.
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Effects
 import QtQuick.Shapes
 import "strip.mjs" as Strip
@@ -514,6 +515,11 @@ Item {
       required property int index
       readonly property var element: panel.p.elements[index] ?? null
       readonly property string kind: element ? panel.kindOf(element) : ""
+      readonly property double sentAt: element?.at ?? element?.item?.at ?? 0
+      HoverHandler { id: timeHover; enabled: sentAt > 0 }
+      Controls.ToolTip.delay: 480
+      Controls.ToolTip.visible: timeHover.hovered && sentAt > 0
+      Controls.ToolTip.text: sentAt > 0 ? Qt.formatDateTime(new Date(sentAt), "ddd, MMM d yyyy · HH:mm") : ""
       readonly property bool isArtifact: element && Boolean(element.artifact)
       onIsArtifactChanged: Qt.callLater(panel.measure)
       readonly property var box: panel.layout.elements[index] ?? null

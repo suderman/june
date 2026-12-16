@@ -492,22 +492,23 @@ private fun recruits(agents: JSONObject?, hosts: List<String>): List<Recruit> =
         if (ok) Recruit(c.optString("slug"), c.optString("name").ifEmpty { c.optString("slug") }, host, c.optString("harness")) else null
     }
 
+internal suspend fun taskDetail(link: Link, decisions: Decisions, key: String): JSONObject? {
+    val task = link.task(key)
+    val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
+    return if (task == null) null else runCatching {
+        JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held, link.agents?.optJSONArray("workers")))
+    }.getOrNull()
+}
+
 /**
  * One task's page in the sheet risen over its board: board.mjs taskDetail for the ticket, and the heading itself, read
  * whole from the daemon and shaped by desktop/heading.mjs taskPage, for its Task, Sessions and Properties views. FROM
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }) {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, detail: JSONObject?, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }) {
     val sheetPull = LocalSheetPull.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val detail by produceState<JSONObject?>(null, key, link.agents, link.agenda, link.pending) {
-        val task = link.task(key)
-        val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
-        value = if (task == null) null else runCatching {
-            JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held, link.agents?.optJSONArray("workers")))
-        }.getOrNull()
-    }
     val outside = LocalUriHandler.current
     // A trip to another app (a file picker, a link) closes the link and empties the boards. The page keeps the copy it
     // had meanwhile, read-only, and until its detail is worked out again on return, so it keeps its view, its place and
@@ -584,8 +585,8 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     // Whose heading PAGE holds: the slot of the key it was read under (K), which follows that heading to a new ID.
     // The slot follows the key the fetched heading was read under.
     val readSlot = PageSlots.of(k)
-    val pageSlot = remember { arrayOf("") }
-    val page by produceState<JSONObject?>(null, readSlot, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
+    val pageSlot = remember { arrayOf(readSlot) }
+    val page by produceState<JSONObject?>(tabs.page, readSlot, fetched?.optString("revision"), fetched?.optString("text")?.length, user, roster.toString(), link.agenda?.optString("today")) {
         val text = fetched?.optString("text") ?: ""
         // Not read yet under the key the page just moved to (the ID a reply gave it): the copy read under the old key,
         // the same heading, stands in until then, so Dialog keeps its entries and the reader's place instead of
@@ -597,6 +598,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "", fetched.optString("dir"))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
         }.getOrNull()
     }
+    androidx.compose.runtime.SideEffect { tabs.page = page }
     val pageNote = when {
         !link.headingSupported -> "unsupported"
         fetched?.has("error") == true -> "error: " + fetched.optString("error")
