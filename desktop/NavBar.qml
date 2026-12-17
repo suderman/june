@@ -18,6 +18,7 @@ Item {
   id: bar
 
   property string tab: "chat"
+  property bool taskFocused: false
   property int needs: 0
   // The embedded terminal is the page on show (TerminalOverlay docked over the content), so its icon is the selected one.
   property bool terminalOn: false
@@ -115,7 +116,8 @@ Item {
   }
   readonly property var labels: ({ terminal: "terminal", agents: "floor", chat: "june", projects: "desk", editor: "editor" })
   function itemOf(kind) { return arrows[kind] ?? items.find(i => i.kind === kind); }
-  function wideOn(kind) {
+  function isSelected(kind) {
+    if (taskFocused) return false;
     if (terminalOn) return kind === "terminal";
     if (editorOn) return kind === "editor";
     return kind === bar.tab;
@@ -138,17 +140,17 @@ Item {
             readonly property var item: bar.itemOf(modelData)
             readonly property bool arrow: Boolean(item.nav)
             readonly property bool usable: bar.enabledNav(item.nav)
-            readonly property bool on: !arrow && bar.wideOn(modelData)
+            readonly property bool on: !arrow && bar.isSelected(modelData)
             objectName: "navPill-" + modelData
             opacity: usable ? 1 : 0.35
             width: arrow ? 38 : pillRow.implicitWidth + 28; height: 38
             Rectangle {
               anchors.fill: parent
               radius: Theme.consoleLook ? 0 : 12
-              color: Theme.pageInk
-              opacity: pill.on ? 0.1 : pillHover.containsMouse && pill.usable ? 0.06 : 0
-              border.width: Theme.consoleLook && pill.on ? 1 : 0
-              border.color: Theme.pageInk
+              color: pill.on ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+                             : Qt.alpha(Theme.pageInk, pillHover.containsMouse && pill.usable ? 0.06 : 0)
+              border.width: pill.on ? 2 : 0
+              border.color: Theme.accent
             }
             Row {
               id: pillRow
@@ -219,7 +221,7 @@ Item {
   component NavSlot: Item {
     id: slot
     required property var modelData
-    readonly property bool selected: bar.terminalOn ? modelData.kind === "terminal" : bar.editorOn ? modelData.kind === "editor" : Boolean(modelData.page) && bar.tab === modelData.page
+    readonly property bool selected: bar.isSelected(modelData.kind)
     readonly property bool usable: bar.enabledNav(modelData.nav)
     objectName: "navSlot-" + modelData.kind
     height: bar.height
@@ -230,8 +232,10 @@ Item {
       width: slot.modelData.nav ? 28 : 44
       height: slot.modelData.nav ? 30 : 36
       radius: slot.modelData.nav ? 8 : 10
-      color: Theme.pageInk
-      opacity: hover.containsMouse && slot.usable ? 0.08 : 0
+      color: slot.selected ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+                           : Qt.alpha(Theme.pageInk, hover.containsMouse && slot.usable ? 0.08 : 0)
+      border.width: slot.selected ? 2 : 0
+      border.color: Theme.accent
     }
 
     TabIcon {

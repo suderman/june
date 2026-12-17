@@ -140,6 +140,7 @@ Item {
   // The find field at the bottom (Jon, 2026-12-10): while it holds words, the floor shows what answers to them
   // (board.mjs floorFind) in place of either lens, and the keys walk those rows.
   property alias findText: findField.text
+  readonly property bool findFocused: findField.focused
   readonly property string query: findField.text.trim()
   readonly property var found: Board.floorFind(board.view, query)
   // The field gave its keys back: Escape, Down, or a row opened from it.

@@ -656,7 +656,7 @@ export function helpSections(surface, column, sheet) {
 					["A", "assign or hand off (1–9, j k)"],
 					["R", "rename"],
 					["*", "have June watch it, or stop"],
-					["r", "reply (Enter sends)"],
+					["i / a / r", "reply (Enter sends)"],
 					["+", "attach files; writing, C-o files, C-i newest picture, C-v paste, Bksp takes one off"],
 					["y / c", "copy the last reply / this row"],
 				], reading ? [] : [["e / t", "editor / terminal"]]),

@@ -1892,7 +1892,7 @@ ShellRoot {
     }
     function pointColumn(name, moving, at) {
       if (moving && !overlayTasks.followColumn(at)) return;
-      if (moving && !overlayNormalCatcher.activeFocus) enterNormal();
+      if (moving && (overlayTasks.hasKeys || root.overlayColumn !== name)) enterNormal();
       if (root.overlayColumn === name) return;
       root.overlayColumn = name;
       if (moving) overlayHistory.followFocus();
@@ -2397,7 +2397,7 @@ ShellRoot {
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
             tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
             loaded: root.agentsBoard !== null
-            keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
+            keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "agents"
             onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
             onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
             onOpen: link => { if (root.openLink(link, false, "floor")) root.hide(); }
@@ -2429,7 +2429,7 @@ ShellRoot {
             loaded: root.agendaBoard !== null
             host: root.host
             generatedAt: root.agendaBoard?.generatedAt ?? 0
-            keyboardFocused: root.overlayNormal && window.activeColumn === "projects"
+            keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "projects"
             onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
             onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
             onOpen: link => { if (root.openLink(link, false, "desk")) root.hide(); }
@@ -2462,7 +2462,7 @@ ShellRoot {
         onCopyText: text => Quickshell.clipboardText = text
             onLink: url => { if (root.openLink(url)) root.hide(); }
             marked: root.markedPanel
-            keyboardFocused: root.overlayNormal && window.activeColumn === "chat"
+            keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "chat"
             Connections { target: root; function onLanded(panel) { list.land(panel); } }
           }
           StripFade { list: list }
@@ -2494,6 +2494,7 @@ ShellRoot {
 
           NavBar {
             id: overlayTabBar
+            taskFocused: overlayTasks.hasKeys
             visible: !boardsPaper.fits
             anchors.left: parent.left
             anchors.right: parent.right
@@ -2641,7 +2642,7 @@ ShellRoot {
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
     tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
           loaded: root.agentsBoard !== null
-          keyboardFocused: root.overlayNormal && window.activeColumn === "agents"
+          keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "agents"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
           onOpen: link => { if (root.openLink(link, false, "floor")) root.hide(); }
@@ -2688,7 +2689,7 @@ ShellRoot {
           loaded: root.agendaBoard !== null
           host: root.host
           generatedAt: root.agendaBoard?.generatedAt ?? 0
-          keyboardFocused: root.overlayNormal && window.activeColumn === "projects"
+          keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "projects"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
           onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
           onOpen: link => { if (root.openLink(link, false, "desk")) root.hide(); }
@@ -2698,7 +2699,7 @@ ShellRoot {
 
     // Subtle top focus rail showing which wide column owns NORMAL-mode keys.
     Rectangle {
-      visible: root.overlayNormal && boardsPaper.visible
+      visible: overlayNormalCatcher.activeFocus && boardsPaper.visible
       y: 0; height: 3; z: 25
       x: root.overlayColumn === "agents" ? boardsPaper.x : root.overlayColumn === "projects" ? projectsPaper.x : page.x
       width: root.overlayColumn === "agents" ? boardsPaper.width : root.overlayColumn === "projects" ? projectsPaper.width : page.width
@@ -2713,7 +2714,7 @@ ShellRoot {
     }
     TaskWorkspace {
       id: overlayTasks
-      columnFocused: overlayNormalCatcher.activeFocus
+      columnFocused: overlayNormalCatcher.activeFocus || composer.fieldFocused || overlayField.focused || wideAgents.findFocused || wideProjects.findFocused
       columnsVisible: boardsPaper.fits && !root.terminalOpen && !root.editorOpen
       history: overlayHistory
       commandPending: root.overlayLeader || root.overlayHelp || window.hints.length > 0

@@ -17,7 +17,7 @@ Item {
   property var history: null
   property bool columnsVisible: wide
   readonly property bool followMouse: wide && columnsVisible && !commandPending && !overview && !peek &&
-    (columnFocused || (current?.page.keyboardFocused && !current.page.changeShown &&
+    (columnFocused || (hasKeys && (current.page.keyboardFocused || current.page.replyFocused) && !current.page.changeShown &&
       !current.page.statePick && !current.page.assignPick && current.page.helpSheet !== "preview")) === true
   // The visible stack wins over a column beneath it, including where two sheets overlap.
   function cardAt(scenePos) {
@@ -475,7 +475,7 @@ Item {
         color: Theme.paper
         radius: Theme.consoleLook || card.full ? 0 : 12
         border.width: 2
-        border.color: workspaceRoot.current === card ? Theme.accent : Theme.muted
+        border.color: card.activeFocus ? Theme.accent : Theme.muted
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
       }
       FocusTap {
@@ -483,7 +483,7 @@ Item {
         followMouse: workspaceRoot.followMouse
         onTouched: (moving, at) => {
           if (!moving) { card.stopMotion(); workspaceRoot.raise(card); return; }
-          if (catcher.activeFocus || workspaceRoot.cardAt(at) !== card || card.minimized) return;
+          if (card.activeFocus || workspaceRoot.cardAt(at) !== card || card.minimized) return;
           // Hand off shortcuts without raising a window over the one under the pointer.
           const before = workspaceRoot.history?.place;
           workspaceRoot.current = card;
@@ -639,8 +639,7 @@ Item {
         required property int index
         width: list.vertical ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
         readonly property bool selected: workspaceRoot.current === ticket && !workspaceRoot.hidden
-        // Red only while the keys are on its sheet, as every NORMAL-mode cursor is; ink while they are elsewhere.
-        readonly property bool keyed: selected && (ticket?.page.keyboardFocused ?? false)
+        readonly property bool keyed: selected && workspaceRoot.hasKeys
         readonly property string title: ticket?.page.detail?.title ?? ticket?.key ?? ""
         // Tabs of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
         readonly property string day: {
@@ -681,11 +680,10 @@ Item {
         height: 38; radius: 8
         color: held ? Qt.tint(Theme.surface, Qt.alpha(Theme.accent, 0.28))
                     : keyed ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
-                    : selected ? Qt.tint(Theme.paper, Qt.alpha(Theme.surfaceInk, 0.08))
                     : hit.containsMouse ? Qt.tint(Theme.surface, Theme.rule) : Theme.surface
         Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
-        border.width: held || selected ? 2 : 1
-        border.color: held || keyed ? Theme.accent : selected ? Theme.surfaceInk : Theme.rule
+        border.width: held || keyed ? 2 : 1
+        border.color: held || keyed ? Theme.accent : Theme.rule
         StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page.orgState ?? "" }
         Text {
           anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38

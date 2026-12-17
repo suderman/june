@@ -19,6 +19,7 @@ Item {
   property var detail: null
   property string backLabel: "back"
   property bool keyboardFocused: false
+  readonly property bool replyFocused: reply.fieldFocused
   // What the last edit said: "saved", or why org-edit refused; with undo, the edit that puts it back.
   property string notice: ""
   property var undo: null
@@ -1205,7 +1206,15 @@ Item {
       return true;
     }
     if (t === "s" && page.stateOptions.length > 0) { page.statePick = true; return true; }
-    if (t === "r" && page.editable) { page.view = "dialog"; Qt.callLater(() => reply.focusField()); return true; }
+    // A sheet has no search field. Keep / out of the column behind it.
+    if (t === "/") return true;
+    if (t === "i" || t === "a" || t === "r") {
+      if (page.editable) {
+        page.view = "dialog";
+        Qt.callLater(() => { if (page.keyboardFocused) reply.focusField(); });
+      }
+      return true;
+    }
     if (t === "w" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return true; }
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
     if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.handoff = null; page.unfold(); page.openStub("handTo"); return true; }

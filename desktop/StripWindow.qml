@@ -123,7 +123,7 @@ FloatingWindow {
   }
   function pointColumn(name, moving, at) {
     if (moving && !windowTasks.followColumn(at)) return;
-    if (moving && !normalCatcher.activeFocus) enterNormal();
+    if (moving && (windowTasks.hasKeys || win.focusColumn !== name)) enterNormal();
     if (win.focusColumn === name) return;
     win.focusColumn = name;
     if (moving) windowHistory.followFocus();
@@ -586,7 +586,7 @@ FloatingWindow {
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
       loaded: win.shell.agentsBoard !== null
-      keyboardFocused: win.normalMode && win.activeColumn === "agents"
+      keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "agents"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
       onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
       onOpen: link => win.shell.openLink(link, true, "floor")
@@ -620,7 +620,7 @@ FloatingWindow {
       loaded: win.shell.agendaBoard !== null
       host: win.shell.host
       generatedAt: win.shell.agendaBoard?.generatedAt ?? 0
-      keyboardFocused: win.normalMode && win.activeColumn === "projects"
+      keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "projects"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
       onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
       onOpen: link => win.shell.openLink(link, true, "desk")
@@ -652,7 +652,7 @@ FloatingWindow {
       onCopyText: text => Quickshell.clipboardText = text
       onLink: url => win.shell.openLink(url, true)
       marked: win.shell.markedPanel
-      keyboardFocused: win.normalMode && win.activeColumn === "chat"
+      keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "chat"
       Connections { target: win.shell; function onLanded(panel) { strip.land(panel); } }
     }
     StripFade { list: strip }
@@ -747,6 +747,7 @@ FloatingWindow {
 
     NavBar {
       id: tabBar
+      taskFocused: windowTasks.hasKeys
       visible: !win.layout.columns
       anchors.left: parent.left
       anchors.right: parent.right
@@ -792,7 +793,7 @@ FloatingWindow {
     }
   }
 
-  // Wide columns follow the mouse in NORMAL. Leave the navbar to its own controls.
+  // Wide columns enter NORMAL on a pointer crossing. Leave the navbar to its own controls.
   readonly property bool columnTaps: win.layout.columns && !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen
   FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("agents", moving, at) }
   FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("projects", moving, at) }
@@ -823,7 +824,7 @@ FloatingWindow {
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
     loaded: win.shell.agentsBoard !== null
-    keyboardFocused: win.normalMode && win.activeColumn === "agents"
+    keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "agents"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
     onOpen: link => win.shell.openLink(link, true, "floor")
@@ -856,7 +857,7 @@ FloatingWindow {
     loaded: win.shell.agendaBoard !== null
     host: win.shell.host
     generatedAt: win.shell.agendaBoard?.generatedAt ?? 0
-    keyboardFocused: win.normalMode && win.activeColumn === "projects"
+    keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "projects"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onRestoreFocus: if (win.normalMode) normalCatcher.forceActiveFocus()
     onOpen: link => win.shell.openLink(link, true, "desk")
@@ -867,6 +868,7 @@ FloatingWindow {
   // it home.
   NavBar {
     id: wideNav
+    taskFocused: windowTasks.hasKeys
     visible: win.layout.columns
     anchors.left: parent.left
     anchors.right: parent.right
@@ -903,7 +905,7 @@ FloatingWindow {
 
   // Subtle top focus rail indicating which wide column owns NORMAL-mode keys.
   Rectangle {
-    visible: win.normalMode && win.layout.columns
+    visible: normalCatcher.activeFocus && win.layout.columns
     y: 0; height: 3; z: 25
     x: win.focusColumn === "agents" ? wideAgents.x : win.focusColumn === "projects" ? wideProjects.x : column.x + 16
     width: win.focusColumn === "agents" ? wideAgents.width : win.focusColumn === "projects" ? wideProjects.width : column.width - 32
@@ -918,7 +920,7 @@ FloatingWindow {
   }
   TaskWorkspace {
     id: windowTasks
-    columnFocused: normalCatcher.activeFocus
+    columnFocused: normalCatcher.activeFocus || composer.fieldFocused || juneField.focused || wideAgents.findFocused || wideProjects.findFocused
     columnsVisible: win.columnTaps
     history: windowHistory
     commandPending: win.leader || win.helpOpen || win.hints.length > 0

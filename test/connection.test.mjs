@@ -1284,6 +1284,11 @@ Item {
  }
  TestCase {
   name: "Workspace"; when: windowShown
+  NavBar {
+    id: nav; width: 400; height: 48
+    taskFocused: w.hasKeys
+    groups: [{x:0,width:400,kinds:["chat"]}]
+  }
   History { id: moves; place: ({page:"columns",floorSheet:w.current?.key ?? ""}) }
   function test_cards() {
     mousePress(row,40,20)
@@ -1442,10 +1447,22 @@ Item {
     compare(w.current,b)
     compare([a.z,b.z],stack)
     mouseMove(a,50,110)
+    keyClick(Qt.Key_I)
+    tryVerify(() => reply.fieldFocused,500,"i writes on the hovered sheet")
+    mouseMove(a,60,120)
+    verify(reply.fieldFocused,"same sheet keeps INSERT")
+    const pill=findChild(nav,"navPill-chat")
+    verify(shelf.itemAtIndex(0).keyed && !pill.on)
+    mouseMove(b,50,130)
+    tryVerify(() => b.page.keyboardFocused,500,"another sheet starts in NORMAL")
+    verify(!shelf.itemAtIndex(0).keyed && shelf.itemAtIndex(1).keyed && !pill.on)
+    mouseMove(a,50,140)
     mouseClick(reply,90,15)
     verify(reply.fieldFocused)
     mouseMove(w,1400,320)
-    verify(reply.fieldFocused, "moving away doesn't interrupt typing")
+    tryVerify(() => normal.activeFocus,500,"crossing to a column ends INSERT")
+    verify(!shelf.itemAtIndex(0).keyed && pill.on)
+    compare(reply.text,"Keep this draft")
     w.columnsVisible=false
     a.posX=oldX
     w.raise(b)

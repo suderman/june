@@ -23,6 +23,7 @@ Item {
   property string pickArea: ""
   // What the find field holds, and the daemon's last answer to a find (shell.qml found).
   property alias findText: field.text
+  readonly property bool findFocused: field.focused
   readonly property string query: field.text
   property var found: null
   signal find(string query)
