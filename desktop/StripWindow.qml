@@ -230,7 +230,7 @@ FloatingWindow {
     if (res.action === "lens") {
       if (win.activeColumn === "agents") activeAgentsBoard().cycleSection(res.delta);
       else if (win.activeColumn === "projects") activeProjectsBoard().cycleSection(res.delta);
-      else masthead.stepDay(res.delta);
+      else masthead.cycleSection();
       return;
     }
     if (res.action === "jumpHeading") {

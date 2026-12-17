@@ -696,7 +696,7 @@ export function helpSections(surface, column, sheet) {
 	const nav = [
 		["i / a", "Insert mode (Esc back)"],
 		["h / l", "left / right through the pages, out to terminal / editor"],
-		["[ / ]", "prev / next lens (June: day)"],
+		["[ / ]", "prev / next tab"],
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
 		["Alt+h j k l", "h j k l from anywhere, typing included: in the terminal h / l leave and j / k scroll; in the editor only h / l, so Emacs keeps M-j and M-k"],
@@ -724,6 +724,7 @@ export function helpSections(surface, column, sheet) {
 				["RET", "open artifact / link"],
 				["c", "copy focused panel"],
 				["/", "search history"],
+				["[ / ]", "chat ↔ days"],
 				["d", "days: month & search"],
 				["< / > / .", "prev / next day / today"],
 			],
@@ -878,8 +879,8 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "c") return { action: "copy" };
 	if (text === "/") return { action: "search" };
 	if (text === "d") return { action: "calendar" };
-	if (text === "<") return { action: "stepDay", delta: -1 };
-	if (text === ">") return { action: "stepDay", delta: 1 };
+	if (column === "chat" && text === "<") return { action: "stepDay", delta: -1 };
+	if (column === "chat" && text === ">") return { action: "stepDay", delta: 1 };
 	// . is today, the day now (Jon, 2026-12-11), between < and >.
 	if (text === ".") return { action: "today" };
 	if (text === "u") return { action: "undo" };

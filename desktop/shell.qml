@@ -2086,7 +2086,7 @@ ShellRoot {
       if (res.action === "lens") {
         if (window.activeColumn === "agents") activeAgentsBoard().cycleSection(res.delta);
         else if (window.activeColumn === "projects") activeProjectsBoard().cycleSection(res.delta);
-        else masthead.stepDay(res.delta);
+        else masthead.cycleSection();
         return;
       }
       if (res.action === "jumpHeading") {

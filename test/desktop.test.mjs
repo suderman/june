@@ -1779,6 +1779,9 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.deepEqual(dispatchNormalKey({ text: "/" }, win), { action: "search" });
 	assert.deepEqual(dispatchNormalKey({ text: "<" }, win), { action: "stepDay", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: ">" }, win), { action: "stepDay", delta: 1 });
+	for (const column of ["agents", "projects"]) {
+		for (const text of ["<", ">"]) assert.equal(dispatchNormalKey({ text }, { ...win, column }), null, "a board key cannot change June's date");
+	}
 	assert.deepEqual(dispatchNormalKey({ text: "." }, win), { action: "today" }, ". is today, between < and >");
 	assert.equal(dispatchNormalKey({ text: "T" }, win), null);
 	assert.deepEqual(dispatchNormalKey({ text: " " }, win), { action: "openLeader" });

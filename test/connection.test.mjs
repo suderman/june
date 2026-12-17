@@ -853,6 +853,19 @@ Item {
       compare(masthead.onDays, false, "chat is today, live");
     }
     function opened() { return fake.calls.filter(c => c.indexOf("day ") === 0); }
+    function test_cycle_tabs_separately_from_dates() {
+      masthead.cycleSection();
+      verify(masthead.onDays);
+      compare(fake.past, null);
+      compare(opened(), []);
+      masthead.stepDay(-1);
+      compare(fake.past.date, "2026-11-17");
+      masthead.stepDay(1);
+      verify(masthead.onDays);
+      compare(fake.past, null);
+      masthead.cycleSection();
+      verify(!masthead.onDays);
+    }
     function test_step_back_enters_days() {
       masthead.stepDay(-1);
       compare(opened(), ["day 2026-11-17"]);
@@ -951,7 +964,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 11 passed, 0 failed/);
+	assert.match(output, /Totals: 12 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

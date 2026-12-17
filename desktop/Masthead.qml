@@ -49,6 +49,8 @@ Item {
     daysLens = false;
     if (browser !== null) browser.backToToday();
   }
+  // With two tabs, either bracket takes the other one.
+  function cycleSection() { if (daysShown) pickLens(onDays ? "chat" : "days"); }
   function pickLens(id) {
     if (id === "chat") toChat();
     else if (onDays) { findDone(); browser.backToToday(); daysLens = true; }
