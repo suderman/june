@@ -2469,6 +2469,22 @@ test("the phone lays out the worker's clanker with its art's url", async () => {
 	}
 });
 
+test("terminal selection accepts a split OSC 52 clipboard write, never a query or another selection", async () => {
+	const { clipboardReader } = await import("../desktop/terminal.mjs");
+	const encoded = Buffer.from("two lines\n雪").toString("base64");
+	for (const osc of [`\x1b]52;c;${encoded}\x07`, `\x1b]52;;${encoded}\x1b\\`]) {
+		const frame = Buffer.from(`\x1b[0mtext${osc}`);
+		for (let i = 0; i < frame.length; i++) {
+			const read = clipboardReader();
+			assert.equal(read(frame.subarray(0, i)), null);
+			assert.equal(Buffer.from(read(frame.subarray(i))).toString(), encoded);
+		}
+	}
+	for (const body of ["c;?", "p;YWJj", "c;", "c;!bad"]) {
+		assert.equal(clipboardReader()(Buffer.from(`\x1b]52;${body}\x07`)).length, 0);
+	}
+});
+
 test("the terminal's grid is as long as whole physical pixels allow, so it is never resampled", async () => {
 	const { wholeLength } = await import("../desktop/terminal.mjs");
 	assert.equal(wholeLength(1163.4, 1), 1163);

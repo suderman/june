@@ -5,6 +5,7 @@
 // the same.
 import QtQuick
 import QtWebSockets
+import "terminal.mjs" as Terms
 
 QtObject {
   id: stream
@@ -58,6 +59,7 @@ QtObject {
 
   // Detach; the agent keeps running.
   function stop() {
+    cancelCopy();
     running = false;
     retry.stop();
     backoff = 1000;
@@ -154,6 +156,7 @@ QtObject {
 
   // The socket went away: say why, and try again when it is worth it.
   function lost(error) {
+    cancelCopy();
     attached = false;
     const waiting = puts;
     puts = ({});
@@ -206,11 +209,26 @@ QtObject {
       const out = message.slice(1);
       const leaving = stream.watch(view);
       stream.screen.feed(out);
+      if (stream.copyReader) {
+        const payload = stream.copyReader(view.subarray(1));
+        if (payload !== null) {
+          stream.cancelCopy();
+          if (payload.length) stream.copyText(Qt.atob(payload.buffer).toString());
+        }
+      }
       stream.text({ op: "credit", bytes: out.byteLength });
       // After this frame is done with: leaving may close the page that holds this stream.
       if (leaving) Qt.callLater(stream.leave);
     }
   }
+
+  // Mouse-tracking TUIs select their own text and send OSC 52 on release. Accept one
+  // write after a drag or double-click. Never answer clipboard queries or replay old selections.
+  signal copyText(string text)
+  property var copyReader: null
+  property Timer copyTimeout: Timer { interval: 1500; onTriggered: stream.cancelCopy() }
+  function expectCopy() { copyReader = Terms.clipboardReader(); copyTimeout.restart(); }
+  function cancelCopy() { copyReader = null; copyTimeout.stop(); }
 
   // q in June's terminal Emacs (june-leave in org/links/june-links.el) writes this private OSC, which herdr-core passes
   // on live (an attach redraws the screen without it) and Ghostty ignores; the shell then goes back to the task sheet.

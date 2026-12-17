@@ -4,6 +4,7 @@
 // phone's palettes (TerminalView.kt's TerminalColors).
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import JuneTerminal
 import "terminal.mjs" as Terms
 import "keys.mjs" as KeyNav
@@ -214,7 +215,26 @@ Item {
       gesturePolicy: TapHandler.DragThreshold
       grabPermissions: PointerHandler.ApprovesTakeOverByAnything
       onTapped: pane.toProgram()
+      onDoubleTapped: if (pane.modal && !screen.hasSelection && screen.activeFocus) stream.expectCopy()
     }
+    // Observe without taking the drag from Ghostty or a mouse-tracking TUI. Ghostty fills
+    // the primary selection. Normal paste needs the clipboard too, once the drag is done.
+    PointHandler {
+      acceptedButtons: Qt.LeftButton
+      property bool dragged: false
+      onPointChanged: if (active && (Math.abs(point.position.x - point.pressPosition.x) >= screen.cellWidth ||
+                                    Math.abs(point.position.y - point.pressPosition.y) >= screen.cellHeight)) dragged = true
+      onActiveChanged: {
+        if (active) { stream.cancelCopy(); dragged = false; return; }
+        if (screen.hasSelection) {
+          const text = screen.selectedText();
+          if (text) Quickshell.clipboardText = text;
+        } else if (dragged && pane.modal && screen.activeFocus) {
+          stream.expectCopy();
+        }
+      }
+    }
+    onActiveFocusChanged: if (!activeFocus) stream.cancelCopy()
     ansi: pane.colors.ansi
     // The first size is known only once laid out; start then.
     onGridChanged: if (cols > 0 && pane.live && pane.target !== "" && stream.state === "idle") stream.start(false)
@@ -222,6 +242,7 @@ Item {
 
   TerminalStream {
     id: stream
+    onCopyText: text => { if (screen.activeFocus && pane.live) Quickshell.clipboardText = text; }
     url: pane.url
     token: pane.token
     screen: screen

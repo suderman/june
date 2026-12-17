@@ -143,3 +143,29 @@ export function wholeLength(length, ratio) {
 	}
 	return best;
 }
+
+// OSC 52 for the regular clipboard (c or default), split anywhere across live frames.
+// Return null while waiting, an empty array to reject, or the base64 bytes for Qt.atob.
+export function clipboardReader() {
+	const prefix = "\x1b]52;";
+	let matched = 0;
+	const body = [];
+	return bytes => {
+		for (const byte of bytes) {
+			if (matched < prefix.length) {
+				matched = byte === prefix.charCodeAt(matched) ? matched + 1 : byte === 27 ? 1 : 0;
+				continue;
+			}
+			const c = String.fromCharCode(byte);
+			if (c === "\x07" || (c === "\\" && body[body.length - 1] === "\x1b")) {
+				if (c === "\\") body.pop();
+				const match = /^c?;([A-Za-z0-9+/]+={0,2})$/.exec(body.join(""));
+				if (!match || match[1].length % 4 === 1 || (match[1].endsWith("=") && match[1].length % 4 !== 0)) return new Uint8Array();
+				return Uint8Array.from(match[1], ch => ch.charCodeAt(0));
+			}
+			if (body.length >= 1024 * 1024) return new Uint8Array();
+			body.push(c);
+		}
+		return null;
+	};
+}

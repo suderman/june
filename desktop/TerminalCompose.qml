@@ -140,16 +140,18 @@ Rectangle {
 
   ScrollView {
     id: scroll
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     anchors.left: recent.right; anchors.leftMargin: 6
     anchors.right: sendButton.left; anchors.rightMargin: 6
     anchors.top: parent.top; anchors.bottom: parent.bottom
-    anchors.topMargin: 13; anchors.bottomMargin: 13
     TextArea {
       id: input
       objectName: "terminalComposeField"
       placeholderText: bar.placeholder
       wrapMode: TextEdit.Wrap
+      // Keep the space around the text inside the clickable field.
       padding: 0
+      topPadding: 13; bottomPadding: 13
       font.family: Theme.lettering
       font.pixelSize: 15
       color: bar.colors.fg
