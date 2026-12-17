@@ -1890,6 +1890,11 @@ ShellRoot {
       root.overlayColumn = "chat";
       composer.focusInput();
     }
+    function pointColumn(name, moving) {
+      if (root.overlayColumn === name) return;
+      root.overlayColumn = name;
+      if (moving) overlayHistory.followFocus();
+    }
     function activeAgentsBoard() { return boardsPaper.fits ? wideAgents : overlayAgents; }
     // h or l from COLUMN, or from the terminal's NORMAL (its onMove): the page beside it, as the navbar lays them out.
     function moveFrom(column, delta) {
@@ -2058,6 +2063,10 @@ ShellRoot {
       if (res.action === "cancelLeader") { root.overlayLeader = false; return; }
       root.overlayLeader = false;
       if (preview.run(res)) return;
+      if (boardsPaper.fits && window.activeColumn !== "chat" && (res.action === "enterInsert" || res.action === "search")) {
+        (window.activeColumn === "agents" ? wideAgents : wideProjects).focusFind();
+        return;
+      }
       if (res.action === "enterInsert") { window.enterInsert(); return; }
       // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
       if (window.activeColumn === "chat" && overlayFind.visible && overlayFind.searching) {
@@ -2257,7 +2266,7 @@ ShellRoot {
       // sizes it, and the strip would then throw away its panels and draw them again, June's poses and all.
       height: window.screenHeight
       width: Math.min(Theme.stripWidth, window.screenWidth - 32)
-      FocusTap { anchors.fill: parent; enabled: boardsPaper.fits && !root.terminalOpen && !root.editorOpen; onTouched: root.overlayColumn = "chat" }
+      FocusTap { anchors.fill: parent; enabled: boardsPaper.fits && !root.terminalOpen && !root.editorOpen; followMouse: overlayNormalCatcher.activeFocus; onTouched: moving => window.pointColumn("chat", moving) }
       // A picker for +, drawn inside the desktop client: as a window of its own it would open under the desktop client's layer.
       FileDialog {
         id: filePicker
@@ -2603,7 +2612,7 @@ ShellRoot {
       opacity: page.stripPhase
       transform: Translate { y: (1 - page.stripPhase) * 56 }
       MouseArea { anchors.fill: parent } // clicks on the boards stay on them
-      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; onTouched: root.overlayColumn = "agents" }
+      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayNormalCatcher.activeFocus; onTouched: moving => window.pointColumn("agents", moving) }
       onFitsChanged: if (fits && root.shown) root.wantBoards()
       Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
       Item {
@@ -2615,6 +2624,7 @@ ShellRoot {
         AgentsBoard {
           workspace: overlayTasks
           id: wideAgents
+          onFindLeft: window.keysBack()
           width: boardsPaper.layout.side
           height: parent.height
           view: root.agentsView
@@ -2647,7 +2657,7 @@ ShellRoot {
       opacity: page.stripPhase
       transform: Translate { y: (1 - page.stripPhase) * 56 }
       MouseArea { anchors.fill: parent } // clicks on the boards stay on them
-      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; onTouched: root.overlayColumn = "projects" }
+      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayNormalCatcher.activeFocus; onTouched: moving => window.pointColumn("projects", moving) }
       Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
       Item {
         anchors.fill: parent
@@ -2658,6 +2668,7 @@ ShellRoot {
         ProjectsBoard {
           workspace: overlayTasks
           id: wideProjects
+          onFindLeft: window.keysBack()
           onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
           width: boardsPaper.layout.side
           height: parent.height

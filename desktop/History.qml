@@ -47,6 +47,11 @@ QtObject {
     doing = doing.concat([act]);
     Qt.callLater(nav.take);
   }
+  // A pointer crossing updates the current column without adding a stop or dropping Forward.
+  function followFocus() {
+    const here = history.entries[history.at];
+    if (here && Hist.same(here, Object.assign({}, place, { focus: here.focus }))) history = Hist.settle(history, place);
+  }
   function take() {
     if (!place) return;
     if (doing.length > 0) {

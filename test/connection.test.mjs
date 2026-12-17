@@ -785,17 +785,25 @@ Item {
   }
   property bool listed: false
   property bool hitOpening: false
-  // A press on a wide column gives it the keys, and the button under it still gets the click (FocusTap).
+  // Only wide columns opt into mouse movement. Buttons beneath still get hover and clicks.
   Item {
     x: 10; y: 650; width: 200; height: 60
-    MouseArea { id: under; anchors.fill: parent; property int clicks: 0; onClicked: clicks++ }
-    FocusTap { anchors.fill: parent; onTouched: root.column = "projects" }
+    MouseArea { id: under; anchors.fill: parent; hoverEnabled: true; property int clicks: 0; onClicked: clicks++ }
+    FocusTap {
+      id: tracker
+      anchors.fill: parent
+      onTouched: moving => {
+        root.column = "projects";
+        if (moving) hist.followFocus();
+      }
+    }
   }
   property string column: "chat"
   // Back and forward as the window keeps them (StripWindow place and goTo).
   History {
     id: hist
     place: ({
+      focus: root.column,
       june: masthead.onDays ? "days" : "",
       day: fake.past?.date ?? "",
       moment: fake.past && fake.past.at !== "" ? String(fake.past.at) : "",
@@ -826,7 +834,7 @@ Item {
   TestCase {
     name: "Browse"
     when: windowShown
-    function init() { masthead.toChat(); fake.past = null; fake.calls = []; }
+    function init() { masthead.toChat(); fake.past = null; fake.calls = []; root.column = "chat"; hist.history = { entries: [], at: -1 }; hist.take(); }
     function lenses() { return findChild(masthead, "juneLenses"); }
     function test_days_opens_on_today() {
       compare(masthead.onDays, false);
@@ -939,7 +947,25 @@ Item {
       tryVerify(() => fake.past !== null && fake.past.at === 38039, 1000, "forward opens the moment again");
       tryCompare(field, "text", "");
     }
-    function test_a_press_on_a_column_gives_it_the_keys_and_still_clicks() {
+    function test_a_column_follows_the_mouse_and_still_clicks() {
+      hist.take();
+      const stops = hist.history.entries.length;
+      mouseMove(under, 10, 10);
+      compare(root.column, "chat", "task cards stay press-only");
+      verify(under.containsMouse);
+      tracker.followMouse = true;
+      mouseMove(under, 30, 10);
+      compare(root.column, "projects");
+      verify(under.containsMouse);
+      hist.take();
+      compare(hist.history.entries.length, stops, "crossing a column adds no history entry");
+      root.column = "chat";
+      wait(30);
+      compare(root.column, "chat", "keyboard focus holds while the pointer stays still");
+      mouseMove(under, 60, 10);
+      compare(root.column, "projects", "movement within the same column reclaims focus");
+      root.column = "chat";
+      tracker.followMouse = false;
       mouseClick(under);
       compare(root.column, "projects");
       compare(under.clicks, 1);
