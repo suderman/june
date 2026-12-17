@@ -158,6 +158,8 @@ Rectangle {
       placeholderTextColor: Qt.alpha(bar.colors.fg, 0.45)
       selectionColor: Qt.alpha(bar.colors.cursor, 0.45)
       background: null
+      // Keep Escape out of the window shortcut so leave() returns focus to the grid.
+      Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true; }
       Keys.onPressed: event => {
         if (bar.appKey(event)) { event.accepted = true; return; }
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
