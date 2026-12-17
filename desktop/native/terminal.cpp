@@ -267,6 +267,7 @@ void TerminalScreen::destroy() {
   QMutexLocker lock(&m_lock);
   ghostty_tracked_grid_ref_free(m_anchor);
   m_anchor = nullptr;
+  m_pendingPress.clear();
   m_hasSelection = false;
   ghostty_search_free(m_search);
   m_search = nullptr;
@@ -586,11 +587,15 @@ void TerminalScreen::clearSelection() {
   update();
 }
 
-// ANY: whether there is a selection now. A new one is offered as the primary selection, as terminals do.
+// ANY: whether there is a selection now. Only completed mouse selections are copied, never find matches.
 void TerminalScreen::selected(bool any) {
   if (any) {
     const QString text = selectedText();
-    if (!text.isEmpty() && QGuiApplication::clipboard()->supportsSelection()) QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
+    if (!text.isEmpty()) {
+      auto* clipboard = QGuiApplication::clipboard();
+      clipboard->setText(text);
+      if (clipboard->supportsSelection()) clipboard->setText(text, QClipboard::Selection);
+    }
   }
   if (any == m_hasSelection) return;
   m_hasSelection = any;
@@ -828,6 +833,7 @@ void TerminalScreen::wheelEvent(QWheelEvent* event) {
 void TerminalScreen::mousePressEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
   event->accept();
+  if (event->button() == Qt::LeftButton) m_pendingPress.clear();
   // Ctrl+click opens a link, as in Ghostty, rather than starting a selection.
   if (event->button() == Qt::LeftButton && (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
     const QString text = linkAt(event->position().x(), event->position().y());
@@ -837,7 +843,8 @@ void TerminalScreen::mousePressEvent(QMouseEvent* event) {
     }
   }
   // A program that asked for the mouse gets the click (Emacs toggling a fold); Shift keeps it for selecting here.
-  if (reportPress(event)) return;
+  const bool local = m_localSelection && event->button() == Qt::LeftButton;
+  if (!local && reportPress(event)) return;
   if (event->modifiers() == Qt::ControlModifier && event->button() == Qt::LeftButton) return;
   if (event->button() == Qt::MiddleButton) {
     paste(QGuiApplication::clipboard()->text(QClipboard::Selection));
@@ -852,6 +859,9 @@ void TerminalScreen::mousePressEvent(QMouseEvent* event) {
     return;
   }
   if (m_hasSelection) clearSelection();
+  // A TUI may highlight a drag without ever offering its text to the desktop.
+  // Keep the press until release so a drag never starts a second selection there.
+  if (local) m_pendingPress = mouseReport(GHOSTTY_MOUSE_ACTION_PRESS, Qt::LeftButton, event->modifiers(), cell, true);
   m_pressCell = cell;
   QMutexLocker lock(&m_lock);
   ghostty_tracked_grid_ref_free(m_anchor);
@@ -915,7 +925,13 @@ void TerminalScreen::mouseReleaseEvent(QMouseEvent* event) {
     if (!out.isEmpty()) emit input(out, false);
     return;
   }
-  if (event->button() == Qt::LeftButton && m_anchor != nullptr && m_hasSelection) selected(true);
+  if (event->button() != Qt::LeftButton) return;
+  if (m_anchor != nullptr && m_hasSelection) selected(true);
+  else if (!m_pendingPress.isEmpty()) {
+    const auto release = mouseReport(GHOSTTY_MOUSE_ACTION_RELEASE, Qt::LeftButton, event->modifiers() & ~Qt::ShiftModifier, m_pressCell, false);
+    if (!release.isEmpty()) emit input(m_pendingPress + release, false);
+  }
+  m_pendingPress.clear();
 }
 
 void TerminalScreen::mouseDoubleClickEvent(QMouseEvent* event) {
@@ -923,8 +939,9 @@ void TerminalScreen::mouseDoubleClickEvent(QMouseEvent* event) {
   event->accept();
   // Qt follows a second press with this as well: the program has had that press.
   if (m_reporting) return;
-  if (reportPress(event)) return;
+  if ((!m_localSelection || event->button() != Qt::LeftButton) && reportPress(event)) return;
   if (event->button() != Qt::LeftButton) return;
+  m_pendingPress.clear();
   m_pressCell = cellAt(event->position());
   selectAround(m_pressCell, false);
   m_doubleAt.start();

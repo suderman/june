@@ -41,7 +41,9 @@ class TerminalScreen : public QQuickPaintedItem {
   // Lines of history above the screen, and how far the view is scrolled back into them (0 at the bottom).
   Q_PROPERTY(bool scrolledBack READ scrolledBack NOTIFY scrolled)
   Q_PROPERTY(QString title READ title NOTIFY titleChanged)
-  // Text selected on the grid: drag, double-click for a word, triple for a line. It goes to the primary selection.
+  // Agent TUIs get clicks on release so drags and multi-clicks can select locally.
+  Q_PROPERTY(bool localSelection MEMBER m_localSelection)
+  // Text selected on the grid: drag, double-click for a word, triple for a line. It goes to both clipboards.
   Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
  public:
@@ -154,7 +156,10 @@ class TerminalScreen : public QQuickPaintedItem {
   // The find bar's search, made on its first use.
   GhosttySearch m_search = nullptr;
   QPoint m_pressCell;
-  // A press the program took (mouse tracking): its drag and release go to the program too, rather than selecting.
+  // An agent's left press waits for release. A drag keeps it local.
+  bool m_localSelection = false;
+  QByteArray m_pendingPress;
+  // A press already sent to the program (mouse tracking). Send the drag and release too.
   bool m_reporting = false;
   QPoint m_reportCell;
   QPoint m_hoverCell{-1, -1};

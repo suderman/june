@@ -208,18 +208,22 @@ Item {
     // A find's match in amber under dark text, as a browser's find shows it (Jon, 2026-12-10: the selection's colour
     // was too faint). A module without selectionText keeps each cell's light text, so it gets a darker amber.
     selectionColor: !pane.finding ? pane.colors.selection : ("selectionText" in screen) ? "#FFC857" : "#A15C00"
-    Component.onCompleted: if ("selectionText" in screen) screen.selectionText = Qt.binding(() => pane.finding ? "#14161F" : "transparent")
+    Component.onCompleted: {
+      if ("selectionText" in screen) screen.selectionText = Qt.binding(() => pane.finding ? "#14161F" : "transparent");
+      if ("localSelection" in screen) screen.localSelection = Qt.binding(() => pane.modal);
+    }
     // A click on the grid types into the program, as in any terminal (Jon, 2026-12-10); a drag still selects, and
     // keeps the mode. Before the screen's own handling, which takes focus and may report the click to the program.
     TapHandler {
       gesturePolicy: TapHandler.DragThreshold
       grabPermissions: PointerHandler.ApprovesTakeOverByAnything
       onTapped: pane.toProgram()
-      onDoubleTapped: if (pane.modal && !screen.hasSelection && screen.activeFocus) stream.expectCopy()
+      onDoubleTapped: if (!("localSelection" in screen) && pane.modal && !screen.hasSelection && screen.activeFocus) stream.expectCopy()
     }
-    // Observe without taking the drag from Ghostty or a mouse-tracking TUI. Ghostty fills
-    // the primary selection. Normal paste needs the clipboard too, once the drag is done.
+    // Older modules fill only the primary selection and let the TUI take the drag.
+    // Copy their local selection or listen for a clipboard write from the TUI.
     PointHandler {
+      enabled: !("localSelection" in screen)
       acceptedButtons: Qt.LeftButton
       property bool dragged: false
       onPointChanged: if (active && (Math.abs(point.position.x - point.pressPosition.x) >= screen.cellWidth ||
