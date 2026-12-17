@@ -951,7 +951,7 @@ Item {
       hist.take();
       const stops = hist.history.entries.length;
       mouseMove(under, 10, 10);
-      compare(root.column, "chat", "task cards stay press-only");
+      compare(root.column, "chat", "hover tracking starts disabled");
       verify(under.containsMouse);
       tracker.followMouse = true;
       mouseMove(under, 30, 10);
@@ -1268,12 +1268,23 @@ Item {
   TaskWorkspace { anchors.fill: parent; wide: true; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420 }
  }
  MouseArea { anchors.fill: parent; onClicked: w.open("a","floor",false,"chat") }
+ Item {
+  id: normal
+  anchors.fill: parent
+  FocusTap {
+    anchors.fill: parent
+    followMouse: w.followMouse
+    onTouched: (moving, at) => { if (moving && w.followColumn(at)) normal.forceActiveFocus() }
+  }
+ }
  StubRow { id: row; y: 140; title: "Hold"; workspace: w; task: "b"; source: "desk"; onClicked: w.open(task,source) }
  TaskWorkspace {
   id: w; anchors.fill: parent; wide: width > 950; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420
+  columnsVisible: false; columnFocused: normal.activeFocus; history: moves
  }
  TestCase {
   name: "Workspace"; when: windowShown
+  History { id: moves; place: ({page:"columns",floorSheet:w.current?.key ?? ""}) }
   function test_cards() {
     mousePress(row,40,20)
     wait(600)
@@ -1411,6 +1422,33 @@ Item {
     compare(w.cards.length,2);
     verify(a.visible && b.visible);
     verify(b.width < w.width)
+    const oldX=a.posX
+    a.posX=0
+    w.columnsVisible=true
+    const stack=[a.z,b.z]
+    moves.take()
+    const stop=moves.history.at
+    mouseMove(w,1400,300)
+    tryVerify(() => normal.activeFocus, 500, "leaving a sheet returns NORMAL to the column")
+    mouseMove(a,50,100)
+    tryVerify(() => a.page.keyboardFocused, 500, "enter the exposed part of the lower sheet")
+    compare(w.current,a)
+    moves.take()
+    compare(moves.history.at,stop,"hover is not a Back or Forward step")
+    compare(moves.history.entries[stop].floorSheet,"a")
+    compare([a.z,b.z],stack)
+    mouseMove(b,50,100)
+    tryVerify(() => b.page.keyboardFocused, 500, "top sheet takes the overlap")
+    compare(w.current,b)
+    compare([a.z,b.z],stack)
+    mouseMove(a,50,110)
+    mouseClick(reply,90,15)
+    verify(reply.fieldFocused)
+    mouseMove(w,1400,320)
+    verify(reply.fieldFocused, "moving away doesn't interrupt typing")
+    w.columnsVisible=false
+    a.posX=oldX
+    w.raise(b)
     const right=b.x+b.width
     mouseDrag(w,b.x+3,w.shelfHeight+b.y+90,-430,0,Qt.LeftButton)
     compare(b.width,854)

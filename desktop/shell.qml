@@ -1890,7 +1890,9 @@ ShellRoot {
       root.overlayColumn = "chat";
       composer.focusInput();
     }
-    function pointColumn(name, moving) {
+    function pointColumn(name, moving, at) {
+      if (moving && !overlayTasks.followColumn(at)) return;
+      if (moving && !overlayNormalCatcher.activeFocus) enterNormal();
       if (root.overlayColumn === name) return;
       root.overlayColumn = name;
       if (moving) overlayHistory.followFocus();
@@ -2266,7 +2268,7 @@ ShellRoot {
       // sizes it, and the strip would then throw away its panels and draw them again, June's poses and all.
       height: window.screenHeight
       width: Math.min(Theme.stripWidth, window.screenWidth - 32)
-      FocusTap { anchors.fill: parent; enabled: boardsPaper.fits && !root.terminalOpen && !root.editorOpen; followMouse: overlayNormalCatcher.activeFocus; onTouched: moving => window.pointColumn("chat", moving) }
+      FocusTap { anchors.fill: parent; enabled: boardsPaper.fits && !root.terminalOpen && !root.editorOpen; followMouse: overlayTasks.followMouse; onTouched: (moving, at) => window.pointColumn("chat", moving, at) }
       // A picker for +, drawn inside the desktop client: as a window of its own it would open under the desktop client's layer.
       FileDialog {
         id: filePicker
@@ -2612,7 +2614,7 @@ ShellRoot {
       opacity: page.stripPhase
       transform: Translate { y: (1 - page.stripPhase) * 56 }
       MouseArea { anchors.fill: parent } // clicks on the boards stay on them
-      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayNormalCatcher.activeFocus; onTouched: moving => window.pointColumn("agents", moving) }
+      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayTasks.followMouse; onTouched: (moving, at) => window.pointColumn("agents", moving, at) }
       onFitsChanged: if (fits && root.shown) root.wantBoards()
       Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
       Item {
@@ -2657,7 +2659,7 @@ ShellRoot {
       opacity: page.stripPhase
       transform: Translate { y: (1 - page.stripPhase) * 56 }
       MouseArea { anchors.fill: parent } // clicks on the boards stay on them
-      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayNormalCatcher.activeFocus; onTouched: moving => window.pointColumn("projects", moving) }
+      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayTasks.followMouse; onTouched: (moving, at) => window.pointColumn("projects", moving, at) }
       Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
       Item {
         anchors.fill: parent
@@ -2711,6 +2713,9 @@ ShellRoot {
     }
     TaskWorkspace {
       id: overlayTasks
+      columnFocused: overlayNormalCatcher.activeFocus
+      columnsVisible: boardsPaper.fits && !root.terminalOpen && !root.editorOpen
+      history: overlayHistory
       commandPending: root.overlayLeader || root.overlayHelp || window.hints.length > 0
       anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottomMargin: boardsPaper.fits ? 0 : overlayTabBar.height + overlayTabBar.anchors.bottomMargin

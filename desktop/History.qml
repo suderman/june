@@ -47,10 +47,10 @@ QtObject {
     doing = doing.concat([act]);
     Qt.callLater(nav.take);
   }
-  // A pointer crossing updates the current column without adding a stop or dropping Forward.
-  function followFocus() {
+  // A pointer crossing can change the current sheet as well as the column.
+  function followFocus(before) {
     const here = history.entries[history.at];
-    if (here && Hist.same(here, Object.assign({}, place, { focus: here.focus }))) history = Hist.settle(history, place);
+    if (here && Hist.same(here, before ?? Object.assign({}, place, { focus: here.focus }))) history = Hist.settle(history, place);
   }
   function take() {
     if (!place) return;

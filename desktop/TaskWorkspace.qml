@@ -13,6 +13,20 @@ Item {
   property real split: 0
   property bool inWindow: false
   property bool commandPending: false
+  property bool columnFocused: false
+  property var history: null
+  property bool columnsVisible: wide
+  readonly property bool followMouse: wide && columnsVisible && !commandPending && !overview && !peek &&
+    (columnFocused || (current?.page.keyboardFocused && !current.page.changeShown &&
+      !current.page.statePick && !current.page.assignPick && current.page.helpSheet !== "preview")) === true
+  // The visible stack wins over a column beneath it, including where two sheets overlap.
+  function cardAt(scenePos) {
+    const p = surface.mapFromItem(null, scenePos);
+    return surface.contains(p) ? surface.childAt(p.x, p.y) : null;
+  }
+  function followColumn(scenePos) {
+    return followMouse && !cardAt(scenePos);
+  }
   signal edited(var action)
   signal copyText(string text)
   signal releaseKeys()
@@ -464,7 +478,20 @@ Item {
         border.color: workspaceRoot.current === card ? Theme.accent : Theme.muted
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
       }
-      FocusTap { anchors.fill: parent; onTouched: { card.stopMotion(); workspaceRoot.raise(card); } }
+      FocusTap {
+        anchors.fill: parent
+        followMouse: workspaceRoot.followMouse
+        onTouched: (moving, at) => {
+          if (!moving) { card.stopMotion(); workspaceRoot.raise(card); return; }
+          if (catcher.activeFocus || workspaceRoot.cardAt(at) !== card || card.minimized) return;
+          // Hand off shortcuts without raising a window over the one under the pointer.
+          const before = workspaceRoot.history?.place;
+          workspaceRoot.current = card;
+          card.focusKeys();
+          workspaceRoot.history?.followFocus(before);
+          Qt.callLater(workspaceRoot.revealCurrent);
+        }
+      }
       Item {
         id: catcher
         focus: true

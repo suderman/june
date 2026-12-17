@@ -121,7 +121,9 @@ FloatingWindow {
     focus: win.normalMode
     Keys.onPressed: event => { if (win.normalMode) win.handleNormalKey(event); }
   }
-  function pointColumn(name, moving) {
+  function pointColumn(name, moving, at) {
+    if (moving && !windowTasks.followColumn(at)) return;
+    if (moving && !normalCatcher.activeFocus) enterNormal();
     if (win.focusColumn === name) return;
     win.focusColumn = name;
     if (moving) windowHistory.followFocus();
@@ -483,7 +485,7 @@ FloatingWindow {
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
 
-    FocusTap { anchors.fill: parent; enabled: win.columnTaps; followMouse: normalCatcher.activeFocus; onTouched: moving => win.pointColumn("chat", moving) }
+    FocusTap { anchors.fill: parent; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("chat", moving, at) }
     Masthead {
       id: masthead
       band: win.headBand
@@ -792,8 +794,8 @@ FloatingWindow {
 
   // Wide columns follow the mouse in NORMAL. Leave the navbar to its own controls.
   readonly property bool columnTaps: win.layout.columns && !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen
-  FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; followMouse: normalCatcher.activeFocus; onTouched: moving => win.pointColumn("agents", moving) }
-  FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; followMouse: normalCatcher.activeFocus; onTouched: moving => win.pointColumn("projects", moving) }
+  FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("agents", moving, at) }
+  FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("projects", moving, at) }
 
   // Wide, the boards take the margins on either side of the strip.
   AgentsBoard {
@@ -916,6 +918,9 @@ FloatingWindow {
   }
   TaskWorkspace {
     id: windowTasks
+    columnFocused: normalCatcher.activeFocus
+    columnsVisible: win.columnTaps
+    history: windowHistory
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
     inWindow: true
     anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter

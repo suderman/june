@@ -1,13 +1,13 @@
 // Observe presses without taking clicks from the row, button or field below.
-// Wide columns can also follow the mouse. Task cards stay press-only.
+// Wide columns and task sheets can also follow the mouse.
 import QtQuick
 
 Item {
   id: tap
   property bool followMouse: false
-  signal touched(bool moving)
+  signal touched(bool moving, point scenePos)
   z: 100
-  PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) tap.touched(false) }
+  PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) tap.touched(false, point.scenePosition) }
   HoverHandler {
     // Watch from the parent so the layer above the controls does not take their hover.
     parent: tap.parent
@@ -20,7 +20,7 @@ Item {
       const at = point.scenePosition;
       if (last.x === at.x && last.y === at.y) return;
       last = at;
-      if (point.pressedButtons === Qt.NoButton && tap.contains(tap.mapFromItem(parent, point.position))) tap.touched(true);
+      if (point.pressedButtons === Qt.NoButton && tap.contains(tap.mapFromItem(parent, point.position))) tap.touched(true, at);
     }
   }
 }
