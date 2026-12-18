@@ -23,7 +23,10 @@ set -euo pipefail
 #   org-edit reply FILE HEADING JSON            the user's LOGBOOK reply: {"who": NAME, "text": TEXT}
 #   org-edit checkbox FILE HEADING JSON         the user's tick: {"revision", "line", "text", "checked"}
 #   org-edit archive FILE HEADING               the user's: a DONE task to the archive.org beside FILE
-#   org-edit restore ARCHIVE HEADING            the user's: an archived task back to the file it came from
+#   org-edit trash FILE HEADING                 the user's delete: a task in any state to the trash.org beside FILE
+#   org-edit restore ARCHIVE HEADING            the user's: an archived or trashed task back to the file it came from
+#   org-edit rotate [--dry-run] [ROOT]          nightly: archive.org entries from past months to archive/YYYY-MM.org
+#   org-edit purge DAYS [--dry-run] [ROOT]      nightly: trash.org entries trashed more than DAYS days ago
 #   org-edit live FILE HEADING on|off           June's :live: tag on a PROG task an agent session holds
 #   org-edit live FILE HEADING working|reopen|rest  PROG during work or a follow-up on DONE, then back
 #   org-edit queue-task FILE JSON               queue with a request key and optional SCHEDULED
@@ -65,7 +68,7 @@ case ${1:-} in
     shift
     flock "${lockwait[@]}" -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -l org-review -f org-edit-review "$@"
     ;;
-  stop-task | remove-dependencies | reply | checkbox | live | withdraw-question | receipt | archive | restore)
+  stop-task | remove-dependencies | reply | checkbox | live | withdraw-question | receipt | archive | trash | restore | rotate | purge)
     command=$1
     shift
     # Same lock as org-dispatch run, held through read, validation and save. Never wait behind a launch.
@@ -94,5 +97,5 @@ case ${1:-} in
       exit "$status"
     }
     ;;
-  *) echo "usage: org-edit todo|schedule|deadline FILE HEADING ARG, org-edit date WHEN, org-edit id FILE HEADING, org-edit session FILE HEADING [ROLE], org-edit update-task FILE HEADING JSON, org-edit reschedule-task FILE id:UUID WHEN JSON, org-edit reassign-task FILE id:UUID JSON, org-edit pause-task FILE id:UUID JSON, org-edit reply FILE HEADING JSON, org-edit checkbox FILE HEADING JSON, org-edit archive FILE HEADING, org-edit restore ARCHIVE HEADING, org-edit live FILE HEADING on|off|working|rest, org-edit withdraw-question FILE id:UUID JSON, org-edit review start|verdict|advance|human FILE id:UUID JSON, org-edit stop-task FILE id:UUID --revision HASH --request KEY --note TEXT, org-edit remove-dependencies FILE id:UUID --expect STATE --revision HASH --remove REFS --request KEY --note TEXT, org-edit queue-task|add-task|add-heading|add-note FILE JSON, org-edit create-project JSON, or org-edit plan SPEC.json" >&2; exit 2 ;;
+  *) echo "usage: org-edit todo|schedule|deadline FILE HEADING ARG, org-edit date WHEN, org-edit id FILE HEADING, org-edit session FILE HEADING [ROLE], org-edit update-task FILE HEADING JSON, org-edit reschedule-task FILE id:UUID WHEN JSON, org-edit reassign-task FILE id:UUID JSON, org-edit pause-task FILE id:UUID JSON, org-edit reply FILE HEADING JSON, org-edit checkbox FILE HEADING JSON, org-edit archive|trash FILE HEADING, org-edit restore ARCHIVE HEADING, org-edit rotate [--dry-run] [ROOT], org-edit purge DAYS [--dry-run] [ROOT], org-edit live FILE HEADING on|off|working|rest, org-edit withdraw-question FILE id:UUID JSON, org-edit review start|verdict|advance|human FILE id:UUID JSON, org-edit stop-task FILE id:UUID --revision HASH --request KEY --note TEXT, org-edit remove-dependencies FILE id:UUID --expect STATE --revision HASH --remove REFS --request KEY --note TEXT, org-edit queue-task|add-task|add-heading|add-note FILE JSON, org-edit create-project JSON, or org-edit plan SPEC.json" >&2; exit 2 ;;
 esac

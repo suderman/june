@@ -1913,9 +1913,12 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 
 	// Quick-pick keeps the same order as the task sheet, even without a prior assignment.
 	const opts = K.taskStateOptions({ next: ["", "AUTO", "PROG", "HOLD", "DONE"] }, false);
-	assert.deepEqual(opts.map(o => o.key + ":" + o.state), ["x:", "a:AUTO", "p:PROG", "h:HOLD", "d:DONE"]);
+	assert.deepEqual(opts.map(o => o.key + ":" + o.state), ["x:", "a:AUTO", "p:PROG", "h:HOLD", "d:DONE", "D:trash"]);
 	const locked = K.taskStateOptions({ next: ["TODO", "DONE"] }, true);
 	assert.deepEqual(locked.map(o => o.key + ":" + o.state), ["t:TODO", "d:DONE"]);
+	// Any task can be deleted, DONE ones archived too, but not one whose dispatched worker runs.
+	assert.deepEqual(K.taskStateOptions({ state: "DONE", next: ["TODO"] }, false).map(o => o.key + ":" + o.state), ["t:TODO", "$:archive", "D:trash"]);
+	assert.deepEqual(K.taskStateOptions({ state: "PROG", tags: ["auto"], next: ["EVAL"] }, false).map(o => o.key + ":" + o.state), ["e:EVAL"]);
 
 	// Agents board flattening across hosts, clankers, and activity (with queue/idle toggles).
 	const aView = {

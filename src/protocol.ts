@@ -101,9 +101,10 @@ export type Request =
 	| { op: "document"; requestId: string; link: string; host?: string }
 	/** Tasks whose heading or text holds QUERY, for the desk's search (Org.findTasks); LIMIT is 1 to 100, 30 by default. */
 	| { op: "find"; requestId: string; query: string; limit?: number }
-	/** The desk's archived tasks, newest first (src/archived.ts); LIMIT is 1 to 200, 50 by default. */
-	| { op: "archived"; requestId: string; limit?: number }
-	/** The user's restore of an archived task: HEADING (as `archived` named it) from FILE, an archive.org, back to its file. */
+	/** The desk's archived tasks, or with SHELF "trash" its trashed ones, newest first (src/archived.ts); LIMIT is 1 to
+	 * 200, 50 by default. */
+	| { op: "archived"; requestId: string; limit?: number; shelf?: "archive" | "trash" }
+	/** The user's restore of an archived or trashed task: HEADING (as `archived` named it) from FILE, back to its file. */
 	| { op: "unarchive"; requestId: string; file: string; heading: string }
 	/** The watch star on a task's sheet: June follows the task by KEY (it needs an ID), or with ON false stops. */
 	| { op: "watch"; requestId: string; key: string; on: boolean }
@@ -155,12 +156,13 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * (submit's clock fields), `capture` (submit's `kind`), `hidden` (the view state's hidden revision, and resets when it
  * moves), `unauthorized` (an error frame with that code before a 4401 close, only for a refused token or a revocation),
  * `june-page` (the june and identity requests), `heading` (one task's whole heading for its page, and the checkbox edit),
- * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `answer` (a blocked session's
+ * `find` (the desk's task search), `archive` (the archive edit, and the archived and unarchive requests), `trash` (the trash edit, and the archived
+ * request's trash shelf), `answer` (a blocked session's
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "answer", "image-sources", "thread", "activity", "document"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -217,7 +219,7 @@ export type Reply =
 	/** `more` says the limit left some out. */
 	| { type: "find"; requestId: string; query: string; results: FoundTask[]; more: boolean }
 	/** Archived tasks, each with its project's title where the boards know its file. */
-	| { type: "archived"; requestId: string; tasks: (ArchivedTask & { project: string })[] }
+	| { type: "archived"; requestId: string; shelf?: "archive" | "trash"; tasks: (ArchivedTask & { project: string })[] }
 	/** A restore made: what org-edit printed. */
 	| { type: "unarchive"; requestId: string; file: string; heading: string; text: string }
 	/** June follows the task now, or no longer; the view state's follows catch up at once. */

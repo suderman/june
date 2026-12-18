@@ -1096,6 +1096,7 @@ Item {
         if (opt.key === t) {
           page.statePick = false;
           if (opt.archive) { page.send({ action: "archive" }); page.back(); return true; }
+          if (opt.trash) { page.send({ action: "trash" }); page.back(); return true; }
           page.chooseState(opt.state);
           return true;
         }
@@ -1379,6 +1380,12 @@ Item {
                 visible: page.orgState === "DONE" && !page.locked
                 text: "Archive"; kind: "secondary"; small: true
                 onClicked: { page.send({ action: "archive" }); page.back(); }
+              }
+              // Any task the user discards, to the trash.org beside its file for 30 days (Jon, 2026-12-18).
+              PressTab {
+                visible: !page.locked && page.detail !== null && !KeyNav.trashBlocked(page.detail)
+                text: "Delete"; kind: "quiet"; small: true
+                onClicked: { page.send({ action: "trash" }); page.back(); }
               }
             }
             Item {

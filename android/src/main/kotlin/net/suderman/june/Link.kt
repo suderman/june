@@ -476,8 +476,14 @@ class Link(private val context: Context) {
     /** Whether the daemon archives and restores tasks (src/protocol.ts archive); an older one does not. */
     var archiveSupported: Boolean by mutableStateOf(false)
         private set
-    /** The desk's archived tasks, newest first, as the daemon last answered; null while asked or before. */
+    /** Whether the daemon has a trash for deleted tasks (src/protocol.ts trash). */
+    var trashSupported: Boolean by mutableStateOf(false)
+        private set
+    /** The desk's archived or deleted tasks, newest first, as the daemon last answered; null while asked or before. */
     var archived: JSONArray? by mutableStateOf(null)
+    /** Which shelf [archived] holds: "archive" or "trash". */
+    var archivedShelf: String by mutableStateOf("archive")
+        private set
     private var archivedPendingId = ""
     private val restoreAsks = mutableSetOf<String>()
     /** Whether the daemon answers a blocked session's permission prompt (src/answer.ts). */
@@ -541,12 +547,13 @@ class Link(private val context: Context) {
         if (send(op, id)) sayAsks[id] = t to done else done(false, "not connected")
     }
 
-    /** Ask for the archived tasks (src/archived.ts), for the desk's ARCHIVED pick. */
-    fun fetchArchived() {
-        if (!archiveSupported || status !is LinkStatus.Linked) { archived = JSONArray(); return }
+    /** Ask for the archived tasks (src/archived.ts), or with SHELF "trash" the deleted ones, for the desk's ARCHIVED or TRASH pick. */
+    fun fetchArchived(shelf: String = archivedShelf) {
+        archivedShelf = if (shelf == "trash") "trash" else "archive"
+        if (!(if (archivedShelf == "trash") trashSupported else archiveSupported) || status !is LinkStatus.Linked) { archived = JSONArray(); return }
         archived = null
         val id = requestId()
-        if (send(JSONObject().put("op", "archived"), id)) archivedPendingId = id
+        if (send(JSONObject().put("op", "archived").put("shelf", archivedShelf), id)) archivedPendingId = id
     }
     /**
      * The watch star on a task's sheet (op watch): June follows the task by KEY, or with ON false stops. Drawn as asked
@@ -1012,6 +1019,7 @@ class Link(private val context: Context) {
                             editSupported = (0 until features.length()).any { features.optString(it) == "edit" }
                             findSupported = (0 until features.length()).any { features.optString(it) == "find" }
                             archiveSupported = (0 until features.length()).any { features.optString(it) == "archive" }
+                            trashSupported = (0 until features.length()).any { features.optString(it) == "trash" }
                             answerSupported = (0 until features.length()).any { features.optString(it) == "answer" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             threadSupported = (0 until features.length()).any { features.optString(it) == "thread" }

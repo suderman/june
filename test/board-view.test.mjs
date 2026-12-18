@@ -502,6 +502,13 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	assert.deepEqual(shown.map((s) => [s.label, s.more, s.pick]), [["ARCHIVED · 1", "close", "key:ARCHIVED"]]);
 	assert.deepEqual(shown[0].rows[0], { key: "archived|work/acme/site/archive.org|2", task: "", state: "DONE", showKey: true, title: "Ship the page", meta: "Site", lead: "3 d ago",
 		link: "file:~/org/work/acme/site/archive.org::2", restore: { file: "work/acme/site/archive.org", heading: "id:a1" } }, "it opens in Emacs and restores by how org-edit names it");
+	// Where it has a trash, TRASH follows ARCHIVED; picked, the deleted tasks, never the archived list still held.
+	assert.deepEqual(deskView(agenda, { lens: "tasks", archive: true, trash: true, now }).sections.slice(-2).map((s) => [s.id, s.label, s.pick]), [["archived", "ARCHIVED", "key:ARCHIVED"], ["trash", "TRASH", "key:TRASH"]]);
+	assert.deepEqual(deskView(agenda, { lens: "tasks", archive: true, trash: true, state: "TRASH", archived, shelf: "archive", now }).sections.map((s) => [s.label, s.more]), [["TRASH", "looking…"]]);
+	const trashed = [{ ...archived[0], file: "work/acme/site/trash.org", state: "TODO", title: "Duplicate" }];
+	const bin = deskView(agenda, { lens: "tasks", trash: true, state: "TRASH", archived: trashed, shelf: "trash", now }).sections;
+	assert.deepEqual(bin.map((s) => [s.id, s.label, s.pick]), [["trash", "TRASH · 1", "key:TRASH"]]);
+	assert.deepEqual([bin[0].rows[0].key, bin[0].rows[0].state, bin[0].rows[0].restore], ["trash|work/acme/site/trash.org|2", "TODO", { file: "work/acme/site/trash.org", heading: "id:a1" }]);
 });
 
 test("a task repeating every day has a row on each day, each with its own key", () => {
@@ -632,6 +639,8 @@ test("a change is kept with what puts it back and what makes it again, unless th
 	assert.equal(of({ ...tick, partial: true }), null);
 	assert.deepEqual(of({ action: "watch", on: true }).undo, { action: "watch", on: false, undo: true });
 	assert.deepEqual(of({ action: "archive" }, { state: "DONE" }).undo, { action: "restore", file: "work/archive.org", heading: "id:x", undo: true });
+	assert.deepEqual(of({ action: "trash" }, { state: "TODO" }).undo, { action: "restore", file: "work/trash.org", heading: "id:x", undo: true }, "a deleted task comes back from the trash");
+	assert.equal(of({ action: "trash" }, { state: "TODO" }).did, "deleted");
 	assert.equal(of({ action: "reply", text: "x" }), null);
 	assert.equal(of(done.undo), null);
 });

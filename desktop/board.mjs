@@ -167,6 +167,8 @@ const COUNT_WORDS = { PROG: "in progress", EVAL: "review", HOLD: "on hold", AUTO
  * - projects: the areas with their project counts; the projects by last change, in the area picked.
  * Where the daemon archives (OPTS.archive), the open lens ends with ARCHIVED, which picks the archived tasks (state "ARCHIVED"): the daemon's `archived` reply,
  * newest first, each row opening its heading in Emacs and carrying `restore` ({ file, heading }) for its restore button.
+ * Where it has a trash (OPTS.trash), TRASH follows, picking the deleted tasks (state "TRASH") the same way. OPTS.shelf
+ * names which of the two OPTS.archived holds ("archive" or "trash"); the other shows as still being asked.
  * OPTS: { lens: "agenda" | "tasks" | "projects", day (index into the week), state, area, query, found (the daemon's last
  * find reply), archived (its last archived reply's tasks, or null while asked), pending, user, agents (the agents
  * board, to mark tasks a session is working on), now }.
@@ -228,7 +230,7 @@ export function deskView(agenda, opts) {
 			out.sections = sections;
 		}
 	} else if (lens === "tasks") {
-		const picked = DESK_LISTS.some((l) => l[0] === o.state) || o.state === "ARCHIVED" ? o.state : "";
+		const picked = DESK_LISTS.some((l) => l[0] === o.state) || o.state === "ARCHIVED" || o.state === "TRASH" ? o.state : "";
 		const now = o.now ?? Date.now();
 		const lists = DESK_LISTS.map(([state, title, word]) => {
 			const keyword = state === "NONE" ? "" : state;
@@ -248,11 +250,12 @@ export function deskView(agenda, opts) {
 			return { state, keyword, title, word, rows };
 		});
 		out.rail = lists.map((l) => ({ id: `key:${l.state}`, kind: "key", on: l.state === picked, state: l.keyword, top: "", big: String(l.rows.length), word: l.word }));
-		if (query === "" && picked === "ARCHIVED") {
-			const tasks = Array.isArray(o.archived) ? o.archived : null;
-			const rows = (tasks ?? []).map((t) => ({ key: `archived|${t.file}|${t.line}`, task: "", state: t.state ?? "", showKey: true, title: t.title,
+		if (query === "" && (picked === "ARCHIVED" || picked === "TRASH")) {
+			const id = picked === "TRASH" ? "trash" : "archived";
+			const tasks = Array.isArray(o.archived) && (o.shelf ?? "archive") === (picked === "TRASH" ? "trash" : "archive") ? o.archived : null;
+			const rows = (tasks ?? []).map((t) => ({ key: `${id}|${t.file}|${t.line}`, task: "", state: t.state ?? "", showKey: true, title: t.title,
 				meta: t.project ?? "", lead: `${since(t.archivedAt, now)} ago`, link: `file:~/org/${t.file}::${t.line}`, restore: { file: t.file, heading: t.heading } }));
-			out.sections = [{ id: "archived", label: tasks ? `ARCHIVED · ${rows.length}` : "ARCHIVED", alert: false, more: tasks ? "close" : "looking…", pick: "key:ARCHIVED", rows }];
+			out.sections = [{ id, label: tasks ? `${picked} · ${rows.length}` : picked, alert: false, more: tasks ? "close" : "looking…", pick: `key:${picked}`, rows }];
 		} else if (query === "") {
 			out.sections = lists.filter((l) => l.rows.length > 0 && (picked === "" || l.state === picked)).map((l) => {
 				const all = picked !== "" || l.rows.length <= PREVIEW;
@@ -261,6 +264,8 @@ export function deskView(agenda, opts) {
 			});
 			// The archived tasks are a pick away, asked for only then.
 			if (picked === "" && o.archive === true) out.sections.push({ id: "archived", label: "ARCHIVED", alert: false, more: "show ›", pick: "key:ARCHIVED", rows: [] });
+			// Deleted tasks wait 30 days in the trash, a pick away too.
+			if (picked === "" && o.trash === true) out.sections.push({ id: "trash", label: "TRASH", alert: false, more: "show ›", pick: "key:TRASH", rows: [] });
 		}
 	} else {
 		const picked = AREAS.some((a) => a[0] === o.area) ? o.area : "";
@@ -1718,7 +1723,7 @@ function settledState(task) {
  * The edit that puts CHANGE back on TASK as the board shows it, or null: a state change returns to the state it left;
  * leaving AUTO for TODO or HOLD hands it to its clanker again, keeping its schedule; a handoff returns to the state it
  * came from. Leaving AUTO otherwise has no way back but a new handoff, and neither has finishing a repeating task, which
- * moves its date on. A date, a title, a tick, the watch star and an archived task go back to what they were; a reply,
+ * moves its date on. A date, a title, a tick, the watch star and an archived or deleted task go back to what they were; a reply,
  * once said, does not. UNDO marks it as one, so it is not a step of its own (history.mjs undone).
  */
 export function undoOf(change, task) {
@@ -1746,7 +1751,8 @@ export function undoOf(change, task) {
 		// A box half ticked by its children goes back only with them, which one tick cannot do.
 		case "checkbox": return change.partial ? null : Object.assign({}, change, { checked: !change.checked, undo: true });
 		case "watch": return { action: "watch", on: !change.on, undo: true };
-		case "archive": return task.file ? { action: "restore", file: task.file.replace(/[^/]*$/, "archive.org"), heading: task.id ? "id:" + task.id : (task.path ?? []).concat([task.title]).join(" / "), undo: true } : null;
+		case "archive":
+		case "trash": return task.file ? { action: "restore", file: task.file.replace(/[^/]*$/, change.action === "trash" ? "trash.org" : "archive.org"), heading: task.id ? "id:" + task.id : (task.path ?? []).concat([task.title]).join(" / "), undo: true } : null;
 	}
 	return null;
 }
@@ -1763,6 +1769,7 @@ function actWords(change) {
 		case "checkbox": return change.checked ? "a tick" : "an untick";
 		case "watch": return change.on ? "watched" : "not watched";
 		case "archive": return "archived";
+		case "trash": return "deleted";
 	}
 	return change.action;
 }

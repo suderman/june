@@ -206,10 +206,12 @@ export async function observeFollowed(org: Org, herdr: Herdr, input: FollowInput
 	}
 	let waiting = false;
 	if (task.state === "AUTO" && input.depends?.length) {
-		// A prerequisite no longer in live Org was archived, which happens only after DONE.
+		// A prerequisite no longer in live Org but in an archive was archived, which happens only after DONE. One in the
+		// trash, or gone, holds the task as the dispatcher does ("missing ID").
 		for (const id of input.depends) {
 			const prerequisite = await org.byId(id);
-			if (prerequisite !== undefined && prerequisite.state !== "DONE") waiting = true;
+			if (prerequisite !== undefined ? prerequisite.state !== "DONE" : !(await org.grep(`^\\s*:ID:\\s+${id}\\s*$`, { fixed: false, limit: 1, archives: true })).length)
+				waiting = true;
 		}
 	}
 	const worker = task.herdrSessions.filter((s) => s.host === input.host).at(-1);

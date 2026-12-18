@@ -68,7 +68,7 @@ import { createHerdrExtension, Herdr, type Run, runProcess } from "./tools/herdr
 import { openTerminal } from "./terminal.ts";
 import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
-import { archivedTasks } from "./archived.ts";
+import { monthArchives, shelvedTasks } from "./archived.ts";
 import { answerDialog } from "./answer.ts";
 import { editClanker } from "./roster.ts";
 import { deploy } from "./deploy.ts";
@@ -819,10 +819,11 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			case "archived": {
 				if (scope.orgRoot === undefined) throw new Error("No Org root to read archives from");
 				const limit = Math.max(1, Math.min(200, Math.floor(Number(request.limit ?? 50)) || 50));
-				const [tasks, agenda] = await Promise.all([archivedTasks(scope.orgRoot, limit), boards().agenda().catch(() => undefined)]);
+				const shelf = request.shelf === "trash" ? "trash" : "archive";
+				const [tasks, agenda] = await Promise.all([shelvedTasks(scope.orgRoot, `${shelf}.org`, limit), boards().agenda().catch(() => undefined)]);
 				// The project a task came from, as the boards title it.
 				const titles = new Map((agenda?.value.projects ?? []).map((p) => [p.file, p.title]));
-				return send({ type: "archived", requestId: request.requestId, tasks: tasks.map((t) => ({ ...t, project: titles.get(t.from) ?? t.category })) });
+				return send({ type: "archived", requestId: request.requestId, shelf, tasks: tasks.map((t) => ({ ...t, project: titles.get(t.from) ?? t.category })) });
 			}
 			case "answer": {
 				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("answer needs a host and terminal");
@@ -1418,7 +1419,7 @@ const servedHere = (path: string) => {
 /**
  * The document LINK names (src/document.ts). An Org file's copy here comes first, since Org syncs; any other file's on
  * HOST, where the task ran, then here, then on any other runner. A heading gone from its file is looked for in the
- * archive.org beside it, where finished tasks go.
+ * archive.org beside it, where finished tasks go, then in its month archives (archive/YYYY-MM.org).
  */
 export async function documentOn(link: string, host: string, scope: Pick<Scope, "org" | "orgRoot" | "log" | "runners" | "ownHost">): Promise<DocumentRead & { host: string; edit: string }> {
 	const own = scope.ownHost ?? "";
@@ -1438,8 +1439,11 @@ export async function documentOn(link: string, host: string, scope: Pick<Scope, 
 		if (at === own) {
 			const found = documentFile(file.path, file.search);
 			if (found?.missing !== undefined && found.format === "org") {
-				const archived = documentFile(join(dirname(file.path), "archive.org"), file.search);
-				if (archived?.line !== undefined) return here(archived);
+				// This month's archive, then each month's before it, newest first.
+				for (const shelf of [join(dirname(file.path), "archive.org"), ...(await monthArchives(dirname(file.path)))]) {
+					const archived = documentFile(shelf, file.search);
+					if (archived?.line !== undefined) return here(archived);
+				}
 			}
 			if (found !== undefined) return here(found);
 		} else if (others.includes(at)) {

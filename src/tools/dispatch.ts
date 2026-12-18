@@ -197,14 +197,14 @@ export function improveBody(complaint: string, gap: string, since: Date, host: s
 }
 
 /**
- * An agenda Org file June may write: never asana.org (rebuilt from Asana), the inbox, archives, or a file with a
+ * An agenda Org file June may write: never asana.org (rebuilt from Asana), the inbox, archives, the trash, or a file with a
  * Syncthing conflict copy beside it, and only files on the agenda, where the dispatcher and the user's phone see them.
  */
 export async function writable(org: Org, config: Config, file: string): Promise<string> {
 	const path = await org.file(file);
 	const name = basename(path);
 	const rel = org.rel(path);
-	if (name === "asana.org" || name === "inbox.org" || name === "archive.org" || /(^|\/)archive\//.test(rel) || name.includes(".sync-conflict-"))
+	if (name === "asana.org" || name === "inbox.org" || name === "archive.org" || name === "trash.org" || /(^|\/)archive\//.test(rel) || name.includes(".sync-conflict-"))
 		throw new Error(`June does not write ${rel}`);
 	const siblings = await readdir(dirname(path));
 	if (siblings.some((f) => f.startsWith(name.replace(/\.org$/, ".sync-conflict-"))))

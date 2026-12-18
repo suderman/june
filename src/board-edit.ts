@@ -36,6 +36,8 @@ export type TaskEdit =
 	| { action: "title"; title: string }
 	/** A DONE task to the archive.org beside its file (org-edit archive). */
 	| { action: "archive" }
+	/** The user's delete: a task in any state to the trash.org beside its file (org-edit trash), purged after 30 days. */
+	| { action: "trash" }
 	/** Tick or untick the checklist item on LINE of the heading as the page read it (heading line 0), at REVISION.
 	 * Putting a tick back (UNDO) takes the task's revision as the boards have it now: LINE and TEXT still have to agree. */
 	| { action: "checkbox"; line: number; text: string; checked: boolean; revision: string; undo?: boolean };
@@ -191,6 +193,8 @@ export class TaskEdits {
 					if (task.state !== "DONE") throw new Error("Only a DONE task is archived");
 					return this.#edit("archive", file, heading);
 				}
+				case "trash":
+					return this.#edit("trash", file, heading);
 				case "checkbox": {
 					const { line, text, checked } = edit;
 					const revision = edit.undo === true ? task.revision ?? "" : edit.revision;
@@ -205,10 +209,11 @@ export class TaskEdits {
 		return warning === undefined ? { text, key } : { text, key, warning };
 	}
 
-	/** The user's restore of an archived task: HEADING from FILE, an archive.org under the Org root, back to its file. */
+	/** The user's restore of an archived or trashed task: HEADING from FILE, an archive.org, archive/YYYY-MM.org or
+	 * trash.org under the Org root, back to its file. */
 	async restore(file: string, heading: string): Promise<string> {
-		if (typeof file !== "string" || !/(^|\/)archive\.org$/.test(file) || file.split("/").includes("..") || file.startsWith("/"))
-			throw new Error("restore takes an archive.org under the Org root");
+		if (typeof file !== "string" || !/(^|\/)(archive\.org|trash\.org|archive\/\d{4}-\d{2}\.org)$/.test(file) || file.split("/").includes("..") || file.startsWith("/"))
+			throw new Error("restore takes an archive.org, archive/YYYY-MM.org or trash.org under the Org root");
 		if (typeof heading !== "string" || heading.trim() === "" || /[\n\r]/.test(heading)) throw new Error("restore needs the task's heading");
 		return this.#edit("restore", join(this.#config.org.root, file), heading);
 	}

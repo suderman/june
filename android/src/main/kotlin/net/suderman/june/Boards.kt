@@ -1135,15 +1135,18 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val user = link.agents?.optString("user") ?: ""
     val now = minute()
     val q = query.trim()
-    // The archived tasks are asked for when picked, each time, so a restore or an archive elsewhere shows.
-    LaunchedEffect(pickState, lens, link.status is LinkStatus.Linked) { if (pickState == "ARCHIVED" && lens == "tasks") link.fetchArchived() }
+    // The archived or deleted tasks are asked for when picked, each time, so a restore or an archive elsewhere shows.
+    LaunchedEffect(pickState, lens, link.status is LinkStatus.Linked) {
+        if ((pickState == "ARCHIVED" || pickState == "TRASH") && lens == "tasks") link.fetchArchived(if (pickState == "TRASH") "trash" else "archive")
+    }
     @Composable
     fun viewFor(lens: String): JSONObject? {
-        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, lens, day, pickState, pickArea, q, now) {
+        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, q, now) {
             val agenda = link.agenda
             val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
                 .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now)
                 .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
+                .put("trash", link.trashSupported).put("shelf", link.archivedShelf)
             value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
         }
         return view

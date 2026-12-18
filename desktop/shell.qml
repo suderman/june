@@ -1346,16 +1346,20 @@ ShellRoot {
     const id = rid();
     if (send({ op: "find", requestId: id, query: query })) findPendingId = id;
   }
-  // The desk's archived tasks (src/archived.ts), asked for when its ARCHIVED is picked: null while asked; and restores.
+  // The desk's archived or deleted tasks (src/archived.ts), from the shelf its ARCHIVED or TRASH pick asked for: null
+  // while asked; and restores.
   readonly property bool archiveSupported: linked && (features ?? []).indexOf("archive") >= 0
+  readonly property bool trashSupported: linked && (features ?? []).indexOf("trash") >= 0
   property var archived: null
+  property string archivedShelf: "archive"
   property string archivedPendingId: ""
   property var restoreAsks: ({})
-  function fetchArchived() {
-    if (!archiveSupported) { archived = []; return; }
+  function fetchArchived(shelf) {
+    archivedShelf = shelf === "trash" ? "trash" : "archive";
+    if (archivedShelf === "trash" ? !trashSupported : !archiveSupported) { archived = []; return; }
     archived = null;
     const id = rid();
-    if (send({ op: "archived", requestId: id })) archivedPendingId = id;
+    if (send({ op: "archived", requestId: id, shelf: archivedShelf })) archivedPendingId = id;
   }
   function restoreTask(file, heading) {
     if (!archiveSupported) { say("restoring needs a connection to a newer June"); return false; }
@@ -1676,7 +1680,7 @@ ShellRoot {
     if ((reply.type === "unarchive" || reply.type === "error") && reply.requestId !== undefined && restoreAsks[reply.requestId]) {
       const a = Object.assign({}, restoreAsks); delete a[reply.requestId]; restoreAsks = a;
       if (reply.type === "error") say(reply.message || "restore failed");
-      else { say("restored: " + String(reply.text ?? "").replace(/^\*+\s+(?:(?:TODO|AUTO|PROG|EVAL|HOLD|DONE)\s+)?/, "")); fetchArchived(); }
+      else { say("restored: " + String(reply.text ?? "").replace(/^\*+\s+(?:(?:TODO|AUTO|PROG|EVAL|HOLD|DONE)\s+)?/, "")); fetchArchived(archivedShelf); }
       return;
     }
     if (reply.type === "find" && reply.requestId === findPendingId) { findPendingId = ""; found = { query: reply.query, results: reply.results ?? [], more: reply.more === true }; return; }
@@ -2420,7 +2424,9 @@ ShellRoot {
             onFind: query => root.findTasks(query)
             archived: root.archived
             archive: root.archiveSupported
-            onWantArchived: root.fetchArchived()
+            trash: root.trashSupported
+            shelf: root.archivedShelf
+            onWantArchived: shelf => root.fetchArchived(shelf)
             onRestore: (file, heading) => root.restoreTask(file, heading)
             onCapture: (text, where) => root.captureTask(text, where)
             pending: root.pendingEdits
@@ -2680,7 +2686,9 @@ ShellRoot {
           onFind: query => root.findTasks(query)
           archived: root.archived
           archive: root.archiveSupported
-          onWantArchived: root.fetchArchived()
+          trash: root.trashSupported
+          shelf: root.archivedShelf
+          onWantArchived: shelf => root.fetchArchived(shelf)
           onRestore: (file, heading) => root.restoreTask(file, heading)
           onCapture: (text, where) => root.captureTask(text, where)
     pending: root.pendingEdits

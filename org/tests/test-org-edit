@@ -813,6 +813,130 @@ check "restore returns a nested task under its old parent" bash -c "awk '/^\* Pa
 out=$(run restore "$live_file" id:arch-1)
 check "restore takes only from an archive.org" has "$out" "restore takes a task from an archive.org"
 
+# The user's delete: a task in any state to the trash.org beside its file, never one whose worker is running.
+trash_file="$HOME/org/work/acme/site/trash.org"
+cat >>"$live_file" <<'EOF'
+* TODO Made by mistake
+:PROPERTIES:
+:ID:       trash-1
+:END:
+** HOLD Its step
+* PROG Running work :auto:
+:PROPERTIES:
+:ID:       trash-2
+:END:
+* Holder
+** PROG Running child :auto:
+EOF
+cp "$live_file" "$fixture/trash-before"
+out=$(run trash "$live_file" id:trash-2)
+check "trash refuses a task whose worker is running" has "$out" "Running work has a worker running; stop it first"
+out=$(run trash "$live_file" Holder)
+check "trash refuses a task with a running worker under it" has "$out" "Running child has a worker running"
+check "refused trash writes nothing" bash -c "cmp -s '$live_file' '$fixture/trash-before' && [ ! -e '$trash_file' ]"
+out=$(run trash "$live_file" id:trash-1)
+check "trash prints the heading" has "$out" '^\* TODO Made by mistake'
+check "trash moves an open task, state and subtree kept, to trash.org with Org's context" bash -c "! grep -q 'Made by mistake' '$live_file' && grep -q '^\* TODO Made by mistake$' '$trash_file' && grep -q '^\*\* HOLD Its step$' '$trash_file' && grep -q '^:ARCHIVE_TIME:' '$trash_file' && grep -q '^:ARCHIVE_FILE: ~/org/work/acme/site/site.org$' '$trash_file'"
+out=$(run trash "$trash_file" id:trash-1)
+check "trash refuses a trash.org" has "$out" "not a writable live Org file"
+out=$(run archive "$live_file" id:trash-2)
+check "archive still refuses what is not DONE" has "$out" "only a DONE task is archived"
+out=$(run restore "$trash_file" id:trash-1)
+check "restore takes a task back from the trash" bash -c "grep -q '^\* TODO Made by mistake$' '$live_file' && grep -q '^\*\* HOLD Its step$' '$live_file'"
+check "a trash.org left empty goes" test ! -e "$trash_file"
+
+# Nightly upkeep: archive.org keeps this month; earlier months go to archive/YYYY-MM.org, made only when needed.
+mkdir -p "$HOME/org/work/acme/rot" "$HOME/org/work/acme/rot/archive/2026-09-17-old-task" "$HOME/org/.hidden"
+rot="$HOME/org/work/acme/rot"
+this_month=$(date +%Y-%m)
+printf '* TODO Rot\n' >"$rot/rot.org"
+cat >"$rot/archive.org" <<EOF
+#+STARTUP: overview
+
+* DONE October one
+:PROPERTIES:
+:ID:       rot-1
+:ARCHIVE_TIME: 2026-10-30 Fri 05:46
+:ARCHIVE_FILE: $rot/rot.org
+:END:
+** DONE Child archived earlier
+:PROPERTIES:
+:ARCHIVE_TIME: $this_month-01 Tue 01:00
+:END:
+* Old run log
+:PROPERTIES:
+:ARCHIVE_ID: rot-9
+:ARCHIVE_FILE: $rot/rot.org
+:END:
+- State "EVAL" from "PROG" [2026-11-03 Tue 10:00]
+- State "PROG" from "AUTO" [2026-10-02 Fri 10:00]
+* DONE November one
+:PROPERTIES:
+:ID:       rot-2
+:ARCHIVE_TIME: 2026-11-15 Sun 09:00
+:ARCHIVE_FILE: $rot/rot.org
+:END:
+* DONE This month
+:PROPERTIES:
+:ARCHIVE_TIME: $this_month-01 Tue 01:00
+:END:
+* Run log without dates
+:PROPERTIES:
+:ARCHIVE_ID: rot-8
+:END:
+EOF
+cp "$rot/archive.org" "$HOME/org/.hidden/archive.org"
+cp "$rot/archive.org" "$fixture/rot-before"
+out=$(run rotate --dry-run)
+check "rotate --dry-run names each month and moves nothing" bash -c "grep -q 'would move work/acme/rot/archive.org: 1 to archive/2026-10.org' <<<'$out' && grep -q 'would move work/acme/rot/archive.org: 2 to archive/2026-11.org' <<<'$out' && cmp -s '$rot/archive.org' '$fixture/rot-before' && [ ! -e '$rot/archive/2026-10.org' ]"
+out=$(run rotate)
+check "rotate reports the total" has "$out" "Moved 3 archived entries from before $this_month"
+check "a month file takes the entries archived in it, subtree and all" bash -c "grep -q '^\* DONE October one$' '$rot/archive/2026-10.org' && grep -q '^\*\* DONE Child archived earlier$' '$rot/archive/2026-10.org' && ! grep -q 'November' '$rot/archive/2026-10.org'"
+check "an older run log goes by its latest date" bash -c "awk '/^\*/{print}' '$rot/archive/2026-11.org' | tr '\n' '|' | grep -q '^\* Old run log|\* DONE November one|$'"
+check "archive.org keeps its preamble, this month, and what has no date" bash -c "head -1 '$rot/archive.org' | grep -q '^#+STARTUP: overview$' && awk '/^\*/{print}' '$rot/archive.org' | tr '\n' '|' | grep -q '^\* DONE This month|\* Run log without dates|$'"
+check "no file for a month with nothing in it" bash -c "ls '$rot/archive' | tr '\n' ' ' | grep -qx '2026-09-17-old-task 2026-10.org 2026-11.org '"
+check "rotate leaves hidden folders alone" cmp -s "$HOME/org/.hidden/archive.org" "$fixture/rot-before"
+check "rotate leaves the site's archive.org, all this month or restored, alone" bash -c "! [ -e '$HOME/org/work/acme/site/archive/' ]"
+cat >>"$rot/archive.org" <<EOF
+* DONE Late October
+:PROPERTIES:
+:ARCHIVE_TIME: 2026-10-31 Sat 23:00
+:END:
+EOF
+run rotate >/dev/null
+check "a later rotate adds to the month's file" bash -c "awk '/^\* /{print}' '$rot/archive/2026-10.org' | tr '\n' '|' | grep -q '^\* DONE October one|\* DONE Late October|$'"
+out=$(run restore "$rot/archive/2026-11.org" id:rot-2)
+check "restore takes a task back from a month's archive" bash -c "grep -q '^\* DONE November one$' '$rot/rot.org' && grep -q 'Old run log' '$rot/archive/2026-11.org'"
+out=$(run restore "$rot/archive/2026-10.org" id:rot-1)
+check "restore from a month file keeps the others" grep -q 'Late October' "$rot/archive/2026-10.org"
+printf '* DONE Last one\n:PROPERTIES:\n:ID:       rot-3\n:ARCHIVE_TIME: 2026-09-01 Tue 09:00\n:ARCHIVE_FILE: %s\n:END:\n' "$rot/rot.org" >"$rot/archive/2026-09.org"
+run restore "$rot/archive/2026-09.org" id:rot-3 >/dev/null
+check "a month file left empty goes" bash -c "[ ! -e '$rot/archive/2026-09.org' ] && grep -q '^\* DONE Last one$' '$rot/rot.org'"
+out=$(run restore "$rot/archive/2026-09-17-old-task/notes.org" x)
+check "restore refuses any other file in archive/" has "$out" "restore takes a task from an archive.org, archive/YYYY-MM.org or trash.org"
+
+# The trash empties itself: entries past their days go, and a trash.org left with none.
+cat >"$rot/trash.org" <<EOF
+* TODO Long gone
+:PROPERTIES:
+:ARCHIVE_TIME: 2020-01-01 Wed 09:00
+:END:
+* DONE Fresh
+:PROPERTIES:
+:ARCHIVE_TIME: $(date '+%Y-%m-%d %a %H:%M')
+:END:
+EOF
+cp "$rot/trash.org" "$HOME/org/work/acme/site/trash.org"
+sed -i '/Fresh/,$d' "$HOME/org/work/acme/site/trash.org"
+out=$(run purge 30 --dry-run)
+check "purge --dry-run lists and keeps" bash -c "grep -q 'would purge work/acme/rot/trash.org: 1' <<<'$out' && grep -q 'Long gone' '$rot/trash.org'"
+out=$(run purge 30)
+check "purge reports the total" has "$out" "Purged 2 trashed entries older than 30 days"
+check "purge keeps what is recent" bash -c "! grep -q 'Long gone' '$rot/trash.org' && grep -q '^\* DONE Fresh$' '$rot/trash.org'"
+check "a trash.org purged empty goes" test ! -e "$HOME/org/work/acme/site/trash.org"
+out=$(run purge)
+check "purge needs its days" has "$out" "usage: org-edit purge DAYS"
+
 cp "$org/edit/org-edit.el" "$org/edit/org-author.el" "$fixture/"
 # Existing command docstrings exceed Emacs's width limit; check code warnings.
 compile=$(emacs -Q --batch -L "$org/dispatch" -L "$fixture" -l "$fixture/org-edit.el" --eval "(setq byte-compile-error-on-warn t byte-compile-warnings '(not docstrings))" -f batch-byte-compile "$fixture/org-edit.el" "$fixture/org-author.el" 2>&1 | grep -v '^Loading' || true)

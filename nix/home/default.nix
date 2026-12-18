@@ -70,6 +70,24 @@ in {
         description = "When the weekly tidy runs, as systemd's OnCalendar.";
       };
     };
+    archives = {
+      enable = lib.mkEnableOption "the nightly upkeep of Org's archives and trash (org-edit rotate and purge): archive.org entries from past months move to archive/YYYY-MM.org beside it, and trash.org entries past their days go. Enable on one host only, so Syncthing sees a single writer";
+      root = lib.mkOption {
+        type = lib.types.str;
+        default = "%h/org";
+        description = "The Org tree whose archives and trash are kept. systemd specifiers (%h) expand.";
+      };
+      trashDays = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 30;
+        description = "How many days a deleted task waits in its trash.org before it goes for good.";
+      };
+      calendar = lib.mkOption {
+        type = lib.types.str;
+        default = "*-*-* 04:30";
+        description = "When the upkeep runs, as systemd's OnCalendar.";
+      };
+    };
     package = lib.mkOption {
       type = lib.types.package;
       default = wrapper;

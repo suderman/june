@@ -27,12 +27,15 @@ Item {
   readonly property string query: field.text
   property var found: null
   signal find(string query)
-  // The archived tasks (shell.qml archived), asked for when ARCHIVED is picked; whether the daemon has them at all.
+  // The archived or deleted tasks (shell.qml archived, from SHELF), asked for when ARCHIVED or TRASH is picked; whether
+  // the daemon has each at all.
   property var archived: null
   property bool archive: false
-  signal wantArchived()
+  property bool trash: false
+  property string shelf: "archive"
+  signal wantArchived(string shelf)
   signal restore(string file, string heading)
-  onPickStateChanged: if (pickState === "ARCHIVED") wantArchived()
+  onPickStateChanged: if (pickState === "ARCHIVED" || pickState === "TRASH") wantArchived(pickState === "TRASH" ? "trash" : "archive")
   signal capture(string text, string where)
   // The field gave its keys back: Escape, or a row opened from it.
   signal findLeft()
@@ -62,7 +65,7 @@ Item {
   readonly property var view: Board.deskView(board.agenda, {
     lens: board.mode, day: board.day, state: board.pickState, area: board.pickArea,
     query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now(),
-    archived: board.archived, archive: board.archive
+    archived: board.archived, archive: board.archive, trash: board.trash, shelf: board.shelf
   })
   readonly property var navItems: KeyNav.deskItems(board.view)
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""

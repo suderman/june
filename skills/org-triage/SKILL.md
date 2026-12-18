@@ -69,7 +69,7 @@ Before creating a heading, search the destination, then the live Org files
 (not archives) for the same matter:
 
 ```sh
-rg -n -i 'distinctive words' ~/org/work ~/org/life ~/org/finance/finance.org ~/org/todo.org -g '*.org' -g '!archive*'
+rg -n -i 'distinctive words' ~/org/work ~/org/life ~/org/finance/finance.org ~/org/todo.org -g '*.org' -g '!archive*' -g '!trash.org'
 ```
 
 When one exists, update it: add the new facts, dates, and source, and keep

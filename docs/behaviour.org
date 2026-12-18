@@ -73,4 +73,4 @@ June reads Org with ripgrep and writes only through =org-edit= and the dispatche
 - with =dispatch.improve= set, hand a gap the user hit in what she can do to a coding agent, with their words and the =june transcript= command for that stretch of conversation (=june_improve=);
 - close a task she created once its result is reviewed (=org_complete_task=).
 
-She never writes =asana.org=, =inbox.org=, archives, or conflict copies. The dispatcher, =org-edit=, =herdr-link=, their prompts, and the =project-org-tasks=, =org-triage=, and =org-conflicts= skills live in =org/= and =skills/=; see [[file:../org/README.org][org/README.org]].
+She never writes =asana.org=, =inbox.org=, archives, the trash, or conflict copies. The dispatcher, =org-edit=, =herdr-link=, their prompts, and the =project-org-tasks=, =org-triage=, and =org-conflicts= skills live in =org/= and =skills/=; see [[file:../org/README.org][org/README.org]].

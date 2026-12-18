@@ -232,11 +232,17 @@ export const STATE_KEY_MAP = [
 	["", "x"],
 ];
 
+/** Whether DETAIL is running dispatched work, which org-edit trash refuses until its worker stops. */
+export function trashBlocked(detail) {
+	return detail.state === "PROG" && (detail.tags ?? []).indexOf("auto") >= 0;
+}
+
 /** Returns allowed single-key state transitions for a TaskDetail page. */
 export function taskStateOptions(detail, locked) {
 	const states = Array.isArray(detail && detail.next) ? detail.next : [];
-	// A DONE task can go to its archive, by Org's own key for it.
+	// A DONE task can go to its archive, by Org's own key for it; any task to the trash, unless its worker is running.
 	const archive = !locked && detail && detail.state === "DONE" ? [{ key: "$", state: "archive", archive: true }] : [];
+	if (!locked && detail && !trashBlocked(detail)) archive.push({ key: "D", state: "trash", trash: true });
 	const out = [];
 	const used = {};
 	for (let i = 0; i < states.length; i++) {
@@ -648,7 +654,7 @@ export function helpSections(surface, column, sheet) {
 			{
 				title: "Do",
 				rows: (reading ? [["e", "open it in the Editor"], ["T", "open its own task's sheet"]] : []).concat([
-					["s", "state: its letter; $ archives a DONE one"],
+					["s", "state: its letter; $ archives a DONE one; D deletes"],
 					["D", "done & next"],
 					["b / f", "back / forward, undoing and redoing what was done"],
 					["u", "undo the last change, staying here"],

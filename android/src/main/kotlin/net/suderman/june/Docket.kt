@@ -923,6 +923,10 @@ internal fun TaskDocket(
                                 }
                                 // A DONE task goes to the archive.org beside its file; the desk's ARCHIVED list restores it.
                                 if (state == "DONE" && !locked) PressTab(if (p.console) "[archive]" else "Archive", { editor = ""; edit(JSONObject().put("action", "archive"), null) }, small = true)
+                                // Any task the user discards goes to the trash.org beside its file for 30 days; the desk's TRASH list restores it.
+                                // A running dispatched task waits for its worker to stop (org-edit trash).
+                                val running = state == "PROG" && d.optJSONArray("tags")?.let { t -> (0 until t.length()).any { t.optString(it) == "auto" } } == true
+                                if (!locked && !running) PressTab(if (p.console) "[delete]" else "Delete", { editor = ""; edit(JSONObject().put("action", "trash"), null) }, small = true)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(

@@ -784,8 +784,7 @@ heading, then id:UUID when it has an ID."
       (error "reply needs text, without headings"))
     (when (org-edit--worker-p) (error "a reply is the user's, not a coding worker's"))
     (setq file (file-truename file))
-    (when (or (member (file-name-nondirectory file) '("asana.org" "archive.org"))
-              (string-match-p "/archive/\\|\\.sync-conflict-" file))
+    (when (or (equal (file-name-nondirectory file) "asana.org") (org-dispatch-shelved-p file))
       (error "not a writable live Org file: %s" file))
     (let ((org-edit--attached nil) (saved nil))
       (unwind-protect
@@ -1027,8 +1026,8 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
         (error "scope must be prose or lists, without headings, drawers, planning or directives"))
       (setq scope (string-trim scope)))
     (setq file (file-truename file))
-    (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org" "archive.org"))
-              (string-match-p "/archive/\\|\\.sync-conflict-" file)
+    (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org"))
+              (org-dispatch-shelved-p file)
               (not (file-in-directory-p file (org-dispatch--org-root))))
       (error "not a writable live Org file: %s" file))
     (setq agenda (mapcar #'file-truename (org-dispatch--agenda-files)))
@@ -1175,8 +1174,8 @@ The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
 (defun org-edit--live-file (file)
   "FILE's true name, refusing files June must not edit and unresolved conflict copies."
   (setq file (file-truename file))
-  (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org" "archive.org"))
-            (string-match-p "/archive/\\|\\.sync-conflict-" file)
+  (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org"))
+            (org-dispatch-shelved-p file)
             (not (file-in-directory-p file (org-dispatch--org-root))))
     (error "not a writable live Org file: %s" file))
   (when (directory-files (file-name-directory file) nil
@@ -1461,112 +1460,282 @@ The org-edit script stamps the link and passes it here."
 
 ;;; Archive
 
-;; The user's archive and restore from June's desk. A DONE task moves to the archive.org beside its file, as the user's
-;; Emacs archives (`org-archive-location' "archive.org::", no file header), and back.
+;; The user's archive, trash and restore from June's desk, and the nightly upkeep of both. A DONE task moves to the
+;; archive.org beside its file, as the user's Emacs archives (`org-archive-location' "archive.org::", no file header);
+;; a task in any state the user discards moves the same way to the trash.org beside it. Each night `rotate' moves what
+;; archive.org holds from months before this one into archive/YYYY-MM.org beside it, so archive.org keeps the current
+;; month and no file grows without end; a month file exists only once something archived in that month moves into it.
+;; `purge' deletes trash entries past their days. Restore takes a task back from any of the three.
 
 (require 'org-archive)
 
 (defun org-edit--live-or-error (file)
   "Error unless FILE is a live Org file the user's desk may change."
-  (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org" "archive.org"))
-            (string-match-p "/archive/\\|\\.sync-conflict-" file)
+  (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org"))
+            (org-dispatch-shelved-p file)
             (org-edit--protected-p file))
     (error "not a writable live Org file: %s" file)))
+
+(defun org-edit--month-file-p (file)
+  "Non-nil when FILE is a month's archive, archive/YYYY-MM.org."
+  (string-match-p "/archive/[0-9]\\{4\\}-[0-9]\\{2\\}\\.org\\'" file))
+
+(defun org-edit--shelve (file heading shelf check)
+  "Move FILE HEADING to SHELF (archive.org or trash.org) beside FILE, with
+Org's ARCHIVE_ context and its state unchanged. CHECK runs at the heading
+first and errors to refuse. Prints the heading."
+  (setq file (file-truename file))
+  (org-edit--live-or-error file)
+  (let* ((org-archive-location (concat shelf "::"))
+         (org-archive-file-header-format nil)
+         (org-archive-mark-done nil)
+         (org-archive-subtree-save-file-p nil)
+         (org-loop-over-headlines-in-active-region nil)
+         (create-lockfiles t) (file-precious-flag t)
+         (target (find-file-noselect (expand-file-name shelf (file-name-directory file)) t))
+         printed)
+    (unwind-protect
+        (progn
+          (org-edit--at
+           file heading
+           (lambda ()
+             (org-back-to-heading t)
+             (funcall check)
+             (setq printed (buffer-substring-no-properties (line-beginning-position) (line-end-position)))
+             (with-current-buffer target
+               (when (and buffer-file-name (file-exists-p buffer-file-name) (not (verify-visited-file-modtime)))
+                 (error "%s changed on disk; read it again before retrying" buffer-file-name)))
+             (org-archive-subtree)
+             ;; The shelf is written first: a failed save of the file leaves the task in both, never in neither.
+             (with-current-buffer target (save-buffer)))
+           t)
+          (princ (concat printed "\n")))
+      (kill-buffer target))))
 
 (defun org-edit-archive ()
   "Move FILE HEADING, a DONE task with no open task under it, to archive.org
 beside FILE, with Org's ARCHIVE_ context. Prints the heading."
   (pcase-let ((`(,file ,heading) (org-edit--args 2 "archive FILE HEADING")))
     (when (org-edit--worker-p) (error "archiving is the user's, not a coding worker's"))
-    (setq file (file-truename file))
-    (org-edit--live-or-error file)
-    (let* ((org-archive-location "archive.org::")
-           (org-archive-file-header-format nil)
-           (org-archive-mark-done nil)
-           (org-archive-subtree-save-file-p nil)
-           (org-loop-over-headlines-in-active-region nil)
-           (create-lockfiles t) (file-precious-flag t)
-           (archive (find-file-noselect (expand-file-name "archive.org" (file-name-directory file)) t))
-           printed)
-      (unwind-protect
-          (progn
-            (org-edit--at
-             file heading
-             (lambda ()
-               (org-back-to-heading t)
-               (unless (equal (org-get-todo-state) "DONE")
-                 (error "only a DONE task is archived; this one is %s" (or (org-get-todo-state) "without a state")))
-               (let ((end (save-excursion (org-end-of-subtree t t))))
-                 (save-excursion
-                   (forward-line 1)
-                   (while (re-search-forward org-heading-regexp end t)
-                     (when (member (org-get-todo-state) org-not-done-keywords)
-                       (error "%s under it is still open; finish or move it first" (org-get-heading t t t t))))))
-               (setq printed (buffer-substring-no-properties (line-beginning-position) (line-end-position)))
-               (with-current-buffer archive
-                 (when (and buffer-file-name (file-exists-p buffer-file-name) (not (verify-visited-file-modtime)))
-                   (error "%s changed on disk; read it again before retrying" buffer-file-name)))
-               (org-archive-subtree)
-               ;; The archive is written first: a failed save of the file leaves the task in both, never in neither.
-               (with-current-buffer archive (save-buffer)))
-             t)
-            (princ (concat printed "\n")))
-        (kill-buffer archive)))))
+    (org-edit--shelve
+     file heading "archive.org"
+     (lambda ()
+       (unless (equal (org-get-todo-state) "DONE")
+         (error "only a DONE task is archived; this one is %s" (or (org-get-todo-state) "without a state")))
+       (let ((end (save-excursion (org-end-of-subtree t t))))
+         (save-excursion
+           (forward-line 1)
+           (while (re-search-forward org-heading-regexp end t)
+             (when (member (org-get-todo-state) org-not-done-keywords)
+               (error "%s under it is still open; finish or move it first" (org-get-heading t t t t))))))))))
+
+(defun org-edit-trash ()
+  "Move FILE HEADING, a task in any state, to trash.org beside FILE, with
+Org's ARCHIVE_ context: the user's delete. `org-edit purge' removes it once
+its days have passed; until then restore brings it back. Refuses a task, or
+one under it, whose dispatched worker is still running. Prints the heading."
+  (pcase-let ((`(,file ,heading) (org-edit--args 2 "trash FILE HEADING")))
+    (when (org-edit--worker-p) (error "deleting is the user's, not a coding worker's"))
+    (org-edit--shelve
+     file heading "trash.org"
+     (lambda ()
+       (let ((end (save-excursion (org-end-of-subtree t t))))
+         (save-excursion
+           (while (progn
+                    (when (and (equal (org-get-todo-state) "PROG") (member "auto" (org-get-tags nil t)))
+                      (error "%s has a worker running; stop it first" (org-get-heading t t t t)))
+                    (and (outline-next-heading) (< (point) end))))))))))
+
+(defun org-edit--shelf-home (shelf)
+  "The folder whose files SHELF holds tasks from, or nil when SHELF is not
+an archive.org, a trash.org, or a month's archive."
+  (cond ((member (file-name-nondirectory shelf) '("archive.org" "trash.org")) (file-name-directory shelf))
+        ((org-edit--month-file-p shelf) (file-name-directory (directory-file-name (file-name-directory shelf))))))
+
+(defun org-edit--save-or-drop ()
+  "Save this shelf, or delete it when it is a trash.org or month file
+left with no heading: those exist only while they hold something."
+  (if (and (or (equal (file-name-nondirectory buffer-file-name) "trash.org")
+               (org-edit--month-file-p buffer-file-name))
+           (save-excursion (goto-char (point-min)) (not (re-search-forward org-outline-regexp-bol nil t))))
+      (progn (set-buffer-modified-p nil) (delete-file buffer-file-name))
+    (save-buffer)))
 
 (defun org-edit-restore ()
-  "Move ARCHIVE HEADING, a task in an archive.org, back to the file it came
-from (its ARCHIVE_FILE, beside the archive): as the last child of its old
-parent when that is one heading there, else first after the file's preamble.
-Its ARCHIVE_ properties go; its state stays. Prints the heading."
+  "Move ARCHIVE HEADING, a task in an archive.org, a month's archive or a
+trash.org, back to the file it came from (its ARCHIVE_FILE, in the folder
+the shelf serves): as the last child of its old parent when that is one
+heading there, else first after the file's preamble. Its ARCHIVE_
+properties go; its state stays. Prints the heading."
   (pcase-let ((`(,archive ,heading) (org-edit--args 2 "restore ARCHIVE HEADING")))
     (when (org-edit--worker-p) (error "restoring is the user's, not a coding worker's"))
     (setq archive (file-truename archive))
-    (unless (and (equal (file-name-nondirectory archive) "archive.org") (file-regular-p archive))
-      (error "restore takes a task from an archive.org"))
-    (let ((buffer (find-file-noselect archive t)) (create-lockfiles t) (file-precious-flag t) printed)
-      (unwind-protect
-          (with-current-buffer buffer
-            (org-mode)
-            (let ((found (org-edit--headings heading)))
-              (cond ((null found) (error "no heading %S in %s" heading archive))
-                    ((cdr found) (error "%d headings %S in %s; give its id:" (length found) heading archive)))
-              (goto-char (car found))
-              (org-back-to-heading t)
-              (let* ((from (org-entry-get nil "ARCHIVE_FILE"))
-                     (olpath (org-entry-get nil "ARCHIVE_OLPATH"))
-                     (beg (point)))
-                (unless (and from (file-regular-p from)) (error "the file it came from, %s, is gone" (or from "unnamed")))
-                (setq from (file-truename from))
-                (unless (file-equal-p (file-name-directory from) (file-name-directory archive))
-                  (error "%s is not beside %s" from archive))
-                (org-edit--live-or-error from)
-                (dolist (p '("ARCHIVE_TIME" "ARCHIVE_FILE" "ARCHIVE_OLPATH" "ARCHIVE_CATEGORY" "ARCHIVE_TODO" "ARCHIVE_ITAGS"))
-                  (org-entry-delete nil p))
-                (setq printed (buffer-substring-no-properties (line-beginning-position) (line-end-position)))
-                (let* ((end (save-excursion (org-end-of-subtree t t) (point)))
-                       (tree (let ((text (buffer-substring-no-properties beg end)))
-                               (if (string-suffix-p "\n" text) text (concat text "\n"))))
-                       (live (find-file-noselect from t)))
+    (let ((home (org-edit--shelf-home archive)))
+      (unless (and home (file-regular-p archive))
+        (error "restore takes a task from an archive.org, archive/YYYY-MM.org or trash.org"))
+      (let ((buffer (find-file-noselect archive t)) (create-lockfiles t) (file-precious-flag t) printed)
+        (unwind-protect
+            (with-current-buffer buffer
+              (org-mode)
+              (let ((found (org-edit--headings heading)))
+                (cond ((null found) (error "no heading %S in %s" heading archive))
+                      ((cdr found) (error "%d headings %S in %s; give its id:" (length found) heading archive)))
+                (goto-char (car found))
+                (org-back-to-heading t)
+                (let* ((from (org-entry-get nil "ARCHIVE_FILE"))
+                       (olpath (org-entry-get nil "ARCHIVE_OLPATH"))
+                       (beg (point)))
+                  (unless (and from (file-regular-p from)) (error "the file it came from, %s, is gone" (or from "unnamed")))
+                  (setq from (file-truename from))
+                  (unless (file-equal-p (file-name-directory from) home)
+                    (error "%s is not one of the files %s holds" from archive))
+                  (org-edit--live-or-error from)
+                  (dolist (p '("ARCHIVE_TIME" "ARCHIVE_FILE" "ARCHIVE_OLPATH" "ARCHIVE_CATEGORY" "ARCHIVE_TODO" "ARCHIVE_ITAGS"))
+                    (org-entry-delete nil p))
+                  (setq printed (buffer-substring-no-properties (line-beginning-position) (line-end-position)))
+                  (let* ((end (save-excursion (org-end-of-subtree t t) (point)))
+                         (tree (let ((text (buffer-substring-no-properties beg end)))
+                                 (if (string-suffix-p "\n" text) text (concat text "\n"))))
+                         (live (find-file-noselect from t)))
+                    (unwind-protect
+                        (with-current-buffer live
+                          (org-mode)
+                          (let* ((parent (and olpath (not (string-empty-p olpath))
+                                              (ignore-errors (org-find-olp (split-string olpath "/") t))))
+                                 (level (if parent (1+ (save-excursion (goto-char parent) (org-current-level))) 1)))
+                            (goto-char (if parent
+                                           (save-excursion (goto-char parent) (org-end-of-subtree t t) (point))
+                                         (save-excursion (goto-char (point-min))
+                                                         (if (re-search-forward org-outline-regexp-bol nil t)
+                                                             (line-beginning-position) (point-max)))))
+                            (unless (bolp) (insert "\n"))
+                            (org-paste-subtree level tree))
+                          ;; The live file first: a failed save of the shelf leaves the task in both, never in neither.
+                          (save-buffer))
+                      (kill-buffer live))
+                    (delete-region beg end)
+                    (org-edit--save-or-drop))))
+              (princ (concat printed "\n")))
+          (kill-buffer buffer))))))
+
+(defun org-edit--shelves (root name)
+  "Every NAME under ROOT, outside hidden and archive/ folders and conflict copies."
+  (seq-remove (lambda (file) (string-search ".sync-conflict-" file))
+              (directory-files-recursively
+               root (concat "\\`" (regexp-quote name) "\\'") nil
+               (lambda (dir)
+                 (let ((name (file-name-nondirectory (directory-file-name dir))))
+                   (not (or (string-prefix-p "." name) (equal name "archive"))))))))
+
+(defun org-edit--entries ()
+  "This buffer's text as (PREAMBLE . ENTRIES), each entry a first-level
+subtree as (TEXT . TIME): TIME is its own ARCHIVE_TIME, or for an older run
+log without one the latest inactive date in it, or nil."
+  (save-excursion
+    (goto-char (point-min))
+    (let* ((top "^\\* ")
+           (start (if (re-search-forward top nil t) (match-beginning 0) (point-max)))
+           (preamble (buffer-substring-no-properties (point-min) start))
+           entries)
+      (goto-char start)
+      (while (< (point) (point-max))
+        (let* ((beg (point))
+               (end (save-excursion (forward-line 1) (if (re-search-forward top nil t) (match-beginning 0) (point-max))))
+               (own (save-excursion (forward-line 1) (if (re-search-forward "^\\*+ " end t) (match-beginning 0) end)))
+               (time (save-excursion
+                       (if (re-search-forward "^[ \t]*:ARCHIVE_TIME:[ \t]*\\(.+?\\)[ \t]*$" own t)
+                           (match-string-no-properties 1)
+                         (let (latest)
+                           (while (re-search-forward "\\[\\([0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}[^]\n]*\\)\\]" end t)
+                             (let ((found (match-string-no-properties 1)))
+                               (when (or (null latest) (string< latest found)) (setq latest found))))
+                           (and latest (string-match-p ":ARCHIVE_ID:" (buffer-substring-no-properties beg own)) latest))))))
+          (push (cons (buffer-substring-no-properties beg end) time) entries)
+          (goto-char end)))
+      (cons preamble (nreverse entries)))))
+
+(defun org-edit--rewrite (file preamble entries)
+  "Write PREAMBLE and the texts of ENTRIES to FILE."
+  (let ((buffer (find-file-noselect file t)) (create-lockfiles t) (file-precious-flag t))
+    (unwind-protect
+        (with-current-buffer buffer
+          (erase-buffer)
+          (insert preamble (mapconcat #'car entries ""))
+          (save-buffer))
+      (kill-buffer buffer))))
+
+(defun org-edit--maintenance-args (usage)
+  "(DRY-RUN ROOT . REST) from the command line, for USAGE."
+  (let* ((args (prog1 command-line-args-left (setq command-line-args-left nil)))
+         (dry (and (member "--dry-run" args) t))
+         (args (remove "--dry-run" args)))
+    (when (member "" args) (error "usage: org-edit %s" usage))
+    (list dry args)))
+
+(defun org-edit-rotate ()
+  "Move each archive.org entry archived before this month into the
+archive/YYYY-MM.org of its month beside it, creating that file only for
+an entry to put in it. With --dry-run, only print what would move. ROOT
+defaults to the Org root."
+  (pcase-let* ((`(,dry ,args) (org-edit--maintenance-args "rotate [--dry-run] [ROOT]"))
+               (root (file-name-as-directory (expand-file-name (or (car args) (org-dispatch--org-root)))))
+               (month (format-time-string "%Y-%m"))
+               (moved 0))
+    (when (cdr args) (error "usage: org-edit rotate [--dry-run] [ROOT]"))
+    (dolist (file (org-edit--shelves root "archive.org"))
+      (pcase-let* ((`(,preamble . ,entries) (with-temp-buffer (insert-file-contents file) (org-edit--entries)))
+                   (groups nil) (kept nil))
+        (dolist (entry entries)
+          (let ((key (and (cdr entry) (string-match "\\`\\([0-9]\\{4\\}-[0-9]\\{2\\}\\)" (cdr entry))
+                          (match-string 1 (cdr entry)))))
+            (if (and key (string< key month))
+                (push entry (alist-get key groups nil nil #'equal))
+              (push entry kept))))
+        (when groups
+          (setq groups (sort groups (lambda (a b) (string< (car a) (car b)))))
+          (dolist (group groups)
+            (let ((target (expand-file-name (format "archive/%s.org" (car group)) (file-name-directory file)))
+                  (texts (nreverse (cdr group))))
+              (setq moved (+ moved (length texts)))
+              (princ (format "%s%s: %d to archive/%s.org\n" (if dry "would move " "") (file-relative-name file root)
+                             (length texts) (car group)))
+              ;; The month files are written first: a failure leaves entries in both, never in neither.
+              (unless dry
+                (make-directory (file-name-directory target) t)
+                (let ((buffer (find-file-noselect target t)) (create-lockfiles t) (file-precious-flag t))
                   (unwind-protect
-                      (with-current-buffer live
-                        (org-mode)
-                        (let* ((parent (and olpath (not (string-empty-p olpath))
-                                            (ignore-errors (org-find-olp (split-string olpath "/") t))))
-                               (level (if parent (1+ (save-excursion (goto-char parent) (org-current-level))) 1)))
-                          (goto-char (if parent
-                                         (save-excursion (goto-char parent) (org-end-of-subtree t t) (point))
-                                       (save-excursion (goto-char (point-min))
-                                                       (if (re-search-forward org-outline-regexp-bol nil t)
-                                                           (line-beginning-position) (point-max)))))
-                          (unless (bolp) (insert "\n"))
-                          (org-paste-subtree level tree))
-                        ;; The live file first: a failed save of the archive leaves the task in both, never in neither.
+                      (with-current-buffer buffer
+                        (goto-char (point-max))
+                        (unless (or (bobp) (bolp)) (insert "\n"))
+                        (insert (mapconcat #'car texts ""))
                         (save-buffer))
-                    (kill-buffer live))
-                  (delete-region beg end)
-                  (save-buffer))))
-            (princ (concat printed "\n")))
-        (kill-buffer buffer)))))
+                    (kill-buffer buffer))))))
+          (unless dry (org-edit--rewrite file preamble (nreverse kept))))))
+    (princ (format "%s %d archived entries from before %s\n" (if dry "Would move" "Moved") moved month))))
+
+(defun org-edit-purge ()
+  "Delete trash.org entries trashed more than DAYS days ago, and a trash.org
+left with none. With --dry-run, only print what would go. ROOT defaults to
+the Org root."
+  (pcase-let* ((`(,dry ,args) (org-edit--maintenance-args "purge DAYS [--dry-run] [ROOT]"))
+               (days (and (car args) (string-match-p "\\`[0-9]+\\'" (car args)) (string-to-number (car args))))
+               (root (file-name-as-directory (expand-file-name (or (cadr args) (org-dispatch--org-root)))))
+               (purged 0))
+    (unless (and days (null (cddr args))) (error "usage: org-edit purge DAYS [--dry-run] [ROOT]"))
+    (let ((cutoff (time-subtract nil (days-to-time days))))
+      (dolist (file (org-edit--shelves root "trash.org"))
+        (pcase-let* ((`(,preamble . ,entries) (with-temp-buffer (insert-file-contents file) (org-edit--entries)))
+                     (kept (seq-remove (lambda (entry)
+                                         (and (cdr entry)
+                                              (time-less-p (org-time-string-to-time (cdr entry)) cutoff)))
+                                       entries))
+                     (gone (- (length entries) (length kept))))
+          (when (> gone 0)
+            (setq purged (+ purged gone))
+            (princ (format "%s%s: %d\n" (if dry "would purge " "") (file-relative-name file root) gone))
+            (unless dry
+              (if kept (org-edit--rewrite file preamble kept) (delete-file file)))))))
+    (princ (format "%s %d trashed entries older than %d days\n" (if dry "Would purge" "Purged") purged days))))
 
 (require 'org-author)
 

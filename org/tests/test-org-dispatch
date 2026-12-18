@@ -270,6 +270,7 @@ check "finish removes the run's SESSIONS drawer" bash -c "! grep -q '^:SESSIONS:
 check "finish keeps ORG_DISPATCH_LOG_KEEP entries" bash -c "[[ \$(grep -c '^- State \"DONE\"' '$repeat_file') -eq 2 ]]"
 check "finish archives the oldest entry" line "$ORG_DISPATCH_ROOT/archive.org" "^  First run.$"
 check "the archive names the task" line "$ORG_DISPATCH_ROOT/archive.org" "^:ARCHIVE_ID: 00000000-0000-0000-0000-000000000005$"
+check "the run log carries its last write, so it rotates by month" line "$ORG_DISPATCH_ROOT/archive.org" "^:ARCHIVE_TIME: [0-9]\{4\}-[0-9][0-9]-[0-9][0-9] [A-Z][a-z][a-z] [0-9][0-9]:[0-9][0-9]$"
 check "a repeat's run is its one LOGBOOK entry, with no report in its drawer" lacks "$(<"$repeat_file")" '^:\(HEADLINE[A-Z_]*\|DISPATCH_FINISH\):'
 check "a repeat logs no second entry for its headline" lacks "$(<"$repeat_file")" "Checked again"
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "

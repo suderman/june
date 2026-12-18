@@ -147,7 +147,8 @@ export function herdrLinks(text: string) {
 	}));
 }
 
-const EXCLUDE = ["!archive.org", "!**/archive/**", "!*.sync-conflict-*", "!**/.stversions/**"];
+// trash.org holds discarded tasks, which no search, archived or not, should find.
+const EXCLUDE = ["!archive.org", "!**/archive/**", "!trash.org", "!*.sync-conflict-*", "!**/.stversions/**"];
 
 /** The longest subtree a task page reads, in characters. */
 export const PAGE_LIMIT = 400_000;

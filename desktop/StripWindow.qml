@@ -609,7 +609,9 @@ FloatingWindow {
       onFind: query => win.shell.findTasks(query)
       archived: win.shell.archived
       archive: win.shell.archiveSupported
-      onWantArchived: win.shell.fetchArchived()
+      trash: win.shell.trashSupported
+      shelf: win.shell.archivedShelf
+      onWantArchived: shelf => win.shell.fetchArchived(shelf)
       onRestore: (file, heading) => win.shell.restoreTask(file, heading)
       onCapture: (text, where) => win.shell.captureTask(text, where)
       onFindLeft: win.findDone()
@@ -846,7 +848,9 @@ FloatingWindow {
     onFind: query => win.shell.findTasks(query)
     archived: win.shell.archived
     archive: win.shell.archiveSupported
-    onWantArchived: win.shell.fetchArchived()
+    trash: win.shell.trashSupported
+    shelf: win.shell.archivedShelf
+    onWantArchived: shelf => win.shell.fetchArchived(shelf)
     onRestore: (file, heading) => win.shell.restoreTask(file, heading)
     onCapture: (text, where) => win.shell.captureTask(text, where)
     onFindLeft: win.findDone()

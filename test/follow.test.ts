@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { defineExtension } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createDispatchExtension, improveBody } from "../src/tools/dispatch.ts";
-import { createFollowTask, decide, follow, FOLLOW_DEFAULTS, progressDue } from "../src/tools/follow.ts";
+import { createFollowTask, decide, follow, FOLLOW_DEFAULTS, observeFollowed, progressDue } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { createOrgExtension, minute, Org } from "../src/tools/org.ts";
 import { ask, openTestDaemon, orgFixture, orgReport, tempDir, testConfig, until, hcStatus } from "./helpers.ts";
@@ -932,4 +932,20 @@ test("following survives a daemon restart", async (t) => {
 	const reports = (await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow");
 	assert.equal(reports.length, 1);
 	assert.match(JSON.stringify(reports[0]!.data), /is now DONE/);
+});
+
+test("a prerequisite in a month archive counts as done; one in the trash holds the task, as the dispatcher's missing ID does", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const root = join(tmp.dir, "org");
+	await mkdir(join(root, "archive"), { recursive: true });
+	const [own, archived, trashed] = ["cccccccc-0000-5000-a000-000000000001", "cccccccc-0000-5000-a000-000000000002", "cccccccc-0000-5000-a000-000000000003"];
+	await writeFile(join(root, "work.org"), `* AUTO Show scores\n:PROPERTIES:\n:ID: ${own}\n:END:\n`);
+	await writeFile(join(root, "archive/2026-11.org"), `* DONE Build the API\n:PROPERTIES:\n:ID: ${archived}\n:ARCHIVE_TIME: 2026-11-02 Mon 09:00\n:END:\n`);
+	await writeFile(join(root, "trash.org"), `* DONE Duplicate API\n:PROPERTIES:\n:ID: ${trashed}\n:ARCHIVE_TIME: 2026-12-02 Wed 09:00\n:END:\n`);
+	const org = new Org(root);
+	const herdr = new Herdr(testConfig(tmp.dir).herdr, async () => "{}");
+	const seen = (depends: string[]) => observeFollowed(org, herdr, { id: own, title: "Show scores", host: "kit", queuedAt: 0, depends });
+	assert.equal((await seen([archived])).waiting, undefined);
+	assert.equal((await seen([archived, trashed])).waiting, true);
 });

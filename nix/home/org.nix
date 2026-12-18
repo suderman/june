@@ -140,6 +140,30 @@ in {
       Install.WantedBy = ["timers.target"];
     };
 
+    # One host keeps Org's archives in months and empties the trash nightly (org-edit rotate and purge), under the
+    # dispatcher's lock, waiting for it rather than skipping a night.
+    systemd.user.services.org-archives = lib.mkIf cfg.archives.enable {
+      Unit.Description = "Rotate Org archives by month and purge old trash";
+      Service = {
+        Type = "oneshot";
+        Nice = 10;
+        Environment = ["ORG_EDIT_WAIT=900"];
+        ExecStart = [
+          "${lib.getExe orgEdit} rotate ${cfg.archives.root}"
+          "${lib.getExe orgEdit} purge ${toString cfg.archives.trashDays} ${cfg.archives.root}"
+        ];
+      };
+    };
+
+    systemd.user.timers.org-archives = lib.mkIf cfg.archives.enable {
+      Unit.Description = "Rotate Org archives and purge old trash nightly";
+      Timer = {
+        OnCalendar = cfg.archives.calendar;
+        Persistent = true;
+      };
+      Install.WantedBy = ["timers.target"];
+    };
+
     # The host runner owns the host's dispatcher passes in place of the timer. While it holds its lock, a pass started
     # any other way skips, so a timer left from the generation before never makes a second dispatcher.
     systemd.user.services.june-host = lib.mkIf cfg.host.enable {

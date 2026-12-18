@@ -923,9 +923,10 @@ READ-ONLY leaves the cache alone."
   (when (and (not read-only) (cdr org-dispatch--agenda-memo))
     (org-dispatch--write-agenda-cache (cadr org-dispatch--agenda-memo))
     (setcdr org-dispatch--agenda-memo nil))
+  ;; A trash.org in an agenda folder holds discarded tasks, which nothing should list or run.
   (seq-filter (lambda (file)
                 (and (file-regular-p file)
-                     (not (string-search ".sync-conflict-" file))))
+                     (not (org-dispatch-shelved-p file))))
               (car org-dispatch--agenda-memo)))
 
 (defun org-dispatch--write-agenda-cache (files)
@@ -976,11 +977,17 @@ written to the cache, or nil when the config failed to load."
                org-dispatch-root "\\.org\\'" nil
                (lambda (dir) (not (string-prefix-p "." (file-name-nondirectory dir))))))))))
 
+(defun org-dispatch-shelved-p (file)
+  "Non-nil when FILE holds no live tasks: an archive.org, a trash.org,
+anything in an archive/ folder (such as the month files archive.org
+rotates into), or a Syncthing conflict copy."
+  (or (member (file-name-nondirectory file) '("archive.org" "trash.org"))
+      (string-match-p "/archive/\\|\\.sync-conflict-" file)))
+
 (defun org-dispatch--files (&optional agenda)
   "Live AGENDA files, or Jon's agenda files, with an AUTO heading."
   (seq-filter (lambda (file)
-                (and (not (equal (file-name-nondirectory file) "archive.org"))
-                     (not (string-match-p "/archive/" file))
+                (and (not (org-dispatch-shelved-p file))
                      (with-temp-buffer
                        (insert-file-contents file)
                        (re-search-forward "^\\*+ AUTO " nil t))))
@@ -1201,7 +1208,9 @@ with NOTE, moving the :SESSIONS: links into it, then trim the log."
               (unless (bolp) (insert "\n"))
               (insert (format "\n* %s run log\n:PROPERTIES:\n:ARCHIVE_ID: %s\n%s:END:\n"
                               heading id properties))
-              (forward-line -1)))
+              (forward-line -1))
+            ;; Its last write: `org-edit rotate' moves it to that month's file once the month ends.
+            (org-entry-put nil "ARCHIVE_TIME" (format-time-string "%Y-%m-%d %a %H:%M")))
           (org-end-of-meta-data)
           (insert text)
           (save-buffer))

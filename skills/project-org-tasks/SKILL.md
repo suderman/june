@@ -199,17 +199,28 @@ describing where it is:
 ## Archives
 
 Finished subtrees move to the `archive.org` beside their Org file, and finished
-files and directories to a sibling `archive/` directory, which may hold year or
-month subdirectories or yearly Org files. A nightly job on bot archives `DONE`
-headings 7 days after their `CLOSED` date. The Agenda and Jon's phone app
+files and directories to a sibling `archive/` directory. A nightly job on bot
+archives `DONE` headings 7 days after their `CLOSED` date. `archive.org` holds
+the current month: each night `org-edit rotate` moves entries archived in an
+earlier month to `archive/YYYY-MM.org` beside it, a file that exists only once
+something from that month is in it. Older `archive/` directories may hold year
+or month subdirectories or other Org files. The Agenda and Jon's phone app
 ignore archives, but their history still matters.
+
+A `trash.org` beside an Org file holds tasks Jon deleted, in any state:
+mistakes, duplicates, and work dropped with nothing worth keeping. A nightly
+`org-edit purge` deletes each entry 30 days after it was trashed. It is not
+history: never search it for context, and never restore from it unless Jon
+asks. Cancelled or superseded work worth remembering is closed `DONE` with a
+note saying why, and archived as usual.
 
 - When a task refers to earlier work, decisions, or files that are not in the
   live file, search the archives before concluding the context is missing or
   asking Jon: the task file's directory first, then each parent up to `~/org`.
   Search with `rg` rather than reading whole archives.
 - Say in the thread when archived context informed the work, and link to it.
-- Never edit archived entries. Do not archive tasks yourself unless Jon asks.
+- Never edit archived or trashed entries. Do not archive or trash tasks
+  yourself unless Jon asks.
 
 ## Working with supplied material
 
