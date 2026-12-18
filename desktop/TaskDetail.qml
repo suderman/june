@@ -2478,8 +2478,9 @@ Item {
             Words { anchors.verticalCenter: parent.verticalCenter; role: "label"; text: page.thread?.who ?? ""; color: Theme.pageInk }
             Words { anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: row.modelData.ago; color: Theme.muted }
           }
+          // A message of pictures alone has no bubble, only them.
           Item {
-            visible: !row.work && !row.folded
+            visible: !row.work && !row.folded && !(row.you && row.modelData.text === "")
             width: parent.width
             height: textClip.height + (row.you ? 18 : 4)
             readonly property real most: row.you ? parent.width * 0.8 : parent.width

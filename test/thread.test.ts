@@ -44,6 +44,28 @@ test("a Claude thread keeps the user's words and the agent's, folding tools and 
 	]);
 });
 
+test("the pictures the user sent Claude are its kept copies, and a copy gone stays a word", () => {
+	const user = (text: string, n: number) => j({ type: "user", timestamp: T, message: { content: [{ type: "text", text }, ...Array.from({ length: n }, () => ({ type: "image", source: { media_type: "image/jpeg", data: "" } }))] } });
+	const out = [
+		head(`/h/.claude/projects/p/${CLAUDE}.jsonl`),
+		`== pictures /tmp/claude-1000/p/${CLAUDE}/images 2.jpg 3.png 9.txt`,
+		user("[Image #2] logged in", 1),
+		user("[Image #3]", 1),
+		user("[Image #4] [Image #2] gone and one kept", 2),
+		j({ type: "attachment", timestamp: T, attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "[Image #3] queued" }, { type: "image", source: { data: "" } }] } }),
+		user("I typed [Image #2] myself", 0),
+	].join("\n");
+	const dir = `/tmp/claude-1000/p/${CLAUDE}/images`;
+	const at = Date.parse(T);
+	assert.deepEqual(parseThread("claude", out).items, [
+		{ kind: "you", text: "logged in", at, pictures: [`${dir}/2.jpg`] },
+		{ kind: "you", text: "", at, pictures: [`${dir}/3.png`] },
+		{ kind: "you", text: "gone and one kept\n\n[a picture]", at, pictures: [`${dir}/2.jpg`] },
+		{ kind: "you", text: "queued", at, pictures: [`${dir}/3.png`] },
+		{ kind: "you", text: "I typed myself", at },
+	]);
+});
+
 test("a Codex thread takes messages and tool calls, its final answers marked, its injected context left out", () => {
 	const msg = (role: string, text: string, phase?: string) =>
 		j({ timestamp: T, type: "response_item", payload: { type: "message", id: `m-${text}`, role, ...(phase ? { phase } : {}), content: [{ type: role === "user" ? "input_text" : "output_text", text }] } });
@@ -128,6 +150,15 @@ test("the thread script finds a session in an account folder and sends only the 
 	const some = parseThread("claude", run(threadArgs("claude", CLAUDE, undefined, 1500, 100_000)!), 1500, 100_000);
 	assert.deepEqual([some.items.length, some.earlier], [3, true], "the line cut by what is sent stays out");
 	assert.equal(run(threadArgs("claude", "not-a-session", undefined)!).trim(), "== none");
+	// The pictures Claude kept, by their number beside the session, are shown in the user's words' place.
+	const uid = execFileSync("id", ["-u"], { encoding: "utf8" }).trim();
+	const images = join(home, "tmp", `claude-${uid}`, "p", CLAUDE, "images");
+	await mkdir(images, { recursive: true });
+	await writeFile(join(images, "2.jpg"), "jpeg");
+	await writeFile(join(images, "notes.txt"), "");
+	const shown = execFileSync("sh", ["-c", THREAD_SCRIPT, "sh", ...threadArgs("claude", CLAUDE, undefined, 4000, 100_000)!], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, TMPDIR: join(home, "tmp") } });
+	assert.match(shown.split("\n")[1]!, /^== pictures \/.*\/images 2\.jpg notes\.txt$/);
+	assert.equal(parseThread("claude", shown, 4000, 100_000).items.find((i) => i.kind === "you" && i.text === "Look"), undefined, "a picture without its marker stays a word");
 	assert.equal(threadArgs("hermes", CLAUDE, undefined), undefined);
 	assert.deepEqual(threadArgs("pi", "$(touch x)", -1, 5), ["pi", "-", "0", "1000", "1000"]);
 });

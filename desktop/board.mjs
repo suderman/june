@@ -987,6 +987,13 @@ export function threadHtml(text, edge) {
  * a "show earlier" control; EARLIER says the session has turns before what was read. With LINED the turn still going
  * is left out: the live line (liveLine) stands for it.
  */
+/** A picture the user sent Claude by its number there ("Image #2", as the terminal named it), else its file's name. */
+const pictureName = (path) => {
+	const name = path.slice(path.lastIndexOf("/") + 1);
+	const n = /^(\d+)\.\w+$/.exec(name);
+	return n ? `Image #${n[1]}` : name;
+};
+
 export function threadRows(thread, now, show, lined) {
 	const items = Array.isArray(thread?.items) ? thread.items : [];
 	const ago = (at) => (Number.isFinite(at) ? agoWords(at, now ?? Date.now()) : "");
@@ -1020,7 +1027,9 @@ export function threadRows(thread, now, show, lined) {
 				flush(false);
 				out.push({ key: answerKey, kind: "said", text: String(answer.text ?? ""), final: true, ago: ago(answer.at), media: mediaRefs(answer.text), segments: mediaSegments(answer.text) });
 			} else flush(false);
-			out.push({ key: String(i), kind: "you", text: String(item.text ?? ""), final: false, ago: ago(item.at), media: mediaRefs(item.text) });
+			// The pictures the user sent are under their words, as an agent's are (the daemon's thread: Claude's kept copies).
+			const sent = (Array.isArray(item.pictures) ? item.pictures : []).map(String).filter((p) => mediaKind(p) === "picture").map((p) => ({ path: p, kind: "picture", name: pictureName(p) }));
+			out.push({ key: String(i), kind: "you", text: String(item.text ?? ""), final: false, ago: ago(item.at), media: sent.concat(mediaRefs(item.text).filter((m) => !sent.some((s) => s.path === m.path))).slice(0, 8) });
 		} else if (item.kind === "said" && item.final === true) {
 			flush(false);
 			out.push({ key: String(i), kind: "said", text: String(item.text ?? ""), final: true, ago: ago(item.at), media: mediaRefs(item.text), segments: mediaSegments(item.text) });

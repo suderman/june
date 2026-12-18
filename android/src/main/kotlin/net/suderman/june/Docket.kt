@@ -1744,7 +1744,8 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
     // The first prompt, clamped to a few lines (CLAMP its word count; -1 opened, 0 not the first).
     val clamped = clamp > 0
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.End) {
-        Box(
+        // A message of pictures alone has no bubble, only them.
+        if (text.isNotEmpty()) Box(
             Modifier.widthIn(max = most)
                 .inked(shape = RoundedCornerShape(12.dp), edge = p.noteLine, fill = p.noteFill, lift = 0.dp, width = 1.25.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),

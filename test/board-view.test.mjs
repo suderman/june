@@ -999,6 +999,16 @@ test("the live line says what a session is doing from the moment words go to it 
 	assert.deepEqual([Board.threadRows(thread, now).rows.length, Board.threadRows(thread, now, 40, true).rows.length], [2, 1], "the line stands for the turn still going");
 });
 
+test("the pictures the user sent an agent show under their words, as the agent's do", () => {
+	const thread = { items: [
+		{ kind: "you", text: "logged in, see ~/shots/a.png", pictures: ["/tmp/claude-1000/p/s/images/2.jpg", "/tmp/claude-1000/p/s/images/notes.txt"] },
+		{ kind: "you", text: "", pictures: ["/tmp/claude-1000/p/s/images/3.png"] },
+	] };
+	const [one, two] = threadRows(thread, 0).rows;
+	assert.deepEqual(one.media.map((m) => [m.path, m.kind, m.name]), [["/tmp/claude-1000/p/s/images/2.jpg", "picture", "Image #2"], ["~/shots/a.png", "picture", "a.png"]]);
+	assert.deepEqual([two.text, two.media.length], ["", 1], "pictures alone");
+});
+
 test("a quoted draft keeps its own lines on the sheet, where a paragraph's are joined", async () => {
 	const { threadBlocks, threadHtml } = await import("../desktop/board.mjs");
 	const text = "A wrapped\nparagraph.\n\n> Hi Robin,\n>\n> The plan:\n> • January: **first**\n> 1. Billed?";

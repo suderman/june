@@ -5,7 +5,7 @@
 import { SAID_AGENTS, SESSION_FILE, SESSION_ID } from "./said.ts";
 
 export type ThreadItem =
-	| { kind: "you"; text: string; at?: number }
+	| { kind: "you"; text: string; at?: number; pictures?: string[] }
 	| { kind: "said"; text: string; at?: number; final?: true }
 	| { kind: "tools"; count: number; names: string[]; at?: number };
 
@@ -48,7 +48,8 @@ const STEP_TEXT = 160;
 const SESSION = SESSION_ID;
 
 /**
- * Given AGENT SESSION PID BYTES RAW: "== FILE SIZE" (or "== none") and then, of the session file's last RAW bytes, the
+ * Given AGENT SESSION PID BYTES RAW: "== FILE SIZE" (or "== none"), for Claude "== pictures DIR NAME..." when it kept
+ * the user's pictures, and then, of the session file's last RAW bytes, the
  * lines that can hold the user's words, the agent's words or a tool call, each picture's data emptied, the last BYTES
  * of them, the first perhaps cut. Runs as `sh -c SCRIPT sh ARGS...` here, under hc exec, or over SSH, so it holds no
  * single quote.
@@ -61,6 +62,9 @@ export const THREAD_SCRIPT = [
 	// (opencode.ts); their file size says nothing. OpenCode's file holds every session, so its line names the session.
 	"n=$(wc -c < \"$f\"); case $a in agy|opencode) n=0;; esac",
 	"if [ \"$a\" = opencode ]; then echo \"== $f#$s $n\"; else echo \"== $f $n\"; fi",
+	// The pictures the user sent Claude, which it keeps by their number beside the session until the temporary folder is
+	// cleared: the session file holds only their data.
+	"if [ \"$a\" = claude ]; then for t in ${TMPDIR:-/tmp} /tmp; do d=$t/claude-$(id -u)/$(basename \"$(dirname \"$f\")\")/$(basename \"$f\" .jsonl)/images; if [ -d \"$d\" ]; then echo \"== pictures $d\" $(ls \"$d\"); break; fi; done; fi",
 	"if [ \"$a\" = agy ]; then june agy-steps \"$f\" 2>/dev/null; elif [ \"$a\" = opencode ]; then june opencode-steps \"$f\" \"$s\" 2>/dev/null; elif [ \"$n\" -gt \"$r\" ]; then tail -c \"$r\" \"$f\" | sed 1d; else cat \"$f\"; fi | case $a in",
 	"claude) grep -F -e \"\\\"type\\\":\\\"user\\\"\" -e \"\\\"type\\\":\\\"assistant\\\"\" -e \"\\\"type\\\":\\\"queued_command\\\"\" | grep -v -F -e \"\\\"type\\\":\\\"tool_result\\\"\" -e \"\\\"isSidechain\\\":true\" -e \"\\\"type\\\":\\\"thinking\\\"\";;",
 	"codex) grep -F -e \"\\\"payload\\\":{\\\"type\\\":\\\"message\\\"\" -e \"\\\"type\\\":\\\"custom_tool_call\\\",\" -e \"\\\"type\\\":\\\"function_call\\\",\";;",
@@ -160,11 +164,18 @@ function readItems(agent: string, output: string): { session?: string; size: num
 	if (head === undefined || head === "== none") return { size: 0, found: false, items: [] };
 	const [, file = "", size = "0"] = /^== (.*) (\d+)$/.exec(head) ?? [];
 	const session = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(?:jsonl|db)$/.exec(file)?.[1] ?? /#(ses_[0-9A-Za-z]+)$/.exec(file)?.[1];
+	// Claude's copies of the user's pictures by number ([Image #N] is N.png or N.jpg).
+	const [, dir = "", names = ""] = /^== pictures (\/\S+)((?: \S+)*)$/.exec(lines.find((l) => l.startsWith("== pictures ")) ?? "") ?? [];
+	const kept = new Map(names.split(" ").map((n) => /^(\d{1,6})\.(?:png|jpe?g|webp)$/i.exec(n)).filter((m) => m !== null).map((m) => [m![1]!, `${dir}/${m![0]}`]));
 	const entries = lines.filter((l) => l.startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return undefined; } }).filter((e) => e && typeof e === "object");
 	const items: ReadItem[] = [];
 	// Words of one message (Claude writes a block a line) join; tool calls in a row fold into one count.
 	let said: string | undefined;
-	const you = (text: string, at: number | undefined) => { said = undefined; const t = yourWords(text); if (t !== "") items.push({ kind: "you", text: t, ...withAt(at) }); };
+	const you = (text: string, at: number | undefined, pictures: string[] = []) => {
+		said = undefined;
+		const t = yourWords(text);
+		if (t !== "" || pictures.length > 0) items.push({ kind: "you", text: t, ...withAt(at), ...(pictures.length > 0 ? { pictures } : {}) });
+	};
 	const say = (text: string, at: number | undefined, final: boolean, id?: string) => {
 		if (text.trim() === "") return;
 		const last = items.at(-1);
@@ -183,8 +194,12 @@ function readItems(agent: string, output: string): { session?: string; size: num
 		if (typeof content === "string") you(content, at);
 		else if (Array.isArray(content)) {
 			const words = content.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n\n");
-			const pictures = content.filter((b) => b?.type === "image").length;
-			if (words.trim() !== "" || pictures > 0) you(words.replace(/\[Image #\d+\]\s*/g, "") + (pictures > 0 ? `${words.trim() ? "\n\n" : ""}[${pictures === 1 ? "a picture" : `${pictures} pictures`}]` : ""), at);
+			// A picture shown by its kept copy; one gone (the temporary folder cleared) stays a word.
+			const images = content.filter((b) => b?.type === "image").length;
+			const shown = [...words.matchAll(/\[Image #(\d+)\]/g)].slice(0, images).map((m) => kept.get(m[1]!)).filter((p): p is string => p !== undefined);
+			const pictures = images - shown.length;
+			const left = words.replace(/\[Image #\d+\]\s*/g, "");
+			if (left.trim() !== "" || pictures > 0 || shown.length > 0) you(left + (pictures > 0 ? `${left.trim() ? "\n\n" : ""}[${pictures === 1 ? "a picture" : `${pictures} pictures`}]` : ""), at, shown);
 		}
 	};
 	for (const e of entries) {
