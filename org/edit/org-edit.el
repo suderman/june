@@ -1470,8 +1470,11 @@ The org-edit script stamps the link and passes it here."
 (require 'org-archive)
 
 (defun org-edit--live-or-error (file)
-  "Error unless FILE is a live Org file the user's desk may change."
-  (when (or (member (file-name-nondirectory file) '("asana.org" "inbox.org"))
+  "Error unless FILE is a live Org file the user's desk may change. Archive,
+trash and restore are the user's own, so his inbox.org is one (Jon,
+2026-12-18: Delete on an inbox task); asana.org is not, since its sync
+writes every open task back."
+  (when (or (equal (file-name-nondirectory file) "asana.org")
             (org-dispatch-shelved-p file)
             (org-edit--protected-p file))
     (error "not a writable live Org file: %s" file)))

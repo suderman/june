@@ -844,6 +844,15 @@ check "archive still refuses what is not DONE" has "$out" "only a DONE task is a
 out=$(run restore "$trash_file" id:trash-1)
 check "restore takes a task back from the trash" bash -c "grep -q '^\* TODO Made by mistake$' '$live_file' && grep -q '^\*\* HOLD Its step$' '$live_file'"
 check "a trash.org left empty goes" test ! -e "$trash_file"
+# The user's inbox is his to delete from and restore to; asana.org's sync would only bring a task back.
+printf '* Captured\n** TODO Dired Tweaks\n:PROPERTIES:\n:ID:       inbox-1\n:END:\nhello world.\n' >"$HOME/org/inbox.org"
+out=$(run trash "$HOME/org/inbox.org" id:inbox-1)
+check "trash takes a task from the user's inbox.org" bash -c "! grep -q 'Dired Tweaks' '$HOME/org/inbox.org' && grep -q '^\* TODO Dired Tweaks$' '$HOME/org/trash.org'"
+out=$(run restore "$HOME/org/trash.org" id:inbox-1)
+check "and restore puts it back under its parent" grep -Pzq '\* Captured\n\*\* TODO Dired Tweaks\n' "$HOME/org/inbox.org"
+printf '* TODO Asana task\n' >"$HOME/org/asana.org"
+out=$(run trash "$HOME/org/asana.org" "Asana task")
+check "trash refuses asana.org" has "$out" "not a writable live Org file"
 
 # Nightly upkeep: archive.org keeps this month; earlier months go to archive/YYYY-MM.org, made only when needed.
 mkdir -p "$HOME/org/work/acme/rot" "$HOME/org/work/acme/rot/archive/2026-09-17-old-task" "$HOME/org/.hidden"
