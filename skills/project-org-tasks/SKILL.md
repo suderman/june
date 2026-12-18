@@ -384,6 +384,12 @@ in one thread play different roles, such as a supervisor and a worker, pass a
 short role, `org-edit session FILE HEADING supervisor`, to end the label with
 `#supervisor`; the tool turns it into a lowercase hyphenated slug.
 
+`org-edit todo` also links your session whenever you change a thread's state
+from an hc terminal, so a thread you finish always carries its session even if
+you forgot to link it. Still link it when you start, so the thread shows its
+session while you work. A heading you write by hand and never change through
+`org-edit todo` gets no link, so change states only through it.
+
 ```org
 * PROG Fix duplicate webhook delivery
 :PROPERTIES:

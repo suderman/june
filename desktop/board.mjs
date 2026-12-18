@@ -1564,7 +1564,8 @@ export function heatOf(a) {
  * The floor's find (Jon, 2026-12-10): what on the floor answers to every word of QUERY, ignoring case, grouped as the
  * floor shows it. Sessions, at work then resting, by title, clanker, harness, host and terminal, last words and
  * project; clankers by name, harness and host; hosts by name and state; and the day's tasks (your move, earlier today,
- * agent review) by title, clanker, state and last report, each once. A session opens its terminal, a clanker its card,
+ * agent review) by title, clanker, state and last report, each once. A session opens its task's floor, or with no task
+ * its terminal, a clanker its card,
  * a host its sheet and a task its page; KIND says which, as the floor's own rows do (keys.mjs agentsItems).
  */
 export function floorFind(view, query) {

@@ -966,6 +966,25 @@ check "and adds it to the drawer" grep -q '^- \[\[herdr:kit/opencode:ses_d88d0e8
 out=$(run session "$session_file")
 check "session needs a file and heading" has "$out" "usage: org-edit session FILE HEADING \[ROLE\]"
 
+# todo from an agent's hc terminal links its session too, unasked; from anywhere else, or with no stamp, it links nothing.
+todo_link_file="$HOME/org/todo-link.org"
+printf '* TODO Forgot to link\n:PROPERTIES:\n:ID: forgot-1\n:END:\nBody.\n' >"$todo_link_file"
+printf '#!/bin/sh\n[ "$1" = stamp ] || exit 9\nprintf "[[herdr:kit/claude:dddddddd-dddd-dddd-dddd-dddddddddddd@t7][claude@kit/2026-12-18T1300]]\\n"\n' >"$fixture/stamp/herdr-link"
+chmod +x "$fixture/stamp/herdr-link"
+out=$(PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" "Forgot to link" PROG)
+check "todo outside an hc terminal changes the state" has "$out" "^\* PROG Forgot to link"
+check "and links nothing" lacks_line "$todo_link_file" ":SESSIONS:"
+out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 EVAL --headline "Done with it")
+check "todo from an agent's terminal prints only the heading" test "$(wc -l <<<"$out")" = 1
+check "and records the session in the drawer" grep -Pzq ':SESSIONS:\n- \[\[herdr:kit/claude:d{8}-d{4}-d{4}-d{4}-d{12}@t7\]\[claude@kit/2026-12-18T1300\]\]\n:END:' "$todo_link_file"
+HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG >/dev/null
+check "a second change lists the session once" test "$(grep -c dddddddd "$todo_link_file")" = 1
+printf '#!/bin/sh\necho "herdr-link: no agent session in this terminal" >&2; exit 1\n' >"$fixture/stamp/herdr-link"
+out=$(HC_TERMINAL_ID=t8 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 EVAL --headline "Back")
+check "todo without an agent session still changes the state, quietly" test "$out" = "* EVAL Forgot to link"
+out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 ORG_EDIT_NO_SESSION=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
+check "ORG_EDIT_NO_SESSION skips the link" has "$out" "^\* PROG Forgot to link"
+
 if ((failures)); then
   echo "$failures failed"
   exit 1

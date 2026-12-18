@@ -222,7 +222,9 @@ Item {
     if (it.kind === "clanker") { board.rosterNew = false; board.rosterSlug = it.slug; return; }
     if (it.kind === "section") { board.toggleSection(it.section); return; }
     if (it.kind === "need") { board.show(it.task, ""); return; }
-    // On the floor a working session opens its terminal; its task strip opens the task.
+    // A session found by search opens its task's floor, where its words are (Jon, 2026-12-18); one with no task its
+    // terminal. On the floor a working session opens its terminal; its task strip opens the task.
+    if (it.kind === "working" && String(it.key ?? "").startsWith("find:") && (it.task ?? "") !== "" && Board.findTask(board.tasks, it.task) !== null) { board.show(it.task, ""); return; }
     if (it.kind === "working" && it.link !== "") { board.open(it.link); return; }
     if (it.kind === "working" && (it.terminal ?? "") !== "") { board.visit(it.host, it.terminal); return; }
     board.show(it.task, it.link);

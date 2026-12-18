@@ -814,7 +814,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
     val crew = v?.optJSONObject("crew")
     val needs = v?.optJSONArray("needs").objects()
     // The find in the bottom capsule (Conversation.kt), as the desktop's at the floor's bottom: what answers to its
-    // words (board.mjs floorFind) in place of either lens. A session opens its terminal, a clanker its card, a host its
+    // words (board.mjs floorFind) in place of either lens. A session opens its task's floor (else its terminal), a clanker its card, a host its
     // sheet, a task its page; the keyboard's search key (ENTER) opens the one found, or with several puts the keyboard
     // away so they can be chosen (Jon, 2026-12-10, as the desktop's Return hands the keys to them).
     val searching = query.isNotBlank()
@@ -823,7 +823,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
     }
     val openFound: (JSONObject) -> Unit = { r ->
         when (r.optString("kind")) {
-            "working" -> visit(r)
+            // A session found opens its task's floor, where its words are (Jon, 2026-12-18); one with no task its terminal.
+            "working" -> r.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { shelf.open(it, "floorTask", "reply") } ?: visit(r)
             "clanker" -> openClanker(r.optString("slug"))
             "host" -> { closeClanker(); hostKey = r.optString("host") }
             else -> show(r.optString("task"), r.optString("link"))
