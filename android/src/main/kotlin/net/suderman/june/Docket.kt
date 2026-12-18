@@ -1727,8 +1727,15 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
                 Text(who, Modifier.padding(start = 6.dp), style = p.type.label.copy(color = p.pageInk))
                 if (ago.isNotEmpty()) Text(ago, Modifier.padding(start = 8.dp), style = p.type.meta.copy(color = p.muted))
             }
-            androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
-            MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
+            // Split where it names pictures (board.mjs mediaSegments), each under the words that name it.
+            val segments = row.optJSONArray("segments").objects()
+            if (segments.size > 1) for (segment in segments) {
+                androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(segment.optString("text"), p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
+                MediaThumbs(segment.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
+            } else {
+                androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
+                MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
+            }
             if (copyText.isNotEmpty()) PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
         }
         return

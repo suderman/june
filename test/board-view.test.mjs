@@ -1005,3 +1005,47 @@ test("a quoted draft keeps its own lines on the sheet, where a paragraph's are j
 	assert.deepEqual(threadBlocks(text, false), [{ kind: "para", text: "A wrapped paragraph." }, { kind: "quote", text: "Hi Robin,\n\nThe plan:\n• January: **first**\n1. Billed?" }]);
 	assert.match(threadHtml(text), /<i>Hi Robin,<br\/><br\/>The plan:<br\/>• January: <b>first<\/b><br\/>1\. Billed\?<\/i>/);
 });
+
+test("an agent's words are cut where they name pictures, so each shows under the words that name it (mediaSegments)", () => {
+	const text = [
+		"Intro with no picture.",
+		"",
+		"Key shots:",
+		"",
+		"- Desktop top: ~/x/before-top.png | ~/x/after-top.png",
+		"- Phone bottom: ~/x/phone.png",
+		"  continued line",
+		"  - nested ~/x/nested.png",
+		"- Last bullet",
+		"",
+		"1. First ~/x/one.png",
+		"2. Second",
+		"",
+		"| a | ~/x/cell.png |",
+		"| b | c |",
+		"",
+		"```",
+		"code ~/x/code.png",
+		"",
+		"more code",
+		"```",
+		"Closing words, ~/x/after-top.png again.",
+	].join("\n");
+	const segs = Board.mediaSegments(text);
+	assert.equal(segs.map((s) => s.text).join("\n"), text, "the segments joined are the words again");
+	assert.deepEqual(segs.map((s) => [s.text.split("\n")[0], s.media.map((m) => m.name)]), [
+		["Intro with no picture.", ["before-top.png", "after-top.png"]],
+		// A nested item's picture waits for its parent item to end; the indented lines never start a segment.
+		["- Phone bottom: ~/x/phone.png", ["phone.png", "nested.png"]],
+		// An ordered list stays whole, so its numbers do not restart; a table too.
+		["- Last bullet", ["one.png"]],
+		["| a | ~/x/cell.png |", ["cell.png"]],
+		// Inside a fence nothing is cut, and a picture named again shows only where it was first named.
+		["```", ["code.png"]],
+	]);
+	assert.deepEqual(Board.mediaSegments("No pictures here.\n\nNone at all.").map((s) => s.media.length), [0], "no picture, one segment");
+	assert.deepEqual(Board.mediaSegments("All at the end: ~/x/a.png").length, 1);
+	const rows = Board.threadRows({ items: [{ kind: "said", text: "See ~/x/a.png\n\nand then ~/x/b.png", final: true, at: 0 }] }, 0, 5).rows;
+	assert.deepEqual(rows[0].segments.map((s) => s.media.map((m) => m.name)), [["a.png"], ["b.png"]]);
+	assert.deepEqual(rows[0].media.map((m) => m.name), ["a.png", "b.png"], "the whole message's media stay for older clients");
+});

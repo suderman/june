@@ -1018,12 +1018,12 @@ export function threadRows(thread, now, show, lined) {
 				const answerKey = work[lastSaid].key;
 				work = work.slice(0, lastSaid).concat(work.slice(lastSaid + 1));
 				flush(false);
-				out.push({ key: answerKey, kind: "said", text: String(answer.text ?? ""), final: true, ago: ago(answer.at), media: mediaRefs(answer.text) });
+				out.push({ key: answerKey, kind: "said", text: String(answer.text ?? ""), final: true, ago: ago(answer.at), media: mediaRefs(answer.text), segments: mediaSegments(answer.text) });
 			} else flush(false);
 			out.push({ key: String(i), kind: "you", text: String(item.text ?? ""), final: false, ago: ago(item.at), media: mediaRefs(item.text) });
 		} else if (item.kind === "said" && item.final === true) {
 			flush(false);
-			out.push({ key: String(i), kind: "said", text: String(item.text ?? ""), final: true, ago: ago(item.at), media: mediaRefs(item.text) });
+			out.push({ key: String(i), kind: "said", text: String(item.text ?? ""), final: true, ago: ago(item.at), media: mediaRefs(item.text), segments: mediaSegments(item.text) });
 		} else {
 			if (work.length === 0) workKey = String(i);
 			work.push(Object.assign({}, item, { key: String(i) }));
@@ -1969,6 +1969,63 @@ export function mediaKind(path) {
  * and bare absolute or ~/ paths, each a picture, video, recording or PDF. A link relative to the heading's file starts
  * from DIR (fromHeadingFile); without DIR one is skipped. { path, kind, name } each, once, at most eight.
  */
+/**
+ * TEXT, an agent's words, cut into segments [{ text, media }] so each picture or file it names (mediaRefs) shows right
+ * under the paragraph or list item that first names it, as screenshots sit in an email, rather than all at the end
+ * (Jon, 2026-12-18). A cut falls only between top-level blocks, never inside a fence, a table, a quote or a nested list,
+ * nor between an ordered list's items, whose numbering a cut would restart. The texts joined with "\n" are TEXT again;
+ * a segment's media are those first named in it, eight in all at most.
+ */
+export function mediaSegments(text, dir) {
+	const lines = String(text ?? "").split("\n");
+	const out = [];
+	const seen = {};
+	let count = 0;
+	let start = 0;
+	let fence = false;
+	let named = false;
+	let ordered = false;
+	const blank = (l) => l.trim() === "";
+	const top = (l) => /^ ?\S/.test(l);
+	const fenceLine = (l) => /^\s*(```|~~~)/.test(l);
+	const itemLine = (l) => /^ ?([-*+]|\d+[.)])\s/.test(l);
+	const orderedLine = (l) => /^ ?\d+[.)]\s/.test(l);
+	const kind = (l) => (/^\s*\|/.test(l) ? "table" : /^\s{0,3}>/.test(l) ? "quote" : "");
+	const fresh = (l) => mediaRefs(l, dir).some((r) => !seen[r.path]);
+	const cut = (end) => {
+		const part = lines.slice(start, end + 1).join("\n");
+		const media = [];
+		for (const r of mediaRefs(part, dir)) {
+			if (seen[r.path] || count >= 8) continue;
+			seen[r.path] = true;
+			count += 1;
+			media.push(r);
+		}
+		out.push({ text: part, media });
+		start = end + 1;
+		named = false;
+	};
+	for (let i = 0; i < lines.length; i++) {
+		const l = lines[i];
+		if (fenceLine(l)) fence = !fence;
+		if (!fence && top(l) && !blank(l)) ordered = orderedLine(l);
+		if (!named && fresh(l)) named = true;
+		if (!named || fence || i === lines.length - 1) continue;
+		const next = lines[i + 1];
+		const boundary = blank(next) || (top(next) && (itemLine(next) || /^#{1,6}\s/.test(next) || fenceLine(next) || (kind(next) !== kind(l) && kind(next) !== "")));
+		if (!boundary) continue;
+		let j = i + 1;
+		while (j < lines.length && blank(lines[j])) j++;
+		// Nothing but blank lines left, an indented line (a nested list or a loose item's next paragraph), or the next
+		// item of an ordered list: no cut here.
+		if (j === lines.length || !top(lines[j]) || (ordered && orderedLine(lines[j]))) continue;
+		if (kind(l) !== "" && kind(lines[j]) === kind(l) && j === i + 1) continue;
+		cut(j - 1);
+	}
+	if (start < lines.length) cut(lines.length - 1);
+	return out;
+}
+
 export function mediaRefs(text, dir) {
 	const s = String(text ?? "");
 	const out = [];

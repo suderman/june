@@ -2441,6 +2441,9 @@ Item {
           readonly property bool clampable: index === 0 && you && rowText.height > 150
           onClampableChanged: if (index === 0) page.promptLong = clampable
           readonly property bool clamped: clampable && !page.promptOpen
+          // The agent's words in segments, each picture under the words that name it (board.mjs mediaSegments).
+          readonly property var segs: you || work ? [] : (modelData.segments ?? [])
+          readonly property bool split: segs.length > 1
           // The keyboard's stop (keys.mjs threadStops); as the entries, one a refresh rebuilds leaves the scroll alone.
           readonly property bool selected: page.keyboardFocused && page.activeItemKey === "msg:" + modelData.key
           readonly property bool onMiddle: page.keyboardFocused && page.activeItemKey === "middle" && page.threadFold.hidden > 0 && index === (page.middleOpen ? page.threadFold.to - 1 : page.threadFold.from)
@@ -2504,7 +2507,7 @@ Item {
                 id: rowText
                 width: parent.width
                 markdown: true
-                source: row.work ? "" : row.modelData.text
+                source: row.work ? "" : row.split ? row.segs[0].text : row.modelData.text
                 color: row.you ? Theme.noteInk : Theme.pageInk
                 onLink: link => page.follow(link)
               }
@@ -2525,10 +2528,36 @@ Item {
             visible: !row.work && !row.folded && refs.length > 0 && base !== ""
             width: parent.width
             layoutDirection: row.you ? Qt.RightToLeft : Qt.LeftToRight
-            refs: row.modelData.media ?? []
+            refs: row.split ? row.segs[0].media : (row.modelData.media ?? [])
             base: page.mediaBase
             host: page.host
             onOpened: item => mediaPreview.show(item)
+          }
+          // The rest of a split message, each part with its pictures under it.
+          Repeater {
+            model: row.split && !row.folded ? row.segs.slice(1) : []
+            delegate: Column {
+              required property var modelData
+              width: row.width
+              spacing: 2
+              // The paragraph break the cut took, so words after pictures do not sit on their names.
+              topPadding: 6
+              SelectableWords {
+                width: parent.width
+                markdown: true
+                source: modelData.text
+                color: Theme.pageInk
+                onLink: link => page.follow(link)
+              }
+              MediaThumbs {
+                visible: refs.length > 0 && base !== ""
+                width: parent.width
+                refs: modelData.media
+                base: page.mediaBase
+                host: page.host
+                onOpened: item => mediaPreview.show(item)
+              }
+            }
           }
           PressTab {
             visible: row.index === 0 && row.you && !row.folded && (row.clamped || page.promptOpen)
