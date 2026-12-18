@@ -2530,3 +2530,62 @@ test("in the light look a clanker's balloon is a printout: feed holes down both 
 	assert.ok(clankerLook("pi", false).stripe, "paper in the light look");
 	assert.equal(clankerLook("pi", true).stripe, undefined, "a screen in neon");
 });
+
+test("a selection in an agent's terminal is copied as the agent wrote it, whatever drew it", async () => {
+	const { cleanCopy, sessionMessages } = await import("../desktop/terminal.mjs");
+	const message = [
+		"Here's a draft you can paste:", "",
+		"> Hi Robin, could you take the **reply** on the domain? It expires in April, so it needs to move before then.", ">",
+		"> The plan:",
+		"> • January: they open an account, with `2FA` on. Then they invite us.",
+		"> 1. Is it billed?", "> 2. Who is her contact?", "",
+		"See [the notes](file:///home/u/notes.org).", "",
+		"```sh", "for f in *.txt; do", "  echo \"$f\" | sed 's/__a__/b/' >> out.log", "done", "```",
+	].join("\n");
+	const draft = [
+		"Hi Robin, could you take the reply on the domain? It expires in April, so it needs to move before then.", "",
+		"The plan:", "• January: they open an account, with 2FA on. Then they invite us.", "1. Is it billed?", "2. Who is her contact?",
+	].join("\n");
+	const copy = (rows, messages = ["something else entirely", message]) => cleanCopy(rows.join("\n"), messages);
+	// Claude: bars, padding, and its own wrapping; the drag started on the first bar, or past it.
+	const claude = [
+		"  ▎ Hi Robin, could you take the reply on the domain? It expires", "  ▎ in April, so it needs to move before then.", "  ▎",
+		"  ▎ The plan:", "  ▎ • January: they open an account, with 2FA on. Then they", "  ▎ invite us.", "  ▎ 1. Is it billed?", "  ▎ 2. Who is her contact?",
+	];
+	assert.deepEqual(copy(claude), { text: draft, found: true });
+	assert.equal(copy([claude[0].slice(4), ...claude.slice(1)]).text, draft);
+	// pi and Codex: a margin and no bars; a panel beside the conversation.
+	const bare = claude.map((l) => ` ${l.slice(4)}`);
+	assert.equal(copy(bare).text, draft);
+	assert.equal(copy(bare.map((l, i) => `${l.padEnd(70)} │  ${50 + i} `)).text, draft);
+	// Only what was selected: from within a word, and from a bullet to a full stop.
+	assert.equal(copy(["the reply on the domain? It expires", "  ▎ in Apr"]).text, "the reply on the domain? It expires in Apr");
+	assert.equal(copy(claude.slice(4, 6)).text, "• January: they open an account, with 2FA on. Then they invite us.");
+	// Code keeps its marks and its indent, though the screen wrapped it.
+	assert.equal(copy(["  for f in *.txt; do", "    echo \"$f\" | sed 's/__a__/b/' >>", "  out.log", "  done"]).text, "for f in *.txt; do\n  echo \"$f\" | sed 's/__a__/b/' >> out.log\ndone");
+	// A harness that shows a link's address, or both, and one that numbers a list anew.
+	const around = ["2. Who is her contact?", "", "See notes.org and nothing else here at all."];
+	const linked = "2. Who is her contact?\n\nSee [the page](https://example.com/a) and nothing else here at all.";
+	assert.deepEqual(copy(around, [linked]), { text: "2. Who is her contact?\n\nSee the page and nothing else here at all.", found: true });
+	assert.equal(copy(["See the notes", "(file:///home/u/notes.org)."]).text, "See the notes (file:///home/u/notes.org).");
+	// Words no message holds keep their breaks and lose only what every line shares; a table's edges stay.
+	assert.deepEqual(copy(["  total 8", "    drwx a", "  -rw- b  "]), { text: "total 8\n  drwx a\n-rw- b", found: false });
+	assert.equal(copy(["  ▎ not in", "  ▎", "  ▎ any message"]).text, "not in\n\nany message");
+	assert.equal(copy(["│ a │ b │", "│ c │ d │"], []).text, "│ a │ b │\n│ c │ d │");
+	// Both ends in different messages are not one stretch.
+	assert.equal(copy(["The first message ends with these words", "a tool ran here", "and the second starts with those words"], ["and the second starts with those words", "The first message ends with these words"]).found, false);
+	// One row is what it is.
+	assert.deepEqual(copy(["~/x/*.md"]), { text: "~/x/*.md", found: true });
+	assert.equal(copy(["  ▎ The plan:"]).text, "The plan:");
+	const board = { workers: [{ host: "kit", terminal: "t1", said: { text: "newest" } }, { host: "bot", terminal: "t1", said: { text: "other" } }] };
+	const thread = { items: [{ kind: "you", text: "ask" }, { kind: "tools", count: 2, names: [] }, { kind: "said", text: "answer" }] };
+	assert.deepEqual(sessionMessages(board, { host: "kit", terminal: "t1" }, thread), ["newest", "answer", "ask"]);
+	assert.deepEqual(sessionMessages(null, null, null), []);
+});
+
+test("a reply's one quote copies on its own, without its introduction or marks", async () => {
+	const { quoteIn } = await import("../desktop/terminal.mjs");
+	assert.equal(quoteIn("Here's a draft:\n\n> Hi **Robin**,\n>\n> • One\n\n> Thanks\n\nSend it?"), "Hi Robin,\n\n• One\n\nThanks");
+	assert.equal(quoteIn("```\n> a shell prompt\n```"), "");
+	assert.equal(quoteIn("> one\n\nor\n\n> two"), "");
+});

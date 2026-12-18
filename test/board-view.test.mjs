@@ -989,3 +989,10 @@ test("the live line says what a session is doing from the moment words go to it 
 	const thread = { items: [{ kind: "you", text: "Go" }, { kind: "tools", count: 2, names: ["Bash"] }] };
 	assert.deepEqual([Board.threadRows(thread, now).rows.length, Board.threadRows(thread, now, 40, true).rows.length], [2, 1], "the line stands for the turn still going");
 });
+
+test("a quoted draft keeps its own lines on the sheet, where a paragraph's are joined", async () => {
+	const { threadBlocks, threadHtml } = await import("../desktop/board.mjs");
+	const text = "A wrapped\nparagraph.\n\n> Hi Robin,\n>\n> The plan:\n> • January: **first**\n> 1. Billed?";
+	assert.deepEqual(threadBlocks(text, false), [{ kind: "para", text: "A wrapped paragraph." }, { kind: "quote", text: "Hi Robin,\n\nThe plan:\n• January: **first**\n1. Billed?" }]);
+	assert.match(threadHtml(text), /<i>Hi Robin,<br\/><br\/>The plan:<br\/>• January: <b>first<\/b><br\/>1\. Billed\?<\/i>/);
+});

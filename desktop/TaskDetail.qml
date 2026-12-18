@@ -12,6 +12,7 @@ import "attach.mjs" as Attach
 import "board.mjs" as Board
 import "heading.mjs" as Heading
 import "keys.mjs" as KeyNav
+import "terminal.mjs" as Terms
 
 Item {
   id: page
@@ -366,16 +367,20 @@ Item {
   // The last reply: "copied" for a moment after a copy.
   property bool replyCopied: false
   readonly property string replyKey: detail?.key ?? ""
-  onReplyKeyChanged: { replyCopied = false; threadPick = 0; earlierOpened = null; }
-  function copyReply() {
-    const text = lastFinal;
+  onReplyKeyChanged: { replyCopied = quoteCopied = false; threadPick = 0; earlierOpened = null; }
+  // A draft the last reply quotes for pasting elsewhere, on its own.
+  readonly property string lastQuote: Terms.quoteIn(lastFinal)
+  property bool quoteCopied: false
+  function copyReply(quote) {
+    const text = quote ? lastQuote : lastFinal;
     if (text === "") return false;
     copyText(text);
-    replyCopied = true;
+    replyCopied = !quote;
+    quoteCopied = quote === true;
     replyCopiedTimer.restart();
     return true;
   }
-  Timer { id: replyCopiedTimer; interval: 1500; onTriggered: page.replyCopied = false }
+  Timer { id: replyCopiedTimer; interval: 1500; onTriggered: page.replyCopied = page.quoteCopied = false }
   // The Task view's rows: the heading's text, then each section (folded ones keep their children out), and the
   // checklist items among them, which the keyboard steps through. Sections start folded (Jon, 2026-12-14); the ones the
   // user opened, by key, are kept for each task by the shell (THREADS, shell.qml openSections).
@@ -2513,11 +2518,20 @@ Item {
             text: page.promptOpen ? "clamp the prompt" : "whole prompt · " + page.threadFold.words + " words"
             onClicked: page.promptOpen = !page.promptOpen
           }
-          PressTab {
+          Row {
             visible: row.index === page.lastFinalIndex && !row.folded
-            small: true; kind: "secondary"
-            text: page.replyCopied ? "copied" : "copy"
-            onClicked: page.copyReply()
+            spacing: 6
+            PressTab {
+              small: true; kind: "secondary"
+              text: page.replyCopied ? "copied" : "copy"
+              onClicked: page.copyReply()
+            }
+            PressTab {
+              visible: page.lastQuote !== ""
+              small: true; kind: "secondary"
+              text: page.quoteCopied ? "copied" : "copy quote"
+              onClicked: page.copyReply(true)
+            }
           }
           Words {
             visible: !row.work && row.you && !row.folded && row.modelData.ago !== ""

@@ -169,3 +169,154 @@ export function clipboardReader() {
 		return null;
 	};
 }
+
+/**
+ * A message's Markdown as the plain words a terminal shows, on the agent's own lines: quote and heading marks, fences
+ * and inline marks gone, bullets and numbers kept, code as it is. With URLS a link also keeps its address.
+ */
+export function plainWords(markdown, urls) {
+	const out = [];
+	let fence = "";
+	for (const raw of String(markdown ?? "").replace(/\r\n?/g, "\n").split("\n")) {
+		let line = raw.replace(/^(?: {0,3}>[ \t]?)+/, "");
+		const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+		if (fence ? mark.startsWith(fence) && line.trim() === mark : mark) { fence = fence ? "" : mark; continue; }
+		if (!fence) {
+			const held = [];
+			line = line.replace(/^ {0,3}#{1,6}\s+/, "")
+				.replace(/`([^`]+)`/g, (_, code) => `\u0000${held.push(code) - 1}\u0000`)
+				.replace(/!?\[([^\]]+)\]\(([^)\s]+)\)/g, urls ? "$1 ($2)" : "$1")
+				.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a, b) => a ?? b)
+				.replace(/(^|[^\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])/g, "$1$2")
+				.replace(/(^|[^\w_])_([^\s_](?:[^_]*[^\s_])?)_(?![\w_])/g, "$1$2")
+				.replace(/\u0000(\d+)\u0000/g, (_, n) => held[Number(n)]);
+		}
+		out.push(line.replace(/\s+$/, ""));
+	}
+	return out.join("\n");
+}
+
+/** The words of the one quote in MARKDOWN, such as a draft to paste, as plainWords reads them; "" with none, or several. */
+export function quoteIn(markdown) {
+	const quotes = [];
+	let fence = false;
+	let open = false;
+	for (const line of String(markdown ?? "").split(/\r?\n/)) {
+		const quoted = !fence && /^ {0,3}>/.test(line);
+		if (!quoted && /^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
+		if (quoted && !open) quotes.push([]);
+		if (quoted) quotes[quotes.length - 1].push(line);
+		else if (open && line.trim() === "") quotes[quotes.length - 1].push("");
+		open = quoted || (open && line.trim() === "");
+	}
+	return quotes.length === 1 ? plainWords(quotes[0].join("\n")).trim() : "";
+}
+
+// What a program may draw around words or a harness may restyle: spaces, ASCII marks, and the punctuation, arrow, box
+// and shape blocks. The rest is the words themselves.
+function isWord(c) {
+	return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+		(c >= 0xc0 && !(c >= 0x2000 && c <= 0x2bff) && !(c >= 0x3000 && c <= 0x303f) && !(c >= 0xfe00 && c <= 0xfe0f));
+}
+
+/** TEXT's word characters run together, and where each is in it. */
+function wordsOf(text) {
+	const at = [];
+	let words = "";
+	for (let i = 0; i < text.length; i++) if (isWord(text.charCodeAt(i))) { words += text[i]; at.push(i); }
+	return { words, at };
+}
+
+const BULLET = /[-*+•◦▪‣●○]/;
+const alike = (a, b) => a === b || (BULLET.test(a) && BULLET.test(b));
+
+/** A selection no message holds, such as a tool's output: the bars and the margin its lines share removed, its line breaks kept. */
+function withoutMargin(text) {
+	let lines = text.split("\n").map((l) => l.replace(/\s+$/, ""));
+	// The first line may start partway along, past its bar.
+	const bar = /^\s*[▎▏▍▌▐┃│]( |$)/;
+	const rest = lines.slice(1).filter((l) => l !== "");
+	if (rest.every((l) => bar.test(l) && !/.[│┃]$/.test(l)) && (rest.length > 0 || bar.test(lines[0]))) lines = lines.map((l) => l.replace(bar, ""));
+	const indent = (l) => /^ */.exec(l)[0].length;
+	const inner = lines.slice(1).filter((l) => l !== "");
+	const margin = inner.length > 0 ? Math.min(...inner.map(indent)) : indent(lines[0]);
+	return lines.map((l) => l.slice(Math.min(margin, indent(l)))).join("\n").replace(/^\n+|\n+$/g, "");
+}
+
+/**
+ * Where WORDS are in SOURCE (both as wordsOf runs them together), as { first, last }, or null. LOOSE takes a stretch of
+ * about the same length that starts and ends alike: a harness may show a link's address for its label, or number a list anew.
+ */
+function stretch(words, source, loose) {
+	if (!loose) {
+		const first = source.lastIndexOf(words);
+		return first < 0 ? null : { first, last: first + words.length - 1 };
+	}
+	const n = Math.min(24, Math.floor(words.length / 3));
+	if (n < 12) return null;
+	for (let end = source.lastIndexOf(words.slice(-n)); end >= 0; end = end > 0 ? source.lastIndexOf(words.slice(-n), end - 1) : -1) {
+		const first = source.lastIndexOf(words.slice(0, n), end);
+		const length = end + n - first;
+		if (first >= 0 && length > words.length * 0.6 && length < words.length * 1.7) return { first, last: end + n - 1 };
+	}
+	return null;
+}
+
+/**
+ * The words selected on an agent's screen (TEXT) as the agent wrote them. A terminal program wraps its words to the
+ * window, pads them and draws quotes as bars, and each harness does so its own way (Jon, 2026-12-18: pasting a draft
+ * into Slack). So only the selection's word characters are looked up in MESSAGES, the session's own, newest first, and
+ * the same stretch of the message is what is copied. `found` is false when none holds it: then only margins are removed.
+ */
+export function cleanCopy(text, messages) {
+	const shown = String(text ?? "");
+	// One row has no breaks to mend, but may start with a bar.
+	if (!shown.includes("\n")) return { text: withoutMargin(shown), found: true };
+	// Without a panel beside the conversation too, one whose edge is on every row (Codex's).
+	const rows = shown.split("\n");
+	const edge = /\s[│┃]\s.*$/;
+	const asks = rows.every((r) => edge.test(r)) ? [shown, rows.map((r) => r.replace(edge, "")).join("\n")] : [shown];
+	const sources = Array.from(messages ?? []).map((m) => [false, true].map((urls) => { const plain = plainWords(m, urls); const { words, at } = wordsOf(plain); return { plain, words, at }; }));
+	for (const loose of [false, true]) {
+		for (const ask of asks) {
+			const { words, at } = wordsOf(ask);
+			if (words.length < 4) continue;
+			for (const forms of sources) {
+				const hits = forms.map((form) => ({ form, hit: stretch(words, form.words, loose) })).filter((h) => h.hit);
+				if (hits.length === 0) continue;
+				const off = ({ hit }) => Math.abs(hit.last - hit.first + 1 - words.length);
+				const { form, hit } = hits.reduce((a, b) => (off(b) < off(a) ? b : a));
+				return { text: withEnds(ask, at, form.plain, form.at[hit.first], form.at[hit.last] + 1), found: true };
+			}
+		}
+	}
+	return { text: withoutMargin(shown), found: false };
+}
+
+/** PLAIN from START to END, with the marks at either end that were selected too: a bullet, a bracket, the full stop. */
+function withEnds(shown, at, plain, start, end) {
+	for (let i = at[0] - 1, j = start - 1; i >= 0 && j >= 0; j--) {
+		while (i >= 0 && /\s/.test(shown[i])) i--;
+		if (/\s/.test(plain[j])) continue;
+		if (i < 0 || !alike(plain[j], shown[i])) break;
+		start = j;
+		i--;
+	}
+	for (let i = at[at.length - 1] + 1, j = end; i < shown.length && j < plain.length; j++) {
+		while (i < shown.length && /\s/.test(shown[i])) i++;
+		if (/\s/.test(plain[j])) continue;
+		if (i >= shown.length || !alike(plain[j], shown[i])) break;
+		end = j + 1;
+		i++;
+	}
+	return plain.slice(start, end);
+}
+
+/** What the session in TARGET's terminal said and was told, newest first: its last reply from the boards, then its thread once read. */
+export function sessionMessages(board, target, thread) {
+	const workers = typeof board?.workers?.length === "number" ? Array.from(board.workers) : [];
+	const worker = workers.find((w) => w && w.host === target?.host && w.terminal === target?.terminal);
+	const items = typeof thread?.items?.length === "number" ? Array.from(thread.items) : [];
+	return [worker?.said?.text, ...items.filter((i) => i?.kind === "said" || i?.kind === "you").map((i) => i.text).reverse()]
+		.filter((t) => typeof t === "string" && t !== "");
+}

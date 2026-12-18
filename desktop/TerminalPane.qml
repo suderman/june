@@ -59,6 +59,30 @@ Item {
     sticky = 0;
     screen.forceActiveFocus();
   }
+  // Text selected in an agent's terminal is copied as the agent wrote it, not as its screen wraps, pads and quotes it
+  // (Jon, 2026-12-18; terminal.mjs cleanCopy): looked up in the session's MESSAGES. The screen puts its own text on the
+  // clipboard first. Words not among them ask for the session's thread, and what it brings replaces the copy while that
+  // is still on the clipboard. The editor's terminal copies its screen: Emacs shows files, not messages.
+  property var messages: []
+  signal wantMessages()
+  property var waiting: null
+  // The selection is a rectangle (an Alt+drag), which is columns of the screen, not words.
+  property bool block: false
+  function cleanSelection() {
+    waiting = null;
+    const shown = modal && !block && screen.hasSelection ? screen.selectedText() : "";
+    if (shown === "") return false;
+    const copy = Terms.cleanCopy(shown, messages);
+    Quickshell.clipboardText = copy.text;
+    if (!copy.found) { waiting = { shown: shown, text: copy.text, at: Date.now() }; wantMessages(); }
+    return true;
+  }
+  onMessagesChanged: {
+    if (!waiting) return;
+    const copy = Terms.cleanCopy(waiting.shown, messages);
+    if (copy.found && Date.now() - waiting.at < 5000 && Quickshell.clipboardText === waiting.text) Quickshell.clipboardText = copy.text;
+    if (copy.found || Date.now() - waiting.at >= 5000) waiting = null;
+  }
   property bool typing: false
   // The cheatsheet is up: the next key puts it away.
   property bool held: false
@@ -127,6 +151,7 @@ Item {
       return true;
     }
     if (modal && mods === Qt.ShiftModifier && k === Qt.Key_Escape) { screen.press(Qt.Key_Escape, 0, ""); return true; }
+    if ((mods === Qt.MetaModifier && k === Qt.Key_C) || (mods === Qt.ControlModifier && k === Qt.Key_Insert)) return cleanSelection();
     if ((mods & ~Qt.ShiftModifier) !== Qt.MetaModifier) return false;
     if (k === Qt.Key_G) {
       // Find, as the Herdr app's Super+G: an older module has no find, and the key goes to the program.
@@ -236,6 +261,15 @@ Item {
         } else if (dragged && pane.modal && screen.activeFocus) {
           stream.expectCopy();
         }
+      }
+    }
+    // A drag or a double or triple click that selected, once the screen has copied it.
+    PointHandler {
+      enabled: pane.modal
+      acceptedButtons: Qt.LeftButton
+      onActiveChanged: {
+        if (active) pane.block = (point.modifiers & Qt.AltModifier) !== 0;
+        else if (!pane.finding) Qt.callLater(pane.cleanSelection);
       }
     }
     onActiveFocusChanged: if (!activeFocus) stream.cancelCopy()

@@ -724,7 +724,8 @@ function readMarkdown(text) {
 		if (b.kind === "list") to.push({ kind: "list", ordered: b.items.some((x) => x.ordered), line: 0, items: b.items.map((x) => ({ text: named(x.text), check: x.check === "" ? null : x.check === "part" ? "partial" : x.check === "done", depth: x.depth - 1, indent: x.indent, ordered: x.ordered, mark: x.ordered ? x.mark : "•", line: 0 })) });
 		else if (b.kind === "table") to.push({ kind: "table", rows: b.head.concat(b.rows).map((r) => r.map(named)), line: 0 });
 		else if (b.kind === "code") to.push({ kind: "src", lang: b.lang, text: b.text, line: 0 });
-		else to.push(b.kind === "rule" ? { kind: "rule", line: 0 } : { kind: b.kind, text: named(b.text), line: 0 });
+		// A document is hard-wrapped more often than it quotes a draft, so its quotes are joined as paragraphs are.
+		else to.push(b.kind === "rule" ? { kind: "rule", line: 0 } : { kind: b.kind, text: named(b.kind === "quote" ? b.text.replace(/\n+/g, " ") : b.text), line: 0 });
 	}
 	// One heading over everything is the document's title, not a section to open.
 	if (root.children.length === 1 && root.blocks.every((b) => b.kind === "drawer")) {

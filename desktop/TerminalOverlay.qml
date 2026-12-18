@@ -181,6 +181,9 @@ Item {
   function openTask(key) { workspace?.open(key, "terminal"); }
   readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
   readonly property var pane: paneLoader.item
+  // The session's own words, for copying a selection as the agent wrote it (TerminalPane.messages).
+  readonly property string threadKey: target?.terminal ? "terminal|" + target.host + "|" + target.terminal : ""
+  readonly property var messages: editor ? [] : Terms.sessionMessages(board, target, shell?.threads?.[threadKey] ?? null)
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
 
   function statusDot(status) {
@@ -493,6 +496,10 @@ Item {
         if (item.command) item.command.connect(name => overlay.editorCommand(name));
         item.held = Qt.binding(() => overlay.helpOpen);
         if (item.normalKey) item.normalKey.connect(res => overlay.normalKey(res));
+        if (item.wantMessages) {
+          item.messages = Qt.binding(() => overlay.messages);
+          item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
+        }
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;

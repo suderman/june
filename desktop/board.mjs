@@ -840,8 +840,8 @@ function tableOf(lines) {
 }
 
 /**
- * A thread message as blocks, read as Org (ORG) or Markdown: { kind: "heading", level, text }, "para" and "quote"
- * (hard-wrapped lines joined, as both formats mean them), "list" with items { depth, ordered, check, text } (a wrapped
+ * A thread message as blocks, read as Org (ORG) or Markdown: { kind: "heading", level, text }, "para" (hard-wrapped lines
+ * joined, as both formats mean them), "quote" (its own lines kept: agents quote drafts to paste, lists and all), "list" with items { depth, ordered, check, text } (a wrapped
  * item's continuation lines joined into it), "code" with its lang (``` or #+begin_src and other #+begin blocks), "table" (as
  * tableOf) and "rule". Org's other #+ lines, comments and drawers are left out. Texts keep their inline markup.
  */
@@ -857,7 +857,7 @@ export function threadBlocks(text, org) {
 		// In Org a star at the margin opens a heading, not an item.
 		return m && !(org && m[2] === "*" && m[1] === "") ? m : null;
 	};
-	const endPara = () => { if (para) { blocks.push({ kind: para.kind, text: para.lines.join(" ") }); para = null; } };
+	const endPara = () => { if (para) { blocks.push({ kind: para.kind, text: para.lines.join(para.kind === "quote" ? "\n" : " ") }); para = null; } };
 	const endList = () => { if (list) { blocks.push(list); list = null; indents = []; } };
 	const end = () => { endPara(); endList(); };
 	let blank = true;
@@ -872,7 +872,7 @@ export function threadBlocks(text, org) {
 			const close = begin ? new RegExp(`^\\s*#\\+end_${begin[1]}\\b`, "i") : new RegExp(`^\\s*${fence[1]}`);
 			const body = [];
 			while (++i < lines.length && !close.test(lines[i])) body.push(lines[i]);
-			if (begin && /^quote$/i.test(begin[1])) blocks.push({ kind: "quote", text: body.map((l) => l.trim()).filter(Boolean).join(" ") });
+			if (begin && /^quote$/i.test(begin[1])) blocks.push({ kind: "quote", text: body.map((l) => l.trim()).join("\n").trim() });
 			else {
 				const cut = body.filter((l) => l.trim() !== "").reduce((n, l) => Math.min(n, indentOf(l)), Infinity);
 				blocks.push({ kind: "code", lang: (begin ? /^src$/i.test(begin[1]) ? /^\s*#\+begin_src\s+(\S+)/i.exec(raw) : null : /^\s*(?:`{3,}|~{3,})\s*([\w+#.-]+)/.exec(raw))?.[1] ?? "", text: body.map((l) => (Number.isFinite(cut) ? l.slice(Math.min(cut, indentOf(l))) : l)).join("\n") });
@@ -948,7 +948,7 @@ export function threadHtml(text, edge) {
 	const out = threadBlocks(text, org).map((b) => {
 		if (b.kind === "heading") return `<p style="margin-top:4px; margin-bottom:6px"><b>${inline(b.text)}</b></p>`;
 		if (b.kind === "para") return P + inline(b.text) + "</p>";
-		if (b.kind === "quote") return `<blockquote style="margin-top:0px; margin-bottom:8px; margin-left:12px"><i>${inline(b.text)}</i></blockquote>`;
+		if (b.kind === "quote") return `<blockquote style="margin-top:0px; margin-bottom:8px; margin-left:12px"><i>${b.text.split("\n").map(inline).join("<br/>")}</i></blockquote>`;
 		if (b.kind === "code") return `<pre style="margin-top:0px; margin-bottom:8px">${escapeHtml(b.text)}</pre>`;
 		if (b.kind === "rule") return '<hr style="margin-top:0px; margin-bottom:8px"/>';
 		if (b.kind === "table") {

@@ -101,8 +101,8 @@ fun threadBlocks(text: String, org: Boolean): List<ThreadBlock> {
     }
     fun endPara() {
         if (para.isEmpty()) return
-        val joined = para.joinToString(" ")
-        blocks.add(if (paraKind == "quote") ThreadBlock.Quote(joined) else ThreadBlock.Para(joined))
+        // A quote keeps its own lines: agents quote drafts to paste, lists and all.
+        blocks.add(if (paraKind == "quote") ThreadBlock.Quote(para.joinToString("\n")) else ThreadBlock.Para(para.joinToString(" ")))
         para.clear()
     }
     fun endList() { items?.let { blocks.add(ThreadBlock.Items(it.toList())) }; items = null; indents.clear() }
@@ -120,7 +120,7 @@ fun threadBlocks(text: String, org: Boolean): List<ThreadBlock> {
             val close = if (begin != null) Regex("""^\s*#\+end_${begin.groupValues[1]}\b""", RegexOption.IGNORE_CASE) else Regex("""^\s*${Regex.escape(fence!!.groupValues[1])}""")
             val body = mutableListOf<String>()
             while (++i < lines.size && !close.containsMatchIn(lines[i])) body.add(lines[i])
-            if (begin != null && begin.groupValues[1].equals("quote", ignoreCase = true)) blocks.add(ThreadBlock.Quote(body.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")))
+            if (begin != null && begin.groupValues[1].equals("quote", ignoreCase = true)) blocks.add(ThreadBlock.Quote(body.joinToString("\n") { it.trim() }.trim()))
             else {
                 val cut = body.filter { it.isNotBlank() }.minOfOrNull { indentOf(it) } ?: 0
                 blocks.add(ThreadBlock.Code(body.joinToString("\n") { it.drop(minOf(cut, it.takeWhile { c -> c == ' ' || c == '\t' }.length)) }))
