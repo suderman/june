@@ -50,6 +50,35 @@ export function loadCommand(script) {
 	return ["bash", script, "load"];
 }
 
+/** The task sheets' unsent replies (ReplyKeeper.qml), { key: text }, as draft.sh replies-save takes them: "" for none. */
+export function repliesIndex(texts) {
+	// QML's JavaScript has no Object.fromEntries.
+	const kept = {};
+	for (const [k, t] of Object.entries(texts ?? {})) if (k !== "" && typeof t === "string" && t !== "") kept[k] = t;
+	return Object.keys(kept).length === 0 ? "" : JSON.stringify({ v: VERSION, replies: kept });
+}
+
+/** What draft.sh replies-load printed, as { key: text }; anything unreadable is none. */
+export function parseReplies(text) {
+	try {
+		const saved = JSON.parse(text);
+		const out = {};
+		if (saved && saved.v === VERSION && saved.replies && typeof saved.replies === "object")
+			for (const [k, t] of Object.entries(saved.replies)) if (k !== "" && typeof t === "string" && t !== "") out[k] = t;
+		return out;
+	} catch (error) {
+		return {};
+	}
+}
+
+export function repliesSaveCommand(script) {
+	return ["bash", script, "replies-save"];
+}
+
+export function repliesLoadCommand(script) {
+	return ["bash", script, "replies-load"];
+}
+
 /**
  * What `draft.sh load` printed, as the words and the attachments whose bytes are there, in the order they were
  * attached. A missing or unreadable index is no draft.

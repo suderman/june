@@ -514,6 +514,7 @@ Item {
         keyboardFocused: catcher.activeFocus
         threads: workspaceRoot.shell
         attach: threads.replyAttach
+        keeper: threads.replyDrafts ?? null
         dispatch: threads.agentsBoard?.dispatch ?? null
         roster: threads.rosterCards ?? threads.agentsView?.roster ?? []
         user: threads.agentsBoard?.user ?? ""

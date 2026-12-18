@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { index, keyed, parse, restore, saveCommand, unkept } from "../desktop/draft.mjs";
+import { index, keyed, parse, parseReplies, repliesIndex, restore, saveCommand, unkept } from "../desktop/draft.mjs";
 
 const run = promisify(execFile);
 const script = new URL("../desktop/draft.sh", import.meta.url).pathname;
@@ -215,4 +215,73 @@ test("Quickshell: one draft across the three compose bars survives a restart, ne
 	// Started again after the Send: nothing comes back.
 	const [third] = await quickshell(t, dir, draftDir, `report({ restored: shown(), outbox: root.outbox.length, sends: root.sends }); Qt.quit();`);
 	assert.deepEqual(third, { restored: ["", "", ""], outbox: 0, sends: 0 });
+});
+
+test("the task sheets' replies: kept by task, private, removed when none is left, and unreadable ones are none", async (t) => {
+	assert.equal(repliesIndex({}), "");
+	assert.equal(repliesIndex({ a: "", "": "x" }), "");
+	assert.deepEqual(parseReplies(repliesIndex({ "id:t1": "half a thought", "id:t2": "" })), { "id:t1": "half a thought" });
+	assert.deepEqual(parseReplies("not json"), {});
+	assert.deepEqual(parseReplies(JSON.stringify({ v: 99, replies: { a: "b" } })), {});
+	const dir = await mkdtemp(join(tmpdir(), "june-replies-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const env = { JUNE_DESKTOP_DRAFT: join(dir, "draft") };
+	assert.equal((await helper(env, ["replies-load"])).stdout, "");
+	assert.equal((await helper(env, ["replies-save"], repliesIndex({ "id:t1": "to pax" }))).code, 0);
+	assert.deepEqual(parseReplies((await helper(env, ["replies-load"])).stdout), { "id:t1": "to pax" });
+	assert.equal(await mode(join(dir, "draft", "replies.json")), 0o600);
+	// The compose bar's draft and its save leave the replies alone.
+	assert.equal((await helper(env, ["save"], "")).code, 0);
+	assert.deepEqual(parseReplies((await helper(env, ["replies-load"])).stdout), { "id:t1": "to pax" });
+	assert.equal((await helper(env, ["replies-save"], "")).code, 0);
+	assert.deepEqual(await readdir(join(dir, "draft")).then((names) => names.filter((n) => !n.startsWith("files"))), []);
+});
+
+test("Quickshell: a sheet's unsent reply survives a restart, and what was typed before the load wins", { skip: !process.env.JUNE_TEST_QS, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-replies-qs-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const draftDir = join(dir, "state", "draft");
+	const keeperRun = async (steps) => {
+		await writeFile(join(dir, "shell.qml"), `
+import QtQuick
+import Quickshell
+import ${JSON.stringify(new URL("../desktop", import.meta.url).href)}
+ShellRoot {
+  Item {
+    id: root
+    ReplyKeeper { id: keeper; delay: 50 }
+    function report(what) { console.log("REPORT " + JSON.stringify(what)); }
+    function after(test, then) {
+      const timer = Qt.createQmlObject("import QtQuick; Timer { interval: 20; repeat: true }", root);
+      let waited = 0;
+      timer.triggered.connect(() => {
+        waited += 20;
+        if (!test() && waited < 5000) return;
+        timer.stop();
+        if (waited >= 5000) { console.error("TIMED_OUT"); Qt.quit(); return; }
+        then();
+      });
+      timer.start();
+    }
+    Component.onCompleted: { ${steps} }
+  }
+}
+`);
+		const child = spawn(process.env.JUNE_TEST_QS, ["-p", join(dir, "shell.qml")], {
+			env: { ...process.env, JUNE_DESKTOP_DRAFT: draftDir, XDG_RUNTIME_DIR: dir, WAYLAND_DISPLAY: "", QS_DISABLE_CRASH_HANDLER: "1", QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_FORCE_STDERR_LOGGING: "1" },
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let output = "";
+		for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+		t.after(() => child.kill());
+		const [code] = await once(child, "close");
+		assert.equal(code, 0, output);
+		assert.doesNotMatch(output, /TIMED_OUT|TypeError|ReferenceError|failed/, output);
+		return output.split("\n").filter((l) => l.includes("REPORT ")).map((l) => JSON.parse(l.slice(l.indexOf("REPORT ") + 7)))[0];
+	};
+	await keeperRun(`after(() => keeper.settled, () => { keeper.set("id:pax", "half a reply to pax"); keeper.set("id:note", "a note"); after(() => keeper.settled, () => Qt.quit()); });`);
+	// Restarted: typed into one task before the saved replies load, the other comes back as it was.
+	const second = await keeperRun(`keeper.set("id:note", "typed at start"); after(() => keeper.settled, () => { root.report({ pax: keeper.get("id:pax"), note: keeper.get("id:note") }); keeper.set("id:pax", ""); after(() => keeper.settled, () => Qt.quit()); });`);
+	assert.deepEqual(second, { pax: "half a reply to pax", note: "typed at start" });
+	assert.deepEqual(parseReplies(await readFile(join(draftDir, "replies.json"), "utf8")), { "id:note": "typed at start" });
 });

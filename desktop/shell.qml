@@ -1270,6 +1270,10 @@ ShellRoot {
     onRestored: (text, outbox) => { root.outbox = outbox; root.draft = text; }
   }
 
+  // The task sheets' unsent replies, kept on disk by task (ReplyKeeper.qml), so a restart loses none (Jon, 2026-12-18).
+  ReplyKeeper { id: replyKeeper }
+  readonly property var replyDrafts: replyKeeper
+
   // Offline (see "Offline clients" in docs/interfaces.org): what Jon sent and June has not yet shown, kept on disk and
   // delivered in order on each hello (OutboxKeeper.qml), and what the strip and boards last read, for this pairing
   // (ReadCache.qml). Handoff.qml moves words between the draft and the outbox without losing them on a failed write.

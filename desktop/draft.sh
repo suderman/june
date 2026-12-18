@@ -7,6 +7,8 @@
 #   draft.sh save KEY...   the draft's index (draft.mjs) on stdin, then attachments it no longer names are removed; an
 #                          empty index removes the draft and every attachment
 #   draft.sh load          `draft\tINDEX`, then `file\tKEY\tBASE64` for each kept attachment
+#   draft.sh replies-save  the task sheets' unsent replies (draft.mjs repliesIndex) on stdin; empty removes them
+#   draft.sh replies-load  those replies as saved, or nothing
 #
 # The draft lives in ${XDG_STATE_HOME:-~/.local/state}/june-desktop/draft/, or JUNE_DESKTOP_DRAFT when set (tests).
 set -euo pipefail
@@ -16,6 +18,7 @@ base=${XDG_STATE_HOME:-$HOME/.local/state}/june-desktop
 dir=${JUNE_DESKTOP_DRAFT:-$base/draft}
 files=$dir/files
 index=$dir/draft.json
+replies=$dir/replies.json
 
 valid() { [[ $1 =~ ^[A-Za-z0-9_-]{1,64}$ ]]; }
 
@@ -77,9 +80,24 @@ load() {
 	done
 }
 
+replies_save() {
+	local tmp
+	prepare
+	tmp=$(mktemp -p "$dir" ".replies.XXXXXX")
+	cat >"$tmp"
+	if [[ -s $tmp ]]; then commit "$tmp" "$replies"; else rm -f -- "$tmp" "$replies"; fi
+}
+
+replies_load() {
+	[[ -f $replies ]] || exit 0
+	cat -- "$replies"
+}
+
 case ${1:-} in
 put) shift; put "$@" ;;
 save) shift; save "$@" ;;
 load) load ;;
-*) echo "usage: draft.sh put KEY | draft.sh save KEY... | draft.sh load" >&2; exit 2 ;;
+replies-save) replies_save ;;
+replies-load) replies_load ;;
+*) echo "usage: draft.sh put KEY | draft.sh save KEY... | draft.sh load | draft.sh replies-save | draft.sh replies-load" >&2; exit 2 ;;
 esac

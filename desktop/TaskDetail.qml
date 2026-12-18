@@ -756,8 +756,19 @@ Item {
   // again is a visit even when its task did not change.
   function retryHeading() { headingTried = ""; ensureHeading(); }
   onVisibleChanged: { if (visible && (heading?.error ?? "") !== "") Qt.callLater(retryHeading); if (visible && reading) Qt.callLater(fetchDoc); }
-  // Unsent replies, each kept with its task; and the last reply sent, put back if the edit is refused.
+  // Unsent replies, each kept with its task, on disk through KEEPER (shell.qml replyDrafts, ReplyKeeper.qml) where there is
+  // one, else for this page's life; and the last reply sent, put back if the edit is refused.
   property var drafts: ({})
+  property var keeper: null
+  function keepDraft(key, text) { if (key === "") return; if (keeper) keeper.set(key, text); else drafts[key] = text; }
+  function keptDraft(key) { return keeper ? keeper.get(key) : (drafts[key] ?? ""); }
+  // The words typed are kept as they change, under the task the page shows.
+  function keepReply() { if (detail !== null && (detail.key ?? "") === lastDetailKey) keepDraft(lastDetailKey, reply.text); }
+  // Opened before the saved replies loaded, as at start: the page's empty reply takes what was saved for its task.
+  Connections {
+    target: page.keeper
+    function onLoadedChanged() { if (page.keeper.loaded && page.lastDetailKey !== "" && reply.text === "") reply.text = page.keeper.get(page.lastDetailKey); }
+  }
   property var sent: null
   // Files and screenshots for the reply, kept by the shell with this task (shell.qml replyAttach); null in a window
   // that cannot read them, which then offers none.
@@ -831,7 +842,7 @@ Item {
     if (detail === null || !assignable) { handoff = null; assignPick = false; }
     if (detail === null) {
       headingTried = "";
-      if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
+      if (lastDetailKey !== "") keepDraft(lastDetailKey, reply.text);
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
       picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorTo(0); stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
@@ -847,6 +858,7 @@ Item {
       const memo = Object.assign({}, scrollMemo); for (const v of page.views) if (memo[was + "|" + v] !== undefined) memo[k + "|" + v] = memo[was + "|" + v]; scrollMemo = memo;
       if (scrollSlot === was + "|" + view) scrollSlot = k + "|" + view;
       if (sent !== null && sent.key === was) sent = Object.assign({}, sent, { key: k });
+      if (keeper) keeper.move(was, k);
       threads?.keepSections?.(k, openSections);
       slideKey = k;
       lastDetailKey = k;
@@ -855,8 +867,8 @@ Item {
     if (k !== lastDetailKey) {
       // Each visit may read a failed heading once more.
       headingTried = "";
-      if (lastDetailKey !== "") drafts[lastDetailKey] = reply.text;
-      reply.text = drafts[k] ?? "";
+      if (lastDetailKey !== "") keepDraft(lastDetailKey, reply.text);
+      reply.text = keptDraft(k);
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
       changing = false; stateKeys = false; assignOpen = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
@@ -2746,6 +2758,7 @@ Item {
         imageDirs: page.threads?.screenshotDirs ?? []
         recent: url => { if (page.attach && page.detail) page.attach.read(page.detail.key ?? "", page.pathsOf([url])); }
         send: (text, followUp) => { page.sendReply(); return false; }
+        onTextChanged: page.keepReply()
         escAction: () => page.restoreFocus()
         function focusField() { focusInput(); }
       }
