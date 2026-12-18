@@ -104,11 +104,12 @@ export async function scan(
 			size: 2,
 			withExif: true,
 		}));
-		const { items, count, nextPage, nextCursor } = found?.assets ?? {};
+		// Immich v4 dropped total; a v3 server's must still agree.
+		const { items, count, total = count, nextPage, nextCursor } = found?.assets ?? {};
 		if (!Array.isArray(items) || count !== items.length || (nextCursor !== null && typeof nextCursor !== "string")) {
 			throw new Error("Immich metadata search: invalid result");
 		}
-		if (count === 0 && nextPage === null && nextCursor === null && found.assets.total === 0 && options.visual) {
+		if (count === 0 && nextPage === null && nextCursor === null && total === 0 && options.visual) {
 			// Failure of the optional index must never take the checksum service down.
 			const event = await options.visual(image).catch(() => undefined);
 			return { names: [], unknown: 0, ...(event ? { event } : {}) };

@@ -29,8 +29,9 @@ function face(number: number, name: string | null, boundingBoxX1: number) {
 	};
 }
 
+/** A search result as Immich v4 sends it; v3 also sent a total, the page's own count. */
 function matches(items: unknown[], nextCursor: string | null = null) {
-	return { assets: { count: items.length, total: items.length, items, nextCursor, nextPage: null } };
+	return { assets: { count: items.length, items, nextCursor, nextPage: null } };
 }
 
 function server(options: { search?: Response; faces?: Response } = {}) {
@@ -529,14 +530,19 @@ test("only an unambiguous, complete checksum miss permits a visual lookup", asyn
 		Response.json(matches([asset])), Response.json(matches([asset, asset])), Response.json(matches([], "more")),
 		Response.json({ assets: { ...matches([]).assets, nextPage: "2" } }),
 		Response.json({ assets: { ...matches([]).assets, total: 1 } }),
+		Response.json({ assets: { ...matches([]).assets, total: null } }),
 		Response.json({ assets: { count: 0, items: [] } }),
+		Response.json({ assets: { count: 0, items: [], nextCursor: null } }),
+		Response.json({ assets: { count: 0, items: [], nextPage: null } }),
 		new Response("bad"), new Response("", { status: 403 }), Response.redirect("https://photos.test/"),
 	]) {
 		await scan(immich, image, { fetch: server({ search }).fetch, visual });
 	}
 	assert.equal(calls, 0);
-	assert.deepEqual(await scan(immich, image, { fetch: server({ search: Response.json(matches([])) }).fetch, visual }), empty);
-	assert.equal(calls, 1);
+	for (const [i, miss] of [matches([]), { assets: { ...matches([]).assets, total: 0 } }].entries()) {
+		assert.deepEqual(await scan(immich, image, { fetch: server({ search: Response.json(miss) }).fetch, visual }), empty);
+		assert.equal(calls, i + 1, i ? "v3, with a total" : "v4, without one");
+	}
 });
 
 test("the visual worker verifies resized copies, withholds on conflict or failed reads and never follows redirects", { timeout: 30_000 }, async (t) => {
@@ -593,7 +599,8 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 				if (mode === "page error") return res.writeHead(500).end();
 			}
 			const more = !cursor && !filter.updatedAt && !filter.takenAt && library.length > 1;
-			return json({ assets: { ...matches(items, more ? "next" : null).assets, total: items.length } });
+			const total = mode === "v3" ? { total: items.length } : mode === "wrong total" ? { total: items.length + 1 } : {};
+			return json({ assets: { ...matches(items, more ? "next" : null).assets, ...total } });
 		}
 		if (req.url === `/api/assets/${unlocated.id}/thumbnail?size=thumbnail&edited=false`) return res.writeHead(404).end();
 		for (const [i, item] of library.entries()) {
@@ -627,7 +634,7 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 		assert.equal(await promise, expected);
 		return index;
 	};
-	for (mode of ["missing thumbnail", "page error"]) {
+	for (mode of ["missing thumbnail", "page error", "wrong total"]) {
 		const incomplete = await start("unavailable");
 		assert.equal(await incomplete.lookup(copy), undefined);
 		incomplete.stop();
@@ -661,6 +668,11 @@ test("the visual worker verifies resized copies, withholds on conflict or failed
 	mode = "normal";
 	assert.deepEqual(await lookup(), seen);
 	index.stop();
+	mode = "v3";
+	const older = await start();
+	assert.deepEqual(await older.lookup(copy), hint, "a consistent total is still accepted");
+	older.stop();
+	mode = "normal";
 	library.pop();
 	const absent = await start();
 	assert.deepEqual(await absent.lookup(copy), hint); // Only a burst neighbour survives. Still no asset identity.

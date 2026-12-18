@@ -58,7 +58,8 @@ function unchanged(a: Stamp, b: Stamp) {
 }
 
 async function page(signal: AbortSignal, options: object) {
-	const { items, count, total, nextCursor, nextPage } = (await read(signal, { search: { size: 250, filter, ...options } })).assets;
+	// Immich v4 dropped total; a v3 server's must still agree.
+	const { items, count, total = count, nextCursor, nextPage } = (await read(signal, { search: { size: 250, filter, ...options } })).assets;
 	if (!Array.isArray(items) || count !== items.length || total !== count || count > 250 || nextPage !== null ||
 		(nextCursor !== null && (!count || typeof nextCursor !== "string" || !nextCursor || nextCursor.length > 1024))) throw unavailable;
 	return { items, nextCursor };
