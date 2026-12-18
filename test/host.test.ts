@@ -6,7 +6,7 @@ import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { createInterface } from "node:readline";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { HostOwned, hostRequest, HostUnavailable, PreferredEngine, startHost, type DispatchOptions } from "../src/host.ts";
@@ -300,6 +300,11 @@ test("the runner's resident Emacs answers reads during a slow pass, refuses slow
 	// Slow commands never run in the resident engine; they stay batch org-edit commands.
 	for (const args of [["stop-task", f.file, "id:7d2e8f90-1111-4222-8333-444455556666", "--revision", "x", "--request", "k", "--note", "n"], ["review", "start", f.file, "id:x", "{}"]])
 		await assert.rejects(daemon.edit(args, 0), /not a resident Org command/);
+
+	// The desk's Delete runs in the resident engine too (Jon, 2026-12-18: the phone answered "not a resident Org command: trash").
+	await daemon.edit(["trash", f.file, "Plan the party"], 0);
+	assert.doesNotMatch(await readFile(f.file, "utf8"), /Plan the party/);
+	assert.match(await readFile(join(dirname(f.file), "trash.org"), "utf8"), /^\* PROG Plan the party/m);
 
 	// Queued tasks on another runner host keep refusing reassign; this host's own still take it.
 	await writeFile(f.file, queued("cog"));
