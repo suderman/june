@@ -22,6 +22,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import "evidence.mjs" as Evidence
 import "strip.mjs" as Strip
 import "june-page.mjs" as JunePage
 import "compose.mjs" as Compose
@@ -256,6 +257,14 @@ ShellRoot {
     if (outside) url = url.slice(Strip.EXTERNAL.length);
     const kind = Strip.linkKind(url);
     if (kind === "web") return Qt.openUrlExternally(url);
+    // Recall evidence June cites opens as its source shows it, over the window it was clicked in (EvidenceView.qml).
+    const cited = Evidence.evidenceOf(url);
+    if (!outside && cited !== null && root.evidence !== "") {
+      const item = { kind: "evidence", url: Evidence.evidenceUrl(root.evidence, cited), name: "" };
+      if (inWindow === true) stripWindow.showPreview(item);
+      else { preview.show(item); if (!shown && !windowShown) show(); }
+      return false;
+    }
     if (!outside && kind === "herdr" && embeddedTerminal) {
       visitSession("", "", url, inWindow === true);
       return false;
@@ -829,6 +838,8 @@ ShellRoot {
   property string attached: ""
   // Where the daemon serves a task's media (the hello's `media`, src/media.ts), "" before it says.
   property string media: ""
+  // Where the daemon serves Recall evidence June cites (the hello's `evidence`, src/evidence.ts), "" before it says.
+  property string evidence: ""
   function attachedUrl(path) {
     const origin = /^(wss?):\/\/([^/]+)/.exec(url);
     return origin && typeof path === "string" && path !== "" ? (origin[1] === "wss" ? "https://" : "http://") + origin[2] + path : "";
@@ -1527,6 +1538,7 @@ ShellRoot {
       fetchArt(reply.avatar);
       root.attached = attachedUrl(reply.attached);
       root.media = attachedUrl(reply.media);
+      root.evidence = attachedUrl(reply.evidence);
       // A new connection must ask again to keep the boards fresh; an edit sent on the old one may never be answered.
       const unanswered = Object.keys(pendingEdits).filter(k => k !== "seen" && !pendingEdits[k].done);
       if (unanswered.length > 0) taskNotice = { key: unanswered[0], text: "The connection dropped; this is what the board says", pending: "", from: "", undo: null };

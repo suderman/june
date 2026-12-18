@@ -40,6 +40,9 @@ export type RemoteOptions = {
 	/** A media file a task or session names, on HOST ("any" for wherever it is), as a file on this host to serve
 	 * (src/media.ts); none without the callback. */
 	readonly media?: (host: string, path: string) => Promise<{ path: string; name: string; mimeType: string } | undefined>;
+	/** A Recall export's line (src/evidence.ts), the message June cited among its neighbours, as JSON for a preview; none
+	 * without the callback. */
+	readonly evidence?: (path: string, line: number) => unknown;
 	/** The `n`th file the user's message `id` brought, while June's inbox keeps it; none without the callback. */
 	readonly file?: (id: string, n: number) => Promise<{ path: string; name: string; mimeType: string; language?: string } | undefined>;
 	/** Every account's quota as the daemon keeps it (accounts.ts sharedQuotas), for a paired device's GET /quota with
@@ -155,6 +158,23 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 				() => notFound(),
 			);
 			return;
+		}
+		// Recall evidence June cited: /evidence/<key>/<line>/<path, URI-encoded as one segment>, as JSON (src/evidence.ts).
+		const evidence = /^\/evidence\/([\w-]+)\/(\d{1,9})\/([^/]{1,6000})$/.exec(url);
+		if (evidence && (request.method === "GET" || request.method === "HEAD") && options.evidence !== undefined) {
+			const owner = keys.get(evidence[1]!);
+			if (owner === undefined || !listed(owner)) return notFound();
+			let path: string;
+			try {
+				path = decodeURIComponent(evidence[3]!);
+			} catch {
+				return notFound();
+			}
+			const found = options.evidence(path, Number(evidence[2]));
+			if (found === undefined) return notFound();
+			const body = JSON.stringify(found);
+			response.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-cache" });
+			return response.end(request.method === "HEAD" ? undefined : body);
 		}
 		// A media file a task or session names: /media/<key>/<host>/<path, URI-encoded as one segment>, or for a PDF its
 		// page count (`/pages`) or one page as a picture (`/page/<p>`). One byte range is served, for a video to seek.
@@ -431,7 +451,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 				}
 				device = entry.device = name;
 				log.info("remote_hello", { device });
-				send({ type: "hello", requestId: String(request.requestId ?? ""), device, protocol: PROTOCOL, ...(options.avatar !== undefined ? { avatar: `/avatar/${keyFor(name)}/` } : {}), ...(options.attachment !== undefined ? { attached: `/attached/${keyFor(name)}/` } : {}), ...(options.media !== undefined ? { media: `/media/${keyFor(name)}/` } : {}), features: [...FEATURES] });
+				send({ type: "hello", requestId: String(request.requestId ?? ""), device, protocol: PROTOCOL, ...(options.avatar !== undefined ? { avatar: `/avatar/${keyFor(name)}/` } : {}), ...(options.attachment !== undefined ? { attached: `/attached/${keyFor(name)}/` } : {}), ...(options.media !== undefined ? { media: `/media/${keyFor(name)}/` } : {}), ...(options.evidence !== undefined ? { evidence: `/evidence/${keyFor(name)}/` } : {}), features: [...FEATURES] });
 				session = options.session(send, device);
 				return;
 			}

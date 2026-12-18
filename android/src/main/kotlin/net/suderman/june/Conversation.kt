@@ -270,9 +270,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // file opens in June's terminal Emacs on her host; Android Emacs only when that cannot.
     val boardsShown = remember { booleanArrayOf(false) }
     val linkScope = androidx.compose.runtime.rememberCoroutineScope()
+    // Recall evidence June cited, open over the screen as its source shows it (Evidence.kt), or null.
+    var evidenceRef by remember { mutableStateOf<org.json.JSONObject?>(null) }
     val links = remember(leave, link) {
         Links.Handler(context, leave, link::openMoment) { url ->
             linkScope.launch {
+                val cited = if (link.evidencePath != null) decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("evidence.evidenceOf", url) + "]").optJSONObject(0) }.getOrNull() } else null
+                if (cited != null) { evidenceRef = cited; return@launch }
                 val tasks = org.json.JSONObject()
                 for (board in listOf(link.agenda, link.agents)) board?.optJSONObject("tasks")?.let { t -> t.keys().forEach { k -> tasks.put(k, t.get(k)) } }
                 val key = decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("strip.taskKeyOfLink", url, tasks) + "]").optString(0) }.getOrNull() }.orEmpty()
@@ -288,6 +292,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     else -> Links.open(context, url)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } ?: leave()
                 }
             }
+        }
+    }
+    val evidenceStamp = link.pictureStamp
+    val evidenceDecisions = decisions
+    evidenceRef?.let { ref ->
+        if (evidenceStamp != null && evidenceDecisions != null) {
+            val attachments = remember(evidenceStamp, link.evidencePath) { Attachments(context, evidenceClient, evidenceStamp, null, kept = false, evidence = link.evidencePath) }
+            EvidenceOverlay(ref, attachments, evidenceDecisions) { evidenceRef = null }
         }
     }
     // June's lenses, as the desktop's (Jon, 2026-12-11; Browse.kt): chat, or days, her conversation a day at a time with

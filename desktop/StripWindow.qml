@@ -1007,6 +1007,8 @@ FloatingWindow {
     onUnavailable: win.shell.terminalUnavailable(true)
   }
 
+  // Something to look at over this window, as the shell opens it (Recall evidence from a link clicked here).
+  function showPreview(item) { preview.show(item); }
   // A picture or file a note brought, over the whole window until closed.
   Preview {
     id: preview

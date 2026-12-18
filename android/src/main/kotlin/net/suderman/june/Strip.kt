@@ -274,11 +274,13 @@ internal class Attachments(
     private val ticket: ReadCache.Stamp, private val base: String?, private val kept: Boolean,
     // The hello's `media`: a path "media/HOST/PATH" (PATH encoded as one segment) is a task's file there (Media.kt).
     private val media: String? = null,
+    // The hello's `evidence`: a path "evidence/LINE/PATH" is Recall evidence June cited, as JSON (Evidence.kt).
+    private val evidence: String? = null,
 ) {
     val linked: Boolean get() = base != null
 
-    fun url(path: String): String? = (if (path.startsWith("media/")) media else base)?.takeIf { ReadCache.valid(ticket) }
-        ?.let { attachmentUrl(ticket.session.pairing, it, path.removePrefix("media/")) }
+    fun url(path: String): String? = (if (path.startsWith("media/")) media else if (path.startsWith("evidence/")) evidence else base)?.takeIf { ReadCache.valid(ticket) }
+        ?.let { attachmentUrl(ticket.session.pairing, it, path.removePrefix("media/").removePrefix("evidence/")) }
 
     suspend fun image(path: String): ImageBitmap? = withContext(Dispatchers.IO) {
         // A task's media is never kept on the phone.
@@ -291,7 +293,7 @@ internal class Attachments(
     }
 
     suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!Regex("^(\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)|media/[\\w.-]+/[^/]+(/pages|/page/\\d{1,5})?)$").matches(path)) return@withContext null
+        if (!Regex("^(\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)|media/[\\w.-]+/[^/]+(/pages|/page/\\d{1,5})?|evidence/\\d{1,9}/[^/]+)$").matches(path)) return@withContext null
         val address = url(path) ?: return@withContext null
         runCatching {
             client.newCall(okhttp3.Request.Builder().url(address).build()).execute().use { if (it.isSuccessful) it.body.bytes() else null }

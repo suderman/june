@@ -29,6 +29,8 @@ Item {
   property bool failed: false
   // Code's highlighted lines from the daemon (src/highlight.ts), [[scope, text], ...] each, or null for plain words.
   property var lit: null
+  // Recall evidence June cited (kind "evidence", evidence.mjs), as src/evidence.ts reads it; null while it loads.
+  property var evidence: null
   // Asks the window to open the url with the desktop's app.
   signal external(string url)
   signal copyText(string text)
@@ -64,7 +66,8 @@ Item {
     look(item);
   }
   function look(item) {
-    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; fit();
+    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; fit();
+    if (kind === "evidence") ask(item.url, text => { try { evidence = JSON.parse(text); } catch (error) { failed = true; } }, () => { failed = true; });
     if (kind === "artifact") { words = item.text; lit = item.lines ?? null; }
     if (kind === "text") ask(item.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
     if (kind === "pdf") ask(item.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
@@ -82,11 +85,13 @@ Item {
     wordsFlick.contentY = Math.max(0, Math.min(maxY, wordsFlick.contentY + dy));
   }
   function scrollStep(delta) {
-    if (kind === "text" || kind === "artifact") scrollBy(delta * 84);
+    if (kind === "evidence") evidenceView.scrollBy(delta * 84);
+    else if (kind === "text" || kind === "artifact") scrollBy(delta * 84);
     else if (delta > 0) next(); else previous();
   }
   function scrollPage(delta) {
-    if (kind === "text" || kind === "artifact") scrollBy(delta * Math.max(160, wordsFlick.height * 0.85));
+    if (kind === "evidence") evidenceView.scrollBy(delta * Math.max(160, evidenceView.height * 0.85));
+    else if (kind === "text" || kind === "artifact") scrollBy(delta * Math.max(160, wordsFlick.height * 0.85));
     else if (delta > 0) next(); else previous();
   }
   // NORMAL's keys while it is open (keys.mjs dispatchNormalKey with previewOpen): whether RES was one of them.
@@ -108,6 +113,7 @@ Item {
     return false;
   }
   function toggleBottomTop() {
+    if (kind === "evidence") { evidenceView.toggleBottomTop(); return; }
     if (kind !== "text" && kind !== "artifact") return;
     const maxY = Math.max(0, wordsFlick.contentHeight - wordsFlick.height);
     wordsFlick.contentY = wordsFlick.contentY >= maxY - 8 ? 0 : maxY;
@@ -202,6 +208,17 @@ Item {
       }
     }
 
+    // Recall evidence, as its source shows it.
+    EvidenceView {
+      id: evidenceView
+      objectName: "evidence"
+      anchors.centerIn: parent
+      width: Math.min(parent.width, page ? 760 : 560)
+      height: parent.height
+      visible: preview.kind === "evidence" && preview.evidence !== null
+      evidence: preview.evidence
+    }
+
     // Any other file: its page, folded at the corner, and that there is nothing to show of it here. A video or a
     // recording (a task's media; the desktop's Qt has no player) plays in the browser, from its card or the button.
     Column {
@@ -228,11 +245,12 @@ Item {
     objectName: "status"
     anchors.centerIn: parent
     readonly property bool loading: (preview.kind === "picture" || (preview.kind === "pdf" && preview.pages > 0)) ? picture.status !== Image.Ready && picture.status !== Image.Error
-      : preview.kind === "pdf" ? preview.pages < 0 : preview.kind === "text" && preview.words === "" && !preview.failed
+      : preview.kind === "pdf" ? preview.pages < 0 : preview.kind === "evidence" ? preview.evidence === null && !preview.failed : preview.kind === "text" && preview.words === "" && !preview.failed
     readonly property bool broken: (preview.kind === "picture" || (preview.kind === "pdf" && preview.pages > 0)) ? picture.status === Image.Error
-      : preview.kind === "pdf" ? preview.pages === 0 : preview.kind === "text" && preview.failed
+      : preview.kind === "pdf" ? preview.pages === 0 : (preview.kind === "text" || preview.kind === "evidence") && preview.failed
     visible: loading || broken
-    text: loading ? "loading…" : preview.kind === "pdf" && preview.pages === 0 ? "Its pages could not be read here. Open it in the browser instead."
+    text: loading ? "loading…" : preview.kind === "evidence" ? "June could not read this evidence. Recall may have rebuilt that day since she cited it."
+      : preview.kind === "pdf" && preview.pages === 0 ? "Its pages could not be read here. Open it in the browser instead."
       : "It could not be loaded. June's inbox may have dropped it."
     font.family: Theme.caption; font.pixelSize: 16; color: "#ffffff"
   }
@@ -313,7 +331,7 @@ Item {
     Button { objectName: "previous"; label: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
     Button { objectName: "next"; label: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
-    Button { objectName: "external"; label: "open in browser"; visible: preview.kind !== "artifact"; onClicked: preview.external(preview.what.url) }
+    Button { objectName: "external"; label: "open in browser"; visible: preview.kind !== "artifact" && preview.kind !== "evidence"; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "✕"; onClicked: preview.close() }
   }
 
