@@ -344,7 +344,7 @@ render() {
   emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
     (with-current-buffer (find-file-noselect \"$file\")
       (goto-char (point-min))
-      (princ (org-dispatch--render \"task\" (org-dispatch--task) '((\"DIALOG\" . \"\")))))" 2>/dev/null
+      (princ (org-dispatch--render \"task\" (org-dispatch--task))))" 2>/dev/null
 }
 check "the prompt offers retry when RETRY is set" has "$(render 2 '')" "org-dispatch retry 00000000-0000-0000-0000-000000000007"
 check "the prompt counts the retries left" has "$(render 1 '')" "allowed 1 more retry\."
@@ -992,6 +992,48 @@ cat >"$fixture/launch-tests.el" <<'EOF'
          (should (equal (plist-get (car (org-dispatch--states)) :agent) test-agent))
          (should (equal (plist-get (car (org-dispatch--states)) :status) "running")))))))
 
+(defun test-brief (message)
+  "The brief that opening MESSAGE links, as text."
+  (should (string-match "\\[\\[file:\\([^]]+\\)\\]\\[your brief\\]\\]" message))
+  (with-temp-buffer (insert-file-contents (match-string 1 message)) (buffer-string)))
+
+(ert-deftest a-session-opens-with-its-task-and-a-brief-not-the-rules ()
+  (test-with-hc
+   (let ((task (test-task "claude")))
+     (should (org-dispatch--launch task))
+     (let* ((message (car (last (test-argv)))) (brief (test-brief message)))
+       (should (string-prefix-p "Task: Test launch\n\nRead [[file:" message))
+       (should (= 3 (length (split-string message "\n"))))
+       (should-not (string-search "Rules" message))
+       (should (string-search "** Rules" brief))
+       (should (string-search "Finish with EVAL, never DONE." brief))
+       (should (string-search "org-dispatch finish 00000000-0000-0000-0000-000000000099 ASK" brief))
+       (should-not (string-search "{{" brief))
+       (should (equal (file-modes (expand-file-name "briefs/00000000-0000-0000-0000-000000000099.org" org-dispatch-state-dir)) #o600))
+       ;; A brief is never taken for a run's state.
+       (should (= 1 (length (org-dispatch--states))))))))
+
+(ert-deftest a-resume-sends-only-what-is-new-and-rewrites-the-brief ()
+  (test-with-hc
+   (test-terminal "t-live" "claude" test-session)
+   (let* ((seed (test-task "claude" t)) (file (plist-get seed :file)) (id (plist-get seed :id))
+          (set (lambda (value)
+                 (org-dispatch--edit file id (lambda () (org-entry-put nil "DEPLOY" value)))
+                 (org-dispatch--edit file id #'org-dispatch--task)))
+          sent)
+     (cl-letf (((symbol-function 'org-dispatch--prompt) (lambda (_ text) (push text sent))))
+       (should (org-dispatch--launch (plist-put (funcall set "yes") :dialog "- Jon: Use the blue one.")))
+       (should (string-search "Deploying is allowed" (test-brief (car sent))))
+       (org-dispatch--drop-state id)
+       (org-dispatch--edit file id (lambda () (org-todo "AUTO")))
+       (should (org-dispatch--launch (plist-put (funcall set "no") :dialog nil)))
+       ;; The permission the last run had is gone from the brief the new message names.
+       (should (string-search "Do not deploy" (test-brief (car sent))))
+       (should-not (string-search "Deploying is allowed" (test-brief (car sent)))))
+     (should (string-search "- Jon: Use the blue one." (cadr sent)))
+     (should (string-search "without replying" (car sent)))
+     (dolist (text sent) (should-not (string-search "** Rules" text))))))
+
 (ert-deftest scheduled-tasks-choose-the-command-only-when-due ()
   (test-with-hc
    (let* ((test-agent "claude") (task (test-task test-agent))
@@ -1057,11 +1099,8 @@ cat >"$fixture/launch-tests.el" <<'EOF'
            (should (org-dispatch--launch task))
            (let ((run (test-run-call)))
              (should (equal (cadr (member "--cwd" run)) (directory-file-name org-dispatch-root))))
-           (should (seq-find (lambda (call)
-                               (seq-some (lambda (arg) (and (stringp arg)
-                                                           (string-search (format "the task's checkout, %s, is not on this host yet" (abbreviate-file-name missing)) arg)))
-                                         call))
-                             test-calls))
+           (should (string-search (format "the task's checkout, %s, is not on this host yet" (abbreviate-file-name missing))
+                                  (test-brief (car (last (test-argv))))))
            (should (equal (plist-get (car (org-dispatch--states)) :dir) (directory-file-name org-dispatch-root)))))
       (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id)))
       (delete-file file))))
@@ -1798,7 +1837,11 @@ esac
                (should (equal (plist-get state :handoffs) 1))
                (should (member "june.agent=rivet" run))
                (should (equal (car argv) "codex"))
-               (should (string-search "taking over Org task" (car (last argv))))
+               (should (string-search "taking over this Org task from" (car (last argv))))
+               ;; A fresh agent needs the rules, its permissions and how to finish.
+               (let ((brief (test-brief (car (last argv)))))
+                 (should (string-search "** Permissions" brief))
+                 (should (string-search (format "org-dispatch finish %s EVAL" (plist-get task :id)) brief)))
                (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                    (lambda ()
                                      (should (equal (org-get-todo-state) "PROG"))

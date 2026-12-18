@@ -10,8 +10,8 @@ import { MEDIA_ROOTS, servedFile } from "./media.ts";
 import { type Heading, PAGE_LIMIT, outline, parseHeading, subtree } from "./tools/org.ts";
 
 const DOCUMENT_TYPES: Readonly<Record<string, string>> = { ".org": "org", ".md": "md", ".markdown": "md" };
-/** The media folders, and the ones that hold instructions and skills. */
-const DOCUMENT_ROOTS: readonly string[] = [...MEDIA_ROOTS, ".agents", "profile"];
+/** The media folders, and the ones that hold instructions, skills and the dispatcher's briefs. */
+const DOCUMENT_ROOTS: readonly string[] = [...MEDIA_ROOTS, ".agents", "profile", ".local/state/org-dispatch/briefs"];
 const FILE_MAX = 16 * 1024 * 1024;
 
 export type DocumentRead = {

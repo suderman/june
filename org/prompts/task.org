@@ -8,7 +8,6 @@ is finished or you need Jon.
 - Task ID: {{ID}}
 - Working directory: {{DIR}}
 
-{{DIALOG}}
 {{DEPENDENCIES}}
 ** Rules
 

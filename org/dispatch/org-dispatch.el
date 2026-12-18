@@ -715,8 +715,8 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                  (task (list :id id :file file :heading heading :dir (plist-get state :dir)
                              :agent new-harness :model model :card card
                              :repeat (eq (plist-get state :repeat) 1)))
-                 (prompt (format "You are taking over Org task %s (\"%s\") in %s from %s, who could not continue (%s). This is a fresh handoff session. Read the whole Org heading, what its LOGBOOK says, and inspect the workspace (git status, git diff, recent files) before continuing the task."
-                                 id heading file current reason))
+                 (note (format "You are taking over this Org task from %s, who could not continue (%s). This is a fresh handoff session. Read the whole Org heading, what its LOGBOOK says, and inspect the workspace (git status, git diff, recent files) before continuing the task."
+                               current reason))
                  (space (org-dispatch--space (file-name-base file)))
                  (slug (alist-get 'slug card))
                  (new-state (append (list :id id :file file :heading heading :dir (plist-get state :dir)
@@ -729,7 +729,10 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                                     (when model (list :model model))
                                     (when card (list :card (org-dispatch--json card))))))
             (condition-case err
-                (let* ((started (apply #'org-dispatch--hc "run" "--bg" "--no-parent"
+                (let* (;; Read the task again for its brief: the launch spent any one-run deployment grant.
+                       (current-task (org-dispatch--present-dir (org-dispatch--edit file id #'org-dispatch--task heading)))
+                       (prompt (org-dispatch--opening current-task note))
+                       (started (apply #'org-dispatch--hc "run" "--bg" "--no-parent"
                                        "--name" (format "auto-%s-%s" (org-dispatch--id8 id) (format-time-string "%H%M%S"))
                                        "--cwd" (plist-get state :dir)
                                        "--label" (concat "org.dispatch=" org-dispatch-host)
@@ -2282,6 +2285,35 @@ is unknown."
                  "#+begin_quote\n" (plist-get task :dialog) "\n#+end_quote\n"))
         (t "Jon set this task back to AUTO without replying. Proceed with the default you stated.\n")))
 
+;; A session opens with its task, not pages of standing rules that repeat in
+;; every session and on every resume: those go in a file the first message names.
+(defun org-dispatch--brief (task)
+  "Write TASK's brief, its rules and permissions for this run; return its path.
+Each launch replaces the task's last brief. What a worker read stays in its
+own transcript."
+  (let* ((text (org-dispatch--render "task" task))
+         (dir (expand-file-name "briefs" org-dispatch-state-dir))
+         (file (expand-file-name (concat (plist-get task :id) ".org") dir)))
+    (with-file-modes #o700 (make-directory dir t))
+    (let ((temp (make-temp-file (expand-file-name ".brief-" dir)))
+          (coding-system-for-write 'utf-8-unix))
+      (unwind-protect
+          (progn (write-region text nil temp nil 'silent)
+                 (rename-file temp file t))
+        (when (file-exists-p temp) (delete-file temp))))
+    file))
+
+(defun org-dispatch--opening (task &rest notes)
+  "The message that starts a run of TASK: its title, NOTES and its new brief.
+It opens with a word, since a title may start with a dash or slash that a
+harness would take for a flag or command. The Org link opens on June's sheet."
+  (string-join
+   (append (list (concat "Task: " (plist-get task :heading)))
+           (seq-remove #'string-empty-p (mapcar #'string-trim (remq nil notes)))
+           (list (format "Read [[file:%s][your brief]] first and follow it. It covers this unattended run and replaces any earlier brief."
+                         (abbreviate-file-name (org-dispatch--brief task)))))
+   "\n\n"))
+
 ;;; Launching
 
 (defun org-dispatch--validate-headline (headline)
@@ -2645,11 +2677,11 @@ project's repository yet, the agent starts in the task file's folder and
                             (when (plist-get task :share-dir) (list :share-dir t))
                             (when (plist-get task :model) (list :model (plist-get task :model)))
                             (when (plist-get task :card) (list :card (org-dispatch--json (plist-get task :card))))))
-             (prompt (org-dispatch--render
-                      "task" task `(("DIALOG" . ,(concat
-                                                 (when fresh
-                                                   "This is a fresh session, not a native resume. Read the whole Org task and what its LOGBOOK says before continuing.\n\n")
-                                                 (org-dispatch--dialog-block task resume))))))
+             (prompt (org-dispatch--opening
+                      task
+                      (when fresh
+                        "This is a fresh session, not a native resume. Read the whole Org task and what its LOGBOOK says before continuing.")
+                      (org-dispatch--dialog-block task resume)))
              address)
         (when live
           ;; Adopt the running terminal: it becomes this run's worker.

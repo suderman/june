@@ -25,10 +25,12 @@ Body two.
 async function home() {
 	const tmp = await tempDir();
 	const h = join(tmp.dir, "home");
-	for (const d of ["org/p", "src/r/docs", "secret", "tmp"]) await mkdir(join(h, d), { recursive: true });
+	for (const d of ["org/p", "src/r/docs", "secret", "tmp", ".local/state/org-dispatch/briefs"]) await mkdir(join(h, d), { recursive: true });
 	await writeFile(join(h, "org/p/review.org"), ORG);
 	await writeFile(join(h, "src/r/docs/guide.md"), "# Guide\n\nHi.\n\n## Set up\n\n```sh\n# not a heading\n```\n\n### Deeper\n\n## Use it\n\nEnd.\n");
 	await writeFile(join(h, "secret/key.org"), "* Secret\n");
+	await writeFile(join(h, ".local/state/org-dispatch/briefs/0f0f.org"), "* Autonomous task\n");
+	await writeFile(join(h, ".local/state/org-dispatch/state.org"), "* State\n");
 	await writeFile(join(h, "org/p/data.json"), "{}");
 	await symlink(join(h, "secret/key.org"), join(h, "org/p/escape.org"));
 	return { tmp, h, at: (path: string, search = "") => documentFile(path, search, h, join(h, "tmp")) };
@@ -39,6 +41,8 @@ test("a linked Org or Markdown file is read whole, from ~, with the folder its o
 	t.after(tmp.cleanup);
 	assert.deepEqual(at("~/org/p/review.org"), { path: "~/org/p/review.org", dir: "~/org/p", format: "org", text: ORG.trimEnd() });
 	assert.equal(at(join(h, "src/r/docs/guide.md"))?.path, "~/src/r/docs/guide.md");
+	assert.equal(at("~/.local/state/org-dispatch/briefs/0f0f.org")?.text, "* Autonomous task", "a dispatched worker's brief");
+	assert.equal(at("~/.local/state/org-dispatch/state.org"), undefined, "nothing else of the dispatcher's");
 	assert.equal(at("~/org/p/data.json"), undefined, "another type");
 	assert.equal(at("~/secret/key.org"), undefined, "outside the folders");
 	assert.equal(at("~/org/p/escape.org"), undefined, "a link out of them");
