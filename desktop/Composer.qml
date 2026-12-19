@@ -90,6 +90,7 @@ Rectangle {
 
   function clear() { input.clear(); }
   function focusInput() { input.forceActiveFocus(); }
+  function cursorToEnd() { input.cursorPosition = input.length; }
   function blurInput() { input.focus = false; }
   // Quick accent flash + micro-pop when Left Alt routes focus to an already-visible June window.
   property real flashStrength: 0

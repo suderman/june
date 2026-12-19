@@ -8,6 +8,12 @@ import org.json.JSONObject
 import org.junit.Test
 
 class TaskSheetTest {
+    @Test fun aQuoteGoesAfterTheDraftAsBoardMjsWritesIt() {
+        assertEquals("> Use the cache.\n>\n> Then retry.\n\n", quoteReply("", "Use the cache.\n\nThen retry."))
+        assertEquals("Two things.\n\n>   first line\n\n", quoteReply("Two things.  \n", "\n  first line  \n\n"))
+        assertEquals("keep", quoteReply("keep", " \n "))
+    }
+
     @Test fun changingTicketHeightPreservesTheReadersFold() {
         assertEquals(0f, resizedFold(0f, 0f, 400f), 0f)
         assertEquals(0f, resizedFold(0f, 300f, 400f), 0f)

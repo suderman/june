@@ -829,6 +829,13 @@ Item {
     reply.text = "";
     if (attach) attach.set(key, []);
   }
+  // A passage of an agent's words, quoted into the reply after what is written there, the cursor after it for a comment.
+  function quoteIntoReply(passage) {
+    if (!editable) return;
+    reply.text = Board.quoteReply(reply.text, passage);
+    reply.focusField();
+    reply.cursorToEnd();
+  }
   // Saved, or saved without the resume or close that was asked for (board-edit.ts warning): either way it is written.
   function replySaved(text) { return text === "saved" || String(text).startsWith("Reply saved"); }
   onNoticeChanged: {
@@ -2539,6 +2546,8 @@ Item {
                 markdown: true
                 source: row.work ? "" : row.split ? row.segs[0].text : row.modelData.text
                 color: row.you ? Theme.noteInk : Theme.pageInk
+                quotable: !row.you && page.editable
+                onQuote: text => page.quoteIntoReply(text)
                 onLink: link => page.follow(link)
               }
               // Clamped, its last lines fade into the bubble.
@@ -2577,6 +2586,8 @@ Item {
                 markdown: true
                 source: modelData.text
                 color: Theme.pageInk
+                quotable: page.editable
+                onQuote: text => page.quoteIntoReply(text)
                 onLink: link => page.follow(link)
               }
               MediaThumbs {

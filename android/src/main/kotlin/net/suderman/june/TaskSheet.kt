@@ -6,6 +6,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -1088,7 +1091,10 @@ internal fun TaskSheet(
                             Modifier.fillMaxSize().padding(20.dp), style = t.meta.copy(color = p.muted),
                         )
                         shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit, opened, { opened = it }) { name, value -> copy(context, name, value) }
-                        else -> DialogView(page, d, dialogList, colours, actions.open, foreground && view == "dialog", { writing }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
+                        // A passage selected in an agent's words goes into the reply as a quote (QuotableSelection).
+                        else -> androidx.compose.runtime.CompositionLocalProvider(LocalQuote provides if (readOnly) null else { passage: String -> onReply(quoteReply(reply, passage)); Unit }) {
+                            DialogView(page, d, dialogList, colours, actions.open, foreground && view == "dialog", { writing }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
+                        }
                     }
                 }
                 ToEnd(lists[pager.currentPage], fold, Modifier.align(Alignment.BottomEnd))
@@ -1750,10 +1756,10 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
             // Split where it names pictures (board.mjs mediaSegments), each under the words that name it.
             val segments = row.optJSONArray("segments").objects()
             if (segments.size > 1) for (segment in segments) {
-                androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(segment.optString("text"), p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
+                QuotableSelection { ThreadWords(segment.optString("text"), p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
                 MediaThumbs(segment.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
             } else {
-                androidx.compose.foundation.text.selection.SelectionContainer { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
+                QuotableSelection { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
                 MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
             }
             if (copyText.isNotEmpty()) PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
@@ -1787,6 +1793,60 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
         )
         if (ago.isNotEmpty()) Text(ago, Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp), style = p.type.meta.copy(color = p.muted))
     }
+}
+
+/** What takes a passage quoted from an agent's words on this sheet: the reply. Null where nothing does. */
+internal val LocalQuote = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+private val QuoteKey = Any()
+
+/**
+ * Words to select, as SelectionContainer gives them, whose selection menu also offers Quote where LocalQuote takes
+ * one (Jon, 2026-12-18, after T3 Code's Cite). The menu hands an item no text, so Quote runs the menu's own Copy,
+ * which it keeps from the menu as it opens, and quotes what that put on the clipboard.
+ */
+@Composable
+internal fun QuotableSelection(content: @Composable () -> Unit) {
+    val quote = LocalQuote.current
+    if (quote == null) { androidx.compose.foundation.text.selection.SelectionContainer { content() }; return }
+    val context = LocalContext.current
+    val copyItem = remember { arrayOfNulls<androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem>(1) }
+    val menu = Modifier
+        .quoteFilter { c -> if (c is androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem && c.key == androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys.CopyKey) copyItem[0] = c; true }
+        .quoteItem(QuoteKey, "Quote") { session ->
+            val copy = copyItem[0]
+            if (copy == null) { android.widget.Toast.makeText(context, "Copy it, then paste it into the reply", android.widget.Toast.LENGTH_SHORT).show(); session.close() }
+            else {
+                copy.onClick(session)
+                session.close()
+                // Compose's copy lands on the clipboard a moment later.
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    if (text.isNotBlank()) { quote(text); android.widget.Toast.makeText(context, "Quoted in your reply", android.widget.Toast.LENGTH_SHORT).show() }
+                }, 150)
+            }
+        }
+    androidx.compose.foundation.text.selection.SelectionContainer(menu) { content() }
+}
+
+private fun Modifier.quoteFilter(keep: (androidx.compose.foundation.text.contextmenu.data.TextContextMenuComponent) -> Boolean): Modifier =
+    filterTextContextMenuComponents(keep)
+
+private fun Modifier.quoteItem(key: Any, label: String, onClick: (androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession) -> Unit): Modifier =
+    appendTextContextMenuComponents {
+        separator()
+        item(key, label, onClick = onClick)
+    }
+
+/** DRAFT with PASSAGE quoted after it, as board.mjs quoteReply writes it: "> " lines, then a blank line for a comment. */
+internal fun quoteReply(draft: String, passage: String): String {
+    val lines = passage.replace("\r\n", "\n").replace('\r', '\n').replace('\u2029', '\n').split('\n').toMutableList()
+    while (lines.isNotEmpty() && lines.first().isBlank()) lines.removeAt(0)
+    while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.size - 1)
+    if (lines.isEmpty()) return draft
+    val quote = lines.joinToString("\n") { if (it.isBlank()) ">" else "> " + it.trimEnd() } + "\n\n"
+    val before = draft.trimEnd()
+    return if (before.isEmpty()) quote else before + "\n\n" + quote
 }
 
 /**

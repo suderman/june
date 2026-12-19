@@ -1385,6 +1385,21 @@ export function clankersView(agents, now) {
 }
 
 /**
+ * DRAFT with PASSAGE quoted after it, for a reply that answers part of an agent's words: each line of the passage
+ * after "> ", blank lines kept as ">", then an empty line for the comment. Leading and trailing blank lines of the
+ * passage go; an empty passage leaves the draft as it is.
+ */
+export function quoteReply(draft, passage) {
+	const lines = String(passage ?? "").replace(/\r\n?/g, "\n").replace(/\u2029/g, "\n").split("\n");
+	while (lines.length > 0 && lines[0].trim() === "") lines.shift();
+	while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+	if (lines.length === 0) return String(draft ?? "");
+	const quote = lines.map((l) => (l.trim() === "" ? ">" : "> " + l.trimEnd())).join("\n") + "\n\n";
+	const before = String(draft ?? "").replace(/\s+$/, "");
+	return before === "" ? quote : before + "\n\n" + quote;
+}
+
+/**
  * When a snooze can end, from NOW (epoch ms, local time): in three hours, this evening at 19:00 while it is before
  * 17:00, tomorrow at 9:00, and Monday at 9:00 (a week on when today is Monday). Each as { label, until }, UNTIL the
  * "YYYY-MM-DD HH:MM" the task's SCHEDULED takes.

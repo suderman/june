@@ -1096,3 +1096,10 @@ test("the floor lists what is snoozed with when it wakes, and offers to settle o
 	assert.deepEqual(v.idle.map((r) => [r.terminal, r.settles]), [["t1", true], ["t2", false]]);
 	assert.deepEqual(agentsView(null).snoozed, []);
 });
+
+test("a quoted passage goes after the draft, each line after >, with an empty line for the comment", () => {
+	assert.equal(Board.quoteReply("", "Use the cache.\n\nThen retry."), "> Use the cache.\n>\n> Then retry.\n\n");
+	assert.equal(Board.quoteReply("Two things.  \n", "\n  first line  \n\n"), "Two things.\n\n>   first line\n\n");
+	assert.equal(Board.quoteReply("keep", " \n "), "keep", "an empty passage leaves the draft");
+	assert.equal(Board.quoteReply("", "a\u2029b\r\nc"), "> a\n> b\n> c\n\n", "Qt's paragraph separator and CRLF are line breaks");
+});
