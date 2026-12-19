@@ -526,6 +526,13 @@ Item {
         notice: noticed ? workspaceRoot.notice.text ?? "" : ""
         hasNext: card.nextTask !== null
         onFlip: delta => card.flip(delta)
+        // The next review or question in needs you opens over this one, which goes to the taskbar, kept for its undo.
+        onNextNeed: {
+          const next = Board.nextNeed(threads.agentsView, detail?.key ?? card.key);
+          if (next === "") return;
+          const opened = workspaceRoot.open(next, card.source);
+          if (opened && opened !== card) workspaceRoot.minimize(card);
+        }
         onBack: card.dismissed()
         onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
         onCopyText: text => workspaceRoot.copyText(text)

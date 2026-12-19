@@ -1385,6 +1385,16 @@ export function clankersView(agents, now) {
 }
 
 /**
+ * The task of the next item in needs you after KEY's, from the floor's view (agentsView): the first review or question
+ * that is not KEY's, in the floor's order; "" when none waits. A permission prompt is answered on the floor, so it is
+ * not one to open.
+ */
+export function nextNeed(view, key) {
+	const found = ((view && view.needs) || []).find((n) => n.kind !== "blocked" && n.task && n.task !== key);
+	return found ? found.task : "";
+}
+
+/**
  * DRAFT with PASSAGE quoted after it, for a reply that answers part of an agent's words: each line of the passage
  * after "> ", blank lines kept as ">", then an empty line for the comment. Leading and trailing blank lines of the
  * passage go; an empty passage leaves the draft as it is.
@@ -1394,7 +1404,7 @@ export function quoteReply(draft, passage) {
 	while (lines.length > 0 && lines[0].trim() === "") lines.shift();
 	while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
 	if (lines.length === 0) return String(draft ?? "");
-	const quote = lines.map((l) => (l.trim() === "" ? ">" : "> " + l.trimEnd())).join("\n") + "\n\n";
+	const quote = lines.map((l) => (l.trim() === "" ? ">" : "> " + l.replace(/\s+$/, ""))).join("\n") + "\n\n";
 	const before = String(draft ?? "").replace(/\s+$/, "");
 	return before === "" ? quote : before + "\n\n" + quote;
 }

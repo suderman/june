@@ -1739,3 +1739,50 @@ Item {
 	assert.match(output, /Totals: 4 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
+
+test("Qt offers Quote under a selection in an agent's words and hands over the words selected", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-quote-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	for (const file of ["SelectableWords.qml", "PressTab.qml", "Inked.qml", "Words.qml", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "task-states.mjs", "harnesses.json", "task-states.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_quote.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+import "ui/board.mjs" as Board
+Item {
+  id: root
+  width: 400; height: 300
+  property string quoted: ""
+  SelectableWords { id: agent; width: 380; markdown: true; quotable: true; source: "Use the cache.\\n\\nThen retry."; onQuote: text => root.quoted = Board.quoteReply("", text) }
+  SelectableWords { id: mine; y: 150; width: 380; source: "My own words." }
+  TestCase {
+    name: "Quote"
+    when: windowShown
+    function test_quote() {
+      const tab = findChild(agent, "quoteSelection");
+      verify(!tab.visible, "no selection, no Quote");
+      agent.selectAll();
+      tryVerify(() => tab.visible);
+      tab.clicked();
+      compare(JSON.stringify(root.quoted), JSON.stringify("> Use the cache.\\n> Then retry.\\n\\n"), "rendered paragraphs come one to a line");
+      verify(!tab.visible, "the selection goes once quoted");
+      mine.selectAll();
+      verify(!findChild(mine, "quoteSelection").visible, "your own words offer no Quote");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});

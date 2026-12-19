@@ -1103,3 +1103,11 @@ test("a quoted passage goes after the draft, each line after >, with an empty li
 	assert.equal(Board.quoteReply("keep", " \n "), "keep", "an empty passage leaves the draft");
 	assert.equal(Board.quoteReply("", "a\u2029b\r\nc"), "> a\n> b\n> c\n\n", "Qt's paragraph separator and CRLF are line breaks");
 });
+
+test("the next need after one answered is the floor's next review or question, never a permission or the same task", () => {
+	const view = { needs: [{ task: "a", kind: "review" }, { task: "p", kind: "blocked" }, { task: "b", kind: "asked" }] };
+	assert.equal(Board.nextNeed(view, "a"), "b");
+	assert.equal(Board.nextNeed(view, "b"), "a");
+	assert.equal(Board.nextNeed({ needs: [{ task: "a", kind: "review" }] }, "a"), "", "none left");
+	assert.equal(Board.nextNeed(null, "a"), "");
+});

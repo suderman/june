@@ -101,6 +101,10 @@ Item {
   signal editTask(string key, var change)
   // Whether the taskbar has another task, for navigation and done & next.
   property bool hasNext: false
+  // Asked once a review or question here has been answered or snoozed: open the next item in needs you, if one waits
+  // (Jon, 2026-12-18, after T3 Code's send and go to next).
+  signal nextNeed()
+  readonly property bool needsYou: orgState === "LOOK" || (orgState === "HOLD" && (detail?.ask ?? "") !== "")
   signal copyText(string text)
   signal restoreFocus()
   // The arrows and p / n select the previous or next open task.
@@ -809,10 +813,11 @@ Item {
       toNewest();
       reply.text = "";
       if (attach) attach.set(key, []);
+      const answering = needsYou;
       threads.sayTo(t, text, Attach.replyPayload(files), (ok, message) => {
         page.saying = false;
         page.sayNote = ok ? "" : message;
-        if (ok) { page.sentKey = t.key; page.liveNow = Date.now(); page.sentAt = page.liveNow; page.toNewest(); return; }
+        if (ok) { page.sentKey = t.key; page.liveNow = Date.now(); page.sentAt = page.liveNow; page.toNewest(); if (answering) page.nextNeed(); return; }
         reply.text = reply.text.trim() === "" ? text : text + "\n\n" + reply.text;
         if (attach && files.length > 0) attach.set(key, files.concat(page.replyFiles));
       });
@@ -825,9 +830,11 @@ Item {
     if (files.length > 0) c.files = Attach.replyPayload(files);
     // The state this page shows, which the daemon checks before it saves anything (board-edit.ts).
     if (resumes) { c.resume = true; c.expect = page.orgState || "NONE"; threadPick = 0; }
+    const answering = needsYou;
     page.send(c);
     reply.text = "";
     if (attach) attach.set(key, []);
+    if (answering) page.nextNeed();
   }
   // A passage of an agent's words, quoted into the reply after what is written there, the cursor after it for a comment.
   function quoteIntoReply(passage) {
@@ -1598,7 +1605,7 @@ Item {
             delegate: PressTab {
               required property var modelData
               text: modelData.label; kind: "secondary"; small: true
-              onClicked: page.send({ action: "snooze", until: modelData.until })
+              onClicked: { page.send({ action: "snooze", until: modelData.until }); page.nextNeed(); }
             }
           }
           PressTab { visible: page.snoozedUntil !== ""; text: "Wake"; kind: "secondary"; small: true; onClicked: page.send({ action: "snooze", until: "none" }) }

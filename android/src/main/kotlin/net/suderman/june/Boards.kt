@@ -550,6 +550,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), taskHost) { set, at -> viewing = set to at }
     }
     val scope = rememberCoroutineScope()
+    val taskbar = LocalTaskbar.current
     val open = remember(media, outside, nav, docsPart, taskHost) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
@@ -648,6 +649,20 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
             watch = { on -> if (acts != null) acts.watch(k, on) else link.watchTask(k, on) },
+            // The next review or question in needs you, as the floor shows it, opens over this one, kept on the taskbar.
+            nextNeed = {
+                val agents = link.agents
+                if (agents != null) scope.launch {
+                    val next = runCatching {
+                        val view = decisions.call("board.agentsView", agents, System.currentTimeMillis(), link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending)
+                        org.json.JSONTokener(decisions.call("board.nextNeed", JSONObject(view), k)).nextValue() as? String
+                    }.getOrNull().orEmpty()
+                    if (next.isNotEmpty() && link.task(next) != null) {
+                        taskbar.open(next, "floorTask", "needs")
+                        link.markSeen(next)
+                    }
+                }
+            },
             snooze = if (link.snoozeSupported) { until -> if (acts != null) acts.edit(k, JSONObject().put("action", "snooze").put("until", until)) else { link.snoozeTask(k, until); Unit } } else null,
             // Done & next: DONE, then the next task on the taskbar, or with none the sheet goes;
             // DoneFlash says what closed, with undo.

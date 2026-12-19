@@ -158,6 +158,8 @@ internal class TaskSheetActions(
     val threads: Threads? = null, val watch: ((Boolean) -> Unit)? = null, val done: ((JSONObject?, String) -> Unit)? = null,
     /** Snooze the task off needs you until a "YYYY-MM-DD HH:MM", or wake it with "none"; null where the daemon cannot. */
     val snooze: ((String) -> Unit)? = null,
+    /** Open the next review or question in needs you, after this one is answered or snoozed (board.mjs nextNeed). */
+    val nextNeed: () -> Unit = {},
 )
 
 /**
@@ -701,13 +703,18 @@ internal fun TaskSheet(
         if (resume) guarded(change.put("resume", true))
         change
     }
+    // A review or question that is the user's: once answered or snoozed, the next one in needs you opens (Jon,
+    // 2026-12-18, after T3 Code's send and go to next).
+    val needsYou = state == "LOOK" || (state == "HOLD" && d.optString("ask").isNotEmpty())
     val sendReply: (JSONObject) -> Unit = { change ->
         // Never more files than a reply carries: the daemon would refuse it, and every way to send waits until then.
         if (pending.size <= ReplyFiles) {
+            val answering = needsYou
             actions.edit(key, change, null)
             sending = Sent(reply.trim(), pending.toList())
             onReply("")
             pending.clear()
+            if (answering) actions.nextNeed()
         }
     }
     // The task's agent sessions (board.mjs taskThreads): the one picked shows its thread on the floor, and the composer
@@ -740,8 +747,10 @@ internal fun TaskSheet(
             val payload = org.json.JSONArray().apply {
                 for (f in files) put(JSONObject().put("name", replyFileName(f.name, f.mimeType)).put("mimeType", f.mimeType).put("data", f.data))
             }
+            val answering = needsYou
             threads.say(listener, words, payload) { ok, why ->
                 saying = false
+                if (ok && answering) actions.nextNeed()
                 sayNote = if (ok) "" else why
                 // Sent: to the newest words, where the live line says it has them.
                 if (ok) {
@@ -1026,7 +1035,7 @@ internal fun TaskSheet(
                                     Text((if (p.console) "snoozed, wakes " else "SNOOZED · WAKES ") + d.optString("scheduledLabel").ifEmpty { "later" }, Modifier.weight(1f), style = t.label.copy(color = p.surfaceMuted))
                                     PressTab("Wake", { snooze("none") }, kind = Press.Secondary, small = true)
                                 }
-                                else SnoozeChoices({ until -> snooze(until) }, null)
+                                else SnoozeChoices({ until -> snooze(until); actions.nextNeed() }, null)
                             }
                         }
                     }
