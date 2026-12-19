@@ -139,7 +139,7 @@ export function createOrgWriteExtension(config: Config, org: Org, instance: stri
 			}),
 			defineTool({
 				name: "org_add_heading",
-				description: `Add a plain heading, with no TODO state, for a record that is not something to do: a meeting, reference material, a topic its notes collect under. In a project file, a task directory's heading links its files with file: links relative to the project file. Writes once: a heading with the same title in the same place is reused. Use org_add_task instead when ${user()} has something to do.`,
+				description: `Add a plain heading, with no TODO state, for a record that is not something to do: a meeting, reference material, a topic its notes collect under. In a project file, add a first-level one only as the parent of open tasks you then file under it; put reference material in the project's notes.org and other records under the task they concern. A task directory's heading links its files with file: links relative to the project file. Writes once: a heading with the same title in the same place is reused. Use org_add_task instead when ${user()} has something to do.`,
 				parameters: obj({
 					file,
 					title: str({ description: "Concise title, without keyword or tags" }),
