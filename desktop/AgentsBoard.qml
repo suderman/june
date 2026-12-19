@@ -68,6 +68,12 @@ Item {
   // picker closes when the session has started. The session shows in the Herdr app (shell.qml showSession).
   property string startingHarness: ""
   property bool clankerStarting: false
+  // An account picked on the crew lens ({ harness, account, label }), and the host picked for it: its sheet asks for
+  // the host, then the folder (Jon, 2026-12-19).
+  property var accountPick: null
+  property string accountHost: ""
+  // The pick its sheet shows: the open one, else the last, while the sheet slides away.
+  property var accountShown: null
   property bool startAsked: false
   property var startNotice: ({ text: "", busy: false })
   signal start(var request)
@@ -81,7 +87,10 @@ Item {
   signal snooze(string task, string until)
   property bool canSettle: false
   property bool canSnooze: false
-  onStartNoticeChanged: if (startAsked && !startNotice.busy && (startNotice.text ?? "") === "") { startAsked = false; startingHarness = ""; clankerStarting = false; }
+  onStartNoticeChanged: if (startAsked && !startNotice.busy && (startNotice.text ?? "") === "") { startAsked = false; startingHarness = ""; clankerStarting = false; accountPick = null; }
+  onAccountPickChanged: if (accountPick !== null) { accountShown = accountPick; accountHost = ""; startAsked = false; }
+  function pickAccount(harness, a) { accountPick = { harness: harness, account: a.account, label: a.label ?? a.account }; }
+  readonly property string accountWhat: accountShown === null ? "" : accountShown.harness + (accountShown.label !== accountShown.harness ? " · " + accountShown.label : "")
   readonly property var activeHost: (view.hosts ?? []).find(h => h.host === shownHost) ?? null
   // The pointer is over the board, so Esc puts its sheet away (shell.qml).
   readonly property bool hovered: hover.hovered
@@ -137,11 +146,12 @@ Item {
     clankerSlug = "";
     clankerNew = false;
     hostKey = "";
+    accountPick = null;
   }
 
   // Whether a sheet is open, so Esc has something to put away.
-  readonly property bool sheetOpen: clankerSlug !== "" || clankerNew || hostKey !== ""
-  readonly property string activeSheet: (clankerSlug !== "" || clankerNew) ? (clankerStarting ? "start" : "roster") : hostKey !== "" ? (startingHarness !== "" ? "start" : "host") : ""
+  readonly property bool sheetOpen: clankerSlug !== "" || clankerNew || hostKey !== "" || accountPick !== null
+  readonly property string activeSheet: (clankerSlug !== "" || clankerNew) ? (clankerStarting ? "start" : "roster") : hostKey !== "" ? (startingHarness !== "" ? "start" : "host") : accountPick !== null ? (accountHost !== "" ? "start" : "starthost") : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
   // The find field at the bottom (Jon, 2026-12-10): while it holds words, the floor shows what answers to them
@@ -244,6 +254,7 @@ Item {
   function handleSheetKey(ev) {
     if (clankerSlug !== "" || clankerNew) return clankerStarting ? clankerStartPicker.handleKey(ev) : clankerPage.handleKey(ev);
     if (hostKey !== "") return startingHarness !== "" ? hostStartPicker.handleKey(ev) : hostPage.handleKey(ev);
+    if (accountPick !== null) return accountHost !== "" ? accountStartPicker.handleKey(ev) : accountHostPicker.handleKey(ev);
     return false;
   }
   readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
@@ -257,7 +268,7 @@ Item {
 
   // The showing section again: put its sheet away and go back to its top.
   function resetSection() {
-    if (mode !== "activity") { clankerSlug = ""; clankerNew = false; hostKey = ""; }
+    if (mode !== "activity") { clankerSlug = ""; clankerNew = false; hostKey = ""; accountPick = null; }
     flick.contentY = 0;
   }
 
@@ -268,6 +279,7 @@ Item {
   function dismissSheet() {
     if (clankerSlug !== "" || clankerNew) { clankerSlug = ""; clankerNew = false; }
     else if (hostKey !== "") hostKey = "";
+    else if (accountPick !== null) accountPick = null;
     else return false;
     return true;
   }
@@ -360,10 +372,40 @@ Item {
     }
   }
 
+  Sheet {
+    id: accountSheet
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
+    z: 2
+    open: board.accountPick !== null
+    onDismissed: board.accountPick = null
+    HostPicker {
+      id: accountHostPicker
+      anchors.fill: parent
+      visible: board.accountHost === ""
+      keyboardFocused: board.keyboardFocused && visible && board.accountPick !== null
+      what: board.accountWhat
+      hosts: board.view.crew?.hosts ?? []
+      onBack: board.accountPick = null
+      onPicked: host => board.accountHost = host
+    }
+    StartPicker {
+      id: accountStartPicker
+      anchors.fill: parent
+      visible: board.accountHost !== ""
+      keyboardFocused: board.keyboardFocused && visible
+      what: board.accountWhat + " on " + board.accountHost
+      places: board.view.places ?? []
+      notice: board.startNotice
+      onBack: board.accountHost = ""
+      onPicked: dir => { board.startAsked = true; board.start({ host: board.accountHost, harness: board.accountShown.harness, account: board.accountShown.account, dir: dir }); }
+      onRestoreFocus: board.restoreFocus()
+    }
+  }
+
   // The head and the rail stay put over either lens while it scrolls.
   Column {
     id: top
-    visible: !(clankerSheet.covers || hostSheet.covers)
+    visible: !(clankerSheet.covers || hostSheet.covers || accountSheet.covers)
     anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 4 }
     spacing: 6
 
@@ -490,6 +532,7 @@ Item {
         onClanker: slug => { board.clankerNew = false; board.clankerSlug = slug; }
         onBuild: board.buildClanker()
         onClone: slug => board.cloneClanker(slug)
+        onAccount: (harness, a) => board.pickAccount(harness, a)
       }
 
       // ---- ACTIVITY ----

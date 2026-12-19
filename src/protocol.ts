@@ -133,7 +133,7 @@ export type Request =
 	/** The user's edit of a clanker (create, update, or destroy one in clankers/). */
 	| { op: "roster"; requestId: string; edit: ClankerEdit }
 	/** Start a session from the boards (src/start.ts): a CLANKER, or HARNESS on HOST, in DIR; a working clanker is visited. */
-	| { op: "deploy"; requestId: string; host?: string; harness?: string; clanker?: string; dir?: string }
+	| { op: "deploy"; requestId: string; host?: string; harness?: string; account?: string; clanker?: string; dir?: string }
 	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs (src/editor.ts). */
 	| { op: "edit"; requestId: string; link: string }
 	/** The buffers of June's terminal Emacs frame (src/editor.ts buffers), first showing SWITCH or saving the one on show. */

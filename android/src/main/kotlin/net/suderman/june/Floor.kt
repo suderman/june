@@ -222,10 +222,10 @@ internal fun ClankerGrid(cards: List<JSONObject>, colours: Colours, onOpen: (JSO
 /**
  * A harness's signed-in accounts side by side, each a bar of its weekly quota left with its name and level, the one a
  * new session would spend ringed; under each a thin strip of its five-hour window as heat. One the window has stopped
- * is cooling: its bar dims and its label says for how long.
+ * is cooling: its bar dims and its label says for how long. With ONPICK, tapping an account starts a session on it.
  */
 @Composable
-internal fun AccountBars(accounts: List<JSONObject>) {
+internal fun AccountBars(accounts: List<JSONObject>, onPick: ((JSONObject) -> Unit)? = null) {
     val p = LocalPalette.current
     val shape = if (p.console) RectangleShape else RoundedCornerShape(2.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -233,7 +233,7 @@ internal fun AccountBars(accounts: List<JSONObject>) {
             val level = a.optInt("level", -1)
             val cooling = a.optString("cooling")
             val tone = when (a.optString("tone")) { "high" -> p.keyTone("PROG"); "mid" -> p.keyTone("HOLD"); "low" -> p.keyTone("TODO"); else -> p.muted }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f).then(if (onPick != null) Modifier.semantics { role = Role.Button }.clickable { onPick(a) } else Modifier), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(
                     Modifier.fillMaxWidth().height(8.dp).clip(shape).background(p.surfaceInk.copy(alpha = 0.12f))
                         .then(if (a.optBoolean("next")) Modifier.border(1.5.dp, p.surfaceInk, shape) else Modifier),
@@ -260,9 +260,9 @@ internal fun AccountBars(accounts: List<JSONObject>) {
     }
 }
 
-/** Each harness's accounts in one card, with what the ring and the strip mean under it. */
+/** Each harness's accounts in one card, with what the ring and the strip mean under it; ONPICK starts on one tapped. */
 @Composable
-internal fun AccountsCard(rows: List<JSONObject>, colours: Colours) {
+internal fun AccountsCard(rows: List<JSONObject>, colours: Colours, onPick: ((String, JSONObject) -> Unit)? = null) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().inked(lift = 2.dp, width = 1.5.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEachIndexed { i, r ->
@@ -271,11 +271,11 @@ internal fun AccountsCard(rows: List<JSONObject>, colours: Colours) {
                 Text(r.optString("harness"), style = p.type.number.copy(fontWeight = FontWeight.Bold, color = if (p.console) p.surfaceInk else colours.frame(r.optString("clanker"), p)))
                 Text(r.optString("note"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
             }
-            AccountBars(r.optJSONArray("accounts").objects())
+            AccountBars(r.optJSONArray("accounts").objects(), onPick?.let { pick -> { a: JSONObject -> pick(r.optString("harness"), a) } })
         }
     }
     Text(
-        "Ringed: the account a new session would use. The strip under each: its five-hour window used; full, it cools until that resets.",
+        "Ringed: the account a new session would use. The strip under each: its five-hour window used; full, it cools until that resets." + if (onPick != null) " Tap an account to start a session on it." else "",
         Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted),
     )
 }

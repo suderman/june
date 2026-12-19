@@ -1,6 +1,6 @@
 // The floor's crew lens (AgentsBoard), beside activity in its head (Jon, 2026-12-10), stacked as he reads it: every
 // clanker, with build and a clone on each; each harness's accounts with the weekly quota left, the one a new session
-// would spend ringed; and each host with its state, load and the clankers that live there. A host or a clanker opens
+// would spend ringed, each starting a session on it when clicked; and each host with its state, load and the clankers that live there. A host or a clanker opens
 // its own sheet (HostDetail, ClankerDetail). SELECTED is the keyboard's place ("host:NAME", "clanker:SLUG"); REACHED
 // asks the board to bring it into view.
 import QtQuick
@@ -16,6 +16,8 @@ Column {
   signal clanker(string slug)
   signal build()
   signal clone(string slug)
+  // An account's bar clicked: a session of HARNESS on that ACCOUNT, its host and folder asked next (AgentsBoard).
+  signal account(string harness, var account)
   signal reached(var item)
   spacing: 8
 
@@ -84,7 +86,7 @@ Column {
           Words { id: harnessName; role: "number"; font.bold: true; text: harnessRow.modelData.harness; color: Theme.harnessTone(harnessRow.modelData.clanker) }
           Words { anchors.right: parent.right; role: "number"; text: harnessRow.modelData.note; color: Theme.surfaceMuted }
         }
-        AccountBars { width: parent.width; accounts: harnessRow.modelData.accounts }
+        AccountBars { width: parent.width; accounts: harnessRow.modelData.accounts; pickable: true; onPicked: a => crew.account(harnessRow.modelData.harness, a) }
       }
     }
   }
@@ -93,7 +95,7 @@ Column {
     width: parent.width
     wrapMode: Text.Wrap
     role: "meta"
-    text: "Ringed: the account a new session would use. The strip under each: its five-hour window used; full, it cools until that resets."
+    text: "Ringed: the account a new session would use. The strip under each: its five-hour window used; full, it cools until that resets. Click an account to start a session on it."
     color: Theme.muted
   }
 

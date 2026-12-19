@@ -944,8 +944,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				return send({ type: "watch", requestId: request.requestId, key: request.key, on: request.on });
 			}
 			case "deploy": {
-				const done = await startAgent(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });
-				scope.log.info("deploy", { host: done.host, terminal: done.terminal, clanker: request.clanker ?? "", harness: request.harness ?? "", existing: done.existing === true, device: device ?? "socket" });
+				const done = await startAgent(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, account: request.account, clanker: request.clanker, dir: request.dir });
+				scope.log.info("deploy", { host: done.host, terminal: done.terminal, clanker: request.clanker ?? "", harness: request.harness ?? "", account: request.account ?? "", existing: done.existing === true, device: device ?? "socket" });
 				// The boards show it working soon after, rather than at the next look.
 				void scope.boards.agents(0).catch(() => {});
 				return send({ type: "deploy", requestId: request.requestId, ...done });

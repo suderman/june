@@ -1,16 +1,17 @@
 // Starting from the boards: a raw harness session on a host, or a clanker on its own host, in a folder the user
 // picks, each in a new herdr-core terminal the way the dispatcher starts its workers. A clanker already at work is
 // visited instead: its terminal comes back, and nothing new starts. A raw session is the harness as the user would type
-// it, so its wrapper picks the account; a clanker runs `june start NAME`, which gives it its card and memory. Each joins
-// the Herdr app's space on its host named after its folder (june for ~/src/suderman/june), else the host's main space,
-// made then if the host has none, so the app shows it; a terminal hc starts with no space stays hidden there.
+// it, so its wrapper picks the account, unless the request names one, whose own wrapper (claude2) runs; a clanker runs
+// `june start NAME`, which gives it its card and memory. Each joins the Herdr app's space on its host named after its
+// folder (june for ~/src/suderman/june), else the host's main space, made then if the host has none, so the app shows
+// it; a terminal hc starts with no space stays hidden there.
 import { homedir } from "node:os";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
 import { findCard, readClankers } from "./clankers.ts";
 import type { Herdr } from "./tools/herdr.ts";
 
-/** What a client asks to start: a CLANKER, or a HARNESS on HOST; DIR is "~" or empty for home. */
-export type StartRequest = { host?: string; harness?: string; clanker?: string; dir?: string };
+/** What a client asks to start: a CLANKER, or a HARNESS on HOST, on its ACCOUNT (claude2) if named; DIR is "~" or empty for home. */
+export type StartRequest = { host?: string; harness?: string; account?: string; clanker?: string; dir?: string };
 
 /** Where the session runs: its host and terminal (t7), whether it was already running, and whether hc lists it yet. */
 export type Started = { host: string; terminal: string; existing?: boolean; listed: boolean };
@@ -43,9 +44,13 @@ export async function startAgent(herdr: Herdr, dataDir: string, request: StartRe
 	}
 	const harness = String(request.harness ?? "");
 	if (!(harness in HARNESS_TABLE)) throw new Error(`Harness must be one of ${Object.keys(HARNESS_TABLE).join(", ")}`);
+	// An account is one of the harness's numbered logins, each run by its wrapper of the same name (accounts.ts).
+	const account = String(request.account ?? "");
+	if (account !== "" && !new RegExp(`^${harness}[1-9][0-9]{0,2}$`).test(account)) throw new Error(`Account must be one of ${harness}'s, such as ${harness}1, not ${account.slice(0, 40)}`);
 	const host = String(request.host ?? "");
 	if (!herdr.hosts().includes(host)) throw new Error(`Host must be one of ${herdr.hosts().join(", ")}`);
-	const terminal = await herdr.start(host, [harness], { name: `${harness}-${stamp(now)}`, ...(dir ? { dir } : {}), labels: { "june.deploy": harness, ...(await spaceFor(herdr, host, dir, options.home)) } });
+	const command = account || harness;
+	const terminal = await herdr.start(host, [command], { name: `${command}-${stamp(now)}`, ...(dir ? { dir } : {}), labels: { "june.deploy": harness, ...(await spaceFor(herdr, host, dir, options.home)) } });
 	return { host, terminal, listed: await listed(herdr, host, terminal, options.waitMs) };
 }
 

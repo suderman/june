@@ -1095,6 +1095,98 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
+test("Qt's floor starts a session on a crew account clicked, asking the host and then the folder", { skip: !qml, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-account-start-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	const now = Date.UTC(2026, 11, 19, 12);
+	const agents = {
+		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
+		hosts: [{ host: "cog", ok: false, error: "no route", seenAt: now - 3_600_000 }, { host: "kit", ok: true, load: { cpu: 10, mem: 4.2, memTotal: 31.1 } }],
+		accounts: [{ harness: "claude", accounts: [{ account: "claude1", label: "home", usable: true, weekly: 60, hours: 40, next: true }, { account: "claude2", label: "work", usable: true, weekly: 80, hours: 90 }] }],
+		places: ["/home/j/src/x"],
+	};
+	const shots = process.env.JUNE_TEST_SHOTS ?? "";
+	await writeFile(join(dir, "tst_account_start.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+import "ui/board.mjs" as Board
+Item {
+  id: root
+  width: 420; height: 700
+  readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-19", "Jon")
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "crew" }
+  SignalSpy { id: starts; target: board; signalName: "start" }
+  function shown(item, name, out) {
+    if (item.objectName === name && item.visible && out.indexOf(item) < 0) out.push(item);
+    for (let i = 0; i < item.children.length; i++) root.shown(item.children[i], name, out);
+    return out;
+  }
+  TestCase {
+    name: "AccountStart"
+    when: windowShown
+    function save(name) { if (${JSON.stringify(shots)} !== "") grabImage(board).save(${JSON.stringify(shots)} + "/account-start-" + name + ".png"); }
+    function test_account_host_folder() {
+      tryVerify(() => root.shown(board, "accountPick", []).length === 2);
+      save("crew");
+      mouseClick(root.shown(board, "accountPick", [])[1]);
+      compare(board.accountPick.account, "claude2");
+      compare(board.activeSheet, "starthost");
+      wait(350);
+      save("host");
+      // kit, the host that answers, is the one offered first; cog, out of reach, cannot be picked.
+      board.handleSheetKey({ key: "Up", text: "" });
+      board.handleSheetKey({ key: "Return", text: "" });
+      compare(board.accountHost, "", "an offline host is not picked");
+      board.handleSheetKey({ key: "Down", text: "" });
+      board.handleSheetKey({ key: "Return", text: "" });
+      compare(board.accountHost, "kit");
+      compare(board.activeSheet, "start");
+      wait(350);
+      save("folder");
+      board.handleSheetKey({ key: "Down", text: "" });
+      board.handleSheetKey({ key: "Return", text: "" });
+      compare(starts.count, 1);
+      const asked = starts.signalArguments[0][0];
+      compare([asked.host, asked.harness, asked.account, asked.dir].join(" "), "kit claude claude2 /home/j/src/x");
+      // A started session puts the sheet away.
+      board.startNotice = { text: "", busy: true };
+      board.startNotice = { text: "", busy: false };
+      compare(board.accountPick, null);
+      compare(board.sheetOpen, false);
+      // Back from the folder returns to the host; back from the host closes it.
+      tryVerify(() => root.shown(board, "accountPick", []).length === 2);
+      wait(350);
+      mouseClick(root.shown(board, "accountPick", [])[0]);
+      compare(board.accountPick.account, "claude1");
+      board.handleSheetKey({ key: "Return", text: "" });
+      compare(board.accountHost, "kit");
+      board.handleSheetKey({ key: "Escape", text: "" });
+      compare(board.accountHost, "");
+      board.handleSheetKey({ key: "Escape", text: "" });
+      compare(board.accountPick, null);
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.match(output, /Totals: 3 passed, 0 failed/);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Qt draws a worker's clanker beside June, saying its own headline, at desktop and phone widths", { skip: !qml, timeout: 60000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-clanker-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));

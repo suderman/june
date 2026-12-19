@@ -681,6 +681,9 @@ export function helpSections(surface, column, sheet) {
 	if (sheet === "preview") {
 		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ["e / o", "open it outside June"], ["c", "copy code or a note"], ["q / Esc / Bksp", "close"]] }];
 	}
+	if (sheet === "starthost") {
+		return [{ title: "Start on an account", rows: [["j / k", "select host"], ["RET", "start there, then pick a folder"], ["q / Esc / Bksp", "back"]] }];
+	}
 	if (sheet === "host" || sheet === "roster" || sheet === "start") {
 		const rows = sheet === "host"
 			? [

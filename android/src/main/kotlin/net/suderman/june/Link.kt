@@ -333,13 +333,14 @@ class Link(private val context: Context) {
     }
 
     /**
-     * Start a session through the daemon's `deploy` op (src/start.ts): a CLANKER, or HARNESS on HOST, in DIR; a clanker
-     * at work is visited. Its terminal then opens on the Terminal page.
+     * Start a session through the daemon's `deploy` op (src/start.ts): a CLANKER, or HARNESS on HOST (on ACCOUNT, such
+     * as claude2, when given), in DIR; a clanker at work is visited. Its terminal then opens on the Terminal page.
      */
-    fun startAgent(host: String, harness: String, clanker: String, dir: String) {
+    fun startAgent(host: String, harness: String, clanker: String, dir: String, account: String = "") {
         val id = requestId()
         val op = JSONObject().put("op", "deploy").put("dir", dir)
         if (clanker.isNotEmpty()) op.put("clanker", clanker) else op.put("host", host).put("harness", harness)
+        if (clanker.isEmpty() && account.isNotEmpty()) op.put("account", account)
         if (!send(op, id)) {
             startNotice = "not connected"
             return

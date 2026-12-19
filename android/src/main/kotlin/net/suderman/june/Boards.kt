@@ -781,7 +781,11 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
     // The host sheet, and the harness being started from it.
     var hostKey by nav.part("floorHost")
     var starting by rememberSaveable { mutableStateOf("") }
-    val closeAll = { closeClanker(); hostKey = ""; starting = "" }
+    // An account tapped on the crew lens ("claude|claude2|work"), and the host picked for it: its sheet asks for the
+    // host, then the folder (Jon, 2026-12-19).
+    var accountPick by rememberSaveable { mutableStateOf("") }
+    var accountHost by rememberSaveable { mutableStateOf("") }
+    val closeAll = { closeClanker(); hostKey = ""; starting = ""; accountPick = ""; accountHost = "" }
     // The Floor tab tapped again: back to activity, sheets away.
     OnReset(reset) { closeAll(); lens = "activity" }
     // June's page asked for a task she follows (Link.openAgents): its page, when the board has it.
@@ -954,7 +958,13 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     val accounts = crew?.optJSONArray("accounts").objects().filter { it.optString("repeats").isEmpty() }
                     if (accounts.isNotEmpty()) {
                         item { SectionRule("ACCOUNTS · WEEKLY QUOTA LEFT") }
-                        item(key = "accounts") { AccountsCard(accounts, colours) }
+                        item(key = "accounts") {
+                            AccountsCard(accounts, colours, if (!linked) null else { harness, a ->
+                                link.startNotice = ""
+                                accountHost = ""
+                                accountPick = listOf(harness, a.optString("account"), a.optString("label").ifEmpty { a.optString("account") }).joinToString("|")
+                            })
+                        }
                     }
                     val hosts = crew?.optJSONArray("hosts").objects()
                     item { SectionRule(crew?.optString("title")?.ifEmpty { null } ?: "HOSTS · ${hosts.size}") }
@@ -1026,6 +1036,17 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 else if (starting.isNotEmpty()) StartPicker(link, "$starting on $shownHost", v?.optJSONArray("places").strings(), { starting = "" }) { dir -> link.startAgent(shownHost, starting, "", dir) }
                 else HostDetail(h, colours, { url -> open.openUri(url) }, linked, tiles, { slug -> openClanker(slug) }) { harness -> link.startNotice = ""; starting = harness }
             }
+            // The account sheet: which host, then where.
+            val shownAccount = keptWhileClosing(accountPick).split("|")
+            DetailSheet(accountPick.isNotEmpty(), { accountPick = ""; accountHost = "" }) {
+                val harness = shownAccount.getOrElse(0) { "" }
+                val label = shownAccount.getOrElse(2) { "" }
+                val what = harness + if (label.isNotEmpty() && label != harness) " · $label" else ""
+                if (accountHost.isEmpty()) HostPicker(what, crew?.optJSONArray("hosts").objects(), { accountPick = "" }) { accountHost = it }
+                else StartPicker(link, "$what on $accountHost", v?.optJSONArray("places").strings(), { accountHost = "" }, { accountPick = ""; accountHost = "" }) { dir ->
+                    link.startAgent(accountHost, harness, "", dir, shownAccount.getOrElse(1) { "" })
+                }
+            }
         }
     }
 }
@@ -1036,12 +1057,12 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
  * picker says so, and says why if it could not.
  */
 @Composable
-private fun StartPicker(link: Link, what: String, places: List<String>, onBack: () -> Unit, onPick: (String) -> Unit) {
+private fun StartPicker(link: Link, what: String, places: List<String>, onBack: () -> Unit, onStarted: () -> Unit = onBack, onPick: (String) -> Unit) {
     val p = LocalPalette.current
     var typed by rememberSaveable(what) { mutableStateOf("") }
     // Once it has started, the picker's work is done.
     var asked by remember(what) { mutableStateOf(false) }
-    LaunchedEffect(link.startBusy) { if (asked && !link.startBusy && link.startNotice.isEmpty()) onBack() }
+    LaunchedEffect(link.startBusy) { if (asked && !link.startBusy && link.startNotice.isEmpty()) onStarted() }
     val pick: (String) -> Unit = { dir -> if (!link.startBusy) { asked = true; onPick(dir) } }
     androidx.activity.compose.BackHandler(onBack = onBack)
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1064,6 +1085,34 @@ private fun StartPicker(link: Link, what: String, places: List<String>, onBack: 
             Row(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RuledField(typed, { typed = it }, "Another folder", Modifier.weight(1f), placeholder = "~/src/…", onDone = { if (typed.isNotBlank()) pick(typed) }, mono = true)
                 PressTab("go", { pick(typed) }, small = true, enabled = typed.isNotBlank() && !link.startBusy)
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+/**
+ * Which host to start WHAT on ("claude · work"), the first step after an account is tapped on the crew lens; StartPicker
+ * then asks where. A host that does not answer is listed but cannot be picked.
+ */
+@Composable
+private fun HostPicker(what: String, hosts: List<JSONObject>, onBack: () -> Unit, onPick: (String) -> Unit) {
+    val p = LocalPalette.current
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { BackLink("back", onBack) }
+        item { Text("start $what", style = p.type.title.copy(color = p.pageInk)) }
+        item { SectionRule("ON") }
+        if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }
+        else item(key = "hosts") {
+            Pad {
+                hosts.forEachIndexed { i, h ->
+                    val ok = h.optBoolean("ok")
+                    val meta = h.optString("state") + if (ok) " · " + h.optString("sessions") else ""
+                    Box(Modifier.alpha(if (ok) 1f else 0.5f)) {
+                        PadRow(h.optString("host"), meta, first = i == 0, onClick = if (ok) ({ onPick(h.optString("host")) }) else null)
+                    }
+                }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
