@@ -131,7 +131,7 @@ test("a wrapper runs the real command with its account folder, skipping June's o
 	mkdirSync(join(home, "first"));
 	execFileSync("ln", ["-s", join(p.bin, "codex2"), join(home, "first", "codex")]);
 	const out = execFileSync(join(p.links, "codex2"), ["exec", "hi"], { env: { HOME: home, PATH: `${join(home, "first")}:${realBin}:${SYSTEM_PATH}` } }).toString();
-	assert.equal(out.trim(), `${join(p.root, "codex2")} codex2 exec hi`);
+	assert.equal(out.trim(), `${join(p.root, "codex2")} codex2 --no-daemon exec hi`);
 });
 
 test("usage payloads become quota windows", () => {
@@ -252,7 +252,7 @@ test("the plain name runs the picked account, or the only one, and refuses sign-
 	for (const f of ["codex", "june"]) chmodSync(join(home, "real", f), 0o755);
 	apply(accountsConfig({ codex: 2 }), p);
 	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:${SYSTEM_PATH}` };
-	assert.equal(execFileSync("codex", ["exec", "hi"], { env }).toString().trim(), "codex2 exec hi");
+	assert.equal(execFileSync("codex", ["exec", "hi"], { env }).toString().trim(), "codex2 --no-daemon exec hi");
 	assert.throws(() => execFileSync("codex", ["login"], { env, stdio: "pipe" }), /use codex1, codex2/);
 	const one = slots(accountsConfig({ agy: 1 }), p);
 	assert.match(autoWrapper("agy", one, p), /exec "\$HOME\/\.local\/state\/june\/bin\/agy1" "\$@"/);
@@ -499,6 +499,21 @@ test("a numbered wrapper runs the launcher the host hands over in libexec, and p
 	const configured = apply(accountsConfig({ pi: 1, commands: { pi: "pi-other" } }), p);
 	assert.ok(configured.wrappers.includes("pi1"));
 	assert.doesNotMatch(readFileSync(join(p.bin, "pi1"), "utf8"), /libexec/);
+});
+
+test("a Codex wrapper runs without the shared background server, which would lend every session its first terminal", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const p = places(home);
+	mkdirSync(join(home, ".codex"), { recursive: true });
+	mkdirSync(p.libexec, { recursive: true });
+	writeFileSync(join(p.libexec, "codex"), '#!/bin/sh\necho "$*"\n');
+	chmodSync(join(p.libexec, "codex"), 0o755);
+	apply(accountsConfig({ codex: 1 }), p, () => undefined);
+	const env = { HOME: home, PATH: SYSTEM_PATH, JUNE_TRUSTED: "1" };
+	assert.equal(execFileSync(join(p.bin, "codex1"), ["resume", "abc", "go on"], { env }).toString().trim(), "--no-daemon resume abc go on");
+	assert.equal(execFileSync(join(p.bin, "codex1"), ["--model", "m", "start"], { env }).toString().trim(), "--no-daemon --model m start");
 });
 
 test("a project's trust root is its checkout, and a worktree's main checkout too; elsewhere the folder itself", async (t) => {

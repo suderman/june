@@ -34,6 +34,12 @@ export type HarnessSpec = {
 		readonly stores?: readonly string[];
 		readonly extraEnv?: Readonly<Record<string, string>>;
 		readonly command: string;
+		/**
+		 * Arguments every launch through an account's wrapper puts first. Codex takes --no-daemon: its shared background
+		 * server keeps the environment of the terminal that first started it, so every later session's commands saw that
+		 * terminal's HC_TERMINAL_ID, and the dispatcher refused their finish (Jon, 2026-12-19).
+		 */
+		readonly args?: readonly string[];
 	};
 	readonly cli: {
 		readonly modelFlag: string;

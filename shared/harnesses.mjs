@@ -33,7 +33,8 @@ export const HARNESSES = {
 			"base": ".codex",
 			"own": ["auth.json", "auth.json.lock", "auth.lock", "models_cache.json"],
 			"stores": ["sessions", "thread-writer-locks"],
-			"command": "codex"
+			"command": "codex",
+			"args": ["--no-daemon"]
 		},
 		"cli": {
 			"modelFlag": "--model",

@@ -34,6 +34,8 @@ type Harness = {
 	stores: readonly string[];
 	/** What the wrapper runs: the first of this name on PATH that is not one of June's wrappers. */
 	command: string;
+	/** Arguments the wrapper puts before the caller's (harnesses.json account.args). */
+	args?: readonly string[];
 	/** A settings file an account folder keeps as an adapted copy of the shared one. */
 	settings?: { file: string; adapt: (shared: Record<string, unknown>) => Record<string, unknown> };
 };
@@ -69,6 +71,7 @@ export const HARNESSES: Record<HarnessName, Harness> = Object.fromEntries(
 				own: a.own,
 				stores: a.stores ?? [],
 				command: a.command,
+				...(a.args?.length ? { args: a.args } : {}),
 				...(name === "pi" ? { settings: PI_SETTINGS } : {}),
 			} satisfies Harness,
 		];
@@ -197,10 +200,12 @@ export function wrapper(slot: Slot, command: string, p: Places = places(), hando
 	].join("\n");
 }
 
-/** The flag naming `slot`'s folder, for a harness that takes one, as " --flag=relative/path". */
+/** The flag naming `slot`'s folder, for a harness that takes one, as " --flag=relative/path", then its fixed arguments. */
 function folderArgs(slot: Slot, p: Places): string {
-	const flag = HARNESSES[slot.harness].folderFlag;
-	return flag && slot.dir ? ` ${flag.flag}=${relative(join(p.home, flag.relativeTo), slot.dir)}` : "";
+	const spec = HARNESSES[slot.harness];
+	const flag = spec.folderFlag;
+	const fixed = (spec.args ?? []).map((a) => ` ${a}`).join("");
+	return (flag && slot.dir ? ` ${flag.flag}=${relative(join(p.home, flag.relativeTo), slot.dir)}` : "") + fixed;
 }
 
 export type Applied = { folders: string[]; links: number; wrappers: string[]; removed: string[]; adopted: string[]; problems: string[] };
