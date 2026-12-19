@@ -637,6 +637,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         ),
         from = from, revision = fetched?.optString("revision") ?: "", onFlip = onFlip, home = home,
         watched = link.watchHeld[k] ?: (d?.optString("id")?.let { it.isNotEmpty() && it in link.watchedIds } ?: false), hasNext = hasNext,
+        snoozed = link.agents?.optJSONArray("snoozed").strings().contains(k),
         // Its view, when moved from the one it opened on, is part of the place (Nav.kt, VIEW_PART): a step back or
         // forward through history turns it too (Jon, 2026-12-11).
         shownView = LocalNav.current?.takeIf { viewPart.isNotEmpty() }?.parts?.get(viewPart) ?: "",
@@ -647,6 +648,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
             watch = { on -> if (acts != null) acts.watch(k, on) else link.watchTask(k, on) },
+            snooze = if (link.snoozeSupported) { until -> if (acts != null) acts.edit(k, JSONObject().put("action", "snooze").put("until", until)) else { link.snoozeTask(k, until); Unit } } else null,
             // Done & next: DONE, then the next task on the taskbar, or with none the sheet goes;
             // DoneFlash says what closed, with undo.
             done = { undo, title ->
@@ -749,6 +751,9 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
     var openSections by rememberSaveable { mutableStateOf("needs,working,reviewing,recent") }
     fun sectionOpen(id: String) = hasToken(openSections, id)
     fun toggleSection(id: String) { openSections = toggleToken(openSections, id) }
+    // Snooze or wake a task, as its page would: through the acts, so the window's history can put a snooze back.
+    val acts = LocalActs.current
+    val snoozeTask: (String, String) -> Unit = { task, until -> val change = org.json.JSONObject().put("action", "snooze").put("until", until); if (acts != null) acts.edit(task, change) else link.snoozeTask(task, until) }
     // The task sheet.
     val taskbar = LocalTaskbar.current
     // The clanker sheet: a card, a new one ("+"), or a clone of CLONEOF.
@@ -880,7 +885,18 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 if (v != null && colours != null && !searching && shown == "activity") {
                     if (needs.isNotEmpty()) item { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
                     else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
-                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedCard(n, colours, { show(n.optString("task"), ""); taskbar.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null) { url -> open.openUri(url) } }
+                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedCard(n, colours, { show(n.optString("task"), ""); taskbar.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null, if (link.snoozeSupported) { until -> snoozeTask(n.optString("task"), until) } else null) { url -> open.openUri(url) } }
+                    // What the user put off: each comes back to needs you at its time, or sooner with a new report or question.
+                    val snoozed = v.optJSONArray("snoozed").objects()
+                    if (snoozed.isNotEmpty()) item { SectionRule("SNOOZED · ${snoozed.size}", expanded = sectionOpen("snoozed"), onClick = { toggleSection("snoozed") }) }
+                    if (sectionOpen("snoozed") && snoozed.isNotEmpty()) item(key = "snoozed") {
+                        Pad {
+                            snoozed.forEachIndexed { i, r ->
+                                PadRow(r.optString("title"), r.optString("meta"), stamp = r.optString("state"), first = i == 0, art = { Clanker(r.optString("harness"), colours, 24, claws = false, mood = "rest") },
+                                    action = if (link.snoozeSupported) "Wake" else "", onAction = { snoozeTask(r.optString("task"), "none") }, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) }
+                            }
+                        }
+                    }
                     val working = v.optJSONArray("working").objects()
                     if (working.isNotEmpty()) item { SectionRule("AT WORK · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
                     if (sectionOpen("working")) for (w in working) item(key = "work|" + w.optString("key")) { WorkTile(w, colours, { visit(w) }) { show(w.optString("task"), "") } }
@@ -889,7 +905,9 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     if (sectionOpen("idle") && idle.isNotEmpty()) item(key = "idle") {
                         Pad {
                             idle.forEachIndexed { i, w ->
-                                PadRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") }, addToBar = addToBar(w), onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
+                                PadRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") },
+                                    action = if (link.settleSupported && w.optBoolean("settles")) "Settle" else "", onAction = { link.settleSession(w.optString("host"), w.optString("terminal")) },
+                                    addToBar = addToBar(w), onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
                             }
                         }
                     }

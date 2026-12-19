@@ -153,6 +153,8 @@ internal data class Recruit(val slug: String, val name: String, val host: String
 internal class TaskSheetActions(
     val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open,
     val threads: Threads? = null, val watch: ((Boolean) -> Unit)? = null, val done: ((JSONObject?, String) -> Unit)? = null,
+    /** Snooze the task off needs you until a "YYYY-MM-DD HH:MM", or wake it with "none"; null where the daemon cannot. */
+    val snooze: ((String) -> Unit)? = null,
 )
 
 /**
@@ -577,6 +579,8 @@ internal fun TaskSheet(
     actions: TaskSheetActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
     foreground: Boolean = true, shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false, hasNext: Boolean = false,
+    /** Whether the task sleeps off needs you now, until its SCHEDULED. */
+    snoozed: Boolean = false,
     reading: Reading? = null, tabs: SheetTabs = remember { SheetTabs() },
 ) {
     val p = LocalPalette.current
@@ -1009,6 +1013,18 @@ internal fun TaskSheet(
                             AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
                             TicketField("Scheduled", d.optString("scheduledLabel"), d.optBoolean("hasScheduled"), datable, Modifier.weight(1f)) { editor = "schedule" }
                             TicketField("Deadline", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
+                        }
+                        // Snooze, under the fields, for a review or question that is the user's: the times to put it off
+                        // until, or while it sleeps, when it wakes and Wake.
+                        val snooze = actions.snooze
+                        if (snooze != null && datable && editor != "assign" && (state == "LOOK" || (state == "HOLD" && d.optString("ask").isNotEmpty()))) {
+                            Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                                if (snoozed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text((if (p.console) "snoozed, wakes " else "SNOOZED · WAKES ") + d.optString("scheduledLabel").ifEmpty { "later" }, Modifier.weight(1f), style = t.label.copy(color = p.surfaceMuted))
+                                    PressTab("Wake", { snooze("none") }, kind = Press.Secondary, small = true)
+                                }
+                                else SnoozeChoices({ until -> snooze(until) }, null)
+                            }
                         }
                     }
                 },

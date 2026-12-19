@@ -1385,12 +1385,30 @@ export function clankersView(agents, now) {
 }
 
 /**
+ * When a snooze can end, from NOW (epoch ms, local time): in three hours, this evening at 19:00 while it is before
+ * 17:00, tomorrow at 9:00, and Monday at 9:00 (a week on when today is Monday). Each as { label, until }, UNTIL the
+ * "YYYY-MM-DD HH:MM" the task's SCHEDULED takes.
+ */
+export function snoozeChoices(now) {
+	const pad = (n) => String(n).padStart(2, "0");
+	const stamp = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	const at = (days, hour) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d; };
+	const later = new Date(Math.ceil((now + 3 * 3_600_000) / 300_000) * 300_000);
+	const out = [{ label: "3 hours", until: stamp(later) }];
+	if (new Date(now).getHours() < 17) out.push({ label: "this evening", until: stamp(at(0, 19)) });
+	out.push({ label: "tomorrow 9:00", until: stamp(at(1, 9)) });
+	const toMonday = ((8 - new Date(now).getDay()) % 7) || 7;
+	if (toMonday > 1) out.push({ label: "Monday 9:00", until: stamp(at(toMonday, 9)) });
+	return out;
+}
+
+/**
  * The agents board as the clankers' room: what needs the user (most urgent first), who is working, who is idle, what
  * is queued and under agent review, what reported today, and the roster cards. `today` is YYYY-MM-DD for start times;
  * `user` signs the user's Dialog entries.
  */
 export function agentsView(agents, now, today, user, pending) {
-	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
+	if (!agents) return { summary: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
 	agents = withPending(agents, pending, user);
 	const rv = clankersView(agents, now);
 	const tasks = agents.tasks;
@@ -1448,8 +1466,15 @@ export function agentsView(agents, now, today, user, pending) {
 	};
 	const working = agents.workers.filter((w) => w.status === "working").map(worker);
 	// Most recently at rest first, whether or not the session has a roster name.
+	// A resting session can be settled: its terminal closes, and its saved session stays (Boards.settle).
 	const idle = agents.workers.filter((w) => w.status !== "working" && !blocked.has(`blocked|${w.host}|${w.terminal}`))
-		.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0)).map(worker);
+		.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0)).map((w) => Object.assign(worker(w), { settles: w.status === "idle" || w.status === "done" }));
+	// What the user snoozed off needs you, soonest to wake first, and when each wakes.
+	const snoozed = (agents.snoozed ?? []).filter((key) => tasks[key]).map((key) => {
+		const t = tasks[key];
+		const wakes = startOf(t.scheduled, today);
+		return { key: `snoozed|${key}`, task: key, title: t.title, state: t.state ?? "", harness: harnessOf(taskAgent(t)), wakes, meta: wakes ? `wakes ${wakes}` : "snoozed", link: taskLink(t) };
+	});
 	const queued = agents.queued.map((key) => {
 		const t = tasks[key];
 		const dep = t.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
@@ -1496,7 +1521,7 @@ export function agentsView(agents, now, today, user, pending) {
 			cpu: typeof load?.cpu === "number" ? load.cpu : -1, mem: load ? load.mem : -1, memTotal: load ? load.memTotal : -1, loadText: loadText(load),
 		};
 	});
-	for (const list of [needs, working, idle, queued, reviewing, recent]) uniqueKeys(list);
+	for (const list of [needs, working, idle, snoozed, queued, reviewing, recent]) uniqueKeys(list);
 	const crew = crewView(agents, rv.cards, hostRows, needs, now);
 	// Each clanker's card shows its harness's accounts, as the floor's hosts view does, not only the one it would spend.
 	// So do a host's harnesses. Each is named as its bar is: the account's label where it has one.
@@ -1507,7 +1532,7 @@ export function agentsView(agents, now, today, user, pending) {
 	};
 	for (const c of rv.cards) pooled(c, c.harness);
 	for (const h of hostRows) for (const x of h.harnesses) pooled(x, x.harness);
-	return { summary, rail, crew, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, clankerLeaderboard: rv.leaderboard, clankerHasStats: rv.hasStats, clankerHosts: rv.hosts };
+	return { summary, rail, crew, needs, working, idle, snoozed, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, clankerLeaderboard: rv.leaderboard, clankerHasStats: rv.hasStats, clankerHosts: rv.hosts };
 }
 
 /**
@@ -1766,6 +1791,8 @@ export function undoOf(change, task) {
 			return { action: change.action, when: m[1] + m[2], stamp: old, undo: true };
 		}
 		case "title": return task.title ? { action: "title", title: task.title, undo: true } : null;
+		// Waking puts a snooze back; the time it had is gone with its SCHEDULED, so waking has no way back.
+		case "snooze": return change.until === "none" ? null : { action: "snooze", until: "none", undo: true };
 		// A box half ticked by its children goes back only with them, which one tick cannot do.
 		case "checkbox": return change.partial ? null : Object.assign({}, change, { checked: !change.checked, undo: true });
 		case "watch": return { action: "watch", on: !change.on, undo: true };
@@ -1786,6 +1813,7 @@ function actWords(change) {
 		case "title": return "new title";
 		case "checkbox": return change.checked ? "a tick" : "an untick";
 		case "watch": return change.on ? "watched" : "not watched";
+		case "snooze": return change.until === "none" ? "woken" : "snoozed until " + day(change.until);
 		case "archive": return "archived";
 		case "trash": return "deleted";
 	}

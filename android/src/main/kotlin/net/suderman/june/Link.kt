@@ -502,6 +502,28 @@ class Link(private val context: Context) {
         if (send(op, id)) answerAsks[id] = answer
     }
 
+    /** Whether the daemon snoozes a task off needs you, and settles a resting session (Boards.snooze, Boards.settle). */
+    var snoozeSupported: Boolean by mutableStateOf(false)
+        private set
+    var settleSupported: Boolean by mutableStateOf(false)
+        private set
+    /** What each snooze or settle asked says when its agents board comes back. */
+    private val boardAsks = mutableMapOf<String, String>()
+    /** Snooze task KEY until UNTIL ("YYYY-MM-DD HH:MM", its new SCHEDULED), or wake it with "none". */
+    fun snoozeTask(key: String, until: String): Boolean {
+        if (!snoozeSupported || status !is LinkStatus.Linked) { toast("needs a connection"); return false }
+        val id = requestId()
+        if (!send(JSONObject().put("op", "snooze").put("key", key).put("until", until), id)) return false
+        boardAsks[id] = if (until == "none") "Woken" else "Snoozed"
+        return true
+    }
+    /** Settle the resting session in HOST's TERMINAL: its terminal closes, and its saved session stays. */
+    fun settleSession(host: String, terminal: String) {
+        if (!settleSupported || status !is LinkStatus.Linked) { toast("needs a connection"); return }
+        val id = requestId()
+        if (send(JSONObject().put("op", "settle").put("host", host).put("terminal", terminal), id)) boardAsks[id] = "Settled"
+    }
+
     /** Whether the daemon reads agent sessions' threads and types into them (src/thread.ts). */
     var threadSupported: Boolean by mutableStateOf(false)
         private set
@@ -1025,6 +1047,8 @@ class Link(private val context: Context) {
                             archiveSupported = (0 until features.length()).any { features.optString(it) == "archive" }
                             trashSupported = (0 until features.length()).any { features.optString(it) == "trash" }
                             answerSupported = (0 until features.length()).any { features.optString(it) == "answer" }
+                            snoozeSupported = (0 until features.length()).any { features.optString(it) == "snooze" }
+                            settleSupported = (0 until features.length()).any { features.optString(it) == "settle" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             threadSupported = (0 until features.length()).any { features.optString(it) == "thread" }
                             activitySupported = (0 until features.length()).any { features.optString(it) == "activity" }
@@ -1224,6 +1248,7 @@ class Link(private val context: Context) {
                             if (reply.optBoolean("saved")) fetchPage()
                         }
                         "agents" -> {
+                            boardAsks.remove(reply.optString("requestId"))?.let { toast(it) }
                             agents = reply.optJSONObject("agents")
                             agentsRevision = reply.optString("revision")
                             agentsFetchedAt = System.currentTimeMillis()
@@ -1254,6 +1279,9 @@ class Link(private val context: Context) {
                                 archivedPendingId = ""
                                 archived = JSONArray()
                                 notice = "Archive: " + reply.optString("message")
+                            } else if (reqId.isNotEmpty() && boardAsks.containsKey(reqId)) {
+                                val did = boardAsks.remove(reqId) ?: ""
+                                toast(reply.optString("message").ifEmpty { "Not ${did.lowercase()}" })
                             } else if (reqId.isNotEmpty() && answerAsks.remove(reqId) != null) {
                                 notice = reply.optString("message").ifEmpty { "not answered" }
                             } else if (reqId.isNotEmpty() && watchAsks.containsKey(reqId)) {

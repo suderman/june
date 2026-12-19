@@ -56,6 +56,8 @@ One word per thing, the same on screen, in docs, in commands and in new code. He
 - *Start*: open a terminal and run an agent in it. *Assign*: choose a task's agent and host. *Hand off*: one agent passes its run to another. *Deploy*: ship code to a host or phone, and never start an agent.
 - *Report*: the one line an agent leaves when it stops (=--report=; =--headline= is its old name). Stored fields still say headline.
 - *Needs you*: everything waiting on the user: a permission, a question or a review.
+- *Snooze*: put a review or question off needs you until a time, kept as the task's SCHEDULED; a new report or question wakes it sooner, and *wake* brings it back now. It is no state: the task stays LOOK. =Boards.snooze= keeps the snoozed marks in =snoozed.json= beside =seen.json=.
+- *Settle*: close a resting session's terminal. Its saved session stays, found by search and its task's link, and resumed from there. June settles on her own a session she can resume once its task has been DONE a quarter hour, or once it has rested three days (=dueToSettle=), never one working or blocked. Inside the code, settle also means a promise or an animation coming to rest; those uses stay, since no one reads them on screen.
 - *Watch*: June keeps an eye on a task and says when it changes. Code has two mechanisms for it: a durable =june.follow= task for a heading she queued, resumed or was asked to watch, and the loop in =src/watch.ts= over the dispatcher's run records for the rest.
 - *Promise*: something June said she would do and has not finished, kept in =OPEN.org= (=src/open.ts=, =make_promise=).
 - *Errand*: a job June does herself in a background child conversation with the =work= tool (=june.work=).

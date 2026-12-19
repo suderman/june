@@ -12,14 +12,15 @@ Item {
   id: board
 
   // agentsView's shape; empty until the daemon's board arrives.
-  property var view: ({ summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [] })
+  property var view: ({ summary: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [] })
   property bool loaded: false
-  property var openSections: ({ needs: true, working: true, queued: true, reviewing: true, idle: false, recent: true })
+  property var openSections: ({ needs: true, snoozed: false, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
-  function sectionOpen(name) { return openSections[name] !== undefined ? Boolean(openSections[name]) : name !== "idle"; }
+  function sectionOpen(name) { return openSections[name] !== undefined ? Boolean(openSections[name]) : name !== "idle" && name !== "snoozed"; }
   function visibleSections() {
     const out = [];
     if ((board.view.needs ?? []).length > 0) out.push("needs");
+    if ((board.view.snoozed ?? []).length > 0) out.push("snoozed");
     if ((board.view.working ?? []).length > 0) out.push("working");
     if ((board.view.reviewing ?? []).length > 0) out.push("reviewing");
     if ((board.view.idle ?? []).length > 0) out.push("idle");
@@ -45,7 +46,7 @@ Item {
     if (secs.length === 0) return;
     const it = currentItem();
     const target = (it && it.section) ? it.section : secs[0];
-    const r = KeyNav.cycleSections(secs, openSections, s => s !== "idle", target, tabCycle, Boolean(globalOnly));
+    const r = KeyNav.cycleSections(secs, openSections, s => s !== "idle" && s !== "snoozed", target, tabCycle, Boolean(globalOnly));
     openSections = r.openMap;
     snapToSection(target, r.openMap);
     tabCycle = r.nextCycle;
@@ -74,6 +75,12 @@ Item {
   // A blocked session's permission prompt answered here ("allow" or "deny"), where the daemon can (canAnswer).
   signal answer(var request, string answer)
   property bool canAnswer: false
+  // Settle a resting session (its terminal closes, its saved session stays), and snooze a need until a time or wake it
+  // ("none"), where the daemon can.
+  signal settle(string host, string terminal)
+  signal snooze(string task, string until)
+  property bool canSettle: false
+  property bool canSnooze: false
   onStartNoticeChanged: if (startAsked && !startNotice.busy && (startNotice.text ?? "") === "") { startAsked = false; startingHarness = ""; clankerStarting = false; }
   readonly property var activeHost: (view.hosts ?? []).find(h => h.host === shownHost) ?? null
   // The pointer is over the board, so Esc puts its sheet away (shell.qml).
@@ -523,6 +530,37 @@ Item {
           color: Theme.muted
         }
 
+        // What the user put off: each comes back to needs you at its time, or sooner with a new report or question.
+        SectionRule {
+          id: snoozedRule
+          visible: (board.view.snoozed ?? []).length > 0
+          collapsible: true
+          expanded: board.sectionOpen("snoozed")
+          selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "sec:snoozed"
+          onSelectedChanged: if (selected) board.ensureVisible(snoozedRule)
+          text: "SNOOZED · " + (board.view.snoozed ?? []).length
+          onClicked: board.toggleSection("snoozed")
+        }
+        Pad {
+          visible: board.sectionOpen("snoozed") && (board.view.snoozed ?? []).length > 0
+          Repeater {
+            model: board.sectionOpen("snoozed") ? (board.view.snoozed ?? []) : []
+            delegate: PadRow {
+              id: snoozedRow
+              workspace: board.workspace; task: modelData.task ?? ""
+              required property var modelData
+              required property int index
+              first: index === 0
+              selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "snz:" + index
+              onSelectedChanged: if (selected) board.ensureVisible(snoozedRow)
+              title: modelData.title; stamp: modelData.state; meta: modelData.meta; harness: modelData.harness; artSize: 24
+              action: board.canSnooze ? "Wake" : ""
+              onActionClicked: board.snooze(modelData.task, "none")
+              onClicked: board.show(modelData.task, modelData.link ?? "")
+            }
+          }
+        }
+
         SectionRule {
           id: workingRule
           text: "AT WORK · " + board.view.working.length
@@ -569,6 +607,8 @@ Item {
               selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "idle:" + index
               onSelectedChanged: if (selected) board.ensureVisible(idleRow)
               title: modelData.title; meta: modelData.where + " · " + modelData.status; harness: modelData.harness; artSize: 24
+              action: board.canSettle && modelData.settles ? "Settle" : ""
+              onActionClicked: board.settle(modelData.host, modelData.terminal)
               opens: (modelData.link ?? "") !== "" || (modelData.task ?? "") !== ""
               onClicked: board.show(modelData.task ?? "", modelData.link ?? "")
             }
@@ -681,6 +721,9 @@ Item {
     id: card
     property var need
     property bool selected: false
+    // Choosing when a snooze ends: the choices stand in for the card's buttons until one is picked or cancelled.
+    property bool choosing: false
+    readonly property bool snoozes: board.canSnooze && card.need.kind !== "blocked" && (card.need.task ?? "") !== ""
     readonly property bool urgent: need.level === 1
     height: inner.implicitHeight
     Inked { anchors.fill: parent; edge: card.selected ? Theme.accent : card.urgent ? Theme.tone("TODO") : card.need.kind === "asks" ? Theme.accent : Theme.edge; lift: 3; lineWidth: card.selected || card.urgent ? 2.5 : 2 }
@@ -716,8 +759,24 @@ Item {
         text: "“" + card.need.line + "”"
         color: Qt.alpha(Theme.surfaceInk, 0.9)
       }
+      Flow {
+        visible: card.choosing
+        x: 10
+        width: parent.width - 20
+        spacing: 8
+        Words { role: "label"; text: "snooze until"; color: Theme.surfaceMuted; height: 28; verticalAlignment: Text.AlignVCenter }
+        Repeater {
+          model: card.choosing ? Board.snoozeChoices(Date.now()) : []
+          delegate: PressTab {
+            required property var modelData
+            text: modelData.label; kind: "secondary"; small: true
+            onClicked: { card.choosing = false; board.snooze(card.need.task, modelData.until); }
+          }
+        }
+        PressTab { text: "Cancel"; kind: "secondary"; small: true; onClicked: card.choosing = false }
+      }
       Item {
-        visible: (card.need.link ?? "") !== "" || answering
+        visible: !card.choosing && ((card.need.link ?? "") !== "" || answering || card.snoozes)
         readonly property bool answering: board.canAnswer && card.need.answer !== undefined
         x: 10
         width: parent.width - 20
@@ -730,6 +789,13 @@ Item {
           PressTab { text: "Deny"; kind: "secondary"; small: true; onClicked: board.answer(card.need.answer, "deny") }
         }
         // Here, not in an app: a session in the embedded terminal, a task on its sheet (Herdr and Emacs are a step on).
+        PressTab {
+          visible: card.snoozes && !parent.answering
+          text: "Snooze"
+          kind: "secondary"
+          small: true
+          onClicked: card.choosing = true
+        }
         PressTab {
           id: action
           readonly property bool session: String(card.need.link ?? "").startsWith("herdr:")

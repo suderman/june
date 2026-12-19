@@ -1066,3 +1066,33 @@ test("an agent's words are cut where they name pictures, so each shows under the
 	assert.deepEqual(rows[0].segments.map((s) => s.media.map((m) => m.name)), [["a.png"], ["b.png"]]);
 	assert.deepEqual(rows[0].media.map((m) => m.name), ["a.png", "b.png"], "the whole message's media stay for older clients");
 });
+
+test("snooze offers three hours, this evening before five, tomorrow and Monday, as SCHEDULED takes them", () => {
+	const at = (s) => new Date(s).getTime();
+	assert.deepEqual(Board.snoozeChoices(at("2026-12-16T10:02:00")), [
+		{ label: "3 hours", until: "2026-12-16 13:05" },
+		{ label: "this evening", until: "2026-12-16 19:00" },
+		{ label: "tomorrow 9:00", until: "2026-12-17 09:00" },
+		{ label: "Monday 9:00", until: "2026-12-21 09:00" },
+	], "a Wednesday morning");
+	assert.deepEqual(Board.snoozeChoices(at("2026-12-20T18:30:00")).map((c) => c.label), ["3 hours", "tomorrow 9:00"], "a Sunday evening: tomorrow is Monday");
+	assert.equal(Board.snoozeChoices(at("2026-12-21T08:00:00")).at(-1).until, "2026-12-28 09:00", "on a Monday, the next one");
+	assert.deepEqual(undoOf({ action: "snooze", until: "2026-12-17 09:00" }, { key: "k", state: "LOOK" }), { action: "snooze", until: "none", undo: true });
+	assert.equal(undoOf({ action: "snooze", until: "none" }, { key: "k", state: "LOOK" }), null, "waking has no way back");
+});
+
+test("the floor lists what is snoozed with when it wakes, and offers to settle only a resting session", () => {
+	const now = Date.UTC(2026, 11, 18, 20);
+	const agents = {
+		generatedAt: now, user: "Jon", hosts: [{ host: "kit", ok: true }], needs: [], queued: [], reviewing: [], recent: [], snoozed: ["id:s"],
+		workers: [
+			{ host: "kit", terminal: "t1", agent: "claude", status: "done", cwd: "/w", changedAt: now - 60_000 },
+			{ host: "kit", terminal: "t2", agent: "claude", status: "unknown", cwd: "/w", changedAt: now - 120_000 },
+		],
+		tasks: { "id:s": { key: "id:s", file: "w.org", line: 1, title: "Check the report", state: "LOOK", tags: [], path: [], sessions: [], scheduled: "<2026-12-19 Sat 09:00>" } },
+	};
+	const v = agentsView(agents, now, "2026-12-18", "Jon");
+	assert.deepEqual(v.snoozed.map((r) => [r.task, r.title, r.meta]), [["id:s", "Check the report", "wakes tomorrow 09:00"]]);
+	assert.deepEqual(v.idle.map((r) => [r.terminal, r.settles]), [["t1", true], ["t2", false]]);
+	assert.deepEqual(agentsView(null).snoozed, []);
+});

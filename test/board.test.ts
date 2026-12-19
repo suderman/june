@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { areaOf, Boards, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
+import { areaOf, Boards, dueToSettle, SETTLE_DONE_MS, SETTLE_RESTED_MS, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -109,6 +109,72 @@ test("agents join their tasks and rank what needs the user: a blocked worker, th
 	assert.deepEqual(a.queued, ["id:rev", "id:sooner", "id:later"]);
 	assert.deepEqual(a.recent, ["id:seen", "id:finished"], "a review already in needs is not repeated; last week is gone");
 	assert.deepEqual(Object.keys(a.tasks).sort(), ["id:answered", "id:asks", "id:checked", "id:dev", "id:finished", "id:human", "id:later", "id:question", "id:rev", "id:review", "id:run", "id:seen", "id:sooner", "id:standing", "id:stuck"]);
+});
+
+test("a snoozed review stays off needs you until its SCHEDULED time, then comes back even if seen; a new report wakes it", () => {
+	const now = Date.UTC(2026, 11, 18, 20);
+	const report = (at: number) => ({ text: "Ready.", state: "LOOK", at });
+	const tasks = [
+		task("id:asleep", { state: "LOOK", headline: report(now - 60_000), scheduledAt: now + 3_600_000, scheduled: "<2026-12-19 Sat 09:00>" }),
+		task("id:later", { state: "LOOK", headline: report(now - 60_000), scheduledAt: now + 7_200_000, scheduled: "<2026-12-19 Sat 10:00>" }),
+		task("id:woke", { state: "LOOK", headline: report(now - 7_200_000), scheduledAt: now - 60_000, scheduled: "<2026-12-18 Fri 12:59>" }),
+		task("id:asked", { state: "LOOK", headline: report(now - 60_000), asked: "[2026-12-18 Fri 12:59]", scheduledAt: now + 3_600_000 }),
+	];
+	const board = agenda(tasks);
+	// id:asked was snoozed before its question came: its mark then had no ASKED, so the question wakes it.
+	const snoozed = new Set([reviewKey(board.tasks["id:asleep"]!), reviewKey(board.tasks["id:later"]!), reviewKey(board.tasks["id:woke"]!), reviewKey({ ...board.tasks["id:asked"]!, asked: undefined })]);
+	const seen = new Set([reviewKey(board.tasks["id:woke"]!), reviewKey(board.tasks["id:asleep"]!)]);
+	const a = shapeAgents({ workers: [], hosts: [], agenda: board, seen, snoozed, now });
+	assert.deepEqual(a.needs.map((n) => [n.kind, n.task, n.since]).sort(), [["asks", "id:asked", now - 60_000], ["review", "id:woke", now - 60_000]], "woken at its time, it sorts as new");
+	assert.deepEqual(a.snoozed, ["id:asleep", "id:later"], "soonest to wake first");
+	assert.ok(a.tasks["id:later"], "the board carries a snoozed task");
+	assert.deepEqual(shapeAgents({ workers: [], hosts: [], agenda: board, seen: new Set(), now }).snoozed, [], "nothing snoozed by default");
+});
+
+test("June settles a resting session she can resume: soon after its task is DONE, or once it has rested for days", () => {
+	const now = Date.UTC(2026, 11, 18, 20);
+	const tasks = agenda([task("id:done", { state: "DONE" }), task("id:open", { state: "LOOK" })]).tasks;
+	const w = (terminal: string, extra: object) => ({ host: "kit", terminal, agent: "claude", status: "done", cwd: "/w", session: SESSION, ...extra });
+	const workers = [
+		w("t1", { taskKey: "id:done", changedAt: now - SETTLE_DONE_MS }),
+		w("t2", { taskKey: "id:done", changedAt: now - SETTLE_DONE_MS + 60_000 }),
+		w("t3", { taskKey: "id:open", changedAt: now - SETTLE_RESTED_MS }),
+		w("t4", { taskKey: "id:open", changedAt: now - SETTLE_RESTED_MS + 60_000 }),
+		w("t5", { status: "idle", changedAt: now - SETTLE_RESTED_MS }),
+		w("t6", { status: "working", taskKey: "id:done", changedAt: now - SETTLE_RESTED_MS }),
+		w("t7", { status: "blocked", changedAt: now - SETTLE_RESTED_MS }),
+		w("t8", { session: undefined, taskKey: "id:done", changedAt: now - SETTLE_RESTED_MS }),
+		w("t9", { agent: "opencode", changedAt: now - SETTLE_RESTED_MS }),
+		w("ta", { taskKey: "id:done" }),
+	];
+	assert.deepEqual(dueToSettle(workers, tasks, now).map((d) => [d.worker.terminal, d.reason]), [["t1", "done"], ["t3", "rested"], ["t5", "rested"]],
+		"never one at work or on a dialog, one without a saved session, one its harness cannot resume, or one with no time");
+});
+
+test("settling closes a resting session's terminal and refuses one at work; June settles a DONE task's session herself", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const old = Date.now() - SETTLE_RESTED_MS - 60_000;
+	const live: Record<string, { status: string; at: number }> = { t1: { status: "done", at: Date.now() }, t2: { status: "working", at: old }, t3: { status: "done", at: Date.now() - SETTLE_DONE_MS - 60_000 } };
+	const killed: string[] = [];
+	const record = (address: string) => ({ address, state: "live", status: { state: live[address]!.status }, status_ms: live[address]!.at, labels: { "org.session": SESSION.replace(/1$/, address.slice(1)), ...(address === "t3" ? { "org.task": "d" } : {}) } });
+	const herdr = new Herdr(config.herdr, async (argv) => {
+		if (argv.includes("ls")) return JSON.stringify({ terminals: Object.keys(live).map((address) => ({ address, agent: "claude-code", state: "live", status: live[address]!.status })) });
+		if (argv.includes("kill")) { const address = argv[argv.indexOf("kill") + 1]!; killed.push(address); delete live[address]; return "{}"; }
+		if (argv.includes("get")) { const address = argv[argv.indexOf("get") + 1]!; return live[address] ? JSON.stringify(record(address)) : ""; }
+		return "";
+	});
+	const tasks = { "id:d": { file: "/o/w.org", line: 1, level: 1, title: "Finished", id: "d", state: "DONE", tags: [], path: [], sessions: [] } };
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => tasks) });
+	t.after(() => boards.stop());
+	await boards.agents(0);
+	await until(() => killed.includes("t3"));
+	assert.deepEqual(killed, ["t3"], "its task is DONE and it has rested a quarter hour");
+	await assert.rejects(boards.settle("kit", "t2"), /working; only a resting session is settled/);
+	const after = await boards.settle("kit", "t1");
+	assert.deepEqual(killed, ["t3", "t1"]);
+	assert.deepEqual(after.value.workers.map((w) => w.terminal), ["t2"]);
 });
 
 /** A fake export: the tasks given, as june-agenda.el prints them, on its last line after a log line. */

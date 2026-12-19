@@ -746,7 +746,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     },
     {
@@ -771,7 +773,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": true,
    "outcome": {
@@ -825,7 +829,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     },
     {
@@ -850,7 +856,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": true,
    "outcome": {
@@ -882,7 +890,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     },
     {
@@ -912,7 +922,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": true,
    "outcome": {
@@ -961,7 +973,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     },
     {
@@ -987,7 +1001,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": true,
    "outcome": {
@@ -1028,7 +1044,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     }
    ],
@@ -1049,7 +1067,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": true,
    "outcome": {
@@ -1100,7 +1120,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     }
    ],
@@ -1120,7 +1142,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": false,
    "outcome": {
@@ -1157,7 +1181,9 @@
       "image-sources",
       "thread",
       "activity",
-      "document"
+      "document",
+      "settle",
+      "snooze"
      ]
     },
     {
@@ -1182,7 +1208,9 @@
     "image-sources",
     "thread",
     "activity",
-    "document"
+    "document",
+    "settle",
+    "snooze"
    ],
    "sent": true,
    "outcome": {

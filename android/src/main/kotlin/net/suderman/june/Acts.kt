@@ -38,7 +38,7 @@ internal class Acts(private val link: Link, private val nav: Nav, private val de
 
     private fun step(key: String, change: JSONObject, task: JSONObject, held: JSONObject?) {
         val id = nav.did()
-        if (change.optString("action") != "watch") out.getOrPut(key) { mutableSetOf() }.add(id)
+        if (change.optString("action") != "watch" && change.optString("action") != "snooze") out.getOrPut(key) { mutableSetOf() }.add(id)
         scope.launch {
             // "null" when it has no way back.
             val act = runCatching { JSONObject(decisions.call("board.actNow", change, task, held, key, id)) }.getOrNull()
@@ -48,6 +48,7 @@ internal class Acts(private val link: Link, private val nav: Nav, private val de
 
     private fun make(key: String, change: JSONObject, undo: JSONObject? = null): Boolean = when (change.optString("action")) {
         "watch" -> link.watchTask(key, change.optBoolean("on"))
+        "snooze" -> link.snoozeTask(key, change.optString("until"))
         "restore" -> link.restoreTask(change.optString("file"), change.optString("heading"))
         else -> link.editTask(key, change, undo)
     }

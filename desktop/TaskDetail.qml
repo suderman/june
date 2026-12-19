@@ -151,6 +151,14 @@ Item {
     return held !== undefined ? held.on : (threads?.watchedIds ?? []).indexOf(detail?.id ?? "") >= 0;
   }
   function toggleWatch() { if (watchable && !locked) page.edit({ action: "watch", on: !watched }); }
+  // Snooze: a review or a question that is the user's (LOOK, or HOLD with a question) goes off needs you until a time,
+  // kept as its SCHEDULED; a new report or question wakes it sooner. SNOOZEDUNTIL is when it wakes while it sleeps.
+  readonly property bool snoozable: editable && (threads?.snoozeSupported ?? false) && (orgState === "LOOK" || (orgState === "HOLD" && (detail?.ask ?? "") !== ""))
+  readonly property string snoozedUntil: {
+    const key = detail?.key ?? "";
+    const row = (threads?.agentsView?.snoozed ?? []).find(r => r.task === key);
+    return row ? (row.wakes || "later") : "";
+  }
   // Who a task can be handed to, and where by default: { hosts, host, agents }.
   property var dispatch: null
   // The roster's cards (board.mjs clankersView), so a task can be handed to a clanker on its own host.
@@ -1568,6 +1576,25 @@ Item {
               }
             }
           }
+        }
+        // Snooze, under the fields: the times to put it off until, or while it sleeps, when it wakes and Wake.
+        Flow {
+          objectName: "taskDetailSnooze"
+          visible: page.snoozable && !page.assignOpen && !ticketEdit.visible
+          x: 12
+          width: parent.width - 24
+          spacing: 8
+          bottomPadding: 10
+          Words { role: "label"; height: 26; verticalAlignment: Text.AlignVCenter; color: Theme.surfaceMuted; text: page.snoozedUntil !== "" ? (Theme.consoleStyle ? "snoozed, wakes " : "SNOOZED · WAKES ") + page.snoozedUntil : Theme.consoleStyle ? "snooze until:" : "SNOOZE UNTIL" }
+          Repeater {
+            model: page.snoozable && page.snoozedUntil === "" ? Board.snoozeChoices(Date.now()) : []
+            delegate: PressTab {
+              required property var modelData
+              text: modelData.label; kind: "secondary"; small: true
+              onClicked: page.send({ action: "snooze", until: modelData.until })
+            }
+          }
+          PressTab { visible: page.snoozedUntil !== ""; text: "Wake"; kind: "secondary"; small: true; onClicked: page.send({ action: "snooze", until: "none" }) }
         }
         // A handoff to confirm, or a date being picked, in place of the fields (Jon, 2026-12-14: they had opened the
         // old change box down in desk); Set, Hand off or Cancel puts the fields back.

@@ -582,6 +582,10 @@ FloatingWindow {
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
       canAnswer: win.shell.answerSupported
       onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
+      canSettle: win.shell.settleSupported
+      canSnooze: win.shell.snoozeSupported
+      onSettle: (host, terminal) => win.shell.settleSession(host, terminal)
+      onSnooze: (task, until) => win.shell.snoozeTask(task, until)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
@@ -822,6 +826,10 @@ FloatingWindow {
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
       canAnswer: win.shell.answerSupported
       onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
+      canSettle: win.shell.settleSupported
+      canSnooze: win.shell.snoozeSupported
+      onSettle: (host, terminal) => win.shell.settleSession(host, terminal)
+      onSnooze: (task, until) => win.shell.snoozeTask(task, until)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
     tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})

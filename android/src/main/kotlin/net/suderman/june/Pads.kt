@@ -37,9 +37,37 @@ import org.json.JSONObject
 internal fun clickOf(w: JSONObject, go: () -> Unit): (() -> Unit)? =
     if (w.optString("task").isNotEmpty() || w.optString("link").let { it.isNotEmpty() && it != "null" }) go else null
 
+/**
+ * When a snooze can end, as board.mjs snoozeChoices gives them, in the phone's own zone: in three hours, this evening
+ * at 19:00 while it is before 17:00, tomorrow at 9:00, and Monday at 9:00. Each a label and the "YYYY-MM-DD HH:MM" the
+ * task's SCHEDULED takes.
+ */
+internal fun snoozeChoices(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): List<Pair<String, String>> {
+    val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    val at = { days: Long, hour: Int -> now.plusDays(days).withHour(hour).withMinute(0).withSecond(0).withNano(0) }
+    val later = java.time.Instant.ofEpochMilli(Math.ceil((now.toInstant().toEpochMilli() + 3 * 3_600_000L) / 300_000.0).toLong() * 300_000L).atZone(now.zone)
+    val out = mutableListOf("3 hours" to later.format(stamp))
+    if (now.hour < 17) out += "this evening" to at(0, 19).format(stamp)
+    out += "tomorrow 9:00" to at(1, 9).format(stamp)
+    val toMonday = ((8 - now.dayOfWeek.value % 7) % 7).let { if (it == 0) 7 else it }
+    if (toMonday > 1) out += "Monday 9:00" to at(toMonday.toLong(), 9).format(stamp)
+    return out
+}
+
+/** The snooze choices as small buttons, then Cancel where there is one: PICK gets the chosen time. */
+@Composable
+internal fun SnoozeChoices(pick: (String) -> Unit, cancel: (() -> Unit)?) {
+    val p = LocalPalette.current
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(if (p.console) "snooze until:" else "SNOOZE UNTIL", Modifier.align(Alignment.CenterVertically), style = p.type.label.copy(color = p.surfaceMuted))
+        for ((label, until) in snoozeChoices()) PressTab(label, { pick(until) }, kind = Press.Secondary, small = true)
+        if (cancel != null) PressTab("Cancel", cancel, kind = Press.Secondary, small = true)
+    }
+}
+
 /** A card for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens. */
 @Composable
-internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, open: (String) -> Unit) {
+internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, snooze: ((String) -> Unit)? = null, open: (String) -> Unit) {
     val p = LocalPalette.current
     val taskbar = LocalTaskbar.current
     val urgent = n.optInt("level") == 1
@@ -58,11 +86,16 @@ internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer:
         val link = n.optString("link")
         // A permission prompt answered here, beside the terminal: the daemon presses only while it is on the screen.
         val request = n.optJSONObject("answer")?.takeIf { answer != null }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+        // A review or question put off until a time: the choices stand in for the buttons until one is picked.
+        val snoozes = snooze != null && kind != "blocked" && n.optString("task").isNotEmpty()
+        var choosing by androidx.compose.runtime.saveable.rememberSaveable(n.optString("key")) { androidx.compose.runtime.mutableStateOf(false) }
+        if (choosing) Box(Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)) { SnoozeChoices({ until -> choosing = false; snooze!!(until) }) { choosing = false } }
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
             if (request != null) {
                 PressTab("Allow once", { answer!!(request, "allow") }, kind = Press.Primary, small = true)
                 PressTab("Deny", { answer!!(request, "deny") }, kind = Press.Secondary, small = true)
             }
+            if (snoozes && request == null) { PressTab("Snooze", { choosing = true }, kind = Press.Secondary, small = true); Box(Modifier.weight(1f)) }
             if (link.isNotEmpty() && link != "null") PressTab(n.optString("action"), { open(link) }, kind = if (urgent && request == null) Press.Primary else Press.Secondary, small = true)
         }
     }

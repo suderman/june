@@ -287,6 +287,15 @@ export function agentsItems(view, mode, opts) {
 			}
 		}
 	}
+	const snoozed = v.snoozed || [];
+	if (snoozed.length > 0) {
+		out.push({ kind: "section", group: "snoozed", section: "snoozed", key: "sec:snoozed" });
+		if (isOpen("snoozed", false)) {
+			for (let i = 0; i < snoozed.length; i++) {
+				out.push({ kind: "snoozed", group: "snoozed", section: "snoozed", key: "snz:" + i, task: snoozed[i].task || "", link: snoozed[i].link || "" });
+			}
+		}
+	}
 	const working = v.working || [];
 	if (working.length > 0) {
 		out.push({ kind: "section", group: "working", section: "working", key: "sec:working" });

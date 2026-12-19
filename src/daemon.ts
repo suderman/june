@@ -579,7 +579,7 @@ type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: stri
 /** The sky a view sends with its state, and how it learns of a change. */
 type SkySource = Pick<Situation, "sky" | "onSky">;
 /** The boards' revisions a view sends with its state, and their contents for the requests. */
-type BoardSource = Pick<Boards, "revisions" | "onChange" | "agenda" | "agents" | "seen" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr">;
+type BoardSource = Pick<Boards, "revisions" | "onChange" | "agenda" | "agents" | "seen" | "snooze" | "isSnoozed" | "settle" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr">;
 /** How many followed tasks are still going, and how a view learns of a change. */
 export type FollowSource = { following(): number; follows(): Followed[]; onFollowing(listener: () => void): () => void; refresh?(): Promise<void> };
 
@@ -745,6 +745,25 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			case "seen": {
 				if (!Array.isArray(request.keys) || !request.keys.every((k) => typeof k === "string")) throw new Error("seen needs keys, a list of task keys");
 				const { revision, value } = await boards().seen(request.keys);
+				return send({ type: "agents", requestId: request.requestId, revision, agents: value });
+			}
+			case "snooze": {
+				if (typeof request.key !== "string" || typeof request.until !== "string") throw new Error("snooze needs a task key and a time, or none to wake it");
+				await scope.edited.get(request.key);
+				const task = (await boards().agenda()).value.tasks[request.key];
+				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
+				const wake = request.until.trim() === "none";
+				scope.log.info("board_snooze", { key: request.key, until: request.until, device: device ?? "socket" });
+				// Org holds the time: SCHEDULED is when it comes back. Waking clears it only where the snooze put it.
+				if (!wake) await scope.edits.apply(task, { action: "schedule", when: request.until }, `board:${request.requestId}`);
+				else if (boards().isSnoozed(task) && task.scheduled !== undefined && (task.scheduledAt ?? 0) > Date.now()) await scope.edits.apply(task, { action: "schedule", when: "none" }, `board:${request.requestId}`);
+				const { revision, value } = await boards().snooze(request.key, !wake);
+				return send({ type: "agents", requestId: request.requestId, revision, agents: value });
+			}
+			case "settle": {
+				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("settle needs a host and a terminal");
+				scope.log.info("board_settle", { host: request.host, terminal: request.terminal, device: device ?? "socket" });
+				const { revision, value } = await boards().settle(request.host, request.terminal);
 				return send({ type: "agents", requestId: request.requestId, revision, agents: value });
 			}
 			case "push": {

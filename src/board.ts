@@ -15,6 +15,7 @@ import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { SAID_AGENTS, type Said } from "./said.ts";
 import { orgTime } from "./tools/org.ts";
+import { HARNESS_ALIASES, HARNESSES } from "../shared/harnesses.mjs";
 
 const REPO = dirname(import.meta.dirname);
 
@@ -145,6 +146,9 @@ export type Agents = {
 	reviewing: string[];
 	/** Tasks a worker reported on in the last day, newest first, apart from those in needs. */
 	recent: string[];
+	/** Tasks the user snoozed off needs you, soonest to wake first: each comes back at its SCHEDULED time, or sooner
+	 * with a new report or question. */
+	snoozed: string[];
 	/** Every task the lists above name. */
 	tasks: Record<string, Task>;
 	/** Who a task can be handed to from the boards, and where by default (the dispatch config). */
@@ -393,10 +397,13 @@ export function sessionTasks(agenda: Pick<Agenda, "tasks">): Map<string, Task> {
 
 /**
  * Join live workers to their Org tasks and rank what needs the user. `seen` holds the review marks already seen
- * (reviewKey); a task in LOOK is a need until its mark is seen.
+ * (reviewKey); a task in LOOK is a need until its mark is seen. `snoozed` holds the marks the user snoozed: such a
+ * task stays off needs you until its SCHEDULED time, then comes back even if seen. A new report or question makes a
+ * new mark, so it wakes at once.
  */
-export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hosts"]; agenda: Agenda; seen: ReadonlySet<string>; now?: number; user?: string }): Agents {
+export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hosts"]; agenda: Agenda; seen: ReadonlySet<string>; snoozed?: ReadonlySet<string>; now?: number; user?: string }): Agents {
 	const { agenda, seen } = input;
+	const snoozedMarks = input.snoozed ?? new Set<string>();
 	const now = input.now ?? Date.now();
 	const byId = new Map<string, Task>();
 	const bySession = sessionTasks(agenda);
@@ -417,23 +424,31 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	// A task whose session is working again is not waiting on the user, however it was answered: in June, or straight in
 	// the session's terminal (Jon, 2026-12-10). Its review or question comes back if the session stops with it unchanged.
 	const atWork = new Set(workers.filter((w) => w.status === "working" && w.taskKey).map((w) => w.taskKey!));
+	const start = (task: Task) => task.scheduledAt ?? (task.scheduled ? orgTime(task.scheduled) : undefined) ?? 0;
+	const snoozed: Task[] = [];
 	for (const task of tasks) {
-		if (seen.has(reviewKey(task)) || atWork.has(task.key)) continue;
-		if (task.state === "LOOK" && !agentReview.has(task.key))
-			needs.push({ level: 2, kind: task.asked !== undefined ? "asks" : "review", task: task.key, ...since(task) });
-		// The dispatcher's one HOLD for the user: a review that could not start for certain (HOLD with ASKED).
-		else if (task.state === "HOLD" && task.asked !== undefined) needs.push({ level: 2, kind: "asks", task: task.key, ...since(task) });
+		if (atWork.has(task.key)) continue;
+		// The dispatcher's one HOLD for the user is a review that could not start for certain (HOLD with ASKED).
+		const theirs = task.state === "LOOK" ? !agentReview.has(task.key) : task.state === "HOLD" && task.asked !== undefined;
+		if (!theirs) continue;
+		const mark = reviewKey(task);
+		const need: Need = { level: 2, kind: task.asked !== undefined ? "asks" : "review", task: task.key, ...since(task) };
+		if (snoozedMarks.has(mark)) {
+			const until = start(task);
+			if (until > now) snoozed.push(task);
+			else needs.push(until > 0 ? { ...need, since: until } : need);
+		} else if (!seen.has(mark)) needs.push(need);
 	}
 	needs.sort((a, b) => a.level - b.level || (b.since ?? 0) - (a.since ?? 0));
 	const needed = new Set(needs.map((n) => n.task).filter(Boolean));
-	const start = (task: Task) => task.scheduledAt ?? (task.scheduled ? orgTime(task.scheduled) : undefined) ?? 0;
+	const snoozedKeys = snoozed.sort((a, b) => start(a) - start(b)).map((t) => t.key);
 	const queued = tasks.filter((t) => t.state === "AUTO").sort((a, b) => start(a) - start(b)).map((t) => t.key);
 	const recent = tasks
 		.filter((t) => t.headline?.at !== undefined && now - t.headline.at < DAY && !needed.has(t.key) && !atWork.has(t.key) && states.reportable.includes(t.state ?? ""))
 		.sort((a, b) => b.headline!.at! - a.headline!.at!)
 		.map((t) => t.key);
-	const named = new Set([...workers.map((w) => w.taskKey), ...needed, ...queued, ...reviewing, ...recent].filter((k): k is string => k !== undefined));
-	return { generatedAt: now, user: input.user ?? "", hosts: input.hosts, workers, needs, queued, reviewing, recent, tasks: Object.fromEntries([...named].map((k) => [k, agenda.tasks[k]!])) };
+	const named = new Set([...workers.map((w) => w.taskKey), ...needed, ...queued, ...reviewing, ...recent, ...snoozedKeys].filter((k): k is string => k !== undefined));
+	return { generatedAt: now, user: input.user ?? "", hosts: input.hosts, workers, needs, queued, reviewing, recent, snoozed: snoozedKeys, tasks: Object.fromEntries([...named].map((k) => [k, agenda.tasks[k]!])) };
 }
 
 function since(task: Task): { since?: number } {
@@ -443,6 +458,43 @@ function since(task: Task): { since?: number } {
 /** The mark that says the user has seen a task's review: a new report, a new question or a new trip to LOOK makes a new one. */
 export function reviewKey(task: Task): string {
 	return `${task.key}@${task.headline?.state === "LOOK" ? (task.headline.at ?? "") : ""}${task.asked ? `@${task.asked}` : ""}`;
+}
+
+/** Whether a task's review or question is the user's: what needs you lists, and what snooze applies to. */
+export function snoozable(task: Task): boolean {
+	return task.state === "LOOK" || (task.state === "HOLD" && task.asked !== undefined);
+}
+
+/** June settles a session left resting this long on her own. */
+export const SETTLE_RESTED_MS = 3 * DAY;
+/** And one whose task is DONE once it has rested this long, so a follow-up typed just after it stopped has time. */
+export const SETTLE_DONE_MS = 15 * 60_000;
+
+/** A session rests while its agent is idle or done: neither at work nor waiting on a dialog. */
+export function resting(worker: Pick<AgentSummary, "status">): boolean {
+	return worker.status === "idle" || worker.status === "done";
+}
+
+/** Whether a session can be opened again after its terminal closes: it has a saved session its harness resumes. */
+export function resumable(worker: Pick<AgentSummary, "agent" | "session">): boolean {
+	const harness = HARNESS_ALIASES[worker.agent] ?? worker.agent;
+	return worker.session !== undefined && (HARNESSES as Record<string, { dispatch?: { resume?: unknown } }>)[harness]?.dispatch?.resume !== undefined;
+}
+
+/**
+ * Resting sessions June settles on her own, and why: one whose task is DONE, once it has rested SETTLE_DONE_MS, and
+ * any left resting SETTLE_RESTED_MS. Only one she can resume, so closing its terminal loses nothing.
+ */
+export function dueToSettle(workers: readonly Worker[], tasks: Record<string, Task>, now = Date.now()): { worker: Worker; reason: "done" | "rested" }[] {
+	const due: { worker: Worker; reason: "done" | "rested" }[] = [];
+	for (const worker of workers) {
+		if (!resting(worker) || worker.changedAt === undefined || !resumable(worker)) continue;
+		const rested = now - worker.changedAt;
+		const done = worker.taskKey !== undefined && tasks[worker.taskKey]?.state === "DONE";
+		if (done && rested >= SETTLE_DONE_MS) due.push({ worker, reason: "done" });
+		else if (rested >= SETTLE_RESTED_MS) due.push({ worker, reason: "rested" });
+	}
+	return due;
 }
 
 /** Review marks the user has seen, kept in the state directory so every device agrees. */
@@ -465,6 +517,12 @@ export class Seen {
 
 	add(marks: Iterable<string>): void {
 		this.#save([...new Set([...(this.#load() ?? []), ...marks])]);
+	}
+
+	remove(marks: Iterable<string>): void {
+		const held = this.#load();
+		const gone = new Set(marks);
+		if (held && [...held].some((m) => gone.has(m))) this.#save([...held].filter((m) => !gone.has(m)));
 	}
 
 	/** Keep only marks for reviews still open, so the file does not grow without end. */
@@ -495,6 +553,10 @@ export class Seen {
 export type BoardsOptions = {
 	config: Config;
 	seenFile: string;
+	/** Where snoozed review marks are kept; beside seenFile by default. */
+	snoozedFile?: string;
+	/** Whether June settles resting sessions on her own (dueToSettle); on unless false. */
+	autoSettle?: boolean;
 	log: Logger;
 	herdr?: Herdr;
 	run?: Run;
@@ -521,7 +583,7 @@ type Held<T> = { value: T; revision: string; at: number };
  * agenda files and the agents are checked every `agentsMs`, and listeners hear of a new revision.
  */
 export class Boards {
-	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here">> & {
+	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle">> & {
 		env?: Record<string, string>;
 		herdr: Herdr;
 		org?: OrgEngine;
@@ -531,6 +593,11 @@ export class Boards {
 		here: string;
 	};
 	readonly #seen: Seen;
+	readonly #snoozed: Seen;
+	readonly #autoSettle: boolean;
+	/** When the automatic settle last tried each session, by host/terminal/session, so a failure waits an hour. */
+	readonly #settleTried = new Map<string, number>();
+	#settling = false;
 	readonly #listeners = new Set<() => void>();
 	#agenda?: Held<Agenda>;
 	#agents?: Held<Agents>;
@@ -566,6 +633,8 @@ export class Boards {
 	constructor(options: BoardsOptions) {
 		this.#o = { run: runProcess, agentsMs: 15_000, agendaMs: 600_000, herdr: new Herdr(options.config.herdr), here: shortHostname(), ...options };
 		this.#seen = new Seen(options.seenFile);
+		this.#snoozed = new Seen(options.snoozedFile ?? join(dirname(options.seenFile), "snoozed.json"));
+		this.#autoSettle = options.autoSettle !== false;
 	}
 
 	revisions(): { agenda?: string; agents?: string } {
@@ -616,12 +685,85 @@ export class Boards {
 	/** Mark reviews seen, by task key; answers with the agents board they change. */
 	async seen(keys: readonly string[]): Promise<Held<Agents>> {
 		const agenda = (await this.agenda()).value;
-		const marks = keys.map((k) => agenda.tasks[k]).filter((t): t is Task => t?.state === "LOOK").map(reviewKey);
+		const marks = keys.map((k) => agenda.tasks[k]).filter((t): t is Task => t !== undefined && snoozable(t)).map(reviewKey);
 		if (marks.length > 0) {
 			this.#seen.add(marks);
+			// Seeing a task that woke from a snooze ends that snooze; one still asleep stays so.
+			const now = Date.now();
+			const woke = keys.map((k) => agenda.tasks[k]).filter((t): t is Task => t !== undefined && snoozable(t) && !((t.scheduledAt ?? 0) > now)).map(reviewKey);
+			if (woke.length > 0) this.#snoozed.remove(woke);
 			this.#recompute();
 		}
 		return this.agents();
+	}
+
+	/**
+	 * Snooze task KEY off needs you, once its SCHEDULED time has been written (the caller writes it), or wake it with
+	 * ON false. Answers with the agents board, the agenda read again so the new time is in it.
+	 */
+	async snooze(key: string, on: boolean): Promise<Held<Agents>> {
+		await this.refresh();
+		const task = (await this.agenda()).value.tasks[key];
+		if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
+		if (on) {
+			if (!snoozable(task)) throw new Error("Only a task in LOOK, or a question on HOLD, is snoozed");
+			this.#snoozed.add([reviewKey(task)]);
+		} else this.#snoozed.remove([reviewKey(task)]);
+		this.#recompute();
+		return this.agents();
+	}
+
+	/** Whether task KEY is snoozed now, at its current mark. */
+	isSnoozed(task: Task): boolean {
+		return this.#snoozed.marks().has(reviewKey(task));
+	}
+
+	/**
+	 * Settle the session in HOST's TERMINAL: close the terminal of an agent at rest. Its saved session stays, found by
+	 * search and its task's link, and resumed from there. A working or blocked one is refused, checked just before.
+	 */
+	async settle(host: string, terminal: string, reason = "user"): Promise<Held<Agents>> {
+		await this.#settleOne(host, terminal, reason);
+		await this.#refreshWorkers();
+		return this.agents();
+	}
+
+	async #settleOne(host: string, terminal: string, reason: string, session?: string): Promise<boolean> {
+		const herdr = this.#o.herdr;
+		const live = await herdr.terminal(host, terminal);
+		if (live === undefined || live.state !== "live") return false;
+		if (session !== undefined && live.labels?.["org.session"] !== undefined && live.labels["org.session"] !== session) return false;
+		const status = live.status?.state;
+		if (live.status?.app === "june") throw new Error(`${host}/${terminal} is June's own terminal client`);
+		if (status !== "idle" && status !== "done") throw new Error(`${host}/${terminal} is ${status ?? "not an agent"}; only a resting session is settled`);
+		await herdr.kill(host, terminal);
+		this.#o.log.info("session_settled", { host, terminal, reason, ...(live.labels?.["org.session"] ? { session: live.labels["org.session"] } : {}) });
+		return true;
+	}
+
+	/** Settle what dueToSettle names, one at a time, each checked again just before; then look at the agents again. */
+	async #settleDue(): Promise<void> {
+		if (!this.#autoSettle || this.#settling || !this.#agents) return;
+		this.#settling = true;
+		let settled = 0;
+		try {
+			await Promise.resolve();
+			const agents = this.#agents.value;
+			const agenda = this.#agenda?.value.tasks ?? agents.tasks;
+			for (const { worker, reason } of dueToSettle(agents.workers, agenda)) {
+				const key = `${worker.host}/${worker.terminal}/${worker.session}`;
+				if (Date.now() - (this.#settleTried.get(key) ?? 0) < 3_600_000) continue;
+				this.#settleTried.set(key, Date.now());
+				try {
+					if (await this.#settleOne(worker.host, worker.terminal, reason, worker.session)) settled++;
+				} catch (error) {
+					this.#o.log.warn("session_settle_failed", { host: worker.host, terminal: worker.terminal, reason, error: (error as Error).message.slice(0, 200) });
+				}
+			}
+		} finally {
+			this.#settling = false;
+		}
+		if (settled > 0) await this.#refreshWorkers().catch(() => {});
 	}
 
 	/** Keep both boards fresh until the returned function is called. */
@@ -870,6 +1012,7 @@ export class Boards {
 			} finally {
 				this.#workersRun = undefined;
 			}
+			void this.#settleDue();
 		})());
 	}
 
@@ -1028,6 +1171,7 @@ export class Boards {
 		const reviews = Object.values(agenda.tasks).filter((t) => t.state === "LOOK").map(reviewKey);
 		if (!this.#seen.started) this.#seen.add(reviews);
 		else this.#seen.prune(new Set(reviews));
+		this.#snoozed.prune(new Set(Object.values(agenda.tasks).filter(snoozable).map(reviewKey)));
 		if (this.#workers) {
 			const { hosts, host, agent, agents } = this.#o.config.dispatch;
 			const dispatch = { hosts: [...hosts], ...(host ?? hosts[0] ? { host: host ?? hosts[0] } : {}), agents: [...(agents ?? [agent ?? "pi"])] };
@@ -1043,7 +1187,7 @@ export class Boards {
 				return { ...h, harnesses: harnessBatteries(r.logins, quotas, Date.now(), model ? { agy: model } : {}) };
 			});
 			const places = startPlaces(workers);
-			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
+			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), snoozed: this.#snoozed.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}
 		const after = this.revisions();

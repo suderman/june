@@ -619,6 +619,7 @@ ShellRoot {
   // Makes CHANGE, or puts it behind the one on its way; whether it went.
   function makeEdit(key, change) {
     if (change.action === "watch") return watchTask(key, change.on === true);
+    if (change.action === "snooze") return snoozeTask(key, String(change.until ?? ""));
     if (change.action === "restore") return restoreTask(change.file, change.heading);
     const held = pendingEdits[key];
     if (held && !held.done) {
@@ -1382,6 +1383,25 @@ ShellRoot {
     if (send({ op: "unarchive", requestId: id, file: file, heading: heading })) { const a = Object.assign({}, restoreAsks); a[id] = true; restoreAsks = a; return true; }
     return false;
   }
+  // Snooze a task off needs you until UNTIL ("YYYY-MM-DD HH:MM", its new SCHEDULED), or wake it with "none"; and settle
+  // a resting session, which closes its terminal and keeps its saved session (Boards.snooze, Boards.settle). Both answer
+  // with the agents board, which the reply handler keeps as any other.
+  readonly property bool snoozeSupported: linked && (features ?? []).indexOf("snooze") >= 0
+  readonly property bool settleSupported: linked && (features ?? []).indexOf("settle") >= 0
+  property var boardAsks: ({})
+  function snoozeTask(key, until) {
+    if (!snoozeSupported) { say("snoozing needs a connection to a newer June"); return false; }
+    const id = rid();
+    if (!send({ op: "snooze", requestId: id, key: key, until: until })) { say("needs a connection"); return false; }
+    const a = Object.assign({}, boardAsks); a[id] = until === "none" ? "woken" : "snoozed"; boardAsks = a;
+    return true;
+  }
+  function settleSession(host, terminal) {
+    if (!settleSupported) { say("settling needs a connection to a newer June"); return; }
+    const id = rid();
+    if (!send({ op: "settle", requestId: id, host: host, terminal: terminal })) { say("needs a connection"); return; }
+    const a = Object.assign({}, boardAsks); a[id] = "settled"; boardAsks = a;
+  }
   // A blocked session's permission prompt answered from the floor (src/answer.ts): REQUEST is the need's
   // { host, terminal, expect }. The daemon presses the key only while that prompt is still on the session's screen.
   readonly property bool answerSupported: linked && (features ?? []).indexOf("answer") >= 0
@@ -1704,6 +1724,11 @@ ShellRoot {
     if (reply.type === "error" && reply.requestId !== undefined && headingAsks[reply.requestId] !== undefined) {
       headingAnswered(reply.requestId, { error: reply.message || "error" });
       return;
+    }
+    if ((reply.type === "agents" || reply.type === "error") && reply.requestId !== undefined && boardAsks[reply.requestId] !== undefined) {
+      const a = Object.assign({}, boardAsks); const did = a[reply.requestId]; delete a[reply.requestId]; boardAsks = a;
+      say(reply.type === "error" ? (reply.message || "not " + did) : did);
+      if (reply.type === "error") return;
     }
     if (reply.type === "agents") {
       agentsBoard = reply.agents;
@@ -2414,6 +2439,10 @@ ShellRoot {
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
             canAnswer: root.answerSupported
             onAnswer: (request, answer) => root.answerDialog(request, answer)
+            canSettle: root.settleSupported
+            canSnooze: root.snoozeSupported
+            onSettle: (host, terminal) => root.settleSession(host, terminal)
+            onSnooze: (task, until) => root.snoozeTask(task, until)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
             tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
             loaded: root.agentsBoard !== null
@@ -2661,6 +2690,10 @@ ShellRoot {
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
             canAnswer: root.answerSupported
             onAnswer: (request, answer) => root.answerDialog(request, answer)
+            canSettle: root.settleSupported
+            canSnooze: root.snoozeSupported
+            onSettle: (host, terminal) => root.settleSession(host, terminal)
+            onSnooze: (task, until) => root.snoozeTask(task, until)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
     tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
           loaded: root.agentsBoard !== null

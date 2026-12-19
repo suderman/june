@@ -111,6 +111,11 @@ export class Herdr {
 		return terminal?.state === "live" ? (terminal.status?.state ?? "unknown") : undefined;
 	}
 
+	/** End TARGET's program on HOST and with it the terminal (hc kill: a hangup, then harder). Its saved session stays. */
+	async kill(host: string, target: string): Promise<void> {
+		await this.#json(host, ["kill", await this.#address(host, target), "--json"]);
+	}
+
 	/** Live terminals on HOST carrying LABEL=VALUE, with full records. */
 	async labelled(host: string, label: string, value: string): Promise<Terminal[]> {
 		checkTarget(value);

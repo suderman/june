@@ -90,6 +90,11 @@ export type Request =
 	| { op: "agents"; requestId: string }
 	/** Mark tasks' reviews seen, by task key, on every device; answered with the agents board. */
 	| { op: "seen"; requestId: string; keys: string[] }
+	/** Snooze a task off needs you until UNTIL (a date the task's SCHEDULED takes, such as 2026-12-19 09:00), or wake it
+	 * with UNTIL "none"; answered with the agents board. */
+	| { op: "snooze"; requestId: string; key: string; until: string }
+	/** Settle a resting session: close the terminal of an agent at rest; its saved session stays. Answered with the agents board. */
+	| { op: "settle"; requestId: string; host: string; terminal: string }
 	/** A paired phone's UnifiedPush address on the ntfy server, pushed to when the agenda changes (src/push.ts). */
 	| { op: "push"; requestId: string; endpoint: string }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
@@ -162,7 +167,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
