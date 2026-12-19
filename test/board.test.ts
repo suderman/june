@@ -173,6 +173,7 @@ test("settling closes a resting session's terminal and refuses one at work; June
 	assert.deepEqual(killed, ["t3"], "its task is DONE and it has rested a quarter hour");
 	await assert.rejects(boards.settle("kit", "t2"), /working; only a resting session is settled/);
 	const after = await boards.settle("kit", "t1");
+	await assert.rejects(boards.settle("kit", "t1"), /kit\/t1 is already closed/, "a second settle says so");
 	assert.deepEqual(killed, ["t3", "t1"]);
 	assert.deepEqual(after.value.workers.map((w) => w.terminal), ["t2"]);
 });

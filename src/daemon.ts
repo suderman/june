@@ -67,7 +67,7 @@ import { shownFiles } from "./shown.ts";
 import { createShowExtension } from "./tools/show.ts";
 import { createHerdrExtension, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { openTerminal } from "./terminal.ts";
-import { Boards } from "./board.ts";
+import { Boards, snoozable } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { monthArchives, shelvedTasks } from "./archived.ts";
 import { answerDialog } from "./answer.ts";
@@ -753,6 +753,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const task = (await boards().agenda()).value.tasks[request.key];
 				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
 				const wake = request.until.trim() === "none";
+				// Checked before SCHEDULED is written, so a refused snooze leaves the task as it was.
+				if (!wake && !snoozable(task)) throw new Error("Only a task in LOOK, or a question on HOLD, is snoozed");
 				scope.log.info("board_snooze", { key: request.key, until: request.until, device: device ?? "socket" });
 				// Org holds the time: SCHEDULED is when it comes back. Waking clears it only where the snooze put it.
 				if (!wake) await scope.edits.apply(task, { action: "schedule", when: request.until }, `board:${request.requestId}`);

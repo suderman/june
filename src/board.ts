@@ -723,7 +723,7 @@ export class Boards {
 	 * search and its task's link, and resumed from there. A working or blocked one is refused, checked just before.
 	 */
 	async settle(host: string, terminal: string, reason = "user"): Promise<Held<Agents>> {
-		await this.#settleOne(host, terminal, reason);
+		if (!(await this.#settleOne(host, terminal, reason))) throw new Error(`${host}/${terminal} is already closed`);
 		await this.#refreshWorkers();
 		return this.agents();
 	}
