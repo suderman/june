@@ -123,7 +123,7 @@ class TaskbarTest {
         val pdf = Previewing("pdf", "media/bot/%2Ftmp%2Fdoc.pdf", "doc.pdf")
         val t1 = taskbar.openMedia(listOf(pic))!!
         assertTrue(t1.isMedia)
-        assertEquals("media:media/bot/%2Ftmp%2Fshot.png", taskbar.active)
+        assertEquals("media:bot:/tmp/shot.png", taskbar.active)
         assertEquals("mediaTask", taskbar.source)
         val t2 = taskbar.openMedia(listOf(pic, pdf), start = 1)!!
         assertEquals(listOf("a", t1.key, t2.key), taskbar.tickets.map { it.key })
@@ -137,5 +137,33 @@ class TaskbarTest {
         // Saved taskbar persists only task tickets.
         val restored = Taskbar(Nav(), saved)
         assertEquals(listOf("a"), restored.tickets.map { it.key })
+    }
+
+    @Test fun syncedTaskbarReconcilesTasksMediaAndEvidenceMinimized() {
+        val sent = mutableListOf<org.json.JSONObject>()
+        val taskbar = Taskbar(Nav(), sendSync = { sent.add(it) })
+        taskbar.open("a", "deskTask")
+        assertEquals("add", sent.last().optString("action"))
+        val snapshot = org.json.JSONObject(
+            """{"revision":3,"items":[
+                {"kind":"media","key":"media:kit:/tmp/a.png","mediaKind":"picture","host":"kit","path":"/tmp/a.png","name":"a.png"},
+                {"kind":"task","key":"a","source":"desk"},
+                {"kind":"evidence","key":"evidence:42:/home/jon/.local/share/recall/tg/2026-12-18.jsonl","line":42,"path":"/home/jon/.local/share/recall/tg/2026-12-18.jsonl","name":"Janessa"}
+            ]}"""
+        )
+        val beforeCount = sent.size
+        taskbar.applySynced(snapshot)
+        // Reconciling never echoes edits back and keeps current focus untouched.
+        assertEquals(beforeCount, sent.size)
+        assertEquals("a", taskbar.active)
+        assertEquals(
+            listOf("media:kit:/tmp/a.png", "a", "evidence:42:/home/jon/.local/share/recall/tg/2026-12-18.jsonl"),
+            taskbar.tickets.map { it.key },
+        )
+        assertEquals("media/kit/%2Ftmp%2Fa.png", taskbar.tickets[0].media!!.current.path)
+        assertEquals("evidence/42/%2Fhome%2Fjon%2F.local%2Fshare%2Frecall%2Ftg%2F2026-12-18.jsonl", taskbar.tickets[2].media!!.current.path)
+        // Remote dismiss removes item cleanly.
+        taskbar.applySynced(org.json.JSONObject("""{"revision":4,"items":[{"kind":"task","key":"a","source":"desk"}]}"""))
+        assertEquals(listOf("a"), taskbar.tickets.map { it.key })
     }
 }

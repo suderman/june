@@ -98,12 +98,194 @@ internal class Ticket(key: String, var source: String, var from: String, media: 
     }
 }
 
-internal class Taskbar(private val nav: Nav, saved: String = "", private val save: (String) -> Unit = {}) {
+internal class Taskbar(
+    private val nav: Nav,
+    saved: String = "",
+    private val sendSync: ((JSONObject) -> Unit)? = null,
+    private val save: (String) -> Unit = {},
+) {
     private val sources = listOf("floorTask", "deskTask", "terminalTask", "mediaTask")
     val tickets = mutableStateListOf<Ticket>()
+    private var syncing = false
+    private var appliedSyncRev = -1
     // One fractional split for the whole workspace, including newly opened tasks.
     var top by mutableFloatStateOf(0f)
         private set
+
+    private fun pushSync(edit: JSONObject) {
+        if (!syncing) sendSync?.invoke(edit)
+    }
+
+    private fun sourceToSync(part: String): String = when (part) {
+        "floorTask" -> "floor"
+        "terminalTask" -> "terminal"
+        else -> "desk"
+    }
+
+    private fun sourceFromSync(s: String): String = when (s) {
+        "floor" -> "floorTask"
+        "terminal" -> "terminalTask"
+        else -> "deskTask"
+    }
+
+    private fun parsePreviewing(item: Previewing): JSONObject? {
+        val p = item.path
+        if (item.kind == "evidence" && p.startsWith("evidence/")) {
+            val rest = p.removePrefix("evidence/")
+            val slash = rest.indexOf('/')
+            if (slash > 0) {
+                val line = rest.substring(0, slash).toIntOrNull() ?: 0
+                val rawPath = decodePercent(rest.substring(slash + 1))
+                if (line > 0 && rawPath.isNotEmpty()) {
+                    return JSONObject()
+                        .put("kind", "evidence")
+                        .put("key", "evidence:$line:$rawPath")
+                        .put("line", line)
+                        .put("path", rawPath)
+                        .put("name", item.name.ifEmpty { "Recall" })
+                }
+            }
+            return null
+        }
+        if (p.startsWith("media/")) {
+            val rest = p.removePrefix("media/")
+            val slash = rest.indexOf('/')
+            if (slash > 0) {
+                val host = rest.substring(0, slash)
+                val rawPath = decodePercent(rest.substring(slash + 1))
+                if (host.isNotEmpty() && rawPath.isNotEmpty()) {
+                    return JSONObject()
+                        .put("kind", "media")
+                        .put("key", "media:$host:$rawPath")
+                        .put("mediaKind", item.kind)
+                        .put("host", host)
+                        .put("path", rawPath)
+                        .put("name", item.name.ifEmpty { rawPath.substringAfterLast('/') })
+                }
+            }
+            return null
+        }
+        if (Regex("^\\d+/(file/)?\\d+$").matches(p)) {
+            return JSONObject()
+                .put("kind", "media")
+                .put("key", "media:att:$p")
+                .put("mediaKind", item.kind)
+                .put("path", p)
+                .put("name", item.name.ifEmpty { p })
+        }
+        return null
+    }
+
+    private fun decodePercent(s: String): String = runCatching {
+        java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
+    }.getOrDefault(s)
+
+    private fun encodePath(path: String): String = java.net.URLEncoder.encode(path, "UTF-8").replace("+", "%20")
+
+    private fun canonicalMediaKey(item: Previewing): String =
+        parsePreviewing(item)?.optString("key")?.takeIf { it.isNotEmpty() } ?: ("media:" + item.path.ifEmpty { item.name })
+
+    private fun syncEntryFor(ticket: Ticket): JSONObject? {
+        val m = ticket.media ?: return JSONObject()
+            .put("kind", "task")
+            .put("key", ticket.key)
+            .put("source", sourceToSync(ticket.source))
+        val entry = parsePreviewing(m.current) ?: return null
+        if (entry.optString("kind") == "media" && m.set.size > 1) {
+            val arr = JSONArray()
+            for (s in m.set) {
+                val ps = parsePreviewing(s)
+                if (ps != null && ps.optString("kind") == "media") {
+                    val obj = JSONObject().put("kind", ps.optString("mediaKind")).put("path", ps.optString("path")).put("name", ps.optString("name"))
+                    ps.optString("host").takeIf { it.isNotEmpty() }?.let { obj.put("host", it) }
+                    arr.put(obj)
+                }
+            }
+            if (arr.length() > 1) {
+                entry.put("set", arr)
+                entry.put("at", m.at.coerceIn(0, arr.length() - 1))
+            }
+        }
+        return entry
+    }
+
+    private fun materializeMedia(entry: JSONObject): MediaWindow? {
+        return when (entry.optString("kind")) {
+            "evidence" -> {
+                val line = entry.optInt("line", 0)
+                val path = entry.optString("path")
+                if (line <= 0 || path.isEmpty()) return null
+                MediaWindow(listOf(Previewing("evidence", "evidence/$line/${encodePath(path)}", entry.optString("name").ifEmpty { "Recall" })), 0)
+            }
+            "media" -> {
+                fun refOf(o: JSONObject, kindKey: String): Previewing? {
+                    val k = o.optString(kindKey)
+                    val p = o.optString("path")
+                    if (k.isEmpty() || p.isEmpty()) return null
+                    val h = o.optString("host")
+                    val wirePath = if (h.isNotEmpty()) "media/$h/${encodePath(p)}" else p
+                    return Previewing(k, wirePath, o.optString("name").ifEmpty { p.substringAfterLast('/') })
+                }
+                val primary = refOf(entry, "mediaKind") ?: return null
+                val setArr = entry.optJSONArray("set")
+                val set = if (setArr != null && setArr.length() > 1) {
+                    (0 until setArr.length()).mapNotNull { setArr.optJSONObject(it)?.let { r -> refOf(r, "kind") } }.ifEmpty { listOf(primary) }
+                } else listOf(primary)
+                val at = entry.optInt("at", 0).coerceIn(0, set.lastIndex)
+                MediaWindow(set, at)
+            }
+            else -> null
+        }
+    }
+
+    fun applySynced(tb: JSONObject?) {
+        if (tb == null) return
+        val rev = tb.optInt("revision", -1)
+        val items = tb.optJSONArray("items") ?: return
+        if (rev == appliedSyncRev) return
+        if (rev == 0 && items.length() == 0 && tickets.isNotEmpty()) {
+            appliedSyncRev = 0
+            for (t in tickets.toList()) {
+                syncEntryFor(t)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
+            }
+            return
+        }
+        appliedSyncRev = rev
+        syncing = true
+        try {
+            val wanted = LinkedHashSet<String>()
+            val entries = ArrayList<JSONObject>()
+            for (i in 0 until items.length()) {
+                val entry = items.optJSONObject(i) ?: continue
+                val k = entry.optString("key")
+                if (k.isNotEmpty() && wanted.add(k)) entries.add(entry)
+            }
+            for (t in tickets.toList()) {
+                if (t.key !in wanted) dismiss(t)
+            }
+            for (entry in entries) {
+                val k = entry.optString("key")
+                if (tickets.none { it.key == k }) {
+                    if (entry.optString("kind") == "task") {
+                        add(k, sourceFromSync(entry.optString("source")), "reopen")
+                    } else {
+                        materializeMedia(entry)?.let { mw -> add(k, "mediaTask", "media", mw) }
+                    }
+                }
+            }
+            val order = entries.map { it.optString("key") }
+            for (targetIdx in order.indices) {
+                val k = order[targetIdx]
+                val curIdx = tickets.indexOfFirst { it.key == k }
+                if (curIdx >= 0 && curIdx != targetIdx && targetIdx in tickets.indices) {
+                    tickets.add(targetIdx, tickets.removeAt(curIdx))
+                }
+            }
+            persist()
+        } finally {
+            syncing = false
+        }
+    }
 
     fun resize(position: Float) {
         val compact = top >= 0.4f
@@ -216,20 +398,24 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
         nav.parts[part] = key
         if (ticket.view.isNotEmpty()) nav.parts[part + "View"] = ticket.view
         if (ticket.docs.isNotEmpty()) nav.parts[part + "Docs"] = ticket.docs
+        syncEntryFor(ticket)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
     }
 
     fun openMedia(set: List<Previewing>, start: Int = 0): Ticket? {
         if (set.isEmpty()) return null
         val index = start.coerceIn(0, set.lastIndex)
         val item = set[index]
-        val key = "media:" + item.path.ifEmpty { item.name }
+        val key = canonicalMediaKey(item)
         val window = MediaWindow(set, index)
         added = null
         overview = false
         returning = null
         val existing = tickets.find { it.key == key }
         if (existing != null) existing.media = window
-        if (key == active && current != null) return current
+        if (key == active && current != null) {
+            syncEntryFor(current!!)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
+            return current
+        }
         direction = current?.let {
             val pos = tickets.indexOfFirst { row -> row.key == key }
             if (pos < 0 || pos > tickets.indexOf(it)) 1 else -1
@@ -237,6 +423,7 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
         detach()
         val ticket = include(key, "mediaTask", "media", window)
         nav.parts["mediaTask"] = key
+        syncEntryFor(ticket)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
         return ticket
     }
 
@@ -245,7 +432,9 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
 
     fun addMinimized(key: String, source: String) {
         if (key.isBlank() || tickets.any { it.key == key }) return
-        added = include(key, source, "reopen")
+        val t = include(key, source, "reopen")
+        added = t
+        syncEntryFor(t)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
     }
 
     fun moved(old: String, new: String) {
@@ -255,13 +444,17 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
         tickets.removeAll { it.key == new }
         ticket.key = new
         persist()
+        pushSync(JSONObject().put("action", "move").put("oldKey", old).put("newKey", new))
     }
 
     fun dismiss(ticket: Ticket) {
         returned(ticket)
         if (ticket === current) detach()
         if (added === ticket) added = null
-        if (tickets.remove(ticket)) persist()
+        if (tickets.remove(ticket)) {
+            persist()
+            pushSync(JSONObject().put("action", "dismiss").put("key", ticket.key))
+        }
         if (tickets.isEmpty()) overview = false
     }
 
@@ -270,6 +463,9 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
         if (index >= 0 && index + delta in tickets.indices) {
             tickets.add(index + delta, tickets.removeAt(index))
             persist()
+            val keys = JSONArray()
+            tickets.forEach { keys.put(it.key) }
+            pushSync(JSONObject().put("action", "reorder").put("keys", keys))
         }
     }
 
@@ -531,6 +727,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
         if (active != null && ticket == null) taskbar.include(active, source, "reopen")
     }
     LaunchedEffect(link.taskMoved) { taskbar.moved(link.taskMoved.first, link.taskMoved.second) }
+    LaunchedEffect(link.syncedTaskbar) { taskbar.applySynced(link.syncedTaskbar) }
     // Interpolate between the two chip positions, including the last-to-first wrap.
     LaunchedEffect(strip, swipe) {
         var moving = false

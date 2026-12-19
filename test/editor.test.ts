@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { edit, editForm, editors, fileLink, idLink } from "../src/editor.ts";
+import { buffers, edit, editForm, editors, fileLink, idLink } from "../src/editor.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 
 test("a file: link gives its path and search, and nothing else is one", () => {
@@ -91,4 +91,15 @@ test("the editor's buffers come from one Lisp call whose buffer name is only a s
 	assert.deepEqual(list, [{ name: "one.org [June]", file: "~/org/one.org", modified: true, current: true }, { name: "*scratch*", file: "", modified: false, current: false }]);
 	assert.deepEqual(calls[0]!.slice(0, 4), ["emacsclient", "-s", "june", "-e"]);
 	await assert.rejects(buffers({ run: async () => { throw Object.assign(new Error("x"), { stderr: "*ERROR*: No terminal frame for June's links yet" }); } }), /^Error: No terminal frame for June's links yet$/);
+});
+
+test("buffers and edit run emacsclient over SSH for remote editor hosts", async () => {
+	const calls: string[][] = [];
+	const json = JSON.stringify([{ name: "kit-dir", file: "/home/jon", modified: false, current: true }]);
+	const list = await buffers({ ssh: "kit", run: async (argv) => { calls.push([...argv]); return JSON.stringify(json) + "\n"; } });
+	assert.equal(list.length, 1);
+	assert.equal(calls[0]![0], "ssh");
+	assert.ok(calls[0]!.includes("kit"));
+	assert.match(calls[0]!.at(-1)!, /^emacsclient -s june -e /);
+	assert.match(calls[0]!.at(-1)!, /require '\\''june-links nil t/);
 });

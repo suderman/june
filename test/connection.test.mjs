@@ -1352,6 +1352,12 @@ Item {
  function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
  function fetchHeading(k) {}
  property string stored: ""
+ property string media: "https://example.test/media/k/"
+ property string evidence: "https://example.test/evidence/k/"
+ property string attached: "https://example.test/attached/k/"
+ property var syncedTaskbar: null
+ property var sentTaskbar: []
+ function sendTaskbar(edit) { sentTaskbar = sentTaskbar.concat([edit]) }
  function taskbarFileFor(inWindow) { return root }
  function text() { return stored }
  function setText(value) { stored=value }
@@ -1847,6 +1853,40 @@ Item {
     compare(mw.cards.length,0)
     mw.destroy()
   }
+  function test_taskbarSync() {
+    root.stored=""
+    root.syncedTaskbar=null
+    root.sentTaskbar=[]
+    const sw=restart.createObject(root)
+    // Apply remote taskbar with a task, media, and Recall evidence.
+    root.syncedTaskbar={revision:1, items:[
+      {kind:"task", key:"a", source:"desk"},
+      {kind:"media", key:"media:bot:/tmp/a.png", mediaKind:"picture", host:"bot", path:"/tmp/a.png", name:"a.png"},
+      {kind:"evidence", key:"evidence:7:telegram/chat.jsonl", line:7, path:"telegram/chat.jsonl", name:"Janessa"}
+    ]}
+    tryVerify(() => sw.cards.length===3)
+    compare(sw.current, null, "remote items arrive minimized without stealing focus")
+    compare(sw.cards[0].key, "a")
+    compare(sw.cards[1].key, "media:bot:/tmp/a.png")
+    compare(sw.cards[2].key, "evidence:7:telegram/chat.jsonl")
+    verify(sw.cards[1].media.url.indexOf("/media/k/bot/")>=0)
+    verify(sw.cards[2].media.url.indexOf("/evidence/k/7/")>=0)
+    // Local open pushes a canonical add; remote dismiss removes a card.
+    root.sentTaskbar=[]
+    sw.open("b","floor")
+    verify(root.sentTaskbar.some(e => e.action==="add" && e.item && e.item.key==="b"))
+    root.syncedTaskbar={revision:2, items:[
+      {kind:"evidence", key:"evidence:7:telegram/chat.jsonl", line:7, path:"telegram/chat.jsonl", name:"Janessa"},
+      {kind:"task", key:"b", source:"floor"}
+    ]}
+    wait(180)
+    compare(sw.cards.length, 2)
+    compare(sw.cards[0].key, "evidence:7:telegram/chat.jsonl")
+    compare(sw.cards[1].key, "b")
+    compare(sw.current.key, "b", "local open card stays raised")
+    root.syncedTaskbar=null
+    sw.destroy()
+  }
  }
 }
 `);
@@ -1857,7 +1897,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 5 passed, 0 failed/);
+	assert.match(output, /Totals: 6 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

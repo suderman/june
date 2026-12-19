@@ -3,6 +3,7 @@
 // the view, so a reconnect, a reset, and a live update all show the same thing.
 import { isNoticeSource, isPrivateSource, matchLegacyNotice, sourceName, surfaceName, type Surface } from "../shared/sources.ts";
 import type { Sky } from "./situation.ts";
+import type { TaskbarState } from "./taskbar.ts";
 import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
 import { plain } from "./plain.ts";
 import { replyParts, type ReplyPart } from "./artifact.ts";
@@ -83,6 +84,8 @@ export type ViewState = {
 	 * without the newly hidden items, and a client drops what it cached from before. Added by the daemon, not the fold.
 	 */
 	hidden?: string;
+	/** Synced upper-taskbar items across all clients (src/taskbar.ts). */
+	taskbar?: TaskbarState;
 };
 
 export type Change = { op: "put"; item: ViewItem; after: string | null } | { op: "drop"; id: string };

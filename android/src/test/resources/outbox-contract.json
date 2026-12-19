@@ -748,7 +748,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     },
     {
@@ -775,7 +777,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": true,
    "outcome": {
@@ -831,7 +835,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     },
     {
@@ -858,7 +864,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": true,
    "outcome": {
@@ -892,7 +900,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     },
     {
@@ -924,7 +934,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": true,
    "outcome": {
@@ -975,7 +987,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     },
     {
@@ -1003,7 +1017,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": true,
    "outcome": {
@@ -1046,7 +1062,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     }
    ],
@@ -1069,7 +1087,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": true,
    "outcome": {
@@ -1122,7 +1142,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     }
    ],
@@ -1144,7 +1166,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": false,
    "outcome": {
@@ -1183,7 +1207,9 @@
       "activity",
       "document",
       "settle",
-      "snooze"
+      "snooze",
+      "editor-hosts",
+      "taskbar"
      ]
     },
     {
@@ -1210,7 +1236,9 @@
     "activity",
     "document",
     "settle",
-    "snooze"
+    "snooze",
+    "editor-hosts",
+    "taskbar"
    ],
    "sent": true,
    "outcome": {

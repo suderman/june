@@ -54,6 +54,12 @@ export class Herdr {
 		return [this.#config.host, ...Object.keys(this.#config.hosts)];
 	}
 
+	/** The SSH target for remote HOST, or undefined for this machine. */
+	sshTarget(host: string): string | undefined {
+		if (host === this.#config.host) return undefined;
+		return this.#config.hosts[host]?.ssh ?? host;
+	}
+
 	/** Whether this core reaches HOST itself: this machine, or a machine hc has added and is connected to. */
 	native(host: string): Promise<boolean> {
 		return this.#native(host);

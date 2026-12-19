@@ -2,6 +2,7 @@
 // Narrow layout changes visibility only, leaving the wide positions and sizes intact.
 import QtQuick
 import "board.mjs" as Board
+import "evidence.mjs" as Evidence
 
 Item {
   id: workspaceRoot
@@ -41,8 +42,11 @@ Item {
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
   property var taskbarFile: null
+  property bool syncing: false
+  property int appliedSyncRev: -1
+  property var localLayouts: ({})
   // Keep the layout responsive until the user moves or resizes a sheet.
-  // Media windows hold session-scoped URLs and are not persisted across restarts.
+  // Media windows hold session-scoped URLs and are synced via the daemon rather than local file storage.
   readonly property string savedTasks: JSON.stringify({
     split, tasks: listed.filter(c => !c.isMedia).map(c => [c.key, c.source, c.column, c.custom ? [c.posX, c.posY, c.span, c.tall] : null, c.dock, c.maximized])
   })
@@ -56,9 +60,152 @@ Item {
   Component.onDestruction: if (saveSoon.running && taskbarFile) taskbarFile.setText(savedTasks + "\n")
   Component.onCompleted: {
     const file = shell.taskbarFileFor(inWindow);
-    if (!file) return;
-    restoreTaskbar(file.text());
-    taskbarFile = file;
+    if (file) {
+      restoreTaskbar(file.text());
+      taskbarFile = file;
+    }
+    if (shell?.syncedTaskbar) applySynced(shell.syncedTaskbar);
+  }
+  Connections {
+    target: workspaceRoot.shell
+    ignoreUnknownSignals: true
+    function onSyncedTaskbarChanged() { workspaceRoot.applySynced(workspaceRoot.shell.syncedTaskbar); }
+    function onMediaChanged() { workspaceRoot.refreshSyncedMedia(); }
+    function onEvidenceChanged() { workspaceRoot.refreshSyncedMedia(); }
+    function onAttachedChanged() { workspaceRoot.refreshSyncedMedia(); }
+  }
+  function pushTaskbar(edit) {
+    if (syncing || !edit || (edit.action === "add" && !edit.item)) return;
+    if (typeof shell?.sendTaskbar === "function") shell.sendTaskbar(edit);
+  }
+  function parseMediaItem(item) {
+    if (!item) return null;
+    const url = String(item.url ?? "");
+    const kind = String(item.kind ?? "picture");
+    const name = String(item.name ?? "");
+    const ev = /\/evidence\/[^/]+\/(\d{1,9})\/([^/?#]+)/.exec(url);
+    if (kind === "evidence" && ev) {
+      let p = ev[2];
+      try { p = decodeURIComponent(p); } catch (e) {}
+      const line = Number(ev[1]);
+      return { kind: "evidence", key: "evidence:" + line + ":" + p, line, path: p, name: name || "Recall" };
+    }
+    const md = /\/media\/[^/]+\/([\w.-]{1,64})\/([^/?#]+)/.exec(url);
+    if (md) {
+      let p = md[2];
+      try { p = decodeURIComponent(p); } catch (e) {}
+      return { kind: "media", key: "media:" + md[1] + ":" + p, mediaKind: kind, host: md[1], path: p, name: name || p.slice(p.lastIndexOf("/") + 1) };
+    }
+    const att = /\/attached\/[^/]+\/(\d+(?:\/file)?\/\d+)/.exec(url);
+    if (att) {
+      return { kind: "media", key: "media:att:" + att[1], mediaKind: kind, host: "", path: att[1], name: name || att[1] };
+    }
+    return null;
+  }
+  function canonicalMediaKey(item) {
+    const parsed = parseMediaItem(item);
+    return parsed ? parsed.key : "media:" + (item?.url || item?.name || ("m" + (++serial)));
+  }
+  function syncEntryFor(c) {
+    if (!c) return null;
+    if (!c.isMedia) return { kind: "task", key: c.key, source: ["floor", "desk", "terminal"].includes(c.source) ? c.source : "desk" };
+    const parsed = parseMediaItem(c.media);
+    if (!parsed) return null;
+    if (parsed.kind === "media" && Array.isArray(c.media?.set) && c.media.set.length > 1) {
+      const set = [];
+      for (const s of c.media.set) {
+        const ps = parseMediaItem(s);
+        if (ps && ps.kind === "media") {
+          const ref = { kind: ps.mediaKind, path: ps.path, name: ps.name };
+          if (ps.host) ref.host = ps.host;
+          set.push(ref);
+        }
+      }
+      if (set.length > 1) {
+        parsed.set = set;
+        parsed.at = Math.max(0, Math.min(set.length - 1, Number(c.media.at) || 0));
+      }
+    }
+    return parsed;
+  }
+  function materializeSyncedMedia(entry) {
+    if (!entry) return null;
+    if (entry.kind === "evidence") {
+      const url = shell?.evidence ? Evidence.evidenceUrl(shell.evidence, { line: entry.line, path: entry.path }) : "";
+      return { kind: "evidence", url, name: entry.name || "Recall", syncedEntry: entry };
+    }
+    if (entry.kind === "media") {
+      const urlFor = r => r.host ? Board.mediaUrl(shell?.media ?? "", r.host, r.path) : (shell?.attached ? shell.attached + r.path : "");
+      const url = urlFor(entry);
+      const item = { kind: entry.mediaKind, url, name: entry.name || "", syncedEntry: entry };
+      if (Array.isArray(entry.set) && entry.set.length > 1) {
+        item.set = entry.set.map(r => ({ kind: r.kind, url: urlFor(r), name: r.name || "" }));
+        item.at = Math.max(0, Math.min(item.set.length - 1, Number(entry.at) || 0));
+      }
+      return item;
+    }
+    return null;
+  }
+  function refreshSyncedMedia() {
+    for (const c of cards) {
+      if (c.isMedia && c.media?.syncedEntry && !c.media.url) {
+        const rebuilt = materializeSyncedMedia(c.media.syncedEntry);
+        if (rebuilt && rebuilt.url) c.media = rebuilt;
+      }
+    }
+  }
+  function applySynced(tb) {
+    if (!tb || !Array.isArray(tb.items) || tb.revision === appliedSyncRev) return;
+    if (tb.revision === 0 && tb.items.length === 0 && listed.length > 0) {
+      appliedSyncRev = 0;
+      for (const c of listed) {
+        const entry = syncEntryFor(c);
+        if (entry) pushTaskbar({ action: "add", item: entry });
+      }
+      return;
+    }
+    appliedSyncRev = tb.revision;
+    syncing = true;
+    try {
+      const wanted = new Set(tb.items.map(x => x.key));
+      for (const c of listed.slice()) {
+        if (!wanted.has(c.key)) dismiss(c);
+      }
+      for (const entry of tb.items) {
+        let existing = cards.find(c => c.key === entry.key);
+        if (!existing) {
+          if (entry.kind === "task") {
+            const saved = localLayouts[entry.key];
+            existing = createCard(entry.key, entry.source || "desk", false, true, saved?.column ?? entry.source ?? "desk");
+            if (existing && saved) {
+              if (saved.bounds) { [existing.posX, existing.posY, existing.span, existing.tall] = saved.bounds; existing.custom = true; }
+              existing.dock = saved.dock;
+              existing.maximized = saved.maximized;
+            }
+          } else {
+            const item = materializeSyncedMedia(entry);
+            if (item) createCard(entry.key, "media", false, true, "chat", item);
+          }
+        }
+      }
+      // Align chip and card order to daemon order.
+      const order = tb.items.map(x => x.key);
+      for (let targetIdx = 0; targetIdx < order.length; targetIdx++) {
+        const k = order[targetIdx];
+        const curIdx = listed.findIndex(c => c.key === k);
+        if (curIdx >= 0 && curIdx !== targetIdx && targetIdx < listed.length) {
+          chips.move(curIdx, targetIdx, 1);
+          const item = listed[curIdx];
+          const ordered = cards.slice();
+          ordered.splice(ordered.indexOf(item), 1);
+          const beforeTarget = listed[targetIdx];
+          ordered.splice(cards.indexOf(beforeTarget), 0, item);
+          cards = ordered;
+        }
+      }
+    } finally {
+      syncing = false;
+    }
   }
   // Rebuild minimized, even before either board has arrived. Opening a task would
   // steal focus and mark requests seen. Keyboard previews never enter this list.
@@ -74,14 +221,18 @@ Item {
       const [key, source, column, bounds, dock, maximized] = row;
       if (typeof key !== "string" || !key.trim() || seen.has(key) || !["floor", "desk", "terminal"].includes(source)) continue;
       seen.add(key);
+      const validBounds = Array.isArray(bounds) && bounds.length === 4 && bounds.every(n => Number.isFinite(n)) && bounds[2] >= Board.MIN_SIDE && bounds[3] > 0 ? bounds : null;
+      const cleanDock = dock === 1 || dock === -1 ? dock : 0;
+      const cleanMax = maximized === true;
+      localLayouts[key] = { column, bounds: validBounds, dock: cleanDock, maximized: cleanMax };
       const c = createCard(key, source, false, true, column);
       if (!c) continue;
-      if (Array.isArray(bounds) && bounds.length === 4 && bounds.every(n => Number.isFinite(n)) && bounds[2] >= Board.MIN_SIDE && bounds[3] > 0) {
-        [c.posX, c.posY, c.span, c.tall] = bounds;
+      if (validBounds) {
+        [c.posX, c.posY, c.span, c.tall] = validBounds;
         c.custom = true;
       }
-      c.dock = dock === 1 || dock === -1 ? dock : 0;
-      c.maximized = maximized === true;
+      c.dock = cleanDock;
+      c.maximized = cleanMax;
     }
   }
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
@@ -103,7 +254,11 @@ Item {
   readonly property bool hasKeys: current?.activeFocus ?? false
   onNoticeChanged: {
     const c = cards.find(item => item.key === notice.from);
-    if (c && notice.key) c.key = notice.key;
+    if (c && notice.key) {
+      const oldKey = c.key;
+      c.key = notice.key;
+      pushTaskbar({ action: "move", oldKey, newKey: notice.key });
+    }
   }
   function leavePage() {
     if (!wide && current && !current.lowered) minimize(current);
@@ -126,7 +281,12 @@ Item {
       peek = null;
       existing.minimized = true;
       chips.insert(cards.indexOf(existing), { ticket: existing });
-    } else if (!existing && !createCard(real, source, false, true, source)) return false;
+      pushTaskbar({ action: "add", item: syncEntryFor(existing) });
+    } else if (!existing) {
+      const created = createCard(real, source, false, true, source);
+      if (!created) return false;
+      pushTaskbar({ action: "add", item: syncEntryFor(created) });
+    }
     Qt.callLater(() => {
       const index = listed.findIndex(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
       if (index >= 0) list.positionViewAtIndex(index, ListView.Contain);
@@ -144,21 +304,24 @@ Item {
     if (preview) { c.z = ++serial; return c; }
     c.source = source;
     raise(c, fresh);
+    pushTaskbar({ action: "add", item: syncEntryFor(c) });
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
   function openMedia(item, column = "chat") {
     if (!item) return null;
-    const key = "media:" + (item.url || item.name || ("m" + (++serial)));
+    const key = canonicalMediaKey(item);
     const existing = cards.find(c => c.isMedia && c.key === key);
     if (existing) {
       existing.media = item;
       raise(existing, false);
+      pushTaskbar({ action: "add", item: syncEntryFor(existing) });
       return existing;
     }
     const c = createCard(key, "media", false, false, column, item);
     if (!c) return null;
     raise(c, true);
+    pushTaskbar({ action: "add", item: syncEntryFor(c) });
     return c;
   }
   function raise(c, fresh = false, inPlace = false, step = 0) {
@@ -201,13 +364,16 @@ Item {
   }
   function dismiss(c) {
     if (!c || !cards.includes(c)) return;
+    const wasPeek = peek === c;
+    const key = c.key;
     const index = listed.indexOf(c);
     if (index >= 0 && motion && c.visible && !c.minimized) c.closeSheet();
     if (index >= 0) chips.remove(index);
     minimize(c, false);
     cards = cards.filter(t => t !== c);
-    if (peek === c) peek = null;
+    if (wasPeek) peek = null;
     if (!cards.length) overview = hidden = false;
+    if (!wasPeek) pushTaskbar({ action: "dismiss", key });
     c.destroy(motion ? 160 : 0);
   }
   // Arrow navigation belongs to the sheet under the pointer. Ctrl+Tab still
@@ -235,6 +401,7 @@ Item {
     ordered.splice(ordered.indexOf(c), 1);
     ordered.splice(cards.indexOf(target), 0, c);
     cards = ordered;
+    pushTaskbar({ action: "reorder", keys: listed.map(x => x.key) });
   }
   function restore(source, key, view, docs) {
     if (!key) { minimize(forSource(source)); return; }

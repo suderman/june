@@ -245,7 +245,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (pairing == null) Taskbar(places) else {
             val prefs = context.getSharedPreferences("task-shelf", android.content.Context.MODE_PRIVATE)
             val owner = OutboxSteps.pairingHash(pairing.url, pairing.token)
-            Taskbar(places, prefs.getString(owner, null).orEmpty()) { saved ->
+            Taskbar(places, prefs.getString(owner, null).orEmpty(), sendSync = { edit -> link.sendTaskbar(edit) }) { saved ->
                 prefs.edit().putString(owner, saved).apply()
             }
         }

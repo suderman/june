@@ -506,6 +506,26 @@ internal fun TerminalPage(
                 }
             }
             if (editor) {
+                val hosts = link.editorHosts
+                if (hosts.size > 1) {
+                    val activeHost = target.host.ifEmpty { link.editorHost }.ifEmpty { hosts.first() }
+                    Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        for (h in hosts) {
+                            val chosen = h == activeHost
+                            val chipShape = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp)
+                            Box(
+                                Modifier.clip(chipShape)
+                                    .background(if (chosen) palette.accent.copy(alpha = 0.22f) else pillBg)
+                                    .border(1.dp, if (chosen) palette.accent else rule, chipShape)
+                                    .clickable { if (!chosen) link.switchEditorHost(h) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(h, color = if (chosen) ink else muted, fontSize = 12.sp, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal, maxLines = 1)
+                            }
+                        }
+                    }
+                }
                 if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
                 // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else Emacs itself.
                 BarIcon(OpenIcon, "Open in Emacs", ink) {

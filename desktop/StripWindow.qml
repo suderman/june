@@ -1015,6 +1015,9 @@ FloatingWindow {
     onOpenLink: url => win.shell.openLink(url, true)
     onGuiEditor: win.shell.launchApp("editor")
     buffers: win.shell.editorBuffers
+    hosts: win.shell.editorHosts
+    activeHost: win.shell.editorAsk?.host || win.shell.editorHost
+    onSwitchHost: host => win.shell.switchEditorHost(host, true)
     onBuffer: (name, save) => win.shell.askBuffers(name, save)
     onEditorCommand: name => win.shell.askBuffers("", false, name)
     onUnavailable: win.shell.terminalUnavailable(true)

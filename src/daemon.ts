@@ -79,6 +79,7 @@ import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
 import { hostSocket, PreferredEngine } from "./host.ts";
 import { Pushes } from "./push.ts";
+import { TaskbarStore } from "./taskbar.ts";
 import { createDispatchExtension, instanceId } from "./tools/dispatch.ts";
 import { createTeamExtension } from "./tools/team.ts";
 import { createWorkExtension, FocusDoc, isFocused, WorkDoc } from "./tools/work.ts";
@@ -483,7 +484,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				return { at: now.getTime(), briefs, promised: open, following, schedule: pageSchedule(config, paths.state, now, open), files: page.files().map(({ path: _, ...f }) => f) };
 			},
 		};
-		const scope: Scope = { liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		// Synced upper-taskbar items across all clients (desktop, phone, TUI; src/taskbar.ts).
+		const taskbar = new TaskbarStore(`${paths.state}/taskbar.json`);
+		const scope: Scope = { liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -575,6 +578,7 @@ type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: stri
 	/** June's data directory, holding clankers/. */
 	dataDir: string;
 	pushes: Pick<Pushes, "register">;
+	taskbar?: Pick<TaskbarStore, "state" | "apply" | "onChange">;
 	expressions?: ReturnType<typeof startExpressions> };
 /** The sky a view sends with its state, and how it learns of a change. */
 type SkySource = Pick<Situation, "sky" | "onSky">;
@@ -675,7 +679,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const app = !local && sourceName(String(request.client ?? "")) === "app";
 				if (app !== viewingApp) scope.appViews.count += app ? 1 : -1;
 				viewingApp = app;
-				view = await attachView(scope.root, context, send, request.requestId, { detail: request.detail === true, wake: scope.wake, hidden: scope.hidden, ...(scope.sky ? { sky: scope.sky } : {}), ...(scope.follows ? { follows: scope.follows } : {}), boards: scope.boards });
+				view = await attachView(scope.root, context, send, request.requestId, { detail: request.detail === true, wake: scope.wake, hidden: scope.hidden, ...(scope.sky ? { sky: scope.sky } : {}), ...(scope.follows ? { follows: scope.follows } : {}), boards: scope.boards, ...(scope.taskbar ? { taskbar: scope.taskbar } : {}) });
 				// The connection closed while the view was starting.
 				if (abort.signal.aborted) void view.stop();
 				return;
@@ -951,19 +955,34 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				return send({ type: "deploy", requestId: request.requestId, ...done });
 			}
 			case "edit": {
-				const host = scope.boards.herdr.hosts()[0]!;
-				const done = await edit(scope.boards.herdr, host, String(request.link ?? ""));
+				const hosts = scope.boards.herdr.hosts();
+				const requested = typeof request.host === "string" ? request.host.trim() : "";
+				const host = requested ? hosts.find((h) => h === requested) : hosts[0];
+				if (!host) throw new Error(`Unknown editor host ${requested}; known: ${hosts.join(", ")}`);
+				const ssh = scope.boards.herdr.sshTarget(host);
+				const done = await edit(scope.boards.herdr, host, String(request.link ?? ""), ...(ssh ? [{ ssh }] : []));
 				scope.log.info("edit", { host, terminal: done.terminal, device: device ?? "socket" });
 				return send({ type: "edit", requestId: request.requestId, ...done });
 			}
 			case "buffers": {
+				const hosts = scope.boards.herdr.hosts();
+				const requested = typeof request.host === "string" ? request.host.trim() : "";
+				const host = requested ? hosts.find((h) => h === requested) : hosts[0];
+				if (!host) throw new Error(`Unknown editor host ${requested}; known: ${hosts.join(", ")}`);
+				const ssh = scope.boards.herdr.sshTarget(host);
 				const name = typeof request.switch === "string" && request.switch !== "" ? request.switch.slice(0, 500) : undefined;
 				// The editor toolbar's commands, by name; Emacs runs only those (june-terminal-commands).
 				const command = EDITOR_COMMANDS.find((c) => c === request.command);
 				if (request.command !== undefined && !command) throw new Error(`no editor command called ${String(request.command).slice(0, 40)}`);
-				const list = await buffers({ switch: name, save: request.save === true, command });
-				if (name || request.save === true || command) scope.log.info("editor_buffers", { switched: name !== undefined, saved: request.save === true, command: command ?? "", device: device ?? "socket" });
-				return send({ type: "buffers", requestId: request.requestId, buffers: list });
+				const list = await buffers({ switch: name, save: request.save === true, command, ...(ssh ? { ssh } : {}) });
+				if (name || request.save === true || command) scope.log.info("editor_buffers", { host, switched: name !== undefined, saved: request.save === true, command: command ?? "", device: device ?? "socket" });
+				return send({ type: "buffers", requestId: request.requestId, host, buffers: list });
+			}
+			case "taskbar": {
+				if (!scope.taskbar) throw new Error("Taskbar sync is not available here");
+				if (!request.edit || typeof request.edit.action !== "string") throw new Error("taskbar needs an edit");
+				const next = scope.taskbar.apply(request.edit);
+				return send({ type: "taskbar", requestId: request.requestId, taskbar: next });
 			}
 			case "june": {
 				if (!scope.page) throw new Error("June's page is not available here");
@@ -1211,7 +1230,7 @@ export async function attachView(
 	context: Context,
 	send: (reply: Reply) => void,
 	requestId: string,
-	options: { detail?: boolean; wake?: string; sky?: SkySource; follows?: FollowSource; boards?: Pick<BoardSource, "revisions" | "onChange">; hidden?: Pick<Hidden, "matcher"> & Partial<Pick<Hidden, "revision" | "onChange">> } = {},
+	options: { detail?: boolean; wake?: string; sky?: SkySource; follows?: FollowSource; boards?: Pick<BoardSource, "revisions" | "onChange">; taskbar?: Pick<TaskbarStore, "state" | "onChange">; hidden?: Pick<Hidden, "matcher"> & Partial<Pick<Hidden, "revision" | "onChange">> } = {},
 ): Promise<View> {
 	let detail = options.detail === true;
 	// The fold knows nothing of the sky or the follows; they join the state here, so a change in the weather or in what
@@ -1221,7 +1240,8 @@ export async function attachView(
 		const folded = foldView(today(hidden ? { ...value, items: value.items.filter((item) => !(item.entry && hidden(Number((item.entry as { id?: unknown }).id)))) } : value), { detail });
 		const sky = options.sky?.sky();
 		const boards = options.boards?.revisions();
-		const state: ViewState = { ...folded.state, ...(sky ? { sky } : {}), ...(options.follows ? { following: options.follows.following(), ...(options.follows.following() > 0 ? { follows: options.follows.follows() } : {}) } : {}), ...(boards && (boards.agenda || boards.agents) ? { boards } : {}), ...(options.hidden?.revision ? { hidden: options.hidden.revision() } : {}) };
+		const taskbar = options.taskbar?.state();
+		const state: ViewState = { ...folded.state, ...(sky ? { sky } : {}), ...(options.follows ? { following: options.follows.following(), ...(options.follows.following() > 0 ? { follows: options.follows.follows() } : {}) } : {}), ...(boards && (boards.agenda || boards.agents) ? { boards } : {}), ...(taskbar ? { taskbar } : {}), ...(options.hidden?.revision ? { hidden: options.hidden.revision() } : {}) };
 		const activity = activityOf(state);
 		return { ...folded, state: activity ? { ...state, activity } : state };
 	};
@@ -1309,6 +1329,9 @@ export async function attachView(
 	const stopBoards = options.boards?.onChange(() => {
 		timer ??= setTimeout(flush, Math.max(0, flushed + FLUSH_MS - Date.now()));
 	});
+	const stopTaskbar = options.taskbar?.onChange(() => {
+		timer ??= setTimeout(flush, Math.max(0, flushed + FLUSH_MS - Date.now()));
+	});
 	// Newly hidden entries leave the view at once, by a reset that carries the hidden revision a client caches against.
 	const stopHidden = options.hidden?.onChange?.(() => {
 		clearTimeout(timer);
@@ -1332,6 +1355,7 @@ export async function attachView(
 			stopSky?.();
 			stopFollows?.();
 			stopBoards?.();
+			stopTaskbar?.();
 			stopHidden?.();
 			await watch.stop();
 		},

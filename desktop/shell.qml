@@ -437,16 +437,38 @@ ShellRoot {
   property string editPendingId: ""
   property string editLink: ""
   property bool editInWindow: false
+  property string editorHost: ""
+  readonly property var editorHosts: {
+    const out = [];
+    const add = h => { if (typeof h === "string" && h !== "" && out.indexOf(h) < 0) out.push(h); };
+    for (const h of (agentsBoard?.hosts ?? [])) add(h?.host);
+    for (const h of (agentsBoard?.dispatch?.hosts ?? [])) add(h);
+    add(editorAsk?.host);
+    add(editorHost);
+    return out;
+  }
   function editorReady() { return embeddedTerminal && features !== null && features.indexOf("edit") >= 0; }
-  function editInTerminal(link, inWindow) {
+  function editInTerminal(link, inWindow, host) {
     if (!editorReady()) return link === "" ? launchApp("editor") : openLink(Strip.EXTERNAL + link, inWindow);
     const id = rid();
-    if (!send({ op: "edit", requestId: id, link: link })) { say("Emacs needs a connection to June"); return false; }
+    // File/id links open on the daemon host (~/org & org-id) unless a host was explicitly chosen; empty link uses editorHost.
+    const targetHost = host !== undefined ? String(host) : (link === "" ? editorHost : "");
+    const req = { op: "edit", requestId: id, link: link };
+    if (targetHost !== "" && features.indexOf("editor-hosts") >= 0) req.host = targetHost;
+    if (!send(req)) { say("Emacs needs a connection to June"); return false; }
     editPendingId = id;
     editLink = link;
     editInWindow = inWindow === true;
     if (link !== "") say("Opening it in Emacs…");
+    else if (targetHost !== "" && targetHost !== (editorAsk?.host ?? "")) say("Switching Editor to " + targetHost + "…");
     return false;
+  }
+  function switchEditorHost(host, inWindow) {
+    const target = String(host ?? "");
+    if (target === "" || target === (editorAsk?.host ?? editorHost)) return;
+    editorHost = target;
+    editorBuffers = [];
+    editInTerminal("", inWindow, target);
   }
   // The editor surface on show, in the window (INWINDOW) or the panel, in place of the agents' terminal.
   function showEditor(inWindow) {
@@ -458,7 +480,7 @@ ShellRoot {
   function openEditor(inWindow) {
     if (!editorReady()) { if (launchApp("editor") && !inWindow) hide(); return; }
     if (editorAsk) showEditor(inWindow);
-    editInTerminal("", inWindow);
+    editInTerminal("", inWindow, editorHost);
   }
   // The editor's buffers (src/editor.ts buffers): checked while the Editor tab is on show, and after a switch or a save
   // from its buffer list. A failed check leaves the list as it was; a failed switch or save says why.
@@ -467,10 +489,19 @@ ShellRoot {
   function askBuffers(name, save, command) {
     if (!linked || features === null || features.indexOf("buffers") < 0) return;
     const id = rid();
-    if (!send({ op: "buffers", requestId: id, switch: name || undefined, save: save === true || undefined, command: command || undefined })) return;
+    const host = editorAsk?.host || editorHost;
+    const req = { op: "buffers", requestId: id, switch: name || undefined, save: save === true || undefined, command: command || undefined };
+    if (host !== "" && features.indexOf("editor-hosts") >= 0) req.host = host;
+    if (!send(req)) return;
     const asks = Object.assign({}, buffersAsks);
-    asks[id] = Boolean(name) || save === true || Boolean(command);
+    asks[id] = { acted: Boolean(name) || save === true || Boolean(command), host: host };
     buffersAsks = asks;
+  }
+  // Cross-client synced upper-taskbar state (src/taskbar.ts): ordered tasks, media, and Recall evidence.
+  property var syncedTaskbar: null
+  function sendTaskbar(edit) {
+    if (!linked || features === null || features.indexOf("taskbar") < 0 || !edit) return;
+    send({ op: "taskbar", requestId: rid(), edit: edit });
   }
   Timer {
     interval: 3000; repeat: true; triggeredOnStart: true
@@ -1644,19 +1675,27 @@ ShellRoot {
     if (reply.type === "edit" && reply.requestId === editPendingId) {
       editPendingId = "";
       toast = "";
+      if (reply.host) editorHost = reply.host;
       // An Editor tab with no link keeps the link the frame last opened, for "Open in Emacs".
       const same = editorAsk && editorAsk.host === reply.host && editorAsk.terminal === reply.terminal;
       if (!same || editLink !== "") editorAsk = { host: reply.host, terminal: reply.terminal, link: "", edit: editLink !== "" ? editLink : "", seq: (editorAsk?.seq ?? 0) + 1 };
       showEditor(editInWindow);
+      askBuffers("", false);
       return;
     }
     if ((reply.type === "buffers" || reply.type === "error") && reply.requestId !== undefined && buffersAsks[reply.requestId] !== undefined) {
-      const acted = buffersAsks[reply.requestId];
+      const askInfo = buffersAsks[reply.requestId];
       const asks = Object.assign({}, buffersAsks);
       delete asks[reply.requestId];
       buffersAsks = asks;
-      if (reply.type === "buffers") editorBuffers = reply.buffers ?? [];
-      else if (acted) say(reply.message || "Emacs did not answer");
+      const expectedHost = editorAsk?.host || editorHost;
+      if (reply.type === "buffers") {
+        if (!askInfo.host || !expectedHost || askInfo.host === expectedHost) editorBuffers = reply.buffers ?? [];
+      } else if (askInfo.acted) say(reply.message || "Emacs did not answer");
+      return;
+    }
+    if (reply.type === "taskbar") {
+      if (reply.taskbar && reply.taskbar.revision !== syncedTaskbar?.revision) syncedTaskbar = reply.taskbar;
       return;
     }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === editPendingId) {
@@ -1779,6 +1818,8 @@ ShellRoot {
         if (agenda || agents) boardRevisions = { agenda: revisions.agenda ?? boardRevisions.agenda, agents: revisions.agents ?? boardRevisions.agents };
         fetchBoards(agenda, agents);
       }
+      const tb = view.state?.taskbar;
+      if (tb && tb.revision !== syncedTaskbar?.revision) syncedTaskbar = tb;
       // A fresh view, on attach or at the day's start: the days may have moved on.
       if (reply.reset === true) listDays();
       sync();
@@ -2860,6 +2901,9 @@ ShellRoot {
       onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
       onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
       buffers: root.editorBuffers
+      hosts: root.editorHosts
+      activeHost: root.editorAsk?.host || root.editorHost
+      onSwitchHost: host => root.switchEditorHost(host, false)
       onBuffer: (name, save) => root.askBuffers(name, save)
       onEditorCommand: name => root.askBuffers("", false, name)
       url: root.url

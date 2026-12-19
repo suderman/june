@@ -29,25 +29,44 @@ export function idLink(link: string): string | undefined {
 	return /^id:([0-9A-Za-z][0-9A-Za-z-]{7,63})$/.exec(String(link ?? ""))?.[1];
 }
 
+function shellQuote(s: string): string {
+	return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Run emacsclient -s june -e FORM locally, or on a remote host via SSH when SSH is given. */
+function emacsclientArgv(form: string, ssh?: string): string[] {
+	if (!ssh) return ["emacsclient", "-s", EDITOR_DAEMON, "-e", form];
+	return [
+		"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+		"-o", "ControlMaster=auto", "-o", "ControlPersist=60",
+		ssh,
+		`emacsclient -s ${EDITOR_DAEMON} -e ${shellQuote(form)}`,
+	];
+}
+
+function loadLispForm(lisp: string | undefined): string {
+	const q = (s: string) => JSON.stringify(s);
+	if (lisp) return `(unless (fboundp 'june--terminal-keys) (load ${q(lisp)} nil t t))`;
+	return `(unless (fboundp 'june--terminal-keys) (or (require 'june-links nil t) (load "~/src/suderman/june/org/links/june-links.el" nil t t)))`;
+}
+
 /**
  * The Lisp that opens PATH at SEARCH, or with PATH undefined only makes sure June's frame is there, or with ID the
  * heading that has that Org ID: all are quoted as Lisp strings (JSON's escapes are Lisp's), never read as code.
- * june-links.el beside the daemon is loaded first into an Emacs without its newest definition (june--terminal-keys).
  */
-export function editForm(path: string | undefined, search: string, lisp = LISP, id?: string): string {
+export function editForm(path: string | undefined, search: string, lisp: string | undefined = LISP, id?: string): string {
 	const q = (s: string) => JSON.stringify(s);
 	const open = id !== undefined ? `(june-open-terminal-id ${q(id)})` : `(june-open-terminal ${path === undefined ? "nil" : q(path)} ${q(search)})`;
-	return `(progn (unless (fboundp 'june--terminal-keys) (load ${q(lisp)} nil t t)) ${open})`;
+	return `(progn ${loadLispForm(lisp)} ${open})`;
 }
 
 /**
  * The Lisp that lists the terminal frame's buffers, first showing SWITCH (a buffer's name) or saving the one on show:
  * a buffer's name is only ever a Lisp string, never read as code.
  */
-export function buffersForm(switchTo: string | undefined, save: boolean, lisp = LISP, command?: EditorCommand): string {
+export function buffersForm(switchTo: string | undefined, save: boolean, lisp: string | undefined = LISP, command?: EditorCommand): string {
 	const q = (s: string) => JSON.stringify(s);
-	// The newest definition, so a daemon with an older june-links.el loads this one.
-	const load = `(unless (fboundp 'june--terminal-keys) (load ${q(lisp)} nil t t))`;
+	const load = loadLispForm(lisp);
 	if (command) return `(progn ${load} (june-terminal-command ${q(command)}))`;
 	return `(progn ${load} (june-terminal-buffers ${switchTo ? q(switchTo) : "nil"} ${save ? "t" : "nil"}))`;
 }
@@ -60,13 +79,14 @@ export type EditorBuffer = { name: string; file: string; modified: boolean; curr
 
 /**
  * The terminal frame's buffers (june-terminal-buffers), after switching to SWITCH, saving the one on show, or running
- * the toolbar's COMMAND there.
+ * the toolbar's COMMAND there. With SSH, runs emacsclient on that remote host.
  */
-export async function buffers(options: { switch?: string; save?: boolean; command?: EditorCommand; run?: Run; lisp?: string } = {}): Promise<EditorBuffer[]> {
+export async function buffers(options: { switch?: string; save?: boolean; command?: EditorCommand; run?: Run; lisp?: string; ssh?: string } = {}): Promise<EditorBuffer[]> {
 	const run = options.run ?? runProcess;
+	const lisp = options.ssh ? (options.lisp ?? "") : (options.lisp ?? LISP);
 	let out: string;
 	try {
-		out = await run(["emacsclient", "-s", EDITOR_DAEMON, "-e", buffersForm(options.switch, options.save === true, options.lisp, options.command)], 10_000);
+		out = await run(emacsclientArgv(buffersForm(options.switch, options.save === true, lisp, options.command), options.ssh), 10_000);
 	} catch (error) {
 		const why = String((error as Error & { stderr?: string }).stderr || (error as Error).message).trim().split("\n").pop()!;
 		throw new Error(why.replace(/^.*\*ERROR\*:\s*/, "").slice(0, 200) || "Emacs did not answer");
@@ -83,13 +103,12 @@ export async function editors(herdr: Herdr, host: string): Promise<AgentSummary[
 	return live.map((t) => ({ host, terminal: String(t.address).replace(`${host}/`, ""), agent: "emacs", status: "", cwd: "" }));
 }
 
-export type EditOptions = { run?: Run; waitMs?: number; home?: string; lisp?: string };
+export type EditOptions = { run?: Run; waitMs?: number; home?: string; lisp?: string; ssh?: string };
 
 /**
  * Open LINK in the editor terminal on HOST, starting the terminal (and, through emacsclient -a '', the daemon) when
  * there is none; resolves to that terminal once its frame shows the link. An empty LINK (the Editor tab) only brings
- * the terminal up. A first start loads Jon's whole config, so
- * this waits up to WAITMS for the frame, and says what the terminal last showed if it ended instead.
+ * the terminal up. With SSH, emacsclient runs on HOST over SSH and herdr omits local homedir.
  */
 export async function edit(herdr: Herdr, host: string, link: string, options: EditOptions = {}): Promise<{ host: string; terminal: string }> {
 	const id = idLink(link);
@@ -100,16 +119,17 @@ export async function edit(herdr: Herdr, host: string, link: string, options: Ed
 	if (terminal === undefined) {
 		terminal = await herdr.start(host, ["emacsclient", "-t", "-s", EDITOR_DAEMON, "-a", ""], {
 			name: "june-emacs",
-			dir: options.home ?? homedir(),
+			...(options.ssh ? (options.home ? { dir: options.home } : {}) : { dir: options.home ?? homedir() }),
 			labels: { [EDITOR_LABEL]: "emacs" },
 		});
 	}
-	const form = editForm(file.path, file.search, options.lisp, id);
+	const lisp = options.ssh ? (options.lisp ?? "") : (options.lisp ?? LISP);
+	const form = editForm(file.path, file.search, lisp, id);
 	const until = Date.now() + (options.waitMs ?? 45_000);
 	for (;;) {
 		let why = "";
 		try {
-			await run(["emacsclient", "-s", EDITOR_DAEMON, "-e", form], 15_000);
+			await run(emacsclientArgv(form, options.ssh), 15_000);
 			return { host, terminal };
 		} catch (error) {
 			why = String((error as Error & { stderr?: string }).stderr || (error as Error).message).trim().split("\n").pop()!.slice(0, 200);

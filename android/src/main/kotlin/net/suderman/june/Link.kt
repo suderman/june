@@ -382,22 +382,47 @@ class Link(private val context: Context) {
     var editorWanted by mutableStateOf(false)
     private var editPendingId = ""
     private var editPendingLink = ""
+    var editorHostsSupported: Boolean by mutableStateOf(false)
+        private set
+    var editorHost: String by mutableStateOf("")
+        private set
+    val editorHosts: List<String> get() {
+        val out = ArrayList<String>()
+        fun add(h: String) { if (h.isNotEmpty() && h !in out) out.add(h) }
+        val hostsArr = agents?.optJSONArray("hosts")
+        if (hostsArr != null) for (i in 0 until hostsArr.length()) add(hostsArr.optJSONObject(i)?.optString("host").orEmpty())
+        val disp = agents?.optJSONObject("dispatch")?.optJSONArray("hosts")
+        if (disp != null) for (i in 0 until disp.length()) add(disp.optString(i))
+        editorTarget?.host?.let(::add)
+        add(editorHost)
+        return out
+    }
     fun editorReady(): Boolean = editSupported
     /** Open FILELINK in June's terminal Emacs, or with "" only bring it up; false when it cannot, for Android Emacs. */
-    fun editInTerminal(fileLink: String): Boolean {
+    fun editInTerminal(fileLink: String, host: String? = null): Boolean {
         if (!editorReady()) return false
         val id = requestId()
-        if (!send(JSONObject().put("op", "edit").put("link", fileLink), id)) return false
+        val targetHost = host ?: if (fileLink.isEmpty()) editorHost else ""
+        val req = JSONObject().put("op", "edit").put("link", fileLink)
+        if (targetHost.isNotEmpty() && editorHostsSupported) req.put("host", targetHost)
+        if (!send(req, id)) return false
         editPendingId = id
         editPendingLink = fileLink
         if (fileLink.isNotEmpty()) notice = "Opening it in Emacs…"
+        else if (targetHost.isNotEmpty() && targetHost != editorTarget?.host) notice = "Switching Editor to $targetHost…"
         return true
+    }
+    fun switchEditorHost(host: String) {
+        if (host.isEmpty() || host == (editorTarget?.host?.ifEmpty { editorHost } ?: editorHost)) return
+        editorHost = host
+        editorBuffers = JSONArray()
+        editInTerminal("", host)
     }
     /** The Editor tab: the page at once when its terminal is known, and the daemon asked to bring it up (again). */
     fun openEditor(): Boolean {
         if (!editorReady()) return false
         if (editorTarget != null) editorWanted = true
-        return editInTerminal("")
+        return editInTerminal("", editorHost.ifEmpty { null })
     }
     /**
      * The widget's Editor icon (june://editor): the Editor page as the tab opens it. June brought to the front is often
@@ -418,16 +443,26 @@ class Link(private val context: Context) {
         private set
     var editorBuffers: JSONArray by mutableStateOf(JSONArray())
         private set
-    private val buffersAsks = mutableMapOf<String, Boolean>()
+    private val buffersAsks = mutableMapOf<String, Pair<Boolean, String>>()
     fun askBuffers(name: String = "", save: Boolean = false, command: String = "") {
         if (!buffersSupported) return
         val id = requestId()
+        val host = editorTarget?.host?.ifEmpty { editorHost } ?: editorHost
         val request = JSONObject().put("op", "buffers")
+        if (host.isNotEmpty() && editorHostsSupported) request.put("host", host)
         if (name.isNotEmpty()) request.put("switch", name)
         if (save) request.put("save", true)
         // The editor toolbar's buffer commands, by name (june-terminal-commands): previous, next, buffers, files.
         if (command.isNotEmpty()) request.put("command", command)
-        if (send(request, id)) buffersAsks[id] = name.isNotEmpty() || save || command.isNotEmpty()
+        if (send(request, id)) buffersAsks[id] = (name.isNotEmpty() || save || command.isNotEmpty()) to host
+    }
+    var taskbarSupported: Boolean by mutableStateOf(false)
+        private set
+    var syncedTaskbar: JSONObject? by mutableStateOf(null)
+        private set
+    fun sendTaskbar(edit: JSONObject) {
+        if (!taskbarSupported || status !is LinkStatus.Linked) return
+        send(JSONObject().put("op", "taskbar").put("edit", edit), requestId())
     }
     /** Its terminal was closed (Close pane): the next Editor tab starts another. */
     fun editorClosed() { editorTarget = null }
@@ -1051,6 +1086,8 @@ class Link(private val context: Context) {
                             snoozeSupported = (0 until features.length()).any { features.optString(it) == "snooze" }
                             settleSupported = (0 until features.length()).any { features.optString(it) == "settle" }
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
+                            editorHostsSupported = (0 until features.length()).any { features.optString(it) == "editor-hosts" }
+                            taskbarSupported = (0 until features.length()).any { features.optString(it) == "taskbar" }
                             threadSupported = (0 until features.length()).any { features.optString(it) == "thread" }
                             activitySupported = (0 until features.length()).any { features.optString(it) == "activity" }
                             // Reads the last link never answered go out again when their page asks; words it never
@@ -1097,7 +1134,12 @@ class Link(private val context: Context) {
                             }
                             val rows = if (reset) reply.optJSONArray("items") ?: return@post else null
                             items = if (rows != null) parseItems(rows) else applyChanges(items, reply.optJSONArray("changes") ?: JSONArray())
-                            rawState?.let { state = ViewState.from(it) }
+                            rawState?.let {
+                                state = ViewState.from(it)
+                                it.optJSONObject("taskbar")?.let { tb ->
+                                    if (tb.optInt("revision", -1) != syncedTaskbar?.optInt("revision", -2)) syncedTaskbar = tb
+                                }
+                            }
                             if (first) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
@@ -1193,11 +1235,14 @@ class Link(private val context: Context) {
                         }
                         "edit" -> if (reply.optString("requestId") == editPendingId && editPendingId.isNotEmpty()) {
                             editPendingId = ""
-                            if (notice == "Opening it in Emacs…") notice = ""
-                            editorTarget = TerminalTarget(reply.optString("host"), reply.optString("terminal"))
+                            if (notice == "Opening it in Emacs…" || notice.startsWith("Switching Editor to ")) notice = ""
+                            val host = reply.optString("host")
+                            if (host.isNotEmpty()) editorHost = host
+                            editorTarget = TerminalTarget(host, reply.optString("terminal"))
                             if (editPendingLink.isNotEmpty()) editorLink = editPendingLink
                             editorWanted = true
                             wantBoards()
+                            askBuffers()
                         }
                         "deploy" -> if (reply.optString("requestId") == startPendingId && startPendingId.isNotEmpty()) {
                             startPendingId = ""
@@ -1220,7 +1265,15 @@ class Link(private val context: Context) {
                             fetchBoards(agenda = false, agents = true)
                         }
                         "june" -> junePage = reply.optJSONObject("page")
-                        "buffers" -> if (buffersAsks.remove(reply.optString("requestId")) != null) editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
+                        "buffers" -> buffersAsks.remove(reply.optString("requestId"))?.let { (_, askHost) ->
+                            val curHost = editorTarget?.host?.ifEmpty { editorHost } ?: editorHost
+                            if (askHost.isEmpty() || curHost.isEmpty() || askHost == curHost) {
+                                editorBuffers = reply.optJSONArray("buffers") ?: JSONArray()
+                            }
+                        }
+                        "taskbar" -> reply.optJSONObject("taskbar")?.let { tb ->
+                            if (tb.optInt("revision", -1) != syncedTaskbar?.optInt("revision", -2)) syncedTaskbar = tb
+                        }
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
                         "document" -> documentAnswered(reply.optString("requestId"), reply)
                         "thread" -> threadAnswered(reply.optString("requestId"), reply)
@@ -1266,7 +1319,7 @@ class Link(private val context: Context) {
                             val reqId = reply.optString("requestId")
                             val bufferAsk = if (reqId.isNotEmpty()) buffersAsks.remove(reqId) else null
                             if (bufferAsk != null) {
-                                if (bufferAsk) notice = "Emacs: " + reply.optString("message")
+                                if (bufferAsk.first) notice = "Emacs: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == editPendingId) {
                                 editPendingId = ""
                                 notice = "Emacs: " + reply.optString("message")

@@ -61,6 +61,9 @@ Item {
   // The editor's buffers ({name, file, modified, current}, src/editor.ts buffers), newest first; BUFFER asks to show
   // one (NAME) or to save the one on show (SAVE). Its switcher lists them (Jon, 2026-12-10).
   property var buffers: []
+  property var hosts: []
+  property string activeHost: ""
+  signal switchHost(string host)
   signal buffer(string name, bool save)
   // The editor toolbar's buffer commands, by name (june-terminal-commands).
   signal editorCommand(string name)
@@ -325,6 +328,40 @@ Item {
             text: parent.mode === "direct" ? "DIRECT · esc" : parent.mode.toUpperCase()
             color: parent.mode === "normal" ? "#8A93A5" : "#E4E8F2"
             font.family: "CommitMono"; font.pixelSize: 11; font.bold: parent.mode !== "normal"
+          }
+        }
+        // Editor host chooser: switch between bot (default), kit, cog, etc.
+        Row {
+          objectName: "editorHostPicker"
+          visible: overlay.editor && overlay.hosts.length > 1
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 4
+          Repeater {
+            model: overlay.hosts
+            delegate: Rectangle {
+              required property string modelData
+              readonly property bool selected: (overlay.activeHost || overlay.hosts[0] || "") === modelData
+              height: 26
+              width: hostText.implicitWidth + 16
+              radius: 13
+              color: selected ? Qt.alpha(Theme.accent, 0.25) : hostArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+              border.width: 1
+              border.color: selected ? Theme.accent : Qt.rgba(1, 1, 1, 0.1)
+              Text {
+                id: hostText
+                anchors.centerIn: parent
+                text: modelData
+                color: selected ? "#FFFFFF" : "#B8C0D2"
+                font.family: "CommitMono"; font.pixelSize: 12; font.bold: selected
+              }
+              MouseArea {
+                id: hostArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: if (!selected) overlay.switchHost(modelData)
+              }
+            }
           }
         }
         LineButton {

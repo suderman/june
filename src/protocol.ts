@@ -8,6 +8,7 @@ import type { Agenda, Agents } from "./board.ts";
 import type { TaskEdit } from "./board-edit.ts";
 import type { ClankerEdit } from "./clankers.ts";
 import type { JunePage } from "./june-page.ts";
+import type { TaskbarEdit, TaskbarState } from "./taskbar.ts";
 import type { Activity, ThreadItem } from "./thread.ts";
 import { connect, type Socket } from "node:net";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -134,10 +135,12 @@ export type Request =
 	| { op: "roster"; requestId: string; edit: ClankerEdit }
 	/** Start a session from the boards (src/start.ts): a CLANKER, or HARNESS on HOST, in DIR; a working clanker is visited. */
 	| { op: "deploy"; requestId: string; host?: string; harness?: string; account?: string; clanker?: string; dir?: string }
-	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs (src/editor.ts). */
-	| { op: "edit"; requestId: string; link: string }
-	/** The buffers of June's terminal Emacs frame (src/editor.ts buffers), first showing SWITCH or saving the one on show. */
-	| { op: "buffers"; requestId: string; switch?: string; save?: boolean; command?: string }
+	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs on HOST (default daemon host, src/editor.ts). */
+	| { op: "edit"; requestId: string; link: string; host?: string }
+	/** The buffers of June's terminal Emacs frame on HOST (src/editor.ts buffers), first showing SWITCH or saving the one on show. */
+	| { op: "buffers"; requestId: string; host?: string; switch?: string; save?: boolean; command?: string }
+	/** Synced upper-taskbar edit (add, dismiss, reorder, move; src/taskbar.ts). */
+	| { op: "taskbar"; requestId: string; edit: TaskbarEdit }
 	/** Devices allowed on the WebSocket: Unix socket only. `add` answers with the new token, once. */
 	| { op: "device"; requestId: string; action: "add" | "list" | "revoke"; name?: string }
 	/** A device's offer to act on itself for June's `phone` tool, until the connection closes: WebSocket only. */
@@ -168,7 +171,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -246,7 +249,8 @@ export type Reply =
 	| { type: "deploy"; requestId: string; host: string; terminal: string; existing?: boolean; listed: boolean }
 	/** The editor terminal showing the link, for the client to attach to. */
 	| { type: "edit"; requestId: string; host: string; terminal: string }
-	| { type: "buffers"; requestId: string; buffers: { name: string; file: string; modified: boolean; current: boolean }[] }
+	| { type: "buffers"; requestId: string; host?: string; buffers: { name: string; file: string; modified: boolean; current: boolean }[] }
+	| { type: "taskbar"; requestId: string; taskbar: TaskbarState }
 	| { type: "push"; requestId: string }
 	| { type: "accepted"; requestId: string; submissionId: number }
 	| { type: "settled"; requestId: string; status: "done" | "unanswered"; text?: string; reason?: string }
