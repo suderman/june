@@ -13,7 +13,7 @@ export XDG_RUNTIME_DIR="$fixture/runtime"
 mkdir -p "$XDG_RUNTIME_DIR"
 # Use a configured Org zone independently of the machine running the suite.
 if [[ -z ${TZDIR:-} && ! -d /usr/share/zoneinfo && -d /etc/zoneinfo ]]; then export TZDIR=/etc/zoneinfo; fi
-unset JUNE_CONFIG_DIR HC_TERMINAL_ID CLAUDECODE PI_SESSION_ID
+unset JUNE_CONFIG_DIR HC_TERMINAL_ID CLAUDECODE PI_SESSION_ID SSH_CONNECTION ORG_EDIT_SESSION
 export ORG_DISPATCH_HOSTS="kit cog lux"
 date_zone=Asia/Tokyo
 mkdir -p "$HOME/org" "$XDG_CONFIG_HOME/june"
@@ -993,6 +993,25 @@ out=$(HC_TERMINAL_ID=t8 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo
 check "todo without an agent session still changes the state, quietly" test "$out" = "* LOOK Forgot to link"
 out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 ORG_EDIT_NO_SESSION=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
 check "ORG_EDIT_NO_SESSION skips the link" has "$out" "^\* PROG Forgot to link"
+
+# Edited over ssh, the agent's terminal is on the other host: the link it stamped there comes in ORG_EDIT_SESSION.
+passed='[[herdr:kit/claude:eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee@t5s][claude@kit/2026-12-19T0700]]'
+out=$(SSH_CONNECTION="10.0.0.2 5 10.0.0.1 22" ORG_EDIT_SESSION="$passed" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Over ssh")
+check "todo over ssh with a passed link prints only the heading" test "$out" = "* LOOK Forgot to link"
+check "and records that link" grep -q '^- \[\[herdr:kit/claude:eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee@t5s\]' "$todo_link_file"
+out=$(SSH_CONNECTION="10.0.0.2 5 10.0.0.1 22" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
+check "todo over ssh without one still changes the state" has "$out" "^\* PROG Forgot to link"
+check "and says the session went unlinked" has "$out" "no session linked: not in an hc terminal"
+out=$(ORG_EDIT_SESSION="claude@kit" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Typo")
+check "a passed link that is no herdr link is refused" has "$out" "ORG_EDIT_SESSION is not a herdr link"
+check "and the state still changes" has "$out" "^\* LOOK Forgot to link"
+check "and nothing is recorded for it" lacks_line "$todo_link_file" "claude@kit\]"
+printf '* PROG Linked from afar\n:PROPERTIES:\n:ID: afar-1\n:END:\n' >"$HOME/org/afar.org"
+out=$(ORG_EDIT_SESSION="$passed" PATH="$fixture/nothing:$PATH" run session "$HOME/org/afar.org" id:afar-1)
+check "session records a passed link without stamping" has "$out" "^\[\[herdr:kit/claude:eeeeeeee"
+check "into the drawer" grep -q '^- \[\[herdr:kit/claude:eeeeeeee' "$HOME/org/afar.org"
+out=$(ORG_EDIT_SESSION="nope" run session "$HOME/org/afar.org" id:afar-1)
+check "session refuses a passed link that is no herdr link" has "$out" "ORG_EDIT_SESSION is not a herdr link"
 
 # EVAL, the old word, is read as LOOK, in a heading, a report and an argument, and never written.
 alias_file="$HOME/org/alias.org"

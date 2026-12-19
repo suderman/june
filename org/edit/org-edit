@@ -20,6 +20,11 @@ set -euo pipefail
 #   org-edit session FILE HEADING [ROLE]        stamp this agent's session (herdr-link stamp ROLE), record
 #                                               it in the heading's :SESSIONS: drawer unless listed, and print it;
 #                                               org-edit todo does the same unasked from an agent's hc terminal
+#
+# Editing on another host, say over ssh to bot where June writes Org, there is no hc terminal to stamp: stamp here
+# and pass the link along, `ssh bot "ORG_EDIT_SESSION='$(herdr-link stamp)' org-edit todo ..."`, and todo and session
+# record that link instead. Over ssh without one, todo says the session went unlinked (Jon, 2026-12-19: five tasks
+# finished that way carried no session).
 #   org-edit update-task FILE HEADING JSON      title and/or Scope with a read revision and history
 #   org-edit reply FILE HEADING JSON            the user's LOGBOOK reply: {"who": NAME, "text": TEXT}
 #   org-edit checkbox FILE HEADING JSON         the user's tick: {"revision", "line", "text", "checked"}
@@ -59,10 +64,25 @@ batch=(emacs -Q --batch -L "$(dirname "$ORG_DISPATCH_EL")" -L "$(dirname "$ORG_E
 # herdr-link stamp answers only in an hc terminal with an agent session, so a person's shell and June's boards link
 # nothing. A session already listed is not added again. Nothing here fails the state change: no stamp, or a lock still
 # busy after 10 seconds, only skips the link. ORG_EDIT_NO_SESSION=1 turns it off.
+# A link passed in ORG_EDIT_SESSION, as herdr-link stamp prints it; anything else is refused, so a typo is not recorded.
+given_link() {
+  [[ ${ORG_EDIT_SESSION:-} =~ ^\[\[herdr:[^][[:space:]]+\]\[[^][]+\]\]$ ]] && return 0
+  echo "org-edit: ORG_EDIT_SESSION is not a herdr link: ${ORG_EDIT_SESSION:-}" >&2
+  return 1
+}
 link_session() {
   local link
-  [[ -n ${HC_TERMINAL_ID:-} && -z ${ORG_EDIT_NO_SESSION:-} ]] || return 0
-  link=$(herdr-link stamp 2>/dev/null) && [[ -n $link ]] || return 0
+  [[ -z ${ORG_EDIT_NO_SESSION:-} ]] || return 0
+  if [[ -n ${ORG_EDIT_SESSION:-} ]]; then
+    given_link || return 0
+    link=$ORG_EDIT_SESSION
+  elif [[ -n ${HC_TERMINAL_ID:-} ]]; then
+    link=$(herdr-link stamp 2>/dev/null) && [[ -n $link ]] || return 0
+  else
+    # Over ssh an agent's terminal is on the other side; a person's shell here links nothing either, so only say so.
+    if [[ -n ${SSH_CONNECTION:-} ]]; then echo "org-edit: no session linked: not in an hc terminal; pass ORG_EDIT_SESSION=\"\$(herdr-link stamp)\" from the agent's own" >&2; fi
+    return 0
+  fi
   flock -w 10 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f org-edit-session "$1" "$2" "$link" >/dev/null 2>&1 || true
 }
 
@@ -94,7 +114,7 @@ case ${1:-} in
   session)
     shift
     [[ $# -ge 2 && $# -le 3 ]] || { echo "usage: org-edit session FILE HEADING [ROLE]" >&2; exit 2; }
-    link=$(herdr-link stamp "${3:-}")
+    if [[ -n ${ORG_EDIT_SESSION:-} ]]; then given_link || exit 2; link=$ORG_EDIT_SESSION; else link=$(herdr-link stamp "${3:-}"); fi
     flock "${lockwait[@]}" -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f org-edit-session "$1" "$2" "$link" 2> >(grep -v -e '^Loading' >&2) || {
       status=$?
       if [[ $status == 75 ]]; then echo "dispatcher or task edit busy; read the task again before retrying" >&2; fi
