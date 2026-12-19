@@ -6,7 +6,7 @@ import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { HARNESS_ALIASES } from "../../shared/harnesses.mjs";
 import type { Config } from "../config.ts";
-import { parseSaid, SAID_SCRIPT, saidArgs, type Said, type SaidAsk } from "../said.ts";
+import { parseLimits, parseSaid, SAID_SCRIPT, saidArgs, type Limit, type Said, type SaidAsk } from "../said.ts";
 import { type Activity, ACTIVITY_BYTES, parseActivity, parseThread, type Thread, THREAD_BYTES, THREAD_RAW_BYTES, THREAD_SCRIPT, threadArgs } from "../thread.ts";
 
 /** A terminal address (t7), a name, or a session label value; never a path or an option. */
@@ -218,10 +218,16 @@ export class Herdr {
 
 	/** The last replies of HOST's sessions in ASKS, from their session files (src/said.ts); read as load is. */
 	async said(host: string, asks: readonly SaidAsk[]): Promise<Map<string, Said | undefined>> {
+		return (await this.sessionEnds(host, asks)).said;
+	}
+
+	/** What each of ASKS on HOST said when its latest turn ended, and those whose latest turn ended on a usage limit. */
+	async sessionEnds(host: string, asks: readonly SaidAsk[]): Promise<{ said: Map<string, Said | undefined>; limits: Map<string, Limit> }> {
 		const args = saidArgs(asks);
-		if (args.length === 0) return new Map();
+		if (args.length === 0) return { said: new Map(), limits: new Map() };
 		const agents = new Map(asks.map((a) => [a.key, a.agent]));
-		return parseSaid(await this.#script(host, SAID_SCRIPT, args, 15), agents);
+		const output = await this.#script(host, SAID_SCRIPT, args, 15);
+		return { said: parseSaid(output, agents), limits: parseLimits(output, agents) };
 	}
 
 	/** The thread of AGENT's SESSION on HOST (src/thread.ts); Claude's PID finds its current one. */
@@ -308,6 +314,10 @@ export type AgentSummary = {
 	pid?: number;
 	/** What it said when its latest turn ended, from its session file (src/said.ts); the board adds it. */
 	said?: Said;
+	/** Its latest turn ended on its account's usage limit, and when that resets (src/said.ts); the board adds it. */
+	limit?: Limit;
+	/** The dispatcher started it (its org.dispatch label): the dispatcher, not the board, carries it past a limit. */
+	dispatched?: boolean;
 };
 
 function sameHost(address: string, prefix: string): boolean {
@@ -329,6 +339,7 @@ function summarize(host: string, prefix: string, row: any, full: Terminal | unde
 		...(session ? { session, herdrLink: `herdr:${host}/${agent}:${session}@${terminal}` } : {}),
 		...(labels["org.task"] ? { task: labels["org.task"] } : {}),
 		...(labels["june.agent"] ? { rosterAgent: labels["june.agent"] } : {}),
+		...(labels["org.dispatch"] ? { dispatched: true } : {}),
 		...(full?.title ? { title: String(full.title).slice(0, 120) } : {}),
 		...(typeof full?.status_ms === "number" ? { changedAt: full.status_ms } : {}),
 		...(typeof full?.foreground?.pid === "number" ? { pid: full.foreground.pid } : {}),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { agySteps, protoFields } from "../src/agy.ts";
-import { lastSaid, parseSaid, SAID_SCRIPT, saidArgs } from "../src/said.ts";
+import { lastLimit, lastSaid, parseSaid, resetTime, SAID_SCRIPT, saidArgs } from "../src/said.ts";
 import { parseActivity, parseThread, THREAD_SCRIPT, threadArgs } from "../src/thread.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -188,4 +188,32 @@ test("a Codex that hides its open files is found by the lock it holds, in its ow
 	assert.equal(read(STALE, codex.pid).session, OWN);
 	assert.equal(read(STALE).missing, "file", "a session with no file says so");
 	assert.ok(!THREAD_SCRIPT.includes("'") && !SAID_SCRIPT.includes("'"), "SSH passes the scripts in single quotes");
+});
+
+test("a turn that ended on the account's usage limit says so, with when it resets", () => {
+	const at = Date.parse("2026-12-19T06:50:00Z");
+	const reply = JSON.stringify({ type: "assistant", timestamp: new Date(at - 60_000).toISOString(), message: { id: "m1", stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] } });
+	const hit = JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), isApiErrorMessage: true, error: "rate_limit", message: { stop_reason: "stop_sequence", content: [{ type: "text", text: "You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)" }] } });
+	assert.deepEqual(lastLimit("claude", [reply, hit]), { at, text: "You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)", until: Date.parse("2026-12-20T03:10:00+09:00") });
+	const later = JSON.stringify({ type: "assistant", timestamp: new Date(at + 60_000).toISOString(), message: { id: "m2", stop_reason: "end_turn", content: [{ type: "text", text: "Carrying on." }] } });
+	assert.equal(lastLimit("claude", [hit, later]), undefined, "a reply after it means it went on");
+	assert.deepEqual(lastSaid("claude", [reply, hit]), { text: "Done.", at: at - 60_000 }, "the reply before it is still what it said");
+	const codex = JSON.stringify({ timestamp: new Date(at).toISOString(), type: "event_msg", payload: { type: "task_complete", last_agent_message: null, error: { message: "You’ve hit your usage limit. Upgrade to Pro or try again in 2 hours 5 minutes.", codex_error_info: "usage_limit_exceeded" } } });
+	assert.equal(lastLimit("codex", [codex])?.until, at + 7_500_000);
+	assert.equal(lastLimit("pi", [codex]), undefined);
+});
+
+test("reset times read from Claude's and Codex's words, a bare time being its next", () => {
+	const at = Date.parse("2026-12-19T06:50:00Z");
+	assert.equal(resetTime("resets 3:10pm (Asia/Tokyo)", at), Date.parse("2026-12-20T15:10:00+09:00"), "past today, so tomorrow");
+	assert.equal(resetTime("resets 11:55pm (Asia/Tokyo)", at), Date.parse("2026-12-19T23:55:00+09:00"), "later today");
+	assert.equal(resetTime("resets Dec 21, 7pm (Asia/Tokyo)", at), Date.parse("2026-12-21T19:00:00+09:00"));
+	assert.equal(resetTime("resets Jan 2, 7pm (Asia/Tokyo)", at), Date.parse("2027-01-02T19:00:00+09:00"), "a date in January is next year's");
+	assert.equal(resetTime("resets Jul 2, 7am (America/New_York)", at), Date.parse("2027-07-02T07:00:00-04:00"), "across daylight saving");
+	assert.equal(resetTime("resets 9am (Europe/London)", at), Date.parse("2026-12-19T09:00:00Z"));
+	assert.equal(resetTime("try again in 3 days 1 hour", at), at + 3 * 86_400_000 + 3_600_000);
+	assert.equal(resetTime("You've hit your limit", at), undefined);
+	assert.equal(resetTime("try again at 25:99 PM", at), undefined);
+	const local = resetTime("try again at Dec 20th, 2026 3:05 PM.", at)!;
+	assert.equal(new Date(local).getHours(), 15, "Codex's times are this machine's");
 });

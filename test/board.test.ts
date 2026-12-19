@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { areaOf, Boards, dueToSettle, SETTLE_DONE_MS, SETTLE_RESTED_MS, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
+import { areaOf, Boards, dueToResume, dueToSettle, RESUME_AFTER_MS, RESUME_PROMPT, RESUME_WINDOW_MS, SETTLE_DONE_MS, SETTLE_RESTED_MS, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -176,6 +176,54 @@ test("settling closes a resting session's terminal and refuses one at work; June
 	await assert.rejects(boards.settle("kit", "t1"), /kit\/t1 is already closed/, "a second settle says so");
 	assert.deepEqual(killed, ["t3", "t1"]);
 	assert.deepEqual(after.value.workers.map((w) => w.terminal), ["t2"]);
+});
+
+test("June resumes a hand-started session once its account's limit resets, and leaves it to settle until then", () => {
+	const now = Date.UTC(2026, 11, 19, 20);
+	const limit = (until: number | undefined) => ({ at: now - 3_600_000, text: "You've hit your 5-hour limit", ...(until !== undefined ? { until } : {}) });
+	const w = (terminal: string, extra: object) => ({ host: "kit", terminal, agent: "claude", status: "done", cwd: "/w", session: SESSION, changedAt: now - SETTLE_RESTED_MS, ...extra });
+	const workers = [
+		w("t1", { limit: limit(now - RESUME_AFTER_MS) }),
+		w("t2", { limit: limit(now - RESUME_AFTER_MS + 60_000) }),
+		w("t3", { limit: limit(now - RESUME_AFTER_MS - RESUME_WINDOW_MS) }),
+		w("t4", { limit: limit(now - 3_600_000), dispatched: true }),
+		w("t5", { limit: limit(now - 3_600_000), status: "working" }),
+		w("t6", { limit: limit(undefined) }),
+		w("t7", { limit: limit(now - 3_600_000), agent: "pi" }),
+		w("t8", { limit: limit(now - 3_600_000), agent: "codex", status: "idle" }),
+		w("t9", {}),
+	];
+	assert.deepEqual(dueToResume(workers, now).map((x) => x.terminal), ["t1", "t8"],
+		"two minutes past its reset and under twelve hours; never a dispatched run, one at work, one with no reset time, or a harness June cannot read");
+	assert.deepEqual(dueToSettle(workers, {}, now).map((d) => d.worker.terminal), ["t3", "t4", "t6", "t7", "t9"], "one waiting on its reset is not settled meanwhile");
+});
+
+test("a resting session whose latest turn hit its limit is told to go on once it resets, once", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const at = Date.now() - 3_600_000;
+	const reset = Date.now() - RESUME_AFTER_MS - 60_000;
+	const hhmm = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(reset)).replace(" ", "").toLowerCase();
+	const line = JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), isApiErrorMessage: true, error: "rate_limit", message: { stop_reason: "stop_sequence", content: [{ type: "text", text: `You've hit your 5-hour limit · resets ${hhmm} (UTC)` }] } });
+	const sent: string[][] = [];
+	const live: Record<string, string> = { t1: "done", t2: "done" };
+	const herdr = new Herdr(config.herdr, async (argv) => {
+		if (argv[0] === "sh") return `== t1\n${line}\n== t2\n`;
+		if (argv.includes("ls")) return JSON.stringify({ terminals: Object.keys(live).map((address) => ({ address, agent: "claude-code", state: "live", status: live[address] })) });
+		if (argv.includes("get")) { const address = argv[argv.indexOf("get") + 1]!; return JSON.stringify({ address, state: "live", status: { state: live[address] }, status_ms: at, labels: { "org.session": SESSION } }); }
+		if (argv.includes("send")) { sent.push(argv.slice(argv.indexOf("send") + 1, argv.indexOf("send") + 3)); return "{}"; }
+		return "";
+	});
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({})) });
+	t.after(() => boards.stop());
+	const first = await boards.agents(0);
+	assert.equal(first.value.workers.find((w) => w.terminal === "t1")?.limit?.until !== undefined, true, "the limit and its reset are on the worker");
+	await until(() => sent.length > 0);
+	assert.deepEqual(sent, [["t1", RESUME_PROMPT]], "only the one whose limit reset");
+	await boards.agents(0);
+	await new Promise((r) => setTimeout(r, 50));
+	assert.equal(sent.length, 1, "once per limit");
 });
 
 /** A fake export: the tasks given, as june-agenda.el prints them, on its last line after a log line. */

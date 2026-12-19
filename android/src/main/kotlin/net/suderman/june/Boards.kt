@@ -920,7 +920,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     if (sectionOpen("idle") && idle.isNotEmpty()) item(key = "idle") {
                         Pad {
                             idle.forEachIndexed { i, w ->
-                                PadRow(w.optString("title"), w.optString("where") + " · " + w.optString("status"), first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") },
+                                PadRow(w.optString("title"), w.optString("where") + " · " + w.optString("waits").ifEmpty { w.optString("status") }, first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") },
                                     action = if (link.settleSupported && w.optBoolean("settles")) "Settle" else "", onAction = { link.settleSession(w.optString("host"), w.optString("terminal")) },
                                     addToBar = addToBar(w), onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
                             }

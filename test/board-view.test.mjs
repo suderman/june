@@ -1122,3 +1122,14 @@ test("Up recalls what the user said on a task, newest first, from its kept repli
 	assert.deepEqual(Board.replyHistory(dialog, thread), ["same words", "said in the session", "first reply"]);
 	assert.deepEqual(Board.replyHistory([], null), []);
 });
+
+test("a session waiting on its limit's reset says when it resumes on the floor", () => {
+	const now = new Date(2026, 11, 19, 12, 0).getTime();
+	const at = (h, m, days = 0) => new Date(2026, 11, 19 + days, h, m).getTime();
+	assert.deepEqual(Board.resumeLine({ agent: "claude", status: "done", limit: { until: at(15, 10) } }, now), { waits: "hit its limit · resumes 15:10", resumes: at(15, 10) });
+	assert.equal(Board.resumeLine({ agent: "codex", status: "idle", limit: { until: at(19, 0, 3) } }, now).waits, "hit its limit · resumes Tue 19:00");
+	assert.deepEqual(Board.resumeLine({ agent: "claude", status: "done", dispatched: true, limit: { until: at(15, 10) } }, now), {}, "the dispatcher's own");
+	assert.deepEqual(Board.resumeLine({ agent: "pi", status: "done", limit: { until: at(15, 10) } }, now), {});
+	assert.deepEqual(Board.resumeLine({ agent: "claude", status: "done", limit: {} }, now), {}, "no reset time, nothing said");
+	assert.deepEqual(Board.resumeLine({ agent: "claude", status: "working", limit: { until: at(15, 10) } }, now), {});
+});

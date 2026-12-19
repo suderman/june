@@ -606,7 +606,7 @@ Item {
               first: index === 0
               selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "idle:" + index
               onSelectedChanged: if (selected) board.ensureVisible(idleRow)
-              title: modelData.title; meta: modelData.where + " · " + modelData.status; harness: modelData.harness; artSize: 24
+              title: modelData.title; meta: modelData.where + " · " + (modelData.waits ?? modelData.status); harness: modelData.harness; artSize: 24
               action: board.canSettle && modelData.settles ? "Settle" : ""
               onActionClicked: board.settle(modelData.host, modelData.terminal)
               opens: (modelData.link ?? "") !== "" || (modelData.task ?? "") !== ""

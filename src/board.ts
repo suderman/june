@@ -13,7 +13,7 @@ import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
 import { accountBatteries, type AccountBattery, agyLaunchModel, assignClankers, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type ClankerBattery, type Standing } from "./clankers.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
-import { SAID_AGENTS, type Said } from "./said.ts";
+import { SAID_AGENTS, type Limit, type Said } from "./said.ts";
 import { orgTime } from "./tools/org.ts";
 import { HARNESS_ALIASES, HARNESSES } from "../shared/harnesses.mjs";
 
@@ -488,13 +488,36 @@ export function resumable(worker: Pick<AgentSummary, "agent" | "session">): bool
 export function dueToSettle(workers: readonly Worker[], tasks: Record<string, Task>, now = Date.now()): { worker: Worker; reason: "done" | "rested" }[] {
 	const due: { worker: Worker; reason: "done" | "rested" }[] = [];
 	for (const worker of workers) {
-		if (!resting(worker) || worker.changedAt === undefined || !resumable(worker)) continue;
+		if (!resting(worker) || worker.changedAt === undefined || !resumable(worker) || waitsForReset(worker, now)) continue;
 		const rested = now - worker.changedAt;
 		const done = worker.taskKey !== undefined && tasks[worker.taskKey]?.state === "DONE";
 		if (done && rested >= SETTLE_DONE_MS) due.push({ worker, reason: "done" });
 		else if (rested >= SETTLE_RESTED_MS) due.push({ worker, reason: "rested" });
 	}
 	return due;
+}
+
+/** How long after its account's limit resets a session is resumed, so the reset has surely happened. */
+export const RESUME_AFTER_MS = 2 * 60_000;
+/** How long after a reset a session waiting on it is still resumed; one found later stays as it is. */
+export const RESUME_WINDOW_MS = 12 * 3_600_000;
+/** What a session resumed after its limit reset is told. */
+export const RESUME_PROMPT = "Your usage limit has reset. Continue where you stopped.";
+const RESUMES = new Set(["claude", "codex"]);
+
+/** Whether WORKER rests on its account's usage limit, to be resumed once it resets (or is due now). */
+export function waitsForReset(worker: Worker, now = Date.now()): boolean {
+	const until = worker.limit?.until;
+	return until !== undefined && resting(worker) && worker.dispatched !== true && RESUMES.has(worker.agent) && now < until + RESUME_AFTER_MS + RESUME_WINDOW_MS;
+}
+
+/**
+ * Sessions the user started by hand that stopped on their account's usage limit and are due to go on (Jon,
+ * 2026-12-18): resting since, their latest turn still that limit, its reset two minutes past and under twelve hours
+ * ago. The dispatcher carries its own runs to another account, so those are left to it.
+ */
+export function dueToResume(workers: readonly Worker[], now = Date.now()): Worker[] {
+	return workers.filter((w) => waitsForReset(w, now) && now >= w.limit!.until! + RESUME_AFTER_MS);
 }
 
 /** Review marks the user has seen, kept in the state directory so every device agrees. */
@@ -557,6 +580,8 @@ export type BoardsOptions = {
 	snoozedFile?: string;
 	/** Whether June settles resting sessions on her own (dueToSettle); on unless false. */
 	autoSettle?: boolean;
+	/** Whether June resumes a hand-started session once its account's limit resets (dueToResume); on unless false. */
+	autoResume?: boolean;
 	log: Logger;
 	herdr?: Herdr;
 	run?: Run;
@@ -583,7 +608,7 @@ type Held<T> = { value: T; revision: string; at: number };
  * agenda files and the agents are checked every `agentsMs`, and listeners hear of a new revision.
  */
 export class Boards {
-	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle">> & {
+	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume">> & {
 		env?: Record<string, string>;
 		herdr: Herdr;
 		org?: OrgEngine;
@@ -598,6 +623,10 @@ export class Boards {
 	/** When the automatic settle last tried each session, by host/terminal/session, so a failure waits an hour. */
 	readonly #settleTried = new Map<string, number>();
 	#settling = false;
+	readonly #autoResume: boolean;
+	/** When each limit was last acted on, by host/terminal/limit time: resumed once, or a failure tried again in half an hour. */
+	readonly #resumeTried = new Map<string, number>();
+	#resuming = false;
 	readonly #listeners = new Set<() => void>();
 	#agenda?: Held<Agenda>;
 	#agents?: Held<Agents>;
@@ -609,7 +638,7 @@ export class Boards {
 	/** Each host's agy accounts' pinned models (parseAgySettings), read at most once a minute; undefined when unread. */
 	#agy = new Map<string, { at: number; settings?: Record<string, string | null> }>();
 	/** Each live session's last reply by host/terminal, and the status change it was read at (src/said.ts). */
-	#said = new Map<string, { stamp: string; said?: Said }>();
+	#said = new Map<string, { stamp: string; said?: Said; limit?: Limit }>();
 	#roster?: { logins: SlotStatus[]; quotas: Quota[] };
 	#agendaRun?: Promise<Held<Agenda>>;
 	#workersRun?: Promise<void>;
@@ -635,6 +664,7 @@ export class Boards {
 		this.#seen = new Seen(options.seenFile);
 		this.#snoozed = new Seen(options.snoozedFile ?? join(dirname(options.seenFile), "snoozed.json"));
 		this.#autoSettle = options.autoSettle !== false;
+		this.#autoResume = options.autoResume !== false;
 	}
 
 	revisions(): { agenda?: string; agents?: string } {
@@ -739,6 +769,38 @@ export class Boards {
 		await herdr.kill(host, terminal);
 		this.#o.log.info("session_settled", { host, terminal, reason, ...(live.labels?.["org.session"] ? { session: live.labels["org.session"] } : {}) });
 		return true;
+	}
+
+	/**
+	 * Resume what dueToResume names, each checked again just before: still live, still resting, the same session, not
+	 * June's own client. It is told RESUME_PROMPT, once per limit; a failed one is tried again in half an hour.
+	 */
+	async #resumeDue(): Promise<void> {
+		if (!this.#autoResume || this.#resuming || !this.#agents) return;
+		this.#resuming = true;
+		try {
+			await Promise.resolve();
+			const herdr = this.#o.herdr;
+			for (const worker of dueToResume(this.#agents.value.workers)) {
+				const key = `${worker.host}/${worker.terminal}/${worker.limit!.at}`;
+				const tried = this.#resumeTried.get(key);
+				if (tried !== undefined && (tried === Infinity || Date.now() - tried < 1_800_000)) continue;
+				this.#resumeTried.set(key, Date.now());
+				try {
+					const live = await herdr.terminal(worker.host, worker.terminal);
+					const status = live?.status?.state;
+					if (live === undefined || live.state !== "live" || (status !== "idle" && status !== "done") || live.status?.app === "june") { this.#resumeTried.set(key, Infinity); continue; }
+					if (worker.session !== undefined && live.labels?.["org.session"] !== undefined && live.labels["org.session"] !== worker.session) { this.#resumeTried.set(key, Infinity); continue; }
+					await herdr.say(worker.host, worker.terminal, RESUME_PROMPT);
+					this.#resumeTried.set(key, Infinity);
+					this.#o.log.info("session_resumed", { host: worker.host, terminal: worker.terminal, agent: worker.agent, limitAt: worker.limit!.at, until: worker.limit!.until, ...(worker.session ? { session: worker.session } : {}) });
+				} catch (error) {
+					this.#o.log.warn("session_resume_failed", { host: worker.host, terminal: worker.terminal, error: (error as Error).message.slice(0, 200) });
+				}
+			}
+		} finally {
+			this.#resuming = false;
+		}
 	}
 
 	/** Settle what dueToSettle names, one at a time, each checked again just before; then look at the agents again. */
@@ -1013,6 +1075,7 @@ export class Boards {
 				this.#workersRun = undefined;
 			}
 			void this.#settleDue();
+			void this.#resumeDue();
 		})());
 	}
 
@@ -1027,16 +1090,18 @@ export class Boards {
 		for (const key of this.#said.keys()) if (key.startsWith(`${host}/`) && !live.has(key)) this.#said.delete(key);
 		const due = workers.filter((w) => SAID_AGENTS.has(w.agent) && w.status !== "working" && this.#said.get(`${host}/${w.terminal}`)?.stamp !== stamp(w));
 		if (due.length > 0) {
-			const read = await this.#o.herdr.said(host, due.map((w) => ({ key: w.terminal, agent: w.agent, session: w.session, pid: w.pid })))
+			const read = await this.#o.herdr.sessionEnds(host, due.map((w) => ({ key: w.terminal, agent: w.agent, session: w.session, pid: w.pid })))
 				.catch((error) => { this.#o.log.warn("said_failed", { host, error: (error as Error).message.slice(0, 200) }); return undefined; });
 			if (read !== undefined) for (const w of due) {
-				const said = read.get(w.terminal);
-				this.#said.set(`${host}/${w.terminal}`, { stamp: stamp(w), ...(said ? { said } : {}) });
+				const said = read.said.get(w.terminal);
+				const limit = read.limits.get(w.terminal);
+				this.#said.set(`${host}/${w.terminal}`, { stamp: stamp(w), ...(said ? { said } : {}), ...(limit ? { limit } : {}) });
 			}
 		}
 		for (const w of workers) {
-			const said = this.#said.get(`${host}/${w.terminal}`)?.said;
-			if (said) w.said = said;
+			const held = this.#said.get(`${host}/${w.terminal}`);
+			if (held?.said) w.said = held.said;
+			if (held?.limit) w.limit = held.limit;
 		}
 	}
 

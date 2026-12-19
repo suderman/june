@@ -1405,6 +1405,20 @@ export function replyHistory(dialog, thread, max = 50) {
 }
 
 /**
+ * A resting session the daemon resumes once its account's limit resets (board.ts dueToResume): its row says so in
+ * place of its status (WAITS), "hit its limit · resumes 15:10", with the day when it is not within the next day. Nothing for any other.
+ */
+export function resumeLine(w, now) {
+	const until = w && w.limit && w.limit.until;
+	if (!Number.isFinite(until) || w.dispatched || (w.agent !== "claude" && w.agent !== "codex") || (w.status !== "idle" && w.status !== "done")) return {};
+	if (until + 2 * 60_000 < (now ?? Date.now())) return {};
+	const d = new Date(until);
+	const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+	const day = until - (now ?? Date.now()) > 20 * 3_600_000 ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()] + " " : "";
+	return { waits: `hit its limit · resumes ${day}${time}`, resumes: until };
+}
+
+/**
  * The task of the next item in needs you after KEY's, from the floor's view (agentsView): the first review or question
  * that is not KEY's, in the floor's order; "" when none waits. A permission prompt is answered on the floor, so it is
  * not one to open.
@@ -1513,7 +1527,7 @@ export function agentsView(agents, now, today, user, pending) {
 	// Most recently at rest first, whether or not the session has a roster name.
 	// A resting session can be settled: its terminal closes, and its saved session stays (Boards.settle).
 	const idle = agents.workers.filter((w) => w.status !== "working" && !blocked.has(`blocked|${w.host}|${w.terminal}`))
-		.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0)).map((w) => Object.assign(worker(w), { settles: w.status === "idle" || w.status === "done" }));
+		.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0)).map((w) => Object.assign(worker(w), { settles: w.status === "idle" || w.status === "done" }, resumeLine(w, now)));
 	// What the user snoozed off needs you, soonest to wake first, and when each wakes.
 	const snoozed = (agents.snoozed ?? []).filter((key) => tasks[key]).map((key) => {
 		const t = tasks[key];
