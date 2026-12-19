@@ -252,9 +252,17 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         type(" ")
     }
 
-    fun release() = synchronized(lock) {
-        if (handle != 0L) TerminalBridge.nativeDestroy(handle)
-        handle = 0L
+    fun release() {
+        stopFling()
+        synchronized(lock) {
+            if (handle != 0L) TerminalBridge.nativeDestroy(handle)
+            handle = 0L
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopFling()
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -414,23 +422,42 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
 
     // Touch: a tap shows the keyboard; a vertical drag scrolls the history, a fling keeps it going, and a two-finger
     // pinch scales font size smoothly and resizes the grid once the pinch ends.
+    private var downX = 0f
     private var downY = 0f
     private var lastY = 0f
     private var lastX = 0f
     private var dragging = false
     private var scaling = false
+    private var caughtFling = false
     private var scrollRemainder = 0f
     private var pressed = false
     private val longPress = Runnable { pressed = true; parent?.requestDisallowInterceptTouchEvent(true); performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLongPress() }
     private val flinger = android.widget.OverScroller(context)
     private var flingY = 0
     private var velocity: android.view.VelocityTracker? = null
+    // Drive the fling through postOnAnimation rather than computeScroll so remote programs (Emacs) do not force
+    // 120 Hz redraws and snapshot lock contention while waiting for the next frame from the daemon.
+    private val flingStep: Runnable = object : Runnable {
+        override fun run() {
+            if (!flinger.computeScrollOffset()) return
+            val y = flinger.currY
+            scrollBy((y - flingY).toFloat(), downX, downY)
+            flingY = y
+            if (!flinger.isFinished) postOnAnimation(this)
+        }
+    }
+
+    private fun stopFling() {
+        removeCallbacks(flingStep)
+        flinger.forceFinished(true)
+    }
+
     private val scaleDetector = android.view.ScaleGestureDetector(context, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
             scaling = true
             dragging = false
             removeCallbacks(longPress)
-            flinger.forceFinished(true)
+            stopFling()
             parent?.requestDisallowInterceptTouchEvent(true)
             onZooming(fontSp)
             return true
@@ -464,16 +491,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         val col = ((x - paddingLeft - offsetX) / cellWidth).toInt().coerceIn(0, maxOf(cols - 1, 0))
         val row = ((y - paddingTop) / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
         val bytes = synchronized(lock) { if (handle == 0L) ByteArray(0) else TerminalBridge.nativeWheel(handle, -rowsMoved, col, row) }
-        if (bytes.isNotEmpty()) onInput(bytes, false)
-        postInvalidateOnAnimation()
-    }
-
-    override fun computeScroll() {
-        if (!flinger.computeScrollOffset()) return
-        val y = flinger.currY
-        scrollBy((y - flingY).toFloat(), lastX, lastY)
-        flingY = y
-        postInvalidateOnAnimation()
+        if (bytes.isNotEmpty()) onInput(bytes, false) else postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -482,7 +500,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
             scaling = true
             dragging = false
             removeCallbacks(longPress)
-            flinger.forceFinished(true)
+            stopFling()
             parent?.requestDisallowInterceptTouchEvent(true)
             return true
         }
@@ -497,8 +515,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         tracker.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                flinger.forceFinished(true)
-                downY = event.y; lastY = event.y; lastX = event.x; dragging = false; scrollRemainder = 0f; pressed = false
+                caughtFling = !flinger.isFinished
+                stopFling()
+                downX = event.x; downY = event.y; lastY = event.y; lastX = event.x; dragging = false; scrollRemainder = 0f; pressed = false
                 postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
@@ -509,7 +528,8 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (dragging) {
-                    scrollBy(event.y - lastY, event.x, event.y)
+                    // Keep targeting the window where the touch began so dragging near the echo area still scrolls it.
+                    scrollBy(event.y - lastY, downX, downY)
                     lastY = event.y
                     lastX = event.x
                 }
@@ -523,9 +543,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                     if (abs(vy) > config.scaledMinimumFlingVelocity) {
                         flingY = 0
                         flinger.fling(0, 0, 0, vy, 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
-                        postInvalidateOnAnimation()
+                        postOnAnimation(flingStep)
                     }
-                } else if (!pressed) {
+                } else if (!pressed && !caughtFling) {
                     // A program that asked for the mouse (Emacs toggling a fold) gets the tap as a click.
                     val col = ((event.x - paddingLeft - offsetX) / cellWidth).toInt().coerceIn(0, maxOf(cols - 1, 0))
                     val row = ((event.y - paddingTop) / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
