@@ -948,12 +948,14 @@ export function threadBlocks(text, org) {
  * A thread message as Qt rich text for a selectable bubble (SelectableWords.qml), since Qt's own Markdown in a TextEdit
  * drops the space between paragraphs and knows no Org: read as Org or Markdown (looksOrg), as threadBlocks splits it,
  * with headings in bold, lists nested, tables as bordered tables whose cells wrap, code blocks monospaced, and the
- * inline markup of inlineHtml, a table's lines in EDGE (a #rrggbb colour) when given. Everything else is escaped, so
+ * inline markup of inlineHtml, a table's lines in EDGE and links in LINK (#rrggbb colours) when given: Qt draws a
+ * link in its own dark blue otherwise, unreadable on a dark bubble. Everything else is escaped, so
  * nothing an agent writes can inject markup.
  */
-export function threadHtml(text, edge) {
+export function threadHtml(text, edge, link) {
 	const org = looksOrg(text);
-	const inline = (line) => inlineHtml(line, org);
+	const hex = (c) => /^#[0-9a-f]{6}$/i.test(String(c ?? ""));
+	const inline = (line) => hex(link) ? inlineHtml(line, org).replace(/<a href=/g, `<a style="color:${link}" href=`) : inlineHtml(line, org);
 	const P = '<p style="margin-top:0px; margin-bottom:8px">';
 	const BOX = { todo: "☐ ", part: "◩ ", done: "☑ " };
 	const out = threadBlocks(text, org).map((b) => {
@@ -964,7 +966,7 @@ export function threadHtml(text, edge) {
 		if (b.kind === "rule") return '<hr style="margin-top:0px; margin-bottom:8px"/>';
 		if (b.kind === "table") {
 			const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag} align="left" valign="top">${inline(c)}</${tag}>`).join("")}</tr>`;
-			const colour = /^#[0-9a-f]{6}$/i.test(String(edge ?? "")) ? `; border-color:${edge}` : "";
+			const colour = hex(edge) ? `; border-color:${edge}` : "";
 			return `<table border="1" cellspacing="0" cellpadding="4" style="margin-top:0px; margin-bottom:8px; border-collapse:collapse; border-style:solid${colour}">`
 				+ b.head.map((r) => row(r, "th")).join("") + b.rows.map((r) => row(r, "td")).join("") + "</table>";
 		}

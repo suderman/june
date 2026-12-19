@@ -928,6 +928,8 @@ test("an agent's Markdown becomes escaped rich text with spaced paragraphs and l
 	const html = threadHtml("Still open:\n- **Desk:** one\n  more\n  - nested\n\n1. a\n2. b\n\n```\nx <y>\n```\n# Head");
 	assert.match(html, /^<p [^>]*>Still open:<\/p><ul [^>]*><li [^>]*><b>Desk:<\/b> one more<\/li><ul [^>]*><li [^>]*>nested<\/li><\/ul><\/ul><ol [^>]*><li [^>]*>a<\/li><li [^>]*>b<\/li><\/ol><pre [^>]*>x &lt;y&gt;<\/pre>/);
 	assert.match(html, /<b>Head<\/b><\/p>$/);
+	assert.equal(threadHtml("see [site](https://e.com) and `<a href=`", "", "#3fe0f0"), '<p style="margin-top:0px; margin-bottom:0px">see <a style="color:#3fe0f0" href="https://e.com">site</a> and <code style="font-family:monospace">&lt;a href=</code></p>');
+	assert.doesNotMatch(threadHtml("[site](https://e.com)", "", "red;x"), /style="color/, "only a plain colour is used");
 	assert.equal(threadHtml("<script>alert(1)</script>"), '<p style="margin-top:0px; margin-bottom:0px">&lt;script&gt;alert(1)&lt;/script&gt;</p>');
 });
 
