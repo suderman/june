@@ -1787,11 +1787,68 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
+test("Qt snoozes a need from its card on the floor", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-card-snooze-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "harnesses.json", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	const need = { level: 2, kind: "review", task: "id:quote", title: "Quote part of an agent's reply", name: "claude", harness: "claude", line: "Quote is in.", label: "READY FOR YOUR REVIEW", where: "kit · LOOK", link: "" };
+	await writeFile(join(dir, "tst_card_snooze.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+import "ui/board.mjs" as Board
+Item {
+  id: root
+  width: 368; height: 640
+  property var snoozed: []
+  AgentsBoard {
+    id: board; anchors.fill: parent; loaded: true; mode: "activity"; canSnooze: true
+    view: ({ summary: "", needs: [${JSON.stringify(need)}], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [] })
+    onSnooze: (task, until) => root.snoozed = [task, until]
+  }
+  function tab(item, text) {
+    if (item.visible === false) return null;
+    if (item.text === text && item.clicked !== undefined) return item;
+    for (let i = 0; i < item.children.length; i++) { const t = root.tab(item.children[i], text); if (t) return t; }
+    return null;
+  }
+  TestCase {
+    name: "CardSnooze"
+    when: windowShown
+    function test_choice_snoozes() {
+      tryVerify(() => root.tab(board, "Snooze") !== null);
+      mouseClick(root.tab(board, "Snooze"));
+      const choice = Board.snoozeChoices(Date.now())[0];
+      tryVerify(() => root.tab(board, choice.label) !== null);
+      wait(50); // the Flow places its choices on the next polish
+      mouseClick(root.tab(board, choice.label));
+      compare(root.snoozed, ["id:quote", choice.until]);
+      tryVerify(() => root.tab(board, "Snooze") !== null, 2000, "the card's buttons come back");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Qt recalls earlier replies with Up in an empty reply box and Down back to empty", { skip: !qml, timeout: 30000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	await copyFile(new URL("../desktop/Composer.qml", import.meta.url), join(dir, "ui", "Composer.qml"));
+	for (const file of ["Composer.qml", "TerminalCompose.qml", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -1805,6 +1862,7 @@ Item {
   width: 500; height: 200
   property int sends: 0
   Composer { id: bar; width: 480; canAttach: false; history: ["newest", "older\\ntwo lines"]; send: (text) => { root.sends += 1; return true; } }
+  TerminalCompose { id: term; y: 100; width: 480; canSend: true; history: ["to the agent", "before that"]; send: words => { root.sends += 1; return true; } }
   TestCase {
     name: "Recall"
     when: windowShown
@@ -1831,6 +1889,19 @@ Item {
       bar.history = [];
       keyClick(Qt.Key_Up);
       compare(bar.text, "", "no history, nothing");
+    }
+    function test_terminal_recall() {
+      term.focusInput();
+      keyClick(Qt.Key_Up);
+      compare(term.text, "to the agent");
+      keyClick(Qt.Key_Up);
+      compare(term.text, "before that");
+      keyClick(Qt.Key_Down);
+      compare(term.text, "to the agent");
+      keyClick(Qt.Key_Return);
+      compare(term.text, "", "sent and cleared");
+      keyClick(Qt.Key_Up);
+      compare(term.text, "to the agent", "after a send, Up starts from the newest again");
     }
   }
 }

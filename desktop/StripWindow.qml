@@ -729,6 +729,7 @@ FloatingWindow {
       anchors.rightMargin: 16
       anchors.bottomMargin: win.layout.columns ? 16 : 8
       send: (text, followUp) => win.shell.submit(text, followUp)
+      history: win.shell.youSaid
       stop: () => win.shell.stopJune()
       draft: win.shell.draft
       setDraft: text => win.shell.draft = text

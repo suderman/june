@@ -725,6 +725,8 @@ Item {
     property bool choosing: false
     readonly property bool snoozes: board.canSnooze && card.need.kind !== "blocked" && (card.need.task ?? "") !== ""
     readonly property bool urgent: need.level === 1
+    // The choices' delegate cannot see the board's id (Jon, 2026-12-19: a choice did nothing), so it asks the card.
+    function snoozeUntil(until) { card.choosing = false; board.snooze(card.need.task, until); }
     height: inner.implicitHeight
     Inked { anchors.fill: parent; edge: card.selected ? Theme.accent : card.urgent ? Theme.tone("TODO") : card.need.kind === "asks" ? Theme.accent : Theme.edge; lift: 3; lineWidth: card.selected || card.urgent ? 2.5 : 2 }
     Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.selected || hover.containsMouse; color: card.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
@@ -770,7 +772,7 @@ Item {
           delegate: PressTab {
             required property var modelData
             text: modelData.label; kind: "secondary"; small: true
-            onClicked: { card.choosing = false; board.snooze(card.need.task, modelData.until); }
+            onClicked: card.snoozeUntil(modelData.until)
           }
         }
         PressTab { text: "Cancel"; kind: "secondary"; small: true; onClicked: card.choosing = false }

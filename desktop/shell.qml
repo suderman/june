@@ -1121,6 +1121,7 @@ ShellRoot {
     screen: root.miniScreen
     shown: root.miniShown && (!root.shown || root.miniBridge) && root.liveEnabled
     panelJson: root.newestPanel
+    history: root.youSaid
     activity: root.activity
     poses: root.poses
     now: root.now
@@ -1860,6 +1861,8 @@ ShellRoot {
   // on disk first (OutboxKeeper.keep), with its attachments, before anything touches the network; the compose bar
   // clears at once, but the draft on disk stays until the outbox has the message, and comes back if it could not be
   // kept. Offline it waits there, shown at the foot of the chat, and goes on the next hello.
+  // What the user said to June today, newest first, for Up in each of her compose bars.
+  readonly property var youSaid: Strip.youSaid(view.items)
   function submit(text, followUp) {
     const input = Strip.readInput(text);
     if (input.kind === "empty" && outbox.length === 0) return true;
@@ -2627,6 +2630,7 @@ ShellRoot {
         // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
         opacity: root.cardSteady ? 1 : page.inputPhase
         send: (text, followUp) => root.submit(text, followUp)
+        history: root.youSaid
         stop: () => root.stopJune()
         draft: root.draft
         setDraft: text => root.draft = text

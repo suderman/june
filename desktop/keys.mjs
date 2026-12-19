@@ -903,3 +903,21 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "e") return { action: "openApp", app: "editor" };
 	return null;
 }
+
+/**
+ * Up or Down in a compose bar with HISTORY (what was said, newest first) and AT the one recalled (-1 none): Up in the
+ * empty box, or on the first line of one recalled and unchanged, brings back the one before; Down on its last line the
+ * one after, and past the newest empties it. Returns the place now held and the text to put in, or text null when the
+ * key moves the cursor as usual. A recalled one edited stays as written.
+ */
+export function recallStep(text, cursor, history, at, up) {
+	const list = history || [];
+	const recalled = at >= 0 && text === list[at];
+	if (!recalled && text !== "") at = -1;
+	const edge = up ? text.lastIndexOf("\n", cursor - 1) < 0 : text.indexOf("\n", cursor) < 0;
+	if ((text === "" && up) || (recalled && edge)) {
+		const to = at + (up ? 1 : -1);
+		if (to >= -1 && to < list.length) return { at: to, text: to < 0 ? "" : list[to] };
+	}
+	return { at, text: null };
+}

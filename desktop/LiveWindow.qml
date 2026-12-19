@@ -26,6 +26,8 @@ PanelWindow {
   property bool inputShown: false
   // The compose bar's hooks, as the strip's has them.
   property var send: (text, followUp) => true
+  // What the user said to June, newest first, for Up in the compose bar.
+  property var history: []
   property var stop: () => {}
   property var attachments: []
   property var unattach: (index) => {}
@@ -302,6 +304,7 @@ PanelWindow {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: win.dock
         send: win.send
+        history: win.history
         stop: win.stop
         draft: win.draft
         setDraft: win.setDraft

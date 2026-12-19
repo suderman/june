@@ -417,6 +417,19 @@ export function noteText(item, pictures = true, files = true) {
 	return lines.join("\n");
 }
 
+/** What the user said to June in ITEMS, newest first and each once, for Up in the compose bar (keys.mjs recallStep). */
+export function youSaid(items, max = 50) {
+	const out = [];
+	const list = items || [];
+	for (let i = list.length - 1; i >= 0 && out.length < max; i--) {
+		const item = list[i];
+		if (!item || item.kind !== "user" || item.private === true) continue;
+		const text = String(item.text ?? "").trim();
+		if (text !== "" && out.indexOf(text) < 0) out.push(text);
+	}
+	return out;
+}
+
 // June's inbox keeps a file this long (INBOX_DAYS in src/inbox.ts); after it the daemon no longer serves it.
 const INBOX_MS = 30 * 24 * 60 * 60_000;
 

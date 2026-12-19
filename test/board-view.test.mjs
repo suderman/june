@@ -1121,6 +1121,8 @@ test("Up recalls what the user said on a task, newest first, from its kept repli
 	const thread = { items: [{ kind: "you", text: "said in the session", at: 3000 }, { kind: "said", text: "ok", at: 3100 }, { kind: "you", text: "same words ", at: 4000 }, { kind: "you", text: "  ", at: 5000 }] };
 	assert.deepEqual(Board.replyHistory(dialog, thread), ["same words", "said in the session", "first reply"]);
 	assert.deepEqual(Board.replyHistory([], null), []);
+	// A thread whose turns carry no time: the later the newer.
+	assert.deepEqual(Board.replyHistory([], { items: [{ kind: "you", text: "one" }, { kind: "said", text: "ok" }, { kind: "you", text: "two" }] }), ["two", "one"]);
 });
 
 test("a session waiting on its limit's reset says when it resumes on the floor", () => {

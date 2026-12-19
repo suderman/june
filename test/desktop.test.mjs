@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, markWords, panelOf, panels, previewKind, readInput, shiftDay, stepDay, noteText, weekEnd, weekStrip } from "../desktop/strip.mjs";
+import { activity, applyView, beats, caption, dateKey, dayLabel, emptyView, fileSize, markup, markWords, panelOf, panels, previewKind, readInput, shiftDay, stepDay, noteText, weekEnd, weekStrip, youSaid } from "../desktop/strip.mjs";
 import { ACTIVITIES, FALLBACK, aimTail, clankerBalloonPath, clankerPaper, mergePoses, aimTrail, balloonPath, chain, cloudPath, chooseFraming, choosePose, chooseSide, composeStrip, panelLayout, jagged, liveActivity, metrics, peakRun, picked, plan, readPoses, selectionMoment, standIn, takeMenu } from "../desktop/compose.mjs";
 import { EXPRESSIONS, LIVE_STATES, POSE_ACTIVITIES, fallbacks } from "../src/avatar.ts";
 import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
@@ -13,7 +13,7 @@ import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src
 import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
 import { FACES, LOOKS, face, liveFace, lines as consoleLines } from "../desktop/console.mjs";
 import { LIVE_STATES as LIVE, RECENT_MS, REACTION_MS, cycleAction, excerpt, idleState, liveState, newFace, newReply, nextPatrolStep, patrolSeed, patrolStartX, reactionArt, readChibi, readLive, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
-import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, stepColumn } from "../desktop/keys.mjs";
+import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, recallStep, stepColumn } from "../desktop/keys.mjs";
 
 import { replyParts } from "../src/artifact.ts";
 import { fold } from "../src/transcript.ts";
@@ -2591,4 +2591,32 @@ test("a reply's one quote copies on its own, without its introduction or marks",
 	assert.equal(quoteIn("Here's a draft:\n\n> Hi **Robin**,\n>\n> • One\n\n> Thanks\n\nSend it?"), "Hi Robin,\n\n• One\n\nThanks");
 	assert.equal(quoteIn("```\n> a shell prompt\n```"), "");
 	assert.equal(quoteIn("> one\n\nor\n\n> two"), "");
+});
+
+test("Up in June's compose bar recalls what the user said to her, newest first, each once, and none of hers", () => {
+	const items = [
+		{ kind: "user", text: "first", id: "u1" },
+		{ kind: "assistant", text: "a reply", id: "a1" },
+		{ kind: "user", text: "kept to myself", private: true, id: "u2" },
+		{ kind: "user", text: "second ", id: "u3" },
+		{ kind: "user", text: "first", id: "u4" },
+		{ kind: "user", text: "", imageCount: 1, id: "u5" },
+	];
+	assert.deepEqual(youSaid(items), ["first", "second"]);
+	assert.deepEqual(youSaid(items, 1), ["first"]);
+	assert.deepEqual(youSaid(undefined), []);
+});
+
+test("Up and Down step through what was said: from the empty box, at a recalled one's first or last line, and back to empty", () => {
+	const history = ["newest", "older\ntwo lines"];
+	assert.deepEqual(recallStep("", 0, history, -1, true), { at: 0, text: "newest" });
+	assert.deepEqual(recallStep("newest", 6, history, 0, true), { at: 1, text: "older\ntwo lines" });
+	assert.deepEqual(recallStep("older\ntwo lines", 15, history, 1, true), { at: 1, text: null }, "on its last line Up moves the cursor");
+	assert.deepEqual(recallStep("older\ntwo lines", 2, history, 1, true), { at: 1, text: null }, "nothing older");
+	assert.deepEqual(recallStep("older\ntwo lines", 2, history, 1, false), { at: 1, text: null }, "Down on its first line moves the cursor");
+	assert.deepEqual(recallStep("older\ntwo lines", 15, history, 1, false), { at: 0, text: "newest" });
+	assert.deepEqual(recallStep("newest", 6, history, 0, false), { at: -1, text: "" }, "past the newest, empty");
+	assert.deepEqual(recallStep("newestx", 7, history, 0, true), { at: -1, text: null }, "an edited one stays");
+	assert.deepEqual(recallStep("words", 5, history, -1, true), { at: -1, text: null }, "typed words are left alone");
+	assert.deepEqual(recallStep("", 0, [], -1, true), { at: -1, text: null });
 });

@@ -65,6 +65,10 @@ Item {
   // is still on the clipboard. The editor's terminal copies its screen: Emacs shows files, not messages.
   property var messages: []
   signal wantMessages()
+  // What the user said to this session, newest first (its thread's "you" items), for Up in the compose bar. The thread
+  // is read again when the bar takes the keys, and shortly after a send.
+  property var sentHistory: []
+  Timer { id: rereadSaid; interval: 2500; onTriggered: pane.wantMessages() }
   property var waiting: null
   // The selection is a rectangle (an Alt+drag), which is columns of the screen, not words.
   property bool block: false
@@ -366,6 +370,7 @@ Item {
     if (t === "" || !stream.attached) return false;
     screen.paste(t);
     enterLater.restart();
+    rereadSaid.restart();
     if (drafts) delete drafts[target];
     return true;
   }
@@ -404,6 +409,8 @@ Item {
     canSend: stream.attached
     imageDirs: pane.imageDirs
     send: words => pane.sendWords(words)
+    history: pane.sentHistory
+    onFieldFocusedChanged: if (fieldFocused) pane.wantMessages()
     appKey: event => pane.appKey(event)
     pasteFiles: () => {
       if (typeof screen.clipboardFiles !== "function") return false;

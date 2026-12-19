@@ -498,6 +498,7 @@ Item {
         if (item.normalKey) item.normalKey.connect(res => overlay.normalKey(res));
         if (item.wantMessages) {
           item.messages = Qt.binding(() => overlay.messages);
+          item.sentHistory = Qt.binding(() => overlay.editor ? [] : Board.replyHistory([], overlay.shell?.threads?.[overlay.threadKey] ?? null));
           item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
         }
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");

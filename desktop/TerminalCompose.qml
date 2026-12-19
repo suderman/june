@@ -9,6 +9,7 @@ import QtQml.Models
 import QtQuick.Dialogs
 import QtQuick.Shapes
 import Qt.labs.folderlistmodel
+import "keys.mjs" as KeyNav
 
 Rectangle {
   id: bar
@@ -39,7 +40,11 @@ Rectangle {
 
   // Images attached since the last send, so each press reaches one further back.
   property var taken: ({})
-  function clear() { input.clear(); taken = ({}); }
+  // What was said to the session before, newest first, for Up and Down as in the chat's composer (keys.mjs recallStep).
+  property var history: []
+  property int recallAt: -1
+  onHistoryChanged: recallAt = recallAt >= 0 ? history.indexOf(input.text) : -1
+  function clear() { input.clear(); taken = ({}); recallAt = -1; }
   function focusInput() { input.forceActiveFocus(); }
 
   // The newest image in the folders not yet taken this turn, as a URL; "" when none is left.
@@ -165,6 +170,11 @@ Rectangle {
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
         if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
         if (event.key === Qt.Key_Tab && mods === 0) { bar.toProgram(); event.accepted = true; return; }
+        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && mods === 0 && bar.history.length > 0) {
+          const r = KeyNav.recallStep(input.text, input.cursorPosition, bar.history, bar.recallAt, event.key === Qt.Key_Up);
+          bar.recallAt = r.at;
+          if (r.text !== null) { input.text = r.text; input.cursorPosition = input.length; event.accepted = true; return; }
+        }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
           if (mods === Qt.ShiftModifier || mods === Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
           if (mods === 0) { if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }

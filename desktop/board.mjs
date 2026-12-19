@@ -1391,10 +1391,11 @@ export function clankersView(agents, now) {
  */
 export function replyHistory(dialog, thread, max = 50) {
 	const said = [];
-	for (const e of dialog || []) if (e && e.kind === "user") said.push({ text: String(e.text ?? ""), at: Number.isFinite(e.when) ? e.when : 0 });
+	for (const e of dialog || []) if (e && e.kind === "user") said.push({ text: String(e.text ?? ""), at: Number.isFinite(e.when) ? e.when : 0, i: said.length });
 	const items = Array.isArray(thread && thread.items) ? thread.items : [];
-	for (const it of items) if (it && it.kind === "you") said.push({ text: String(it.text ?? ""), at: Number.isFinite(it.at) ? it.at : 0 });
-	said.sort((a, b) => b.at - a.at);
+	for (const it of items) if (it && it.kind === "you") said.push({ text: String(it.text ?? ""), at: Number.isFinite(it.at) ? it.at : 0, i: said.length });
+	// Undated, the later in its list the newer.
+	said.sort((a, b) => b.at - a.at || b.i - a.i);
 	const out = [];
 	for (const s of said) {
 		const text = s.text.trim();
