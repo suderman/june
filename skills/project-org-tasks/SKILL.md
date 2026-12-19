@@ -245,17 +245,17 @@ States describe the task from Jon's point of view:
 - `TODO`: captured, not started. Jon's to do or to hand on.
 - `AUTO`: queued for an unattended agent; see "Autonomous tasks".
 - `PROG`: active investigation or implementation.
-- `EVAL`: ready for review or acceptance by Jon or an agent he delegates. With
+- `LOOK`: ready for review or acceptance by Jon or an agent he delegates. With
   an `ASKED` stamp, it holds a question or a problem for Jon in its `LOGBOOK`.
 - `HOLD`: Jon cannot act on it now, for any reason: an external dependency,
   client approval or feedback, limited bandwidth, or a deliberate pause.
   Record the reason and any known condition for resuming; never invent one.
-  HOLD never means "waiting for Jon": a question for him is EVAL with
+  HOLD never means "waiting for Jon": a question for him is LOOK with
   `ASKED` (a dispatched worker finishes with `ASK`).
 - `DONE`: the requested work is complete and verified.
 
 - Verification, not a commit or push, is the threshold for `DONE`. Never leave a thread in `PROG` only because changes are uncommitted.
-- Use agent-run checks to verify what agents can test. EVAL is for required review, not a substitute for those checks. Jon or an authorized agent reviewer can accept the evidence and set DONE. Reserve review waiting on Jon for his judgment, human eyes, or physical checks agents cannot perform, and name the actual check. Follow explicit review requirements; tests do not waive them.
+- Use agent-run checks to verify what agents can test. LOOK is for required review, not a substitute for those checks. Jon or an authorized agent reviewer can accept the evidence and set DONE. Reserve review waiting on Jon for his judgment, human eyes, or physical checks agents cannot perform, and name the actual check. Follow explicit review requirements; tests do not waive them.
 - Write a new heading's keyword as text. Change an existing heading's state,
   `SCHEDULED`, or `DEADLINE` only through Org, which writes `CLOSED`, advances
   repeaters, and logs as Emacs does. Never edit those by hand:
@@ -281,7 +281,7 @@ States describe the task from Jon's point of view:
 2. Find a matching first-level thread before creating one. Mark a new thread
    `PROG` with a concise verb-led heading. For a fix or tweak to the same
    work, reuse the original heading, even after acceptance. Run
-   `org-edit todo FILE HEADING PROG` for a matching `TODO`, `EVAL`, `HOLD`
+   `org-edit todo FILE HEADING PROG` for a matching `TODO`, `LOOK`, `HOLD`
    or `DONE`, and also for a temporary `PROG` with `LIVE_FROM` so it stays
    open until you finish it. Match the requested work, not just the session.
    A question or acknowledgment alone does not reopen completed work.
@@ -337,8 +337,8 @@ When June or a standing `REVIEW agent` setting enrolls a loop, the development
 heading has `REVIEW_PHASE` while it runs and linked ordinary review tasks have
 `REVIEW_PARENT` and `REVIEW_COMMIT`. Read the `development-review` skill for that workflow. Keep
 one development outcome. Developers handle only authorized findings and end
-EVAL with an exact new commit. Reviewers use their snapshot, record the exact
-verdict with the command in their task, and end EVAL. Neither worker grants
+LOOK with an exact new commit. Reviewers use their snapshot, record the exact
+verdict with the command in their task, and end LOOK. Neither worker grants
 AUTO or closes its own review. June coordinates bounded returns and exact
 agent/human acceptance through `org_review_task`; generic resume/completion
 must not bypass it. No review verdict grants deployment permission.
@@ -358,14 +358,14 @@ Before reporting completion:
    supplied material that defines acceptance.
 2. Check only items backed by completed work or verification, and record the
    evidence: tests, builds, manual checks.
-3. Set `DONE`, `EVAL`, or `HOLD` according to the actual state, with the headline rule below.
+3. Set `DONE`, `LOOK`, or `HOLD` according to the actual state, with the headline rule below.
 4. Add a first-level `TODO` for independent residual work.
 5. Remove stale statements such as "pending commit" once the event happens, and
    record commit or pull request identifiers after success.
 
-When setting EVAL, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or finish note says. Pass it as `--headline "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
+When setting LOOK, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or finish note says. Pass it as `--headline "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
 
-For manual work, use `org-edit todo FILE HEADING EVAL --headline "your line"`, choosing the state by the rules above. Both commands log the headline with the state change. Omitting the flag ends an old report. Do not write or edit these LOGBOOK entries by hand. For a repeating dispatched task, the headline states only the result in that run's finish note instead of a new Outcome.
+For manual work, use `org-edit todo FILE HEADING LOOK --headline "your line"`, choosing the state by the rules above. Both commands log the headline with the state change. Omitting the flag ends an old report. Do not write or edit these LOGBOOK entries by hand. For a repeating dispatched task, the headline states only the result in that run's finish note instead of a new Outcome.
 
 Do not claim the record is synchronized until this pass is done.
 
@@ -415,10 +415,10 @@ a `** Sessions` section: theirs moved into the drawer on 2026-12-14.
 Read [queueing.md](queueing.md), beside this file, before queueing a plan, setting or explaining a task's dispatch properties, `:DEPENDS:` or `:RETRY:`, or, as June, queueing, resuming, reassigning, pausing or stopping a task. A dispatched worker does not need it: its brief has its own permissions and any retry it may use.
 
 The dispatcher sets `PROG` and an `:auto:` tag when it launches; the agent ends
-at `EVAL`, `ASK` (a question for Jon: EVAL with `ASKED`), `HOLD` (waiting on
+at `LOOK`, `ASK` (a question for Jon: LOOK with `ASKED`), `HOLD` (waiting on
 something outside), or `DONE`, and leaving `PROG` removes the tag. A worker the
 dispatcher has to give up on (failed launch, time limit, no longer running,
-nudges used up) also goes to Jon as EVAL with `ASKED`. Leaving EVAL clears
+nudges used up) also goes to Jon as LOOK with `ASKED`. Leaving LOOK clears
 `ASKED`. Never add or
 remove `:auto:` yourself. Jon answers from June's task sheet, into the worker's
 session or its `LOGBOOK`, and sets `AUTO` again to resume the agent, or `TODO`

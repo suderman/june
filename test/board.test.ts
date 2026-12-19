@@ -64,9 +64,9 @@ test("a session linked from several tasks is the one in progress, else one still
 	const link = "herdr:kit/claude:040bd076-128e-42de-86a9-7e68de752c32@t2g";
 	const t = (key: string, state?: string) => ({ key, file: "w.org", line: 1, title: key, ...(state ? { state } : {}), tags: [], path: [], sessions: [link] }) as unknown as Task;
 	const pick = (...tasks: Task[]) => sessionTasks({ tasks: Object.fromEntries(tasks.map((x) => [x.key, x])) }).get("040bd076-128e-42de-86a9-7e68de752c32")?.key;
-	assert.equal(pick(t("design", "DONE"), t("floor", "EVAL"), t("crew", "PROG")), "crew");
+	assert.equal(pick(t("design", "DONE"), t("floor", "LOOK"), t("crew", "PROG")), "crew");
 	assert.equal(pick(t("crew", "PROG"), t("design", "DONE")), "crew");
-	assert.equal(pick(t("design", "DONE"), t("floor", "EVAL")), "floor");
+	assert.equal(pick(t("design", "DONE"), t("floor", "LOOK")), "floor");
 	assert.equal(pick(t("design", "DONE")), "design", "a closed task is still its task when it has no other");
 });
 
@@ -75,27 +75,27 @@ test("agents join their tasks and rank what needs the user: a blocked worker, th
 	const tasks = [
 		task("id:run", { id: "run", state: "PROG" }),
 		task("id:asks", { id: "asks", state: "HOLD", dialog: [{ who: "Agent", at: "[x]", text: "Which branch?" }], sessions: [`herdr:cog/claude:${SESSION}@t4`] }),
-		task("id:dev", { id: "dev", state: "EVAL", devReview: true }),
+		task("id:dev", { id: "dev", state: "LOOK", devReview: true }),
 		task("id:rev", { id: "rev", state: "AUTO", reviewParent: "dev" }),
-		task("id:checked", { id: "checked", state: "EVAL", reviewParent: "other" }),
-		task("id:standing", { state: "EVAL", review: "agent" }),
-		task("id:human", { state: "EVAL", review: "agent", reviewPhase: "human" }),
-		task("id:question", { state: "EVAL", review: "agent", asked: "[2026-11-20 Fri 12:00]" }),
+		task("id:checked", { id: "checked", state: "LOOK", reviewParent: "other" }),
+		task("id:standing", { state: "LOOK", review: "agent" }),
+		task("id:human", { state: "LOOK", review: "agent", reviewPhase: "human" }),
+		task("id:question", { state: "LOOK", review: "agent", asked: "[2026-11-20 Fri 12:00]" }),
 		task("id:stuck", { state: "HOLD", reviewParent: "elsewhere", asked: "[2026-11-21 Sat 00:17]" }),
-		task("id:review", { state: "EVAL", headline: { text: "Done, check it.", state: "EVAL", at: now - 60_000 } }),
-		task("id:seen", { state: "EVAL", headline: { text: "Old.", state: "EVAL", at: now - 3_600_000 } }),
+		task("id:review", { state: "LOOK", headline: { text: "Done, check it.", state: "LOOK", at: now - 60_000 } }),
+		task("id:seen", { state: "LOOK", headline: { text: "Old.", state: "LOOK", at: now - 3_600_000 } }),
 		task("id:later", { state: "AUTO", scheduled: "<2026-11-22 Sun 09:00>", host: "kit", agent: "pi" }),
 		task("id:sooner", { state: "AUTO", scheduled: "<2026-11-21 Sat 04:30>", host: "kit", agent: "pi" }),
 		task("id:finished", { state: "DONE", headline: { text: "All green.", state: "DONE", at: now - 7_200_000 } }),
 		task("id:stale", { state: "DONE", headline: { text: "Last week.", state: "DONE", at: now - 8 * 86_400_000 } }),
-		task("id:answered", { id: "answered", state: "EVAL", asked: "[2026-11-20 Fri 13:00]", headline: { text: "Which way?", state: "EVAL", at: now - 60_000 } }),
+		task("id:answered", { id: "answered", state: "LOOK", asked: "[2026-11-20 Fri 13:00]", headline: { text: "Which way?", state: "LOOK", at: now - 60_000 } }),
 	];
 	const board = agenda(tasks);
 	const workers = [
 		{ host: "kit", terminal: "t7", agent: "pi", status: "blocked", cwd: "/w", task: "run" },
 		{ host: "cog", terminal: "t4", agent: "claude", status: "idle", cwd: "/w", session: SESSION },
 		{ host: "kit", terminal: "t9", agent: "claude", status: "working", cwd: "/w" },
-		// Answered in its own terminal, so working again with the task still at EVAL: not the user's move, nor recent.
+		// Answered in its own terminal, so working again with the task still at LOOK: not the user's move, nor recent.
 		{ host: "kit", terminal: "t2", agent: "claude", status: "working", cwd: "/w", task: "answered" },
 	];
 	const seen = new Set([reviewKey(board.tasks["id:seen"]!)]);
@@ -119,7 +119,7 @@ function exportRun(tasks: () => Record<string, object>) {
 	};
 }
 
-const evalTask = (title: string, at: number) => ({ file: "/o/w.org", line: 1, level: 1, title, state: "EVAL", tags: [], path: [], sessions: [], headline: title, headlineState: "EVAL", headlineAt: String(at / 1000) });
+const evalTask = (title: string, at: number) => ({ file: "/o/w.org", line: 1, level: 1, title, state: "LOOK", tags: [], path: [], sessions: [], headline: title, headlineState: "LOOK", headlineAt: String(at / 1000) });
 
 test("reviews present when marks start count as seen; a new one is a need until it is seen", async (t) => {
 	const tmp = await tempDir();
@@ -240,7 +240,7 @@ SCHEDULED: ${stamp(1, "23:30")}
 ** Sessions
 - [[herdr:kit/claude:${SESSION}@t9][claude@kit]]
 
-* EVAL Review of the waiting task
+* LOOK Review of the waiting task
 :PROPERTIES:
 :REVIEW: yes
 :REVIEW_PARENT: 5b0c6c4e-1111-4222-8333-444455556666
@@ -279,7 +279,7 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.equal(byTitle["Today thing"]!.key, "work/demo/demo.org::*Today thing");
 	assert.equal(byTitle["Today thing"]!.line, 6);
 	assert.equal(byTitle["Today thing"]!.project, "Demo");
-	assert.deepEqual(a.counts, { TODO: 3, AUTO: 1, HOLD: 1, EVAL: 1, DONE: 1 });
+	assert.deepEqual(a.counts, { TODO: 3, AUTO: 1, HOLD: 1, LOOK: 1, DONE: 1 });
 });
 
 test("a file the agenda list adds is watched from then on, though the list is not written again", async (t) => {
@@ -355,8 +355,8 @@ test("a directory two levels above an agenda file, replaced, is watched again at
 	await writeFile(file, "HOLD");
 	await until(async () => (await state()) === "HOLD", 4_000);
 	const exports = f.exports;
-	await writeFile(file, "EVAL");
-	await until(async () => (await state()) === "EVAL", 4_000);
+	await writeFile(file, "LOOK");
+	await until(async () => (await state()) === "LOOK", 4_000);
 	assert.ok(f.exports > exports);
 });
 
@@ -476,8 +476,8 @@ test("a project directory replaced under the boards is watched again, for this e
 	await writeFile(file, "HOLD");
 	await until(async () => (await state()) === "HOLD", 6_000);
 	const exports = f.exports;
-	await writeFile(file, "EVAL");
-	await until(async () => (await state()) === "EVAL", 6_000);
+	await writeFile(file, "LOOK");
+	await until(async () => (await state()) === "LOOK", 6_000);
 	assert.ok(f.exports > exports);
 });
 
@@ -505,8 +505,8 @@ test("a replaced directory no watcher reported is watched again after the next r
 		await writeFile(file, "HOLD");
 		await boards.refresh();
 		assert.equal(await state(), "HOLD");
-		await writeFile(file, "EVAL");
-		await until(async () => (await state()) === "EVAL", 6_000);
+		await writeFile(file, "LOOK");
+		await until(async () => (await state()) === "LOOK", 6_000);
 	} finally {
 		boards.stop();
 		await chmod(parent, 0o700);

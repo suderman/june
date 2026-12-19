@@ -42,8 +42,8 @@ class DocketTest {
 
     @Test fun aReplySavedWithoutItsResumeIsStillSaved() {
         assertTrue(replySaved("saved"))
-        assertTrue(replySaved("Reply saved, but not resumed: expected EVAL, found HOLD; read the task again"))
-        assertFalse(replySaved("expected EVAL, found HOLD; read the task again"))
+        assertTrue(replySaved("Reply saved, but not resumed: expected LOOK, found HOLD; read the task again"))
+        assertFalse(replySaved("expected LOOK, found HOLD; read the task again"))
         assertFalse(replySaved(""))
     }
 

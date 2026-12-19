@@ -73,7 +73,7 @@ test("runs XP, levels, ratings, model breakdown, and legacy unmigrated SQLite ta
 	t.after(tmp.cleanup);
 
 	assert.equal(runXp({ outcome: "done", rating: "good" }), 40);
-	assert.equal(runXp({ outcome: "eval", rating: "poor" }), 0);
+	assert.equal(runXp({ outcome: "look", rating: "poor" }), 0);
 	assert.equal(runXp({ outcome: "parked" }), -15);
 	assert.deepEqual(levelOf(0), { level: 1, title: "rookie", xp: 0, nextLevelXp: 50 });
 	assert.deepEqual(levelOf(50), { level: 2, title: "hand", xp: 50, nextLevelXp: 125 });

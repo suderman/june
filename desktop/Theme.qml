@@ -80,18 +80,18 @@ Singleton {
   readonly property color shadow: pick("#1b1a1f", "#ff4fa3", "transparent", "transparent")
   // Each state's meaning colour, as stamps and tags use it; each passes 4.5:1 on the surface.
   readonly property var tones: pick(
-    { TODO: "#b3311f", PROG: "#1c4f8f", EVAL: "#5a3fa0", HOLD: "#7a5900", AUTO: "#0f6b5e", DONE: "#2f6b22" },
-    { TODO: "#ff5c7a", PROG: "#3fe0f0", EVAL: "#b48cff", HOLD: "#ffc247", AUTO: "#4ff0c8", DONE: "#a8f05a" },
-    { TODO: "#ff8f80", PROG: "#8fb4ff", EVAL: "#c9a8ff", HOLD: "#ffd36b", AUTO: "#6fd6c8", DONE: "#86e08f" },
-    { TODO: "#cf222e", PROG: "#0550ae", EVAL: "#8250df", HOLD: "#9a6700", AUTO: "#1b7c83", DONE: "#1a7f37" })
+    { TODO: "#b3311f", PROG: "#1c4f8f", LOOK: "#5a3fa0", HOLD: "#7a5900", AUTO: "#0f6b5e", DONE: "#2f6b22" },
+    { TODO: "#ff5c7a", PROG: "#3fe0f0", LOOK: "#b48cff", HOLD: "#ffc247", AUTO: "#4ff0c8", DONE: "#a8f05a" },
+    { TODO: "#ff8f80", PROG: "#8fb4ff", LOOK: "#c9a8ff", HOLD: "#ffd36b", AUTO: "#6fd6c8", DONE: "#86e08f" },
+    { TODO: "#cf222e", PROG: "#0550ae", LOOK: "#8250df", HOLD: "#9a6700", AUTO: "#1b7c83", DONE: "#1a7f37" })
   function tone(state) { return tones[state] ?? edge; }
   // The transport keys' symbol colours (StateKey), after a deck's: record red, play green, queued blue, review violet,
   // pause amber, and a grey stop; "" is a heading with no state, its asterisk grey too.
   readonly property var keyTones: pick(
-    { "": "#66636c", TODO: "#b3311f", AUTO: "#1c4f8f", PROG: "#2f6b22", EVAL: "#5a3fa0", HOLD: "#8a6500", DONE: "#5f5c66" },
-    { "": "#b7b0cc", TODO: "#ff5c6c", AUTO: "#5b9dff", PROG: "#4be38a", EVAL: "#b07cff", HOLD: "#ffc247", DONE: "#a29db3" },
-    { "": "#8a93a5", TODO: "#ff8f80", AUTO: "#8fb4ff", PROG: "#86e08f", EVAL: "#c9a8ff", HOLD: "#ffd36b", DONE: "#8a93a5" },
-    { "": "#636c76", TODO: "#cf222e", AUTO: "#0550ae", PROG: "#1a7f37", EVAL: "#8250df", HOLD: "#9a6700", DONE: "#636c76" })
+    { "": "#66636c", TODO: "#b3311f", AUTO: "#1c4f8f", PROG: "#2f6b22", LOOK: "#5a3fa0", HOLD: "#8a6500", DONE: "#5f5c66" },
+    { "": "#b7b0cc", TODO: "#ff5c6c", AUTO: "#5b9dff", PROG: "#4be38a", LOOK: "#b07cff", HOLD: "#ffc247", DONE: "#a29db3" },
+    { "": "#8a93a5", TODO: "#ff8f80", AUTO: "#8fb4ff", PROG: "#86e08f", LOOK: "#c9a8ff", HOLD: "#ffd36b", DONE: "#8a93a5" },
+    { "": "#636c76", TODO: "#cf222e", AUTO: "#0550ae", PROG: "#1a7f37", LOOK: "#8250df", HOLD: "#9a6700", DONE: "#636c76" })
   function keyTone(state) { return keyTones[state] ?? keyTones[""]; }
   // Each clanker's frame colour by harness; the console has none, so its frames use the edge.
   readonly property var harnessTones: pick(Harnesses.HARNESS_TONES.paper, Harnesses.HARNESS_TONES.neon, {}, {})

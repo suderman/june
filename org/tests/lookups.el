@@ -72,8 +72,8 @@
       (should (equal (lookup-todo "a") "PROG"))
       (should-not lookup-parses)
       ;; A save by the pass itself is read at once.
-      (org-dispatch--edit live "a" (lambda () (org-todo "EVAL")))
-      (should (equal (lookup-todo "a") "EVAL"))
+      (org-dispatch--edit live "a" (lambda () (org-todo "LOOK")))
+      (should (equal (lookup-todo "a") "LOOK"))
       (should (equal lookup-parses (list live)))
       ;; A replacement keeping size and modification time, as Syncthing can write, is read too.
       (setq lookup-parses nil)
@@ -183,8 +183,8 @@
     (should-not (org-dispatch--todo-state '(:id "part-one part-two")))
     ;; Property names ignore case.
     (lookup-write "two/two.org" "* TODO Other\n")
-    (lookup-write "one/one.org" "* EVAL Built\n:PROPERTIES:\n:id: part-one\n:id+: part-two\n:END:\n")
-    (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "EVAL")))))
+    (lookup-write "one/one.org" "* LOOK Built\n:PROPERTIES:\n:id: part-one\n:id+: part-two\n:END:\n")
+    (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "LOOK")))))
 
 (ert-deftest a-launch-rechecks-dependencies-from-fresh-reads ()
   (lookup-fixture

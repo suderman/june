@@ -17,7 +17,7 @@
 // updates that one place rather than adding one per key. A moment opened (`moment`) is part of the place.
 
 //
-// A change to a task is a step too (Jon, 2026-12-14: back from "done & next" goes back and puts the task back to EVAL;
+// A change to a task is a step too (Jon, 2026-12-14: back from "done & next" goes back and puts the task back to LOOK;
 // forward goes on and makes it DONE again). The entry the change led to carries it as `act` (board.mjs actOf), also not
 // part of the place: done & next is one step, to the next task; a change that moves nowhere is a step on its own, at the
 // same place. Crossing it back says to undo it, crossing it forward to make it again (`undo` and `redo` of a step).

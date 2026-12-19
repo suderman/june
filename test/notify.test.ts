@@ -90,7 +90,7 @@ test("a report admitted across a restart is admitted once, routed to Telegram", 
 	assert.deepEqual((await inputs(daemon)).filter((d) => d.source === "work").map((d) => d.surface), ["tgm"], "one report");
 
 	// The same request id admitted again, as a rerun after a crash would, finds the first submission.
-	const notice = { requestId: "notice:again", content: "[follow] the task reached EVAL", source: "follow", label: "the task reached EVAL" };
+	const notice = { requestId: "notice:again", content: "[follow] the task reached LOOK", source: "follow", label: "the task reached LOOK" };
 	const first = await daemon.root.commit((tx) => admitNotice(tx, daemon.root, daemon.root.id, notice), BG);
 	await daemon.close();
 	daemon = await openTestDaemon({ ...tmp, faux: fast, extensions: [createCodingExtension()] });

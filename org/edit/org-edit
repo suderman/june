@@ -11,7 +11,7 @@ set -euo pipefail
 #   org-edit reschedule-task FILE id:UUID WHEN JSON   correct a queued AUTO start on its dispatcher host
 #   org-edit reassign-task FILE id:UUID JSON          change who runs a queued AUTO task on its dispatcher host
 #   org-edit pause-task FILE id:UUID JSON             park a queued AUTO task at HOLD on its dispatcher host
-#   org-edit withdraw-question FILE id:UUID JSON      June withdraws an EVAL task's settled question (ASKED)
+#   org-edit withdraw-question FILE id:UUID JSON      June withdraws a LOOK task's settled question (ASKED)
 #   org-edit receipt COMMAND FILE KEY                 whether June's edit COMMAND already applied request KEY to FILE
 #   org-edit schedule FILE HEADING WHEN|none    set or remove SCHEDULED
 #   org-edit deadline FILE HEADING WHEN|none    set or remove DEADLINE

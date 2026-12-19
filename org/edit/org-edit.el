@@ -312,7 +312,7 @@ started carries an org.session label."
 
 (defun org-edit-todo ()
   "Set FILE HEADING to STATE, optionally checking --expect STATE.
-For EVAL, DONE or HOLD, --headline LINE binds a fresh worker report to this write.
+For LOOK, DONE or HOLD, --headline LINE binds a fresh worker report to this write.
 --protected makes the user's own TODO or DONE in a file another program
 rebuilds (`org-edit-protected'), and allows nothing else.
 --who NAME makes a resume the user's own, from June's boards: the note is
@@ -369,7 +369,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
       (unless (member (if (equal state "NONE") expected state) (org-dispatch-task-states "plain"))
         (error "only %s go to or from no state" (string-join (org-dispatch-task-states "plain") ", "))))
     (when (and headline (not (member state (org-dispatch-task-states "reportable"))))
-      (error "--headline is only for EVAL, DONE, or HOLD"))
+      (error "--headline is only for LOOK, DONE, or HOLD"))
     (when (and revision (not (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)))
       (error "revision must be SHA256 from org_read_task"))
     (when (and live-content (not revision)) (error "live-content needs --revision from org_read_task"))
@@ -383,7 +383,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
       (setq deployment-grant (org-dispatch--parse-scoped-approval deployment "scoped deployment")))
     (when (or request host agent note depends live-content deployment revision)
       (unless (and (equal state "AUTO") request host note (member expected (org-dispatch-task-states "resumable")))
-        (error "resuming needs AUTO, --expect TODO|EVAL|HOLD, --request, --host, and --note"))
+        (error "resuming needs AUTO, --expect TODO|LOOK|HOLD, --request, --host, and --note"))
       (unless (member host org-dispatch-hosts) (error "unknown dispatcher host %s" host))
       (when (and agent (not (or (member agent org-dispatch-launchable)
                                 (member agent (org-edit--clanker-slugs)))))
@@ -654,7 +654,7 @@ keep what was said append-only, and never change prose or launch a worker here."
                  revision (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)
                  refs request note (not (string-empty-p (string-trim note)))
                  (not (string-match-p "[\n\r]" (concat request note))))
-      (error "need --expect TODO|EVAL|HOLD|AUTO, --revision SHA256, --remove REFS, --request KEY and one-line --note"))
+      (error "need --expect TODO|LOOK|HOLD|AUTO, --revision SHA256, --remove REFS, --request KEY and one-line --note"))
     (dolist (ref refs)
       (unless (string-match-p "\\`id:[[:alnum:]][[:alnum:]-]*\\'" ref)
         (error "--remove takes id:UUID references, not %s" ref)))
@@ -769,7 +769,7 @@ heading, then id:UUID when it has an ID."
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:who :text :files :expect)) (error "unknown reply field %s" key)))
     (unless (or (null expect) (and (stringp expect) (string-match-p "\\`[A-Z]+\\'" expect)))
-      (error "reply expect is a state such as EVAL, or NONE"))
+      (error "reply expect is a state such as LOOK, or NONE"))
     (unless (org-edit--user-name-p who)
       (error "reply needs who, the user's own name"))
     (unless (and (listp files) (<= (length files) 10)
@@ -883,7 +883,7 @@ statistics cookies above it, as a C-c C-c on the box does."
 ;; leaving PROG takes it off at once (org-dispatch--leave-prog).
 ;;
 ;; A task an agent is at is PROG until its turn ends (Jon, 2026-12-14), though
-;; the agent itself left it at EVAL, TODO or HOLD. June sets it (working) and,
+;; the agent itself left it at LOOK, TODO or HOLD. June sets it (working) and,
 ;; when the turn ends with the task still as she left it, puts it back (rest):
 ;; LIVE_FROM holds the prior state and its ASKED or CLOSED stamp. Neither is
 ;; logged, since nobody decided anything, so the last report in LOGBOOK stands.
@@ -903,8 +903,8 @@ dispatcher's, which would end the report a return to its state brings back."
     ;; A delayed ordinary turn must never undo an explicit completion.
     (if reopen
         (unless (equal state "DONE") (error "only a DONE task can reopen"))
-      (unless (member state '("TODO" "EVAL" "HOLD"))
-        (error "only a TODO, EVAL or HOLD task goes to PROG with its agent")))
+      (unless (member state '("TODO" "LOOK" "HOLD"))
+        (error "only a TODO, LOOK or HOLD task goes to PROG with its agent")))
     (when (org-dispatch--in-loop-p) (error "a task under review changes state only with its review"))
     (org-edit--quiet-todo "PROG")
     (when (and reopen stamp) (org-add-planning-info nil nil 'closed))
@@ -914,7 +914,7 @@ dispatcher's, which would end the report a return to its state brings back."
 (defun org-edit--live-rest ()
   (when-let* ((from (org-entry-get nil "LIVE_FROM")))
     (when (and (equal (org-dispatch-heading-state) "PROG")
-               (string-match "\\`\\(TODO\\|EVAL\\|LOOK\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
+               (string-match "\\`\\(TODO\\|LOOK\\|EVAL\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
       (let ((state (org-dispatch-state (match-string 1 from))) (stamp (match-string 2 from)))
         (org-edit--quiet-todo state)
         (when stamp
@@ -945,9 +945,9 @@ One already as asked writes nothing."
     (princ "ok\n")))
 
 ;; June's withdrawal of a question the user has already settled elsewhere, or
-;; that work he directed made moot: the task stays EVAL, ready for review.
+;; that work he directed made moot: the task stays LOOK, ready for review.
 (defun org-edit-withdraw-question ()
-  "Withdraw the question an EVAL task puts to the user: JSON with revision,
+  "Withdraw the question a LOOK task puts to the user: JSON with revision,
 request and note.  Removes ASKED and records the note in LOGBOOK under the
 dispatcher lock, keeping state, ID, planning, agents and history."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "withdraw-question FILE id:UUID JSON"))
@@ -973,8 +973,8 @@ dispatcher lock, keeping state, ID, planning, agents and history."
      (lambda ()
        (let ((replay (or done (equal request (org-entry-get nil "JUNE_WITHDRAW")))))
          (unless replay
-           (unless (equal (org-dispatch-heading-state) "EVAL")
-             (error "only an EVAL task's question can be withdrawn; found %s"
+           (unless (equal (org-dispatch-heading-state) "LOOK")
+             (error "only a LOOK task's question can be withdrawn; found %s"
                     (or (org-dispatch-heading-state) "no state")))
            (unless (org-entry-get nil "ASKED") (error "the task asks nothing"))
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
@@ -1063,7 +1063,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
            ;; reschedule-task), but not new Scope, which would change the work it was queued for.
            (unless (or (member (org-dispatch-heading-state) (cons nil (org-dispatch-task-states "resumable")))
                        (and (equal (org-dispatch-heading-state) "AUTO") (not (plist-member spec :scope))))
-             (error "only plain, TODO, HOLD or EVAL tasks can be updated, and queued AUTO tasks only renamed; pause a queued task with pause-task to change its Scope; never active work"))
+             (error "only plain, TODO, HOLD or LOOK tasks can be updated, and queued AUTO tasks only renamed; pause a queued task with pause-task to change its Scope; never active work"))
            (when (org-dispatch--in-loop-p)
              (error "task has a review contract; ask Jon before changing scope"))
            (when-let* ((host (org-entry-get nil "HOST")))

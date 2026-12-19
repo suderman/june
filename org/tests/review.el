@@ -61,7 +61,7 @@
            (org-review--git test-review-repo "commit" "-m" "fixture")
            (let ((test-review-commit (org-review--git test-review-repo "rev-parse" "HEAD")))
              (with-temp-file test-review-file
-               (insert "#+TITLE: App\n\n* EVAL Build app\n:PROPERTIES:\n:ID: " test-review-id
+               (insert "#+TITLE: App\n\n* LOOK Build app\n:PROPERTIES:\n:ID: " test-review-id
                        "\n:HOST: kit\n:AGENT: pi\n:DIR: " test-review-repo "\n:REVIEW: yes\n:DEPLOY: no\n:END:\n:SESSIONS:\n- [[herdr:kit/pi:" test-review-developer "@t-developer][original developer]]\n:END:\nOriginal scope stays.\n\n** Outcome\nImplementation and checks.\n\n** Notes\n- Jon [2026-11-09 Mon 12:00]: Fix in scope, no deployment.\n"))
              (cl-letf (((symbol-function 'org-dispatch--hc) #'test-review-hc)
                        ((symbol-function 'sleep-for) #'ignore))
@@ -115,7 +115,7 @@
       (setenv "HC_TERMINAL_ID" "t-review")
       (setenv "PI_SESSION_ID" session)
       (test-review-command "verdict" (list :commit test-review-commit :verdict verdict :note "Independent fixture findings and checks.") id))
-    (test-review-at id (lambda () (org-todo "EVAL")))
+    (test-review-at id (lambda () (org-todo "LOOK")))
     (org-dispatch--save-state (list :id id :file test-review-file :status "finished" :agent agent
                                    :session session :terminal "t-review" :run "review-run"
                                    :started (float-time) :nudges 0))))
@@ -133,7 +133,7 @@
   (test-with-review
     (test-review-start)
     (let* ((first (test-review-loop)) (snapshot (plist-get first :snapshot)))
-      (should (equal (test-review-state) "EVAL"))
+      (should (equal (test-review-state) "LOOK"))
       (should (equal (test-review-state (plist-get first :review)) "AUTO"))
       (should-not (equal snapshot test-review-repo))
       (should (string-empty-p (org-review--git snapshot "remote")))
@@ -147,7 +147,7 @@
         (should (string-search "Original scope stays." (org-dispatch--subtree-text)))
         (should (string-search "Independent fixture findings" (org-dispatch--subtree-text)))))
       (test-review-new-commit)
-      (test-review-at test-review-id (lambda () (org-todo "EVAL")))
+      (test-review-at test-review-id (lambda () (org-todo "LOOK")))
       (test-review-start)
       (let ((second (test-review-loop)))
         (should (= 2 (plist-get second :round)))
@@ -165,10 +165,10 @@
     (test-review-start '("Phone camera action" "Reboot and reconnect"))
     (test-review-report "pass")
     (test-review-advance)
-    (should (equal (test-review-state) "EVAL"))
+    (should (equal (test-review-state) "LOOK"))
     (test-review-command "human" (list :revision (test-review-revision) :commit test-review-commit
       :checks '("Phone camera action") :note "Jon confirmed the camera action."))
-    (should (equal (test-review-state) "EVAL"))
+    (should (equal (test-review-state) "LOOK"))
     (let ((before (test-review-revision)))
       (test-review-command "human" (list :revision "stale replay" :commit test-review-commit
         :checks '("Phone camera action") :note "Jon confirmed the camera action."))
@@ -192,7 +192,7 @@
       (let ((test-review-commit original)) (should-error (test-review-advance)))
       (should-error (test-review-advance))
       (should (equal before (test-review-revision)))
-      (should (equal (test-review-state) "EVAL")))))
+      (should (equal (test-review-state) "LOOK")))))
 
 (ert-deftest review-human-approval-does-not-survive-a-new-revision ()
   (test-with-review
@@ -209,23 +209,23 @@
       (should-not (plist-get (test-review-loop) :accepted))
       (test-review-report "pass")
       (test-review-advance)
-      (should (equal (test-review-state) "EVAL")))))
+      (should (equal (test-review-state) "LOOK")))))
 
 (ert-deftest review-three-unsuccessful-rounds-escalate-without-new-work ()
   (test-with-review
     (dotimes (round 3)
       (when (> round 0)
         (test-review-new-commit)
-        (test-review-at test-review-id (lambda () (org-todo "EVAL"))))
+        (test-review-at test-review-id (lambda () (org-todo "LOOK"))))
       (test-review-start)
       (test-review-report "fixes")
       (test-review-advance))
-    (should (equal (test-review-state) "EVAL"))
+    (should (equal (test-review-state) "LOOK"))
     (should (test-review-at test-review-id (lambda () (org-entry-get nil "ASKED"))))
     (should (equal (plist-get (test-review-loop) :phase) "escalated"))
     (test-review-new-commit)
     (should-error (test-review-start))
-    (test-review-at test-review-id (lambda () (org-todo "EVAL")))
+    (test-review-at test-review-id (lambda () (org-todo "LOOK")))
     (should-error (test-review-start))
     (should (= 3 (plist-get (test-review-loop) :round)))))
 
@@ -242,11 +242,11 @@
       (test-review-start)
       (test-review-advance)
       (should (equal before (test-review-revision)))
-      (test-review-at test-review-id (lambda () (org-todo "EVAL")))
+      (test-review-at test-review-id (lambda () (org-todo "LOOK")))
       (setq before (test-review-revision))
       (test-review-advance)
       (should (equal before (test-review-revision)))
-      (should (equal (test-review-state) "EVAL")))))
+      (should (equal (test-review-state) "LOOK")))))
 
 (ert-deftest review-crash-after-snapshot-before-org-save-recovers-without-reset ()
   (test-with-review
@@ -284,7 +284,7 @@
     (test-review-report "pass")
     (setq test-review-workers (list (test-review-worker test-review-reviewer "blocked")))
     (should-error (test-review-advance))
-    (should (equal (test-review-state) "EVAL"))))
+    (should (equal (test-review-state) "LOOK"))))
 
 (ert-deftest review-developer-cannot-self-review-and-verdict-needs-current-owner ()
   (test-with-review
@@ -302,7 +302,7 @@
     (let ((id (plist-get (test-review-loop) :review)))
       (should-error (test-review-command "verdict" (list :commit test-review-commit :verdict "pass" :note "changed mind") id)))
     (test-review-advance)
-    (should (equal (test-review-state) "EVAL"))
+    (should (equal (test-review-state) "LOOK"))
     (should (test-review-at test-review-id (lambda () (org-entry-get nil "ASKED"))))
     (should-error (test-review-command "human" (list :revision (test-review-revision) :commit test-review-commit
       :checks '("Human check") :note "Jon checked it.")))
@@ -328,12 +328,12 @@
     (test-review-start)
     (test-review-report "pass")
     (let ((id (plist-get (test-review-loop) :review)))
-      (let ((command-line-args-left (list test-review-file (concat "id:" id) "DONE" "--expect" "EVAL")))
+      (let ((command-line-args-left (list test-review-file (concat "id:" id) "DONE" "--expect" "LOOK")))
         (should-error (org-edit-todo)))
-      (let ((command-line-args-left (list test-review-file (concat "id:" id) "AUTO" "--expect" "EVAL"
+      (let ((command-line-args-left (list test-review-file (concat "id:" id) "AUTO" "--expect" "LOOK"
                                         "--request" "bypass" "--host" "kit" "--agent" "claude" "--note" "Bypass attempt.")))
         (should-error (org-edit-todo)))
-      (should (equal (test-review-state id) "EVAL"))
+      (should (equal (test-review-state id) "LOOK"))
       (test-review-at id (lambda () (should (equal (org-entry-get nil "AGENT") "pi")))))
     (test-review-advance)
     (should (equal (test-review-state) "DONE"))))
@@ -395,7 +395,7 @@
     (test-review-new-commit)
     (let ((other (expand-file-name "other-source" default-directory)))
       (org-review--git test-review-repo "clone" "--no-local" test-review-repo other)
-      (test-review-at test-review-id (lambda () (org-entry-put nil "DIR" other) (org-todo "EVAL")))
+      (test-review-at test-review-id (lambda () (org-entry-put nil "DIR" other) (org-todo "LOOK")))
       (let ((before (test-review-revision)))
         (should-error (test-review-start))
         (should (equal before (test-review-revision)))
@@ -481,7 +481,7 @@
     (test-review-at test-review-id (lambda () (org-entry-put nil "REVIEW" "no") (org-todo "PROG")))
     (let ((command-line-args-left (list test-review-id "DONE" "generic worker finish")))
       (org-dispatch-finish))
-    (should (equal (test-review-state) "EVAL"))))
+    (should (equal (test-review-state) "LOOK"))))
 
 ;;; Standing agent review: the dispatcher runs the loop when REVIEW is agent.
 
@@ -519,7 +519,7 @@
       (test-review-report "fixes")
       ;; A run still holding its slot is not settled.
       (org-dispatch--agent-reviews (list test-review-file))
-      (should (equal (test-review-state review) "EVAL"))
+      (should (equal (test-review-state review) "LOOK"))
       (test-review-settle review)
       (org-dispatch--agent-reviews (list test-review-file))
       (should (equal (test-review-state review) "DONE"))
@@ -527,19 +527,19 @@
       (should (equal (plist-get (test-review-loop) :phase) "fixes"))
       (should (string-match-p "^- Dispatcher .*Review \\[\\[id:" (test-review-text)))
       ;; The developer finishes again without committing anything new: Jon is asked, once.
-      (test-review-at test-review-id (lambda () (org-todo "EVAL")))
+      (test-review-at test-review-id (lambda () (org-todo "LOOK")))
       (org-dispatch--agent-reviews (list test-review-file))
-      (should (equal (test-review-state) "EVAL"))
+      (should (equal (test-review-state) "LOOK"))
       (should (test-review-asked))
       (should (string-search "Agent review stopped: the fixes for round 1 finished without a new commit" (test-review-text)))
       (let ((text (test-review-text)))
         (org-dispatch--agent-reviews (list test-review-file))
         (should (equal (test-review-text) text)))
-      ;; Jon resumes it; leaving EVAL clears the question, and a new commit starts round 2.
+      ;; Jon resumes it; leaving LOOK clears the question, and a new commit starts round 2.
       (test-review-at test-review-id (lambda () (org-todo "AUTO")))
       (should-not (test-review-asked))
       (test-review-new-commit)
-      (test-review-at test-review-id (lambda () (org-todo "EVAL")))
+      (test-review-at test-review-id (lambda () (org-todo "LOOK")))
       (org-dispatch--agent-reviews (list test-review-file))
       (should (= 2 (plist-get (test-review-loop) :round)))
       (should (equal (plist-get (test-review-loop) :commit) test-review-commit)))))
@@ -553,7 +553,7 @@
     (test-review-report "pass")
     (test-review-settle (plist-get (test-review-loop) :review))
     (org-dispatch--agent-reviews (list test-review-file))
-    (should (equal (test-review-state) "EVAL"))
+    (should (equal (test-review-state) "LOOK"))
     (should (equal (plist-get (test-review-loop) :phase) "human"))
     ;; Ready for Jon's checks, not a question.
     (should-not (test-review-asked)))
@@ -613,7 +613,7 @@
     (let ((before (test-review-text)))
       (org-dispatch--agent-reviews (list test-review-file))
       (should-not (test-review-loop))
-      (should (equal (test-review-state) "EVAL"))
+      (should (equal (test-review-state) "LOOK"))
       (should (test-review-asked))
       (should (string-search "Agent review stopped: revision changed or worktree dirty" (test-review-text)))
       (should-not (string-match-p "^\\* AUTO Review" (test-review-text)))
@@ -688,7 +688,7 @@
       (test-review-report "pass")
       (test-review-settle review)
       (let ((org-dispatch-host "cog")) (org-dispatch--agent-reviews (list test-review-file)))
-      (should (equal (test-review-state review) "EVAL"))
+      (should (equal (test-review-state review) "LOOK"))
       (should-not (test-review-asked))
       (should-not (string-search "Agent review stopped" (test-review-text)))
       (org-dispatch--agent-reviews (list test-review-file))

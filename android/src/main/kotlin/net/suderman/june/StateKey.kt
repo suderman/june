@@ -39,11 +39,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The task states that have a key of their own; anything else is drawn as the asterisk of no state. */
-internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE")
+internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "LOOK", "HOLD", "DONE")
 
 /**
  * A task's Org state as a square transport key, as desktop/StateKey.qml draws it: an asterisk for no state, a hollow
- * record square for TODO, play-from-start for AUTO, play for PROG, play-to-end for EVAL, pause for HOLD and a stop
+ * record square for TODO, play-from-start for AUTO, play for PROG, play-to-end for LOOK, pause for HOLD and a stop
  * square for DONE. PRESSED sets it in, for the task's own state while its moves are open; LABEL, when given, names it
  * underneath ("" names it by its state, NOTE for no state).
  * WORKING while an agent is at the task right now: a PROG key then flashes until it stops, its triangle and face trading
@@ -103,7 +103,7 @@ private fun DrawScope.glyph(state: String, tone: Color) {
         "TODO" -> drawRoundRect(tone, Offset(5.5f, 5.5f), Size(13f, 13f), CornerRadius(1f), style = Stroke(2.4f, join = StrokeJoin.Miter))
         "AUTO" -> { bar(3.5f, 3f); play(9f, 20.5f, 5f) }
         "PROG" -> play(7f, 20f, 4.5f)
-        "EVAL" -> { play(3.5f, 15f, 5f); bar(16.5f, 3f) }
+        "LOOK" -> { play(3.5f, 15f, 5f); bar(16.5f, 3f) }
         "HOLD" -> { bar(6f, 4f); bar(14f, 4f) }
         "DONE" -> drawRoundRect(tone, Offset(5f, 5f), Size(14f, 14f), CornerRadius(1.2f))
         else -> {

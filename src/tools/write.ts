@@ -184,7 +184,7 @@ export function createOrgWriteExtension(config: Config, org: Org, instance: stri
 			}),
 			defineTool({
 				name: "org_set_date",
-				description: "Set or remove a heading's SCHEDULED or DEADLINE through Org, which writes the weekday and handles repeaters. Use org_reschedule_task, not this tool, to change a queued AUTO start. Queue new agent work with org_queue_task's scheduled, and date an existing TODO, EVAL, or HOLD task before resuming it.",
+				description: "Set or remove a heading's SCHEDULED or DEADLINE through Org, which writes the weekday and handles repeaters. Use org_reschedule_task, not this tool, to change a queued AUTO start. Queue new agent work with org_queue_task's scheduled, and date an existing TODO, LOOK, or HOLD task before resuming it.",
 				parameters: obj({
 					file,
 					heading,

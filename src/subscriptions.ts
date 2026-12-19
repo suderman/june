@@ -3,7 +3,7 @@
 //
 // Every few seconds the daemon reads the events after its cursor. A `launched` event starts tracking the task's run; a
 // `finished`, `status` or `task-changed` event gets one read of the task in Org, as the follow and watch would make,
-// and a change to EVAL, a question, HOLD, DONE or a blocked agent is news. News of a task June follows is told at once
+// and a change to LOOK, a question, HOLD, DONE or a blocked agent is news. News of a task June follows is told at once
 // in the follow's words; news of a task she does not follow waits for the watch's batch, in waking hours and at most
 // once a gap, in the watch's words. Each notice's request ID is built from the host, the log's ID and the event's
 // sequence number, and the cursor moves in the same commit that admits it, so a restart or a replay admits it once.
@@ -30,6 +30,7 @@ import { appendParity, type ParityRecord, type Pending, RUN_SIGNALS, type Subscr
 import { defineDoc } from "@earendil-works/pi-durable";
 import { type RunEvent, readRunLog } from "./runlog.ts";
 import type { Logger } from "./runtime.ts";
+import { taskState } from "./task-states.ts";
 import { decide, FOLLOW_DEFAULTS, type FollowInput, followNotice, type FollowResult, Follows, type Observation } from "./tools/follow.ts";
 import { minute, type Org, underAgentReview } from "./tools/org.ts";
 import { message } from "./watch.ts";
@@ -99,9 +100,9 @@ export function createSubscriptions(options: {
 		const title = task?.title ?? event.title ?? tracked?.title ?? event.task;
 		if (task === undefined) return undefined;
 		let signal = task.state ?? "none";
-		const asked = task.state === "EVAL" && (task.asked || (await stuckReview(task)));
-		if ((signal === "EVAL" || signal === "HOLD") && (task.asked || asked)) signal = "asks";
-		else if (signal === "EVAL" && underAgentReview(task)) signal = "reviewing";
+		const asked = task.state === "LOOK" && (task.asked || (await stuckReview(task)));
+		if ((signal === "LOOK" || signal === "HOLD") && (task.asked || asked)) signal = "asks";
+		else if (signal === "LOOK" && underAgentReview(task)) signal = "reviewing";
 		if (event.kind === "status") {
 			// A status for a task Org no longer shows working is late; its finished event tells the rest.
 			if (signal !== "PROG") return { signal: tracked?.signal ?? signal, title, file: task.file };
@@ -111,11 +112,11 @@ export function createSubscriptions(options: {
 		const worker = task.herdrSessions.filter((s) => s.host === host).at(-1);
 		const fresh = task.headline !== undefined && task.headlineAt !== undefined && started !== undefined
 			&& task.headlineAt >= minute(started / 1000) && task.headlineAt > (tracked?.headlineAt ?? 0)
-			&& ["EVAL", "asks", "HOLD", "DONE"].includes(signal);
+			&& ["LOOK", "asks", "HOLD", "DONE"].includes(signal);
 		const seen: Observation = {
 			state: task.state, missing: false, file: task.file,
 			...(signal === "blocked" ? { agent: "blocked" } : {}),
-			...(signal === "asks" && task.state === "EVAL" ? { asked: true } : {}),
+			...(signal === "asks" && task.state === "LOOK" ? { asked: true } : {}),
 			...(signal === "reviewing" ? { reviewing: true } : {}),
 			...(task.headline !== undefined ? { headline: task.headline } : {}),
 			...(worker ? { worker: { agent: worker.agent, session: worker.session } } : {}),
@@ -123,7 +124,7 @@ export function createSubscriptions(options: {
 		return {
 			signal, title, file: task.file, seen,
 			...(task.headlineAt !== undefined ? { headlineAt: Math.max(task.headlineAt, tracked?.headlineAt ?? 0) } : {}),
-			...(fresh ? { report: { title, signal: signal === "asks" ? "EVAL" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session } : {}) } } : {}),
+			...(fresh ? { report: { title, signal: signal === "asks" ? "LOOK" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session } : {}) } } : {}),
 		};
 	};
 	// A standing review whose reviewer could not go on is the user's, as the follow reads it.
@@ -156,7 +157,7 @@ export function createSubscriptions(options: {
 		const apply = async (tx: Tx, doc: SubscriptionState, event: RunEvent, observed: Observed | undefined, learnOnly: boolean, logId: string): Promise<ParityRecord | undefined> => {
 			const at = event.at;
 			// A plain copy, written back whole: a draft's nested object stops taking changes once assigned again.
-			let tracked: Tracked | undefined = doc.runs[event.task] ? { ...doc.runs[event.task]! } : undefined;
+			let tracked: Tracked | undefined = doc.runs[event.task] ? { ...doc.runs[event.task]!, signal: taskState(doc.runs[event.task]!.signal) } : undefined;
 			const older = tracked?.run !== undefined && event.run !== undefined && event.run !== tracked.run
 				&& (event.started ?? 0) < (tracked.started ?? 0);
 			// An event of an older run, or a worker state after its run ended, changes nothing.
@@ -323,7 +324,7 @@ export function createSubscriptions(options: {
 			const ready = await Promise.all(pending.map(async (p): Promise<Pending> => {
 				if (!p.report) return p;
 				const task = await options.org.byId(p.task).catch(() => undefined);
-				if (task?.headline === p.report.headline && (task.state === p.signal || (p.signal === "asks" && task.state === "EVAL"))) return p;
+				if (task?.headline === p.report.headline && (task.state === p.signal || (p.signal === "asks" && task.state === "LOOK"))) return p;
 				const { report: _report, ...plain } = p;
 				return plain;
 			}));
@@ -411,7 +412,7 @@ function fromOutcome(event: RunEvent, tracked: Tracked): Observed {
 	const title = event.title ?? tracked.title;
 	const signal = event.kind === "status"
 		? (event.status === "blocked" ? "blocked" : "PROG")
-		: ({ eval: "EVAL", done: "DONE", hold: "HOLD", ask: "asks", parked: "asks", retry: "AUTO", handoff: "PROG", stopped: "stopped" } as Record<string, string>)[event.outcome ?? ""]
-			?? (event.state === "HOLD" ? "HOLD" : event.state === "EVAL" ? "asks" : tracked.signal);
-	return { signal, title, ...(tracked.file ? { file: tracked.file } : {}), seen: { state: signal === "asks" ? "EVAL" : signal === "blocked" ? "PROG" : signal, missing: false, ...(signal === "asks" ? { asked: true } : {}), ...(signal === "blocked" ? { agent: "blocked" } : {}), ...(tracked.file ? { file: tracked.file } : {}) } };
+		: ({ look: "LOOK", eval: "LOOK", done: "DONE", hold: "HOLD", ask: "asks", parked: "asks", retry: "AUTO", handoff: "PROG", stopped: "stopped" } as Record<string, string>)[event.outcome ?? ""]
+			?? (event.state === "HOLD" ? "HOLD" : taskState(event.state) === "LOOK" ? "asks" : tracked.signal);
+	return { signal, title, ...(tracked.file ? { file: tracked.file } : {}), seen: { state: signal === "asks" ? "LOOK" : signal === "blocked" ? "PROG" : signal, missing: false, ...(signal === "asks" ? { asked: true } : {}), ...(signal === "blocked" ? { agent: "blocked" } : {}), ...(tracked.file ? { file: tracked.file } : {}) } };
 }

@@ -598,7 +598,7 @@ internal fun TaskDocket(
     val locked = d.optBoolean("protected")
     val next = d.optJSONArray("next").strings()
     val busy = d.optBoolean("busy")
-    // Handing off (AUTO) is for TODO, EVAL and HOLD; the state stamp offers the rest.
+    // Handing off (AUTO) is for TODO, LOOK and HOLD; the state stamp offers the rest.
     val assignable = !readOnly && !locked && "AUTO" in next
     val datable = !readOnly && !locked
     val renamable = !readOnly && d.optBoolean("renamable")
@@ -1139,7 +1139,7 @@ private fun AssignSheet(
         Text(
             when (d.optString("state")) {
                 "AUTO" -> "Queued for its agent. To assign another, move it to TODO first; its schedule stays."
-                "PROG" -> "Running now. It changes hands once it stops: wait for EVAL, or move it to HOLD."
+                "PROG" -> "Running now. It changes hands once it stops: wait for LOOK, or move it to HOLD."
                 "DONE" -> "Done. Move it back to TODO to assign it."
                 "" -> "A note. Give it a state first: TODO, then an agent."
                 else -> "This task can't be assigned from here."

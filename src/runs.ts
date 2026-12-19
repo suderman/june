@@ -6,8 +6,13 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { useWal } from "./runlog.ts";
 
-export const RUN_OUTCOMES = ["running", "done", "eval", "ask", "hold", "retry", "handoff", "parked", "stopped"] as const;
+export const RUN_OUTCOMES = ["running", "done", "look", "ask", "hold", "retry", "handoff", "parked", "stopped"] as const;
 export type RunOutcome = (typeof RUN_OUTCOMES)[number];
+/** A recorded outcome; runs before 2026-12-18 say eval for look. */
+const outcomeOf = (word: string): RunOutcome | undefined => {
+	const outcome = word === "eval" ? "look" : word;
+	return (RUN_OUTCOMES as readonly string[]).includes(outcome) ? (outcome as RunOutcome) : undefined;
+};
 
 export const RUN_RATINGS = ["good", "mixed", "poor"] as const;
 export type RunRating = (typeof RUN_RATINGS)[number];
@@ -52,12 +57,12 @@ export type AgentStats = {
 	agent: string;
 	rank: number;
 	runs: number;
-	/** Runs that finished normally for review or completion (done + eval). */
+	/** Runs that finished normally for review or completion (done + look). */
 	completed: number;
 	/** Runs that hit friction or failed to finish (retry + handoffs + parked). */
 	failed: number;
 	done: number;
-	eval: number;
+	look: number;
 	ask: number;
 	hold: number;
 	retry: number;
@@ -79,7 +84,7 @@ export type AgentStats = {
 
 const OUTCOME_XP: Record<RunOutcome, number> = {
 	done: 25,
-	eval: 20,
+	look: 20,
 	ask: 5,
 	hold: 5,
 	retry: -5,
@@ -185,8 +190,8 @@ function openReadable(dbPath: string): { db: DatabaseSync; hasRating: boolean } 
 }
 
 export function normalizeOutcome(value: string): RunOutcome {
-	const lower = value.trim().toLowerCase();
-	if ((RUN_OUTCOMES as readonly string[]).includes(lower)) return lower as RunOutcome;
+	const outcome = outcomeOf(value.trim().toLowerCase());
+	if (outcome !== undefined) return outcome;
 	throw new Error(`outcome must be one of ${RUN_OUTCOMES.join(", ")}`);
 }
 
@@ -371,7 +376,7 @@ function mapRow(r: RawRow): AgentRun {
 		model: r.model,
 		startedAt: r.started_at,
 		...(r.ended_at !== null ? { endedAt: r.ended_at } : {}),
-		outcome: (RUN_OUTCOMES as readonly string[]).includes(r.outcome) ? (r.outcome as RunOutcome) : "stopped",
+		outcome: outcomeOf(r.outcome) ?? "stopped",
 		switches: r.switches,
 		note: r.note,
 		...(rating ? { rating } : {}),
@@ -439,7 +444,7 @@ export function leaderboard(dbPath: string, opts: { sinceMs?: number; agents?: r
 					completed: 0,
 					failed: 0,
 					done: 0,
-					eval: 0,
+					look: 0,
 					ask: 0,
 					hold: 0,
 					retry: 0,
@@ -457,7 +462,7 @@ export function leaderboard(dbPath: string, opts: { sinceMs?: number; agents?: r
 				};
 				map.set(r.agent, s);
 			}
-			const outcome: RunOutcome = (RUN_OUTCOMES as readonly string[]).includes(r.outcome) ? (r.outcome as RunOutcome) : "stopped";
+			const outcome = outcomeOf(r.outcome) ?? "stopped";
 			const rating = r.rating && (RUN_RATINGS as readonly string[]).includes(r.rating) ? (r.rating as RunRating) : undefined;
 			const delta = runXp({ outcome, ...(rating ? { rating } : {}) });
 			s.runs++;
@@ -467,7 +472,7 @@ export function leaderboard(dbPath: string, opts: { sinceMs?: number; agents?: r
 			let isFailed = false;
 			switch (outcome) {
 				case "done": s.done++; s.completed++; isCompleted = true; break;
-				case "eval": s.eval++; s.completed++; isCompleted = true; break;
+				case "look": s.look++; s.completed++; isCompleted = true; break;
 				case "ask": s.ask++; break;
 				case "hold": s.hold++; break;
 				case "retry": s.retry++; s.failed++; isFailed = true; break;

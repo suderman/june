@@ -18,7 +18,7 @@ Item {
   property string harness: ""
   property real artSize: 28
   property string stamp: ""
-  property bool stateKey: ["TODO", "AUTO", "PROG", "EVAL", "HOLD", "DONE"].includes(stamp)
+  property bool stateKey: ["TODO", "AUTO", "PROG", "LOOK", "HOLD", "DONE"].includes(stamp)
   // An agent is at the row's task right now: its PROG key flashes (StateKey.qml).
   property bool working: false
   property string quote: ""

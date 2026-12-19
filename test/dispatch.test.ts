@@ -297,35 +297,35 @@ test("resume refuses a working or blocked linked agent, but allows idle and a re
 	assert.equal(f.runs.length, 2, "a replay still reaches org-edit to recover its saved result");
 });
 
-test("completion closes only June-created EVAL tasks, refuses stale states, and leaves DONE unchanged", async (t) => {
+test("completion closes only June-created LOOK tasks, refuses stale states, and leaves DONE unchanged", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
 	const parts = taskBody({ reason: "Alex asked for a lookup.", scope: "Check uptime.", checklist: ["Verify answer"] });
 	const queued = await f.dispatch.queue({ ...request, body: parts });
 	const original = await readFile(f.project, "utf8");
-	const evalText = original.replace("* AUTO Investigate", "* EVAL Investigate");
+	const evalText = original.replace("* AUTO Investigate", "* LOOK Investigate");
 	const calls: string[][] = [];
 	const dispatch = new Dispatch(new Org(f.root), f.config, async (args) => {
 		calls.push([...args]);
 		const text = await readFile(f.project, "utf8");
-		if (!text.includes("* EVAL Investigate")) throw new Error("Expected EVAL, found HOLD");
-		await writeFile(f.project, text.replace("* EVAL Investigate", "* DONE Investigate"));
+		if (!text.includes("* LOOK Investigate")) throw new Error("Expected LOOK, found HOLD");
+		await writeFile(f.project, text.replace("* LOOK Investigate", "* DONE Investigate"));
 		return "* DONE Investigate the flaky login test\n";
 	});
-	await assert.rejects(dispatch.complete(request.file, `id:${queued.id}`), /Expected EVAL, found AUTO/);
+	await assert.rejects(dispatch.complete(request.file, `id:${queued.id}`), /Expected LOOK, found AUTO/);
 	await writeFile(f.project, evalText);
 	const result = await dispatch.complete(request.file, request.title);
 	assert.equal(result.written, true);
 	assert.equal(result.id, queued.id);
-	assert.deepEqual(calls[0], ["org-edit", "todo", f.project, `id:${queued.id}`, "DONE", "--expect", "EVAL"]);
+	assert.deepEqual(calls[0], ["org-edit", "todo", f.project, `id:${queued.id}`, "DONE", "--expect", "LOOK"]);
 	const done = await readFile(f.project, "utf8");
-	assert.equal(done, evalText.replace("* EVAL Investigate", "* DONE Investigate"), "no unrelated content is changed");
+	assert.equal(done, evalText.replace("* LOOK Investigate", "* DONE Investigate"), "no unrelated content is changed");
 	assert.equal((await dispatch.complete(request.file, `id:${queued.id}`)).written, false);
 	assert.equal(calls.length, 1, "replay makes no second edit");
 	assert.equal(await readFile(f.project, "utf8"), done);
 	for (const state of ["PROG", "HOLD", "TODO"]) {
 		await writeFile(f.project, original.replace("* AUTO Investigate", `* ${state} Investigate`));
-		await assert.rejects(dispatch.complete(request.file, request.title), /Expected EVAL/);
+		await assert.rejects(dispatch.complete(request.file, request.title), /Expected LOOK/);
 	}
 	// A resume adds JUNE_REQUEST to Alex's task. That alone does not transfer ownership.
 	await writeFile(f.project, evalText.replace(/^Queued by June: .+\n/m, ""));
@@ -339,12 +339,12 @@ test("completion recognizes Org property spacing but still requires creation evi
 	const id = "11111111-2222-4333-8444-555555555555";
 	for (const spacing of [" ", "       ", "\t"]) {
 		for (const property of ["JUNE_REQUEST: inst:7", "PLAN_REQUEST: june-inst-3"]) {
-			const text = `* EVAL Reviewed task\n:PROPERTIES:\n:ID:${spacing}${id}${spacing}\n:${property.replace(": ", `:${spacing}`)}\n:END:\nQueued by June: Alex asked.\n\n** Outcome\nVerified.\n`;
+			const text = `* LOOK Reviewed task\n:PROPERTIES:\n:ID:${spacing}${id}${spacing}\n:${property.replace(": ", `:${spacing}`)}\n:END:\nQueued by June: Alex asked.\n\n** Outcome\nVerified.\n`;
 			await writeFile(f.project, text);
 			assert.deepEqual(await f.dispatch.complete(request.file, "Reviewed task"), { file: request.file, id, state: "DONE", written: true });
-			assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.project, `id:${id}`, "DONE", "--expect", "EVAL"]);
+			assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.project, `id:${id}`, "DONE", "--expect", "LOOK"]);
 			const calls = f.runs.length;
-			await writeFile(f.project, text.replace("* EVAL", "* DONE"));
+			await writeFile(f.project, text.replace("* LOOK", "* DONE"));
 			assert.equal((await f.dispatch.complete(request.file, `id:${id}`)).written, false);
 			assert.equal(f.runs.length, calls, "aligned DONE replay writes nothing");
 
@@ -366,7 +366,7 @@ test("completion recognizes Org property spacing but still requires creation evi
 test("completion reads creation properties only from the task's own drawer", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const base = "* EVAL Reviewed task\n:PROPERTIES:\n:ID:       resume123\n:JUNE_REQUEST: inst:7\n:END:\nNo ownership claim.\n";
+	const base = "* LOOK Reviewed task\n:PROPERTIES:\n:ID:       resume123\n:JUNE_REQUEST: inst:7\n:END:\nNo ownership claim.\n";
 	for (const unowned of [
 		base,
 		base.replace(":END:", ":JUNE_CREATED: no\n:END:"),
@@ -424,11 +424,11 @@ test("completion through installed org-edit writes CLOSED and refuses a concurre
 	const f = await fixture();
 	t.after(f.cleanup);
 	await f.dispatch.queue({ ...request, body: taskBody({ reason: "Alex asked.", scope: "Read only.", checklist: ["Verify"] }) });
-	const evalText = (await readFile(f.project, "utf8")).replace("* AUTO Investigate", "* EVAL Investigate");
+	const evalText = (await readFile(f.project, "utf8")).replace("* AUTO Investigate", "* LOOK Investigate");
 	await writeFile(f.project, evalText);
 	let race = false;
 	const dispatch = new Dispatch(new Org(f.root), f.config, async (args) => {
-		if (race) await writeFile(f.project, evalText.replace("* EVAL Investigate", "* HOLD Investigate"));
+		if (race) await writeFile(f.project, evalText.replace("* LOOK Investigate", "* HOLD Investigate"));
 		// Its own lock and state, never the live dispatcher's, which the timer holds every minute.
 		return execFileSync(args[0]!, args.slice(1), { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HC_TERMINAL_ID: undefined, XDG_RUNTIME_DIR: f.dir, XDG_STATE_HOME: join(f.dir, "state") } });
 	});
@@ -441,8 +441,8 @@ test("completion through installed org-edit writes CLOSED and refuses a concurre
 	assert.equal(await readFile(f.project, "utf8"), done);
 	await writeFile(f.project, evalText);
 	race = true;
-	await assert.rejects(dispatch.complete(request.file, request.title), /expected EVAL.*found HOLD/i);
-	assert.equal(await readFile(f.project, "utf8"), evalText.replace("* EVAL Investigate", "* HOLD Investigate"));
+	await assert.rejects(dispatch.complete(request.file, request.title), /expected LOOK.*found HOLD/i);
+	assert.equal(await readFile(f.project, "utf8"), evalText.replace("* LOOK Investigate", "* HOLD Investigate"));
 });
 
 test("org-dispatch itself sees the task June wrote", { skip: !hasDispatcher && "org-dispatch is not installed" }, async (t) => {
@@ -507,8 +507,8 @@ test("a plan is checked before org-dispatch plan sees it, and its tasks are June
 		if (argv[1] !== "plan") return "";
 		spec = JSON.parse(await readFile(argv[2]!, "utf8"));
 		const text = await readFile(f.project, "utf8");
-		// What org-dispatch plan writes, here with the first task already reviewed down to EVAL.
-		await writeFile(f.project, `${text}\n* EVAL Task a\n:PROPERTIES:\n:ID: ${ids[0]}\n:PLAN_REQUEST: june-inst-3\n:END:\n${planTask("a").body}\n`);
+		// What org-dispatch plan writes, here with the first task already reviewed down to LOOK.
+		await writeFile(f.project, `${text}\n* LOOK Task a\n:PROPERTIES:\n:ID: ${ids[0]}\n:PLAN_REQUEST: june-inst-3\n:END:\n${planTask("a").body}\n`);
 		return `could not read org-agenda-files; using the cache\n${JSON.stringify(ids.map((id) => ({ id, file: f.project })))}\n`;
 	});
 	const planned = await dispatch.plan({ ...plan, tasks: [planTask("a"), planTask("b", { depends: ["a", "id:22222222-0000-5000-a000-000000000009"], shareDir: true })] });
@@ -642,7 +642,7 @@ test("review tool forwards exact revision and scopes, maps human checks and refu
 	const f = await fixture();
 	t.after(f.cleanup);
 	const calls: string[][] = [];
-	const result = { id: "resume123", state: "EVAL", review: { phase: "human", review: "review123", commit: "a".repeat(40), round: 1, host: "kit", agent: "pi" } };
+	const result = { id: "resume123", state: "LOOK", review: { phase: "human", review: "review123", commit: "a".repeat(40), round: 1, host: "kit", agent: "pi" } };
 	const dispatch = new Dispatch(new Org(f.root), f.config, async (argv) => { calls.push([...argv]); return `Org log\n${JSON.stringify(result)}\n`; });
 	const request = { file: "work/studio/portal/portal.org", heading: "id:resume123", revision: "b".repeat(64), commit: "a".repeat(40) };
 	assert.deepEqual(await dispatch.review({ ...request, action: "start", authorization: "Alex delegated fixes.", permissions: "Local tests; no deployment.", checks: "Agent tests.", human: ["Phone"], agent: "pi" }), result);
@@ -801,12 +801,12 @@ test("scoped live-content approval crosses real resume and prompt rendering with
 	}
 	await writeFile(f.project, auto);
 	// A replay after work finishes cannot regrant AUTO or overwrite newer scope/history.
-	f.run(["org-edit", "todo", f.project, resume.heading, "EVAL"]);
+	f.run(["org-edit", "todo", f.project, resume.heading, "LOOK"]);
 	const evaluated = await readFile(f.project, "utf8");
 	await f.dispatch.resume({ ...resume, revision: "0".repeat(64) }, idleHerdr);
 	assert.equal(await readFile(f.project, "utf8"), evaluated);
 	// A fresh object/process preserves the grant for the same scope, with a fresh read.
-	await new Dispatch(new Org(f.root), f.config, async (argv) => f.run(argv)).resume({ ...resume, expected: "EVAL", liveContent: undefined, key: "inst:live2", revision: await f.revision() }, idleHerdr);
+	await new Dispatch(new Org(f.root), f.config, async (argv) => f.run(argv)).resume({ ...resume, expected: "LOOK", liveContent: undefined, key: "inst:live2", revision: await f.revision() }, idleHerdr);
 	assert.ok(render().includes(liveContent.target));
 	f.run(["org-edit", "todo", f.project, resume.heading, "HOLD"]);
 	await writeFile(f.project, (await readFile(f.project, "utf8")).replace("Split the three live tables", "Replace all live tables"));
@@ -895,7 +895,7 @@ test("explicit deployment approval crosses the real resume and dispatcher prompt
 	assert.match(prompt, /general =DEPLOY= flag is off/);
 	assert.match(prompt, /system-wide activation and installation are forbidden/i);
 	assert.doesNotMatch(prompt, /Deploying is allowed/);
-	assert.match(prompt, /Finish with EVAL/);
+	assert.match(prompt, /Finish with LOOK/);
 	assert.doesNotMatch(prompt, /\{\{[A-Z]+\}\}/);
 	for (const altered of [
 		queued.replace("Update the matched release.", "Update a different release."),
@@ -923,11 +923,11 @@ test("explicit deployment approval crosses the real resume and dispatcher prompt
 	emacs('(org-dispatch--claim (org-dispatch--task) nil nil)');
 	const claimed = await readFile(f.project, "utf8");
 	assert.doesNotMatch(claimed, /^:SCOPED_DEPLOY/m);
-	f.run(["org-edit", "todo", f.project, resume.heading, "EVAL"]);
+	f.run(["org-edit", "todo", f.project, resume.heading, "LOOK"]);
 	const evaluated = await readFile(f.project, "utf8");
 	await f.dispatch.resume({ ...resume, revision: "0".repeat(64) }, idleHerdr);
 	assert.equal(await readFile(f.project, "utf8"), evaluated, "replay cannot regrant permission");
-	await f.dispatch.resume({ ...resume, expected: "EVAL", deployment: undefined, key: "inst:plain-resume" }, idleHerdr);
+	await f.dispatch.resume({ ...resume, expected: "LOOK", deployment: undefined, key: "inst:plain-resume" }, idleHerdr);
 	assert.match(render(), /Do not deploy, activate, or install anything system-wide/);
 	assert.doesNotMatch(render(), /Scoped deployment authorization/);
 });
@@ -993,7 +993,7 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	await f.dispatch.resume(resume, idleHerdr);
 	assert.equal(await readFile(f.project, "utf8"), auto, "resume replay changes neither provenance nor history");
 	for (let round = 0; round < 2; round++) {
-		f.run(["org-edit", "todo", f.project, `id:${queued.id}`, "EVAL", "--expect", "AUTO"]);
+		f.run(["org-edit", "todo", f.project, `id:${queued.id}`, "LOOK", "--expect", "AUTO"]);
 		// A new Dispatch object has no creation history in memory; June's database has it.
 		const dispatch = new Dispatch(org, f.config, async (argv) => f.run(argv), undefined, undefined, new CreatedTasks(database));
 		assert.equal((await dispatch.complete(task.file, `id:${queued.id}`)).written, true);
@@ -1013,7 +1013,7 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	assert.equal(await readFile(f.project, "utf8"), before, "a reused task is left as it was");
 	f.run(["org-edit", "todo", f.project, "Existing thread", "HOLD", "--expect", "PROG"]);
 	await f.dispatch.resume({ ...resume, heading: "Existing thread", expected: "HOLD", key: "inst:alex" }, idleHerdr);
-	f.run(["org-edit", "todo", f.project, "Existing thread", "EVAL", "--expect", "AUTO"]);
+	f.run(["org-edit", "todo", f.project, "Existing thread", "LOOK", "--expect", "AUTO"]);
 	const mine = new Dispatch(org, f.config, async (argv) => f.run(argv), undefined, undefined, new CreatedTasks(database));
 	await assert.rejects(mine.complete(task.file, "Existing thread"), /only tasks she created/, "a reused task is not recorded as hers");
 	assert.equal((await mine.complete(task.file, `id:${queued.id}`)).written, false);
@@ -1032,11 +1032,11 @@ test("real review wrapper creates one isolated exact-hash task and refuses ordin
 	await writeFile(join(source, "source.txt"), "source stays\n");
 	git("add", "."); git("commit", "-m", "fixture");
 	const commit = git("rev-parse", "HEAD");
-	await writeFile(f.project, `* EVAL Build app\n:PROPERTIES:\n:ID: resume123\n:AGENT: pi\n:HOST: kit\n:DIR: ${source}\n:REVIEW: yes\n:DEPLOY: no\n:END:\nKeep scope.\n`);
+	await writeFile(f.project, `* LOOK Build app\n:PROPERTIES:\n:ID: resume123\n:AGENT: pi\n:HOST: kit\n:DIR: ${source}\n:REVIEW: yes\n:DEPLOY: no\n:END:\nKeep scope.\n`);
 	const start = { file: request.file, heading: "id:resume123", action: "start" as const, revision: await f.revision(), commit,
 		authorization: "Alex delegated bounded fixes and independent review.", permissions: "Local tests only; no deployment.", checks: "Agent checks requirements.", human: ["Phone"], agent: "pi" };
 	const first = await f.dispatch.review(start);
-	assert.equal(first.state, "EVAL");
+	assert.equal(first.state, "LOOK");
 	assert.equal(first.review.phase, "review");
 	const text = await readFile(f.project, "utf8");
 	assert.equal(text.match(/^\* AUTO Review /gm)?.length, 1);
@@ -1054,10 +1054,10 @@ test("real review wrapper creates one isolated exact-hash task and refuses ordin
 	assert.throws(() => f.run(["org-edit", "todo", f.project, "id:resume123", "DONE"]), /review contract/);
 	assert.equal(await readFile(f.project, "utf8"), text);
 	const reviewHeading = `id:${first.review.review}`;
-	const reviewAtEval = text.replace(/^\* AUTO Review /m, "* EVAL Review ");
+	const reviewAtEval = text.replace(/^\* AUTO Review /m, "* LOOK Review ");
 	await writeFile(f.project, reviewAtEval);
 	await assert.rejects(f.dispatch.complete(request.file, reviewHeading), /review contract/);
-	await assert.rejects(f.dispatch.resume({ file: request.file, heading: reviewHeading, expected: "EVAL", host: "kit", agent: "claude", note: "Bypass attempt.", key: "bypass" }, idleHerdr), /review contract/);
+	await assert.rejects(f.dispatch.resume({ file: request.file, heading: reviewHeading, expected: "LOOK", host: "kit", agent: "claude", note: "Bypass attempt.", key: "bypass" }, idleHerdr), /review contract/);
 	assert.equal(await readFile(f.project, "utf8"), reviewAtEval, "generic tools cannot close or reassign a linked review");
 	assert.equal(git("status", "--porcelain"), "");
 });
@@ -1300,9 +1300,9 @@ test("reassign changes only who runs a queued task: a future one cannot launch e
 test("resuming with a new agent replaces the whole worker list, so the dispatcher wakes that agent and starts it fresh", { skip: !hasEmacs }, async (t) => {
 	const f = await reassignFixture();
 	t.after(f.cleanup);
-	const original = removableTask("EVAL").replace(":AGENT: pi\n", ":AGENTS: pi pax\n:AGENT: pax\n");
+	const original = removableTask("LOOK").replace(":AGENT: pi\n", ":AGENTS: pi pax\n:AGENT: pax\n");
 	await writeFile(f.project, original);
-	const resume = { file: request.file, heading: "id:resume123", expected: "EVAL" as const, host: "kit" };
+	const resume = { file: request.file, heading: "id:resume123", expected: "LOOK" as const, host: "kit" };
 	const result = await f.dispatch.resume({ ...resume, agent: "pax", note: "Jon asked Pax to take over from pi.", key: "inst:handoff1" }, idleHerdr);
 	assert.deepEqual([result.written, result.agents], [true, ["pax"]], "the result names who will run it");
 	const changed = await readFile(f.project, "utf8");
@@ -1314,7 +1314,7 @@ test("resuming with a new agent replaces the whole worker list, so the dispatche
 		`(prin1 (mapcar (lambda (task) (plist-get task :roster)) (org-dispatch--tasks (list ${JSON.stringify(f.project)}))))`], f.options).trim();
 	assert.equal(roster, '(("pax"))');
 
-	await writeFile(f.project, removableTask("EVAL"));
+	await writeFile(f.project, removableTask("LOOK"));
 	const same = await f.dispatch.resume({ ...resume, agent: "pi", note: "Jon asked pi to continue.", key: "inst:handoff2" }, idleHerdr);
 	assert.deepEqual(same.agents, ["pi"]);
 	assert.doesNotMatch(await readFile(f.project, "utf8"), /^:JUNE_STOP_SESSIONS:/m, "the same agent may resume its own session");
@@ -1327,7 +1327,7 @@ test("reassign refuses claimed, active, remote, stale and unknown cases without 
 	for (const [text, error, extra] of [
 		[original.replace("* AUTO ", "* PROG "), /only an AUTO task/, {}],
 		[original.replace("* AUTO ", "* HOLD "), /only an AUTO task/, {}],
-		[original.replace("* AUTO ", "* EVAL "), /only an AUTO task/, {}],
+		[original.replace("* AUTO ", "* LOOK "), /only an AUTO task/, {}],
 		[original.replace(":ID: keep", ":ID: resume123"), /unique task ID/, {}],
 		[original.replace(":RETRY: 2", ":JUNE_STOP_REQUEST: pending"), /stop is pending/, {}],
 		[original.replace(":RETRY: 2", ":REVIEW_PARENT: a-parent"), /review contract/, {}],
@@ -1372,7 +1372,7 @@ esac
 test("real org-edit pauses AUTO in one save, preserves other edges and history, and replays without touching later work", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
 	t.after(f.cleanup);
-	for (const state of ["TODO", "EVAL", "HOLD", "AUTO"] as const) {
+	for (const state of ["TODO", "LOOK", "HOLD", "AUTO"] as const) {
 		await writeFile(f.project, removableTask(state));
 		const rev = await f.revision();
 		// Each fixture is a new request: the ledger remembers every key it applied.
@@ -1389,7 +1389,7 @@ test("real org-edit pauses AUTO in one save, preserves other edges and history, 
 		assert.ok(text.includes(removal.note), "correction is a new Dialog entry");
 		assert.ok(text.endsWith(removableTask().split("* TODO Keep")[1]!.replace(/^/, "* TODO Keep")), "prerequisites stay byte-for-byte");
 		// A replay of a successful edit must not pause a subsequently resumed task or rewrite its newer Dialog.
-		const later = text.replace(/^\* (?:TODO|EVAL|HOLD) /, "* AUTO ").replace("** Dialog\n", "** Dialog\n- Jon: New instruction.\n");
+		const later = text.replace(/^\* (?:TODO|LOOK|HOLD) /, "* AUTO ").replace("** Dialog\n", "** Dialog\n- Jon: New instruction.\n");
 		await writeFile(f.project, later);
 		assert.equal((await f.remove({ expected: state, revision: rev, key })).written, false);
 		assert.equal(await readFile(f.project, "utf8"), later);
@@ -1511,7 +1511,7 @@ esac
 	assert.ok(parked.includes("Keep this scope. Wait for Drop before making art."));
 	assert.ok(parked.includes("- Jon [2026-11-07 Sat 22:00] Wait for Drop.\n- Agent [2026-11-07 Sat 22:01] Paused for Drop."));
 	assert.equal(JSON.parse(await readFile(stateFile, "utf8")).status, "stopped");
-	for (const state of ["EVAL", "HOLD", "DONE", "TODO", "PROG", "AUTO"]) {
+	for (const state of ["LOOK", "HOLD", "DONE", "TODO", "PROG", "AUTO"]) {
 		assert.throws(() => execFileSync("bash", [fileURLToPath(new URL("../org/edit/org-edit", import.meta.url)), "todo", f.project, stopping.heading, state], {
 			...f.options, env: { ...f.options.env, HC_TERMINAL_ID: "t1", CLAUDECODE: "1" },
 		}), /task stop is pending or completed/);
@@ -1560,9 +1560,9 @@ test("resume refuses a note that hands the task to another clanker without passi
 		f.runs.push([...argv]);
 		return JSON.stringify({ id: "resume123", title: "Existing thread", host: "kit", written: true });
 	});
-	await writeFile(f.project, PROJECT.replace("* PROG Existing thread", "* EVAL Existing thread\n:PROPERTIES:\n:AGENT: pax\n:END:"));
+	await writeFile(f.project, PROJECT.replace("* PROG Existing thread", "* LOOK Existing thread\n:PROPERTIES:\n:AGENT: pax\n:END:"));
 	const herdr = new Herdr(f.config.herdr, async () => "{}");
-	const resume = { file: request.file, heading: "Existing thread", expected: "EVAL" as const, host: "kit" };
+	const resume = { file: request.file, heading: "Existing thread", expected: "LOOK" as const, host: "kit" };
 	const before = f.runs.length;
 	await assert.rejects(dispatch.resume({ ...resume, note: "Alex asked Biggs to take over the remaining work.", key: "inst:40" }, herdr),
 		/names Biggs, but the task runs as pax.*pass agent/);

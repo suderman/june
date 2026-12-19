@@ -70,11 +70,11 @@ export type Task = {
 	/** Why the dispatcher cannot run it as it stands. */
 	problem?: string;
 	depends?: string[];
-	/** Who reviews it at EVAL, as the dispatcher reads REVIEW (inherited from the file too): jon, agent, or none. */
+	/** Who reviews it at LOOK, as the dispatcher reads REVIEW (inherited from the file too): jon, agent, or none. */
 	review?: string;
 	/** The phase of its independent review loop (REVIEW_PHASE): review, fixes, human, or escalated; gone once accepted. */
 	reviewPhase?: string;
-	/** When it was put to the user: an EVAL with a question or a problem for them (ASKED). */
+	/** When it was put to the user: a LOOK with a question or a problem for them (ASKED). */
 	asked?: string;
 	/** In PROG only while an agent is at it: the state it had, and will again (LIVE_FROM, src/live.ts). */
 	liveFrom?: string;
@@ -126,9 +126,9 @@ export type Worker = AgentSummary & { /** The Org task it works on, by key. */ t
 
 /**
  * Something that needs the user, most urgent first: 1, a worker blocked on a permission or question dialog, which
- * only Herdr can answer; 2, a task newly in EVAL for them, until they have seen it: a question or a problem put to
+ * only Herdr can answer; 2, a task newly in LOOK for them, until they have seen it: a question or a problem put to
  * them (ASKED), or work ready for their review. HOLD is never a need: it means the task waits on something outside,
- * and the user has done what they can. EVAL that agents are reviewing is not theirs yet.
+ * and the user has done what they can. LOOK that agents are reviewing is not theirs yet.
  */
 export type Need = { level: 1 | 2; kind: "blocked" | "asks" | "review"; task?: string; worker?: { host: string; terminal: string }; since?: number };
 
@@ -141,7 +141,7 @@ export type Agents = {
 	needs: Need[];
 	/** AUTO tasks by start time, soonest first. */
 	queued: string[];
-	/** Tasks in EVAL that agents are reviewing: open independent reviews, the development tasks they review, and standing (REVIEW agent) reviews the dispatcher has yet to start or advance. */
+	/** Tasks in LOOK that agents are reviewing: open independent reviews, the development tasks they review, and standing (REVIEW agent) reviews the dispatcher has yet to start or advance. */
 	reviewing: string[];
 	/** Tasks a worker reported on in the last day, newest first, apart from those in needs. */
 	recent: string[];
@@ -393,7 +393,7 @@ export function sessionTasks(agenda: Pick<Agenda, "tasks">): Map<string, Task> {
 
 /**
  * Join live workers to their Org tasks and rank what needs the user. `seen` holds the review marks already seen
- * (reviewKey); a task in EVAL is a need until its mark is seen.
+ * (reviewKey); a task in LOOK is a need until its mark is seen.
  */
 export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hosts"]; agenda: Agenda; seen: ReadonlySet<string>; now?: number; user?: string }): Agents {
 	const { agenda, seen } = input;
@@ -411,7 +411,7 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	// A development task is under agent review while a review of it is still open; the review task itself is June's to advance.
 	const underReview = new Set(tasks.filter((t) => t.reviewParent && t.state !== "DONE").map((t) => t.reviewParent!));
 	const standing = (t: Task) => t.review === "agent" && [undefined, "review", "fixes"].includes(t.reviewPhase);
-	const reviewing = tasks.filter((t) => t.state === "EVAL" && t.asked === undefined &&
+	const reviewing = tasks.filter((t) => t.state === "LOOK" && t.asked === undefined &&
 		(t.reviewParent !== undefined || (t.id !== undefined && underReview.has(t.id)) || standing(t))).map((t) => t.key);
 	const agentReview = new Set(reviewing);
 	// A task whose session is working again is not waiting on the user, however it was answered: in June, or straight in
@@ -419,7 +419,7 @@ export function shapeAgents(input: { workers: AgentSummary[]; hosts: Agents["hos
 	const atWork = new Set(workers.filter((w) => w.status === "working" && w.taskKey).map((w) => w.taskKey!));
 	for (const task of tasks) {
 		if (seen.has(reviewKey(task)) || atWork.has(task.key)) continue;
-		if (task.state === "EVAL" && !agentReview.has(task.key))
+		if (task.state === "LOOK" && !agentReview.has(task.key))
 			needs.push({ level: 2, kind: task.asked !== undefined ? "asks" : "review", task: task.key, ...since(task) });
 		// The dispatcher's one HOLD for the user: a review that could not start for certain (HOLD with ASKED).
 		else if (task.state === "HOLD" && task.asked !== undefined) needs.push({ level: 2, kind: "asks", task: task.key, ...since(task) });
@@ -440,9 +440,9 @@ function since(task: Task): { since?: number } {
 	return task.headline?.at !== undefined && task.headline.state === task.state ? { since: task.headline.at } : {};
 }
 
-/** The mark that says the user has seen a task's review: a new report, a new question or a new trip to EVAL makes a new one. */
+/** The mark that says the user has seen a task's review: a new report, a new question or a new trip to LOOK makes a new one. */
 export function reviewKey(task: Task): string {
-	return `${task.key}@${task.headline?.state === "EVAL" ? (task.headline.at ?? "") : ""}${task.asked ? `@${task.asked}` : ""}`;
+	return `${task.key}@${task.headline?.state === "LOOK" ? (task.headline.at ?? "") : ""}${task.asked ? `@${task.asked}` : ""}`;
 }
 
 /** Review marks the user has seen, kept in the state directory so every device agrees. */
@@ -616,7 +616,7 @@ export class Boards {
 	/** Mark reviews seen, by task key; answers with the agents board they change. */
 	async seen(keys: readonly string[]): Promise<Held<Agents>> {
 		const agenda = (await this.agenda()).value;
-		const marks = keys.map((k) => agenda.tasks[k]).filter((t): t is Task => t?.state === "EVAL").map(reviewKey);
+		const marks = keys.map((k) => agenda.tasks[k]).filter((t): t is Task => t?.state === "LOOK").map(reviewKey);
 		if (marks.length > 0) {
 			this.#seen.add(marks);
 			this.#recompute();
@@ -1025,7 +1025,7 @@ export class Boards {
 	#recompute(before = this.revisions()): void {
 		if (!this.#agenda) return;
 		const agenda = this.#agenda.value;
-		const reviews = Object.values(agenda.tasks).filter((t) => t.state === "EVAL").map(reviewKey);
+		const reviews = Object.values(agenda.tasks).filter((t) => t.state === "LOOK").map(reviewKey);
 		if (!this.#seen.started) this.#seen.add(reviews);
 		else this.#seen.prune(new Set(reviews));
 		if (this.#workers) {

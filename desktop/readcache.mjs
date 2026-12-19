@@ -166,7 +166,7 @@ export function serialize(record) {
 export function parse(text, now) {
 	let record;
 	try {
-		record = JSON.parse(String(text).trim());
+		record = JSON.parse(String(text).trim().replace(/"EVAL"/g, '"LOOK"'));
 	} catch (e) {
 		return empty();
 	}

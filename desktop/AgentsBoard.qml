@@ -626,7 +626,7 @@ Item {
               first: index === 0
               selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "rev:" + index
               onSelectedChanged: if (selected) board.ensureVisible(revRow)
-              title: modelData.title; meta: modelData.who; stamp: "EVAL"
+              title: modelData.title; meta: modelData.who; stamp: "LOOK"
               onClicked: board.show(modelData.task, modelData.link ?? "")
             }
           }

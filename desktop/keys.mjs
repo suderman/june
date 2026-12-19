@@ -224,7 +224,7 @@ export function stepIsoDate(iso, days) {
 export const STATE_KEY_MAP = [
 	["TODO", "t"],
 	["AUTO", "a"],
-	["EVAL", "e"],
+	["LOOK", "e"],
 	["HOLD", "h"],
 	["DONE", "d"],
 	["CANCELLED", "c"],

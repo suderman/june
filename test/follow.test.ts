@@ -32,22 +32,22 @@ test("follow reports each transition once and stays quiet otherwise", () => {
 	assert.match(at("PROG", "PROG", 3 * min, "blocked").say ?? "", /blocked, waiting for a person/);
 	assert.equal(at("PROG", "blocked", 3 * min, "blocked").signal, "blocked", "still blocked is the same signal");
 	assert.equal(at("HOLD", "PROG").done, false);
-	assert.deepEqual([at("EVAL", "PROG").done, at("EVAL", "PROG").signal], [true, "EVAL"]);
+	assert.deepEqual([at("LOOK", "PROG").done, at("LOOK", "PROG").signal], [true, "LOOK"]);
 	assert.deepEqual([at("TODO", "PROG").done, at("TODO", "PROG").say], [true, undefined], "taken back is silent");
 	const gone = decide(input, { state: undefined, missing: true }, "PROG", min, FOLLOW_DEFAULTS);
 	assert.equal(gone.done, true);
 	assert.equal(decide(input, { state: "PROG", missing: false }, "PROG", 8 * 24 * 60 * min, FOLLOW_DEFAULTS).done, true, "follows expire");
 });
 
-test("a question at EVAL needs the user, an agent review stays quiet, and HOLD only waits outside", () => {
-	const at = (seen: { asked?: boolean; reviewing?: boolean }, state = "EVAL", last = "PROG") =>
+test("a question at LOOK needs the user, an agent review stays quiet, and HOLD only waits outside", () => {
+	const at = (seen: { asked?: boolean; reviewing?: boolean }, state = "LOOK", last = "PROG") =>
 		decide(input, { state, missing: false, file: "todo.org", ...seen }, last, 3 * min, FOLLOW_DEFAULTS);
 	const asks = at({ asked: true });
 	assert.deepEqual([asks.signal, asks.done], ["asks", false], "the follow goes on until the user answers and it runs again");
 	assert.match(asks.say ?? "", /with a question or a problem for /);
-	assert.equal(at({ asked: true }, "EVAL", "asks").signal, "asks", "still asking is the same signal");
+	assert.equal(at({ asked: true }, "LOOK", "asks").signal, "asks", "still asking is the same signal");
 	assert.deepEqual([at({ reviewing: true }).signal, at({ reviewing: true }).say, at({ reviewing: true }).done], ["reviewing", undefined, false]);
-	assert.deepEqual([at({}).signal, at({}).done], ["EVAL", true], "a finished review is reported and ends the follow");
+	assert.deepEqual([at({}).signal, at({}).done], ["LOOK", true], "a finished review is reported and ends the follow");
 	const hold = at({}, "HOLD");
 	assert.match(hold.say ?? "", /waiting on something outside/);
 	assert.doesNotMatch(hold.say ?? "", /question/);
@@ -59,24 +59,24 @@ test("Org reads the question, who reviews, and the review phase a follow needs",
 	const root = join(tmp.dir, "org");
 	await mkdir(root, { recursive: true });
 	await writeFile(join(root, "w.org"), `#+PROPERTY: REVIEW agent
-* EVAL Asked
+* LOOK Asked
 :PROPERTIES:
 :ID: 11111111-aaaa-4bbb-8ccc-000000000001
 :ASKED: [2026-11-20 Fri 12:00]
 :END:
-* EVAL Standing
+* LOOK Standing
 :PROPERTIES:
 :ID: 11111111-aaaa-4bbb-8ccc-000000000002
 :REVIEW_PHASE: review
 :REVIEW_ROUND: 1
 :REVIEW_TASK: 11111111-aaaa-4bbb-8ccc-000000000009
 :END:
-* EVAL Own
+* LOOK Own
 :PROPERTIES:
 :ID: 11111111-aaaa-4bbb-8ccc-000000000003
 :REVIEW: yes
 :END:
-* EVAL Older
+* LOOK Older
 :PROPERTIES:
 :ID: 11111111-aaaa-4bbb-8ccc-000000000004
 :DEV_REVIEW: {"phase":"fixes","review":"11111111-aaaa-4bbb-8ccc-000000000008"}
@@ -174,10 +174,10 @@ test("queueing and correcting a future start keeps one follow without starting t
 test("follow carries only the worker's own headline, verbatim in the model input and notice data", async (t) => {
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
 	for (const [state, headline, agent, byHeading] of [
-		["EVAL", "I checked it. Docs match!", "pi", false],
+		["LOOK", "I checked it. Docs match!", "pi", false],
 		["HOLD", "I'm stuck. Which copy do I keep?", "claude", false],
 		["DONE", "Fixed it, checks pass. Your turn!", undefined, true],
-		["EVAL", undefined, "pi", false],
+		["LOOK", undefined, "pi", false],
 		["PROG", "Old line, not a blocked-agent report.", "pi", false],
 	] as const) {
 		await t.test(`${state}, ${headline ? "headline" : "legacy"}${byHeading ? ", by heading" : ""}`, async (t) => {
@@ -231,19 +231,19 @@ test("a manually started worker finishes through org-edit and June hears its exa
 	await daemon.harness.commit((tx) => follow(tx, task, { id, title: "Manual check", host: "kit", queuedAt: Date.now() }, Number(daemon.root.id)), BG);
 	const at = Date.now() / 1000;
 	const script = join(import.meta.dirname, "../org/edit/org-edit");
-	const output = execFileSync("bash", [script, "todo", file, `id:${id}`, "EVAL", "--expect", "PROG", "--headline", headline], {
+	const output = execFileSync("bash", [script, "todo", file, `id:${id}`, "LOOK", "--expect", "PROG", "--headline", headline], {
 		encoding: "utf8",
 		// Its own lock and state, never the live dispatcher's, which the timer holds every minute.
 		env: { ...process.env, HC_TERMINAL_ID: undefined, XDG_RUNTIME_DIR: tmp.dir, XDG_STATE_HOME: join(tmp.dir, "state"), ORG_EDIT_EL: join(import.meta.dirname, "../org/edit/org-edit.el"), ORG_DISPATCH_EL: join(import.meta.dirname, "../org/dispatch/org-dispatch.el") },
 	});
-	assert.match(output, /EVAL Manual check/);
+	assert.match(output, /LOOK Manual check/);
 	const finished = await org.byId(id);
 	assert.equal(finished?.headline, headline);
 	// Logged in LOGBOOK, to the minute.
 	assert.ok(finished!.headlineAt! >= minute(at));
 	await until(async () => heard.includes(headline) && !(await daemon.status()).busy);
 	const report = (await daemon.root.context(BG)).entries.find((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "follow")!;
-	assert.deepEqual((report.data as { follow: unknown }).follow, { title: "Manual check", signal: "EVAL", headline, agent: "claude", session });
+	assert.deepEqual((report.data as { follow: unknown }).follow, { title: "Manual check", signal: "LOOK", headline, agent: "claude", session });
 	assert.match(await readFile(file, "utf8"), /:REVIEW: yes\n:DEPLOY: no/);
 });
 
@@ -287,7 +287,7 @@ test("June queues a plan, follows every task, and closing the first after review
 			const id = args[3]!.replace(/^id:/, "");
 			const name = Object.keys(ids).find((key) => ids[key] === id)!;
 			const title = spec!.tasks.find((task) => task.key === name)!.title;
-			await replaceFile(file, (await readFile(file, "utf8")).replace(`* EVAL ${title}`, `* DONE ${title}`));
+			await replaceFile(file, (await readFile(file, "utf8")).replace(`* LOOK ${title}`, `* DONE ${title}`));
 		}
 		return "";
 	}, { intervalMs: 40, launchMs: 300, maxMs: 3_600_000 });
@@ -304,7 +304,7 @@ test("June queues a plan, follows every task, and closing the first after review
 		const text = JSON.stringify(last.content);
 		if (last.role === "toolResult") return fauxAssistantMessage("Done.");
 		if (text.includes("launch plan")) return fauxAssistantMessage([fauxToolCall("org_queue_plan", plan)], { stopReason: "toolUse" });
-		const finished = /«(Build the scores API|Show scores on the site)».* is now EVAL/.exec(text);
+		const finished = /«(Build the scores API|Show scores on the site)».* is now LOOK/.exec(text);
 		if (finished) return fauxAssistantMessage([fauxToolCall("org_complete_task", { file: "work/studio/portal/portal.org", heading: finished[1] })], { stopReason: "toolUse" });
 		return fauxAssistantMessage("Noted.");
 	}));
@@ -321,17 +321,17 @@ test("June queues a plan, follows every task, and closing the first after review
 	assert.ok(runs.some((args) => args[0] === "systemctl"), "this host's dispatcher is started");
 	assert.equal((await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").length, 2, "every task is followed");
 
-	// The first task runs and reaches EVAL while the second waits, well past the launch clock, without a stall report.
+	// The first task runs and reaches LOOK while the second waits, well past the launch clock, without a stall report.
 	await setState("Build the scores API", "AUTO", "PROG");
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal((await reports()).length, 0, "waiting on a prerequisite is silent");
-	await setState("Build the scores API", "PROG", "EVAL");
+	await setState("Build the scores API", "PROG", "LOOK");
 	await until(async () => /^\* DONE Build the scores API/m.test(await readFile(file, "utf8")));
 	assert.ok(runs.some((args) => args[0] === "org-edit" && args.includes(`id:${ids.api}`)), "June closed her reviewed plan task");
 
 	// Now ready; the second task launches and finishes, and June closes it too.
 	await setState("Show scores on the site", "AUTO", "PROG");
-	await setState("Show scores on the site", "PROG", "EVAL");
+	await setState("Show scores on the site", "PROG", "LOOK");
 	await until(async () => /^\* DONE Show scores on the site/m.test(await readFile(file, "utf8")));
 	await until(async () => (await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").length === 0);
 	const said = await reports();
@@ -457,9 +457,9 @@ test("June follows a task she did not queue with timed updates until told to sto
 	await new Promise((r) => setTimeout(r, 400));
 	assert.equal((await reports()).length, stopped, "no updates after stopping");
 
-	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Refresh content", "* EVAL Refresh content"));
+	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Refresh content", "* LOOK Refresh content"));
 	await until(async () => (await reports()).length === stopped + 1, 5000);
-	assert.match((await reports()).at(-1)!, /«Refresh content» \(work.org\) you are following is now EVAL/);
+	assert.match((await reports()).at(-1)!, /«Refresh content» \(work.org\) you are following is now LOOK/);
 	await until(async () => (await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").length === 0);
 	assert.doesNotMatch(await readFile(file, "utf8"), /:ID:/, "following writes nothing to Org");
 });
@@ -536,11 +536,11 @@ test("june_improve writes the user's words, June's reading, and the transcript c
 	assert.equal(await readFile(file, "utf8"), queued, "refusals write no task");
 	assert.equal(kicks.filter((args) => args[0] === "systemctl").length, 1, "remote or invalid tasks do not kick the local dispatcher");
 
-	await replaceFile(file, queued.replace("* AUTO Let June", "* EVAL Let June"));
+	await replaceFile(file, queued.replace("* AUTO Let June", "* LOOK Let June"));
 	await until(async () => (await daemon.root.context(BG)).entries.some((e) => (e.data as { source?: string })?.source === "follow"));
 });
 
-test("June reads and closes her own reviewed EVAL task before reporting through the daemon", async (t) => {
+test("June reads and closes her own reviewed LOOK task before reporting through the daemon", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
@@ -556,7 +556,7 @@ test("June reads and closes her own reviewed EVAL task before reporting through 
 		if (args[0] === "org-edit" && args[1] === "queue-task") return edit(args, 60_000);
 		if (args[0] === "org-edit") {
 			edits.push([...args]);
-			await replaceFile(file, (await readFile(file, "utf8")).replace("* EVAL Check docs", "* DONE Check docs"));
+			await replaceFile(file, (await readFile(file, "utf8")).replace("* LOOK Check docs", "* DONE Check docs"));
 		}
 		return "";
 	}, {
@@ -582,18 +582,18 @@ test("June reads and closes her own reviewed EVAL task before reporting through 
 	const follows = async () =>
 		(await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input" && (e.data as { source?: string })?.source === "follow");
 
-	// The dispatcher launches it, then the agent finishes at EVAL.
+	// The dispatcher launches it, then the agent finishes at LOOK.
 	const text = await readFile(file, "utf8");
 	await replaceFile(file, text.replace("* AUTO Check docs", "* PROG Check docs"));
 	await new Promise((r) => setTimeout(r, 200));
 	assert.equal((await follows()).length, 0, "launch and work are silent");
 	assert.doesNotMatch(text, /^:REVIEW: no$/m, "review remains enabled by default");
-	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Check docs", "* EVAL Check docs") + "\n** Outcome\nDocs match the code. Verified by comparing the documented commands with their implementations.\n");
+	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Check docs", "* LOOK Check docs") + "\n** Outcome\nDocs match the code. Verified by comparing the documented commands with their implementations.\n");
 	await until(async () => (await follows()).length === 1);
-	assert.match(JSON.stringify((await follows())[0]!.data), /is now EVAL/);
+	assert.match(JSON.stringify((await follows())[0]!.data), /is now LOOK/);
 	await until(async () => !(await daemon.status()).busy && faux.state.callCount === 5);
 	assert.equal(edits.length, 1);
-	assert.deepEqual(edits[0]!.slice(4), ["DONE", "--expect", "EVAL"]);
+	assert.deepEqual(edits[0]!.slice(4), ["DONE", "--expect", "LOOK"]);
 	assert.match(await readFile(file, "utf8"), /^\* DONE Check docs/m);
 	await new Promise((r) => setTimeout(r, 200));
 	assert.equal((await follows()).length, 1, "reported once; the follow task ended");
@@ -601,7 +601,7 @@ test("June reads and closes her own reviewed EVAL task before reporting through 
 	assert.equal(inspection.tasks.filter((task) => task.record.kind === "june.follow").length, 0);
 });
 
-test("resuming after EVAL and HOLD follows each new run without duplicate reports", async (t) => {
+test("resuming after LOOK and HOLD follows each new run without duplicate reports", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
@@ -625,13 +625,13 @@ test("resuming after EVAL and HOLD follows each new run without duplicate report
 		return JSON.stringify({ id, title: "Check docs", host: "kit", written: true });
 	}, { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
 	const faux = fauxProvider();
-	const resume = (expected: "EVAL" | "HOLD") => fauxAssistantMessage([fauxToolCall("org_resume_task", {
+	const resume = (expected: "LOOK" | "HOLD") => fauxAssistantMessage([fauxToolCall("org_resume_task", {
 		file: "todo.org", heading: "Check docs", expected, host: "kit", note: "Alex asked for another pass.",
 	})], { stopReason: "toolUse" });
 	faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("org_queue_task", { file: "todo.org", title: "Check docs", reason: "Alex asked.", scope: "Check docs.", checklist: ["Compare"], host: "kit" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage("Queued."), fauxAssistantMessage("Ready for review."),
-		resume("EVAL"), fauxAssistantMessage("Resumed."), fauxAssistantMessage("The agent has a question."),
+		resume("LOOK"), fauxAssistantMessage("Resumed."), fauxAssistantMessage("The agent has a question."),
 		resume("HOLD"), fauxAssistantMessage("Resumed again."), fauxAssistantMessage("Finished."),
 	]);
 	const daemon = await openTestDaemon({ ...tmp, faux, config, extensions: [extension] });
@@ -639,7 +639,7 @@ test("resuming after EVAL and HOLD follows each new run without duplicate report
 	const reports = async () => (await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow");
 	await ask(tmp.paths.socket, "queue it");
 	const originalId = /^:ID: (.+)$/m.exec(await readFile(file, "utf8"))![1];
-	for (const [index, state] of ["EVAL", "HOLD", "DONE"].entries()) {
+	for (const [index, state] of ["LOOK", "HOLD", "DONE"].entries()) {
 		if (index > 0) await ask(tmp.paths.socket, "resume it");
 		const headline = ["First pass checked, ready for review.", "I need a decision on the second pass.", "Third pass fixed it, checks pass!"][index]!;
 		const current = (await readFile(file, "utf8")).replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/m, "");
@@ -667,7 +667,7 @@ test("review handoffs recover save-follow-kick failure, restart and re-review wi
 	await mkdir(root, { recursive: true });
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
 	const orgText = (parent: string, first: string, second = "TODO") => `* ${parent} Build\n:PROPERTIES:\n:ID: development01\n:DEV_REVIEW: fixture\n:END:\n* ${first} Review one\n:PROPERTIES:\n:ID: review0001\n:REVIEW_PARENT: development01\n:END:\n* ${second} Review two\n:PROPERTIES:\n:ID: review0002\n:REVIEW_PARENT: development01\n:END:\n`;
-	await writeFile(file, orgText("EVAL", "AUTO"));
+	await writeFile(file, orgText("LOOK", "AUTO"));
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
 	let kicks = 0;
 	const extension = createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async (args) => {
@@ -680,7 +680,7 @@ test("review handoffs recover save-follow-kick failure, restart and re-review wi
 		const fixes = args[2] === "advance";
 		if (fixes) await replaceFile(file, orgText("AUTO", "DONE"));
 		const second = spec.commit === "b".repeat(40);
-		return JSON.stringify({ id: "development01", state: fixes ? "AUTO" : "EVAL", review: {
+		return JSON.stringify({ id: "development01", state: fixes ? "AUTO" : "LOOK", review: {
 			phase: fixes ? "fixes" : "review", review: second ? "review0002" : "review0001", commit: spec.commit, round: second ? 2 : 1, host: "kit", agent: "pi",
 		} });
 	}, { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
@@ -699,15 +699,15 @@ test("review handoffs recover save-follow-kick failure, restart and re-review wi
 	await daemon.close();
 	daemon = await openTestDaemon({ ...tmp, faux, config, extensions: [extension] });
 	const reports = async () => (await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow");
-	await replaceFile(file, orgText("EVAL", "EVAL"));
+	await replaceFile(file, orgText("LOOK", "LOOK"));
 	await until(async () => (await reports()).length === 1 && !(await daemon.status()).busy);
 	assert.match(JSON.stringify((await reports())[0]!.data), /REVIEW_PHASE or REVIEW_PARENT/);
 	await ask(tmp.paths.socket, "return findings");
-	await replaceFile(file, orgText("EVAL", "DONE"));
+	await replaceFile(file, orgText("LOOK", "DONE"));
 	await until(async () => (await reports()).length === 2 && !(await daemon.status()).busy);
-	await replaceFile(file, orgText("EVAL", "DONE", "AUTO"));
+	await replaceFile(file, orgText("LOOK", "DONE", "AUTO"));
 	await ask(tmp.paths.socket, "review new revision");
-	await replaceFile(file, orgText("EVAL", "DONE", "EVAL"));
+	await replaceFile(file, orgText("LOOK", "DONE", "LOOK"));
 	await until(async () => (await reports()).length === 3 && !(await daemon.status()).busy);
 	await new Promise((resolve) => setTimeout(resolve, 150));
 	assert.equal((await reports()).length, 3);
@@ -853,10 +853,10 @@ test("restart keeps reported HOLD and blocked signals, then reports an offline c
 		});
 		assert.equal((await reports()).length, 1, "same signal after restart stays silent");
 		await daemon.close();
-		await replaceFile(file, (await readFile(file, "utf8")).replace(/^\* (HOLD|PROG)/, "* EVAL"));
+		await replaceFile(file, (await readFile(file, "utf8")).replace(/^\* (HOLD|PROG)/, "* LOOK"));
 		daemon = await openTestDaemon({ ...tmp, faux, extensions });
 		await until(async () => (await reports()).length === 2 && !(await daemon.status()).busy);
-		assert.match(JSON.stringify((await reports()).at(-1)!.data), /is now EVAL/);
+		assert.match(JSON.stringify((await reports()).at(-1)!.data), /is now LOOK/);
 		await daemon.close();
 		daemon = await openTestDaemon({ ...tmp, faux, extensions });
 		await new Promise((resolve) => setTimeout(resolve, 200));

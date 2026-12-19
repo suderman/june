@@ -248,7 +248,7 @@
     (let ((command-line-args-left (list test-stop-file (concat "id:" test-stop-id) "AUTO"
                                        "--expect" "HOLD" "--request" "new" "--host" "kit" "--agent" "pi" "--note" "Jon asked.")))
       (should-error (org-edit-todo)))
-    (let ((command-line-args-left (list test-stop-id "EVAL" "late result")))
+    (let ((command-line-args-left (list test-stop-id "LOOK" "late result")))
       (should-error (org-dispatch-finish)))
     (let ((command-line-args-left (list test-stop-id "+1d" "late retry")))
       (should-error (org-dispatch-retry)))
@@ -318,13 +318,13 @@
                  (lambda (_)
                    (org-dispatch--edit test-stop-file test-stop-id
                      (lambda ()
-                       (if (eq change 'state) (org-todo "EVAL")
+                       (if (eq change 'state) (org-todo "LOOK")
                          (org-dispatch--append "Notes" "- Jon: A concurrent instruction."))))
                    "interrupted")))
         (if (eq change 'state)
             (progn (should-error (test-stop))
                    (should (equal (plist-get (car (org-dispatch--states)) :status) "stopping"))
-                   (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "EVAL")))
+                   (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "LOOK")))
           (test-stop)
           (org-dispatch--edit test-stop-file test-stop-id
             (lambda () (should (string-search "- Jon: A concurrent instruction." (org-dispatch--subtree-text))))))))))
@@ -361,24 +361,24 @@
     (test-stop)
     (let ((process-environment (copy-sequence process-environment)))
       (setenv "HC_TERMINAL_ID" "t-exact")
-      (dolist (state '("EVAL" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
+      (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
         (should-error (test-stop-todo state)))
       ;; A new worker now owns the task. The old terminal cannot overwrite it.
       (let ((state (car (org-dispatch--states))))
         (org-dispatch--save-state (plist-put (plist-put state :status "running") :terminal "t-new")))
-      (dolist (state '("EVAL" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
+      (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
         (should-error (test-stop-todo state)))
       ;; The current worker can still report. Human hc shells and June's
       ;; daemon are not workers and retain state-edit authority too.
       (setenv "HC_TERMINAL_ID" "t-new")
-      (test-stop-todo "EVAL")
+      (test-stop-todo "LOOK")
       (setenv "PI_SESSION_ID" nil)
       (setenv "CLAUDECODE" nil)
       (setenv "HC_TERMINAL_ID" "t-human-shell")
       (test-stop-todo "HOLD")
       (setenv "HC_TERMINAL_ID" nil)
-      (test-stop-todo "EVAL")
-      (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "EVAL")))))
+      (test-stop-todo "LOOK")
+      (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "LOOK")))))
 
 (ert-deftest stop-crash-before-org-save-rejects-general-worker-state-writes ()
   (test-with-stop
@@ -386,7 +386,7 @@
     (let ((state (car (org-dispatch--states))))
       (org-dispatch--save-state (plist-put (plist-put state :status "stopping") :stop-request "test:crashed")))
     (setenv "HC_TERMINAL_ID" "t-exact")
-    (dolist (state '("EVAL" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
+    (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
       (should-error (test-stop-todo state)))
     (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "PROG"))
     (setenv "HC_TERMINAL_ID" nil)
@@ -411,7 +411,7 @@
       (should-error (test-stop-todo "AUTO"))
       (let ((process-environment (copy-sequence process-environment)))
         (setenv "HC_TERMINAL_ID" "t-exact")
-        (should-error (test-stop-todo "EVAL"))))
+        (should-error (test-stop-todo "LOOK"))))
     ;; Only stop keys and kills, never a prompt.
     (should-not (seq-find (lambda (args) (member (car args) '("send" "keys"))) test-stop-calls))
     (org-dispatch--edit test-stop-file test-stop-id

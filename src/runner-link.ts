@@ -315,7 +315,7 @@ export type OwnerDispatch = {
 	stop(request: { file: string; heading: string; revision: string; note: string; key: string }): Promise<unknown>;
 	reassign(request: { file: string; heading: string; revision: string; note: string; key: string; agents: readonly string[] }): Promise<unknown>;
 	reschedule(request: { file: string; heading: string; revision: string; note: string; key: string; scheduled: string }): Promise<unknown>;
-	removeDependencies(request: { file: string; heading: string; revision: string; note: string; key: string; expected: "TODO" | "EVAL" | "HOLD" | "AUTO"; remove: readonly string[] }): Promise<unknown>;
+	removeDependencies(request: { file: string; heading: string; revision: string; note: string; key: string; expected: "TODO" | "LOOK" | "HOLD" | "AUTO"; remove: readonly string[] }): Promise<unknown>;
 };
 
 /**
@@ -362,7 +362,7 @@ export function ownerCommands(options: { dispatch: OwnerDispatch; read(file: str
 				return options.dispatch.reschedule({ ...base, scheduled: text(request.scheduled, "scheduled", 40) });
 			case "remove-dependencies": {
 				const expected = taskState(request.expected as string | undefined);
-				if (expected !== "TODO" && expected !== "EVAL" && expected !== "HOLD" && expected !== "AUTO") throw new Error("expected must be TODO, EVAL, HOLD or AUTO");
+				if (expected !== "TODO" && expected !== "LOOK" && expected !== "HOLD" && expected !== "AUTO") throw new Error("expected must be TODO, LOOK, HOLD or AUTO");
 				return options.dispatch.removeDependencies({ ...base, expected, remove: list(request.remove, "remove") });
 			}
 		}

@@ -38,7 +38,7 @@ export type ViewItem =
 	| { kind: "shown"; id: string; files: { name: string; size: number; mimeType: string; language?: string }[]; private?: true }
 	/**
 	 * A worker's own report (Jon, 2026-11-05 and 2026-12-11): the one-line headline a dispatched worker left when its task
-	 * reached EVAL, DONE or HOLD, carried by a follow or watch notice. It shows even though the notice is June's private
+	 * reached LOOK, DONE or HOLD, carried by a follow or watch notice. It shows even though the notice is June's private
 	 * check, so the comic can bring the worker's clanker in to say it; `text` is the headline, exactly as the worker wrote
 	 * it. `harness` names the agent from the task's Herdr link (empty when none), `signal` the task's state.
 	 */

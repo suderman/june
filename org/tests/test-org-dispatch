@@ -281,48 +281,48 @@ check "claiming the next repeat clears its headline and stamp" bash -c "! grep -
 run finish 00000000-0000-0000-0000-000000000005 DONE "Still no change." --headline "Fresh check. Still no change!" >/dev/null
 check "the next repeat logs its own run" bash -c "[[ \$(grep -c '^- State \"DONE\"' '$repeat_file') -eq 2 ]] && grep -q 'p1\\].* Still no change\\.$' '$repeat_file'"
 out=$(run finish 00000000-0000-0000-0000-000000000006 DONE "Done." --headline "Done, checks pass!")
-check "finish turns DONE into EVAL when Jon reviews" has "$out" "is now EVAL"
-check "finish logs the worker's exact headline as the note of its EVAL" bash -c "grep -A1 '^- State \"EVAL\" *from \"PROG\" *\[[^]]*\] \\\\\\\\$' '$repeat_file' | grep -qx '  Done, checks pass!'"
+check "finish turns DONE into LOOK when Jon reviews" has "$out" "is now LOOK"
+check "finish logs the worker's exact headline as the note of its LOOK" bash -c "grep -A1 '^- State \"LOOK\" *from \"PROG\" *\[[^]]*\] \\\\\\\\$' '$repeat_file' | grep -qx '  Done, checks pass!'"
 check "finish puts the note in LOGBOOK as the worker's word" line "$repeat_file" '^- Agent \[[^]]*\]: Done\.$'
 check "finish keeps no report in the drawer" lacks "$(<"$repeat_file")" '^:\(HEADLINE[A-Z_]*\|DISPATCH_FINISH\):'
-check "the report is the newest entry, read back" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL Done, checks pass!$'
+check "the report is the newest entry, read back" has "$(report 00000000-0000-0000-0000-000000000006)" '^LOOK LOOK Done, checks pass!$'
 run finish 00000000-0000-0000-0000-000000000006 HOLD "Which copy should I keep?" --headline "I'm stuck. Which copy do I keep?" >/dev/null
 check "HOLD logs a fresh headline" has "$(report 00000000-0000-0000-0000-000000000006)" "^HOLD HOLD I'm stuck\. Which copy do I keep?$"
 check "HOLD keeps its question in LOGBOOK" line "$repeat_file" '^- Agent .*: Which copy should I keep?$'
-check "HOLD logs a second entry, keeping the first" bash -c "[[ \$(grep -c '^- State \"\(EVAL\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
-check "finish refuses a multiline headline" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline $'two\nlines')" '--headline needs one non-empty line'
-check "finish refuses an empty headline" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline '')" '--headline needs one non-empty line'
-check "finish refuses a headline it would have to trim" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline ' padded ')" '--headline needs one non-empty line'
-check "finish refuses a missing headline argument" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL note --headline)" '--headline needs one non-empty line'
-run finish 00000000-0000-0000-0000-000000000006 EVAL "Legacy finish, no headline." >/dev/null
-check "a finish without a headline leaves no current report" has "$(report 00000000-0000-0000-0000-000000000006)" "^EVAL HOLD I'm stuck"
-check "a finish to another state needs no entry to end the report" bash -c "[[ \$(grep -c '^- State \"\(EVAL\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
-check "finish drops :auto:" line "$repeat_file" "^\* EVAL Reviewed one-off :kit:$"
+check "HOLD logs a second entry, keeping the first" bash -c "[[ \$(grep -c '^- State \"\(LOOK\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
+check "finish refuses a multiline headline" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline $'two\nlines')" '--headline needs one non-empty line'
+check "finish refuses an empty headline" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline '')" '--headline needs one non-empty line'
+check "finish refuses a headline it would have to trim" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline ' padded ')" '--headline needs one non-empty line'
+check "finish refuses a missing headline argument" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline)" '--headline needs one non-empty line'
+run finish 00000000-0000-0000-0000-000000000006 LOOK "Legacy finish, no headline." >/dev/null
+check "a finish without a headline leaves no current report" has "$(report 00000000-0000-0000-0000-000000000006)" "^LOOK HOLD I'm stuck"
+check "a finish to another state needs no entry to end the report" bash -c "[[ \$(grep -c '^- State \"\(LOOK\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
+check "finish drops :auto:" line "$repeat_file" "^\* LOOK Reviewed one-off :kit:$"
 check "finish refuses HOLD without what it waits for" has "$(run finish 00000000-0000-0000-0000-000000000006 HOLD)" "HOLD needs what the task waits for"
 check "finish refuses ASK without a question" has "$(run finish 00000000-0000-0000-0000-000000000006 ASK)" "ASK needs the question for Jon"
-check "finish refuses AUTO" has "$(run finish 00000000-0000-0000-0000-000000000006 AUTO note)" "STATE must be EVAL, ASK, HOLD, or DONE"
-# ASK puts a question to Jon: EVAL, the question in LOGBOOK, an ASKED stamp; a later plain EVAL is ready for review.
+check "finish refuses AUTO" has "$(run finish 00000000-0000-0000-0000-000000000006 AUTO note)" "STATE must be LOOK, ASK, HOLD, or DONE"
+# ASK puts a question to Jon: LOOK, the question in LOGBOOK, an ASKED stamp; a later plain LOOK is ready for review.
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
 out=$(run finish 00000000-0000-0000-0000-000000000006 ASK "1. Keep the old copy?" --headline "Two copies; which do I keep?")
-check "ASK reports a question at EVAL" has "$out" "is now EVAL (asked)"
-check "ASK leaves the task at EVAL" line "$repeat_file" "^\* EVAL Reviewed one-off :kit:$"
+check "ASK reports a question at LOOK" has "$out" "is now LOOK (asked)"
+check "ASK leaves the task at LOOK" line "$repeat_file" "^\* LOOK Reviewed one-off :kit:$"
 check "ASK keeps its question in LOGBOOK" line "$repeat_file" '^- Agent .*: 1\. Keep the old copy?$'
 check "ASK stamps ASKED" line "$repeat_file" '^:ASKED: *\[20[0-9-]* [A-Za-z]* [0-9:]*\]$'
-check "ASK logs its headline at EVAL" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL Two copies; which do I keep?$'
+check "ASK logs its headline at LOOK" has "$(report 00000000-0000-0000-0000-000000000006)" '^LOOK LOOK Two copies; which do I keep?$'
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
   (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"PROG\")))" >/dev/null 2>&1
-check "leaving EVAL answers the question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
+check "leaving LOOK answers the question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
 run finish 00000000-0000-0000-0000-000000000006 ASK "Again?" >/dev/null
-run finish 00000000-0000-0000-0000-000000000006 EVAL "Done after all." >/dev/null
-check "a plain EVAL finish is ready for review, not a question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
-check "a plain EVAL after a headlined one logs an entry that ends the old report" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL -$'
-check "finish LOOK is EVAL by its other word" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK "Read it.")" "is now EVAL"
-# A resumed task the dispatcher gives up on comes back to EVAL with no headline: the last round's must not return.
-run finish 00000000-0000-0000-0000-000000000006 EVAL "Round one." --headline "Round one is ready." >/dev/null
+run finish 00000000-0000-0000-0000-000000000006 LOOK "Done after all." >/dev/null
+check "a plain LOOK finish is ready for review, not a question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
+check "a plain LOOK after a headlined one logs an entry that ends the old report" has "$(report 00000000-0000-0000-0000-000000000006)" '^LOOK LOOK -$'
+check "finish EVAL is LOOK by its old word" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL "Read it.")" "is now LOOK"
+# A resumed task the dispatcher gives up on comes back to LOOK with no headline: the last round's must not return.
+run finish 00000000-0000-0000-0000-000000000006 LOOK "Round one." --headline "Round one is ready." >/dev/null
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
-  (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"AUTO\") (org-todo \"PROG\") (org-todo \"EVAL\")))" >/dev/null 2>&1
-check "a give-up EVAL never brings back the last round's headline" has "$(report 00000000-0000-0000-0000-000000000006)" '^EVAL EVAL -$'
+  (org-dispatch--edit \"$repeat_file\" \"00000000-0000-0000-0000-000000000006\" (lambda () (org-todo \"AUTO\") (org-todo \"PROG\") (org-todo \"LOOK\")))" >/dev/null 2>&1
+check "a give-up LOOK never brings back the last round's headline" has "$(report 00000000-0000-0000-0000-000000000006)" '^LOOK LOOK -$'
 check "claims and resumes log nothing" lacks "$(<"$repeat_file")" 'State "\(AUTO\|PROG\)"'
 # A roster clanker's run signs its LOGBOOK entries with the card's name, not "Agent".
 mkdir -p "$XDG_STATE_HOME/org-dispatch"
@@ -337,7 +337,7 @@ emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "
 run finish 00000000-0000-0000-0000-000000000006 ASK "Which one?" >/dev/null
 check "a name the record cannot read falls back to Agent" line "$repeat_file" '^- Agent .*: Which one?$'
 rm -f "$XDG_STATE_HOME/org-dispatch/00000000-0000-0000-0000-000000000006.json"
-run finish 00000000-0000-0000-0000-000000000006 EVAL "Settled." >/dev/null
+run finish 00000000-0000-0000-0000-000000000006 LOOK "Settled." >/dev/null
 
 # Prompt: the retry rule appears only when Jon allowed a retry.
 render() {
@@ -354,7 +354,7 @@ check "the prompt omits retry at RETRY 0" lacks "$(render 0 '')" "org-dispatch r
 check "the prompt omits retry for a repeat" lacks "$(render 2 'SCHEDULED: <2026-10-15 Thu 04:30 +1d>\n')" "org-dispatch retry 0000"
 check "the prompt fills every placeholder" lacks "$(render 2 '')" "{{"
 check "the prompt asks for the worker's own headline" has "$(render 0 '')" 'one-line headline in your own voice'
-check "the prompt passes the headline on EVAL, ASK and HOLD" bash -c '[[ $(grep -c -- "org-dispatch finish .* --headline" <<<"$1") -eq 3 ]]' _ "$(render 0 '')"
+check "the prompt passes the headline on LOOK, ASK and HOLD" bash -c '[[ $(grep -c -- "org-dispatch finish .* --headline" <<<"$1") -eq 3 ]]' _ "$(render 0 '')"
 check "the prompt sends questions through ASK, not HOLD" has "$(render 0 '')" 'finish 00000000-0000-0000-0000-000000000007 ASK "question"'
 check "the prompt keeps HOLD for outside blockers" has "$(render 0 '')" 'HOLD means Jon has nothing to do yet'
 review_file="$ORG_DISPATCH_ROOT/agent-review.org"
@@ -426,7 +426,7 @@ check "herdr-link starts nothing for a live session" lacks "$calls" "^run "
 mkdir -p "$HOME/.pi/agent/sessions/x" "$HOME/org/work/suderman/june"
 printf '{"type":"session","cwd":"/tmp"}\n{"type":"session_info","name":"auto · Fix the thing"}\n' \
   >"$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl"
-printf '* EVAL Fix the thing\n:SESSIONS:\n- [[herdr:kit/pi:%s@w1:p1][pi@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
+printf '* LOOK Fix the thing\n:SESSIONS:\n- [[herdr:kit/pi:%s@w1:p1][pi@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
   >"$HOME/org/work/suderman/june/june.org"
 calls=$(FAKE_TERMINALS=$june_space link pi)
 check "herdr-link reopens pi in its project's space, labelled and parentless" has "$calls" \
@@ -448,7 +448,7 @@ check "herdr-link without a linking file opens without a space" lacks "$calls" "
 mkdir -p "$HOME/.claude/projects/x"
 printf '{"type":"user","cwd":"/tmp"}\n{"type":"custom-title","customTitle":"auto · Fix the thing"}\n' \
   >"$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
-printf '* EVAL Fix the thing\n:SESSIONS:\n- [[herdr:kit/claude:%s@t7][claude@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
+printf '* LOOK Fix the thing\n:SESSIONS:\n- [[herdr:kit/claude:%s@t7][claude@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
   >"$HOME/org/work/suderman/june/june.org"
 printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/claude-direct"
 chmod +x "$fixture/bin/claude-direct"
@@ -883,7 +883,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
        (org-dispatch--run-locked))
      (org-dispatch--edit (plist-get stuck :file) (plist-get stuck :id)
                          (lambda ()
-                           (should (equal (org-get-todo-state) "EVAL"))
+                           (should (equal (org-get-todo-state) "LOOK"))
                            (should (org-entry-get nil "ASKED"))
                            (should (string-search "runs in 2 terminals" (org-dispatch--subtree-text)))))
      (org-dispatch--edit other-file (plist-get other :id)
@@ -1008,7 +1008,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
        (should (= 3 (length (split-string message "\n"))))
        (should-not (string-search "Rules" message))
        (should (string-search "** Rules" brief))
-       (should (string-search "Finish with EVAL, never DONE." brief))
+       (should (string-search "Finish with LOOK, never DONE." brief))
        (should (string-search "org-dispatch finish 00000000-0000-0000-0000-000000000099 ASK" brief))
        (should-not (string-search "{{" brief))
        (should (equal (file-modes (expand-file-name "briefs/00000000-0000-0000-0000-000000000099.org" org-dispatch-state-dir)) #o600))
@@ -1549,8 +1549,8 @@ cat >"$fixture/launch-tests.el" <<'EOF'
        (org-dispatch--edit
         (plist-get task :file) (plist-get task :id)
         (lambda ()
-          ;; Something went wrong for Jon to look at: EVAL with ASKED, not HOLD.
-          (should (equal (org-get-todo-state) "EVAL"))
+          ;; Something went wrong for Jon to look at: LOOK with ASKED, not HOLD.
+          (should (equal (org-get-todo-state) "LOOK"))
           (should (org-entry-get nil "ASKED"))
           (should-not (org-get-tags nil t))
           ;; The chosen session is linked with its terminal, for hc read and a later resume.
@@ -1584,7 +1584,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
      (org-dispatch--edit
       (plist-get task :file) (plist-get task :id)
       (lambda ()
-        (should (equal (org-get-todo-state) "EVAL"))
+        (should (equal (org-get-todo-state) "LOOK"))
         (should-not (org-dispatch--sessions-bounds))
         (should (string-search "hc read t-new" (org-dispatch--subtree-text))))))))
 
@@ -1596,7 +1596,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
        (should-not (org-dispatch--states))
        (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                            (lambda ()
-                             (should (equal (org-get-todo-state) "EVAL"))
+                             (should (equal (org-get-todo-state) "LOOK"))
                              (should (org-entry-get nil "ASKED"))
                              (should-not (org-dispatch--sessions-bounds))
                              (should (string-search "claude-missing could not start" (org-dispatch--subtree-text))))))))
@@ -1662,7 +1662,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
        (org-dispatch--watch (car (org-dispatch--states)))
        (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                            (lambda ()
-                             (should (equal (org-get-todo-state) "EVAL"))
+                             (should (equal (org-get-todo-state) "LOOK"))
                              (should (org-entry-get nil "ASKED"))
                              (should-not (org-get-tags nil t))
                              (should (string-search "claude is no longer running in its hc terminal t-new"
@@ -1791,7 +1791,7 @@ When LOG is given, each invocation's arguments are appended there."
              (should-not (test-sent "nudge"))
              (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                  (lambda ()
-                                   (should (equal (org-get-todo-state) "EVAL"))
+                                   (should (equal (org-get-todo-state) "LOOK"))
                                    (should (org-entry-get nil "ASKED"))
                                    (should (string-search "no other account can continue it"
                                                           (buffer-substring-no-properties (point) (point-max)))))))))
@@ -1843,7 +1843,7 @@ esac
                ;; A fresh agent needs the rules, its permissions and how to finish.
                (let ((brief (test-brief (car (last argv)))))
                  (should (string-search "** Permissions" brief))
-                 (should (string-search (format "org-dispatch finish %s EVAL" (plist-get task :id)) brief)))
+                 (should (string-search (format "org-dispatch finish %s LOOK" (plist-get task :id)) brief)))
                (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                    (lambda ()
                                      (should (equal (org-get-todo-state) "PROG"))

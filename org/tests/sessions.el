@@ -33,8 +33,8 @@
                                (org-dispatch--add-session test-sessions-b)
                                (let ((org-log-into-drawer t))
                                  (goto-char (org-log-beginning t))
-                                 (insert "- State \"EVAL\"       from \"PROG\"       [2026-12-14 Mon 18:00]\n"))))))
-    (should (equal text (concat "* PROG A\n:PROPERTIES:\n:ID: a\n:END:\n:LOGBOOK:\n- State \"EVAL\"       from \"PROG\"       [2026-12-14 Mon 18:00]\n:END:\n:SESSIONS:\n"
+                                 (insert "- State \"LOOK\"       from \"PROG\"       [2026-12-14 Mon 18:00]\n"))))))
+    (should (equal text (concat "* PROG A\n:PROPERTIES:\n:ID: a\n:END:\n:LOGBOOK:\n- State \"LOOK\"       from \"PROG\"       [2026-12-14 Mon 18:00]\n:END:\n:SESSIONS:\n"
                                 test-sessions-a "\n" test-sessions-b "\n:END:\nBody.\n")))))
 
 (ert-deftest sessions-drawer-is-the-entrys-own-and-goes-whole ()

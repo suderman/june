@@ -7,7 +7,7 @@ import { SIGNALS, NEEDS_YOU } from "./strip.mjs";
 
 const MINUTE = 60000;
 // The Org state behind each follow signal (strip.mjs SIGNALS), for its transport key.
-const STATE_OF = { AUTO: "AUTO", waiting: "AUTO", scheduled: "AUTO", stalled: "AUTO", PROG: "PROG", blocked: "PROG", asks: "EVAL", reviewing: "EVAL", HOLD: "HOLD" };
+const STATE_OF = { AUTO: "AUTO", waiting: "AUTO", scheduled: "AUTO", stalled: "AUTO", PROG: "PROG", blocked: "PROG", asks: "LOOK", reviewing: "LOOK", HOLD: "HOLD" };
 
 const clip = (text, max) => {
 	const line = String(text || "").replace(/\s+/g, " ").trim();

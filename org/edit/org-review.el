@@ -26,10 +26,10 @@ prompt in every new snapshot, since it trusts only that exact repository root,
 and the dispatcher never answers a prompt.")
 
 (defun org-review--escalate ()
-  "Leave the development task with Jon: EVAL with ASKED, never HOLD,
+  "Leave the development task with Jon: LOOK with ASKED, never HOLD,
 which means waiting on something outside."
   (org-entry-put nil "ASKED" (org-dispatch--stamp))
-  (unless (equal (org-dispatch-heading-state) "EVAL") (org-todo "EVAL")))
+  (unless (equal (org-dispatch-heading-state) "LOOK") (org-todo "LOOK")))
 
 (defun org-review--json (value)
   (let ((json-encoding-pretty-print nil) (json-false :false) (json-null nil))
@@ -208,8 +208,8 @@ which means waiting on something outside."
     (if (and loop (equal commit (plist-get loop :commit)))
         loop
       (org-review--check-revision (plist-get spec :revision))
-      (unless (and (equal (org-dispatch-heading-state) "EVAL") (not (plist-get task :repeat)))
-        (error "start needs a one-off EVAL development task"))
+      (unless (and (equal (org-dispatch-heading-state) "LOOK") (not (plist-get task :repeat)))
+        (error "start needs a one-off LOOK development task"))
       (when (and loop (not (member (plist-get loop :phase) '("fixes" "human"))))
         (error "finish the current review before starting another revision"))
       (when (> round 3) (error "three review rounds used; ask Jon for a new decision"))
@@ -256,7 +256,7 @@ which means waiting on something outside."
         (goto-char (point-max))
         (unless (bolp) (insert "\n"))
         (unless (save-excursion (forward-line -1) (looking-at-p "^$")) (insert "\n"))
-        (insert (format "* AUTO %s\n:PROPERTIES:\n:ID: %s\n:HOST: %s\n:AGENT: %s\n:DIR: %s\n:JUNE_REQUEST: review-%s\n:REVIEW_PARENT: %s\n:REVIEW_COMMIT: %s\n:END:\nQueued by %s: Independent exact-revision review of [[id:%s][the development task]].\n\n** Scope\nReview commit =%s= in this private snapshot only. Read the whole development task and LOGBOOK for requirements, but do not modify its source checkout. This is a fresh reviewer session. Find and test defects; do not implement fixes, commit, push, activate, deploy, start services or commission work. Local verification and remote reads are allowed only within the contract below.\n\nPermissions: %s\n\nAgent checks: %s\n\nHuman checks remain with Jon: %s\n\nRecord exact commands, results, findings and what was tested with fakes versus for real in Outcome. Then run =org-edit review verdict %s id:%s '{\"commit\":\"%s\",\"verdict\":\"pass|fixes|blocked\",\"note\":\"specific findings and evidence\"}'=, choosing one verdict, and finish EVAL through org-dispatch. pass means all agent checks passed, never human acceptance. fixes means in-scope corrections for the original developer. blocked means missing permission, out-of-scope findings or an untestable requirement needing Jon. Never silently waive a required check.\n" title review host (plist-get loop :agent) snapshot review id commit org-review-author id commit (plist-get loop :permissions) (plist-get loop :checks)
+        (insert (format "* AUTO %s\n:PROPERTIES:\n:ID: %s\n:HOST: %s\n:AGENT: %s\n:DIR: %s\n:JUNE_REQUEST: review-%s\n:REVIEW_PARENT: %s\n:REVIEW_COMMIT: %s\n:END:\nQueued by %s: Independent exact-revision review of [[id:%s][the development task]].\n\n** Scope\nReview commit =%s= in this private snapshot only. Read the whole development task and LOGBOOK for requirements, but do not modify its source checkout. This is a fresh reviewer session. Find and test defects; do not implement fixes, commit, push, activate, deploy, start services or commission work. Local verification and remote reads are allowed only within the contract below.\n\nPermissions: %s\n\nAgent checks: %s\n\nHuman checks remain with Jon: %s\n\nRecord exact commands, results, findings and what was tested with fakes versus for real in Outcome. Then run =org-edit review verdict %s id:%s '{\"commit\":\"%s\",\"verdict\":\"pass|fixes|blocked\",\"note\":\"specific findings and evidence\"}'=, choosing one verdict, and finish LOOK through org-dispatch. pass means all agent checks passed, never human acceptance. fixes means in-scope corrections for the original developer. blocked means missing permission, out-of-scope findings or an untestable requirement needing Jon. Never silently waive a required check.\n" title review host (plist-get loop :agent) snapshot review id commit org-review-author id commit (plist-get loop :permissions) (plist-get loop :checks)
                         (if (plist-get loop :human) (string-join (plist-get loop :human) "; ") "none")
                         (shell-quote-argument buffer-file-name) review commit))
         (goto-char parent)
@@ -314,7 +314,7 @@ which means waiting on something outside."
     (if (not (equal (plist-get loop :phase) "review"))
         loop
       (org-review--check-revision (plist-get spec :revision))
-      (unless (equal (org-dispatch-heading-state) "EVAL") (error "development task must remain EVAL"))
+      (unless (equal (org-dispatch-heading-state) "LOOK") (error "development task must remain LOOK"))
       (let ((task (org-dispatch--task)))
         (unless (and (equal (plist-get task :agent) (plist-get loop :developer))
                      (equal (plist-get task :host) (plist-get loop :host))
@@ -327,8 +327,8 @@ which means waiting on something outside."
       (save-excursion
         (org-review--at (plist-get loop :review))
         (unless (and (equal (org-entry-get nil "REVIEW_PARENT") id)
-                     (equal (org-dispatch-heading-state) "EVAL"))
-          (error "linked reviewer is not ready at EVAL"))
+                     (equal (org-dispatch-heading-state) "LOOK"))
+          (error "linked reviewer is not ready at LOOK"))
         (org-review--settled)
         (setq result (or (org-review--result) (error "reviewer recorded no verdict")))
         (unless (equal (plist-get result :commit) commit) (error "reviewer verdict is stale"))
@@ -360,7 +360,7 @@ which means waiting on something outside."
                 (plist-get loop :review) (plist-get loop :round) commit (plist-get result :verdict)
                 (plist-get result :note) (plist-get loop :phase)
                 (pcase (plist-get loop :phase)
-                  ("fixes" "Original developer: address only these in-scope findings, read the full linked Outcome, verify, publish only if already permitted, and finish EVAL for a new exact revision review.")
+                  ("fixes" "Original developer: address only these in-scope findings, read the full linked Outcome, verify, publish only if already permitted, and finish LOOK for a new exact revision review.")
                   ("human" "Agent checks accepted; Jon's listed human checks are still required for this exact commit.")
                   ("escalated" "Jon's decision is needed. Do not restart the loop or commission more work without it.")
                   (_ "Agent checks accepted; no human checks remain in this contract."))
@@ -388,7 +388,7 @@ which means waiting on something outside."
       (error "checks must name the required human checks Jon explicitly accepted"))
     (when (not (seq-every-p (lambda (check) (member check (plist-get loop :accepted))) checks))
       (org-review--check-revision (plist-get spec :revision))
-      (unless (equal (org-dispatch-heading-state) "EVAL") (error "human acceptance needs EVAL"))
+      (unless (equal (org-dispatch-heading-state) "LOOK") (error "human acceptance needs LOOK"))
       (setq loop (plist-put loop :accepted (delete-dups (append (plist-get loop :accepted) checks))))
       (when (seq-every-p (lambda (check) (member check (plist-get loop :accepted))) (plist-get loop :human))
         (setq loop (plist-put loop :phase "accepted"))

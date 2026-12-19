@@ -29,7 +29,7 @@ export type OrgWorkOptions = {
 };
 
 type Thread = { state?: string; closed?: string; title: string; archived: boolean };
-const OPEN = new Set(["TODO", "AUTO", "PROG", "EVAL", "HOLD"]);
+const OPEN = new Set(["TODO", "AUTO", "PROG", "LOOK", "HOLD"]);
 
 /** Each folder under ROOT, with what the rules make of it. */
 export async function survey(options: OrgWorkOptions): Promise<Folder[]> {

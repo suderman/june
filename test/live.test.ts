@@ -132,7 +132,7 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	const edits = { live: async () => "ok", turn: async (t: Task, working: boolean) => { made.push(`${t.key}:${working ? "working" : "rest"}`); return "ok"; } };
 	const live = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
 	const at = async (seconds: number) => { now = seconds * 1000; await live.tick(); };
-	list = [task("eval", "EVAL"), task("done", "DONE"), task("auto", "AUTO"), task("loop", "EVAL", { devReview: true }), task("mirror", "TODO", { protected: true })];
+	list = [task("eval", "LOOK"), task("done", "DONE"), task("auto", "AUTO"), task("loop", "LOOK", { devReview: true }), task("mirror", "TODO", { protected: true })];
 	workers = list.map((t) => worker(t.key, "idle"));
 	await at(0);
 	// Words typed to the session: it works, and a moment later the task follows. The rest are not June's to move.
@@ -145,7 +145,7 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	await at(40);
 	assert.equal(made.length, 1, "asked once, until the agenda shows it");
 	// Its own dialog is still its turn; then it stops, with nothing said about the task.
-	list = [task("eval", "PROG", { liveFrom: "EVAL" })];
+	list = [task("eval", "PROG", { liveFrom: "LOOK" })];
 	workers = [worker("eval", "blocked")];
 	await at(100);
 	workers = [worker("eval", "idle")];
@@ -154,12 +154,12 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	assert.equal(made.length, 1);
 	await at(221);
 	assert.deepEqual(made.slice(1), ["eval:rest"]);
-	// The agent's own EVAL, and its last words after it: left alone, unless it goes on for minutes.
+	// The agent's own LOOK, and its last words after it: left alone, unless it goes on for minutes.
 	made.length = 0;
 	list = [task("eval", "PROG")];
 	workers = [worker("eval")];
 	await at(300);
-	list = [task("eval", "EVAL")];
+	list = [task("eval", "LOOK")];
 	await at(400);
 	await at(500);
 	assert.deepEqual(made, []);
@@ -167,28 +167,28 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	assert.deepEqual(made, ["eval:working"]);
 	// Finishing one task, a session linked from another too is at that one, still in the same turn.
 	made.length = 0;
-	list = [task("eval", "EVAL"), task("second", "EVAL")];
+	list = [task("eval", "LOOK"), task("second", "LOOK")];
 	workers = [worker("second")];
 	await at(583);
 	await at(604);
 	assert.deepEqual(made, []);
 	// A state set meanwhile by an org-edit that does not know LIVE_FROM is kept, and the note taken off.
 	made.length = 0;
-	list = [task("eval", "HOLD", { liveFrom: "EVAL" })];
+	list = [task("eval", "HOLD", { liveFrom: "LOOK" })];
 	workers = [worker("eval", "idle")];
 	await at(605);
 	await at(626);
 	assert.deepEqual(made, ["eval:rest"]);
 	// A session on a host out of reach cannot be seen to stop.
 	made.length = 0;
-	list = [task("far", "PROG", { liveFrom: "EVAL", sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] })];
+	list = [task("far", "PROG", { liveFrom: "LOOK", sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] })];
 	workers = [];
 	await at(700);
 	await at(800);
 	assert.deepEqual(made, []);
-	// A daemon started in the middle of a turn cannot tell an EVAL just set from one the turn began in.
+	// A daemon started in the middle of a turn cannot tell a LOOK just set from one the turn began in.
 	const later = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
-	list = [task("eval", "EVAL")];
+	list = [task("eval", "LOOK")];
 	workers = [worker("eval")];
 	now = 900_000; await later.tick();
 	now = 1_000_000; await later.tick();

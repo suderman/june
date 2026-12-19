@@ -202,7 +202,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 							completed: s.completed,
 							failed: s.failed,
 							done: s.done,
-							eval: s.eval,
+							look: s.look,
 							ask: s.ask,
 							hold: s.hold,
 							retry: s.retry,

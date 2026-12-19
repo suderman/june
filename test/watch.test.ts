@@ -89,12 +89,12 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	await new Promise((r) => setTimeout(r, 100));
 	assert.equal(notices.length, 0, "the first look raises nothing, not even an old DONE");
 
-	// One run reaches EVAL on kit while a new one on cog blocks: one notice carries both. They change before waking
+	// One run reaches LOOK on kit while a new one on cog blocks: one notice carries both. They change before waking
 	// hours, since one look reads kit and then cog and could otherwise see the second change without the first.
 	clock = new Date(2026, 9, 28, 4, 0).getTime();
 	await settled();
-	mine = "EVAL";
-	await write("EVAL", "PROG");
+	mine = "LOOK";
+	await write("LOOK", "PROG");
 	cog = [{ id: "task-build-0003", heading: "Fix the build", status: "running", started: 200, terminal: "t9" }];
 	blocked = true;
 	await until(async () => (await pending()) === 2);
@@ -102,13 +102,13 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	clock = new Date(2026, 9, 28, 12, 0).getTime();
 	await until(() => notices.length === 1);
 	assert.match(notices[0]!, /\[watch\] Dispatched tasks you did not queue changed/);
-	assert.match(notices[0]!, /«Ship the site» \(work\.org\) on kit is now EVAL/);
+	assert.match(notices[0]!, /«Ship the site» \(work\.org\) on kit is now LOOK/);
 	assert.match(notices[0]!, /«Fix the build» \(work\.org\) on cog has an agent blocked/);
 	assert.match(notices[0]!, /leave their states alone/);
 	assert.doesNotMatch(notices[0]!, /June's own/, "a task June follows is hers to report");
 
 	// The blocked one moves to HOLD within the gap: it waits, then goes once the gap has passed.
-	await write("EVAL", "HOLD");
+	await write("LOOK", "HOLD");
 	await until(async () => (await pending()) === 1);
 	await new Promise((r) => setTimeout(r, 100));
 	assert.equal(notices.length, 1, "nothing more inside the gap");
@@ -121,9 +121,9 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	clock = new Date(2026, 9, 28, 23, 0).getTime();
 	cog = [{ id: "task-build-0003", heading: "Fix the build", status: "running", started: 300, terminal: "t9" }];
 	blocked = false;
-	await write("EVAL", "PROG");
+	await write("LOOK", "PROG");
 	await until(async () => (await readFile(ledger, "utf8")).includes(":300"));
-	await write("EVAL", "DONE");
+	await write("LOOK", "DONE");
 	await until(async () => (await pending()) === 1);
 	await new Promise((r) => setTimeout(r, 100));
 	assert.equal(notices.length, 2, "not at 23:00");
@@ -146,11 +146,11 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	// org-dispatch drops a run's record as soon as its task leaves PROG; the watch still hears how it ended.
 	await writeFile(join(records, "task-tidy-0005.json"), JSON.stringify({ id: "task-tidy-0005", heading: "Tidy notes", status: "running", started: 600 }));
 	await until(async () => (await readFile(ledger, "utf8")).includes("kit:task-tidy-0005:600"));
-	tidy = "EVAL";
-	replace(tasks, text("EVAL", "DONE"));
+	tidy = "LOOK";
+	replace(tasks, text("LOOK", "DONE"));
 	rmSync(join(records, "task-tidy-0005.json"));
 	await until(() => notices.length === 4);
-	assert.match(notices[3]!, /«Tidy notes» \(work\.org\) on kit is now EVAL/);
+	assert.match(notices[3]!, /«Tidy notes» \(work\.org\) on kit is now LOOK/);
 	await until(async () => !(await readFile(ledger, "utf8")).includes("task-tidy-0005"));
 });
 
@@ -163,12 +163,12 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	await mkdir(records, { recursive: true });
 	const file = join(org, "work.org");
 	const ids = ["task-fresh-0001", "task-none-0002", "task-old-0003", "task-state-0004", "task-unbound-0005"];
-	const fresh = { line: "I checked it.  Docs match!", state: "EVAL", at: 6060 };
-	const stale = { line: "Old run, do not quote me.", state: "EVAL", at: 3000 };
+	const fresh = { line: "I checked it.  Docs match!", state: "LOOK", at: 6060 };
+	const stale = { line: "Old run, do not quote me.", state: "LOOK", at: 3000 };
 	const wrongState = { line: "Old HOLD, not DONE.", state: "HOLD", at: 6060 };
 	const unbound = { line: "No freshness data, do not quote me." };
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
-	const text = (state: string, first = fresh) => [task(state, "Fresh", ids[0]!, first), `** Sessions\n- [[herdr:kit/pi:${session}][worker]]\n`, task(state, "Legacy", ids[1]!), task(state, "Old run", ids[2]!, stale), task(state === "EVAL" ? "DONE" : state, "Old state", ids[3]!, wrongState), task(state, "Unbound", ids[4]!, unbound)].join("\n");
+	const text = (state: string, first = fresh) => [task(state, "Fresh", ids[0]!, first), `** Sessions\n- [[herdr:kit/pi:${session}][worker]]\n`, task(state, "Legacy", ids[1]!), task(state, "Old run", ids[2]!, stale), task(state === "LOOK" ? "DONE" : state, "Old state", ids[3]!, wrongState), task(state, "Unbound", ids[4]!, unbound)].join("\n");
 	await writeFile(file, text("PROG", { ...fresh, at: 5400 }));
 	for (const id of ids) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
 	let clock = new Date(2026, 10, 5, 23).getTime();
@@ -180,7 +180,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	t.after(async () => { await daemon.close(); await tmp.cleanup(); });
 	const ledger = join(tmp.paths.state, "watch.json");
 	await until(async () => (await readFile(ledger, "utf8").catch(() => "")).includes(ids[0]!));
-	replace(file, text("EVAL"));
+	replace(file, text("LOOK"));
 	await until(async () => Object.keys(JSON.parse(await readFile(ledger, "utf8")).pending).length === ids.length);
 	assert.equal(heard.length, 0, "the existing waking-hours gate still applies");
 	clock = new Date(2026, 10, 6, 5, 30).getTime();
@@ -188,12 +188,12 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	assert.ok(heard[0]!.includes(fresh.line));
 	for (const line of [stale.line, wrongState.line, unbound.line]) assert.ok(!heard[0]!.includes(line));
 	const reports = async () => (await daemon.root.context(BG)).entries.filter((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "watch");
-	assert.deepEqual((await reports())[0]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui", watch: [{ title: "Fresh", signal: "EVAL", headline: fresh.line, agent: "pi", session }] });
+	assert.deepEqual((await reports())[0]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui", watch: [{ title: "Fresh", signal: "LOOK", headline: fresh.line, agent: "pi", session }] });
 
 	// Clearing and restoring an old line does not make it new on the next state change.
 	replace(file, text("PROG").replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/gm, ""));
 	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:6000`]?.signal === "PROG");
-	replace(file, text("EVAL"));
+	replace(file, text("LOOK"));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 2 && !(await daemon.status()).busy);
 	assert.ok(!heard[1]!.includes(fresh.line));
@@ -209,7 +209,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	// The worker may freshly author the same words on a later run.
 	replace(file, text("PROG"));
 	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:12000`]?.signal === "PROG");
-	replace(file, text("EVAL", { ...fresh, at: 12060 }));
+	replace(file, text("LOOK", { ...fresh, at: 12060 }));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 4 && !(await daemon.status()).busy);
 	assert.ok(heard[3]!.includes(fresh.line));
@@ -217,7 +217,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 });
 
 test("a delayed watch report keeps its old state news but drops a headline after resume or repeat", async (t) => {
-	for (const state of ["PROG", "AUTO", "EVAL"]) await t.test(state, async (t) => {
+	for (const state of ["PROG", "AUTO", "LOOK"]) await t.test(state, async (t) => {
 		const tmp = await tempDir();
 		const org = join(tmp.dir, "org");
 		const home = join(tmp.dir, "home");
@@ -228,7 +228,7 @@ test("a delayed watch report keeps its old state news but drops a headline after
 		const id = "task-delay-0001";
 		const record = join(records, `${id}.json`);
 		const line = "This was the previous round's headline.";
-		const text = (state: string, at: number) => task(state, "Delayed", id, { line, state: "EVAL", at });
+		const text = (state: string, at: number) => task(state, "Delayed", id, { line, state: "LOOK", at });
 		await writeFile(file, text("PROG", 5400));
 		await writeFile(record, JSON.stringify({ id, status: "running", started: 6000 }));
 		let clock = new Date(2026, 10, 5, 23).getTime();
@@ -240,16 +240,16 @@ test("a delayed watch report keeps its old state news but drops a headline after
 		const ledger = join(tmp.paths.state, "watch.json");
 		await until(async () => (await readFile(ledger, "utf8").catch(() => "")).includes(id));
 		// Exercise the last read after the dispatcher removes the run record.
-		replace(file, text("EVAL", 6060));
+		replace(file, text("LOOK", 6060));
 		rmSync(record);
 		await until(async () => Object.keys(JSON.parse(await readFile(ledger, "utf8")).pending).length === 1);
-		assert.deepEqual(JSON.parse(await readFile(ledger, "utf8")).pending[`kit:${id}:6000`].report, { title: "Delayed", signal: "EVAL", headline: line });
+		assert.deepEqual(JSON.parse(await readFile(ledger, "utf8")).pending[`kit:${id}:6000`].report, { title: "Delayed", signal: "LOOK", headline: line });
 		replace(file, text(state, 6060));
 		writeFileSync(record, JSON.stringify({ id, status: "running", started: 12000 }));
 		await until(async () => (await readFile(ledger, "utf8")).includes(`kit:${id}:12000`));
 		clock = new Date(2026, 10, 6, 5, 30).getTime();
 		await until(async () => heard.length === 1 && !(await daemon.status()).busy);
-		assert.match(heard[0]!, /«Delayed».*is now EVAL/);
+		assert.match(heard[0]!, /«Delayed».*is now LOOK/);
 		assert.ok(!heard[0]!.includes(line));
 		const entry = (await daemon.root.context(BG)).entries.find((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "watch")!;
 		assert.ok(!("watch" in (entry.data as object)), "no structured headline survives either");
@@ -368,7 +368,7 @@ test("a task missing for one look keeps its news; only a second miss in a row ma
 	faux.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("noted")));
 	const daemon = await openTestDaemon({ ...tmp, faux });
 	// What each look finds: undefined is a moment when the file is being saved, or the task is really gone.
-	const looks: (string | undefined)[] = ["PROG", "EVAL", undefined, "EVAL", undefined, undefined, "EVAL"];
+	const looks: (string | undefined)[] = ["PROG", "LOOK", undefined, "LOOK", undefined, undefined, "LOOK"];
 	let reads = 0;
 	// A minute a poll: notices are keyed by their poll's time.
 	let minute = 0;
@@ -399,29 +399,29 @@ test("a task missing for one look keeps its news; only a second miss in a row ma
 	await look(2);
 	await until(async () => (await notices()) === 1);
 	await look(3);
-	assert.deepEqual([(await run()).signal, (await run()).missed], ["EVAL", true], "one miss keeps what was seen");
+	assert.deepEqual([(await run()).signal, (await run()).missed], ["LOOK", true], "one miss keeps what was seen");
 	await look(4);
 	assert.equal((await run()).missed, undefined);
-	assert.equal(await notices(), 1, "EVAL is not told again when the task reappears");
+	assert.equal(await notices(), 1, "LOOK is not told again when the task reappears");
 	await look(5);
 	await look(6);
 	assert.equal((await run()).signal, "missing", "a second miss in a row confirms it");
 	await look(7);
 	await until(async () => (await notices()) === 2);
-	assert.equal(await notices(), 2, "a task that was really gone and comes back at EVAL is news again");
+	assert.equal(await notices(), 2, "a task that was really gone and comes back at LOOK is news again");
 });
 
 test("the notice names each task once, with where it lives and what it needs", () => {
 	const text = message([
-		{ signal: "EVAL", title: "Ship", host: "kit", file: "work/a.org" },
+		{ signal: "LOOK", title: "Ship", host: "kit", file: "work/a.org" },
 		{ signal: "missing", title: "Gone", host: "cog" },
 	]);
-	assert.match(text, /- «Ship» \(work\/a\.org\) on kit is now EVAL, ready for review\.\n- «Gone» on cog is missing\./);
+	assert.match(text, /- «Ship» \(work\/a\.org\) on kit is now LOOK, ready for review\.\n- «Gone» on cog is missing\./);
 });
 
 test("the watch says a question needs the user and HOLD does not", () => {
 	const text = message([{ title: "Fix the build", host: "kit", signal: "asks" }, { title: "Renew the cert", host: "kit", signal: "HOLD" }] as never);
-	assert.match(text, /«Fix the build» on kit is at EVAL with a question or a problem for them/);
+	assert.match(text, /«Fix the build» on kit is at LOOK with a question or a problem for them/);
 	assert.match(text, /«Renew the cert» on kit is on HOLD, waiting on something outside; nothing for them to do yet/);
 });
 
@@ -437,10 +437,10 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 	const id2 = "task-fast-0002";
 	const nowSec = Date.now() / 1000;
 	const render = (s1: string, s2: string) => [
-		task(s1, "Followed task", id1, s1 === "EVAL" ? { line: "Done by wrench.", state: "EVAL", at: Math.floor(nowSec) + 1 } : undefined),
-		task(s2, "Fast task", id2, s2 === "EVAL" ? { line: "Quick fix.", state: "EVAL", at: Math.floor(nowSec) + 1 } : undefined),
+		task(s1, "Followed task", id1, s1 === "LOOK" ? { line: "Done by wrench.", state: "LOOK", at: Math.floor(nowSec) + 1 } : undefined),
+		task(s2, "Fast task", id2, s2 === "LOOK" ? { line: "Quick fix.", state: "LOOK", at: Math.floor(nowSec) + 1 } : undefined),
 	].join("\n");
-	await writeFile(file, render("PROG", "EVAL"));
+	await writeFile(file, render("PROG", "LOOK"));
 	await writeFile(join(records, `${id1}.json`), JSON.stringify({ id: id1, heading: "Followed task", status: "running", started: nowSec }));
 	let polls = 0;
 	const followTask = createFollowTask(new Org(orgDir), new Herdr(testConfig(tmp.dir).herdr, async () => "{}"), { intervalMs: 30, launchMs: 60_000, maxMs: 3_600_000 });
@@ -467,8 +467,8 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 	};
 	await waitPolls(2);
 
-	// 1. Followed task reaches EVAL and org-dispatch removes its run record; follow reports it and becomes terminal.
-	replace(file, render("EVAL", "EVAL"));
+	// 1. Followed task reaches LOOK and org-dispatch removes its run record; follow reports it and becomes terminal.
+	replace(file, render("LOOK", "LOOK"));
 	rmSync(join(records, `${id1}.json`));
 	await until(async () => (await entriesBySource("follow")).length === 1 && !(await daemon.status()).busy);
 	await until(async () => (await daemon.harness.inspect(BG)).tasks.filter((t) => t.record.kind === "june.follow").length === 0);
@@ -484,10 +484,10 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 
 	// 3. Later manual resume on id1 (started after the follow ended): watch DOES report it.
 	const manualStart = Date.now() / 1000 + 60;
-	replace(file, render("PROG", "EVAL"));
+	replace(file, render("PROG", "LOOK"));
 	await writeFile(join(records, `${id1}.json`), JSON.stringify({ id: id1, heading: "Followed task", status: "running", started: manualStart }));
 	await until(async () => (await readFile(ledger, "utf8")).includes(`kit:${id1}:${manualStart}`));
-	replace(file, render("DONE", "EVAL"));
+	replace(file, render("DONE", "LOOK"));
 	rmSync(join(records, `${id1}.json`));
 	await until(async () => (await entriesBySource("watch")).length === 1 && !(await daemon.status()).busy);
 	const watchNotice = (await entriesBySource("watch"))[0]!;
@@ -531,12 +531,33 @@ test("with June's open items on, news reaches her at night, held so her answer a
 	t.after(() => daemon.close());
 	const ledger = join(tmp.paths.state, "watch.json");
 	await until(async () => (await readFile(ledger, "utf8").catch(() => "")).includes("task-ship-0001"));
-	replace(tasks, task("EVAL", "Ship the site", "task-ship-0001"));
+	replace(tasks, task("LOOK", "Ship the site", "task-ship-0001"));
 	await until(() => notices.length === 1, 10_000);
-	assert.match(notices[0]!, /«Ship the site» \(work\.org\) on kit is now EVAL/, "at 02:00, not held for waking hours");
+	assert.match(notices[0]!, /«Ship the site» \(work\.org\) on kit is now LOOK/, "at 02:00, not held for waking hours");
 	assert.match(notices[0]!, /It is night and Alex is asleep/);
 	const entries = await daemon.root.entries({ kinds: ["june.input"] } as never, 50, undefined, BG);
 	const input = (entries.items as unknown as { data?: { source?: string; held?: boolean; surface?: string } }[]).find((e) => e.data?.source === "watch");
 	assert.equal(input?.data?.held, true);
 	assert.equal(input?.data?.surface, undefined, "no surface, so her answer alerts nothing");
+});
+
+test("a ledger from when LOOK was EVAL brings no news of a task still in review", async (t) => {
+	const tmp = await tempDir();
+	const org = join(tmp.dir, "org");
+	const home = join(tmp.dir, "home");
+	const records = join(home, ".local/state/org-dispatch");
+	await mkdir(org);
+	await mkdir(records, { recursive: true });
+	await mkdir(tmp.paths.state, { recursive: true });
+	await writeFile(join(org, "work.org"), [task("LOOK", "Still in review", "task-same-0001"), task("LOOK", "Just in", "task-news-0002")].join("\n"));
+	for (const id of ["task-same-0001", "task-news-0002"]) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
+	const ledger = join(tmp.paths.state, "watch.json");
+	const seen = (signal: string, title: string) => ({ signal, title, host: "kit", file: "work.org" });
+	await writeFile(ledger, JSON.stringify({ runs: { "kit:task-same-0001:6000": seen("EVAL", "Still in review"), "kit:task-news-0002:6000": seen("PROG", "Just in") }, pending: {}, notified: 0, hosts: ["kit"] }));
+	const clock = new Date(2026, 10, 5, 23).getTime();
+	const daemon = await openTestDaemon({ ...tmp, faux: fauxProvider(), config: { dispatch: { hosts: ["kit"] }, watch: { enabled: true, gapMinutes: 1 } }, watchClock: { now: () => new Date(clock), tickMs: 20, home, run: async () => "" } });
+	t.after(async () => { await daemon.close(); await tmp.cleanup(); });
+	const pending = async () => Object.keys(JSON.parse(await readFile(ledger, "utf8")).pending);
+	await until(async () => (await pending()).length > 0);
+	assert.deepEqual(await pending(), ["kit:task-news-0002:6000"]);
 });

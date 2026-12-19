@@ -13,9 +13,9 @@ import { HARNESSES, HARNESS_ALIASES } from "./shared/harnesses.mjs";
  */
 export const CLANKER_STATES = {
 	idle: { meaning: "hovering, attentive; the fallback for any state without art", marks: [], sound: "beep" },
-	reporting: { meaning: "holding up its checklist; its work is ready for review (EVAL)", marks: [], sound: "BEEP" },
+	reporting: { meaning: "holding up its checklist; its work is ready for review (LOOK)", marks: [], sound: "BEEP" },
 	proud: { meaning: "arms up, eye smiling; its task is DONE", marks: ["sparkle"], sound: "DING!" },
-	asking: { meaning: "tilted, one claw raised, eye up; it asks the user something (EVAL with a question)", marks: [], sound: "BLIP?" },
+	asking: { meaning: "tilted, one claw raised, eye up; it asks the user something (LOOK with a question)", marks: [], sound: "BLIP?" },
 	sheepish: { meaning: "eye down and away, scratching its head; its task is on HOLD", marks: ["sweat"], sound: "whrrr…" },
 	alarmed: { meaning: "eye wide, arms flung out; it is blocked, waiting for a person", marks: ["emphasis"], sound: "BZZT!" },
 	working: { meaning: "eye narrowed, a wrench up; at work, or a progress report", marks: [], sound: "CLANK" },
@@ -28,7 +28,7 @@ export const GENERIC = { name: "generic", colours: { eye: "#9aa3ad", band: "#7d8
 
 /** The state a worker's report shows, from the task's signal (the follow notice's), else idle. */
 export function clankerState(signal) {
-	return { DONE: "proud", EVAL: "reporting", asks: "asking", HOLD: "sheepish", blocked: "alarmed", PROG: "working", failed: "dizzy", missing: "dizzy" }[signal] ?? "idle";
+	return { DONE: "proud", LOOK: "reporting", asks: "asking", HOLD: "sheepish", blocked: "alarmed", PROG: "working", failed: "dizzy", missing: "dizzy" }[signal] ?? "idle";
 }
 
 /** A harness's canonical name from an agent's name in a Herdr link (`claude-code` is claude), or "" for none. */

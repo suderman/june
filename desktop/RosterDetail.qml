@@ -379,7 +379,7 @@ Item {
                 required property var modelData
                 width: record.width
                 height: 28
-                readonly property color tone: modelData.outcome === "done" ? Theme.tone("DONE") : modelData.outcome === "eval" ? Theme.tone("EVAL")
+                readonly property color tone: modelData.outcome === "done" ? Theme.tone("DONE") : modelData.outcome === "look" ? Theme.tone("LOOK")
                   : modelData.outcome === "handoff" || modelData.outcome === "parked" ? Theme.tone("TODO") : modelData.outcome === "running" ? Theme.tone("PROG") : Theme.surfaceMuted
                 Stamp { id: outcome; width: 66; anchors.verticalCenter: parent.verticalCenter; text: modelData.outcome !== "" ? modelData.outcome : "run"; tone: parent.tone; tilt: 0 }
                 Words { anchors.left: outcome.right; anchors.leftMargin: 8; anchors.right: duration.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; role: "meta"; elide: Text.ElideRight; text: modelData.taskTitle }

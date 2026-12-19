@@ -5,7 +5,7 @@
 // that closed, a state changed in Jon's Emacs. A change waits a minute, so a restarting session does not flap the tag.
 //
 // It also keeps a task in PROG while an agent is at it (Jon, 2026-12-14: "all tasks with an active working agent should
-// always be PROG until it finishes its turn"): words typed to the session of a task in EVAL start a turn that nothing
+// always be PROG until it finishes its turn"): words typed to the session of a task in LOOK start a turn that nothing
 // else moves the task for. When the turn ends with the task still as June set it, it goes back to the state it had; an
 // agent that set a state of its own has settled that. Org logs neither (org-edit live working|rest).
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
@@ -44,12 +44,12 @@ export function liveChanges(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, 
 }
 
 /** A session link alone never reopens DONE. Only a reply from that task's page can do that. */
-const FROM = new Set(["TODO", "EVAL", "HOLD"]);
+const FROM = new Set(["TODO", "LOOK", "HOLD"]);
 
 /**
  * What she has seen of the turn on a task: its STATE, and SINCE when, while the turn ran. A turn SEEN to start
  * found the task in that state; one already running, or whose agent changed the state, may be writing its last words
- * after an EVAL of its own, so that is given longer before it counts as still at work.
+ * after a LOOK of its own, so that is given longer before it counts as still at work.
  */
 type Turn = { state: string; since: number; seen: boolean; asked?: number };
 

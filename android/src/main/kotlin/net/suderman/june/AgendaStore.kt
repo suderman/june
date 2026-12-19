@@ -68,7 +68,7 @@ internal object AgendaStore {
         // Open tasks and headings without a state, for the widget's lists, ordered as the tasks tab orders them (board.mjs stateRows).
         val changed = HashMap<String, Long>()
         agenda.optJSONArray("projects")?.let { for (i in 0 until it.length()) it.optJSONObject(i)?.let { p -> changed[p.optString("file")] = p.optLong("changed") } }
-        val (empty, open) = tasks.keys().asSequence().mapNotNull { k -> tasks.optJSONObject(k)?.takeIf { it.optString("state") in listOf("", "TODO", "PROG", "EVAL", "HOLD", "AUTO") } }
+        val (empty, open) = tasks.keys().asSequence().mapNotNull { k -> tasks.optJSONObject(k)?.takeIf { it.optString("state") in listOf("", "TODO", "PROG", "LOOK", "HOLD", "AUTO") } }
             .sortedWith(compareByDescending<JSONObject> { changed[it.optString("file")] ?: 0L }.thenBy { it.optString("file") }.thenBy { it.optInt("line") })
             .map { t ->
                 JSONObject().put("key", t.optString("key")).put("title", t.optString("title")).put("state", t.optString("state"))

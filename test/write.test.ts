@@ -197,7 +197,7 @@ test("task content edits round-trip org_read_task revisions through the real pri
 	await writeFile(f.garden, PROJECT.replace("Cedar, not pine.", "The estimate is approved. 🌲\n\n** Scope\nOld scope.\n\n** Checklist\n- [X] Approve estimate.\n\n** Dialog\n- Alex: Keep earlier evidence."));
 	const before = await org.read("work/home/garden/garden.org", "Build the raised beds");
 	// This is a manual PROG task, still deliberately refused until it is paused.
-	await assert.rejects(writes.updateTask({ file: before.file, heading: "Build the raised beds", revision: before.revision, title: "Verify access", note: "Alex asked.", key: "fixture:blocked" }), /only plain, TODO, HOLD or EVAL/);
+	await assert.rejects(writes.updateTask({ file: before.file, heading: "Build the raised beds", revision: before.revision, title: "Verify access", note: "Alex asked.", key: "fixture:blocked" }), /only plain, TODO, HOLD or LOOK/);
 	await writeFile(f.garden, (await readFile(f.garden, "utf8")).replace("* PROG", "* HOLD"));
 	const paused = await org.read("work/home/garden/garden.org", "Build the raised beds");
 	const request = { file: paused.file, heading: "Build the raised beds", revision: paused.revision, title: "Verify access 🌲", scope: "Check access.\n- Do not deploy.", note: "Alex approved the estimate; access is next.", key: "fixture:edit" };

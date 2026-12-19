@@ -1918,7 +1918,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(locked.map(o => o.key + ":" + o.state), ["t:TODO", "d:DONE"]);
 	// Any task can be deleted, DONE ones archived too, but not one whose dispatched worker runs.
 	assert.deepEqual(K.taskStateOptions({ state: "DONE", next: ["TODO"] }, false).map(o => o.key + ":" + o.state), ["t:TODO", "$:archive", "D:trash"]);
-	assert.deepEqual(K.taskStateOptions({ state: "PROG", tags: ["auto"], next: ["EVAL"] }, false).map(o => o.key + ":" + o.state), ["e:EVAL"]);
+	assert.deepEqual(K.taskStateOptions({ state: "PROG", tags: ["auto"], next: ["LOOK"] }, false).map(o => o.key + ":" + o.state), ["e:LOOK"]);
 
 	// Agents board flattening across hosts, clankers, and activity (with queue/idle toggles).
 	const aView = {
@@ -2048,20 +2048,20 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.equal(K.stepSectionY([0, 200, 520], 200, -1, 600), 0);
 
 	// Org-style Tab visibility cycle (repeat Tab expands/collapses all; Shift+Tab cycles globally).
-	const ids = ["PROG", "EVAL", "HOLD", "TODO"];
+	const ids = ["PROG", "LOOK", "HOLD", "TODO"];
 	const def = s => s === "PROG";
 	// Starting from PROG open, rest closed: Tab on PROG -> closes PROG (all closed) -> Tab expands all -> Tab collapses all.
 	const c1 = K.cycleSections(ids, {}, def, "PROG", null, false);
-	assert.deepEqual(c1.openMap, { PROG: false, EVAL: false, HOLD: false, TODO: false });
+	assert.deepEqual(c1.openMap, { PROG: false, LOOK: false, HOLD: false, TODO: false });
 	const c2 = K.cycleSections(ids, c1.openMap, def, "PROG", c1.nextCycle, false);
-	assert.deepEqual(c2.openMap, { PROG: true, EVAL: true, HOLD: true, TODO: true });
+	assert.deepEqual(c2.openMap, { PROG: true, LOOK: true, HOLD: true, TODO: true });
 	const c3 = K.cycleSections(ids, c2.openMap, def, "PROG", c2.nextCycle, false);
-	assert.deepEqual(c3.openMap, { PROG: false, EVAL: false, HOLD: false, TODO: false });
-	// Starting from closed EVAL: Tab opens EVAL -> Tab expands all -> Tab collapses all.
-	const e1 = K.cycleSections(ids, {}, def, "EVAL", null, false);
-	assert.deepEqual(e1.openMap, { PROG: true, EVAL: true, HOLD: false, TODO: false });
-	const e2 = K.cycleSections(ids, e1.openMap, def, "EVAL", e1.nextCycle, false);
-	assert.deepEqual(e2.openMap, { PROG: true, EVAL: true, HOLD: true, TODO: true });
+	assert.deepEqual(c3.openMap, { PROG: false, LOOK: false, HOLD: false, TODO: false });
+	// Starting from closed LOOK: Tab opens LOOK -> Tab expands all -> Tab collapses all.
+	const e1 = K.cycleSections(ids, {}, def, "LOOK", null, false);
+	assert.deepEqual(e1.openMap, { PROG: true, LOOK: true, HOLD: false, TODO: false });
+	const e2 = K.cycleSections(ids, e1.openMap, def, "LOOK", e1.nextCycle, false);
+	assert.deepEqual(e2.openMap, { PROG: true, LOOK: true, HOLD: true, TODO: true });
 	// Starting from all open (Agenda): Tab closes today -> Tab collapses all -> Tab expands all.
 	const aIds = ["overdue", "today", "tomorrow"];
 	const a1 = K.cycleSections(aIds, {}, () => true, "today", null, false);
@@ -2072,9 +2072,9 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(a3.openMap, { overdue: true, today: true, tomorrow: true });
 	// Shift+Tab cycles global visibility immediately.
 	const g1 = K.cycleSections(ids, {}, def, "PROG", null, true);
-	assert.deepEqual(g1.openMap, { PROG: true, EVAL: true, HOLD: true, TODO: true });
+	assert.deepEqual(g1.openMap, { PROG: true, LOOK: true, HOLD: true, TODO: true });
 	const g2 = K.cycleSections(ids, g1.openMap, def, "PROG", g1.nextCycle, true);
-	assert.deepEqual(g2.openMap, { PROG: false, EVAL: false, HOLD: false, TODO: false });
+	assert.deepEqual(g2.openMap, { PROG: false, LOOK: false, HOLD: false, TODO: false });
 });
 
 test("Avy/Vimium hint mode labels, prefix matching, and shown/user media extraction (keys.mjs)", async () => {
@@ -2188,7 +2188,7 @@ test("the terminal's heads follow the latest-first picker and keep the floor's m
 	const floor = {
 		needs: [
 			{ key: "blocked|cog|t3", kind: "blocked", mark: "!", harness: "claude", state: "", title: "an agent" },
-			{ key: "asks|id:ask", kind: "asks", task: "id:ask", mark: "?", harness: "codex", state: "EVAL", title: "Pick a name" },
+			{ key: "asks|id:ask", kind: "asks", task: "id:ask", mark: "?", harness: "codex", state: "LOOK", title: "Pick a name" },
 		],
 		working: [{ key: "kit|t2", task: "id:w", harness: "claude", state: "PROG", title: "Fix the stream", project: "june" }],
 		// QML hands lists over as list-likes.
@@ -2201,7 +2201,7 @@ test("the terminal's heads follow the latest-first picker and keep the floor's m
 	assert.deepEqual(heads.map((a) => a.mood), ["rest", "alert", "rest", "work", "alert"]);
 	assert.deepEqual(heads.map((a) => a.mark), ["", "?", "", "", "!"]);
 	assert.deepEqual([heads[3].harness, heads[3].state, heads[3].taskTitle, heads[3].project], ["claude", "PROG", "Fix the stream", "june"]);
-	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["EVAL", "Pick a name"]);
+	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["LOOK", "Pick a name"]);
 	assert.deepEqual([heads[2].harness, heads[2].taskTitle], ["other", ""]);
 	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), order);
 });
@@ -2267,7 +2267,7 @@ test("the terminal's NORMAL keys are June's until i or a, and h and l stop at th
 });
 
 // Clankers in the comic (desktop/clankers.mjs): a worker's own headline brings its clanker into the panel June answers in.
-const worker = (id, text = "Docs tidied.", harness = "pi", signal = "EVAL") => ({ kind: "worker", id, text, harness, title: "Tidy the docs", signal });
+const worker = (id, text = "Docs tidied.", harness = "pi", signal = "LOOK") => ({ kind: "worker", id, text, harness, title: "Tidy the docs", signal });
 const CLANKERS = mergeClankers([readClankers(manifest, "file:///set/")]);
 const PERSONAL_CLANKERS = { clankers: {
 	size: [1024, 1024],
@@ -2286,7 +2286,7 @@ test("a worker's headline opens its own panel, its clanker's state from the task
 	assert.deepEqual(strip[1].elements.map((e) => e.kind), ["worker", "june"]);
 	const [said] = strip[1].elements;
 	assert.deepEqual([said.text, said.harness, said.state], ["Build fixed.", "claude", "proud"], "exactly its words; claude-code is claude");
-	assert.deepEqual(["EVAL", "DONE", "HOLD", "asks", "blocked", "?"].map(clankerState), ["reporting", "proud", "sheepish", "asking", "alarmed", "idle"]);
+	assert.deepEqual(["LOOK", "DONE", "HOLD", "asks", "blocked", "?"].map(clankerState), ["reporting", "proud", "sheepish", "asking", "alarmed", "idle"]);
 	assert.deepEqual(panels([worker("1#w0"), worker("1#w1", "B waits.")]).map((p) => p.elements.length), [1, 1], "a clanker to a panel");
 	assert.deepEqual(consoleLines(strip[1])[0], { kind: "worker", prefix: "claude:", text: "Build fixed.", colour: clankerColours("claude").eye });
 });
@@ -2462,9 +2462,9 @@ test("the phone lays out the worker's clanker with its art's url", async () => {
 
 	phone.setArt(manifest, PERSONAL_CLANKERS);
 	for (const [harness, signal, url, facing] of [
-		["pi", "EVAL", "daemon:pi/reporting.png", "left"],
+		["pi", "LOOK", "daemon:pi/reporting.png", "left"],
 		["pi", "PROG", "clankers/pi/working.svg", "right"],
-		["opencode", "EVAL", "clankers/opencode/reporting.svg", "right"],
+		["opencode", "LOOK", "clankers/opencode/reporting.svg", "right"],
 	]) {
 		const [mixed] = phone.panels([worker("4#w0", "Docs tidied.", harness, signal), june("5", "Well done.")], { running: false }, false);
 		for (const width of [900, 360]) for (const side of ["left", "right"]) {

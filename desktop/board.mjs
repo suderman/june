@@ -48,14 +48,14 @@ export function overlayBoards(avail) {
 export const CHIPS = {
 	TODO: { fill: "#ffd6cf", ink: "#8a1f12" },
 	PROG: { fill: "#d7e4f2", ink: "#1c3a66" },
-	EVAL: { fill: "#ebe5ff", ink: "#3d3466" },
+	LOOK: { fill: "#ebe5ff", ink: "#3d3466" },
 	HOLD: { fill: "#fff3c4", ink: "#6b4e00" },
 	AUTO: { fill: "#d4efe9", ink: "#0f5148" },
 	DONE: { fill: "#dfead6", ink: "#2f5a22" },
 };
 
 /** The order the state counts come in: work in hand first. */
-export const COUNT_ORDER = ["PROG", "EVAL", "HOLD", "AUTO", "TODO"];
+export const COUNT_ORDER = ["PROG", "LOOK", "HOLD", "AUTO", "TODO"];
 
 /** A placeholder clanker's colours by harness, until the art lands. */
 export const HARNESS = (() => {
@@ -145,7 +145,7 @@ function row(entry, agenda, extra) {
 }
 
 /** The open lens's states, in the order they want attention, and the words its rail and sections give them. */
-export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["EVAL", "IN REVIEW", "eval"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
+export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["LOOK", "IN REVIEW", "look"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
 /**
  * The open lens's rail and sections, in the order Jon reads them (2026-12-10): what is to do, what is queued for agents
  * (moved here from the floor), the open states, then what was done this week (the agenda's DONE tasks closed in the
@@ -157,7 +157,7 @@ const DESK_LISTS = [["NONE", "NOTES", "note"], LISTS[3], ["AUTO", "QUEUED", "aut
 const PREVIEW = 3;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
 const AREAS = [["work", "WORK"], ["life", "LIFE"], ["finance", "FINANCE"], ["todo", "TODO.ORG"], ["other", "OTHER"]];
-const COUNT_WORDS = { PROG: "in progress", EVAL: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
+const COUNT_WORDS = { PROG: "in progress", LOOK: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
 
 /**
  * The desk (the projects tab, Jon's redesign of 2026-12-09): one of three lenses, each with a rail of the same height
@@ -583,7 +583,7 @@ export function pendingTask(task, change, user, busy) {
 			if (!change.landed) t.dialog = (task.dialog ?? []).concat([{ who: user || "You", at: "", text, sending: true }]);
 			if (change.resume) t.state = "AUTO";
 			if (change.close) t.state = "DONE";
-			// Either one settles the question, as leaving EVAL does.
+			// Either one settles the question, as leaving LOOK does.
 			if (change.resume || change.close) delete t.asked;
 			break;
 		}
@@ -1617,7 +1617,7 @@ export function floorFind(view, query) {
 	};
 	for (const n of v.needs ?? []) task(n, n.label ? String(n.label).toLowerCase() : "", n.state ?? "");
 	for (const r of v.recent ?? []) task(r, r.when ? `${r.when} ago` : "", r.state ?? "");
-	for (const r of v.reviewing ?? []) task(r, r.who ?? "", "EVAL");
+	for (const r of v.reviewing ?? []) task(r, r.who ?? "", "LOOK");
 	return out;
 }
 

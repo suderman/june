@@ -86,7 +86,7 @@ cat >"$headlines" <<'EOF'
 ** Outcome
 Checked the docs against the source. They match.
 EOF
-for state in EVAL DONE HOLD; do
+for state in LOOK DONE HOLD; do
   out=$(run todo "$headlines" "Manual work" "$state" --headline "I checked it.  Docs match!")
   check "manual $state logs its exact headline as the note of that state" bash -c "sed -n '/^:LOGBOOK:/{n;N;p;}' '$headlines' | tr '\n' '|' | grep -Eq '^- State \"$state\" +from \"[A-Z]+\" +\\[[^]]+\\] \\\\\\\\\\|  I checked it\\.  Docs match!\\|$'"
   check "manual $state keeps no report in the drawer" lacks_line "$headlines" '^:HEADLINE'
@@ -96,18 +96,18 @@ check "manual headlines leave review policy alone" line "$headlines" '^:REVIEW: 
 check "manual headlines leave deploy policy alone" line "$headlines" '^:DEPLOY: *no$'
 check "manual headlines need no dispatch metadata or ID" lacks_line "$headlines" '^:\(DISPATCH_[^:]*\|JUNE_REQUEST\|HOST\|ID\):'
 before=$(<"$headlines")
-out=$(run todo "$headlines" "Manual work" EVAL --expect PROG --headline "New line.")
+out=$(run todo "$headlines" "Manual work" LOOK --expect PROG --headline "New line.")
 check "a stale finish refuses before replacing the headline" has "$out" 'expected PROG, found HOLD'
 check "a stale finish leaves the entire task alone" test "$before" = "$(<"$headlines")"
 for bad in '' ' padded' 'padded ' $'two\nlines' $'two\rlines'; do
-  out=$(run todo "$headlines" "Manual work" EVAL --headline "$bad")
+  out=$(run todo "$headlines" "Manual work" LOOK --headline "$bad")
   check "manual finish rejects an invalid headline" has "$out" 'headline'
   check "invalid headline changes neither task nor report" test "$before" = "$(<"$headlines")"
 done
-out=$(run todo "$headlines" "Manual work" EVAL --headline)
+out=$(run todo "$headlines" "Manual work" LOOK --headline)
 check "manual finish rejects a missing headline value" has "$out" 'missing value for --headline'
 out=$(run todo "$headlines" "Manual work" AUTO --headline "Not a finish.")
-check "headlines cannot accompany AUTO or grant autonomy" has "$out" '--headline is only for EVAL, DONE, or HOLD'
+check "headlines cannot accompany AUTO or grant autonomy" has "$out" '--headline is only for LOOK, DONE, or HOLD'
 check "a refused headline leaves the task unchanged" test "$before" = "$(<"$headlines")"
 run todo "$headlines" "Manual work" HOLD >/dev/null
 check "a same-state finish without a headline logs a plain entry that ends the report" bash -c "sed -n '/^:LOGBOOK:/{n;p;}' '$headlines' | grep -Eq '^- State \"HOLD\" +from \"HOLD\" +\\[[^]]+\\]$'"
@@ -122,7 +122,7 @@ check "a manual repeat's run is Org's own entry, with no report" bash -c "[[ \$(
 # make a one-off task repeat and advance the quote each time it closes.
 quoted="$HOME/org/quoted.org"
 cat >"$quoted" <<'EOF'
-* EVAL Review the picker
+* LOOK Review the picker
 :PROPERTIES:
 :EXAMPLE:  Edits lost the time on <2026-12-08 09:00-10:30 +1y -2d>.
 :END:
@@ -130,7 +130,7 @@ cat >"$quoted" <<'EOF'
 - Note taken on [2026-12-06 Sun 02:00] \\
   Also <2026-12-15 Tue 09:00 +1w>.
 :END:
-* EVAL Report a date
+* LOOK Report a date
 * TODO Water the fern
 SCHEDULED: <2026-10-01 Thu +1w>
 :PROPERTIES:
@@ -142,7 +142,7 @@ EOF
 run todo "$quoted" "Review the picker" DONE >/dev/null
 check "a repeater quoted in a drawer does not make a one-off task repeat" bash -c "grep -q '^\* DONE Review the picker$' '$quoted' && grep -q '^CLOSED: \[' '$quoted' && ! grep -q LAST_REPEAT '$quoted'"
 check "the quoted dates are left as written" bash -c "grep -qF '<2026-12-08 09:00-10:30 +1y -2d>.' '$quoted' && grep -qF '  Also <2026-12-15 Tue 09:00 +1w>.' '$quoted'"
-for state in DONE EVAL DONE; do run todo "$quoted" "Report a date" "$state" --headline "Times were lost on <2026-12-08 09:00-10:30 +1y -2d>." >/dev/null; done
+for state in DONE LOOK DONE; do run todo "$quoted" "Report a date" "$state" --headline "Times were lost on <2026-12-08 09:00-10:30 +1y -2d>." >/dev/null; done
 check "a headline quoting a repeater closes its task, every time" bash -c "grep -q '^\* DONE Report a date$' '$quoted' && [[ \$(grep -cF '  Times were lost on <2026-12-08 09:00-10:30 +1y -2d>.' '$quoted') -eq 3 ]]"
 run todo "$quoted" "Water the fern" DONE >/dev/null
 check "a real repeater still repeats beside a quoted one" bash -c "grep -q '^\* TODO Water the fern$' '$quoted' && grep -qF 'SCHEDULED: <2026-10-08 Thu +1w>' '$quoted' && grep -qF 'Watered on <2026-09-24 Thu +1w>.' '$quoted'"
@@ -183,16 +183,16 @@ check "resume enables review by dropping the waiver" lacks_line "$resume" '^:REV
 check "resume disables deploy by dropping the flag" lacks_line "$resume" '^:DEPLOY:'
 check "resume marks the request for immediate dispatch" line "$resume" '^:JUNE_REQUEST: *inst:1$'
 check "resume clears the previous report" lacks_line "$resume" '^:HEADLINE'
-run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' EVAL --headline "New pass checked, ready for review!" >/dev/null
+run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' LOOK --headline "New pass checked, ready for review!" >/dev/null
 before=$(<"$resume")
 out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect HOLD --request inst:1 --host kit --note 'Jon chose option A. Resume.')
 check "replay reports no write after completion" has "$out" '"written":false'
 check "replay leaves the task unchanged" test "$before" = "$(<"$resume")"
 out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect HOLD --request inst:2 --host kit --note 'Jon asked again.')
-check "a new stale resume is refused" has "$out" 'expected HOLD, found EVAL'
+check "a new stale resume is refused" has "$out" 'expected HOLD, found LOOK'
 check "stale resume writes no metadata or note" test "$before" = "$(<"$resume")"
-run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect EVAL --request inst:2 --host kit --note 'Jon asked for another pass.' >/dev/null
-check "EVAL can resume again" line "$resume" '^\* AUTO Answer the question'
+run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect LOOK --request inst:2 --host kit --note 'Jon asked for another pass.' >/dev/null
+check "LOOK can resume again" line "$resume" '^\* AUTO Answer the question'
 run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' PROG >/dev/null
 out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect PROG --request inst:3 --host kit --note 'Jon asked.')
 check "June resume refuses PROG" has "$out" 'resuming needs'
@@ -272,8 +272,8 @@ out=$(resume_deps id:poses-1 TODO deps:1 --depends 'id:dup-1')
 check "a duplicate prerequisite ID is refused" has "$out" 'Duplicate dependency ID dup-1'
 out=$(resume_deps id:poses-1 TODO deps:1 --depends 'align-1')
 check "a bare UUID is refused" has "$out" 'takes id:UUID references'
-out=$(resume_deps id:poses-1 EVAL deps:1 --depends 'id:align-1')
-check "a stale state with dependencies is refused" has "$out" 'expected EVAL, found TODO'
+out=$(resume_deps id:poses-1 LOOK deps:1 --depends 'id:align-1')
+check "a stale state with dependencies is refused" has "$out" 'expected LOOK, found TODO'
 out=$(run todo "$deps" id:poses-1 AUTO --depends 'id:align-1')
 check "dependencies need a full resume" has "$out" 'resuming needs'
 out=$(run todo "$deps" id:poses-1 HOLD --depends 'id:align-1')
@@ -463,7 +463,7 @@ check "a queued AUTO task keeps its Scope" has "$(run update-task "$queued" "Que
 # Replies: the user's entry in the task's LOGBOOK from June's boards, and nothing else.
 reply_file="$HOME/org/reply.org"
 cat >"$reply_file" <<'EOF'
-* EVAL Hand off
+* LOOK Hand off
 SCHEDULED: <2026-11-22 Sun>
 :PROPERTIES:
 :ID: 11111111-2222-4333-8444-555555555555
@@ -480,7 +480,7 @@ run reply "$reply_file" id:11111111-2222-4333-8444-555555555555 '{"who":"Jon","t
 check "a reply records the user's entry in LOGBOOK on one line" line "$reply_file" '^- Jon \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Always kit\. Cog only launches what kit hands it\.$'
 check "a reply opens the LOGBOOK under the drawer" grep -Pzq ':ASKED:[^\n]*\n:END:\n:LOGBOOK:\n- Jon ' "$reply_file"
 check "a reply leaves the task's sections as they were" grep -Pzq '\*\* Notes\n- Agent [^\n]*\n\n\* TODO Next' "$reply_file"
-check "a reply leaves state, planning and the question mark alone" bash -c "grep -q '^\* EVAL Hand off' '$reply_file' && grep -q '^SCHEDULED: <2026-11-22 Sun>' '$reply_file' && grep -q '^:ASKED:' '$reply_file'"
+check "a reply leaves state, planning and the question mark alone" bash -c "grep -q '^\* LOOK Hand off' '$reply_file' && grep -q '^SCHEDULED: <2026-11-22 Sun>' '$reply_file' && grep -q '^:ASKED:' '$reply_file'"
 check "a reply keeps the next heading apart" line "$reply_file" '^\* TODO Next$'
 cp "$reply_file" "$fixture/reply-once"
 check "a reply refuses an agent's name" has "$(run reply "$reply_file" "Hand off" '{"who":"Agent","text":"x"}')" "the user.*s own name"
@@ -492,7 +492,7 @@ check "a reply releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" 
 # dispatched task's working directory), and the entry links each one relative to the file.
 attach_file="$HOME/org/attach.org"
 cat >"$attach_file" <<'EOF'
-* EVAL Worked here
+* LOOK Worked here
 :PROPERTIES:
 :ID:       aa11bb22-3333-4444-8555-666677778888
 :DIR:      ATTACH_REPO
@@ -538,7 +538,7 @@ check "a reply prints the heading's ID" has "$out" "^id:aa11bb22-3333-4444-8555-
 
 withdraw_file="$HOME/org/withdraw.org"
 cat >"$withdraw_file" <<'EOF'
-* EVAL Who does it
+* LOOK Who does it
 :PROPERTIES:
 :ID: 22222222-2222-4333-8444-555555555555
 :AGENT: pax
@@ -559,7 +559,7 @@ check "refused withdrawals write nothing" cmp -s "$withdraw_file" "$fixture/with
 out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
 check "withdraw-question reports the write" has "$out" '"written":true'
 check "withdraw-question removes ASKED" lacks_line "$withdraw_file" '^:ASKED:'
-check "withdraw-question keeps EVAL and the agent" bash -c "grep -q '^\* EVAL Who does it' '$withdraw_file' && grep -q '^:AGENT: pax' '$withdraw_file'"
+check "withdraw-question keeps LOOK and the agent" bash -c "grep -q '^\* LOOK Who does it' '$withdraw_file' && grep -q '^:AGENT: pax' '$withdraw_file'"
 check "withdraw-question records June's note in LOGBOOK" line "$withdraw_file" '^- June \[20[0-9-]* [A-Za-z]* [0-9:]*\]: Withdrew the question\. Jon had Biggs finish it in separate tasks\.$'
 cp "$withdraw_file" "$fixture/withdraw-once"
 out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$withdraw_rev\",\"request\":\"fixture:w\",\"note\":\"Jon had Biggs finish it in separate tasks.\"}")
@@ -579,7 +579,7 @@ out=$(run withdraw-question "$withdraw_file" "$withdraw_id" "{\"revision\":\"$wi
 check "an interrupted receipt whose save never took applies once" bash -c "grep -q '\"written\":true' <<<'$out' && [[ \$(grep -c 'Withdrew the question' '$withdraw_file') -eq 1 ]]"
 legacy_file="$HOME/org/legacy-withdraw.org"
 cat >"$legacy_file" <<'EOF'
-* EVAL Asked before the ledger
+* LOOK Asked before the ledger
 :PROPERTIES:
 :ID: 33333333-2222-4333-8444-555555555555
 :ASKED: [2026-11-29 Sun 23:02]
@@ -674,23 +674,23 @@ check "live refuses another word" has "$(run live "$live_file" id:live-1 maybe)"
 run live "$live_file" id:live-1 off >/dev/null
 check "live comes off and keeps the other tags" line "$live_file" '^\* PROG Build the floor :june:$'
 run live "$live_file" id:live-1 on >/dev/null
-run todo "$live_file" id:live-1 EVAL --expect PROG >/dev/null
-check "leaving PROG takes live off" line "$live_file" '^\* EVAL Build the floor :june:$'
+run todo "$live_file" id:live-1 LOOK --expect PROG >/dev/null
+check "leaving PROG takes live off" line "$live_file" '^\* LOOK Build the floor :june:$'
 
 # PROG while an agent is at a task, and back as it was when its turn ends, with nothing logged.
 cat >"$live_file" <<'EOF'
-* EVAL Build the floor :june:
+* LOOK Build the floor :june:
 :PROPERTIES:
 :ID:       live-1
 :ASKED:    [2026-12-14 Mon 13:48]
 :END:
 :LOGBOOK:
-- State "EVAL"       from "PROG"       [2026-12-14 Mon 13:48] \\
+- State "LOOK"       from "PROG"       [2026-12-14 Mon 13:48] \\
   The floor is up.
 :END:
 * DONE Buy gifts
 CLOSED: [2026-12-14 Mon 13:48]
-* EVAL Under review
+* LOOK Under review
 :PROPERTIES:
 :ID:       live-3
 :REVIEW_PHASE: review
@@ -701,11 +701,11 @@ run live "$live_file" id:live-1 rest >/dev/null
 check "a task June did not move is left as it is" cmp -s "$live_file" "$fixture/live-before"
 run live "$live_file" id:live-1 working >/dev/null
 check "an agent at work puts its task in PROG" line "$live_file" '^\* PROG Build the floor :june:live:$'
-check "the state it had is kept, with its question" line "$live_file" '^:LIVE_FROM: *EVAL \[2026-12-14 Mon 13:48\]$'
+check "the state it had is kept, with its question" line "$live_file" '^:LIVE_FROM: *LOOK \[2026-12-14 Mon 13:48\]$'
 check "the move is not logged" [ "$(grep -c '^- State' "$live_file")" = 1 ]
 run live "$live_file" id:live-1 rest >/dev/null
 check "its turn over, it is as it was" cmp -s "$live_file" "$fixture/live-before"
-check "a DONE task is left to the user" has "$(run live "$live_file" "Buy gifts" working)" "only a TODO, EVAL or HOLD"
+check "a DONE task is left to the user" has "$(run live "$live_file" "Buy gifts" working)" "only a TODO, LOOK or HOLD"
 check "a stale follow-up cannot claim an open task" has "$(run live "$live_file" id:live-1 reopen)" "only a DONE"
 run live "$live_file" "Buy gifts" reopen >/dev/null
 check "a follow-up temporarily reopens DONE" line "$live_file" '^\* PROG Buy gifts :live:$'
@@ -877,7 +877,7 @@ cat >"$rot/archive.org" <<EOF
 :ARCHIVE_ID: rot-9
 :ARCHIVE_FILE: $rot/rot.org
 :END:
-- State "EVAL" from "PROG" [2026-11-03 Tue 10:00]
+- State "LOOK" from "PROG" [2026-11-03 Tue 10:00]
 - State "PROG" from "AUTO" [2026-10-02 Fri 10:00]
 * DONE November one
 :PROPERTIES:
@@ -983,30 +983,30 @@ chmod +x "$fixture/stamp/herdr-link"
 out=$(PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" "Forgot to link" PROG)
 check "todo outside an hc terminal changes the state" has "$out" "^\* PROG Forgot to link"
 check "and links nothing" lacks_line "$todo_link_file" ":SESSIONS:"
-out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 EVAL --headline "Done with it")
+out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Done with it")
 check "todo from an agent's terminal prints only the heading" test "$(wc -l <<<"$out")" = 1
 check "and records the session in the drawer" grep -Pzq ':SESSIONS:\n- \[\[herdr:kit/claude:d{8}-d{4}-d{4}-d{4}-d{12}@t7\]\[claude@kit/2026-12-18T1300\]\]\n:END:' "$todo_link_file"
 HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG >/dev/null
 check "a second change lists the session once" test "$(grep -c dddddddd "$todo_link_file")" = 1
 printf '#!/bin/sh\necho "herdr-link: no agent session in this terminal" >&2; exit 1\n' >"$fixture/stamp/herdr-link"
-out=$(HC_TERMINAL_ID=t8 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 EVAL --headline "Back")
-check "todo without an agent session still changes the state, quietly" test "$out" = "* EVAL Forgot to link"
+out=$(HC_TERMINAL_ID=t8 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Back")
+check "todo without an agent session still changes the state, quietly" test "$out" = "* LOOK Forgot to link"
 out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 ORG_EDIT_NO_SESSION=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
 check "ORG_EDIT_NO_SESSION skips the link" has "$out" "^\* PROG Forgot to link"
 
-# LOOK is read as EVAL, in a heading, a report and an argument, and never written.
+# EVAL, the old word, is read as LOOK, in a heading, a report and an argument, and never written.
 alias_file="$HOME/org/alias.org"
-printf '* LOOK Other word\n:PROPERTIES:\n:ID: alias-1\n:ASKED: [2026-12-18 Fri 09:00]\n:END:\n:LOGBOOK:\n- State "LOOK"       from "PROG"       [2026-12-18 Fri 09:00] \\\\\n  Ready to read\n:END:\n* TODO Next one\n' >"$alias_file"
-out=$(run todo "$alias_file" "Other word" HOLD --expect EVAL)
-check "a LOOK heading meets --expect EVAL" has "$out" '^\* HOLD Other word'
+printf '* EVAL Other word\n:PROPERTIES:\n:ID: alias-1\n:ASKED: [2026-12-18 Fri 09:00]\n:END:\n:LOGBOOK:\n- State "EVAL"       from "PROG"       [2026-12-18 Fri 09:00] \\\\\n  Ready to read\n:END:\n* TODO Next one\n' >"$alias_file"
+out=$(run todo "$alias_file" "Other word" HOLD --expect LOOK)
+check "an EVAL heading meets --expect LOOK" has "$out" '^\* HOLD Other word'
 check "leaving it clears ASKED" lacks_line "$alias_file" ":ASKED:"
-out=$(run todo "$alias_file" id:alias-1 LOOK --headline "Ready again")
-check "setting LOOK writes EVAL" has "$out" '^\* EVAL Other word'
-check "and logs EVAL with the report" grep -Pzq 'State "EVAL" +from "HOLD" .*\n  Ready again' "$alias_file"
-sed -i 's/^\* EVAL Other word/* LOOK Other word/; s/State "EVAL"/State "LOOK"/' "$alias_file"
-check "its report is still the heading's" grep -q 'EVAL EVAL Ready again' <<<"$(emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "(with-temp-buffer (insert-file-contents \"$alias_file\") (org-mode) (goto-char (point-min)) (let ((r (org-dispatch--report))) (princ (format \"%s %s %s\" (org-dispatch-heading-state) (plist-get r :state) (plist-get r :text)))))" 2>/dev/null)"
-out=$(run todo "$alias_file" id:alias-1 DONE --expect LOOK)
-check "--expect LOOK closes it" has "$out" '^\* DONE Other word'
+out=$(run todo "$alias_file" id:alias-1 EVAL --headline "Ready again")
+check "setting EVAL writes LOOK" has "$out" '^\* LOOK Other word'
+check "and logs LOOK with the report" grep -Pzq 'State "LOOK" +from "HOLD" .*\n  Ready again' "$alias_file"
+sed -i 's/^\* LOOK Other word/* EVAL Other word/; s/State "LOOK"/State "EVAL"/' "$alias_file"
+check "its report is still the heading's" grep -q 'LOOK LOOK Ready again' <<<"$(emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "(with-temp-buffer (insert-file-contents \"$alias_file\") (org-mode) (goto-char (point-min)) (let ((r (org-dispatch--report))) (princ (format \"%s %s %s\" (org-dispatch-heading-state) (plist-get r :state) (plist-get r :text)))))" 2>/dev/null)"
+out=$(run todo "$alias_file" id:alias-1 DONE --expect EVAL)
+check "--expect EVAL closes it" has "$out" '^\* DONE Other word'
 
 if ((failures)); then
   echo "$failures failed"

@@ -1,5 +1,5 @@
 // A task's Org state as a square transport key, like a deck's buttons: an asterisk for no state, a hollow record
-// square for TODO, play-from-start for AUTO (queued to run), play for PROG, play-to-end for EVAL (run to its end,
+// square for TODO, play-from-start for AUTO (queued to run), play for PROG, play-to-end for LOOK (run to its end,
 // waiting for review), pause for HOLD and a stop square for DONE. `pressed` sets it in, for the task's own state;
 // `selected` lights its own edge with a soft halo, for the keyboard's place (a ring outside the key's edge read as
 // a double border, Jon 2026-12-10); `labelled` names it underneath. With `clickable` it is a button.
@@ -41,8 +41,8 @@ Item {
   // A label wider than the key centres the key over it.
   readonly property real inset: Math.max(0, (width - size) / 2)
   readonly property bool hovered: clickable && press.containsMouse
-  // Where play's triangle sits: alone, after AUTO's bar, or before EVAL's.
-  readonly property bool plays: orgState === "PROG" || orgState === "AUTO" || orgState === "EVAL"
+  // Where play's triangle sits: alone, after AUTO's bar, or before LOOK's.
+  readonly property bool plays: orgState === "PROG" || orgState === "AUTO" || orgState === "LOOK"
   readonly property real playLeft: orgState === "PROG" ? 7 : orgState === "AUTO" ? 9 : 3.5
   readonly property real playRight: orgState === "PROG" ? 20 : orgState === "AUTO" ? 20.5 : 15
   readonly property real playTop: orgState === "PROG" ? 4.5 : 5
@@ -115,7 +115,7 @@ Item {
           strokeWidth: 2.4; fillColor: "transparent"; joinStyle: ShapePath.MiterJoin
           PathRectangle { x: 5.5; y: 5.5; width: 13; height: 13; radius: 1 }
         }
-        // Play, alone (PROG), after a bar (AUTO) or before one (EVAL).
+        // Play, alone (PROG), after a bar (AUTO) or before one (LOOK).
         ShapePath {
           strokeColor: "transparent"
           fillColor: !key.plays ? "transparent" : key.lit ? Qt.tint(key.tone, Qt.alpha(Theme.surface, key.glow)) : key.tone
@@ -124,12 +124,12 @@ Item {
           PathLine { x: key.playLeft; y: 24 - key.playTop }
           PathLine { x: key.playLeft; y: key.playTop }
         }
-        // The bars: one before play (AUTO) or after it (EVAL), two for pause (HOLD).
+        // The bars: one before play (AUTO) or after it (LOOK), two for pause (HOLD).
         ShapePath {
           strokeColor: "transparent"
-          fillColor: key.orgState === "AUTO" || key.orgState === "EVAL" || key.orgState === "HOLD" ? key.tone : "transparent"
+          fillColor: key.orgState === "AUTO" || key.orgState === "LOOK" || key.orgState === "HOLD" ? key.tone : "transparent"
           PathRectangle {
-            x: key.orgState === "AUTO" ? 3.5 : key.orgState === "EVAL" ? 16.5 : 6
+            x: key.orgState === "AUTO" ? 3.5 : key.orgState === "LOOK" ? 16.5 : 6
             y: 5; width: key.orgState === "HOLD" ? 4 : 3; height: 14; radius: 0.8
           }
         }

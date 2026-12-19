@@ -905,7 +905,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     val reviewing = v.optJSONArray("reviewing").objects()
                     if (reviewing.isNotEmpty()) item { SectionRule("IN AGENT REVIEW · ${reviewing.size}", expanded = sectionOpen("reviewing"), onClick = { toggleSection("reviewing") }) }
                     if (sectionOpen("reviewing") && reviewing.isNotEmpty()) item(key = "reviewing") {
-                        Pad { reviewing.forEachIndexed { i, r -> StubRow(r.optString("title"), r.optString("who"), stamp = "EVAL", first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) } } }
+                        Pad { reviewing.forEachIndexed { i, r -> StubRow(r.optString("title"), r.optString("who"), stamp = "LOOK", first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) } } }
                     }
                     val down = v.optJSONArray("down").strings()
                     if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }

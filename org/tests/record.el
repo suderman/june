@@ -25,11 +25,11 @@
       "")))
 
 (ert-deftest record-says-one-line-in-logbook ()
-  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: one\n:END:\nBody.\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Old words.\n"
-    (org-dispatch--say "Jon" "First line.\n\n  Second line.\n:END:\n- State \"DONE\" from \"EVAL\" [2026-12-01 Tue 10:00] \\\\")
+  (test-with-record "* LOOK Task\n:PROPERTIES:\n:ID: one\n:END:\nBody.\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Old words.\n"
+    (org-dispatch--say "Jon" "First line.\n\n  Second line.\n:END:\n- State \"DONE\" from \"LOOK\" [2026-12-01 Tue 10:00] \\\\")
     (let ((text (buffer-string)))
       ;; One entry, under the drawer, with the line breaks flattened; Dialog untouched.
-      (should (string-match-p ":END:\n:LOGBOOK:\n- Jon \\[[^]]+\\]: First line\\. Second line\\. :END: - State \"DONE\" from \"EVAL\" \\[2026-12-01 Tue 10:00\\] \\\\\\\\\n:END:\nBody\\." text))
+      (should (string-match-p ":END:\n:LOGBOOK:\n- Jon \\[[^]]+\\]: First line\\. Second line\\. :END: - State \"DONE\" from \"LOOK\" \\[2026-12-01 Tue 10:00\\] \\\\\\\\\n:END:\nBody\\." text))
       (should (string-search "** Dialog\n- Agent [2026-11-01 Sun 09:00]: Old words.\n" text)))
     ;; The quoted change is not the task's report, and the drawer still closes where it did.
     (should-not (org-dispatch--report))
@@ -51,7 +51,7 @@
     (should (= 2 (length (org-dispatch--words))))))
 
 (ert-deftest record-reads-logbook-oldest-first ()
-  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: read\n:END:\n:LOGBOOK:\n- Jon [2026-12-02 Wed 10:00]: Use kit.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- State \"EVAL\"       from \"PROG\"       [2026-12-01 Tue 10:00] \\\\\n  Asked where.\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Not read any more.\n"
+  (test-with-record "* LOOK Task\n:PROPERTIES:\n:ID: read\n:END:\n:LOGBOOK:\n- Jon [2026-12-02 Wed 10:00]: Use kit.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- State \"LOOK\"       from \"PROG\"       [2026-12-01 Tue 10:00] \\\\\n  Asked where.\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Not read any more.\n"
     (should (equal (org-dispatch--words)
                    '(("Ada" "[2026-12-01 Tue 10:00]" "Kit or cog?")
                      ("Jon" "[2026-12-02 Wed 10:00]" "Use kit."))))
@@ -63,7 +63,7 @@
                    "- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- Jon [2026-12-02 Wed 10:00]: Use kit."))))
 
 (ert-deftest record-new-words-after-the-workers-last ()
-  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: new\n:END:\n:LOGBOOK:\n- Jon [2026-11-02 Mon 09:00]: This one.\n- Agent [2026-11-01 Sun 09:00]: Which?\n:END:\n"
+  (test-with-record "* LOOK Task\n:PROPERTIES:\n:ID: new\n:END:\n:LOGBOOK:\n- Jon [2026-11-02 Mon 09:00]: This one.\n- Agent [2026-11-01 Sun 09:00]: Which?\n:END:\n"
     ;; Jon's reply after the worker's question is new to it.
     (should (equal (org-dispatch--new-dialog) "- Jon [2026-11-02 Mon 09:00]: This one."))
     (org-dispatch--say "Agent" "Done with it.")
@@ -88,7 +88,7 @@
       (should (string-search "Word 4." (test-record-archive (file-name-directory buffer-file-name)))))))
 
 (ert-deftest record-words-keep-a-budget ()
-  (test-with-record "* EVAL Task\n:PROPERTIES:\n:ID: budget\n:END:\n"
+  (test-with-record "* LOOK Task\n:PROPERTIES:\n:ID: budget\n:END:\n"
     (let ((org-dispatch-words-budget 100))
       (dotimes (i 4) (org-dispatch--say "Jon" (make-string 40 (+ ?a i))))
       ;; The newest two stay, whatever their size; the rest go once over the budget.
@@ -97,7 +97,7 @@
       (should (equal (length (org-dispatch--words)) 2)))))
 
 (ert-deftest record-keeps-all-without-an-id ()
-  (test-with-record "* EVAL Task\n"
+  (test-with-record "* LOOK Task\n"
     (let ((org-dispatch-words-keep 1))
       (dotimes (i 3) (org-dispatch--say "Jon" (format "Word %d." i))))
     (should (= 3 (length (org-dispatch--words))))))

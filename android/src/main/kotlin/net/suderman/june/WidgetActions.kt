@@ -98,8 +98,8 @@ class TaskEditJob : JobService() {
 /** desktop/board.mjs FLOW: where each state may go. */
 val FLOW = mapOf(
     "TODO" to listOf("AUTO", "PROG", "HOLD", "DONE"),
-    "PROG" to listOf("TODO", "EVAL", "HOLD", "DONE"),
-    "EVAL" to listOf("TODO", "AUTO", "PROG", "HOLD", "DONE"),
+    "PROG" to listOf("TODO", "LOOK", "HOLD", "DONE"),
+    "LOOK" to listOf("TODO", "AUTO", "PROG", "HOLD", "DONE"),
     "AUTO" to listOf("TODO", "HOLD", "DONE"),
     "HOLD" to listOf("TODO", "AUTO", "PROG", "DONE"),
     "DONE" to listOf("TODO"),

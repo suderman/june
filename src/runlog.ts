@@ -24,7 +24,7 @@ export type RunEventDraft = {
 	run?: string;
 	/** When the run started, in epoch milliseconds, from the dispatcher's receipt. */
 	started?: number;
-	/** finished: the outcome agent_runs records (eval, done, ask, hold, retry, handoff, parked, stopped). */
+	/** finished: the outcome agent_runs records (look, done, ask, hold, retry, handoff, parked, stopped). */
 	outcome?: string;
 	/** status: the worker's hc state (blocked, working, idle, ...). */
 	status?: string;

@@ -237,22 +237,22 @@ test("a watch, work, follow, or heartbeat notice shows only June's words, whethe
 	const entries = [
 		user(1, "hi"),
 		said(2, "hello"),
-		user(3, "[watch] Dispatched tasks you did not queue changed since you last heard:\n- «Snape» on kit is now EVAL."),
+		user(3, "[watch] Dispatched tasks you did not queue changed since you last heard:\n- «Snape» on kit is now LOOK."),
 		said(4, "", true),
-		said(5, "Snape's uptime report is at EVAL."),
+		said(5, "Snape's uptime report is at LOOK."),
 		{ id: 6, kind: "june.input", data: { source: "watch", text: "1 dispatched task changed" } },
 		user(7, "[watch] Dispatched tasks you did not queue changed since you last heard:\n- «Pirate» on kit is DONE."),
 		said(8, "The pirate report is done."),
 		user(9, "[heartbeat] A private heartbeat."),
 		said(10, "QUIET"),
-		user(11, "[follow] The task «Ship» is EVAL."),
+		user(11, "[follow] The task «Ship» is LOOK."),
 		said(12, "Ship is ready."),
 		{ id: 13, kind: "june.input", data: { source: "work", text: "report: Jon asks about Home Assistant" } },
 		user(14, "[work] Home Assistant runs on hub."),
 		said(15, "yes, it runs on hub."),
 	];
 	const shown = fold(entries, {}).items.map((i) => (i.kind === "user" ? `${i.source} › ${i.text}` : i.kind === "assistant" ? `june: ${i.text}` : i.kind));
-	assert.deepEqual(shown, ["tgm › hi", "june: hello", "june: Snape's uptime report is at EVAL.", "june: The pirate report is done.", "june: Ship is ready.", "june: yes, it runs on hub."]);
+	assert.deepEqual(shown, ["tgm › hi", "june: hello", "june: Snape's uptime report is at LOOK.", "june: The pirate report is done.", "june: Ship is ready.", "june: yes, it runs on hub."]);
 });
 
 test("June's text reaches Jon as a keyboard types it: straight quotes, no em dashes, ranges kept", () => {

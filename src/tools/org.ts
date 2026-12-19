@@ -46,7 +46,7 @@ export function orgTime(stamp: string, zone?: string): number | undefined {
 	return low !== high && zoneOffset(later, format) !== low && zoneOffset(earlier, format) === high ? earlier : later;
 }
 
-/** An EVAL task whose standing agent review (REVIEW agent) is not finished: the dispatcher starts it, or it is running. */
+/** A LOOK task whose standing agent review (REVIEW agent) is not finished: the dispatcher starts it, or it is running. */
 export function underAgentReview(task: { review?: string; reviewParent?: string; reviewPhase?: string }): boolean {
 	return task.review === "agent" && task.reviewParent === undefined && [undefined, "review", "fixes"].includes(task.reviewPhase);
 }
@@ -431,7 +431,7 @@ export class Org {
 		return {
 			file: this.rel(path), line: start, state: heading.state, title: heading.title, herdrSessions: herdrLinks(text),
 			...(headline !== undefined ? { headline } : {}),
-			// A question or a problem for the user at EVAL (see org-dispatch.el).
+			// A question or a problem for the user at LOOK (see org-dispatch.el).
 			...(report.ASKED ? { asked: true } : {}),
 			// Who reviews: yes (the user), no, or agent (the dispatcher runs an independent review).
 			review,
@@ -494,7 +494,7 @@ export function createOrgExtension(config: Config, org = new Org(config.org.root
 			}),
 			defineTool({
 				name: "org_tasks",
-				description: "List Org headings in the given TODO states, such as active work (PROG, EVAL, HOLD) or queued AUTO tasks.",
+				description: "List Org headings in the given TODO states, such as active work (PROG, LOOK, HOLD) or queued AUTO tasks.",
 				parameters: obj({
 					states: arr(union(STATES.map((s) => lit(s))), { minItems: 1 }),
 					scope,

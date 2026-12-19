@@ -15,11 +15,11 @@
 ;; tags are decoration. SCHEDULED delays a task; a repeater makes it recur.
 ;; Other settings are properties: REVIEW, DEPLOY, LIVE_CONTENT, BRANCH, MODEL, DIR, and
 ;; RETRY, the number of times an agent may return the task to AUTO later.
-;; REVIEW is yes (Jon reviews at EVAL, the default), no, or agent: the
+;; REVIEW is yes (Jon reviews at LOOK, the default), no, or agent: the
 ;; dispatcher then starts an independent exact-commit review when the worker
-;; finishes at EVAL, and advances it on the reviewer's verdict (see
+;; finishes at LOOK, and advances it on the reviewer's verdict (see
 ;; "Standing agent review"). It may come from the project file's #+PROPERTY.
-;; EVAL with an ASKED stamp is a question or a problem for Jon; HOLD means the
+;; LOOK with an ASKED stamp is a question or a problem for Jon; HOLD means the
 ;; task waits on something outside, and nothing is for Jon to do, except an
 ;; uncertain review-loop launch, which stays HOLD with ASKED.
 ;; DEPENDS lists id:UUID prerequisites; every one must be DONE before launch.
@@ -336,10 +336,10 @@ and the state she had taken it from for an agent at work (org-edit-live)."
     (when (member "live" (org-get-tags nil t)) (org-toggle-tag "live" 'off))))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-prog)
 
-;; ASKED marks an EVAL that holds a question or a problem for Jon. Leaving EVAL,
+;; ASKED marks a LOOK that holds a question or a problem for Jon. Leaving LOOK,
 ;; by a resume, a claim, or a close, answers it.
 (defun org-dispatch--leave-asked ()
-  (unless (equal org-state "EVAL") (org-entry-delete nil "ASKED")))
+  (unless (equal org-state "LOOK") (org-entry-delete nil "ASKED")))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-asked)
 
 (defun org-dispatch--clear-scoped-deploy ()
@@ -418,7 +418,7 @@ in a drawer while Org looks for a repeater."
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--log-state)
 
 (defun org-dispatch--ask (who text)
-  "Put this EVAL entry to Jon: WHO's TEXT in its record and an ASKED stamp."
+  "Put this LOOK entry to Jon: WHO's TEXT in its record and an ASKED stamp."
   (org-dispatch--say who text)
   (org-entry-put nil "ASKED" (org-dispatch--stamp)))
 
@@ -2225,11 +2225,11 @@ is unknown."
          (list
           (cond
            ((and (plist-get task :agent-review) (not (plist-get task :review-loop)))
-            "- An independent agent reviews this task's exact commit when you finish with EVAL; never finish DONE. Commit all of this task's work and leave the worktree clean: the review starts from HEAD. If it finds in-scope problems, this task comes back to you with them. Say in Outcome which checks only Jon can do, such as taste or hardware.")
+            "- An independent agent reviews this task's exact commit when you finish with LOOK; never finish DONE. Commit all of this task's work and leave the worktree clean: the review starts from HEAD. If it finds in-scope problems, this task comes back to you with them. Say in Outcome which checks only Jon can do, such as taste or hardware.")
            ((plist-get task :review)
-            "- Jon or an agent he delegates reviews this task. Finish with EVAL, never DONE.")
+            "- Jon or an agent he delegates reviews this task. Finish with LOOK, never DONE.")
            (t
-            "- No separate review is required. Finish with DONE once agent-run checks verify the requested work. Use EVAL only for a remaining review that genuinely needs human judgment, eyes, or physical checks; name it explicitly."))
+            "- No separate review is required. Finish with DONE once agent-run checks verify the requested work. Use LOOK only for a remaining review that genuinely needs human judgment, eyes, or physical checks; name it explicitly."))
           (let ((where (if (org-dispatch--git-p (plist-get task :dir))
                            "your work"
                          "your work in each repository you change"))
@@ -2780,15 +2780,15 @@ project's repository yet, the agent starts in the task file's folder and
 ;;; Watching
 
 (defun org-dispatch--park (state reason)
-  "Hand STATE's task to Jon: EVAL, ASKED, and a Dispatcher entry giving REASON.
+  "Hand STATE's task to Jon: LOOK, ASKED, and a Dispatcher entry giving REASON.
 Not HOLD, which means the task waits on something outside."
   (org-dispatch--edit (plist-get state :file) (plist-get state :id)
                       (lambda ()
-                        (org-todo "EVAL")
+                        (org-todo "LOOK")
                         (org-dispatch--ask "Dispatcher" reason)))
   (org-dispatch--drop-state (plist-get state :id))
   (org-dispatch--record-run "end" state "parked" reason)
-  (org-dispatch--notify (concat "EVAL · " (plist-get state :heading)) reason)
+  (org-dispatch--notify (concat "LOOK · " (plist-get state :heading)) reason)
   (org-dispatch--log "parked %s for Jon: %s" (plist-get state :id) reason))
 
 (defun org-dispatch--todo-state (state)
@@ -2922,11 +2922,11 @@ missing or duplicate ID still reads as nil."
 ;;; Standing agent review
 
 ;; With REVIEW agent, Jon has delegated an independent review of every exact
-;; commit the worker finishes at EVAL, with in-scope fixes returned to the same
+;; commit the worker finishes at LOOK, with in-scope fixes returned to the same
 ;; worker: the loop in org-review.el, which June otherwise starts for him each
 ;; time. Each run starts a review for a development task that is settled at
-;; EVAL, and advances one whose reviewer has recorded a verdict. Anything the
-;; loop refuses, or a fixes round without a new commit, goes to Jon as EVAL with
+;; LOOK, and advances one whose reviewer has recorded a verdict. Anything the
+;; loop refuses, or a fixes round without a new commit, goes to Jon as LOOK with
 ;; ASKED and a Dispatcher entry; it never retries on its own.
 
 (declare-function org-review--git "org-review" (dir &rest args))
@@ -2986,7 +2986,7 @@ kept in DEV_REVIEW."
       (org-map-entries
        (lambda ()
          (let ((id (org-entry-get nil "ID")) (parent (org-entry-get nil "REVIEW_PARENT")))
-           (when (and id (equal (org-dispatch-heading-state) "EVAL")
+           (when (and id (equal (org-dispatch-heading-state) "LOOK")
                       (not (org-entry-get nil "ASKED"))
                       ;; Each host runs only its own loops: Org syncs everywhere,
                       ;; but the repository, snapshot and worker are on HOST.
@@ -3044,7 +3044,7 @@ kept in DEV_REVIEW."
     (org-dispatch--log-event "task-changed" (list :id parent) "--note" (format "agent review: %s" (plist-get loop :phase)))
     (pcase (plist-get loop :phase)
       ("accepted" (org-dispatch--notify (concat "DONE · " parent) "The agent review passed; no human checks remained."))
-      ("human" (org-dispatch--notify (concat "EVAL · " parent) (concat "The agent review passed; Jon's checks remain: " (string-join (plist-get loop :human) "; "))))
+      ("human" (org-dispatch--notify (concat "LOOK · " parent) (concat "The agent review passed; Jon's checks remain: " (string-join (plist-get loop :human) "; "))))
       ("escalated" (org-dispatch--notify (concat "ASK · " parent) "The agent review needs Jon's decision.")))))
 
 (defun org-dispatch--review-park (file id reason)
@@ -3065,7 +3065,7 @@ kept in DEV_REVIEW."
         (files (seq-filter (lambda (file)
                              (with-temp-buffer
                                (insert-file-contents file)
-                               (re-search-forward "^\\*+ \\(?:EVAL\\|LOOK\\) " nil t)))
+                               (re-search-forward "^\\*+ \\(?:LOOK\\|EVAL\\) " nil t)))
                            (or agenda (org-dispatch--agenda-files)))))
     (dolist (file files)
       (dolist (item (org-dispatch--review-work file))
@@ -3489,7 +3489,7 @@ then launch."
 
 (defun org-dispatch--launch-failed (task err)
   "Hold TASK, whose launch raised ERR, so the rest of the pass still launches.
-The task goes to Jon at EVAL with the reason in its LOGBOOK. An hc failure
+The task goes to Jon at LOOK with the reason in its LOGBOOK. An hc failure
 is only logged and retried next pass, since hc itself may be down and would
 hold every task. Any saved run state stays, as it may name a terminal
 already started."
@@ -3501,14 +3501,14 @@ already started."
           (progn
             (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                 (lambda ()
-                                  (org-todo "EVAL")
+                                  (org-todo "LOOK")
                                   (org-dispatch--ask
                                    "Dispatcher"
                                    (format "Could not launch on %s: %s. Other tasks still launched. Fix the cause, then set this task to AUTO again."
                                            org-dispatch-host reason)))
                                 heading)
-            (org-dispatch--log-event "task-changed" task "--state" "EVAL" "--note" reason)
-            (org-dispatch--notify (concat "EVAL · " heading) reason))
+            (org-dispatch--log-event "task-changed" task "--state" "LOOK" "--note" reason)
+            (org-dispatch--notify (concat "LOOK · " heading) reason))
         (error (org-dispatch--log "could not hold %s: %s" heading (org-dispatch--reason err)))))))
 
 (defun org-dispatch-scan ()
@@ -3522,9 +3522,9 @@ already started."
 
 (defun org-dispatch-finish ()
   "Finish a task: ID STATE [NOTE] [--headline LINE] from the command line.
-STATE is EVAL, DONE, HOLD (waiting on something outside, NOTE says what), or
+STATE is LOOK, DONE, HOLD (waiting on something outside, NOTE says what), or
 ASK (a question for Jon in NOTE, recorded in its LOGBOOK with the task at
-EVAL)."
+LOOK)."
   (let* ((id (pop command-line-args-left))
          (todo (org-dispatch-state (upcase (or (pop command-line-args-left) ""))))
          (flag (member "--headline" command-line-args-left))
@@ -3543,7 +3543,7 @@ EVAL)."
          result)
     (setq command-line-args-left nil)
     (unless (or (equal todo "ASK") (member todo (org-dispatch-task-states "reportable")))
-      (error "STATE must be EVAL, ASK, HOLD, or DONE"))
+      (error "STATE must be LOOK, ASK, HOLD, or DONE"))
     (when (and (equal todo "ASK") (string-empty-p note))
       (error "ASK needs the question for Jon"))
     (when (and (equal todo "HOLD") (string-empty-p note))
@@ -3560,8 +3560,8 @@ EVAL)."
                (when (and (equal todo "DONE")
                           (or (plist-get task :review) (org-dispatch--in-loop-p)
                               (org-entry-get nil "REVIEW_PARENT")))
-                 (setq todo "EVAL"))
-               (when ask (setq todo "EVAL"))
+                 (setq todo "LOOK"))
+               (when ask (setq todo "LOOK"))
                ;; The note is the worker's word in LOGBOOK; a repeat's run is its state entry there.
                (cond
                 (ask nil)
@@ -3572,16 +3572,16 @@ EVAL)."
                 ((not (string-empty-p note))
                  (org-dispatch--say (org-dispatch--state-worker-name state) note)))
                (org-dispatch--todo todo headline)
-               ;; A plain EVAL is ready for review; only a question asks Jon.
+               ;; A plain LOOK is ready for review; only a question asks Jon.
                (org-entry-delete nil "ASKED")
                (when ask (org-dispatch--ask (org-dispatch--state-worker-name state) note))
-               (if ask "EVAL (asked)" (org-dispatch-heading-state))))))
+               (if ask "LOOK (asked)" (org-dispatch-heading-state))))))
     (when state
       (org-dispatch--save-state (plist-put state :status "finished"))
       (org-dispatch--record-run "end" state
-                                (if (equal result "EVAL (asked)") "ask" (downcase todo))
+                                (if (equal result "LOOK (asked)") "ask" (downcase todo))
                                 (or headline note)))
-    (org-dispatch--notify (format "%s · %s" (if (equal result "EVAL (asked)") "ASK" todo) (or (plist-get state :heading) id))
+    (org-dispatch--notify (format "%s · %s" (if (equal result "LOOK (asked)") "ASK" todo) (or (plist-get state :heading) id))
                           (if (string-empty-p note) "Finished." note)
                           (and (plist-get state :terminal)
                                (format "herdr:%s/%s:%s@%s" org-dispatch-host (plist-get state :agent)

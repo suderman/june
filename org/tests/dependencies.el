@@ -44,13 +44,13 @@
   (dep-fixture
    (dep-task "child" "AUTO" '("id:root" "id:other"))
    (dep-task "other" "DONE")
-   (dolist (state '("TODO" "AUTO" "PROG" "EVAL" "HOLD" "DONE"))
+   (dolist (state '("TODO" "AUTO" "PROG" "LOOK" "HOLD" "DONE"))
      (dep-task "root" state)
      (should (eq (plist-get (dep-result "child") :kind)
                  (pcase state ("DONE" 'ready) ("HOLD" 'blocked) (_ 'waiting)))))
-   (dep-task "other" "EVAL")
+   (dep-task "other" "LOOK")
    (should (eq (plist-get (dep-result "child") :kind) 'waiting))
-   (should (string-search "other (EVAL)" (plist-get (dep-result "child") :reason)))))
+   (should (string-search "other (LOOK)" (plist-get (dep-result "child") :reason)))))
 
 (ert-deftest dependencies-report-root-blockers-and-cycles ()
   (dep-fixture
@@ -101,7 +101,7 @@
      (let ((child (plist-put (dep-get "child") :hash "edited")))
        (org-dispatch--eligible (list child) nil))
      (should (= 1 (length dep-notices)))
-     (dep-task "root" "EVAL")
+     (dep-task "root" "LOOK")
      (org-dispatch--eligible (list (dep-get "child")) nil)
      (dep-task "root" "HOLD")
      (org-dispatch--eligible (list (dep-get "child")) nil)
@@ -116,7 +116,7 @@
    (dep-task "root" "DONE")
    (let ((file (dep-task "child" "AUTO" '("id:root"))))
      (let ((snapshot (dep-get "child")))
-       (dep-task "root" "EVAL")
+       (dep-task "root" "LOOK")
        (should-not (org-dispatch--launch snapshot))
        (should-not (file-exists-p org-dispatch-state-dir))
        (dep-task "root" "DONE")
@@ -264,9 +264,9 @@
        (org-dispatch--edit (plist-get (cadr result) :file) second
                            (lambda ()
                              (org-entry-put nil "RETRY" "7")
-                             (org-entry-put nil "DEPENDS_ON_STATE" "EVAL")))
+                             (org-entry-put nil "DEPENDS_ON_STATE" "LOOK")))
        (org-dispatch--edit (plist-get (car result) :file) (plist-get (car result) :id)
-                           (lambda () (org-todo "EVAL")))
+                           (lambda () (org-todo "LOOK")))
        (dotimes (_ 3) (should-not (org-dispatch--eligible (list (dep-get second)) nil)))
        (should (= 7 (plist-get (dep-get second) :retry)))))))
 

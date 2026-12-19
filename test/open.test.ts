@@ -28,7 +28,7 @@ test("OPEN.org keeps each item, its drawer and its lines, and what else the user
 	assert.equal(i!.opened, at(14, 5));
 	assert.equal(i!.asked, at(15, 12));
 	assert.equal(render(preamble, items), text, "rendering what was read writes it back unchanged");
-	assert.doesNotMatch(render(preamble, items), /^\* (TODO|DONE|AUTO|PROG|EVAL|HOLD)\b/m, "no TODO keywords, so Alex's agenda never shows her items");
+	assert.doesNotMatch(render(preamble, items), /^\* (TODO|DONE|AUTO|PROG|LOOK|HOLD)\b/m, "no TODO keywords, so Alex's agenda never shows her items");
 });
 
 test("an item is looked at once it settles, then hourly; one waiting outside every few hours; one on the user only to ask, and only by day", () => {

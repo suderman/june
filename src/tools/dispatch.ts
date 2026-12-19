@@ -55,7 +55,7 @@ export type QueueRequest = {
 	dir?: string;
 	/** The task never edits its directory, so it runs beside other tasks there (:SHARE_DIR: yes). */
 	shareDir?: boolean;
-	/** true: the user reviews at EVAL; false: waived; "agent": a standing independent agent review (REVIEW agent). */
+	/** true: the user reviews at LOOK; false: waived; "agent": a standing independent agent review (REVIEW agent). */
 	review: boolean | "agent";
 	/** Stable across a tool's replay, so a rerun finds its own heading instead of writing a second one. */
 	key: string;
@@ -256,7 +256,7 @@ export type ScopedApproval = { target: string; actions: string; limits: string }
 export type ResumeRequest = {
 	file: string;
 	heading: string;
-	expected: "TODO" | "EVAL" | "HOLD";
+	expected: "TODO" | "LOOK" | "HOLD";
 	host: string;
 	/** Unset keeps the task's agent, or org-edit fills the default. */
 	agent?: string;
@@ -290,7 +290,7 @@ export type ReassignRequest = StopTaskRequest & {
 export type RemoveDependenciesRequest = {
 	file: string;
 	heading: string;
-	expected: "TODO" | "EVAL" | "HOLD" | "AUTO";
+	expected: "TODO" | "LOOK" | "HOLD" | "AUTO";
 	revision: string;
 	remove: readonly string[];
 	note: string;
@@ -459,7 +459,7 @@ export class Dispatch {
 	/** Resume the same heading, with Org applying the state, tags, and LOGBOOK entry in one save. */
 	async resume(request: ResumeRequest, herdr: Herdr) {
 		if (!this.#config.dispatch.hosts.includes(request.host)) throw new Error(`No allowed dispatcher on ${request.host}`);
-		if (!states.resumable.includes(request.expected)) throw new Error("Only TODO, EVAL, or HOLD tasks can resume");
+		if (!states.resumable.includes(request.expected)) throw new Error("Only TODO, LOOK, or HOLD tasks can resume");
 		if (request.agent !== undefined) {
 			const agents = dispatchAgents(this.#config.dispatch);
 			if (!agents.includes(request.agent)) {
@@ -614,7 +614,7 @@ export class Dispatch {
 		}
 	}
 
-	/** Withdraw the question an EVAL task puts to the user, once settled elsewhere; the task stays EVAL for review. */
+	/** Withdraw the question a LOOK task puts to the user, once settled elsewhere; the task stays LOOK for review. */
 	async withdraw(request: StopTaskRequest) {
 		const { file, heading, revision, key, note } = request;
 		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(heading)) throw new Error("heading must be id:UUID of the asking task");
@@ -677,7 +677,7 @@ export class Dispatch {
 	/** Remove selected edges without launching work. A queued task is paused for a separate, reviewed resume. */
 	async removeDependencies(request: RemoveDependenciesRequest, herdr: Herdr) {
 		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(request.heading)) throw new Error("heading must be id:UUID of the existing task");
-		if (![...states.resumable, states.queued].includes(request.expected)) throw new Error("Only TODO, EVAL, HOLD, or AUTO tasks allow dependency removal");
+		if (![...states.resumable, states.queued].includes(request.expected)) throw new Error("Only TODO, LOOK, HOLD, or AUTO tasks allow dependency removal");
 		if (!/^[0-9a-f]{64}$/.test(request.revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!request.remove.length || request.remove.some((ref) => !/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(ref))) throw new Error("remove needs selected id:UUID dependency edges");
 		if (!request.note.trim() || /[\n\r]/.test(request.note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction and any prose gate lifted`);
@@ -757,9 +757,9 @@ export class Dispatch {
 		if (!id || !queued || !created)
 			throw new Error("June may close only tasks she created; creation evidence is missing (a resume request alone does not prove ownership)");
 		const state = parseHeading(task.text.split("\n")[0]!, task.line)?.state;
-		if (state !== "EVAL" && state !== "DONE") throw new Error(`Expected EVAL, found ${state ?? "no state"}; read the task again`);
+		if (state !== "LOOK" && state !== "DONE") throw new Error(`Expected LOOK, found ${state ?? "no state"}; read the task again`);
 		if (state === "DONE") return { file: task.file, id, state, written: false };
-		await this.#commands.edit(["todo", path, `id:${id}`, "DONE", "--expect", "EVAL"], 60_000);
+		await this.#commands.edit(["todo", path, `id:${id}`, "DONE", "--expect", "LOOK"], 60_000);
 		return { file: task.file, id, state: "DONE", written: true };
 	}
 
@@ -861,7 +861,7 @@ export function createDispatchExtension(
 			}),
 			defineTool({
 				name: "org_queue_task",
-				description: `Queue new work for an unattended agent: write a new AUTO heading, its host (${hosts.join(", ")}) and agent in its property drawer, into an Org agenda file. The dispatcher on that host launches it, and this tool starts the one on this host right away, and the agent ends at EVAL for review by you or the user unless review is explicitly waived. You then follow it: a [follow] message tells you when it fails to launch, blocks, holds, or finishes. Search for an existing task and use org_projects to find its project first. If no project fits, use org_create_project before queueing. The tool writes the body from reason, scope, and checklist. If it refuses the file, tell ${user()} why and ask how to proceed; never get around a refusal by queueing in another file. To start it later, pass scheduled: the dispatcher already honours SCHEDULED, and this writes it with the task. Never queue first and set the date afterward with org_set_date, since the dispatcher may launch it in between; for an existing task, set the date while it is still TODO, EVAL, or HOLD, then use org_resume_task.${agentNote}`,
+				description: `Queue new work for an unattended agent: write a new AUTO heading, its host (${hosts.join(", ")}) and agent in its property drawer, into an Org agenda file. The dispatcher on that host launches it, and this tool starts the one on this host right away, and the agent ends at LOOK for review by you or the user unless review is explicitly waived. You then follow it: a [follow] message tells you when it fails to launch, blocks, holds, or finishes. Search for an existing task and use org_projects to find its project first. If no project fits, use org_create_project before queueing. The tool writes the body from reason, scope, and checklist. If it refuses the file, tell ${user()} why and ask how to proceed; never get around a refusal by queueing in another file. To start it later, pass scheduled: the dispatcher already honours SCHEDULED, and this writes it with the task. Never queue first and set the date afterward with org_set_date, since the dispatcher may launch it in between; for an existing task, set the date while it is still TODO, LOOK, or HOLD, then use org_resume_task.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org file under ~/org, usually the project's <project>.org" }),
 					title: str({ description: "Concise verb-led heading title, without keyword or tags" }),
@@ -873,7 +873,7 @@ export function createDispatchExtension(
 					agents: agentsParameter(),
 					dir: opt(str({ description: "Existing working directory override, usually one of the project's local repository links. Omit for one-offs without a checkout: the dispatcher uses the project directory" })),
 					shareDir: opt(bool({ description: "true only when the worker never writes in its directory: a read-only review, audit or research, or work done in its own git worktree or copy elsewhere. It then runs beside other tasks in the same checkout instead of waiting for them, and holds no one up. Leave it unset for a task that edits, builds, commits or runs tests there. Agent review always holds the directory" })),
-review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at EVAL for ${user()}'s review, including read-only lookups you will review yourself. "agent" only when ${user()} asks for agent review: when the worker finishes at EVAL, the dispatcher starts an independent agent review of its exact commit, sends in-scope fixes back to the same worker, and brings the task to ${user()} only for named human checks or a decision; it needs a Git repository. Set false only when ${user()} explicitly waives review` })),
+review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at LOOK for ${user()}'s review, including read-only lookups you will review yourself. "agent" only when ${user()} asks for agent review: when the worker finishes at LOOK, the dispatcher starts an independent agent review of its exact commit, sends in-scope fixes back to the same worker, and brings the task to ${user()} only for named human checks or a decision; it needs a Git repository. Set false only when ${user()} explicitly waives review` })),
 					scheduled: opt(str({ description: `Only when ${user()} wants it to start later: the earliest start, in the Org zone as the dispatcher reads it, as a date (2026-11-07, today, tomorrow, fri, +2d; a weekday name is the next one, never today) and optional time (09:30). Omit to start now. It goes into the heading before the file is saved, so the task cannot launch early; a time already past is refused` })),
 				}),
 				// Idempotent by key: a rerun after a restart finds the heading it wrote.
@@ -887,7 +887,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_queue_plan",
-				description: `Queue a plan of connected tasks for unattended agents when ${user()} asks for a series of tasks on a bigger project, some in parallel and some waiting on others. Each task is a new AUTO heading in its project file, with a :DEPENDS: edge to each task it waits on; the dispatcher launches a task only once every prerequisite is DONE, never at EVAL, and waiting costs nothing. A table of the plan's tasks goes in file. You follow every task: [follow] messages report a failed launch, a blocked agent, HOLD, and each finish. Each task ends at EVAL unless review is waived; review it as for org_queue_task, and close it with org_complete_task when satisfied, which is what lets its dependents start: you are what moves the plan along. A task left at EVAL for ${user()}'s review or decision holds everything after it, so tell ${user()} which tasks are waiting behind it. Report each task as it finishes, and tell ${user()} when the whole plan is done. Use this rather than queueing connected tasks one at a time; for a single task use org_queue_task. Search for existing tasks first, and use org_projects and org_create_project as for org_queue_task. Never use it to resume existing tasks. A plan cannot be scheduled: tasks without prerequisites launch as soon as it is written, so if ${user()} wants it to start later, say so and ask rather than adding dates afterward.${agentNote}`,
+				description: `Queue a plan of connected tasks for unattended agents when ${user()} asks for a series of tasks on a bigger project, some in parallel and some waiting on others. Each task is a new AUTO heading in its project file, with a :DEPENDS: edge to each task it waits on; the dispatcher launches a task only once every prerequisite is DONE, never at LOOK, and waiting costs nothing. A table of the plan's tasks goes in file. You follow every task: [follow] messages report a failed launch, a blocked agent, HOLD, and each finish. Each task ends at LOOK unless review is waived; review it as for org_queue_task, and close it with org_complete_task when satisfied, which is what lets its dependents start: you are what moves the plan along. A task left at LOOK for ${user()}'s review or decision holds everything after it, so tell ${user()} which tasks are waiting behind it. Report each task as it finishes, and tell ${user()} when the whole plan is done. Use this rather than queueing connected tasks one at a time; for a single task use org_queue_task. Search for existing tasks first, and use org_projects and org_create_project as for org_queue_task. Never use it to resume existing tasks. A plan cannot be scheduled: tasks without prerequisites launch as soon as it is written, so if ${user()} wants it to start later, say so and ask rather than adding dates afterward.${agentNote}`,
 				parameters: obj({
 					title: str({ description: "One-line name of the plan, used for its table heading" }),
 					file: str({ description: "Org agenda file for the plan's table, usually the main project's file" }),
@@ -904,7 +904,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 						agents: agentsParameter(),
 						dir: opt(str({ description: "Existing working directory, usually one of the project's local repository links; omit to use the project directory" })),
 						shareDir: opt(bool({ description: "true only when the worker never writes in its directory: a read-only review, audit or research, or work done in its own git worktree or copy elsewhere. It then runs beside other tasks in the same checkout instead of waiting for them, and holds no one up. Leave it unset for a task that edits, builds, commits or runs tests there. Agent review always holds the directory" })),
-						review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at EVAL for review. "agent" only when ${user()} asks for agent review of this task (see org_queue_task). Set false only when ${user()} explicitly waives review for this task` })),
+						review: opt(union([bool(), lit("agent")], { description: `Default true: the worker stops at LOOK for review. "agent" only when ${user()} asks for agent review of this task (see org_queue_task). Set false only when ${user()} explicitly waives review for this task` })),
 					}), { minItems: 1 }),
 				}),
 				// org-dispatch plan derives every ID from the key, so a replay finds the tasks the first run wrote.
@@ -928,13 +928,13 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 							() => " The dispatcher was started; tasks without prerequisites launch now.",
 							(error: Error) => ` Starting the dispatcher failed (${error.message}); its timer runs within a minute.`,
 						);
-					const note = `You are following every task in this plan. Review each one at EVAL and close it with org_complete_task when satisfied, so the tasks waiting on it can start.${started} Tell ${user()} what you queued and that you will report back.`;
+					const note = `You are following every task in this plan. Review each one at LOOK and close it with org_complete_task when satisfied, so the tasks waiting on it can start.${started} Tell ${user()} what you queued and that you will report back.`;
 					return { output: [{ type: "text", text: `${JSON.stringify(planned, null, 1)}\n${note}` }] };
 				},
 			}),
 			...(improve === undefined ? [] : [defineTool({
 				name: "june_improve",
-				description: `When ${user()} says you could not do something they expected, or did it badly, and wants it fixed, or agrees when you offer: queue a task for a coding agent to change your own code, prompt, skills, or tools. Pick a worker suited to the fix using agents, or honor the worker ${user()} names. The task goes in ${improve.file} with ${user()}'s words, your reading of the gap, and the june transcript command for that stretch of conversation, which the agent reads on ${config.herdr.host}. It ends at EVAL for ${user()}'s review, and you follow it as for org_queue_task. Never use it on your own initiative, and not for work on ${user()}'s projects.${agentNote}`,
+				description: `When ${user()} says you could not do something they expected, or did it badly, and wants it fixed, or agrees when you offer: queue a task for a coding agent to change your own code, prompt, skills, or tools. Pick a worker suited to the fix using agents, or honor the worker ${user()} names. The task goes in ${improve.file} with ${user()}'s words, your reading of the gap, and the june transcript command for that stretch of conversation, which the agent reads on ${config.herdr.host}. It ends at LOOK for ${user()}'s review, and you follow it as for org_queue_task. Never use it on your own initiative, and not for work on ${user()}'s projects.${agentNote}`,
 				parameters: obj({
 					title: str({ description: "Concise verb-led title for the fix, without keyword or tags, such as \"Let June give timed updates on a task\"" }),
 					complaint: str({ description: `${User()}'s own words about the gap, copied exactly from their messages` }),
@@ -981,11 +981,11 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_resume_task",
-				description: `When the user explicitly asks to start or resume an existing task, change TODO, EVAL, or HOLD to AUTO through org-edit. Read the whole task first. Preserve its ID, scope, history, directory, and schedule; record the user's instruction in its LOGBOOK, require review, leave deployment off by default, and select one host. When the user explicitly approves deployment and asks you to resume, pass deployment with the exact targets, approved actions and limits and the fresh revision from org_read_task. You may use explicit approval already recorded for the same unchanged work, after checking the task and its LOGBOOK for later restrictions. The note records the user's approval and any older deploy gate it supersedes. This grant is for the next dispatch only, covers only the named operations and permits no system-wide activation or installation. Omit deployment on ordinary resumes. It cannot be combined with live-content approval. For explicitly approved live content work, pass liveContent with the exact target, allowed actions and limits, plus the fresh revision from org_read_task. This permits only those content operations, never a theme/plugin deploy, database push, system activation or install. The note must record the user's approval and identify any older production/manual-only gate it supersedes. Existing approval is retained only for unchanged ID, title, directory and Scope, and needs a fresh revision on each new resume; omit liveContent to retain it or pass none to revoke it. Re-read all scope, checklist and LOGBOOK changes before retaining approval; material changes elsewhere need renewed confirmation. Changed scope or malformed approval is refused, never broadened silently. Do not ask again for approval already given for unchanged work. No approval is inferred from AUTO, a HOLD question, or a review verdict. Refuse an active agent or an unconfirmed stop. To switch a running task, use org_stop_task first, never raw terminal keys or manual state edits; re-read after its confirmed stop, then pass the requested agent here. Start this host's dispatcher and follow the task, including another run after EVAL. Never create a duplicate task to resume work. To resume it later rather than now, first set its SCHEDULED with org_set_date while it is still TODO, EVAL, or HOLD, then resume: the dispatcher holds it until then. To correct a task that is already AUTO, use org_reschedule_task for its start or org_reassign_task for its worker instead of resuming it. When ${user()} wants it to wait for other tasks, pass their IDs in depends: org-edit adds them to :DEPENDS: in the same save that sets AUTO, after refusing missing or duplicate IDs, the task itself, and cycles, so it never launches early. The dispatcher then launches it only once every prerequisite is DONE, never at EVAL, and waiting costs nothing. Edges the task already has are kept. To remove selected edges, first use org_remove_dependencies, which pauses AUTO at HOLD; re-read Scope and what its LOGBOOK says and resolve any prose gates before resuming.${agentNote}`,
+				description: `When the user explicitly asks to start or resume an existing task, change TODO, LOOK, or HOLD to AUTO through org-edit. Read the whole task first. Preserve its ID, scope, history, directory, and schedule; record the user's instruction in its LOGBOOK, require review, leave deployment off by default, and select one host. When the user explicitly approves deployment and asks you to resume, pass deployment with the exact targets, approved actions and limits and the fresh revision from org_read_task. You may use explicit approval already recorded for the same unchanged work, after checking the task and its LOGBOOK for later restrictions. The note records the user's approval and any older deploy gate it supersedes. This grant is for the next dispatch only, covers only the named operations and permits no system-wide activation or installation. Omit deployment on ordinary resumes. It cannot be combined with live-content approval. For explicitly approved live content work, pass liveContent with the exact target, allowed actions and limits, plus the fresh revision from org_read_task. This permits only those content operations, never a theme/plugin deploy, database push, system activation or install. The note must record the user's approval and identify any older production/manual-only gate it supersedes. Existing approval is retained only for unchanged ID, title, directory and Scope, and needs a fresh revision on each new resume; omit liveContent to retain it or pass none to revoke it. Re-read all scope, checklist and LOGBOOK changes before retaining approval; material changes elsewhere need renewed confirmation. Changed scope or malformed approval is refused, never broadened silently. Do not ask again for approval already given for unchanged work. No approval is inferred from AUTO, a HOLD question, or a review verdict. Refuse an active agent or an unconfirmed stop. To switch a running task, use org_stop_task first, never raw terminal keys or manual state edits; re-read after its confirmed stop, then pass the requested agent here. Start this host's dispatcher and follow the task, including another run after LOOK. Never create a duplicate task to resume work. To resume it later rather than now, first set its SCHEDULED with org_set_date while it is still TODO, LOOK, or HOLD, then resume: the dispatcher holds it until then. To correct a task that is already AUTO, use org_reschedule_task for its start or org_reassign_task for its worker instead of resuming it. When ${user()} wants it to wait for other tasks, pass their IDs in depends: org-edit adds them to :DEPENDS: in the same save that sets AUTO, after refusing missing or duplicate IDs, the task itself, and cycles, so it never launches early. The dispatcher then launches it only once every prerequisite is DONE, never at LOOK, and waiting costs nothing. Edges the task already has are kept. To remove selected edges, first use org_remove_dependencies, which pauses AUTO at HOLD; re-read Scope and what its LOGBOOK says and resolve any prose gates before resuming.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "Exact title or id:UUID, as org_read_task accepts" }),
-					expected: union([lit("TODO"), lit("EVAL"), lit("HOLD")], { description: "Current state just read; a stale request is refused" }),
+					expected: union([lit("TODO"), lit("LOOK"), lit("HOLD")], { description: "Current state just read; a stale request is refused" }),
 					host: str({ description: `Keep the existing host unless the user changes it (or match the new clanker's host); otherwise default ${defaultHost}. Allowed: ${hosts.join(", ")}` }),
 					agent: opt(str({ description: `Only when ${user()} asks for a different agent or hands off to another clanker: a clanker slug (see your team section / clankers_status) or harness (${agents.join(", ")}). Omit to keep the task's agent` })),
 					note: str({ description: `One line recording ${user()}'s request and any answer or revised scope, naming ${user()} rather than writing you` }),
@@ -1042,7 +1042,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_reassign_task",
-				description: `When ${user()} asks to change who runs a queued AUTO task that has not started, read the whole task with org_read_task and use this tool on its dispatcher host. It writes the new clankers or harness as :AGENTS: and appends the change to its LOGBOOK in one locked save, keeping AUTO, the same ID, SCHEDULED, prerequisites, review and deploy settings, history and any existing follow. It starts no worker: the dispatcher launches the task when it is due and eligible, as before. A task on another dispatch host goes to that host's runner while it is connected, and is refused with nothing changed while it is not. Refuses claimed tasks, active or uncertain workers, sessions on a host other than the task's, review loops, stale reads, and clankers on another host. If busy or changed, re-read before retrying. For a running task use org_stop_task, then org_resume_task with the agent; for TODO, EVAL or HOLD use org_resume_task. Do not park, resume, duplicate, or directly edit a queued task to change its worker.${agentNote}`,
+				description: `When ${user()} asks to change who runs a queued AUTO task that has not started, read the whole task with org_read_task and use this tool on its dispatcher host. It writes the new clankers or harness as :AGENTS: and appends the change to its LOGBOOK in one locked save, keeping AUTO, the same ID, SCHEDULED, prerequisites, review and deploy settings, history and any existing follow. It starts no worker: the dispatcher launches the task when it is due and eligible, as before. A task on another dispatch host goes to that host's runner while it is connected, and is refused with nothing changed while it is not. Refuses claimed tasks, active or uncertain workers, sessions on a host other than the task's, review loops, stale reads, and clankers on another host. If busy or changed, re-read before retrying. For a running task use org_stop_task, then org_resume_task with the agent; for TODO, LOOK or HOLD use org_resume_task. Do not park, resume, duplicate, or directly edit a queued task to change its worker.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the queued AUTO task, from org_read_task" }),
@@ -1079,10 +1079,10 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_withdraw_question",
-				description: `When an EVAL task still asks ${user()} a question (ASKED) that is already settled, withdraw it: ${user()} answered it in conversation or elsewhere, or work ${user()} directed made it moot, such as other tasks that did the work. Read the whole task first. It removes ASKED, records your note in its LOGBOOK in one locked save, and leaves the task EVAL, ready for review, so the boards stop counting it as a question and your follow reports it as ready. Never use it to skip a question ${user()} has not settled, and never write a reconciliation paragraph into the task instead. If the work is finished and the task is yours, close it afterwards with org_complete_task; if ${user()} wants it worked on, use org_resume_task instead, which answers the question by itself.`,
+				description: `When a LOOK task still asks ${user()} a question (ASKED) that is already settled, withdraw it: ${user()} answered it in conversation or elsewhere, or work ${user()} directed made it moot, such as other tasks that did the work. Read the whole task first. It removes ASKED, records your note in its LOGBOOK in one locked save, and leaves the task LOOK, ready for review, so the boards stop counting it as a question and your follow reports it as ready. Never use it to skip a question ${user()} has not settled, and never write a reconciliation paragraph into the task instead. If the work is finished and the task is yours, close it afterwards with org_complete_task; if ${user()} wants it worked on, use org_resume_task instead, which answers the question by itself.`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
-					heading: str({ description: "id:UUID of the EVAL task, from org_read_task" }),
+					heading: str({ description: "id:UUID of the LOOK task, from org_read_task" }),
 					revision: str({ description: "Exact revision returned by org_read_task" }),
 					note: str({ description: `One line saying what settled it, naming ${user()} rather than writing you, with links to the tasks that did the work` }),
 				}),
@@ -1090,7 +1090,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 				execute: async (args, api) => {
 					const result = await dispatch.withdraw({ ...args, key: `${instance}:${api.taskId}` });
 					const note = result.written
-						? "The question is withdrawn and the task is EVAL, ready for review. Close it with org_complete_task if it is yours and finished; otherwise tell the user in a line what is left."
+						? "The question is withdrawn and the task is LOOK, ready for review. Close it with org_complete_task if it is yours and finished; otherwise tell the user in a line what is left."
 						: "This withdrawal was already recorded. Nothing was written on replay.";
 					return { output: [{ type: "text", text: `${JSON.stringify(result, null, 1)}\n${note}` }] };
 				},
@@ -1101,7 +1101,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "id:UUID of the existing task, from org_read_task" }),
-					expected: union([lit("TODO"), lit("EVAL"), lit("HOLD"), lit("AUTO")], { description: "State just read; AUTO will be paused at HOLD" }),
+					expected: union([lit("TODO"), lit("LOOK"), lit("HOLD"), lit("AUTO")], { description: "State just read; AUTO will be paused at HOLD" }),
 					revision: str({ description: "Exact revision returned by org_read_task; a changed task is refused" }),
 					remove: arr(str(), { description: "Selected id:UUID edges already in this task's DEPENDS; unrelated edges are preserved" }),
 					note: str({ description: `One line recording ${user()}'s approval and specifically which earlier prose gate, if any, is lifted; other instructions remain in force` }),
@@ -1159,7 +1159,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_review_task",
-				description: `Coordinate an explicitly delegated development/review loop, using the development-review skill. Read the whole development task and linked review Outcome first. start creates a fresh independent AUTO reviewer in a private exact-commit clone, at most three rounds; the original development task stays EVAL. First start requires ${user()}'s authorization for bounded in-scope fixes, separate permissions, agent checks and specific human checks (empty only when none are required). This tool grants no new implementation, publication, remote-write, activation or deployment permission. advance consumes the linked review's immutable verdict: in-scope findings return the same development task to its original agent/session; a new EVAL revision needs start again. A pass closes only when no human checks remain; otherwise it stays EVAL. Blocked work or a third unsuccessful round goes HOLD for ${user()}. human records only checks ${user()} explicitly accepted for the exact agent-approved commit; partial acceptance stays EVAL. Stale commits, dirty source, active/unknown linked workers and ordinary AUTO/DONE bypasses are refused. Review sessions can close and June can restart without losing Org records; retry the same operation after reading the record, never create a duplicate task. Worker crashes and partial/dirty snapshots need inspection, not a reset. Only one local Git repository/branch is supported; report other cases rather than expanding scope. Never deploy on approval alone.`,
+				description: `Coordinate an explicitly delegated development/review loop, using the development-review skill. Read the whole development task and linked review Outcome first. start creates a fresh independent AUTO reviewer in a private exact-commit clone, at most three rounds; the original development task stays LOOK. First start requires ${user()}'s authorization for bounded in-scope fixes, separate permissions, agent checks and specific human checks (empty only when none are required). This tool grants no new implementation, publication, remote-write, activation or deployment permission. advance consumes the linked review's immutable verdict: in-scope findings return the same development task to its original agent/session; a new LOOK revision needs start again. A pass closes only when no human checks remain; otherwise it stays LOOK. Blocked work or a third unsuccessful round goes HOLD for ${user()}. human records only checks ${user()} explicitly accepted for the exact agent-approved commit; partial acceptance stays LOOK. Stale commits, dirty source, active/unknown linked workers and ordinary AUTO/DONE bypasses are refused. Review sessions can close and June can restart without losing Org records; retry the same operation after reading the record, never create a duplicate task. Worker crashes and partial/dirty snapshots need inspection, not a reset. Only one local Git repository/branch is supported; report other cases rather than expanding scope. Never deploy on approval alone.`,
 				parameters: obj({
 					action: union([lit("start"), lit("advance"), lit("human")]),
 					file: str(), heading: str({ description: "id:UUID of the development task, not the review task" }),
@@ -1190,10 +1190,10 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the work
 			}),
 			defineTool({
 				name: "org_complete_task",
-				description: `After reading the whole task, outcome, and verification evidence, mark your own EVAL task DONE through org-edit. Use only when the request is satisfied and no decision, approval, or review from ${user()} remains. You must have created the task; merely resuming ${user()}'s task does not make it yours. Leave incomplete or uncertain work, and work needing ${user()}'s review, at EVAL and report what remains. Report the reviewed result to ${user()} after closing. Refuses other states; an already DONE task is unchanged on replay.`,
+				description: `After reading the whole task, outcome, and verification evidence, mark your own LOOK task DONE through org-edit. Use only when the request is satisfied and no decision, approval, or review from ${user()} remains. You must have created the task; merely resuming ${user()}'s task does not make it yours. Leave incomplete or uncertain work, and work needing ${user()}'s review, at LOOK and report what remains. Report the reviewed result to ${user()} after closing. Refuses other states; an already DONE task is unchanged on replay.`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
-					heading: str({ description: "Exact title or id:UUID of the EVAL task you just reviewed" }),
+					heading: str({ description: "Exact title or id:UUID of the LOOK task you just reviewed" }),
 				}),
 				replay: "safe",
 				execute: async (args) => ({ output: [{ type: "text", text: JSON.stringify(await dispatch.complete(args.file, args.heading), null, 1) }] }),

@@ -6,6 +6,7 @@ import { admitNotice, clankerNote, clankerSaid, type Notice } from "../notify.ts
 import { appendParity, RUN_SIGNALS, runGoingOn, type SubscriptionMode, tell, toldSince } from "../run-news.ts";
 import type { Herdr } from "./herdr.ts";
 import { type Org, underAgentReview } from "./org.ts";
+import { taskState } from "../task-states.ts";
 import { User, user } from "../user.ts";
 
 export type FollowInput = {
@@ -28,7 +29,7 @@ export type FollowInput = {
 /**
  * `reported` is when June was last asked for a progress update; `waited` is when the task was last seen waiting on a
  * prerequisite; `since` is when the follow first saw `last` (absent in checkpoints from before it was kept).
- * `launched` says the follow has seen the task at PROG, EVAL or DONE, so its news has a dispatcher run behind it. `deferred` is a
+ * `launched` says the follow has seen the task at PROG, LOOK or DONE, so its news has a dispatcher run behind it. `deferred` is a
  * run-state change left to the subscriptions, and when the follow first saw it.
  */
 type FollowState = { phase: "watch"; due: number; checks: number; last: string; reported?: number; missing?: boolean; waited?: number; since?: number; launched?: true; deferred?: { signal: string; at: number } };
@@ -71,7 +72,7 @@ export async function listFollowing(tx: Tx): Promise<Followed[]> {
 	const out: Followed[] = [];
 	for (const task of Object.values((await tx.doc(Follows)).ids)) {
 		const record = (await tx.task(task as never)) as { input: FollowInput; state: { status: string; checkpoint?: FollowState } } | undefined;
-		if (record !== undefined && record.state.status !== "terminal") out.push({ id: record.input.id, title: record.input.title, signal: record.state.checkpoint?.last ?? "AUTO" });
+		if (record !== undefined && record.state.status !== "terminal") out.push({ id: record.input.id, title: record.input.title, signal: taskState(record.state.checkpoint?.last ?? "AUTO") });
 	}
 	return out;
 }
@@ -87,9 +88,9 @@ export type Observation = {
 	worker?: { agent: string; session: string };
 	/** Still AUTO behind a prerequisite that is not DONE. */
 	waiting?: boolean;
-	/** At EVAL with a question or a problem for the user (ASKED). */
+	/** At LOOK with a question or a problem for the user (ASKED). */
 	asked?: boolean;
-	/** At EVAL under a standing agent review the dispatcher is running (REVIEW agent), not yet the user's. */
+	/** At LOOK under a standing agent review the dispatcher is running (REVIEW agent), not yet the user's. */
 	reviewing?: boolean;
 	/** The task's SCHEDULED start, before which the dispatcher holds it in AUTO. */
 	scheduledAt?: number;
@@ -128,9 +129,9 @@ export function decide(input: FollowInput, seen: Observation, last: string, now:
 		return { signal: "expired", done: true, say };
 	}
 	switch (seen.state) {
-		case "EVAL":
+		case "LOOK":
 			if (seen.asked)
-				return { signal: "asks", done: false, say: `${Name} is at EVAL with a question or a problem for ${user()}. Read what its LOGBOOK says with org_read_task and pass it on in a line or two, with what happens if they resume it without answering.` };
+				return { signal: "asks", done: false, say: `${Name} is at LOOK with a question or a problem for ${user()}. Read what its LOGBOOK says with org_read_task and pass it on in a line or two, with what happens if they resume it without answering.` };
 			// The dispatcher runs the review and returns any fixes; the outcome is reported when it lands.
 			if (seen.reviewing) return { signal: "reviewing", done: false, say: undefined };
 		// falls through
@@ -138,7 +139,7 @@ export function decide(input: FollowInput, seen: Observation, last: string, now:
 			return {
 				signal: seen.state,
 				done: true,
-				say: `${Name} is now ${seen.state}. Read it with org_read_task, including its outcome and verification evidence.${seen.state === "EVAL" ? ` If it has REVIEW_PHASE or REVIEW_PARENT, read the development-review skill and coordinate its next exact-revision handoff with org_review_task, never general completion or resume; when its REVIEW is agent, the dispatcher runs that loop, so only report the agent verdict and any human checks left. Otherwise, if you created it, the request is satisfied, and no decision or review from ${user()} remains, use org_complete_task to mark it DONE before reporting. Leave any remaining human review at EVAL and name the specific checks.` : ""} Tell ${user()} what came of it in a line or two. This ends your follow of it, timed updates included.`,
+				say: `${Name} is now ${seen.state}. Read it with org_read_task, including its outcome and verification evidence.${seen.state === "LOOK" ? ` If it has REVIEW_PHASE or REVIEW_PARENT, read the development-review skill and coordinate its next exact-revision handoff with org_review_task, never general completion or resume; when its REVIEW is agent, the dispatcher runs that loop, so only report the agent verdict and any human checks left. Otherwise, if you created it, the request is satisfied, and no decision or review from ${user()} remains, use org_complete_task to mark it DONE before reporting. Leave any remaining human review at LOOK and name the specific checks.` : ""} Tell ${user()} what came of it in a line or two. This ends your follow of it, timed updates included.`,
 			};
 		case "HOLD":
 			// HOLD waits on something outside; there is nothing for the user to do yet.
@@ -182,8 +183,8 @@ export type FollowResult = { endedAt: number; signal: string } | null;
 
 /** What a follow says of a change: the notice June gets, built the same way whichever path sends it. */
 export function followNotice(input: FollowInput, seen: Observation, signal: string, say: string, requestId: string, update = false): Notice {
-	const news = !update && ["DONE", "EVAL", "asks", "HOLD"].includes(signal) && seen.headline !== undefined
-		? { title: input.title, signal: signal === "asks" ? "EVAL" : signal, headline: seen.headline, ...seen.worker }
+	const news = !update && ["DONE", "LOOK", "asks", "HOLD"].includes(signal) && seen.headline !== undefined
+		? { title: input.title, signal: signal === "asks" ? "LOOK" : signal, headline: seen.headline, ...seen.worker }
 		: undefined;
 	const workerLine = news ? `\nWorker headline${news.agent ? ` (${news.agent})` : ""}: ${news.headline}` : "";
 	return { requestId, content: `[follow] ${say}${news ? clankerSaid(news) + clankerNote() : ""}`, source: "follow", label: `${say}${workerLine}`, ...(news ? { follow: news } : {}) };
@@ -216,14 +217,14 @@ export async function observeFollowed(org: Org, herdr: Herdr, input: FollowInput
 	}
 	const worker = task.herdrSessions.filter((s) => s.host === input.host).at(-1);
 	// A standing review whose reviewer could not go on (ASKED) is the user's, not the agents'.
-	const stuck = task.state === "EVAL" && task.reviewPhase === "review" && task.reviewId !== undefined && underAgentReview(task)
+	const stuck = task.state === "LOOK" && task.reviewPhase === "review" && task.reviewId !== undefined && underAgentReview(task)
 		? (await org.byId(task.reviewId).catch(() => undefined))?.asked === true
 		: false;
 	return {
 		state: task.state, missing: false, file: task.file,
 		...(agent ? { agent } : {}), ...(waiting ? { waiting } : {}),
-		...(task.state === "EVAL" && (task.asked || stuck) ? { asked: true } : {}),
-		...(task.state === "EVAL" && !task.asked && !stuck && underAgentReview(task) ? { reviewing: true } : {}),
+		...(task.state === "LOOK" && (task.asked || stuck) ? { asked: true } : {}),
+		...(task.state === "LOOK" && !task.asked && !stuck && underAgentReview(task) ? { reviewing: true } : {}),
 		...(task.headline !== undefined ? { headline: task.headline } : {}),
 		...(task.scheduledAt !== undefined ? { scheduledAt: task.scheduledAt } : {}),
 		...(worker ? { worker: { agent: worker.agent, session: worker.session } } : {}),
@@ -237,7 +238,8 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 		initial: (input) => ({ phase: "watch", due: input.queuedAt + options.intervalMs, checks: 0, last: "AUTO" }),
 		phases: {
 			watch: async (task, runtime, context) => {
-				const { due, checks, last } = task.state.checkpoint;
+				const { due, checks } = task.state.checkpoint;
+				const last = taskState(task.state.checkpoint.last);
 				// The due time is in the checkpoint, so a restart keeps the schedule instead of starting it over.
 				if (runtime.now() < due) return runtime.sleepUntil(due, task.state.checkpoint, context);
 				let superseded = false;
@@ -276,8 +278,8 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 						: undefined;
 				// A run-state change is told once, by whichever of the follow, watch and subscriptions comes first.
 				const runNews = changed && RUN_SIGNALS.has(next!.signal) ? next!.signal : undefined;
-				// A dispatcher run passes through PROG and ends at EVAL or DONE; HOLD straight from AUTO is a person pausing it.
-				const launched = task.state.checkpoint.launched === true || (seen !== undefined && !seen.missing && ["PROG", "EVAL", "DONE"].includes(seen.state ?? ""));
+				// A dispatcher run passes through PROG and ends at LOOK or DONE; HOLD straight from AUTO is a person pausing it.
+				const launched = task.state.checkpoint.launched === true || (seen !== undefined && !seen.missing && ["PROG", "LOOK", "DONE"].includes(seen.state ?? ""));
 				const deferred = task.state.checkpoint.deferred;
 				const lastSince = task.state.checkpoint.since ?? task.input.queuedAt;
 				const since = next !== undefined && next.signal !== last ? looked : lastSince;

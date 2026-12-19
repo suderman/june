@@ -1,6 +1,6 @@
 // June's watch over dispatched work she did not start: every minute, without a model call, it reads org-dispatch's run
 // records on each dispatch host, checks each live run's Org state and agent, and remembers the last signal per run in a
-// small ledger. When a run reaches EVAL, HOLD, or DONE, or its agent is blocked, the change waits in the ledger until the
+// small ledger. When a run reaches LOOK, HOLD, or DONE, or its agent is blocked, the change waits in the ledger until the
 // user's waking hours and at least `gapMinutes` since her last such notice, then all pending changes reach June as one
 // [watch] input, which she turns into a short message. Tasks she queued herself are left to their follow tasks.
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -16,6 +16,7 @@ import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news
 import { Follows } from "./tools/follow.ts";
 import type { Herdr, Run } from "./tools/herdr.ts";
 import { minute, type Org, underAgentReview } from "./tools/org.ts";
+import { taskState } from "./task-states.ts";
 import { user } from "./user.ts";
 
 /** One run as org-dispatch records it in ~/.local/state/org-dispatch/<id>.json. */
@@ -33,10 +34,10 @@ type Seen = { signal: string; title: string; host: string; file?: string; headli
 type Ledger = { runs: Record<string, Seen>; pending: Record<string, Seen>; notified: number; hosts: string[] };
 
 /** Signals worth telling the user about; any other signal clears a pending one. */
-const NEWS = new Set(["EVAL", "asks", "HOLD", "DONE", "blocked"]);
+const NEWS = new Set(["LOOK", "asks", "HOLD", "DONE", "blocked"]);
 /** Once a finished run shows one of these, it has nothing more to say until it is run again. */
-// An EVAL under a standing agent review ("reviewing") is not settled: its news is the review's outcome.
-const SETTLED = new Set(["EVAL", "asks", "HOLD", "DONE", "TODO", "missing"]);
+// A LOOK under a standing agent review ("reviewing") is not settled: its news is the review's outcome.
+const SETTLED = new Set(["LOOK", "asks", "HOLD", "DONE", "TODO", "missing"]);
 
 const STATE_DIR = ".local/state/org-dispatch";
 
@@ -66,7 +67,7 @@ export function createWatch(options: {
 	const file = join(options.state, "watch.json");
 	const load = (): Ledger | undefined => {
 		try {
-			return JSON.parse(readFileSync(file, "utf8")) as Ledger;
+			return JSON.parse(readFileSync(file, "utf8"), (key, value) => (key === "signal" ? taskState(value) : value)) as Ledger;
 		} catch {
 			return undefined;
 		}
@@ -107,8 +108,8 @@ export function createWatch(options: {
 		const headlineAt = Math.max(task?.headlineAt ?? 0, last?.headlineAt ?? 0);
 		if (task === undefined) return { signal: "missing", title, ...(headlineAt > 0 ? { headlineAt } : {}) };
 		let signal = task.state ?? "none";
-		if (task.asked && (signal === "EVAL" || signal === "HOLD")) signal = "asks";
-		else if (signal === "EVAL" && underAgentReview(task)) signal = "reviewing";
+		if (task.asked && (signal === "LOOK" || signal === "HOLD")) signal = "asks";
+		else if (signal === "LOOK" && underAgentReview(task)) signal = "reviewing";
 		if (signal === "PROG" && run.status !== "finished" && run.terminal) {
 			const status = await options.herdr.status(host, run.terminal).catch(() => undefined);
 			if (status === "blocked") signal = "blocked";
@@ -116,12 +117,12 @@ export function createWatch(options: {
 		// A state-bound stamp must belong to this run and be newer than the last observation. Org logs it to the minute.
 		const fresh = task.headline !== undefined && task.headlineAt !== undefined && run.started !== undefined
 			&& task.headlineAt >= minute(run.started) && task.headlineAt > (last?.headlineAt ?? 0)
-			&& ["EVAL", "asks", "HOLD", "DONE"].includes(signal);
+			&& ["LOOK", "asks", "HOLD", "DONE"].includes(signal);
 		const worker = task.herdrSessions.filter((session) => session.host === host).at(-1);
 		return {
 			signal, title, file: task.file,
 			...(headlineAt > 0 ? { headlineAt } : {}),
-			...(fresh ? { report: { title, signal: signal === "asks" ? "EVAL" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session } : {}) } } : {}),
+			...(fresh ? { report: { title, signal: signal === "asks" ? "LOOK" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session } : {}) } } : {}),
 		};
 	};
 
@@ -309,8 +310,8 @@ function parse(text: string): DispatchRun[] {
 }
 
 const SAY: Record<string, string> = {
-	EVAL: "is now EVAL, ready for review",
-	asks: "is at EVAL with a question or a problem for them in its LOGBOOK",
+	LOOK: "is now LOOK, ready for review",
+	asks: "is at LOOK with a question or a problem for them in its LOGBOOK",
 	HOLD: "is on HOLD, waiting on something outside; nothing for them to do yet",
 	DONE: "is DONE",
 	blocked: "has an agent blocked, waiting for a person",

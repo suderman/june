@@ -18,7 +18,7 @@ export const SUBSCRIPTION_MODES = ["off", "shadow", "on"] as const;
 export type SubscriptionMode = (typeof SUBSCRIPTION_MODES)[number];
 
 /** The run-state changes the run log reports: what the subscriptions take over from the follow and the watch. */
-export const RUN_SIGNALS: ReadonlySet<string> = new Set(["EVAL", "asks", "HOLD", "DONE", "blocked"]);
+export const RUN_SIGNALS: ReadonlySet<string> = new Set(["LOOK", "asks", "HOLD", "DONE", "blocked"]);
 
 /** Who told June of a change, when that path saw it, and the start of the run it came from, when the path knows it. */
 export type Told = { seenAt: number; via: string; requestId: string; started?: number };

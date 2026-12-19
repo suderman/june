@@ -42,7 +42,7 @@ Item {
     when: windowShown
     function cleanup() { modal.close(); root.copied = ""; card.maxWidth = 400; card.content = {text:root.raw, language:"text", lines:null}; }
     function test_shared_contracts() {
-      compare(Board.nextStates("PROG"), ["TODO", "EVAL", "HOLD", "DONE"]);
+      compare(Board.nextStates("PROG"), ["TODO", "LOOK", "HOLD", "DONE"]);
       compare(Board.colours().aliases.antigravity, "agy");
       compare(Board.startsAt({ scheduled: "<2026-11-07 Sat 09:30>", scheduledAt: 1000 }, "2026-11-07", 1000), "now");
     }
@@ -1112,13 +1112,13 @@ test("Qt draws a worker's clanker beside June, saying its own headline, at deskt
 	const manifest = JSON.parse(await readFile(new URL("../templates/avatar/manifest.json", import.meta.url), "utf8"));
 	const clankers = mergeClankers([readClankers(manifest, base)]);
 	const items = [
-		{ kind: "worker", id: "w#w0", text: "Docs tidied, and the two dead links in the README fixed.", harness: "pi", title: "Tidy the docs", signal: "EVAL" },
+		{ kind: "worker", id: "w#w0", text: "Docs tidied, and the two dead links in the README fixed.", harness: "pi", title: "Tidy the docs", signal: "LOOK" },
 		{ kind: "assistant", id: "r", text: "Pi's done with the docs. Have a look when you get a minute.", streaming: false, answers: "follow", expression: "serious" },
 	];
 	const strip = composeStrip(panels(items), { running: false }, readPoses(manifest, base), { sides: {}, poseIds: {}, livePoses: {} });
 	// A long report and a long answer: a tall panel with June down at its desk, so the printout spans her side above her.
 	const long = [
-		{ kind: "worker", id: "w#w1", text: "Alyse's sleigh-the-halls card is built and checked offline on kit, still on GIFT_LINK_PENDING, and waiting for Jon's copy and visual review.", harness: "claude", title: "Card", signal: "EVAL" },
+		{ kind: "worker", id: "w#w1", text: "Alyse's sleigh-the-halls card is built and checked offline on kit, still on GIFT_LINK_PENDING, and waiting for Jon's copy and visual review.", harness: "claude", title: "Card", signal: "LOOK" },
 		{ kind: "assistant", id: "r2", text: Array(9).fill("Pax took the brief seriously, and the puns land. Check the look and the sign-off before I schedule it.").join(" "), streaming: false, answers: "follow", expression: "laughing" },
 	];
 	const tall = composeStrip(panels(long), { running: false }, readPoses(manifest, base), { sides: { "w#w1": "left" }, poseIds: {}, livePoses: {} });

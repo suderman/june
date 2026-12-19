@@ -42,7 +42,7 @@ object DaemonCall {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val reply = runCatching { JSONObject(text) }.getOrNull() ?: return
+                val reply = runCatching { JSONObject(stateWords(text)) }.getOrNull() ?: return
                 if (reply.optString("type") == "error" && reply.optString("code") == "unauthorized") {
                     ReadCache.refuse(context, ticket.session)
                 }
