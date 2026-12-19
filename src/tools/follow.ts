@@ -173,9 +173,18 @@ export function progressDue(input: FollowInput, signal: string, reported: number
 	return now - reported >= input.everyMs && now <= (input.updatesUntil ?? Number.POSITIVE_INFINITY);
 }
 
-function progress(input: FollowInput, file: string | undefined): string {
-	const where = file ? ` (${file})` : "";
-	return `Time for the regular update ${user()} asked for on the task «${input.title}»${where}. Read its agent with herdr_read_agent, sending it nothing, and tell ${user()} in a line or two what it is doing now and what is left.`;
+/**
+ * Ask for a progress update, naming the terminal the agent is in as the update falls due: the dispatcher moves a session
+ * to a new one when its account runs out, and June would otherwise read the one she remembers.
+ */
+async function progress(herdr: Herdr, input: FollowInput, seen: Observation | undefined): Promise<string> {
+	const where = seen?.file ? ` (${seen.file})` : "";
+	const session = seen?.worker?.session;
+	const now = await herdr.current(input.host, { ...(input.file === undefined ? { task: input.id } : {}), ...(session ? { session } : {}) }).catch(() => []);
+	const agent = now.length > 0
+		? `Its agent, looked up just now on ${input.host}: ${now.map((t) => `${t.terminal} (${t.status})`).join(", ")}. Read it there with herdr_read_agent, sending it nothing`
+		: `Its agent's terminal was not found on ${input.host} just now; the dispatcher may be moving it. Find it with herdr_list_agents, not from memory, and read it with herdr_read_agent, sending it nothing`;
+	return `Time for the regular update ${user()} asked for on the task «${input.title}»${where}. ${agent}, and tell ${user()} in a line or two what it is doing now and what is left. If you cannot find it, say that rather than calling it paused.`;
 }
 
 /** Recorded when a follow ends, so `watch` knows which dispatch run it already reported. Legacy tasks have `null`. */
@@ -271,7 +280,7 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 				const reported = task.state.checkpoint.reported ?? task.input.queuedAt;
 				const changed = next?.say !== undefined && next.signal !== last;
 				const update = !changed && next !== undefined && progressDue(task.input, next.signal, reported, now);
-				const say = changed ? next.say : update ? progress(task.input, seen?.file) : undefined;
+				const say = changed ? next.say : update ? await progress(herdr, task.input, seen) : undefined;
 				const notice: Notice | undefined =
 					say !== undefined
 						? followNotice(task.input, seen!, next!.signal, say, `follow:${task.input.request ?? task.input.id}:${update ? "progress" : next!.signal}:${checks}`, update)

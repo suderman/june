@@ -316,6 +316,40 @@ test("the follow-up tool is optional, returns submission only, and lets June rea
 	assert.equal(calls.filter((argv) => argv.includes("read")).length, 1);
 });
 
+test("reading an agent says how its terminal stands, and where a finished one's work went", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const cfg = testConfig(tmp.dir, { herdr: { host: "bot", hosts: { kit: {} }, allowPrompt: false } });
+	const task = "b619a150-9930-43bc-9183-bec823ec2445";
+	const session = "01a28f6c-d7d1-7ec2-8759-2d5b2720b1d4";
+	const labels = { "org.task": task, "org.session": session };
+	const terminals: Record<string, unknown> = {
+		"kit/t62": { address: "kit/t62", state: "finished", status: null, labels },
+		"kit/t66": { address: "kit/t66", state: "live", status: { state: "working" }, labels },
+		"kit/t70": { address: "kit/t70", state: "finished", status: null, labels: {} },
+	};
+	const herdr = new Herdr(cfg.herdr, async (argv) => {
+		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "kit", state: "connected" }] });
+		if (argv[1] === "read") return "You've hit your usage limit.";
+		if (argv[1] === "ls") return JSON.stringify({ terminals: argv.some((arg) => arg === `org.task=${task}` || arg === `org.session=${session}`) ? [{ address: "kit/t66", state: "live" }] : [] });
+		if (argv[2] === "kit/t71") throw new Error("hc went away");
+		return JSON.stringify(terminals[argv[2]!]);
+	});
+	const faux = fauxProvider();
+	const read = (target: string) => fauxAssistantMessage([fauxToolCall("herdr_read_agent", { host: "kit", target })], { stopReason: "toolUse" });
+	const seen: string[] = [];
+	const then = (next: ReturnType<typeof read>) => (ctx: { messages: unknown[] }) => { seen.push(JSON.stringify(ctx.messages.at(-1))); return next; };
+	faux.setResponses([read("t62"), then(read("t66")), then(read("t70")), then(read("t71")), then(fauxAssistantMessage("Read."))]);
+	const daemon = await openTestDaemon({ ...tmp, faux, config: cfg, extensions: [createHerdrExtension(cfg, herdr)] });
+	t.after(() => daemon.close());
+	await ask(tmp.paths.socket, "How is Biggs?");
+	assert.match(seen[0]!, /t62 on kit has finished, so this is an old screen.*now in t66 \(working\); read that instead.*usage limit/);
+	assert.match(seen[1]!, /t66 on kit is live; status now: working.*usage limit/);
+	assert.match(seen[2]!, /t70 on kit has finished.*No live terminal was found/);
+	assert.match(seen[3]!, /usage limit/, "a failed lookup does not lose the screen");
+	assert.doesNotMatch(seen[3]!, /t71 on kit/);
+});
+
 test("an hc prompt interrupted after submission is not sent again on restart", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

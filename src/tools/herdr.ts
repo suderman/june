@@ -139,6 +139,20 @@ export class Herdr {
 		return live[0];
 	}
 
+	/**
+	 * The live terminals on HOST that belong to TASK (org.task) or run SESSION (org.session), the session's first. The
+	 * dispatcher moves a session to a new terminal when its account runs out, so ask this each time, never reuse an address.
+	 */
+	async current(host: string, owner: { task?: string; session?: string }): Promise<{ terminal: string; status: string }[]> {
+		const { prefix } = await this.#argv(host, []);
+		const found = await Promise.all([
+			owner.session ? this.labelled(host, "org.session", owner.session) : [],
+			owner.task ? this.labelled(host, "org.task", owner.task) : [],
+		]);
+		const statuses = new Map(found.flat().map((t) => [t.address.startsWith(prefix) ? t.address.slice(prefix.length) : t.address, t.status?.state ?? "unknown"]));
+		return [...statuses].map(([terminal, status]) => ({ terminal, status }));
+	}
+
 	async agents(host: string): Promise<AgentSummary[]> {
 		const { prefix } = await this.#argv(host, []);
 		const list = await this.#json(host, ["ls", "--json"]);
@@ -354,6 +368,20 @@ function summarize(host: string, prefix: string, row: any, full: Terminal | unde
 	};
 }
 
+/** Where TARGET stands now, to head its screen: a finished terminal keeps its last one, which reads like a live agent's. */
+async function standing(herdr: Herdr, host: string, target: string): Promise<string> {
+	const terminal = await herdr.terminal(host, target).catch(() => undefined);
+	if (terminal === undefined) return "";
+	if (terminal.state === "live") return `[${target} on ${host} is live; status now: ${terminal.status?.state ?? "unknown"}]\n\n`;
+	const task = terminal.labels?.["org.task"];
+	const session = terminal.labels?.["org.session"];
+	const now = await herdr.current(host, { ...(task ? { task } : {}), ...(session ? { session } : {}) }).catch(() => []);
+	const next = now.length > 0
+		? `Its work is now in ${now.map((t) => `${t.terminal} (${t.status})`).join(", ")}; read that instead.`
+		: "No live terminal was found for its work; check the task's Org state before saying how it stands.";
+	return `[${target} on ${host} has finished, so this is an old screen, not what the agent is doing now. ${next}]\n\n`;
+}
+
 function checkTarget(target: string): string {
 	if (!TARGET.test(target)) throw new Error(`Invalid hc terminal ${JSON.stringify(target)}`);
 	return target;
@@ -392,7 +420,8 @@ export function createHerdrExtension(config: Config, herdr = new Herdr(config.he
 		}),
 		defineTool({
 			name: "herdr_read_agent",
-			description: "Read the recent screen and history of an agent's herdr-core terminal, to see what it is doing or asking.",
+			description:
+				"Read the recent screen and history of an agent's herdr-core terminal, to see what it is doing or asking. The first line gives the terminal's status now. The dispatcher moves a session to a new terminal when its account runs out of quota, so take the address from a [follow] message, clankers_status or herdr_list_agents each time, never from earlier in the conversation. A quota error on the screen is not the agent's state: call it paused only when its current terminal's status agrees.",
 			parameters: obj({
 				target: str(),
 				host,
@@ -400,8 +429,9 @@ export function createHerdrExtension(config: Config, herdr = new Herdr(config.he
 			}),
 			replay: "safe",
 			execute: async (args) => {
-				const text = await herdr.read(args.host ?? config.herdr.host, args.target, args.lines ?? 80);
-				return { output: [{ type: "text", text: text.trim() || "(no output)" }] };
+				const on = args.host ?? config.herdr.host;
+				const text = await herdr.read(on, args.target, args.lines ?? 80);
+				return { output: [{ type: "text", text: `${await standing(herdr, on, args.target)}${text.trim() || "(no output)"}` }] };
 			},
 		}),
 	];

@@ -450,6 +450,7 @@ test("June follows a task she did not queue with timed updates until told to sto
 	assert.match((await reports())[0]!, /regular update .*«Refresh content» \(work.org\).*herdr_read_agent, sending it nothing/);
 	assert.ok(calls.some((argv) => argv.join(" ") === `hc ls --json --label org.session=${session}`), "finds the linked session by its label");
 	assert.ok(calls.every((argv) => !argv.includes("w5A:p1")), "never trusts the link's old pane hint");
+	assert.match((await reports())[0]!, /on kit: t1 \(working\)\. Read it there/, "names the agent's terminal and status");
 
 	await ask(tmp.paths.socket, "stop the updates");
 	await until(async () => !(await daemon.status()).busy);
@@ -898,6 +899,36 @@ test("overdue progress resumes once after restart and keeps its original expiry"
 		assert.deepEqual((await live()).input, saved.input, "recovery never extends the update window");
 		assert.equal(((await live()).state.checkpoint as { reported: number }).reported, (saved.state.checkpoint as { reported: number }).reported, "last update time survives too");
 	});
+});
+
+test("each timed update names the terminal the agent is in then, through an account move", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const root = join(tmp.dir, "org");
+	const id = "b619a150-9930-43bc-9183-bec823ec2445";
+	const session = "01a28f6c-d7d1-7ec2-8759-2d5b2720b1d4";
+	await mkdir(root);
+	// The dispatcher adds no new link when it continues a session, so the link keeps the old address.
+	await writeFile(join(root, "todo.org"), `* PROG Check docs\n:PROPERTIES:\n:ID: ${id}\n:END:\n:SESSIONS:\n- [[herdr:kit/codex:${session}@t62][codex@kit]]\n:END:\n`);
+	let live: { address: string; status: string } | undefined = { address: "t62", status: "working" };
+	const herdr = new Herdr(testConfig(tmp.dir).herdr, async (argv) => {
+		if (argv.includes("ls")) return JSON.stringify({ terminals: live ? [{ address: live.address, state: "live" }] : [] });
+		return JSON.stringify({ address: live!.address, state: "live", status: { state: live!.status }, labels: {} });
+	});
+	const task = createFollowTask(new Org(root), herdr, { ...FOLLOW_DEFAULTS, intervalMs: 30 });
+	const faux = fauxProvider();
+	faux.setResponses(Array.from({ length: 200 }, () => fauxAssistantMessage("Update.")));
+	const daemon = await openTestDaemon({ ...tmp, faux, extensions: [defineExtension({ name: "follow-move-test", tasks: [task] })] });
+	t.after(() => daemon.close());
+	const now = Date.now();
+	await daemon.harness.commit((tx) => follow(tx, task, { id, title: "Check docs", host: "kit", queuedAt: now, everyMs: 60, updatesUntil: now + 60_000 }, Number(daemon.root.id)), BG);
+	const latest = async () => JSON.stringify((await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow").at(-1)?.data ?? "");
+	await until(async () => (await latest()).includes("on kit: t62 (working)"));
+	live = undefined;
+	await until(async () => /terminal was not found on kit just now.*not from memory/.test(await latest()));
+	live = { address: "t66", status: "working" };
+	await until(async () => (await latest()).includes("on kit: t66 (working)"));
+	assert.doesNotMatch(await latest(), /t62/, "the old terminal is not offered");
 });
 
 test("following survives a daemon restart", async (t) => {
