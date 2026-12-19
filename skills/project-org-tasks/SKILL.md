@@ -113,6 +113,17 @@ Repositories:
   splits into several tasks, give the parent no keyword and put the states
   on the children. A thread with a state keeps its sections, such as
   `Scope` and `Checklist`, as plain child headings.
+- A first-level heading with no keyword therefore means one thing: a parent
+  with open tasks, nested under it or linked from its plan table. The
+  exception is an `:asana:` heading, whose state Asana owns.
+- When a parent's last task is done, look for leftovers in its own text, such
+  as open questions or unchecked boxes. Give each one that still matters a
+  task, then set the parent `DONE` with
+  `org-edit todo FILE HEADING DONE --expect NONE`. Finished children may stay
+  under it. The nightly archive never takes a heading that was not closed, so
+  an unclosed parent stays in the file for good.
+- Reference notes are not threads. Put them in the project's `notes.org`,
+  never under a first-level heading in the project file.
 - Add new first-level headings directly after the preamble, newest first.
 - Give every new heading with a TODO keyword an ID as you write it, so
   `id:` links, `:DEPENDS:`, and dispatch can name it: a property drawer
