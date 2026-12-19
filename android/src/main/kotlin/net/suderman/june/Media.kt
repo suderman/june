@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -105,26 +106,31 @@ internal fun sampled(bytes: ByteArray, most: Int): ImageBitmap? = runCatching {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MediaThumbs(refs: List<JSONObject>, modifier: Modifier = Modifier) {
+internal fun MediaThumbs(refs: List<JSONObject>, modifier: Modifier = Modifier, compact: Boolean = false) {
     val media = LocalTaskMedia.current ?: return
     if (refs.isEmpty()) return
     val set = remember(media, refs.joinToString("\n") { it.optString("path") }) { refs.map(media::previewing) }
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Compact, for the terminal page: smaller, in one row that scrolls sideways, so it takes as few of its lines as can be.
+    if (compact) androidx.compose.foundation.layout.Row(
+        modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { set.forEachIndexed { i, m -> Thumb(media, m, compact = true) { media.show(set, i) } } }
+    else FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         set.forEachIndexed { i, m -> Thumb(media, m) { media.show(set, i) } }
     }
 }
 
 @Composable
-private fun Thumb(media: TaskMedia, m: Previewing, onClick: () -> Unit) {
+private fun Thumb(media: TaskMedia, m: Previewing, compact: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     val still = m.kind == "picture" || m.kind == "pdf"
     // Null while asking, then the picture, or none.
     val got by produceState<List<ImageBitmap>?>(null, media, m.path) { if (still) value = listOfNotNull(media.thumb(m)) }
     if (got?.isEmpty() == true) return
     val shape = p.corner(6.dp)
-    Column(Modifier.width(112.dp).semantics { role = Role.Button; contentDescription = "${m.kind} ${m.name}" }.clickable(onClick = onClick)) {
+    val wide = if (compact) 80.dp else 112.dp
+    Column(Modifier.width(wide).semantics { role = Role.Button; contentDescription = "${m.kind} ${m.name}" }.clickable(onClick = onClick)) {
         Box(
-            Modifier.width(112.dp).height(84.dp).clip(shape).background(if (m.kind == "pdf") Color.White else p.muted.copy(alpha = 0.15f)).border(1.dp, p.muted.copy(alpha = 0.5f), shape),
+            Modifier.width(wide).height(if (compact) 52.dp else 84.dp).clip(shape).background(if (m.kind == "pdf") Color.White else p.muted.copy(alpha = 0.15f)).border(1.dp, p.muted.copy(alpha = 0.5f), shape),
             contentAlignment = Alignment.Center,
         ) {
             val picture = got?.firstOrNull()

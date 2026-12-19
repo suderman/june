@@ -85,6 +85,12 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     var onTap: () -> Unit = {}
     /** A long press: the page offers copying and pasting. */
     var onLongPress: () -> Unit = {}
+    /**
+     * A tap, with the text of its line (soft-wrapped rows joined) and where in it the tap fell, for the page to open a
+     * picture or file named there (board.mjs mediaAt). The page then raises the keyboard itself when it opens none.
+     * Unset, a tap raises the keyboard here.
+     */
+    var onTapText: ((String, Int) -> Unit)? = null
     /** An image from the keyboard (its clipboard, a screenshot, a sticker): the page sends it to the agent. */
     var onImage: (android.view.inputmethod.InputContentInfo, Int) -> Unit = { _, _ -> }
 
@@ -525,13 +531,56 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                     val row = ((event.y - paddingTop) / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
                     val click = synchronized(lock) { if (handle == 0L) ByteArray(0) else TerminalBridge.nativeClick(handle, col, row) }
                     if (click.isNotEmpty()) onInput(click, false)
-                    onTap(); showKeyboard()
+                    onTap()
+                    val tapped = onTapText
+                    if (tapped == null) showKeyboard() else lineAt(col, row).let { (line, at) -> tapped(line, at) }
                 }
                 tracker.recycle(); velocity = null
             }
             MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); tracker.recycle(); velocity = null }
         }
         return true
+    }
+
+    /** The rows on show as text, a cell to a character: a blank, the second half of a wide one, or one that is more
+     * than a character (an emoji) a space, so the columns still line up. */
+    private fun rowTexts(): List<String> {
+        val bytes = synchronized(lock) { if (handle == 0L) return emptyList() else TerminalBridge.nativeSnapshot(handle) }
+        if (bytes.size < 32) return emptyList()
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        // The header, as onDraw reads it.
+        b.int; b.short
+        val cs = b.short.toInt() and 0xFFFF
+        val rs = b.short.toInt() and 0xFFFF
+        b.short; b.short; b.get(); b.get(); b.get(); b.get(); b.int; b.int; b.int
+        return List(rs) {
+            val line = StringBuilder(cs)
+            for (x in 0 until cs) {
+                if (b.remaining() < 12) break
+                b.int; b.int; b.short
+                val len = b.short.toInt() and 0xFFFF
+                if (b.remaining() < len) break
+                val g = if (len == 0) "" else String(bytes, b.position(), len, Charsets.UTF_8)
+                b.position(b.position() + len)
+                line.append(if (g.length == 1) g[0] else ' ')
+            }
+            line.toString()
+        }
+    }
+
+    /** The line through cell COL, ROW, with the rows a long line wrapped onto (any row that fills to its last cell runs
+     * on), and the tap's place in it. */
+    fun lineAt(col: Int, row: Int): Pair<String, Int> {
+        val rows = rowTexts()
+        if (row !in rows.indices) return "" to 0
+        val width = cols
+        fun runsOn(r: Int) = rows[r].length >= width && rows[r].last() != ' '
+        var first = row
+        while (first > 0 && runsOn(first - 1)) first--
+        var last = row
+        while (last < rows.size - 1 && runsOn(last)) last++
+        val text = (first..last).joinToString("") { rows[it].padEnd(width) }
+        return text to ((row - first) * width + col)
     }
 
     // The keyboard rising would otherwise have Android pan the whole window to keep this view in sight, pushing the

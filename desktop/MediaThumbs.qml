@@ -13,6 +13,8 @@ Flow {
   // The hello's media path as a URL, and the host the task runs on ("" for any).
   property string base: ""
   property string host: ""
+  // Smaller tiles, for the terminal page's strip, where every row they take is one fewer of the terminal's.
+  property bool compact: false
   signal opened(var item)
   visible: refs.length > 0 && base !== ""
   spacing: 8
@@ -31,11 +33,11 @@ Flow {
       readonly property bool still: modelData.kind === "picture" || modelData.kind === "pdf"
       objectName: "mediaThumb"
       visible: !still || shot.status !== Image.Error
-      width: 132; height: 112
+      width: thumbs.compact ? 92 : 132; height: thumbs.compact ? 76 : 112
 
       Rectangle {
         id: frame
-        width: parent.width; height: 92; radius: 6
+        width: parent.width; height: thumbs.compact ? 58 : 92; radius: 6
         color: tile.still && shot.status === Image.Ready && tile.modelData.kind === "pdf" ? "#ffffff" : Qt.alpha(Theme.muted, 0.15)
         border.color: hover.containsMouse ? Theme.pageInk : Qt.alpha(Theme.muted, 0.5); border.width: 1
         clip: true

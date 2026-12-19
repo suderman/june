@@ -951,7 +951,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             } else if (target != null) androidx.compose.runtime.key(target) {
                                 TerminalPage(
                                     link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar,
-                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") },
+                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") }, decisions = decisions,
                                 )
                             } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)

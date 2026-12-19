@@ -49,6 +49,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
@@ -201,10 +202,13 @@ internal class TerminalBar(val swipe: BarSwipe) {
  * the app going to the background, only detaches; the agent keeps running.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** The last reply's media put away, by terminal: the key of what was showing (board.mjs saidMedia), until a reply names other media. */
+private val putAwayMedia = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
 @Composable
 internal fun TerminalPage(
     link: Link, target: TerminalTarget, palette: Style.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false,
-    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null,
+    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null, decisions: Decisions? = null,
 ) {
     val context = LocalContext.current
     val termColors = remember(palette.kind, palette.dark) { TerminalColors.of(palette) }
@@ -330,6 +334,37 @@ internal fun TerminalPage(
     val ink = palette.pageInk
     val muted = palette.muted
     val rule = palette.rule
+    // Pictures, PDFs, videos and recordings, as on the task sheet (Jon, 2026-12-19): those the session's last reply
+    // named, as thumbnails over the compose bar until put away, and any path tapped on the grid, read from the
+    // terminal's host. A tap anywhere else raises the keyboard as before.
+    var viewing by remember(target) { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
+    val stamp = link.pictureStamp
+    val mediaPath = link.mediaPath
+    val media = remember(stamp, mediaPath, target.host, editor) {
+        if (editor || stamp == null || mediaPath == null) null
+        else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), target.host) { set, at -> viewing = set to at }
+    }
+    val folder by androidx.compose.runtime.rememberUpdatedState(here?.worker?.optString("cwd").orEmpty())
+    val tapScope = androidx.compose.runtime.rememberCoroutineScope()
+    DisposableEffect(view, media, decisions) {
+        view.onTapText = if (media == null || decisions == null) null else { text, at ->
+            tapScope.launch {
+                val ref = runCatching { decisions.call("board.mediaAt", text, at, folder) }.getOrNull()
+                    ?.takeIf { it.startsWith("{") }?.let { JSONObject(it) }
+                if (ref != null) { view.hideKeyboard(); media.show(listOf(media.previewing(ref)), 0) } else view.showKeyboard()
+            }
+        }
+        onDispose { view.onTapText = null }
+    }
+    val said = here?.worker?.optJSONObject("said")
+    val saidMedia by androidx.compose.runtime.produceState<JSONObject?>(null, decisions, said?.optString("text"), said?.opt("at"), folder) {
+        value = if (decisions == null || said == null) null
+        else runCatching { JSONObject(decisions.call("board.saidMedia", here?.worker)) }.getOrNull()
+    }
+    val saidKey = saidMedia?.optString("key").orEmpty()
+    val showSaid = media != null && saidKey.isNotEmpty() && putAwayMedia[target.key] != saidKey
+    var saidPx by remember { mutableIntStateOf(0) }
+    val saidDp = with(androidx.compose.ui.platform.LocalDensity.current) { (if (showSaid) saidPx else 0).toDp() }
     val pillBg = when {
         palette.neon -> Color(0xFF282242)
         palette.console && palette.dark -> Color(0xFF262A33)
@@ -631,7 +666,7 @@ internal fun TerminalPage(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The editor has no compose bar (Jon, 2026-12-10: "to emacs" was no use there), but its toolbar in that place.
-            Box(Modifier.fillMaxSize().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else if (editor) 46.dp else oneLineBarDp)) {
+            Box(Modifier.fillMaxSize().padding(bottom = (if (bar != null) TerminalBar.ONE_LINE else if (editor) 46.dp else oneLineBarDp) + saidDp)) {
                 AndroidView({ view }, Modifier.fillMaxSize().clipToBounds())
                 zoomingSp?.let { sp ->
                     Text(
@@ -669,6 +704,15 @@ internal fun TerminalPage(
             }
             // Above the shared capsule's line when it draws the compose bar.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else 0.dp)) {
+                if (showSaid) androidx.compose.runtime.CompositionLocalProvider(LocalTaskMedia provides media) {
+                    Row(
+                        Modifier.fillMaxWidth().background(barBg).onSizeChanged { saidPx = it.height }.padding(start = 10.dp, top = 6.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        MediaThumbs(saidMedia?.optJSONArray("refs")?.objects().orEmpty(), Modifier.weight(1f), compact = true)
+                        Text("✕", Modifier.clickable { putAwayMedia[target.key] = saidKey }.padding(horizontal = 12.dp, vertical = 6.dp), color = muted, fontSize = 15.sp)
+                    }
+                }
                 // Subtle top hairline so the compose bar separates cleanly from the dark terminal behind it.
                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
                 // Without a shared capsule, the Muse-style rounded compose bar sits here: plus and quick recent
@@ -682,6 +726,7 @@ internal fun TerminalPage(
             }
         }
     }
+    viewing?.let { (set, at) -> media?.let { MediaOverlay(set, at, it.attachments) { viewing = null } } }
     if (confirmClose) {
         val busy = here?.status == "working" || here?.worker?.optString("task")?.isNotEmpty() == true
         val label = here?.let { "${it.name} (${it.detail})" } ?: target.key.removePrefix("herdr:")

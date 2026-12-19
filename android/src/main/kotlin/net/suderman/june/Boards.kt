@@ -688,7 +688,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
 }
 
 /** One client for every page's media: it keeps its connections between them. */
-private val mediaClient by lazy { okhttp3.OkHttpClient() }
+internal val mediaClient by lazy { okhttp3.OkHttpClient() }
 
 /** The boards' side margins inside their pages; a sheet spans the page, edge to edge. */
 val BoardMargin = 16.dp

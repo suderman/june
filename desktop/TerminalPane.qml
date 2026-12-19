@@ -8,6 +8,7 @@ import Quickshell
 import JuneTerminal
 import "terminal.mjs" as Terms
 import "keys.mjs" as KeyNav
+import "board.mjs" as Board
 
 Item {
   id: pane
@@ -68,6 +69,18 @@ Item {
   // What the user said to this session, newest first (its thread's "you" items), for Up in the compose bar. The thread
   // is read again when the bar takes the keys, and shortly after a send.
   property var sentHistory: []
+  // The media the session's last reply names (board.mjs saidMedia), as thumbnails over the compose bar until put away;
+  // a later reply naming other media brings them back (Jon, 2026-12-19). Where media is read from and on which host,
+  // and the terminal's folder, for a relative path Ctrl+clicked on the grid.
+  property var said: ({ key: "", refs: [] })
+  property string mediaBase: ""
+  property string mediaHost: ""
+  property string mediaDir: ""
+  property string putAway: ""
+  readonly property bool showingSaid: composing && said.key !== "" && said.key !== putAway && mediaBase !== ""
+  signal previewMedia(var item)
+  // The preview's own keys while one is open over the terminal (Esc, h and l, zoom), before the program sees them.
+  property var previewKey: null
   Timer { id: rereadSaid; interval: 2500; onTriggered: pane.wantMessages() }
   property var waiting: null
   // The selection is a rectangle (an Alt+drag), which is columns of the screen, not words.
@@ -142,6 +155,7 @@ Item {
   // keys Jon's Herdr app gives the app (modules/home/default/options/herdr in /etc/nixos): zoom, and the previous and
   // next tab, here the previous and next agent.
   function appKey(event) {
+    if (typeof previewKey === "function" && previewKey(keyEv(event))) return true;
     const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
     const k = event.key;
     if (mods === Qt.AltModifier && k >= Qt.Key_1 && k <= Qt.Key_5) { page(k - Qt.Key_0); return true; }
@@ -207,7 +221,7 @@ Item {
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
-    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
+    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 + (pane.showingSaid ? saidStrip.height + 6 : 0) : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
     // Where it is in the window, and the window's physical pixels to one of these.
     readonly property point at: { let x = 0, y = 0; for (let i = room; i; i = i.parent) { x += i.x; y += i.y; } return Qt.point(x, y); }
     readonly property real ratio: pane.Window.window?.devicePixelRatio ?? 1
@@ -395,6 +409,36 @@ Item {
       screen.forceActiveFocus();
     }
   }
+  // What the last reply showed, over the compose bar; a long draft grows over it.
+  Item {
+    id: saidStrip
+    objectName: "terminalSaidMedia"
+    visible: pane.showingSaid
+    width: compose.width
+    height: saidThumbs.implicitHeight
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: pane.composeBottom + compose.oneLine + 6
+    MediaThumbs {
+      id: saidThumbs
+      compact: true
+      width: parent.width - 28
+      refs: pane.showingSaid ? pane.said.refs : []
+      base: pane.mediaBase
+      host: pane.mediaHost
+      onOpened: item => pane.previewMedia(item)
+    }
+    Text {
+      objectName: "terminalSaidPutAway"
+      anchors.right: parent.right
+      anchors.top: parent.top
+      text: "✕"
+      font.pixelSize: 14
+      color: pane.colors.fg
+      opacity: away.containsMouse ? 1 : 0.6
+      MouseArea { id: away; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pane.putAway = pane.said.key }
+    }
+  }
   TerminalCompose {
     id: compose
     objectName: "terminalCompose"
@@ -455,7 +499,13 @@ Item {
     target: screen
     ignoreUnknownSignals: true
     function onFilesPasted(files) { pane.sendFiles(Array.from(files)); }
-    function onLinkClicked(text) { const url = Terms.linkIn(text); if (url) pane.openLink(url); }
+    function onLinkClicked(text) {
+      // A picture, video, recording or PDF opens in the preview here, as on the task sheet; any other link as before.
+      const url = Terms.linkIn(text);
+      const media = pane.mediaBase === "" ? null : Board.mediaAt(url?.startsWith("file:") ? url.slice(5) : String(text ?? "").trim(), 0, pane.mediaDir);
+      if (media) { pane.previewMedia(Board.mediaPreview(media, Board.mediaUrl(pane.mediaBase, pane.mediaHost, media.path))); return; }
+      if (url) pane.openLink(url);
+    }
   }
   function sendFiles(files) {
     for (const file of files) {

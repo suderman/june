@@ -2177,3 +2177,40 @@ export function mediaRefs(text, dir) {
 	each(/(^|[\s(`'"=<])((?:~\/|\/)[^\s`'"<>()[\]]+)/g, (m) => add(m[2].replace(/[.,;:!?]+$/, "")));
 	return out;
 }
+
+/**
+ * The media the session's last reply names (WORKER's said, mediaRefs from its folder), for the terminal page's strip
+ * of thumbnails (Jon, 2026-12-19), and a key that changes when a later reply names other media, so a strip put away
+ * stays away only until then. No media, no key.
+ */
+export function saidMedia(worker) {
+	const text = worker?.said?.text;
+	if (typeof text !== "string" || text === "") return { key: "", refs: [] };
+	const refs = mediaRefs(text, typeof worker.cwd === "string" && worker.cwd !== "" ? worker.cwd : undefined);
+	return { key: refs.length ? `${worker.said.at ?? ""}|${refs.map((r) => r.path).join("|")}` : "", refs };
+}
+
+/**
+ * The picture, video, recording or PDF a tap at AT lands on in TEXT, a line of the terminal (soft-wrapped rows joined),
+ * as mediaRefs gives one; null when the tap is not on one. The path runs between spaces, quotes and brackets, so a
+ * Markdown link's target, an Org link's file: and a bare path all count; sentence punctuation after it does not. A
+ * relative path starts from DIR, the terminal's folder; without DIR it is not one.
+ */
+export function mediaAt(text, at, dir) {
+	const s = String(text ?? "");
+	const stop = /[\s<>"'`()[\]{}|]/;
+	if (!(at >= 0 && at < s.length) || stop.test(s[at])) return null;
+	let a = at;
+	let b = at + 1;
+	while (a > 0 && !stop.test(s[a - 1])) a--;
+	while (b < s.length && !stop.test(s[b])) b++;
+	let word = s.slice(a, b).replace(/[.,;:!?]+$/, "").replace(/^file:(\/\/(?=\/))?/, "").replace(/:\d+(?::\d+)?$/, "");
+	if (word === "" || mediaKind(word) === "" || /^[a-z][a-z0-9+.-]*:/i.test(word)) return null;
+	if (!word.startsWith("/") && !word.startsWith("~/")) {
+		const d = String(dir ?? "").replace(/\/+$/, "");
+		if (d === "") return null;
+		word = fromHeadingFile("file:" + word, d).slice("file:".length);
+		if (!word.startsWith("/") && !word.startsWith("~/")) word = d + "/" + word;
+	}
+	return { path: word, kind: mediaKind(word), name: word.slice(word.lastIndexOf("/") + 1) };
+}

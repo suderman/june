@@ -184,6 +184,16 @@ Item {
   // The session's own words, for copying a selection as the agent wrote it (TerminalPane.messages).
   readonly property string threadKey: target?.terminal ? "terminal|" + target.host + "|" + target.terminal : ""
   readonly property var messages: editor ? [] : Terms.sessionMessages(board, target, shell?.threads?.[threadKey] ?? null)
+  // The board's worker in the terminal on show, and the media its last reply names, kept while that stays the same so
+  // the thumbnails are not made again with every board.
+  readonly property var worker: {
+    if (editor) return null;
+    const workers = typeof board?.workers?.length === "number" ? Array.from(board.workers) : [];
+    return workers.find(w => w && w.host === target?.host && w.terminal === target?.terminal) ?? null;
+  }
+  readonly property var saidNow: Board.saidMedia(worker)
+  property var saidShown: ({ key: "", refs: [] })
+  onSaidNowChanged: if (saidNow.key !== saidShown.key) saidShown = saidNow
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
 
   function statusDot(status) {
@@ -501,6 +511,18 @@ Item {
           item.sentHistory = Qt.binding(() => overlay.editor ? [] : Board.replyHistory([], overlay.shell?.threads?.[overlay.threadKey] ?? null));
           item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
         }
+        if (item.previewMedia) {
+          item.said = Qt.binding(() => overlay.saidShown);
+          item.mediaBase = Qt.binding(() => overlay.editor ? "" : overlay.shell?.threads?.media ?? "");
+          item.mediaHost = Qt.binding(() => overlay.target?.host ?? "");
+          item.mediaDir = Qt.binding(() => overlay.worker?.cwd ?? "");
+          item.previewMedia.connect(shown => mediaPreview.show(shown));
+          item.previewKey = ev => {
+            if (!mediaPreview.open || ev.ctrl || ev.alt) return false;
+            mediaPreview.run(KeyNav.dispatchNormalKey(ev, { previewOpen: true, previewZoomed: mediaPreview.zoom > 1 }));
+            return true;
+          };
+        }
         item.agentName = Qt.binding(() => overlay.current?.name ?? "");
         item.url = Qt.binding(() => overlay.url);
         item.token = overlay.token;
@@ -773,5 +795,14 @@ Item {
       ShapePath { strokeColor: "transparent"; fillColor: button.ink; PathSvg { path: button.svg } }
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
+  }
+
+  // A picture, PDF, video or recording from the terminal (its thumbnails, a Ctrl+clicked path), over the terminal.
+  Preview {
+    id: mediaPreview
+    objectName: "terminalMediaPreview"
+    anchors.fill: parent
+    z: 1000
+    onExternal: url => { mediaPreview.close(); Qt.openUrlExternally(url); }
   }
 }

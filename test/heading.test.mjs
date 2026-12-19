@@ -356,6 +356,27 @@ test("a clanker's directives read as Org: headings at their own level, blocks un
 	assert.equal(runsHtml(inlineRuns("=a<b= *b* /c/ _d_ [[https://x.org][x]]")), "<tt>a&lt;b</tt> <b>b</b> <i>c</i> <u>d</u> <a href=\"https://x.org\">x</a>");
 });
 
+test("the terminal page's media: what the last reply named, and the path a tap or Ctrl+click lands on", async () => {
+	const Board = await import("../desktop/board.mjs");
+	const said = Board.saidMedia({ cwd: "/home/jon/rba", said: { at: 5, text: "Before: ~/shots/a.png, after: [b](out/b.jpg)." } });
+	assert.deepEqual(said.refs.map((r) => r.path), ["/home/jon/rba/out/b.jpg", "~/shots/a.png"]);
+	assert.equal(said.key, "5|/home/jon/rba/out/b.jpg|~/shots/a.png");
+	assert.notEqual(Board.saidMedia({ cwd: "/home/jon/rba", said: { at: 9, text: "Now ~/shots/c.png" } }).key, said.key, "a later reply with other media brings the strip back");
+	assert.deepEqual(Board.saidMedia({ said: { at: 5, text: "No pictures." } }), { key: "", refs: [] });
+	assert.deepEqual(Board.saidMedia(null), { key: "", refs: [] });
+	const line = "see /home/a/shot.png, [x](~/r/c.jpg) or [[file:data/d.pdf][d]] then clip.mp4:12 and notes.org";
+	const at = (w) => Board.mediaAt(line, line.indexOf(w), "/w/rba")?.path ?? null;
+	assert.equal(at("shot"), "/home/a/shot.png", "a bare path, without the comma after it");
+	assert.equal(at("c.jpg"), "~/r/c.jpg", "a Markdown link's target");
+	assert.equal(at("d.pdf"), "/w/rba/data/d.pdf", "an Org file: link, from the terminal's folder");
+	assert.equal(at("clip"), "/w/rba/clip.mp4", "a line number is not part of it");
+	assert.equal(at("notes"), null, "not media");
+	assert.equal(at("see"), null);
+	assert.equal(Board.mediaAt(line, line.indexOf(" then"), "/w"), null, "a space");
+	assert.equal(Board.mediaAt("clip.mp4", 0), null, "relative, with no folder");
+	assert.deepEqual(Board.mediaAt("/x/y.webm", 0), { path: "/x/y.webm", kind: "video", name: "y.webm" });
+});
+
 test("media a message or a desk paragraph names: Org and Markdown links, bare paths, relative links from the heading's folder", async () => {
 	const Board = await import("../desktop/board.mjs");
 	const Heading = await import("../desktop/heading.mjs");
