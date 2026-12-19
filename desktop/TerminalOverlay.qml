@@ -330,7 +330,15 @@ Item {
             font.family: "CommitMono"; font.pixelSize: 11; font.bold: parent.mode !== "normal"
           }
         }
-        // Editor host chooser: switch between bot (default), kit, cog, etc.
+        LineButton {
+          objectName: "terminalSave"
+          svg: "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"
+          label: "Save " + (overlay.shownBuffer?.name ?? "")
+          visible: overlay.editor && (overlay.shownBuffer?.modified ?? false)
+          onClicked: overlay.buffer("", true)
+        }
+        // Editor host chooser: switch between bot (default), kit, cog, etc. Kept right of the conditional Save button
+        // so the host pills stay anchored when switching between modified and unmodified buffers.
         Row {
           objectName: "editorHostPicker"
           visible: overlay.editor && overlay.hosts.length > 1
@@ -363,13 +371,6 @@ Item {
               }
             }
           }
-        }
-        LineButton {
-          objectName: "terminalSave"
-          svg: "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"
-          label: "Save " + (overlay.shownBuffer?.name ?? "")
-          visible: overlay.editor && (overlay.shownBuffer?.modified ?? false)
-          onClicked: overlay.buffer("", true)
         }
         LineButton {
           objectName: "terminalEmacs"

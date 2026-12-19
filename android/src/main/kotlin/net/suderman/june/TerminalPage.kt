@@ -506,6 +506,7 @@ internal fun TerminalPage(
                 }
             }
             if (editor) {
+                if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
                 val hosts = link.editorHosts
                 if (hosts.size > 1) {
                     val activeHost = target.host.ifEmpty { link.editorHost }.ifEmpty { hosts.first() }
@@ -526,7 +527,6 @@ internal fun TerminalPage(
                         }
                     }
                 }
-                if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
                 // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else Emacs itself.
                 BarIcon(OpenIcon, "Open in Emacs", ink) {
                     val file = shownBuffer?.optString("file").orEmpty()
