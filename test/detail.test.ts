@@ -72,7 +72,7 @@ test("stored kitty, apk and telegram read as tui, app and tgm, and every reply k
 	);
 });
 
-test("detail shows full thinking, tool output, and June's private looks, a quiet heartbeat included, and keeps every simple item", () => {
+test("detail shows full thinking, tool output, and June's private checks, a quiet heartbeat included, and keeps every simple item", () => {
 	const entries = [
 		input(1, "tui", "find it"),
 		said(2, [{ type: "thinking", thinking: "**Finding** it\nin two lines" }, { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }], { stopReason: "toolUse" }),

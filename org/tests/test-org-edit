@@ -994,6 +994,20 @@ check "todo without an agent session still changes the state, quietly" test "$ou
 out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 ORG_EDIT_NO_SESSION=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
 check "ORG_EDIT_NO_SESSION skips the link" has "$out" "^\* PROG Forgot to link"
 
+# LOOK is read as EVAL, in a heading, a report and an argument, and never written.
+alias_file="$HOME/org/alias.org"
+printf '* LOOK Other word\n:PROPERTIES:\n:ID: alias-1\n:ASKED: [2026-12-18 Fri 09:00]\n:END:\n:LOGBOOK:\n- State "LOOK"       from "PROG"       [2026-12-18 Fri 09:00] \\\\\n  Ready to read\n:END:\n* TODO Next one\n' >"$alias_file"
+out=$(run todo "$alias_file" "Other word" HOLD --expect EVAL)
+check "a LOOK heading meets --expect EVAL" has "$out" '^\* HOLD Other word'
+check "leaving it clears ASKED" lacks_line "$alias_file" ":ASKED:"
+out=$(run todo "$alias_file" id:alias-1 LOOK --headline "Ready again")
+check "setting LOOK writes EVAL" has "$out" '^\* EVAL Other word'
+check "and logs EVAL with the report" grep -Pzq 'State "EVAL" +from "HOLD" .*\n  Ready again' "$alias_file"
+sed -i 's/^\* EVAL Other word/* LOOK Other word/; s/State "EVAL"/State "LOOK"/' "$alias_file"
+check "its report is still the heading's" grep -q 'EVAL EVAL Ready again' <<<"$(emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "(with-temp-buffer (insert-file-contents \"$alias_file\") (org-mode) (goto-char (point-min)) (let ((r (org-dispatch--report))) (princ (format \"%s %s %s\" (org-dispatch-heading-state) (plist-get r :state) (plist-get r :text)))))" 2>/dev/null)"
+out=$(run todo "$alias_file" id:alias-1 DONE --expect LOOK)
+check "--expect LOOK closes it" has "$out" '^\* DONE Other word'
+
 if ((failures)); then
   echo "$failures failed"
   exit 1

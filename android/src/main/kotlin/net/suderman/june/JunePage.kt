@@ -219,7 +219,7 @@ private fun IdentityTile(label: String, changed: String, editable: Boolean, modi
 /**
  * June's rail under her masthead, as the desktop's JuneRail.qml draws it (june-page.mjs rail): what she has promised and
  * how many of those wait on the user, the tasks she watches as their transport keys (a "?" on one waiting on the user),
- * and when she next looks of her own accord. As tall as the floor's rail and the desk's (RailHeight); a tap anywhere on
+ * and when she next checks in of her own accord. As tall as the floor's rail and the desk's (RailHeight); a tap anywhere on
  * it opens Plans.
  */
 @Composable
@@ -264,7 +264,7 @@ internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Uni
                 }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("NEXT LOOK", style = label)
+                Text("NEXT CHECK", style = label)
                 Text(rail.optString("nextLook").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
             }
         }

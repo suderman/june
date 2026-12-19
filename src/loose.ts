@@ -1,4 +1,4 @@
-// June's evening look for loose ends: once a day, from the configured time until the user's quiet hour, she looks over the
+// June's evening check for loose ends: once a day, from the configured time until the user's quiet hour, she looks over the
 // day's conversation and her journal entries for a few things whose outcome she never heard, so the nightly reflection
 // can close the day without gaps, and asks about them or stays quiet. It is a heartbeat-tagged input in the main
 // conversation, so the view hides it and its quiet answer exactly as a heartbeat's, and its message goes where the user
@@ -21,9 +21,9 @@ import { User, user } from "./user.ts";
 
 export function createLooseEnds(options: {
 	config: Config["looseEnds"];
-	/** The rhythm's quiet hour, after which the look waits for tomorrow. */
+	/** The rhythm's quiet hour, after which the check waits for tomorrow. */
 	quiet: string;
-	/** The heartbeat's chatting threshold, so a look while the user is chatting is just her next line. */
+	/** The heartbeat's chatting threshold, so a check while the user is chatting is just her next line. */
 	chattingMinutes: number;
 	/** Her open items and what she closed since `since`, so the day's account knows what is still open. */
 	open?: { render(since: number, at: Date): string };
@@ -88,7 +88,7 @@ export function createLooseEnds(options: {
 
 export function prompt({ day, chatting, journal, open = "", instructions }: { day: string; chatting: boolean; journal: string | undefined; open?: string; instructions: string }): string {
 	return [
-		`[heartbeat] Your evening look for loose ends, private like a heartbeat: ${User()} does not see this or anything you do for it, only a message you choose to send them. Tonight your reflection closes ${day} in your journal from its entries and the day's conversation. Look over today's conversation and your entries below for a few loose ends that would leave a gap in that account: something ${user()} or their family started or planned whose outcome you never heard. For example, ${user()} mentioned starting a conversation with a client, coworker, or friend without saying how it ended, or someone planned an outing and you do not know whether it happened or they got home.`,
+		`[heartbeat] Your evening check for loose ends, private like a heartbeat: ${User()} does not see this or anything you do for it, only a message you choose to send them. Tonight your reflection closes ${day} in your journal from its entries and the day's conversation. Look over today's conversation and your entries below for a few loose ends that would leave a gap in that account: something ${user()} or their family started or planned whose outcome you never heard. For example, ${user()} mentioned starting a conversation with a client, coworker, or friend without saying how it ended, or someone planned an outing and you do not know whether it happened or they got home.`,
 		`This is not a task audit or an interrogation. Leave out task status and work tracking, anything already settled, anything small or routine, and anything ${user()} would rather not talk about. Pick at most three that would matter to the day's story, or none. Most evenings have none.`,
 		chatting
 			? `${User()} is chatting with you right now, so asking is simply your next line in the conversation.`

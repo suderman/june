@@ -98,7 +98,7 @@ from its LOGBOOK (`org-dispatch--log-words'), or nil."
 
 (defun june-agenda--task (&optional index)
   "The entry at point, as an alist for JSON."
-  (let* ((state (org-get-todo-state))
+  (let* ((state (org-dispatch-heading-state))
          (dialog (june-agenda--said))
          (report (org-dispatch--report))
          (auto (equal state "AUTO"))
@@ -249,7 +249,7 @@ Records the tasks they name in TASKS."
         (org-with-wide-buffer
          (org-map-entries
           (lambda ()
-            (let ((state (org-get-todo-state)))
+            (let ((state (org-dispatch-heading-state)))
               (when (or (member state june-agenda-open)
                         (and (equal state "DONE") (june-agenda--closed-recently-p)))
                 (let ((task (june-agenda--task index)))

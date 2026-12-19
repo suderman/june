@@ -15,15 +15,15 @@ const lastUser = (ctx: TranscriptContext) => {
 const receipt = (state: string) => JSON.parse(readFileSync(join(state, "loose-ends.json"), "utf8")).day as string;
 const settle = () => new Promise((r) => setTimeout(r, 300));
 
-test("the evening look belongs to the day its window opened on, in local time", () => {
+test("the evening check belongs to the day its window opened on, in local time", () => {
 	assert.equal(opened(new Date(2026, 10, 2, 20, 30), "20:30"), "2026-11-02");
 	assert.equal(opened(new Date(2026, 10, 2, 23, 59), "20:30"), "2026-11-02");
 	assert.equal(opened(new Date(2026, 10, 3, 0, 15), "20:30"), "2026-11-02", "a window past midnight still looks back on the evening it opened");
 });
 
-test("the look asks for a few meaningful gaps, not an audit, and leaves the reply for the journal", () => {
+test("the check asks for a few meaningful gaps, not an audit, and leaves the reply for the journal", () => {
 	const text = prompt({ day: "2026-11-02", chatting: false, journal: "*** 2026-11-02 Monday\n**** 14:10 Call with Dana", instructions: "- Never nudge about work after 8." });
-	assert.match(text, /^\[heartbeat\] Your evening look for loose ends/, "tagged as a heartbeat, so it is private and routed like one");
+	assert.match(text, /^\[heartbeat\] Your evening check for loose ends/, "tagged as a heartbeat, so it is private and routed like one");
 	assert.match(text, /conversation with a client, coworker, or friend without saying how it ended/);
 	assert.match(text, /an outing and you do not know whether it happened or they got home/);
 	assert.match(text, /not a task audit or an interrogation/);
@@ -88,10 +88,10 @@ test("at 20:30 June asks about a loose end, Alex's answer goes in the journal, a
 	assert.equal(faux.state.callCount, 1, "nothing before 20:30");
 	evening = new Date(y, m - 1, d, 20, 30);
 	await until(() => view.items().length === 3, 10_000);
-	assert.match(asked[0]!, /^\[heartbeat\] Your evening look for loose ends/);
-	assert.match(asked[0]!, /\*\*\*\* 14:10 Call with Dana\nAlex said he was about to call Dana/, "the day's journal is in the look");
+	assert.match(asked[0]!, /^\[heartbeat\] Your evening check for loose ends/);
+	assert.match(asked[0]!, /\*\*\*\* 14:10 Call with Dana\nAlex said he was about to call Dana/, "the day's journal is in the check");
 	assert.equal(receipt(tmp.paths.state), today);
-	assert.deepEqual(lines(view.items()), ["alex: hi", "june: hello", "june: How did the call with Dana go?"], "only the question shows, never the look");
+	assert.deepEqual(lines(view.items()), ["alex: hi", "june: hello", "june: How did the call with Dana go?"], "only the question shows, never the check");
 	const question = view.items()[2]!;
 	assert.equal(question.kind === "assistant" ? question.alert : undefined, "gui", "the question alerts where Alex last spoke");
 
@@ -111,7 +111,7 @@ test("at 20:30 June asks about a loose end, Alex's answer goes in the journal, a
 	await until(() => readFileSync(journal, "utf8").includes("Alex called Dana, and she signed the contract."));
 });
 
-test("a quiet evening shows nothing, a day Alex shared nothing asks nobody, and after quiet hours the look waits", async (t) => {
+test("a quiet evening shows nothing, a day Alex shared nothing asks nobody, and after quiet hours the check waits", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const today = localStamp().date;
@@ -131,7 +131,7 @@ test("a quiet evening shows nothing, a day Alex shared nothing asks nobody, and 
 	t.after(() => view.close());
 	assert.equal((await ask(tmp.paths.socket, "hi", "hi", "kitty")).text, "hello");
 
-	// Today Alex said something, so the look runs without any journal, and finds nothing worth asking.
+	// Today Alex said something, so the check runs without any journal, and finds nothing worth asking.
 	clock = new Date(y, m - 1, d, 20, 31);
 	await until(() => faux.state.callCount === 2, 10_000);
 	await until(() => existsSync(join(tmp.paths.state, "loose-ends.json")));
@@ -146,10 +146,10 @@ test("a quiet evening shows nothing, a day Alex shared nothing asks nobody, and 
 	await settle();
 	assert.equal(faux.state.callCount, 2);
 
-	// The day after, June was down until after quiet hours: no look that evening.
+	// The day after, June was down until after quiet hours: no check that evening.
 	const later = localStamp(new Date(y, m - 1, d + 2)).date;
 	clock = new Date(y, m - 1, d + 2, 22, 5);
 	await settle();
-	assert.ok(receipt(tmp.paths.state) < later, "after rhythm.quiet the look waits for tomorrow");
+	assert.ok(receipt(tmp.paths.state) < later, "after rhythm.quiet the check waits for tomorrow");
 	assert.equal(faux.state.callCount, 2);
 });

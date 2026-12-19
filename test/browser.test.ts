@@ -291,7 +291,7 @@ test("a break after input began is uncertain and says how far it got; a stop whi
 	await assert.rejects(browser.run(undefined, () => browser.list()), /unavailable: June is shutting down/);
 });
 
-test("through June: the user's own turn may click; a private look and the working context may only read", async (t) => {
+test("through June: the user's own turn may click; a private check and the working context may only read", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const fake = await fakeBrowser([desk()]);
@@ -304,7 +304,7 @@ test("through June: the user's own turn may click; a private look and the workin
 		fauxAssistantMessage([fauxToolCall("browser", { action: "inspect", tab: TAB_A })], { stopReason: "toolUse" }),
 		(ctx) => fauxAssistantMessage([fauxToolCall("browser", { action: "click", tab: TAB_A, ref: /\[(r\d+)\] button \\"Add\\"/.exec(last(ctx))![1]! })], { stopReason: "toolUse" }),
 		(ctx) => fauxAssistantMessage(/Clicked r\d+/.test(last(ctx)) ? "Clicked Add." : `failed: ${last(ctx)}`),
-		// The heartbeat's private look: reading works, acting is refused before anything is sent.
+		// The heartbeat's private check: reading works, acting is refused before anything is sent.
 		fauxAssistantMessage([fauxToolCall("browser", { action: "inspect", tab: TAB_A })], { stopReason: "toolUse" }),
 		(ctx) => fauxAssistantMessage([fauxToolCall("browser", { action: "click", tab: TAB_A, ref: /\[(r\d+)\] button \\"Add\\"/.exec(last(ctx))![1]! })], { stopReason: "toolUse" }),
 		(ctx) => fauxAssistantMessage(/read-only/.test(last(ctx)) ? "Quiet." : `wrong: ${last(ctx)}`),
@@ -315,10 +315,10 @@ test("through June: the user's own turn may click; a private look and the workin
 	assert.equal(fake.inputs.filter((i) => i.params.type === "mousePressed").length, 1);
 
 	fake.inputs.length = 0;
-	const id = await daemon.root.commit((tx) => admitNotice(tx, daemon.root, daemon.root.id, { requestId: "heartbeat:1", content: "[heartbeat] A private look.", source: "heartbeat", label: "heartbeat" }), BG);
+	const id = await daemon.root.commit((tx) => admitNotice(tx, daemon.root, daemon.root.id, { requestId: "heartbeat:1", content: "[heartbeat] A private check.", source: "heartbeat", label: "heartbeat" }), BG);
 	await until(async () => (await daemon.harness.submission(id, BG))?.status(BG).then((s) => s.status === "done") ?? false);
 	assert.equal(faux.state.callCount, 6);
-	assert.deepEqual(fake.inputs, [], "the private look sent no input");
+	assert.deepEqual(fake.inputs, [], "the private check sent no input");
 
 	const work = fauxProvider();
 	work.setResponses(

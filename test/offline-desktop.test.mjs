@@ -22,7 +22,7 @@ test("the read cache keeps only what a simple client shows, idle", () => {
 		{ kind: "assistant", id: "a1", text: "half a rep", streaming: true, answers: "gui", thinking: "secret plans", artContext: { said: "x", earlier: [] }, alert: "desktop" },
 		{ kind: "tool", id: "t1", name: "read", summary: "path=x", status: "done", output: "the whole file" },
 		{ kind: "tool", id: "t2", name: "bash", summary: "", status: "running" },
-		{ kind: "assistant", id: "p1", text: "a private look", streaming: false, answers: "", private: true },
+		{ kind: "assistant", id: "p1", text: "a private check", streaming: false, answers: "", private: true },
 		{ kind: "patter", id: "pt", text: "hmm" },
 		{ kind: "mystery", id: "m" },
 	];

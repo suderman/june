@@ -1,5 +1,5 @@
 // June's rail under the chat masthead, as the floor has its patrol rail: what she has promised and how many of those
-// wait on the user, the tasks she watches as their transport keys, and when she next looks of
+// wait on the user, the tasks she watches as their transport keys, and when she next checks in of
 // her own accord (june-page.mjs rail). A click anywhere on it opens her page.
 import QtQuick
 
@@ -87,7 +87,7 @@ Item {
     Column {
       id: next
       spacing: 2
-      Label { anchors.right: parent.right; text: "NEXT LOOK" }
+      Label { anchors.right: parent.right; text: "NEXT CHECK" }
       Words { objectName: "railNext"; anchors.right: parent.right; role: "number"; font.pixelSize: 13; text: rail.view.nextLook !== "" ? rail.view.nextLook : "–"; color: Theme.pageInk }
     }
   }

@@ -30,7 +30,7 @@ test("a heartbeat looks privately, stays quiet or messages Alex, and never shows
 	const calendar = join(tmp.dir, "clinic.org");
 	await writeFile(calendar, "");
 	// Tomorrow at 10:00, so Alex's real message from a moment ago is not "chatting". Until that message is answered the
-	// clock stands at 03:00, before the day's wake, so no look can take the reply meant for it (CI, 2026-12-11).
+	// clock stands at 03:00, before the day's wake, so no check can take the reply meant for it (CI, 2026-12-11).
 	const base = new Date();
 	let clock = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 3, 0);
 	const day = `${clock.getFullYear()}-${String(clock.getMonth() + 1).padStart(2, "0")}-${String(clock.getDate()).padStart(2, "0")}`;
@@ -91,12 +91,12 @@ test("a heartbeat looks privately, stays quiet or messages Alex, and never shows
 	assert.equal((await ask(tmp.paths.socket, "hi", "hi", "kitty")).text, "hello");
 	clock = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 10, 0);
 
-	// The first look, quiet, even after a tool call.
+	// The first check, quiet, even after a tool call.
 	await until(() => faux.state.callCount >= 3, 10_000);
 	await until(() => existsSync(join(tmp.paths.state, "heartbeat.json")));
 	assert.match(asked[0]!, /^\[heartbeat\] A private heartbeat/);
 	assert.match(asked[0]!, /not chatting with you right now/);
-	assert.match(asked[0]!, /first look today/);
+	assert.match(asked[0]!, /first check today/);
 	assert.match(asked[0]!, /The clinic heater, an hour ahead/, "her standing instructions come from HEARTBEAT.org");
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(faux.state.callCount, 3, "one look per hour");
@@ -111,14 +111,14 @@ test("a heartbeat looks privately, stays quiet or messages Alex, and never shows
 	waiting = [{ source: "telegram", conversation: "Sam Lee", direct: true, reason: "direct", sender: "Sam Lee", timestamp: new Date(clock.getTime() + 20 * 60_000).toISOString(), text: "Can you grab milk?", unanswered: 1, evidence: "/r/telegram.jsonl:4", message_id: null }];
 	clock = new Date(clock.getTime() + 31 * 60_000);
 	await until(() => view.items().length === 3, 10_000);
-	assert.match(asked[1]!, /Since your last look:\n- Today: 13:00–17:00 Clinic/, "what changed since the last look");
+	assert.match(asked[1]!, /Since your last check:\n- Today: 13:00–17:00 Clinic/, "what changed since the last check");
 	assert.doesNotMatch(asked[0]!, /New mail/, "no mail, no mail section");
 	assert.doesNotMatch(asked[0]!, /waiting view/, "nothing waiting, no Recall section");
-	assert.match(asked[1]!, /Conversations waiting on Alex, from Recall's waiting view .*\nNew or with new messages since your last look:\n- \[Telegram\] Sam Lee, \d\d:\d\d: Can you grab milk\? \[evidence \/r\/telegram\.jsonl:4\]/s);
+	assert.match(asked[1]!, /Conversations waiting on Alex, from Recall's waiting view .*\nNew or with new messages since your last check:\n- \[Telegram\] Sam Lee, \d\d:\d\d: Can you grab milk\? \[evidence \/r\/telegram\.jsonl:4\]/s);
 	assert.ok(asked[1]!.indexOf("New mail") < asked[1]!.indexOf("waiting view"), "Recall's section follows the mail");
-	assert.match(asked[1]!, /New mail in Alex's inboxes since your last look\. .*\nFrom people:\n- Kim Park <kim@client\.test>: Can we move Friday\?/s);
+	assert.match(asked[1]!, /New mail in Alex's inboxes since your last check\. .*\nFrom people:\n- Kim Park <kim@client\.test>: Can we move Friday\?/s);
 
-	// Quiet hours: no look at all.
+	// Quiet hours: no check at all.
 	clock = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate(), 22, 30);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(faux.state.callCount, 4, "no heartbeat after quiet");

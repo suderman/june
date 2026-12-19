@@ -288,13 +288,24 @@ not influence the result. See orgTime in src/tools/org.ts."
   (org-dispatch--json-file (expand-file-name "task-states.json" org-dispatch--shared)))
 (defun org-dispatch-task-states (key)
   (gethash key org-dispatch--task-states))
+(defconst org-dispatch--state-aliases (hash-table-keys (org-dispatch-task-states "aliases"))
+  "Other words for a state, read as it and never written.")
 (defconst org-dispatch--state-pattern
-  (regexp-opt (append (org-dispatch-task-states "open") (org-dispatch-task-states "closed"))))
+  (regexp-opt (append (org-dispatch-task-states "open") (org-dispatch-task-states "closed")
+                      org-dispatch--state-aliases)))
+(defun org-dispatch-state (word)
+  "The state WORD names: itself, or the one it is an alias of."
+  (and word (gethash word (org-dispatch-task-states "aliases") word)))
+(defun org-dispatch-heading-state ()
+  "The state of the heading at point, or nil."
+  (org-dispatch-state (org-get-todo-state)))
 
 (setq org-todo-keywords
       (let ((queued (org-dispatch-task-states "queued")))
         (list (append '(sequence) (remove queued (org-dispatch-task-states "open"))
                       '("|") (org-dispatch-task-states "closed"))
+              ;; Known, so a heading with one is not read as a plain heading.
+              (append '(sequence) org-dispatch--state-aliases '("|"))
               (list 'sequence queued "|")))
       org-log-into-drawer t
       org-log-done 'time
@@ -1472,7 +1483,7 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
     (list :file buffer-file-name
           :id (org-entry-get nil "ID")
           :heading (org-get-heading t t t t)
-          :todo (org-get-todo-state)
+          :todo (org-dispatch-heading-state)
           :host (plist-get host :value)
           :agent (plist-get agent :value)
           :problem (or (plist-get host :problem) (plist-get agent :problem)
@@ -1697,7 +1708,7 @@ TAKEN lists the roster agents given tasks earlier in this pass."
   "Dependency facts for the heading at point, without launch settings."
   (let ((section (org-dispatch--section-bounds "Outcome")))
     (list :id (org-entry-get nil "ID") :file buffer-file-name
-          :heading (org-get-heading t t t t) :todo (org-get-todo-state)
+          :heading (org-get-heading t t t t) :todo (org-dispatch-heading-state)
           :depends (split-string (or (org-entry-get nil "DEPENDS") ""))
           ;; Older tasks, and archived ones, kept the note in their drawer.
           :note (or (org-entry-get nil "DISPATCH_FINISH") (org-dispatch--worker-note))
@@ -1826,7 +1837,7 @@ an ordinary wait. A completed node need not have completed ancestors again."
 (defun org-dispatch--plan-title (value)
   (setq value (string-trim (org-dispatch--plan-line value "title")))
   (let ((case-fold-search nil))
-    (when (string-match-p "\\`\\(?:TODO\\|AUTO\\|PROG\\|EVAL\\|HOLD\\|DONE\\)\\b\\|[ \t]:[[:alnum:]_@#%:]+:$" value)
+    (when (string-match-p (concat "\\`" org-dispatch--state-pattern "\\b\\|[ \t]:[[:alnum:]_@#%:]+:$") value)
       (error "Title must not carry a state or tags")))
   value)
 
@@ -2351,7 +2362,7 @@ without leading links. TEXT is nil for a change logged without a note."
           (when (and end (re-search-forward
                           "^[ \t]*- State \"\\([^\"\n]+\\)\"[ \t]+from.*?\\(\\[[^]\n]+\\]\\)[ \t]*\\(\\\\\\\\\\)?[ \t]*$"
                           end t))
-            (let ((state (match-string 1))
+            (let ((state (org-dispatch-state (match-string 1)))
                   (at (org-dispatch--stamp-time (match-string 2)))
                   (note (and (match-beginning 3)
                              (progn (forward-line 1)
@@ -2799,7 +2810,7 @@ missing or duplicate ID still reads as nil."
   (org-dispatch--save-state (plist-put state :status "launch-uncertain"))
   (org-dispatch--edit (plist-get state :file) (plist-get state :id)
     (lambda ()
-      (unless (equal (org-get-todo-state) "HOLD")
+      (unless (equal (org-dispatch-heading-state) "HOLD")
         (org-todo "HOLD")
         ;; HOLD stays, since recovery checks depend on it, but this is Jon's to inspect.
         (org-entry-put nil "ASKED" (org-dispatch--stamp))
@@ -2975,7 +2986,7 @@ kept in DEV_REVIEW."
       (org-map-entries
        (lambda ()
          (let ((id (org-entry-get nil "ID")) (parent (org-entry-get nil "REVIEW_PARENT")))
-           (when (and id (equal (org-get-todo-state) "EVAL")
+           (when (and id (equal (org-dispatch-heading-state) "EVAL")
                       (not (org-entry-get nil "ASKED"))
                       ;; Each host runs only its own loops: Org syncs everywhere,
                       ;; but the repository, snapshot and worker are on HOST.
@@ -3054,7 +3065,7 @@ kept in DEV_REVIEW."
         (files (seq-filter (lambda (file)
                              (with-temp-buffer
                                (insert-file-contents file)
-                               (re-search-forward "^\\*+ EVAL " nil t)))
+                               (re-search-forward "^\\*+ \\(?:EVAL\\|LOOK\\) " nil t)))
                            (or agenda (org-dispatch--agenda-files)))))
     (dolist (file files)
       (dolist (item (org-dispatch--review-work file))
@@ -3096,7 +3107,7 @@ only files whose text contains one of those strings."
                            (concat (file-name-sans-extension file) ".sync-conflict-*.org"))))
             (org-map-entries
              (lambda ()
-               (when (or (org-entry-get nil "ID") (org-get-todo-state))
+               (when (or (org-entry-get nil "ID") (org-dispatch-heading-state))
                  (let ((text (org-dispatch--subtree-text)) (start 0) sessions)
                    (while (string-match
                            (concat "herdr:" (regexp-quote org-dispatch-host)
@@ -3104,7 +3115,7 @@ only files whose text contains one of those strings."
                      (push (cons (match-string 1 text) (match-string 2 text)) sessions)
                      (setq start (match-end 0)))
                    (push (list :id (org-entry-get nil "ID") :file file :hash hash
-                               :todo (org-get-todo-state) :repeat (and (org-get-repeat) t)
+                               :todo (org-dispatch-heading-state) :repeat (and (org-get-repeat) t)
                                :review-loop (and (or (org-entry-get nil "DEV_REVIEW") (org-entry-get nil "REVIEW_PHASE")
                                                      (org-entry-get nil "REVIEW_PARENT")) t)
                                :conflict (and conflict t) :sessions (delete-dups sessions))
@@ -3515,7 +3526,7 @@ STATE is EVAL, DONE, HOLD (waiting on something outside, NOTE says what), or
 ASK (a question for Jon in NOTE, recorded in its LOGBOOK with the task at
 EVAL)."
   (let* ((id (pop command-line-args-left))
-         (todo (upcase (or (pop command-line-args-left) "")))
+         (todo (org-dispatch-state (upcase (or (pop command-line-args-left) ""))))
          (flag (member "--headline" command-line-args-left))
          (headline (when flag
                      (unless (= (length flag) 2)
@@ -3564,7 +3575,7 @@ EVAL)."
                ;; A plain EVAL is ready for review; only a question asks Jon.
                (org-entry-delete nil "ASKED")
                (when ask (org-dispatch--ask (org-dispatch--state-worker-name state) note))
-               (if ask "EVAL (asked)" (org-get-todo-state))))))
+               (if ask "EVAL (asked)" (org-dispatch-heading-state))))))
     (when state
       (org-dispatch--save-state (plist-put state :status "finished"))
       (org-dispatch--record-run "end" state

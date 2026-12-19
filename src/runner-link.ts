@@ -6,6 +6,7 @@
 // commands June runs for her own host's tasks), carries its run log page by page from where the daemon's mirror ends,
 // and keeps the quota snapshots the daemon pushes, asking for a fresh one on demand.
 import { readFileSync } from "node:fs";
+import { taskState } from "./task-states.ts";
 import { WebSocket } from "ws";
 import { type Quota, save, savedQuotas } from "./accounts.ts";
 import { hostOfDestination } from "../shared/daemon-address.ts";
@@ -360,7 +361,7 @@ export function ownerCommands(options: { dispatch: OwnerDispatch; read(file: str
 			case "reschedule-task":
 				return options.dispatch.reschedule({ ...base, scheduled: text(request.scheduled, "scheduled", 40) });
 			case "remove-dependencies": {
-				const expected = request.expected;
+				const expected = taskState(request.expected as string | undefined);
 				if (expected !== "TODO" && expected !== "EVAL" && expected !== "HOLD" && expected !== "AUTO") throw new Error("expected must be TODO, EVAL, HOLD or AUTO");
 				return options.dispatch.removeDependencies({ ...base, expected, remove: list(request.remove, "remove") });
 			}

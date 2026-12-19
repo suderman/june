@@ -1,7 +1,7 @@
 // June's open items: what she told the user she would do and has not finished, kept in OPEN.org beside her memory and
 // journal, with no TODO keywords, since the user's Org records hold tasks for them and the clankers. She opens, updates
 // and closes items with her own tools, and a pass decided here, not by the model, keeps them moving around the clock: a
-// private look at the items that are hers to move, a few minutes after they change and then every hour or so, never
+// private check of the items that are hers to move, a few minutes after they change and then every hour or so, never
 // while she is busy, the user is chatting, or a heartbeat is due. At night the notice hold in notify.ts keeps whatever
 // she writes from alerting until morning, and her first heartbeat of the day tells the user what moved.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -187,7 +187,7 @@ export function items(file: string | undefined): Item[] {
 
 type Closed = { title: string; outcome: string; at: number };
 
-/** What she closed, kept a week in the state directory so her first look of the day can say what moved overnight. */
+/** What she closed, kept a week in the state directory so her first check of the day can say what moved overnight. */
 function closedLog(state: string): Closed[] {
 	try {
 		return JSON.parse(readFileSync(join(state, "open-closed.json"), "utf8")) as Closed[];
@@ -203,10 +203,10 @@ function logClosed(state: string, entry: Closed): void {
 	writeFileSync(join(state, "open-closed.json"), `${JSON.stringify(kept)}\n`);
 }
 
-/** One line for an item, as her prompt and her looks show it. */
+/** One line for an item, as her prompt and her checks show it. */
 export function line(item: Item, now: number, maxTries?: number): string {
 	const waits = item.waiting === "june" ? "yours to move" : item.waiting === "user" ? `waits on ${user()}` : "waits on something outside";
-	const stuck = maxTries !== undefined && item.tried >= maxTries ? `; stuck after ${item.tried} looks without progress` : "";
+	const stuck = maxTries !== undefined && item.tried >= maxTries ? `; stuck after ${item.tried} checks without progress` : "";
 	const question = item.question ? `; question for ${user()}${item.asked !== undefined ? ` (asked ${stamp(item.asked)})` : " (not asked yet)"}: ${item.question}` : "";
 	const age = Math.round((now - item.opened) / 3_600_000);
 	return `- [${item.id}] ${item.title}${item.for ? `, for ${item.for}` : ""}: ${waits}${stuck}. Next: ${item.next}${question}${item.source ? `. Source: ${item.source}` : ""} (open ${age < 48 ? `${age}h` : `${Math.round(age / 24)} days`})`;
@@ -337,7 +337,7 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 	});
 }
 
-/** When an item next needs a look, or undefined when the pass leaves it alone. */
+/** When an item next needs a check, or undefined when the pass leaves it alone. */
 export function due(item: Item, config: OpenConfig, waking: boolean): number | undefined {
 	if (item.tried >= config.maxTries) return undefined;
 	const base = item.triedAt ?? item.updated + config.settleMinutes * 60_000;
@@ -351,11 +351,11 @@ export function due(item: Item, config: OpenConfig, waking: boolean): number | u
 export function passPrompt({ due: list, rest, night, now }: { due: readonly Item[]; rest: readonly Item[]; night: boolean; now: number }): string {
 	const unasked = list.filter((i) => i.question !== undefined && i.asked === undefined);
 	return [
-		`[heartbeat] A private look at your open items: what you told ${user()} you would do and have not finished. ${User()} does not see this or anything you do for it, only a message you choose to send them.`,
+		`[heartbeat] A private check of your open items: what you told ${user()} you would do and have not finished. ${User()} does not see this or anything you do for it, only a message you choose to send them.`,
 		`Move each item below forward now. Do its next step yourself with your tools, or hand a longer step to work with a self-contained brief. Then record where it stands with update_open_item (the new next step, who it waits on, a pinned question), or close it with close_open_item and what came of it. A question for ${user()} does not stop an item: pin it and do every step that does not depend on the answer. Set an item waiting on ${user()} only when nothing else can move, and on something outside only when that is truly what it waits for. If an item has grown into real work, queue an Org task for a clanker and close the item.`,
 		`Your usual approval rules hold: nothing goes out on ${user()}'s behalf, such as mail, messages to others, purchases, or deploys, without their approval.`,
 		night
-			? `It is night and ${user()} is asleep. Do not message them: keep any question pinned on its item, unasked, for your first look in the morning, and answer ${QUIET}.`
+			? `It is night and ${user()} is asleep. Do not message them: keep any question pinned on its item, unasked, for your first check in the morning, and answer ${QUIET}.`
 			: unasked.length
 				? `These questions for ${user()} are not asked yet. Ask only the ones that block an item, together in one short message, and mark each asked with update_open_item:\n${unasked.map((i) => `- ${i.title}: ${i.question}`).join("\n")}`
 				: `Send ${user()} a message only if something now needs them.`,
@@ -368,7 +368,7 @@ export function passPrompt({ due: list, rest, night, now }: { due: readonly Item
 }
 
 /**
- * Her list as her first look of the day and her evening look read it: what she closed since `since`, what is still
+ * Her list as her first check of the day and her evening check read it: what she closed since `since`, what is still
  * open, the questions waiting for the user, and anything stuck. Empty when there is nothing to tell.
  */
 export function summary(file: string | undefined, state: string, config: OpenConfig, since: number, now = Date.now()): string {
@@ -420,7 +420,7 @@ export function createOpenPass(options: {
 				// While the user is chatting, her items are in her prompt and she moves them in the conversation.
 				if (said !== undefined && at.getTime() - said.timestamp < options.chattingMinutes * 60_000) return;
 				const ids = new Set(ready.map((i) => i.id));
-				// The look counted first: a crash after it costs one look; one before it would repeat it without end.
+				// The check counted first: a crash after it costs one check; one before it would repeat it without end.
 				change(file, (current) => {
 					for (const item of current)
 						if (ids.has(item.id)) {

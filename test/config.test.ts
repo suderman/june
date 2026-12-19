@@ -67,7 +67,7 @@ test("the rhythm, reflection, heartbeat, and patter timing have defaults, take o
 	const yes = await layer("yes", { reflection: { bitcoin: "yes" } });
 	assert.throws(() => loadConfig({ ...tmp.paths, config: yes }), /reflection\.bitcoin must be true or false/);
 	assert.deepEqual(plain.heartbeat, { enabled: false, everyMinutes: 60, chattingMinutes: 15 }, "off unless configured");
-	assert.deepEqual(plain.looseEnds, { enabled: false, at: "20:30" }, "the evening look is off unless configured");
+	assert.deepEqual(plain.looseEnds, { enabled: false, at: "20:30" }, "the evening check is off unless configured");
 	assert.deepEqual(loadConfig({ ...tmp.paths, config: await layer("evening", { looseEnds: { enabled: true, at: "19:45" } }) }).looseEnds, { enabled: true, at: "19:45" });
 	const pm = await layer("pm", { looseEnds: { enabled: true, at: "8:30pm" } });
 	assert.throws(() => loadConfig({ ...tmp.paths, config: pm }), /looseEnds\.at must be HH:MM/);

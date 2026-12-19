@@ -2,7 +2,7 @@
 // store. Durable keeps every entry of the root conversation forever, through compaction and /new, so the timeline is a
 // fold of those entries held in the daemon: built on the first query, caught up before each one, and rebuilt after a
 // restart. Only what the user saw is in it: their messages, her replies (including one a heartbeat or follow-up
-// produced), patter, one line per tool call, and notes such as a stop. Thinking, tool output, and her private looks
+// produced), patter, one line per tool call, and notes such as a stop. Thinking, tool output, and her private checks
 // stay out. Entries the user hides are left out of the timeline, `june transcript`, and attached views, but stay in
 // the database, which cannot delete them.
 import { isClientSource, isPrivateSource, sourceName } from "../shared/sources.ts";
@@ -39,9 +39,9 @@ export type TimelineQuery = {
 export const MAX_ITEMS = 200;
 const PAGE = 500;
 
-/** Folds entries, oldest first, into timeline items, keeping what a look and the time carry from one entry to the next. */
+/** Folds entries, oldest first, into timeline items, keeping what a check and the time carry from one entry to the next. */
 export class TimelineFold {
-	/** Inside one of June's private looks, which shows only her message to the user. */
+	/** Inside one of June's private checks, which shows only her message to the user. */
 	#looking = false;
 	/** The input June's next words answer. */
 	#source = "";

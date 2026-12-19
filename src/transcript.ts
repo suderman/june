@@ -20,7 +20,7 @@ export type ArtTake = { take: number; previous?: number; expression?: string; po
 export type ArtContext = { said: string; earlier: { said: string; replied: string }[] };
 
 export type ViewItem =
-	/** `private` marks June's own look, shown only in detail. */
+	/** `private` marks June's own check, shown only in detail. */
 	/** `files` are those the message brought to June's inbox, with where they were saved. */
 	/** `at`, on a user or assistant item, is when its message was written, in epoch milliseconds, when the log has it. */
 	/** `written`, on a user item a client sent with its clock, is when the user wrote it and when June received it; `ref` is the client's request id. */
@@ -39,7 +39,7 @@ export type ViewItem =
 	/**
 	 * A worker's own report (Jon, 2026-11-05 and 2026-12-11): the one-line headline a dispatched worker left when its task
 	 * reached EVAL, DONE or HOLD, carried by a follow or watch notice. It shows even though the notice is June's private
-	 * look, so the comic can bring the worker's clanker in to say it; `text` is the headline, exactly as the worker wrote
+	 * check, so the comic can bring the worker's clanker in to say it; `text` is the headline, exactly as the worker wrote
 	 * it. `harness` names the agent from the task's Herdr link (empty when none), `signal` the task's state.
 	 */
 	| { kind: "worker"; id: string; text: string; harness: string; session?: string; title: string; signal: string; at?: number }
@@ -49,7 +49,7 @@ export type ViewItem =
 export type ViewState = {
 	running: boolean;
 	/**
-	 * The run is one of June's private looks (a heartbeat, watch, work report, or follow-up), which adds nothing to a
+	 * The run is one of June's private checks (a heartbeat, watch, work report, or follow-up), which adds nothing to a
 	 * panel until she sends a message, so clients leave the settled panel as it is. Absent otherwise.
 	 */
 	looking?: true;
@@ -110,14 +110,14 @@ export function applyArt(reply: Extract<ViewItem, { kind: "assistant" }>, data: 
 /** One value of the view as a client sees it: the transcript the client holds, then the conversation's documents. */
 export type Folded = { items: ViewItem[]; state: ViewState; earlier: boolean };
 
-/** `detail` is the complete view: full thinking, tool output, and June's private looks, marked private. */
+/** `detail` is the complete view: full thinking, tool output, and June's private checks, marked private. */
 export type FoldOptions = { readonly detail?: boolean };
 
 type Entry = { readonly id: unknown; readonly kind: string; readonly data?: any; readonly model?: readonly any[] };
 type Block = { type: string; text?: string; thinking?: string; name?: string; arguments?: unknown; id?: string };
 
 /**
- * Fold the entries a client holds and the view's documents into items. Inside one of June's private looks (a heartbeat,
+ * Fold the entries a client holds and the view's documents into items. Inside one of June's private checks (a heartbeat,
  * a watch or work report, a followed task) only her final words show, and only when they are a message rather than the
  * quiet answer. Explicitly shown files are public too; her tools, thinking, and streaming reply stay out, unless
  * `detail` asks for them, marked private.
@@ -136,7 +136,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 	const alert = (): Surface | undefined => (answering === "gui" || answering === "app" ? answering : isNoticeSource(answering) ? surface : undefined);
 	/**
 	 * An assistant item. A finished one that ends its turn alerts; one in the middle of a tool round does not, nor does a
-	 * private one. In a look, only real words are a message to the user; the rest is private.
+	 * private one. In a check, only real words are a message to the user; the rest is private.
 	 */
 	const assistant = (id: string, content: readonly Block[], options: { streaming?: boolean; error?: string; final?: boolean; shown?: boolean; at?: number } = {}) => {
 		const { streaming = false, error, final = true, at } = options;
@@ -277,7 +277,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 	const running = live.run !== undefined;
 	if (!hidden || detail) {
 		const message = live.generation?.message as { content?: Block[] } | undefined;
-		// A look's reply is private until it is committed and shows whether it is a message.
+		// A check's reply is private until it is committed and shows whether it is a message.
 		if (message !== undefined) assistant("live", message.content ?? [], { streaming: true, shown: !hidden });
 		for (const slot of live.tools ?? []) {
 			const known = tools.get(slot.callId);
@@ -289,7 +289,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 		const failure = live.runFailure;
 		if (!running && failure !== undefined && !["aborted", "reset", "nothing_to_answer"].includes(failure.reason)) {
 			const last = items.at(-1);
-			// In a look, a failure is never a message to the user.
+			// In a check, a failure is never a message to the user.
 			if (!(last?.kind === "assistant" && last.error))
 				assistant(`failure:${String(failure.taskId)}`, [], { error: [failure.reason.replace(/_/g, " "), failure.detail].filter(Boolean).join(": "), shown: !hidden });
 		}
@@ -305,7 +305,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 	const face = items.findLast((item): item is Extract<ViewItem, { kind: "assistant" }> => item.kind === "assistant" && !item.private && !!item.expression);
 	const state: ViewState = {
 		running,
-		// The newest input is the run's: queued ones are not placed yet, and a steer from the user ends the look.
+		// The newest input is the run's: queued ones are not placed yet, and a steer from the user ends the check.
 		...(running && hidden ? { looking: true as const } : {}),
 		background: background.size,
 		queued: ((docs["pi.inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length,

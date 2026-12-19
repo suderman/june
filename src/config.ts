@@ -113,7 +113,7 @@ export type Config = {
 		/** Fetch bitcoin's price and its day and week change for the nightly mood, since the user follows it; off by default. */
 		readonly bitcoin?: boolean;
 	};
-	/** June's periodic private look at the moment, which she may turn into a message to the user, or not. */
+	/** June's periodic private check on the moment, which she may turn into a message to the user, or not. */
 	readonly heartbeat: {
 		readonly enabled: boolean;
 		readonly everyMinutes: number;
@@ -121,14 +121,14 @@ export type Config = {
 		readonly chattingMinutes: number;
 	};
 	/**
-	 * June's evening look for loose ends: once a day from `at`, local "HH:MM", until `rhythm.quiet`, she asks about a few
+	 * June's evening check for loose ends: once a day from `at`, local "HH:MM", until `rhythm.quiet`, she asks about a few
 	 * things from the day whose outcome she never heard, so the nightly reflection can close the day; off by default.
 	 */
 	readonly looseEnds: { readonly enabled: boolean; readonly at: string };
 	/**
 	 * June's open items (src/open.ts): her own list of what she said she would do, and a pass around the clock that keeps
-	 * it moving. An item yours to move gets a look `settleMinutes` after it changes, then every `everyMinutes`; one
-	 * waiting outside every `outsideHours`; after `maxTries` looks without progress it is stuck and waits for the morning.
+	 * it moving. An item yours to move gets a check `settleMinutes` after it changes, then every `everyMinutes`; one
+	 * waiting outside every `outsideHours`; after `maxTries` checks without progress it is stuck and waits for the morning.
 	 * On, her notices at night stop alerting the user, so the watch tells her news at any hour; off by default.
 	 */
 	readonly open: { readonly enabled: boolean; readonly settleMinutes: number; readonly everyMinutes: number; readonly outsideHours: number; readonly maxTries: number };
@@ -379,7 +379,7 @@ function open(given: Config["open"]): Config["open"] {
 	return given;
 }
 
-/** A once-a-day look's settings: on or off, and its local "HH:MM". */
+/** A once-a-day check's settings: on or off, and its local "HH:MM". */
 function daily(name: string, given: { enabled: boolean; at: string }): { enabled: boolean; at: string } {
 	if (typeof given.enabled !== "boolean") throw new Error(`${name}.enabled must be true or false`);
 	if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(given.at))) throw new Error(`${name}.at must be HH:MM, not ${given.at}`);

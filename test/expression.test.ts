@@ -117,7 +117,7 @@ test("the pass sees up to two earlier exchanges for context, clipped, and asks a
 	const next = replyToPick(items, idle, new Set());
 	assert.equal(next?.reply.id, "9");
 	assert.deepEqual(next?.earlier.map((e) => e.said.slice(0, 22)), ["nicknames are my thing", "x".repeat(22)], "the two exchanges before, oldest first");
-	assert.equal(next?.earlier[0]!.replied, "hmm. skipper, maybe.", "June's settled reply, not a private look");
+	assert.equal(next?.earlier[0]!.replied, "hmm. skipper, maybe.", "June's settled reply, not a private check");
 	assert.equal(next?.earlier[1]!.said.length, 400, "each clipped");
 	assert.deepEqual(next?.doing, { tools: ["org_search query=bet", "bash command=false (failed)"], asides: ["conceding gracefully, as ever."] }, "what else is in the panel");
 	const request = pickRequest(next!.said, next!.reply.text, next!.earlier, next!.doing);

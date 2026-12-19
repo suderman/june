@@ -42,6 +42,7 @@ test("headings parse with state, title, and tags", () => {
 	assert.deepEqual(parseHeading("** AUTO Check mail :kit:", 3), { line: 3, level: 2, state: "AUTO", title: "Check mail", tags: ["kit"] });
 	assert.deepEqual(parseHeading("* Plain [#A] heading", 1), { line: 1, level: 1, title: "Plain [#A] heading", tags: [] });
 	assert.equal(parseHeading("not a heading", 1), undefined);
+	assert.equal(parseHeading("* LOOK Read it", 1)?.state, "EVAL", "the other word for a state reads as it");
 	const lines = PROJECT.split("\n");
 	assert.deepEqual(outline(lines, 9).map((h) => h.title), ["Fix duplicate webhook delivery", "Scope"]);
 });

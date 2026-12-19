@@ -4,6 +4,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
+import { STATE_PATTERN, taskState } from "./task-states.ts";
 
 export type ArchivedTask = {
 	/** The archive.org, from the Org root, and the task's line in it. */
@@ -20,7 +21,7 @@ export type ArchivedTask = {
 	archivedAt: number;
 };
 
-const HEADING = /^(\*+)\s+(?:(TODO|AUTO|PROG|EVAL|HOLD|DONE)\s+)?(?:\[#.\]\s+)?(.*?)(?:\s+(:[\w@#%:]+:))?\s*$/;
+const HEADING = new RegExp(String.raw`^(\*+)\s+(?:(${STATE_PATTERN})\s+)?(?:\[#.\]\s+)?(.*?)(?:\s+(:[\w@#%:]+:))?\s*$`);
 const STAMP = /^(\d{4})-(\d{2})-(\d{2})\s+\S+(?:\s+(\d{1,2}):(\d{2}))?/;
 
 /** The archived tasks in one archive.org's TEXT; FILE is its path from the Org root, ROOT the Org root. */
@@ -50,7 +51,7 @@ export function parseArchive(text: string, file: string, root: string): Archived
 			file,
 			line: i + 1,
 			heading: props.ID ? `id:${props.ID}` : title,
-			...(m[2] ? { state: m[2] } : {}),
+			...(m[2] ? { state: taskState(m[2]) } : {}),
 			title,
 			from,
 			category: props.ARCHIVE_CATEGORY ?? (from ? basename(from, ".org") : ""),

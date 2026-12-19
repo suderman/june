@@ -123,6 +123,18 @@ test("each board edit is one org-edit call that names the task and expects the s
 	assert.equal(calls.length, 24, "a refused edit runs nothing; undoing PROG to DONE goes back");
 });
 
+test("a board edit may name a state by its other word", async () => {
+	const calls: string[][] = [];
+	const edits = new TaskEdits(testConfig("/tmp/none", { dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } }), async (argv) => { calls.push(argv.slice(7)); return "ok\n"; });
+	await edits.apply(task({ state: "PROG" }), { action: "state", state: "LOOK" as never }, "r1");
+	await edits.apply(task(), { action: "reply", text: "Good.", close: true, expect: "LOOK" }, "r2");
+	assert.deepEqual(calls, [
+		["id:t1", "EVAL", "--expect", "PROG"],
+		["id:t1", JSON.stringify({ who: "Alex", text: "Good.", expect: "EVAL" })],
+		["id:t1", "DONE", "--expect", "EVAL"],
+	]);
+});
+
 test("a board edit reports org-edit's own words, and says when the dispatcher held the file too long", async () => {
 	const tmp = await tempDir();
 	const config = testConfig(tmp.dir, { dispatch: { hosts: ["kit"], host: "kit" } });

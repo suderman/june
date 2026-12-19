@@ -1,6 +1,6 @@
 // June's conversation as text for a reader outside the terminal, such as a worker looking into a gap the user hit:
 // `june transcript`. The plain view is what the terminal shows; detail adds her thinking in full, tool arguments and
-// output, and her private looks (heartbeat, watch, work, follow), marked private.
+// output, and her private checks (heartbeat, watch, work, follow), marked private.
 import { isPrivateSource, sourceName } from "../shared/sources.ts";
 import { clip, isQuiet, summarize, textOf } from "./transcript.ts";
 import { writtenLabel, writtenOf } from "./written.ts";
@@ -36,7 +36,7 @@ export function renderHistory(entries: readonly any[], options: { detail?: boole
 	const times = entryTimes(entries);
 	const lines: string[] = options.earlier ? ["(earlier entries not shown)"] : [];
 	let day = "";
-	/** Inside a private look, which the plain view shows only as her message to the user, if she sent one. */
+	/** Inside a private check, which the plain view shows only as her message to the user, if she sent one. */
 	let looking = false;
 	entries.forEach((entry, index) => {
 		const when = new Date(times[index]!);
@@ -73,7 +73,7 @@ export function renderHistory(entries: readonly any[], options: { detail?: boole
 				}
 				for (const block of blocks) {
 					if (block.type === "thinking" && block.thinking?.trim()) say(`June thinking${mark}`, detail ? block.thinking : clip(block.thinking, 120));
-					// Her words in a look reach the user, unless they are the quiet answer.
+					// Her words in a check reach the user, unless they are the quiet answer.
 					else if (block.type === "text" && block.text?.trim()) say(`June${looking && isQuiet(block.text) ? mark : ""}`, block.text);
 					else if (block.type === "toolCall") say(`  -> ${block.name}${mark}`, detail ? JSON.stringify(block.arguments ?? {}) : summarize(block.arguments));
 				}

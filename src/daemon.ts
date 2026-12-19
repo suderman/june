@@ -126,7 +126,7 @@ export type DaemonOptions = {
 	readonly reflectionClock?: { now: () => Date; tickMs: number };
 	/** Tests set the clock and loop speed of the heartbeat. */
 	readonly heartbeatClock?: { now: () => Date; tickMs: number };
-	/** Tests set the clock and loop speed of the evening look for loose ends. */
+	/** Tests set the clock and loop speed of the evening check for loose ends. */
 	readonly looseEndsClock?: { now: () => Date; tickMs: number };
 	/** Tests set the open-items pass's clock and loop speed, which the night hold reads too. */
 	readonly openClock?: { now: () => Date; tickMs: number };
@@ -314,7 +314,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const stopReflection = config.reflection.enabled
 			? createReflection({ models: options.models, model: config.model.chat, config: config.reflection, window: { start: config.rhythm.sleep, end: config.rhythm.wake }, files: prompt.files, people: config.org.people, timeline: () => timeline, state: paths.state, log, ...options.reflectionClock }).start(harness, root)
 			: undefined;
-		// June's open items, told to the heartbeat's first look of the day and to the evening look.
+		// June's open items, told to the heartbeat's first check of the day and to the evening check.
 		const open = config.open.enabled ? { render: (since: number, at: Date) => openSummary(prompt.files().openFile, paths.state, config.open, since, at.getTime()) } : undefined;
 		// With open items on, her own notices at night show in the morning without alerting the user.
 		const releaseHold = config.open.enabled
@@ -1327,7 +1327,7 @@ export async function attachView(
  */
 /**
  * The `n`th file the user's message `id` brought, while the inbox still keeps it: its real path, which must lie inside
- * the inbox, its name, and its type. Undefined once it has expired, or for a private look's input.
+ * the inbox, its name, and its type. Undefined once it has expired, or for a private check's input.
  */
 export async function inboxFile(root: Conversation, inbox: string, id: string, n: number, hidden?: Pick<Hidden, "has">): Promise<{ path: string; name: string; mimeType: string; language?: string } | undefined> {
 	// A hidden entry's files are left out like the entry, though the inbox still keeps them.

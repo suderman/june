@@ -12,7 +12,7 @@ const page = {
 		{ id: "b", title: "Find the warranty", waiting: "user", next: "Look up the serial", question: "Which fridge?", asked: now - 2 * 3600000, opened: now - 86400000, updated: now, tried: 0 },
 	],
 	following: [{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "PROG", queuedAt: now - 3600000, since: now - 30 * 60000 }],
-	schedule: [{ name: "heartbeat", at: now + 30 * 60000, note: "a private look" }],
+	schedule: [{ name: "heartbeat", at: now + 30 * 60000, note: "a private check" }],
 	files: [{ name: "soul", label: "SOUL", note: "who she is", editable: true, size: 10, changed: now - 86400000 }, { name: "mood", label: "MOOD", note: "how she feels", editable: false }],
 };
 
@@ -36,7 +36,7 @@ test("the tabs list her work, promises, follows, schedule and files", () => {
 	assert.equal(t[1].rows[0].title, "Find the warranty", "what waits on the user comes first");
 	assert.equal(t[1].rows[0].tone, "you");
 	assert.equal(t[1].rows[0].detail, "Question: Which fridge?\nNext: Look up the serial");
-	assert.match(t[1].rows[1].meta, /^hers to move · she looks again 15:30/);
+	assert.match(t[1].rows[1].meta, /^hers to move · she checks again 15:30/);
 	assert.deepEqual(t[2].rows[0].open, { task: "id:ID-1" });
 	assert.equal(t[2].rows[0].meta, "in progress · on kit · since 13:30");
 	assert.equal(t[4].rows[1].meta, "not written yet · read-only");

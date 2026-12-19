@@ -563,7 +563,7 @@ export function stepDay(days, date, direction, today) {
 	return null;
 }
 
-/** The id of the panel that shows view item `id`, from panels(), or "" when none does (a private look, say). */
+/** The id of the panel that shows view item `id`, from panels(), or "" when none does (a private check, say). */
 export function panelOf(list, id) {
 	for (const panel of list) {
 		for (const e of panel.elements) {

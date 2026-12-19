@@ -116,12 +116,12 @@ test("the fold: a hidden heartbeat look shows only a real message, in the markup
 	];
 	const live = { run: { taskId: 3, inputs: [7], turns: 0 }, generation: { attempt: 1, message: { content: [{ type: "text", text: "thinking aloud" }] } }, tools: [{ callId: "c10", name: "bash", status: "running" }] };
 	assert.deepEqual(lines(fold(entries, { "pi.live": live }).items), ["alex: hi from the phone", "june: hello", "june: Bins *tonight*."], "Markdown, since Alex last spoke from Telegram; the look's stream and tools stay out");
-	assert.equal(fold(entries, { "pi.live": live }).state.looking, true, "a run for a private look says so");
+	assert.equal(fold(entries, { "pi.live": live }).state.looking, true, "a run for a private check says so");
 	assert.equal(fold(entries, {}).state.looking, undefined, "not once the look has ended");
 	assert.equal(fold(entries.slice(0, 2), { "pi.live": live }).state.looking, undefined, "nor in a run answering the user");
 });
 
-test("the fold: a worker's own headline shows as its worker item, beside June's private look", () => {
+test("the fold: a worker's own headline shows as its worker item, beside June's private check", () => {
 	const notice = (id: number, data: Record<string, unknown>) => ({ id, kind: "june.input", data: { source: "follow", text: "news", ...data }, model: [{ role: "user", content: "[follow] news" }] });
 	const entries = [
 		notice(1, { follow: { title: "Tidy the docs", signal: "EVAL", headline: "Docs tidied; two links fixed.", agent: "pi", session: "s1" } }),
@@ -285,7 +285,7 @@ test("the view says what June is doing, following tasks included, and updates wh
 	follows.stop();
 });
 
-test("source contracts preserve private looks and both historical reminder formats", () => {
+test("source contracts preserve private checks and both historical reminder formats", () => {
 	const response = (id: number, text = "June's answer") => said(id, [{ type: "text", text }]);
 	for (const source of ["heartbeat", "watch", "work", "follow"]) {
 		const input = { ...user(1, source, "private notice"), data: { source, text: "private notice", surface: "gui" } };

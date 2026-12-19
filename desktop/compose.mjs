@@ -289,7 +289,7 @@ export function standIn(panel, live) {
  * stand-in. Returns the panels with `side`, `pose`, and `live` added.
  */
 export function composeStrip(panels, state, poses, memory, holding = false) {
-	// One of June's private looks adds nothing to the newest panel, so the panel keeps its settled face through it.
+	// One of June's private checks adds nothing to the newest panel, so the panel keeps its settled face through it.
 	const running = Boolean(state && ((state.running && !state.looking) || state.compacting));
 	let previousPose = "";
 	let previousReply = "";

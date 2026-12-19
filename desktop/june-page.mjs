@@ -92,7 +92,7 @@ const RAIL_HEADS = 6;
  * The chat header's rail, under the status line: how many things she has promised and how many of them wait on the
  * user, the tasks she watches, each with its Org `state` for a transport key (Jon, 2026-12-10: she watches tasks, not
  * clankers) and the mood and mark of a clanker on it (as the floor has them, when it does: `floor` is agentsView's rail),
- * and when she next looks of her own accord (the heartbeat or her pass over her open items, whichever comes first).
+ * and when she next checks in of her own accord (the heartbeat or her pass over her open items, whichever comes first).
  */
 export function rail(page, floor, now) {
 	const p = page || { promised: [], following: [], schedule: [] };
@@ -108,8 +108,8 @@ export function rail(page, floor, now) {
 	// Those wanting the user first, then those at work, then the rest, as the floor's rail orders them.
 	const rank = { alert: 0, work: 1, rest: 2 };
 	watching.sort((a, b) => (rank[a.mood] ?? 3) - (rank[b.mood] ?? 3));
-	const looks = (p.schedule || []).filter((e) => (e.name === "heartbeat" || e.name === "open items") && e.at !== undefined).map((e) => e.at);
-	const next = looks.length > 0 ? Math.min.apply(null, looks) : undefined;
+	const checks = (p.schedule || []).filter((e) => (e.name === "heartbeat" || e.name === "open items") && e.at !== undefined).map((e) => e.at);
+	const next = checks.length > 0 ? Math.min.apply(null, checks) : undefined;
 	return {
 		promised: (p.promised || []).length,
 		you: askedOfYou(p).length,
@@ -154,8 +154,8 @@ export function tabs(items, state, page, now) {
 	for (const item of promised) {
 		const metas = [WAITS[item.waiting] || item.waiting];
 		if (item.question && item.waiting === "user") metas.push(item.asked !== undefined ? "asked " + ago(item.asked, now) : "not asked yet");
-		if (item.stuck) metas.push("stuck after " + item.tried + " looks; waits for the morning");
-		else if (item.lookAt !== undefined) metas.push("she looks again " + (item.lookAt <= now ? "soon" : when(item.lookAt, now)));
+		if (item.stuck) metas.push("stuck after " + item.tried + " checks; waits for the morning");
+		else if (item.lookAt !== undefined) metas.push("she checks again " + (item.lookAt <= now ? "soon" : when(item.lookAt, now)));
 		metas.push("opened " + ago(item.opened, now));
 		rows.promised.push({
 			title: item.title + (item.for ? ", for " + item.for : ""),

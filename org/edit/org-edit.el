@@ -327,7 +327,7 @@ approval for unchanged scope. --deployment JSON authorizes one dispatch only.
 Both leave the general DEPLOY flag off.
 Coding workers must not set AUTO; that permission lives in instructions."
   (let* ((args command-line-args-left)
-         (file (pop args)) (heading (pop args)) (state (upcase (or (pop args) "")))
+         (file (pop args)) (heading (pop args)) (state (org-dispatch-state (upcase (or (pop args) ""))))
          expected request host agent note depends headline revision live-content grant deployment deployment-grant
          result protected who)
     (setq command-line-args-left nil)
@@ -340,7 +340,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
         (unless (and value (not (string-empty-p value))) (error "missing value for %s" flag))
         (pcase flag
           ("--who" (setq who value))
-          ("--expect" (setq expected (upcase value)))
+          ("--expect" (setq expected (org-dispatch-state (upcase value))))
           ("--request" (setq request value))
           ("--host" (setq host value))
           ("--agent" (setq agent value))
@@ -400,8 +400,8 @@ Coding workers must not set AUTO; that permission lives in instructions."
        ;; A replay never grants AUTO a second time, even after the worker finishes.
        (let ((replay (and request (equal request (org-entry-get nil "JUNE_REQUEST")))))
          (unless replay
-           (when (and expected (not (equal expected (or (org-get-todo-state) "NONE"))))
-             (error "expected %s, found %s; read the task again" expected (or (org-get-todo-state) "no state")))
+           (when (and expected (not (equal expected (or (org-dispatch-heading-state) "NONE"))))
+             (error "expected %s, found %s; read the task again" expected (or (org-dispatch-heading-state) "no state")))
            (when (and request (or (org-entry-get nil "LIVE_CONTENT") (org-entry-get nil "LIVE_CONTENT_SCOPE"))
                       (not revision))
              (error "retaining or revoking live-content approval needs --revision from org_read_task"))
@@ -536,13 +536,13 @@ is parked at HOLD with the same receipt and touches no terminal."
          (cond
           ((and (equal (plist-get state :status) "stopping") (plist-get state :stop-request))
            (setq request (plist-get state :stop-request)))
-          ((and (equal (org-get-todo-state) "HOLD") (org-entry-get nil "JUNE_STOP_REQUEST")
+          ((and (equal (org-dispatch-heading-state) "HOLD") (org-entry-get nil "JUNE_STOP_REQUEST")
                 (equal (org-entry-get nil "JUNE_STOP_REQUEST") (org-entry-get nil "JUNE_STOPPED")))
            (setq request (org-entry-get nil "JUNE_STOP_REQUEST"))))
          (setq replay (equal request (org-entry-get nil "JUNE_STOP_REQUEST"))
                confirmed (and replay (equal request (org-entry-get nil "JUNE_STOPPED"))))
          ;; No dispatcher run owns the task: no :auto: tag, and no run starting, running, stopping or uncertain.
-         (setq unowned (and (not confirmed) (not replay) (equal (org-get-todo-state) "PROG")
+         (setq unowned (and (not confirmed) (not replay) (equal (org-dispatch-heading-state) "PROG")
                             (not (member "auto" (org-get-tags nil t)))
                             (or (null state) (member (plist-get state :status) '("finished" "stopped")))))
          (when unowned
@@ -570,7 +570,7 @@ is parked at HOLD with the same receipt and touches no terminal."
                                  (equal (plist-get state :stop-request) request))))
              (error "no matching dispatcher run to stop; inspect the task and worker"))
            (unless replay
-             (unless (equal (org-get-todo-state) "PROG") (error "only a PROG dispatcher task can stop"))
+             (unless (equal (org-dispatch-heading-state) "PROG") (error "only a PROG dispatcher task can stop"))
              (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                       (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
                (error "task revision changed; read the task again"))
@@ -586,10 +586,10 @@ is parked at HOLD with the same receipt and touches no terminal."
              (org-todo "HOLD")
              (org-dispatch--say
                "June" (concat "Stop requested; parked at HOLD before checking the worker. " note)))
-           (unless (equal (org-get-todo-state) "HOLD")
+           (unless (equal (org-dispatch-heading-state) "HOLD")
              (error "stop pending but task is not HOLD; inspect before continuing")))
          (setq result `((id . ,id) (title . ,(org-get-heading t t t t))
-                        (state . ,(org-get-todo-state)) (replay . ,(if replay t :false)))))) t)
+                        (state . ,(org-dispatch-heading-state)) (replay . ,(if replay t :false)))))) t)
     ;; June's subscriptions hear of the HOLD from this host's run log.
     (unless replay
       (org-dispatch--log-event "task-changed" (list :id (alist-get 'id result) :run (plist-get state :run)
@@ -612,7 +612,7 @@ is parked at HOLD with the same receipt and touches no terminal."
        file heading
        (lambda ()
          (unless (and (equal request (org-entry-get nil "JUNE_STOP_REQUEST"))
-                      (equal (org-get-todo-state) "HOLD"))
+                      (equal (org-dispatch-heading-state) "HOLD"))
            (error "task changed during interruption; stop remains unconfirmed"))
          (org-entry-put nil "JUNE_STOPPED" request)
          (org-dispatch--say
@@ -644,7 +644,7 @@ keep what was said append-only, and never change prose or launch a worker here."
       (let ((flag (pop args)) (value (pop args)))
         (unless (and value (not (string-empty-p value))) (error "missing value for %s" flag))
         (pcase flag
-          ("--expect" (setq expected value))
+          ("--expect" (setq expected (org-dispatch-state value)))
           ("--revision" (setq revision value))
           ("--remove" (setq refs (delete-dups (split-string value))))
           ("--request" (setq request value))
@@ -672,8 +672,8 @@ keep what was said append-only, and never change prose or launch a worker here."
               (old (plist-get task :depends))
               (remaining (seq-remove (lambda (ref) (member ref refs)) old)))
          (unless replay
-           (unless (equal expected (org-get-todo-state))
-             (error "expected %s, found %s; read the task again" expected (org-get-todo-state)))
+           (unless (equal expected (org-dispatch-heading-state))
+             (error "expected %s, found %s; read the task again" expected (org-dispatch-heading-state)))
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                   (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
              (error "task revision changed; read the task again"))
@@ -719,7 +719,7 @@ keep what was said append-only, and never change prose or launch a worker here."
                             (if (equal expected "AUTO")
                                 " Paused AUTO at HOLD; re-read Scope and LOGBOOK before explicitly resuming." ""))))
          (setq result `((id . ,id) (title . ,(org-get-heading t t t t))
-                        (state . ,(org-get-todo-state))
+                        (state . ,(org-dispatch-heading-state))
                         (depends . ,(vconcat (split-string (or (org-entry-get nil "DEPENDS") ""))))
                         (written . ,(if replay :false t))))))
      t)
@@ -764,7 +764,7 @@ heading, then id:UUID when it has an ID."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "reply FILE HEADING JSON"))
                (spec (json-parse-string json :object-type 'plist :array-type 'list :null-object nil :false-object :false))
                (who (plist-get spec :who)) (text (plist-get spec :text)) (files (plist-get spec :files))
-               (expect (plist-get spec :expect))
+               (expect (org-dispatch-state (plist-get spec :expect)))
                (create-lockfiles t) (file-precious-flag t) (id nil))
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:who :text :files :expect)) (error "unknown reply field %s" key)))
@@ -792,8 +792,8 @@ heading, then id:UUID when it has an ID."
             (org-edit--at
              file heading
              (lambda ()
-               (when (and expect (not (equal expect (or (org-get-todo-state) "NONE"))))
-                 (error "expected %s, found %s; read the task again" expect (or (org-get-todo-state) "no state")))
+               (when (and expect (not (equal expect (or (org-dispatch-heading-state) "NONE"))))
+                 (error "expected %s, found %s; read the task again" expect (or (org-dispatch-heading-state) "no state")))
                (let ((links
                       (when files
                         (let ((dir (org-edit--attach-dir (org-id-get-create))))
@@ -898,7 +898,7 @@ dispatcher's, which would end the report a return to its state brings back."
     (org-todo state)))
 
 (defun org-edit--live-working (reopen)
-  (let ((state (org-get-todo-state))
+  (let ((state (org-dispatch-heading-state))
         (stamp (org-entry-get nil (if reopen "CLOSED" "ASKED"))))
     ;; A delayed ordinary turn must never undo an explicit completion.
     (if reopen
@@ -913,9 +913,9 @@ dispatcher's, which would end the report a return to its state brings back."
 
 (defun org-edit--live-rest ()
   (when-let* ((from (org-entry-get nil "LIVE_FROM")))
-    (when (and (equal (org-get-todo-state) "PROG")
-               (string-match "\\`\\(TODO\\|EVAL\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
-      (let ((state (match-string 1 from)) (stamp (match-string 2 from)))
+    (when (and (equal (org-dispatch-heading-state) "PROG")
+               (string-match "\\`\\(TODO\\|EVAL\\|LOOK\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
+      (let ((state (org-dispatch-state (match-string 1 from))) (stamp (match-string 2 from)))
         (org-edit--quiet-todo state)
         (when stamp
           (if (equal state "DONE") (org-add-planning-info 'closed stamp)
@@ -938,7 +938,7 @@ One already as asked writes nothing."
           ((member turn '("working" "reopen")) (org-edit--live-working (equal turn "reopen")))
           ((equal turn "rest") (org-edit--live-rest))
           ((and (equal turn "on") (not has))
-           (unless (equal (org-get-todo-state) "PROG") (error "only a PROG task is live"))
+           (unless (equal (org-dispatch-heading-state) "PROG") (error "only a PROG task is live"))
            (org-toggle-tag "live" 'on))
           ((and (equal turn "off") has) (org-toggle-tag "live" 'off)))))
      t)
@@ -973,9 +973,9 @@ dispatcher lock, keeping state, ID, planning, agents and history."
      (lambda ()
        (let ((replay (or done (equal request (org-entry-get nil "JUNE_WITHDRAW")))))
          (unless replay
-           (unless (equal (org-get-todo-state) "EVAL")
+           (unless (equal (org-dispatch-heading-state) "EVAL")
              (error "only an EVAL task's question can be withdrawn; found %s"
-                    (or (org-get-todo-state) "no state")))
+                    (or (org-dispatch-heading-state) "no state")))
            (unless (org-entry-get nil "ASKED") (error "the task asks nothing"))
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                    (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
@@ -985,7 +985,7 @@ dispatcher lock, keeping state, ID, planning, agents and history."
            (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--say "June"
              (format "Withdrew the question. %s" (string-trim note))))
-         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
+         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-dispatch-heading-state) :null))
                         (written . ,(if replay :false t)))))) t)
     (princ (concat (org-dispatch--json result) "\n"))))
 
@@ -1061,8 +1061,8 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
              (error "task revision changed; read the whole task again"))
            ;; A queued AUTO task may take a new title under this lock (its start moves through
            ;; reschedule-task), but not new Scope, which would change the work it was queued for.
-           (unless (or (member (org-get-todo-state) (cons nil (org-dispatch-task-states "resumable")))
-                       (and (equal (org-get-todo-state) "AUTO") (not (plist-member spec :scope))))
+           (unless (or (member (org-dispatch-heading-state) (cons nil (org-dispatch-task-states "resumable")))
+                       (and (equal (org-dispatch-heading-state) "AUTO") (not (plist-member spec :scope))))
              (error "only plain, TODO, HOLD or EVAL tasks can be updated, and queued AUTO tasks only renamed; pause a queued task with pause-task to change its Scope; never active work"))
            (when (org-dispatch--in-loop-p)
              (error "task has a review contract; ask Jon before changing scope"))
@@ -1134,7 +1134,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
                t)
              (set-marker start nil)))
          (setq result `((id . ,(org-entry-get nil "ID")) (title . ,(org-get-heading t t t t))
-                        (state . ,(org-get-todo-state)) (written . ,(if replay :false t)))))) t)
+                        (state . ,(org-dispatch-heading-state)) (written . ,(if replay :false t)))))) t)
     (princ (concat (org-dispatch--json result) "\n"))))
 
 (defun org-edit--check-queued (file revision verb)
@@ -1142,7 +1142,7 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
 FILE is its true name and REVISION the caller's read. VERB names the edit in errors.
 The wrapper holds the dispatcher lock, so no local run can claim it meanwhile."
   (let ((id (org-entry-get nil "ID"))
-        (state (org-get-todo-state))
+        (state (org-dispatch-heading-state))
         (text (org-dispatch--subtree-text)))
     (unless (equal state "AUTO") (error "only an AUTO task can take %s-task; found %s" verb state))
     (unless (equal revision (secure-hash 'sha256 (encode-coding-string
@@ -1239,7 +1239,7 @@ LOGBOOK, and keeps state, ID, planning, prerequisites, permissions and history."
            (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--say "June"
              (format "Reassigned from %s to %s. %s" (or old "the default agent") (string-join agents " ") note)))
-         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
+         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-dispatch-heading-state) :null))
                         (agents . ,(vconcat (split-string (or (org-entry-get nil "AGENTS") ""))))
                         (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
                         (written . ,(if replay :false t)))))) t)
@@ -1278,7 +1278,7 @@ reason to LOGBOOK, so June can amend the task and resume it herself."
            (org-edit--applied :id (org-entry-get nil "ID"))
            (org-dispatch--say "June"
              (format "Paused the queued task at HOLD before it started. %s Re-read Scope and LOGBOOK before resuming." note)))
-         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-get-todo-state) :null))
+         (setq result `((id . ,(org-entry-get nil "ID")) (state . ,(or (org-dispatch-heading-state) :null))
                         (scheduled . ,(or (org-entry-get nil "SCHEDULED") :null))
                         (written . ,(if replay :false t)))))) t)
     (princ (concat (org-dispatch--json result) "\n"))))
@@ -1312,7 +1312,7 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
      file heading
      (lambda ()
        (let* ((id (org-entry-get nil "ID"))
-              (state (org-get-todo-state))
+              (state (org-dispatch-heading-state))
               (old (org-entry-get nil "SCHEDULED"))
               (replay (or done (equal request (org-entry-get nil "JUNE_RESCHEDULE")))))
          (unless replay
@@ -1340,7 +1340,7 @@ The wrapper holds the dispatcher lock through validation and the atomic save."
   (pcase-let ((`(,file ,heading ,when) (org-edit--args 3 usage)))
     (org-edit--at file heading
                   (lambda ()
-                    (when (and (equal keyword "SCHEDULED") (equal (org-get-todo-state) "AUTO"))
+                    (when (and (equal keyword "SCHEDULED") (equal (org-dispatch-heading-state) "AUTO"))
                       (error "use reschedule-task to change a queued AUTO start"))
                     (if (equal (downcase when) "none")
                         (org-add-planning-info nil nil (intern (downcase keyword)))
@@ -1523,13 +1523,13 @@ beside FILE, with Org's ARCHIVE_ context. Prints the heading."
     (org-edit--shelve
      file heading "archive.org"
      (lambda ()
-       (unless (equal (org-get-todo-state) "DONE")
-         (error "only a DONE task is archived; this one is %s" (or (org-get-todo-state) "without a state")))
+       (unless (equal (org-dispatch-heading-state) "DONE")
+         (error "only a DONE task is archived; this one is %s" (or (org-dispatch-heading-state) "without a state")))
        (let ((end (save-excursion (org-end-of-subtree t t))))
          (save-excursion
            (forward-line 1)
            (while (re-search-forward org-heading-regexp end t)
-             (when (member (org-get-todo-state) org-not-done-keywords)
+             (when (member (org-dispatch-heading-state) org-not-done-keywords)
                (error "%s under it is still open; finish or move it first" (org-get-heading t t t t))))))))))
 
 (defun org-edit-trash ()
@@ -1545,7 +1545,7 @@ one under it, whose dispatched worker is still running. Prints the heading."
        (let ((end (save-excursion (org-end-of-subtree t t))))
          (save-excursion
            (while (progn
-                    (when (and (equal (org-get-todo-state) "PROG") (member "auto" (org-get-tags nil t)))
+                    (when (and (equal (org-dispatch-heading-state) "PROG") (member "auto" (org-get-tags nil t)))
                       (error "%s has a worker running; stop it first" (org-get-heading t t t t)))
                     (and (outline-next-heading) (< (point) end))))))))))
 

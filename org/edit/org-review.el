@@ -29,7 +29,7 @@ and the dispatcher never answers a prompt.")
   "Leave the development task with Jon: EVAL with ASKED, never HOLD,
 which means waiting on something outside."
   (org-entry-put nil "ASKED" (org-dispatch--stamp))
-  (unless (equal (org-get-todo-state) "EVAL") (org-todo "EVAL")))
+  (unless (equal (org-dispatch-heading-state) "EVAL") (org-todo "EVAL")))
 
 (defun org-review--json (value)
   (let ((json-encoding-pretty-print nil) (json-false :false) (json-null nil))
@@ -110,7 +110,7 @@ which means waiting on something outside."
 
 (defun org-review--finished-p ()
   "Whether this task's loop was accepted and cleared, for a replay."
-  (and (equal (org-get-todo-state) "DONE")
+  (and (equal (org-dispatch-heading-state) "DONE")
        (not (org-review--loop))
        (org-dispatch--section-bounds "Reviews")
        t))
@@ -208,7 +208,7 @@ which means waiting on something outside."
     (if (and loop (equal commit (plist-get loop :commit)))
         loop
       (org-review--check-revision (plist-get spec :revision))
-      (unless (and (equal (org-get-todo-state) "EVAL") (not (plist-get task :repeat)))
+      (unless (and (equal (org-dispatch-heading-state) "EVAL") (not (plist-get task :repeat)))
         (error "start needs a one-off EVAL development task"))
       (when (and loop (not (member (plist-get loop :phase) '("fixes" "human"))))
         (error "finish the current review before starting another revision"))
@@ -286,7 +286,7 @@ which means waiting on something outside."
         (let ((live (org-dispatch--stop-terminal state)))
           (unless (and live (equal (alist-get 'address live) (plist-get state :terminal)))
             (error "reviewer session exited or moved; inspect before recording a verdict"))))
-      (unless (equal (org-get-todo-state) "PROG") (error "only the running reviewer may record a verdict"))
+      (unless (equal (org-dispatch-heading-state) "PROG") (error "only the running reviewer may record a verdict"))
       (org-review--clean (plist-get (org-dispatch--task) :dir) commit)
       (let ((sessions (org-dispatch--sessions-bounds))
             (review-id (org-entry-get nil "ID"))
@@ -314,7 +314,7 @@ which means waiting on something outside."
     (if (not (equal (plist-get loop :phase) "review"))
         loop
       (org-review--check-revision (plist-get spec :revision))
-      (unless (equal (org-get-todo-state) "EVAL") (error "development task must remain EVAL"))
+      (unless (equal (org-dispatch-heading-state) "EVAL") (error "development task must remain EVAL"))
       (let ((task (org-dispatch--task)))
         (unless (and (equal (plist-get task :agent) (plist-get loop :developer))
                      (equal (plist-get task :host) (plist-get loop :host))
@@ -327,7 +327,7 @@ which means waiting on something outside."
       (save-excursion
         (org-review--at (plist-get loop :review))
         (unless (and (equal (org-entry-get nil "REVIEW_PARENT") id)
-                     (equal (org-get-todo-state) "EVAL"))
+                     (equal (org-dispatch-heading-state) "EVAL"))
           (error "linked reviewer is not ready at EVAL"))
         (org-review--settled)
         (setq result (or (org-review--result) (error "reviewer recorded no verdict")))
@@ -388,7 +388,7 @@ which means waiting on something outside."
       (error "checks must name the required human checks Jon explicitly accepted"))
     (when (not (seq-every-p (lambda (check) (member check (plist-get loop :accepted))) checks))
       (org-review--check-revision (plist-get spec :revision))
-      (unless (equal (org-get-todo-state) "EVAL") (error "human acceptance needs EVAL"))
+      (unless (equal (org-dispatch-heading-state) "EVAL") (error "human acceptance needs EVAL"))
       (setq loop (plist-put loop :accepted (delete-dups (append (plist-get loop :accepted) checks))))
       (when (seq-every-p (lambda (check) (member check (plist-get loop :accepted))) (plist-get loop :human))
         (setq loop (plist-put loop :phase "accepted"))
@@ -429,7 +429,7 @@ June coordinates start/advance/human; the reviewer records verdict."
                        ("verdict" (org-review--verdict spec))
                        ("advance" (org-review--advance spec))
                        ("human" (org-review--human spec))))
-        (setq result (list :id (substring heading 3) :state (org-get-todo-state) :review result))) t)
+        (setq result (list :id (substring heading 3) :state (org-dispatch-heading-state) :review result))) t)
     (princ (concat (org-review--json result) "\n"))))
 
 (provide 'org-review)

@@ -1379,7 +1379,7 @@ test("a long reply's later panels show another pose of its face on the same side
 	assert.ok(wry.every((p) => p.pose.id === "playful-wink-pointing"));
 });
 
-test("one of June's private looks leaves the settled panel's face alone; a run answering the user still animates it", () => {
+test("one of June's private checks leaves the settled panel's face alone; a run answering the user still animates it", () => {
 	const at = Date.UTC(2026, 10, 6, 12);
 	const poses = readPoses(manifest, "");
 	const items = [{ ...user("u1"), at }, { ...june("a1", "all done"), expression: "warm", pose: "content-holding-mug", side: "left", expressionAt: at, at }];

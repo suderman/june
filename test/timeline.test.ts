@@ -23,7 +23,7 @@ const entries = [
 	result(4, 1, "herdr_read_agent", "secret tool output"),
 	said(5, 2, [{ type: "text", text: "He is running checks." }]),
 	{ id: 6, kind: "june.patter", data: { text: "poor little bloke." } },
-	input(7, 5, "heartbeat", "heartbeat", {}, "[heartbeat] A private look at the moment."),
+	input(7, 5, "heartbeat", "heartbeat", {}, "[heartbeat] A private check on the moment."),
 	said(8, 5, [{ type: "toolCall", id: "c2", name: "org_read_task", arguments: { file: "x.org" } }]),
 	result(9, 5, "org_read_task", "private task text"),
 	said(10, 5, [{ type: "text", text: "QUIET" }]),
@@ -42,7 +42,7 @@ const folded = () => {
 	return entries.flatMap((entry) => fold.push(entry));
 };
 
-test("the fold keeps what the user saw, word for word, and leaves out thinking, tool output, and private looks", () => {
+test("the fold keeps what the user saw, word for word, and leaves out thinking, tool output, and private checks", () => {
 	const items = folded();
 	const line = (item: TimelineItem) => `${item.id} ${item.kind}${item.source ? `/${item.source}` : ""}: ${item.text}`;
 	assert.deepEqual(items.map(line), [

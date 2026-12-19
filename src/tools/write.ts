@@ -1,5 +1,5 @@
 // Safe Org writes through the authoring commands, with request IDs for creation and notes.
-import { SETTABLE } from "../task-states.ts";
+import { SETTABLE, taskState } from "../task-states.ts";
 import { randomUUID } from "node:crypto";
 import { lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
@@ -78,7 +78,7 @@ export class OrgWrites {
 		const current = parseHeading(lines[line - 1]!, line)!.state;
 		if (current === state) return { file: this.#org.rel(path), heading: lines[line - 1], written: false };
 		if (current === "AUTO") throw new Error("An AUTO task belongs to the dispatcher until an agent finishes it; to change a queued one, use org_pause_task");
-		if ((current ?? "") !== expected.trim().toUpperCase()) throw new Error(`Expected ${expected || "no state"}, found ${current ?? "no state"}; read it again`);
+		if ((current ?? "") !== taskState(expected.trim().toUpperCase())) throw new Error(`Expected ${expected || "no state"}, found ${current ?? "no state"}; read it again`);
 		// Org checks again as it saves, in case the file changed since this read.
 		const check = current === undefined ? [] : ["--expect", current];
 		const out = await this.#commands.edit(["todo", path, outline(lines, line).map((h) => h.title).join(" / "), state, ...check], 60_000);

@@ -1,5 +1,5 @@
 // June's page, which clients open from the status line: what she is doing for the user behind the scenes, what she
-// promised, the tasks she keeps an eye on, when she next looks at things on her own, and her identity files. The daemon
+// promised, the tasks she keeps an eye on, when she next checks things on her own, and her identity files. The daemon
 // gathers it on request from her durable state, her state directory and her files, with no model call; the shared
 // desktop/june-page.mjs turns it into the rows both clients draw.
 import { createHash } from "node:crypto";
@@ -15,7 +15,7 @@ import { WorkDoc } from "./tools/work.ts";
 /** A brief running in the background, and when it started. */
 export type PageBrief = { brief: string; started: number };
 
-/** One of her open items: what she said she would do, whom it waits on, and when her pass next looks at it. */
+/** One of her open items: what she said she would do, whom it waits on, and when her pass next checks it. */
 export type PagePromise = {
 	id: string;
 	title: string;
@@ -26,7 +26,7 @@ export type PagePromise = {
 	asked?: number;
 	opened: number;
 	updated: number;
-	/** Looks without progress, and whether that many leaves it stuck until the morning. */
+	/** Checks without progress, and whether that many leaves it stuck until the morning. */
 	tried: number;
 	stuck?: true;
 	lookAt?: number;
@@ -76,7 +76,7 @@ export async function briefs(tx: Tx): Promise<PageBrief[]> {
 		.sort((a, b) => a.started - b.started);
 }
 
-/** Her open items, with when her pass next looks at each. */
+/** Her open items, with when her pass next checks each. */
 export function promised(file: string | undefined, config: Config["open"], waking: boolean): PagePromise[] {
 	return openItems(file).map((item) => {
 		const lookAt = config.enabled ? due(item, config, waking) : undefined;
@@ -117,7 +117,7 @@ export function nextClock(hhmm: string, from: Date): number {
 	return at.getTime();
 }
 
-/** A once-a-day look from `at`: today's if its receipt is not today's yet, else tomorrow's. */
+/** A once-a-day check from `at`: today's if its receipt is not today's yet, else tomorrow's. */
 function daily(state: string, file: string, at: string, quiet: string, now: Date): number {
 	const today = localDay(now);
 	const done = String(receipt(state, file).day ?? "") >= today;
@@ -132,7 +132,7 @@ function daily(state: string, file: string, at: string, quiet: string, now: Date
 
 /**
  * What she does on her own clock and when it is next due, from her config and the receipts in her state directory, and
- * for the pass over her open items, from PROMISED (each item's next look).
+ * for the pass over her open items, from PROMISED (each item's next check).
  */
 export function schedule(config: Config, state: string, now: Date, promised: readonly PagePromise[] = []): PageScheduled[] {
 	const { rhythm } = config;
@@ -142,7 +142,7 @@ export function schedule(config: Config, state: string, now: Date, promised: rea
 		const last = Number(receipt(state, "heartbeat.json").at ?? 0);
 		const next = Math.max(last + config.heartbeat.everyMinutes * 60_000, now.getTime());
 		const at = within(new Date(next), { start: rhythm.wake, end: rhythm.quiet }) ? next : nextClock(rhythm.wake, new Date(next));
-		out.push({ name: "heartbeat", at, note: `a private look at the moment, with HEARTBEAT.org, every ${config.heartbeat.everyMinutes} minutes while you are up; she speaks only when something is worth it` });
+		out.push({ name: "heartbeat", at, note: `a private check on the moment, with HEARTBEAT.org, every ${config.heartbeat.everyMinutes} minutes while you are up; she speaks only when something is worth it` });
 	}
 	if (config.open.enabled) {
 		const next = promised.filter((p) => p.lookAt !== undefined).sort((a, b) => a.lookAt! - b.lookAt!)[0];
@@ -150,7 +150,7 @@ export function schedule(config: Config, state: string, now: Date, promised: rea
 		out.push(
 			next
 				? { name: "open items", at: Math.max(next.lookAt!, now.getTime()), note: `her pass over OPEN.org, ${every}; next «${next.title}»` }
-				: { name: "open items", note: `her pass over OPEN.org, ${every}; nothing is due a look` },
+				: { name: "open items", note: `her pass over OPEN.org, ${every}; nothing is due a check` },
 		);
 	}
 	if (config.looseEnds.enabled) out.push({ name: "loose ends", at: daily(state, "loose-ends.json", config.looseEnds.at, rhythm.quiet, now), note: "an evening read of the day for anything left hanging before it closes" });

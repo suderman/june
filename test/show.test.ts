@@ -64,7 +64,7 @@ test("June shows a picture and a snippet beside her reply: the view draws them o
 	assert.ok(consoleLines(panel).some((l: any) => l.text === "shown: snippet.nix (29 B)"), "the console says it in words");
 });
 
-test("explicit show results are public during private looks, without exposing their tools or inputs", () => {
+test("explicit show results are public during private checks, without exposing their tools or inputs", () => {
 	const file = { name: "panel.png", mimeType: "image/png", size: PNG.length, path: "/inbox/panel.png" };
 	const result = (id: number, toolName = "show", isError = false, text = `[shown ${JSON.stringify(file)}]`) => ({
 		id, kind: "pi.tool-result", model: [{ toolCallId: `c${id}`, toolName, isError, content: [{ type: "text", text }] }],

@@ -62,7 +62,7 @@ const USAGE = `usage:
   june tasks [--json]     the dispatched tasks: what needs you, what is working, what is queued, and what finished today
   june transcript [--last N] [--since WHEN] [--detail] [--json]
                           the recent conversation as text: the last N entries (200 by default), or those since
-                          WHEN (30m, 2h, 1d, 16:20, or a date); --detail adds thinking, tool output, and private looks
+                          WHEN (30m, 2h, 1d, 16:20, or a date); --detail adds thinking, tool output, and private checks
   june transcript --search WORDS [--since WHEN] [--until WHEN] [--kinds K,K] [--last N] [--oldest] [--json]
                           search the whole timeline, newest first (--oldest: oldest first): every word must appear, "a phrase" as it is;
                           kinds are user, june, patter, action, note

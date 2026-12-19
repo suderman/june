@@ -28,7 +28,7 @@ const entries = [
 	result(12, 10, "org_search", "no such file", true),
 ];
 
-test("the plain view shows what the terminal shows, and detail adds thinking, tool output, and private looks", () => {
+test("the plain view shows what the terminal shows, and detail adds thinking, tool output, and private checks", () => {
 	const plain = renderHistory(entries, { user: "Robin", earlier: true });
 	assert.match(plain, /^\(earlier entries not shown\)\n== 2026-10-30\n/);
 	assert.match(plain, /\d\d:\d\d Robin \(tui\): can you check the worker\?/);
@@ -36,7 +36,7 @@ test("the plain view shows what the terminal shows, and detail adds thinking, to
 	assert.match(plain, / {2}-> herdr_read_agent: target=w5A:p1/);
 	assert.doesNotMatch(plain, /<- herdr_read_agent/, "output of a tool that worked stays out");
 	assert.match(plain, /June \(patter\): poor little bloke\./);
-	assert.doesNotMatch(plain, /heartbeat|org_read_task|secret|QUIET|regular update/, "private looks show only her message");
+	assert.doesNotMatch(plain, /heartbeat|org_read_task|secret|QUIET|regular update/, "private checks show only her message");
 	assert.match(plain, /June: still checking\./);
 	assert.doesNotMatch(plain, /org_search/, "a tool in a look stays out, failed or not");
 

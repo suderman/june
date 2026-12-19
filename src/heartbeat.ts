@@ -1,5 +1,5 @@
-// June's heartbeat: every so often between the user's wake and quiet hours, she takes a private look at the moment in the
-// main conversation, with her standing instructions from HEARTBEAT.org and what changed since her last look, and
+// June's heartbeat: every so often between the user's wake and quiet hours, she takes a private check on the moment in the
+// main conversation, with her standing instructions from HEARTBEAT.org and what changed since her last check, and
 // either says something to the user or stays quiet. The user never sees the heartbeat itself: the folded view hides it
 // and its quiet answers, showing only a real message. Like patter and the reflection, it is an in-memory loop
 // with a receipt in the state directory, so a restart neither skips a beat for long nor repeats one.
@@ -24,11 +24,11 @@ export function createHeartbeat(options: {
 	/** From the rhythm's wake until its quiet. */
 	window: { start: string; end: string };
 	situation: { render(now?: Date): Promise<string> };
-	/** New mail since the last look, sorted; omitted, the heartbeat knows nothing of mail. */
+	/** New mail since the last check, sorted; omitted, the heartbeat knows nothing of mail. */
 	mail?: { render(from: Date, to: Date): Promise<string> };
 	/** Conversations waiting on the user, from Recall; omitted, the heartbeat knows nothing of them. */
 	recall?: { render(at: Date): Promise<string> };
-	/** Her open items and what she closed since `since`, for the first look of the day; omitted, it has none. */
+	/** Her open items and what she closed since `since`, for the first check of the day; omitted, it has none. */
 	open?: { render(since: number, at: Date): string };
 	files: () => PromptFiles;
 	state: string;
@@ -66,7 +66,7 @@ export function createHeartbeat(options: {
 				// The receipt first: a crash after it costs one beat; one before it would repeat the beat.
 				mkdirSync(options.state, { recursive: true });
 				writeFileSync(receiptFile, `${JSON.stringify({ at: at.getTime(), lines })}\n`);
-				// Mail since the last look, or the last cadence on a first look, so a restart does not replay the morning.
+				// Mail since the last check, or the last cadence on a first check, so a restart does not replay the morning.
 				const mail = options.mail ? await options.mail.render(new Date(before.at || at.getTime() - config.everyMinutes * 60_000), at) : "";
 				const recall = options.recall ? await options.recall.render(at) : "";
 				const first = before.at === 0 || new Date(before.at).toDateString() !== at.toDateString();
@@ -87,7 +87,7 @@ export function createHeartbeat(options: {
 		const timer = setInterval(() => void tick().catch((error) => log.warn("heartbeat_failed", { error: (error as Error).message })), options.tickMs ?? 60_000);
 		return () => clearInterval(timer);
 	};
-	/** Whether a look is due now, so the open-items pass lets the heartbeat go first. */
+	/** Whether a check is due now, so the open-items pass lets the heartbeat go first. */
 	const due = (at: Date) => !busy && within(at, options.window) && at.getTime() - last().at >= config.everyMinutes * 60_000;
 	return { start, due };
 }
@@ -101,12 +101,12 @@ function prompt({ chatting, since, lines, mail, recall = "", open = "", instruct
 		chatting
 			? `${User()} is chatting with you right now, so raising something is simply your next line in the conversation, even if it changes the subject.`
 			: `${User()} is not chatting with you right now, so a message interrupts them wherever they are. Send one only when it is worth that, and only once: you can see what you already raised.`,
-		first ? "This is your first look today." : changed.length > 0 ? `Since your last look:\n${changed.map((l) => `- ${l}`).join("\n")}` : "Nothing in your now section changed since your last look.",
+		first ? "This is your first check today." : changed.length > 0 ? `Since your last check:\n${changed.map((l) => `- ${l}`).join("\n")}` : "Nothing in your now section changed since your last check.",
 		...(mail ? [mail] : []),
 		...(recall ? [recall] : []),
 		...(open
 			? [
-					`Your open items, as your first look today finds them:\n${open}\nIn this first look, tell ${user()} in one short morning note what you moved or closed overnight, and ask the questions on your items that are waiting for them and not asked yet, together; then mark each one asked with update_open_item. Leave out what they already know, and leave the note out entirely when nothing moved and nothing waits for them.`,
+					`Your open items, as your first check today finds them:\n${open}\nIn this first check, tell ${user()} in one short morning note what you moved or closed overnight, and ask the questions on your items that are waiting for them and not asked yet, together; then mark each one asked with update_open_item. Leave out what they already know, and leave the note out entirely when nothing moved and nothing waits for them.`,
 				]
 			: []),
 		instructions ? `Your standing instructions, from HEARTBEAT.org:\n${instructions}` : "You have no HEARTBEAT.org yet; use your judgment.",

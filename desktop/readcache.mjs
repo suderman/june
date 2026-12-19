@@ -3,7 +3,7 @@
 // record per pairing (cache.sh, by ReadCache.qml), at most a week old and 2 MB. Each part keeps when it was fetched and
 // the daemon's revision; on loading, nothing live shows (no spinner, no streaming cursor, no running tool).
 //
-// Never cached: detail items, June's private looks, tool output, terminals, search hits. When the daemon's `hidden`
+// Never cached: detail items, June's private checks, tool output, terminals, search hits. When the daemon's `hidden`
 // revision moves, the chat, the days list and every opened day go before anything else is kept, and a reply to a
 // request made before it moved is not kept (ReadCache.qml's epoch). Only the daemon's explicit `unauthorized` frame
 // deletes the cache; a restart, a timeout or a proxy error never does.
@@ -26,7 +26,7 @@ function clone(value) {
 	return JSON.parse(JSON.stringify(value));
 }
 
-/** The view items a simple client shows, without live flags, tool output or June's private looks. */
+/** The view items a simple client shows, without live flags, tool output or June's private checks. */
 export function simpleItems(items) {
 	const out = [];
 	for (const item of items ?? []) {

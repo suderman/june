@@ -44,7 +44,7 @@ test("an item is looked at once it settles, then hourly; one waiting outside eve
 
 test("the pass moves items, pins questions instead of stopping, and at night never messages", () => {
 	const day = passPrompt({ due: [item({ question: "Which Robb?" })], rest: [item({ id: "d4e5f6", title: "Check the furnace quote", waiting: "outside" })], night: false, now: at(15) });
-	assert.match(day, /^\[heartbeat\] A private look at your open items/);
+	assert.match(day, /^\[heartbeat\] A private check of your open items/);
 	assert.match(day, /Do its next step yourself with your tools, or hand a longer step to work/);
 	assert.match(day, /A question for Alex does not stop an item: pin it and do every step that does not depend on the answer/);
 	assert.match(day, /nothing goes out on Alex's behalf, such as mail, messages to others, purchases, or deploys, without their approval/);
@@ -52,7 +52,7 @@ test("the pass moves items, pins questions instead of stopping, and at night nev
 	assert.match(day, /Items to move now:\n- \[a1b2c3\] Recipient list for the card: yours to move\. Next: Find Donna and Ross; question for Alex \(not asked yet\): Which Robb\?/);
 	assert.match(day, /for context only:\n- \[d4e5f6\] Check the furnace quote: waits on something outside/);
 	const night = passPrompt({ due: [item({ question: "Which Robb?" })], rest: [], night: true, now: at(2) });
-	assert.match(night, /It is night and Alex is asleep\. Do not message them: keep any question pinned on its item, unasked, for your first look in the morning, and answer QUIET/);
+	assert.match(night, /It is night and Alex is asleep\. Do not message them: keep any question pinned on its item, unasked, for your first check in the morning, and answer QUIET/);
 	assert.doesNotMatch(night, /not asked yet\. Ask/);
 });
 
@@ -66,9 +66,9 @@ test("the morning summary says what she closed overnight and what is still open,
 	await writeFile(join(tmp.paths.state, "open-closed.json"), JSON.stringify([{ title: "Old thing", outcome: "done", at: at(0) - 86_400_000 }, { title: "Donna's address", outcome: "found it in people.org", at: at(2) }]));
 	const text = summary(file, tmp.paths.state, config, at(0), at(6));
 	assert.match(text, /^Closed since \[2026-12-03 Thu 00:00\]:\n- Donna's address: found it in people\.org\n/);
-	assert.doesNotMatch(text, /Old thing/, "only since the last look");
+	assert.doesNotMatch(text, /Old thing/, "only since the last check");
 	assert.match(text, /Still open:\n- \[a1b2c3\] Recipient list for the card: waits on Alex\. Next: Find Donna and Ross; question for Alex \(not asked yet\): Which Robb\?/);
-	assert.match(text, /\[x9\] Furnace quote: yours to move; stuck after 3 looks without progress/);
+	assert.match(text, /\[x9\] Furnace quote: yours to move; stuck after 3 checks without progress/);
 });
 
 test("the night hold keeps June's notices from alerting while the user sleeps, unless they spoke within the hour", () => {
@@ -135,18 +135,18 @@ test("June opens an item for a promise, a pass moves and closes it by day, and a
 	assert.equal(opened[0]!.waiting, "june");
 	assert.equal(opened[0]!.question, "Which Robb?");
 
-	// Before it settles, nothing; once it has, a private look, and the item closes.
+	// Before it settles, nothing; once it has, a private check, and the item closes.
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(faux.state.callCount, 2, "not before it settles");
 	clock = new Date(clock.getTime() + 6 * 60_000);
 	await until(() => faux.state.callCount >= 4, 10_000);
-	assert.match(asked[0]!, /^\[heartbeat\] A private look at your open items/);
+	assert.match(asked[0]!, /^\[heartbeat\] A private check of your open items/);
 	assert.match(asked[0]!, /These questions for Alex are not asked yet/);
 	await until(() => parse(readFileSync(file, "utf8")).items.length === 0);
 	assert.match(readFileSync(join(tmp.paths.state, "open-closed.json"), "utf8"), /Robb is Robb Grundy/);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(faux.state.callCount, 4, "nothing left to move, so no model is asked");
-	assert.deepEqual(lines(view.items()), ["alex: can you put together the card list?", "tool: open_item done", "june: I'll put the list together."], "the look, its tools and its quiet answer stay private");
+	assert.deepEqual(lines(view.items()), ["alex: can you put together the card list?", "tool: open_item done", "june: I'll put the list together."], "the check, its tools and its quiet answer stay private");
 
 	// At 02:00, an item of hers is due: she works, and her message shows without alerting Alex.
 	await writeFile(file, render("#+TITLE: Open items\n", [item({ id: "f00d01", title: "Furnace quote", next: "Find the quote in mail", opened: clock.getTime(), updated: clock.getTime() })]));
@@ -158,7 +158,7 @@ test("June opens an item for a promise, a pass moves and closes it by day, and a
 	const night = view.items().at(-1)!;
 	assert.equal(night.kind === "assistant" && night.text, "Found the furnace quote; it is in your inbox.");
 	assert.equal(night.kind === "assistant" ? night.alert : "none", undefined, "held for the morning: no alert");
-	assert.equal(parse(readFileSync(file, "utf8")).items[0]!.tried, 1, "a look without progress is counted");
+	assert.equal(parse(readFileSync(file, "utf8")).items[0]!.tried, 1, "a check without progress is counted");
 	assert.ok(existsSync(file));
 });
 
@@ -199,13 +199,13 @@ test("the first heartbeat of the day carries the morning note, and the open pass
 	t.after(() => daemon.close());
 	await until(() => asked.length >= 2, 10_000);
 	assert.match(asked[0]!, /^\[heartbeat\] A private heartbeat/, "the heartbeat goes first");
-	assert.match(asked[0]!, /Your open items, as your first look today finds them:\nClosed since .*:\n- Donna's address: found it/);
+	assert.match(asked[0]!, /Your open items, as your first check today finds them:\nClosed since .*:\n- Donna's address: found it/);
 	assert.match(asked[0]!, /\[aa0002\] Which Robb.*question for Alex \(not asked yet\): Which Robb\?/);
 	assert.match(asked[0]!, /tell Alex in one short morning note what you moved or closed overnight, and ask the questions/);
-	assert.match(asked[1]!, /^\[heartbeat\] A private look at your open items/, "then the pass");
+	assert.match(asked[1]!, /^\[heartbeat\] A private check of your open items/, "then the pass");
 });
 
-test("the evening look sees her open items for the day's account, but does not ask about them as loose ends", () => {
+test("the evening check sees her open items for the day's account, but does not ask about them as loose ends", () => {
 	const text = loosePrompt({ day: "2026-12-03", chatting: false, journal: undefined, open: "Still open:\n- [a1] Card list: yours to move. Next: Find Ross", instructions: "" });
 	assert.match(text, /Your open items, what you told Alex you would do, so the day's account knows what is still open:\nStill open:\n- \[a1\] Card list/);
 	assert.match(text, /They are not loose ends to ask about\. Mention one only if it has waited on Alex for more than a day, or is stuck/);

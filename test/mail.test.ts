@@ -61,7 +61,7 @@ test("new mail is sorted: people first, machines after, lists only counted, and 
 	]);
 	assert.deepEqual(sorted.automated.map((m) => m.subject), ["Deposit received", "New booking", "Out of office"]);
 	assert.equal(sorted.bulk, 2);
-	assert.ok(f.calls.some((c) => c[1] === "search" && c.at(-1) === "(tag:inbox and tag:unread) and date:@1000..@1999"), "the window is the time since the last look");
+	assert.ok(f.calls.some((c) => c[1] === "search" && c.at(-1) === "(tag:inbox and tag:unread) and date:@1000..@1999"), "the window is the time since the last check");
 	assert.equal(f.calls.filter((c) => c[1] === "count").length, 2, "only people are looked up as correspondents");
 
 	const text = section(sorted);

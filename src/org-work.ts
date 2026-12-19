@@ -5,7 +5,7 @@
 // closed more recently, while no thread names it at all, while a file in `keep` names it (such as the art's
 // provenance notes), and while it holds a git copy with changes or commits no remote has. What went, and what waits
 // for the user, is added to the record file. Review-loop snapshots (REVIEW-LOOP/TASK-ID/...) go with their task.
-import { STATE_PATTERN } from "./task-states.ts";
+import { STATE_PATTERN, taskState } from "./task-states.ts";
 import { readdirSync, readFileSync, appendFileSync, mkdirSync, existsSync, statSync, lstatSync, rmSync, chmodSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Logger } from "./runtime.ts";
@@ -49,7 +49,7 @@ export async function survey(options: OrgWorkOptions): Promise<Folder[]> {
 		if (i < 0) return undefined;
 		const m = THREAD_HEADING.exec(lines[i]!);
 		const closed = lines.slice(i + 1, i + 4).map((l) => /CLOSED: \[(\d{4}-\d{2}-\d{2})/.exec(l)?.[1]).find(Boolean);
-		return { ...(m?.[1] ? { state: m[1] } : {}), ...(closed ? { closed } : {}), title: (m?.[2] ?? "").slice(0, 80), archived: /\/archive(\/|\.org$)/.test(file) };
+		return { ...(m?.[1] ? { state: taskState(m[1]) } : {}), ...(closed ? { closed } : {}), title: (m?.[2] ?? "").slice(0, 80), archived: /\/archive(\/|\.org$)/.test(file) };
 	};
 	for (const m of named) {
 		const t = thread(m.file, m.line);
