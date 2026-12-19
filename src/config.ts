@@ -126,7 +126,7 @@ export type Config = {
 	 */
 	readonly looseEnds: { readonly enabled: boolean; readonly at: string };
 	/**
-	 * June's open items (src/open.ts): her own list of what she said she would do, and a pass around the clock that keeps
+	 * June's promises (src/open.ts): her own list of what she said she would do, and a pass around the clock that keeps
 	 * it moving. An item yours to move gets a check `settleMinutes` after it changes, then every `everyMinutes`; one
 	 * waiting outside every `outsideHours`; after `maxTries` checks without progress it is stuck and waits for the morning.
 	 * On, her notices at night stop alerting the user, so the watch tells her news at any hour; off by default.

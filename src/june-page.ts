@@ -15,7 +15,7 @@ import { WorkDoc } from "./tools/work.ts";
 /** A brief running in the background, and when it started. */
 export type PageBrief = { brief: string; started: number };
 
-/** One of her open items: what she said she would do, whom it waits on, and when her pass next checks it. */
+/** One of her promises: what she said she would do, whom it waits on, and when her pass next checks it. */
 export type PagePromise = {
 	id: string;
 	title: string;
@@ -76,7 +76,7 @@ export async function briefs(tx: Tx): Promise<PageBrief[]> {
 		.sort((a, b) => a.started - b.started);
 }
 
-/** Her open items, with when her pass next checks each. */
+/** Her promises, with when her pass next checks each. */
 export function promised(file: string | undefined, config: Config["open"], waking: boolean): PagePromise[] {
 	return openItems(file).map((item) => {
 		const lookAt = config.enabled ? due(item, config, waking) : undefined;
@@ -132,7 +132,7 @@ function daily(state: string, file: string, at: string, quiet: string, now: Date
 
 /**
  * What she does on her own clock and when it is next due, from her config and the receipts in her state directory, and
- * for the pass over her open items, from PROMISED (each item's next check).
+ * for the pass over her promises, from PROMISED (each item's next check).
  */
 export function schedule(config: Config, state: string, now: Date, promised: readonly PagePromise[] = []): PageScheduled[] {
 	const { rhythm } = config;
@@ -149,8 +149,8 @@ export function schedule(config: Config, state: string, now: Date, promised: rea
 		const every = `hers every ${config.open.everyMinutes} minutes, those waiting outside every ${config.open.outsideHours} hours`;
 		out.push(
 			next
-				? { name: "open items", at: Math.max(next.lookAt!, now.getTime()), note: `her pass over OPEN.org, ${every}; next «${next.title}»` }
-				: { name: "open items", note: `her pass over OPEN.org, ${every}; nothing is due a check` },
+				? { name: "promises", at: Math.max(next.lookAt!, now.getTime()), note: `her pass over OPEN.org, ${every}; next «${next.title}»` }
+				: { name: "promises", note: `her pass over OPEN.org, ${every}; nothing is due a check` },
 		);
 	}
 	if (config.looseEnds.enabled) out.push({ name: "loose ends", at: daily(state, "loose-ends.json", config.looseEnds.at, rhythm.quiet, now), note: "an evening read of the day for anything left hanging before it closes" });

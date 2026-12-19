@@ -25,7 +25,7 @@ export function createLooseEnds(options: {
 	quiet: string;
 	/** The heartbeat's chatting threshold, so a check while the user is chatting is just her next line. */
 	chattingMinutes: number;
-	/** Her open items and what she closed since `since`, so the day's account knows what is still open. */
+	/** Her promises and what she closed since `since`, so the day's account knows what is still open. */
 	open?: { render(since: number, at: Date): string };
 	files: () => PromptFiles;
 	state: string;
@@ -96,7 +96,7 @@ export function prompt({ day, chatting, journal, open = "", instructions }: { da
 		`Ask in one short, natural message, the way a friend who was paying attention would, without lists or numbering. They may answer or not: never press, guess, or ask again tonight. When they do answer, write what they told you in today's journal with the journal tool, as you would anything they share, so the reflection has it. Never record an outcome they did not give you.`,
 		journal ? `Your journal for today so far:\n${journal}` : "You have no journal entries for today; look at the conversation.",
 		open
-			? `Your open items, what you told ${user()} you would do, so the day's account knows what is still open:\n${open}\nThey are not loose ends to ask about. Mention one only if it has waited on ${user()} for more than a day, or is stuck, and you have not raised it today.`
+			? `Your promises, what you told ${user()} you would do, so the day's account knows what is still open:\n${open}\nThey are not loose ends to ask about. Mention one only if it has waited on ${user()} for more than a day, or is stuck, and you have not raised it today.`
 			: "",
 		instructions ? `${User()}'s standing instructions for what is worth a nudge, from HEARTBEAT.org, still apply:\n${instructions}` : "",
 		`If nothing is worth asking, answer with exactly ${QUIET} and nothing else. Otherwise answer with only your message to ${user()}, in the markup of where they last spoke.`,

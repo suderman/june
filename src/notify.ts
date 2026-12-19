@@ -91,7 +91,7 @@ export function holdsNights(conversationId: ConversationId): boolean {
 }
 
 const NIGHT = () =>
-	`It is night and ${user()} is asleep: what you write now shows in the conversation in the morning without alerting them. Do what can be done for them now, keep your open items current, and leave anything for them to your first check in the morning; answering QUIET is fine.`;
+	`It is night and ${user()} is asleep: what you write now shows in the conversation in the morning without alerting them. Do what can be done for them now, keep your promises current, and leave anything for them to your first check in the morning; answering QUIET is fine.`;
 
 /** The client a user's own message came from, or undefined for anything else. */
 function sourceOf(entry: { kind: string; data?: unknown; model?: readonly any[] }): string | undefined {

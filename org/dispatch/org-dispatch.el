@@ -5,7 +5,7 @@
 ;;   org-dispatch-scan     print the tasks this host would launch
 ;;   org-dispatch-reconcile --dry-run, show which workers an enabled run would retire
 ;;   org-dispatch-plan     SPEC.json, queue a requested plan without starting agents
-;;   org-dispatch-finish   ID STATE [NOTE] [--headline LINE], used by the agent to end its task
+;;   org-dispatch-finish   ID STATE [NOTE] [--report LINE], used by the agent to end its task
 ;;   org-dispatch-retry    ID WHEN NOTE, used by the agent to try again later
 ;;
 ;; A task is an AUTO heading in Jon's Org agenda files whose HOST is this host.
@@ -31,6 +31,7 @@
 (require 'subr-x)
 (require 'cl-lib)
 (require 'parse-time)
+(require 'ucs-normalize)
 
 (defun org-dispatch--env (name default)
   (let ((value (getenv name)))
@@ -744,7 +745,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                        (current-task (org-dispatch--present-dir (org-dispatch--edit file id #'org-dispatch--task heading)))
                        (prompt (org-dispatch--opening current-task note))
                        (started (apply #'org-dispatch--hc "run" "--bg" "--no-parent"
-                                       "--name" (format "auto-%s-%s" (org-dispatch--id8 id) (format-time-string "%H%M%S"))
+                                       "--name" (org-dispatch--terminal-name (or slug new-harness) heading)
                                        "--cwd" (plist-get state :dir)
                                        "--label" (concat "org.dispatch=" org-dispatch-host)
                                        "--label" (concat "org.task=" id)
@@ -823,7 +824,7 @@ Sessions are shared between a harness's accounts, so the agent carries on."
          (slug (alist-get 'slug card)))
     (ignore-errors (org-dispatch--hc "kill" old))
     (let* ((started (apply #'org-dispatch--hc "run" "--bg" "--no-parent"
-                           "--name" (format "auto-%s-%s" (org-dispatch--id8 (plist-get state :id)) (format-time-string "%H%M%S"))
+                           "--name" (org-dispatch--terminal-name (or slug agent) (plist-get state :heading))
                            "--cwd" (plist-get state :dir)
                            "--label" (concat "org.dispatch=" org-dispatch-host)
                            "--label" (concat "org.task=" (plist-get state :id))
@@ -903,6 +904,32 @@ Spaces only decide where the app shows a worker; nil, with neither, keeps it
 hidden. Without main, a worker opened from a link would join whatever space
 the app was showing."
   (or (org-dispatch--named-space project) (org-dispatch--named-space "main")))
+
+(defun org-dispatch--terminal-name (who heading)
+  "A name for WHO's terminal on HEADING, such as fern-seedling-growth-chart.
+hc allows 32 of a-z, 0-9, - and _, unique among its live terminals: the words
+that fit, then -2 and on when an earlier run's terminal still has the name, or
+the time when hc cannot list them."
+  (let* ((words (split-string
+                 (downcase (replace-regexp-in-string
+                            "[\u0300-\u036f'’]" "" (ucs-normalize-NFD-string (format "%s" (or heading "")))))
+                 "[^a-z0-9]+" t))
+         (name (truncate-string-to-width (replace-regexp-in-string "[^a-z0-9]+" "-" (downcase who)) 16))
+         (room t)
+         (taken (condition-case nil
+                    (mapcar (lambda (row) (alist-get 'name row))
+                            (org-dispatch--get (org-dispatch--hc "ls") 'terminals))
+                  (error 'unknown))))
+    (dolist (word words)
+      (cond ((not room))
+            ((member word '("a" "an" "the" "and" "for" "in" "of" "on" "to" "with")))
+            ((<= (+ (length name) 1 (length word)) 28) (setq name (concat name "-" word)))
+            (t (setq room nil))))
+    (if (eq taken 'unknown)
+        (concat (string-trim-right (substring name 0 (min 25 (length name))) "-+") (format-time-string "-%H%M%S"))
+      (let ((try name) (n 1))
+        (while (member try taken) (setq n (1+ n) try (format "%s-%d" name n)))
+        try))))
 
 (defun org-dispatch--notify (title body &optional link)
   "Send a task-level notification through herdr-notify, when it is installed.
@@ -2341,7 +2368,7 @@ harness would take for a flag or command. The Org link opens on June's sheet."
   (unless (and (not (string-empty-p headline))
                (equal headline (string-trim headline))
                (not (string-match-p "[\n\r]" headline)))
-    (error "--headline needs one non-empty line without surrounding whitespace"))
+    (error "--report needs one non-empty line without surrounding whitespace"))
   headline)
 
 (defun org-dispatch--todo (state &optional headline)
@@ -2684,7 +2711,7 @@ project's repository yet, the agent starts in the task file's folder and
              (fresh (and resume (not live)
                          (or (and custom (not (equal lookup "claude")))
                              (not (org-dispatch--shared-session-p agent resume)))))
-             (name (format "auto-%s-%s" (org-dispatch--id8 id) (format-time-string "%H%M%S")))
+             (name (org-dispatch--terminal-name (or (alist-get 'slug (plist-get task :card)) agent) (plist-get task :heading)))
              (state (list :id id :file (plist-get task :file) :heading (plist-get task :heading)
                           :dir (plist-get task :dir) :agent agent :status "starting"
                           :host org-dispatch-host :run run
@@ -3045,7 +3072,7 @@ kept in DEV_REVIEW."
     (pcase (plist-get loop :phase)
       ("accepted" (org-dispatch--notify (concat "DONE · " parent) "The agent review passed; no human checks remained."))
       ("human" (org-dispatch--notify (concat "LOOK · " parent) (concat "The agent review passed; Jon's checks remain: " (string-join (plist-get loop :human) "; "))))
-      ("escalated" (org-dispatch--notify (concat "ASK · " parent) "The agent review needs Jon's decision.")))))
+      ("escalated" (org-dispatch--notify (concat "Question · " parent) "The agent review needs Jon's decision.")))))
 
 (defun org-dispatch--review-park (file id reason)
   "Hand the development task ID to Jon, once, with REASON."
@@ -3054,7 +3081,7 @@ kept in DEV_REVIEW."
                         (unless (org-entry-get nil "ASKED")
                           (org-dispatch--ask "Dispatcher" (format "Agent review stopped: %s. Jon decides how to continue." reason)))))
   (org-dispatch--log-event "task-changed" (list :id id) "--note" (concat "agent review stopped: " reason))
-  (org-dispatch--notify (concat "ASK · " id) (concat "Agent review stopped: " reason))
+  (org-dispatch--notify (concat "Question · " id) (concat "Agent review stopped: " reason))
   (org-dispatch--log "agent review of %s stopped: %s" id reason))
 
 (defvar org-review-author)
@@ -3521,16 +3548,17 @@ already started."
                          (t "new"))))))
 
 (defun org-dispatch-finish ()
-  "Finish a task: ID STATE [NOTE] [--headline LINE] from the command line.
+  "Finish a task: ID STATE [NOTE] [--report LINE] from the command line.
+--headline is the old name of --report.
 STATE is LOOK, DONE, HOLD (waiting on something outside, NOTE says what), or
 ASK (a question for Jon in NOTE, recorded in its LOGBOOK with the task at
 LOOK)."
   (let* ((id (pop command-line-args-left))
          (todo (org-dispatch-state (upcase (or (pop command-line-args-left) ""))))
-         (flag (member "--headline" command-line-args-left))
+         (flag (or (member "--report" command-line-args-left) (member "--headline" command-line-args-left)))
          (headline (when flag
                      (unless (= (length flag) 2)
-                       (error "--headline needs one non-empty line after the note"))
+                       (error "--report needs one non-empty line after the note"))
                      (org-dispatch--validate-headline (cadr flag))))
          (note (string-trim (string-join
                              (if flag (butlast command-line-args-left 2) command-line-args-left) " ")))
@@ -3581,7 +3609,7 @@ LOOK)."
       (org-dispatch--record-run "end" state
                                 (if (equal result "LOOK (asked)") "ask" (downcase todo))
                                 (or headline note)))
-    (org-dispatch--notify (format "%s · %s" (if (equal result "LOOK (asked)") "ASK" todo) (or (plist-get state :heading) id))
+    (org-dispatch--notify (format "%s · %s" (if (equal result "LOOK (asked)") "Question" todo) (or (plist-get state :heading) id))
                           (if (string-empty-p note) "Finished." note)
                           (and (plist-get state :terminal)
                                (format "herdr:%s/%s:%s@%s" org-dispatch-host (plist-get state :agent)

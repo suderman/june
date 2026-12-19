@@ -44,7 +44,7 @@ test("an item is looked at once it settles, then hourly; one waiting outside eve
 
 test("the pass moves items, pins questions instead of stopping, and at night never messages", () => {
 	const day = passPrompt({ due: [item({ question: "Which Robb?" })], rest: [item({ id: "d4e5f6", title: "Check the furnace quote", waiting: "outside" })], night: false, now: at(15) });
-	assert.match(day, /^\[heartbeat\] A private check of your open items/);
+	assert.match(day, /^\[heartbeat\] A private check of your promises/);
 	assert.match(day, /Do its next step yourself with your tools, or hand a longer step to work/);
 	assert.match(day, /A question for Alex does not stop an item: pin it and do every step that does not depend on the answer/);
 	assert.match(day, /nothing goes out on Alex's behalf, such as mail, messages to others, purchases, or deploys, without their approval/);
@@ -102,11 +102,11 @@ test("June opens an item for a promise, a pass moves and closes it by day, and a
 	const idOf = () => parse(readFileSync(file, "utf8")).items[0]!.id;
 	const faux = fauxProvider();
 	faux.setResponses([
-		fauxAssistantMessage([fauxToolCall("open_item", { title: "Recipient list for the card", next: "Find Donna and Ross", question: "Which Robb?" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxToolCall("make_promise", { title: "Recipient list for the card", next: "Find Donna and Ross", question: "Which Robb?" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage("I'll put the list together."),
 		(ctx) => {
 			heard(ctx);
-			return fauxAssistantMessage([fauxToolCall("close_open_item", { id: idOf(), outcome: "Found Donna and Ross; Robb is Robb Grundy" })], { stopReason: "toolUse" });
+			return fauxAssistantMessage([fauxToolCall("close_promise", { id: idOf(), outcome: "Found Donna and Ross; Robb is Robb Grundy" })], { stopReason: "toolUse" });
 		},
 		fauxAssistantMessage("QUIET"),
 		(ctx) => {
@@ -140,13 +140,13 @@ test("June opens an item for a promise, a pass moves and closes it by day, and a
 	assert.equal(faux.state.callCount, 2, "not before it settles");
 	clock = new Date(clock.getTime() + 6 * 60_000);
 	await until(() => faux.state.callCount >= 4, 10_000);
-	assert.match(asked[0]!, /^\[heartbeat\] A private check of your open items/);
+	assert.match(asked[0]!, /^\[heartbeat\] A private check of your promises/);
 	assert.match(asked[0]!, /These questions for Alex are not asked yet/);
 	await until(() => parse(readFileSync(file, "utf8")).items.length === 0);
 	assert.match(readFileSync(join(tmp.paths.state, "open-closed.json"), "utf8"), /Robb is Robb Grundy/);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(faux.state.callCount, 4, "nothing left to move, so no model is asked");
-	assert.deepEqual(lines(view.items()), ["alex: can you put together the card list?", "tool: open_item done", "june: I'll put the list together."], "the check, its tools and its quiet answer stay private");
+	assert.deepEqual(lines(view.items()), ["alex: can you put together the card list?", "tool: make_promise done", "june: I'll put the list together."], "the check, its tools and its quiet answer stay private");
 
 	// At 02:00, an item of hers is due: she works, and her message shows without alerting Alex.
 	await writeFile(file, render("#+TITLE: Open items\n", [item({ id: "f00d01", title: "Furnace quote", next: "Find the quote in mail", opened: clock.getTime(), updated: clock.getTime() })]));
@@ -199,25 +199,25 @@ test("the first heartbeat of the day carries the morning note, and the open pass
 	t.after(() => daemon.close());
 	await until(() => asked.length >= 2, 10_000);
 	assert.match(asked[0]!, /^\[heartbeat\] A private heartbeat/, "the heartbeat goes first");
-	assert.match(asked[0]!, /Your open items, as your first check today finds them:\nClosed since .*:\n- Donna's address: found it/);
+	assert.match(asked[0]!, /Your promises, as your first check today finds them:\nClosed since .*:\n- Donna's address: found it/);
 	assert.match(asked[0]!, /\[aa0002\] Which Robb.*question for Alex \(not asked yet\): Which Robb\?/);
 	assert.match(asked[0]!, /tell Alex in one short morning note what you moved or closed overnight, and ask the questions/);
-	assert.match(asked[1]!, /^\[heartbeat\] A private check of your open items/, "then the pass");
+	assert.match(asked[1]!, /^\[heartbeat\] A private check of your promises/, "then the pass");
 });
 
-test("the evening check sees her open items for the day's account, but does not ask about them as loose ends", () => {
+test("the evening check sees her promises for the day's account, but does not ask about them as loose ends", () => {
 	const text = loosePrompt({ day: "2026-12-03", chatting: false, journal: undefined, open: "Still open:\n- [a1] Card list: yours to move. Next: Find Ross", instructions: "" });
-	assert.match(text, /Your open items, what you told Alex you would do, so the day's account knows what is still open:\nStill open:\n- \[a1\] Card list/);
+	assert.match(text, /Your promises, what you told Alex you would do, so the day's account knows what is still open:\nStill open:\n- \[a1\] Card list/);
 	assert.match(text, /They are not loose ends to ask about\. Mention one only if it has waited on Alex for more than a day, or is stuck/);
-	assert.doesNotMatch(loosePrompt({ day: "2026-12-03", chatting: false, journal: undefined, instructions: "" }), /open items/);
+	assert.doesNotMatch(loosePrompt({ day: "2026-12-03", chatting: false, journal: undefined, instructions: "" }), /promises/);
 });
 
-test("open_item can mark its question asked as it opens", async (t) => {
+test("make_promise can mark its question asked as it opens", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const file = join(tmp.dir, "OPEN.org");
 	const extension = createOpenExtension({ files: () => ({ openFile: file }) as never, state: tmp.dir, maxTries: () => 3, now: () => new Date(at(18, 58)) });
-	const open = extension.tools!.find((tool) => tool.name === "open_item")!;
+	const open = extension.tools!.find((tool) => tool.name === "make_promise")!;
 	await (open.execute as (args: unknown) => Promise<unknown>)({ title: "Schedule the watch", next: "Queue it", question: "Publish or only alert?", waiting: "user", asked: true });
 	const [opened] = parse(readFileSync(file, "utf8")).items;
 	assert.equal(opened!.asked, at(18, 58));

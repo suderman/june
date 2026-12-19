@@ -246,7 +246,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 	});
 
 	const deployTool = defineTool({
-		name: "clanker_deploy",
+		name: "clanker_start",
 		description: `Start an interactive Herdr terminal session for a clanker on its own host (or return its existing live terminal if it is already working) so ${user()} can work directly alongside it. For unattended delegated tasks, prefer org_queue_task with agents instead.`,
 		parameters: obj({
 			clanker: str({ description: "Clanker slug or name from your team" }),

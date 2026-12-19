@@ -314,9 +314,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const stopReflection = config.reflection.enabled
 			? createReflection({ models: options.models, model: config.model.chat, config: config.reflection, window: { start: config.rhythm.sleep, end: config.rhythm.wake }, files: prompt.files, people: config.org.people, timeline: () => timeline, state: paths.state, log, ...options.reflectionClock }).start(harness, root)
 			: undefined;
-		// June's open items, told to the heartbeat's first check of the day and to the evening check.
+		// June's promises, told to the heartbeat's first check of the day and to the evening check.
 		const open = config.open.enabled ? { render: (since: number, at: Date) => openSummary(prompt.files().openFile, paths.state, config.open, since, at.getTime()) } : undefined;
-		// With open items on, her own notices at night show in the morning without alerting the user.
+		// With promises on, her own notices at night show in the morning without alerting the user.
 		const releaseHold = config.open.enabled
 			? holdNights(root.id, { window: { start: config.rhythm.wake, end: config.rhythm.quiet }, awakeMinutes: 60, ...(options.openClock ? { now: options.openClock.now } : {}) })
 			: undefined;

@@ -14,9 +14,9 @@ Her daemon runs on one always-on host. Every other host that runs agents keeps a
 - [[https://github.com/BurntSushi/ripgrep][ripgrep]]: how June searches Org.
 
 * Comic view
-On desktop, June's comic sits between the Agents and Projects boards. In this fictional example, the growth chart is ready for review, an agent is checking the care notes, and proofreading is queued. The rainy study is preview artwork.
+On desktop, June's comic sits between the floor, which shows who is working, and the desk, which shows what is written down. This picture is from November, when they were named agents and projects and LOOK was EVAL. In its fictional example, the growth chart is ready for review, an agent is checking the care notes, and proofreading is queued. The rainy study is preview artwork.
 
-@@html:<a href="docs/images/june-desktop-coordination.webp">@@ @@html:<img src="docs/images/june-desktop-coordination.webp" alt="June's light desktop window. Agents shows the growth chart ready for review, the care notes under way, and proofreading queued. June hands off the care notes in the center comic. The Projects agenda shows those same tasks with LOOK, PROG and AUTO states." />@@ @@html:</a>@@
+@@html:<a href="docs/images/june-desktop-coordination.webp">@@ @@html:<img src="docs/images/june-desktop-coordination.webp" alt="June's light desktop window. The left column shows the growth chart ready for review, the care notes under way, and proofreading queued. June hands off the care notes in the center comic. The right column's agenda shows those same tasks with EVAL, PROG and AUTO states." />@@ @@html:</a>@@
 
 * Getting started
 June is packaged for Nix, with a Home Manager module for the daemon and clients. [[file:docs/development.org][docs/development.org]] covers installing and deploying her.

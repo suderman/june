@@ -50,14 +50,14 @@ test("the header's rail counts her promises, shows the tasks she watches by stat
 			{ id: "ID-2", title: "Answer the dialog", host: "bot", signal: "asks", queuedAt: now },
 			{ id: "ID-3", title: "Wait on upstream", host: "bot", signal: "HOLD", queuedAt: now },
 		],
-		schedule: [{ name: "reflection", at: now + 5 * 60000, note: "" }, { name: "open items", at: now + 90 * 60000, note: "" }, { name: "heartbeat", at: now + 30 * 60000, note: "" }],
+		schedule: [{ name: "reflection", at: now + 5 * 60000, note: "" }, { name: "promises", at: now + 90 * 60000, note: "" }, { name: "heartbeat", at: now + 30 * 60000, note: "" }],
 	});
 	// The floor has a clanker on the first: it is drawn as the floor draws it.
 	const floor = { move: [], walk: [{ key: "w1", task: "id:ID-1", harness: "claude", mood: "work", mark: "" }], rest: [] };
 	const r = rail(watched, floor, now);
 	assert.deepEqual([r.promised, r.you, r.following, r.more], [2, 1, 3, 0]);
 	assert.deepEqual(r.watching.map((h) => [h.task, h.state, h.harness, h.mood, h.mark]), [["id:ID-2", "LOOK", "other", "alert", "?"], ["id:ID-1", "PROG", "claude", "work", ""], ["id:ID-3", "HOLD", "other", "rest", ""]]);
-	assert.equal(r.nextLook, "14:30", "the heartbeat or her pass over open items, not reflection");
+	assert.equal(r.nextLook, "14:30", "the heartbeat or her pass over promises, not reflection");
 	assert.deepEqual(rail(null, null, now), { promised: 0, you: 0, watching: [], following: 0, more: 0, nextLook: "" });
 	const many = Object.assign({}, page, { following: Array.from({ length: 9 }, (_, i) => ({ id: "M" + i, title: "t", host: "kit", signal: "PROG", queuedAt: now })) });
 	assert.deepEqual([rail(many, null, now).watching.length, rail(many, null, now).more], [6, 3]);

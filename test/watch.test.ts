@@ -494,7 +494,7 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 	assert.match(JSON.stringify(watchNotice), /Followed task.*DONE|is DONE/);
 });
 
-test("with June's open items on, news reaches her at night, held so her answer alerts no one until morning", async (t) => {
+test("with June's promises on, news reaches her at night, held so her answer alerts no one until morning", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const org = join(tmp.dir, "org");

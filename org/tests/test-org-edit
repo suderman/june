@@ -100,14 +100,14 @@ out=$(run todo "$headlines" "Manual work" LOOK --expect PROG --headline "New lin
 check "a stale finish refuses before replacing the headline" has "$out" 'expected PROG, found HOLD'
 check "a stale finish leaves the entire task alone" test "$before" = "$(<"$headlines")"
 for bad in '' ' padded' 'padded ' $'two\nlines' $'two\rlines'; do
-  out=$(run todo "$headlines" "Manual work" LOOK --headline "$bad")
-  check "manual finish rejects an invalid headline" has "$out" 'headline'
+  out=$(run todo "$headlines" "Manual work" LOOK --report "$bad")
+  check "manual finish rejects an invalid headline" has "$out" 'report'
   check "invalid headline changes neither task nor report" test "$before" = "$(<"$headlines")"
 done
 out=$(run todo "$headlines" "Manual work" LOOK --headline)
 check "manual finish rejects a missing headline value" has "$out" 'missing value for --headline'
 out=$(run todo "$headlines" "Manual work" AUTO --headline "Not a finish.")
-check "headlines cannot accompany AUTO or grant autonomy" has "$out" '--headline is only for LOOK, DONE, or HOLD'
+check "headlines cannot accompany AUTO or grant autonomy" has "$out" '--report is only for LOOK, DONE, or HOLD'
 check "a refused headline leaves the task unchanged" test "$before" = "$(<"$headlines")"
 run todo "$headlines" "Manual work" HOLD >/dev/null
 check "a same-state finish without a headline logs a plain entry that ends the report" bash -c "sed -n '/^:LOGBOOK:/{n;p;}' '$headlines' | grep -Eq '^- State \"HOLD\" +from \"HOLD\" +\\[[^]]+\\]$'"

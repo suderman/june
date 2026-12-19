@@ -28,7 +28,7 @@ export function createHeartbeat(options: {
 	mail?: { render(from: Date, to: Date): Promise<string> };
 	/** Conversations waiting on the user, from Recall; omitted, the heartbeat knows nothing of them. */
 	recall?: { render(at: Date): Promise<string> };
-	/** Her open items and what she closed since `since`, for the first check of the day; omitted, it has none. */
+	/** Her promises and what she closed since `since`, for the first check of the day; omitted, it has none. */
 	open?: { render(since: number, at: Date): string };
 	files: () => PromptFiles;
 	state: string;
@@ -106,7 +106,7 @@ function prompt({ chatting, since, lines, mail, recall = "", open = "", instruct
 		...(recall ? [recall] : []),
 		...(open
 			? [
-					`Your open items, as your first check today finds them:\n${open}\nIn this first check, tell ${user()} in one short morning note what you moved or closed overnight, and ask the questions on your items that are waiting for them and not asked yet, together; then mark each one asked with update_open_item. Leave out what they already know, and leave the note out entirely when nothing moved and nothing waits for them.`,
+					`Your promises, as your first check today finds them:\n${open}\nIn this first check, tell ${user()} in one short morning note what you moved or closed overnight, and ask the questions on your items that are waiting for them and not asked yet, together; then mark each one asked with update_promise. Leave out what they already know, and leave the note out entirely when nothing moved and nothing waits for them.`,
 				]
 			: []),
 		instructions ? `Your standing instructions, from HEARTBEAT.org:\n${instructions}` : "You have no HEARTBEAT.org yet; use your judgment.",

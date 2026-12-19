@@ -251,7 +251,7 @@ States describe the task from Jon's point of view:
   client approval or feedback, limited bandwidth, or a deliberate pause.
   Record the reason and any known condition for resuming; never invent one.
   HOLD never means "waiting for Jon": a question for him is LOOK with
-  `ASKED` (a dispatched worker finishes with `ASK`).
+  `ASKED` (a dispatched agent finishes with `ASK`).
 - `DONE`: the requested work is complete and verified.
 
 - Verification, not a commit or push, is the threshold for `DONE`. Never leave a thread in `PROG` only because changes are uncommitted.
@@ -338,7 +338,7 @@ heading has `REVIEW_PHASE` while it runs and linked ordinary review tasks have
 `REVIEW_PARENT` and `REVIEW_COMMIT`. Read the `development-review` skill for that workflow. Keep
 one development outcome. Developers handle only authorized findings and end
 LOOK with an exact new commit. Reviewers use their snapshot, record the exact
-verdict with the command in their task, and end LOOK. Neither worker grants
+verdict with the command in their task, and end LOOK. Neither agent grants
 AUTO or closes its own review. June coordinates bounded returns and exact
 agent/human acceptance through `org_review_task`; generic resume/completion
 must not bypass it. No review verdict grants deployment permission.
@@ -358,14 +358,14 @@ Before reporting completion:
    supplied material that defines acceptance.
 2. Check only items backed by completed work or verification, and record the
    evidence: tests, builds, manual checks.
-3. Set `DONE`, `LOOK`, or `HOLD` according to the actual state, with the headline rule below.
+3. Set `DONE`, `LOOK`, or `HOLD` according to the actual state, with the report rule below.
 4. Add a first-level `TODO` for independent residual work.
 5. Remove stale statements such as "pending commit" once the event happens, and
    record commit or pull request identifiers after success.
 
-When setting LOOK, DONE, or HOLD after substantive work, record a fresh one-line headline in your own voice, stating only what your Outcome or finish note says. Pass it as `--headline "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier headline or write as June. Skip headlines for trivial state changes.
+When setting LOOK, DONE, or HOLD after substantive work, record a fresh one-line report in your own voice, stating only what your Outcome or finish note says. Pass it as `--report "your line"` on the state-changing command, which logs it in the task's `LOGBOOK` as the note of that state change. Use `org-dispatch finish` for dispatched work and `org-edit todo` otherwise. Never reuse an earlier report or write as June. Skip reports for trivial state changes.
 
-For manual work, use `org-edit todo FILE HEADING LOOK --headline "your line"`, choosing the state by the rules above. Both commands log the headline with the state change. Omitting the flag ends an old report. Do not write or edit these LOGBOOK entries by hand. For a repeating dispatched task, the headline states only the result in that run's finish note instead of a new Outcome.
+For manual work, use `org-edit todo FILE HEADING LOOK --report "your line"`, choosing the state by the rules above. Both commands log the report with the state change. Omitting the flag ends an old report. Do not write or edit these LOGBOOK entries by hand. For a repeating dispatched task, the report states only the result in that run's finish note instead of a new Outcome.
 
 Do not claim the record is synchronized until this pass is done.
 
@@ -412,21 +412,21 @@ a `** Sessions` section: theirs moved into the drawer on 2026-12-14.
 
 `org-dispatch` runs an `AUTO` heading unattended, on the host and with the agent its property drawer names.
 
-Read [queueing.md](queueing.md), beside this file, before queueing a plan, setting or explaining a task's dispatch properties, `:DEPENDS:` or `:RETRY:`, or, as June, queueing, resuming, reassigning, pausing or stopping a task. A dispatched worker does not need it: its brief has its own permissions and any retry it may use.
+Read [queueing.md](queueing.md), beside this file, before queueing a plan, setting or explaining a task's dispatch properties, `:DEPENDS:` or `:RETRY:`, or, as June, queueing, resuming, reassigning, pausing or stopping a task. A dispatched agent does not need it: its brief has its own permissions and any retry it may use.
 
 The dispatcher sets `PROG` and an `:auto:` tag when it launches; the agent ends
 at `LOOK`, `ASK` (a question for Jon: LOOK with `ASKED`), `HOLD` (waiting on
-something outside), or `DONE`, and leaving `PROG` removes the tag. A worker the
+something outside), or `DONE`, and leaving `PROG` removes the tag. An agent the
 dispatcher has to give up on (failed launch, time limit, no longer running,
 nudges used up) also goes to Jon as LOOK with `ASKED`. Leaving LOOK clears
 `ASKED`. Never add or
-remove `:auto:` yourself. Jon answers from June's task sheet, into the worker's
+remove `:auto:` yourself. Jon answers from June's task sheet, into the agent's
 session or its `LOGBOOK`, and sets `AUTO` again to resume the agent, or `TODO`
 to take the task back. A repeating task returns to `AUTO`
 through its `REPEAT_TO_STATE` property, which the dispatcher adds.
 
 - Coding agents never set `REVIEW`, `REVIEWER`, `REVIEW_CHECKS` or `REVIEW_HUMAN`.
-- Coding agents never set `AUTO` on an existing heading. Creating new AUTO headings through `org-dispatch plan` is allowed only for a plan Jon explicitly requested; otherwise Jon grants autonomy. Set `:HOST:` or `:AGENT:` only when Jon asks. June, Jon's assistant, is the one exception, under her `AGENTS.md` and [queueing.md](queueing.md). Do not remove DEPENDS by hand on AUTO or treat edge removal as permission to start work. `org-edit` accepting AUTO does not give coding workers permission to set it.
+- Coding agents never set `AUTO` on an existing heading. Creating new AUTO headings through `org-dispatch plan` is allowed only for a plan Jon explicitly requested; otherwise Jon grants autonomy. Set `:HOST:` or `:AGENT:` only when Jon asks. June, Jon's assistant, is the one exception, under her `AGENTS.md` and [queueing.md](queueing.md). Do not remove DEPENDS by hand on AUTO or treat edge removal as permission to start work. `org-edit` accepting AUTO does not give coding agents permission to set it.
 - While a run is active, only its own terminal (`HC_TERMINAL_ID`) may finish, retry or change the task; human shells and June's daemon retain state control.
 - In a dispatched session, follow the brief your first message links where it differs from
   this skill, and change the TODO state only with `org-dispatch finish`.

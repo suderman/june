@@ -201,7 +201,7 @@ test("follow carries only the worker's own headline, verbatim in the model input
 			const daemon = await openTestDaemon({ ...tmp, faux, extensions: [defineExtension({ name: "follow-headline-test", tasks: [task] })] });
 			t.after(() => daemon.close());
 			const say = decide(adopted, { state, missing: false, file: "todo.org", agent: "blocked" }, "AUTO", Date.now(), FOLLOW_DEFAULTS).say!;
-			const label = say + (news ? `\nWorker headline${agent ? ` (${agent})` : ""}: ${headline}` : "");
+			const label = say + (news ? `\nAgent's report${agent ? ` (${agent})` : ""}: ${headline}` : "");
 			await daemon.harness.commit((tx) => follow(tx, task, adopted, Number(daemon.root.id)), BG);
 			const reports = async () => (await daemon.root.context(BG)).entries.filter((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "follow");
 			await until(async () => (await reports()).length === 1 && faux.state.callCount === 1 && !(await daemon.status()).busy);
@@ -647,7 +647,7 @@ test("resuming after LOOK and HOLD follows each new run without duplicate report
 		await until(async () => (await reports()).length === index + 1 && !(await daemon.status()).busy && faux.state.callCount === (index + 1) * 3);
 		const data = (await reports()).at(-1)!.data as { text: string; follow: unknown };
 		assert.deepEqual(data.follow, { title: "Check docs", signal: state, headline });
-		assert.ok(data.text.endsWith(`\nWorker headline: ${headline}`), "each run reports its fresh line, never the prior run's");
+		assert.ok(data.text.endsWith(`\nAgent's report: ${headline}`), "each run reports its fresh line, never the prior run's");
 	}
 	await new Promise((resolve) => setTimeout(resolve, 150));
 	assert.equal((await reports()).length, 3);

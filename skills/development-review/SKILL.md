@@ -5,11 +5,11 @@ description: Coordinate delegated development, independent exact-commit review a
 
 # Development and independent review
 
-June coordinates this workflow. Coding workers implement or review their assigned task; they never grant AUTO or coordinate their own acceptance.
+June coordinates this workflow. Coding agents implement or review their assigned task; they never grant AUTO or coordinate their own acceptance.
 
 ## Standing agent review
 
-A task whose `REVIEW` is `agent` (in its drawer, or the project file's `#+PROPERTY:`) carries Jon's standing delegation, and the dispatcher on its host runs the loop: when the worker finishes at LOOK and has settled, it starts the review of the exact HEAD commit with a contract built from the task (reviewer `REVIEWER`, else pi; checks `REVIEW_CHECKS`, else the Scope and Checklist; human checks `REVIEW_HUMAN`; the developer keeps the task's own commit, push and deploy permissions). When the reviewer settles at LOOK with its verdict, the dispatcher advances it: fixes return to the developer, a pass closes the task or leaves it at LOOK for the named human checks, and anything blocked, a third round, a fixes round without a new commit, or a refusal goes to Jon as LOOK with `ASKED` and a Dispatcher entry. It never retries on its own. A review that could not start for certain stays HOLD, for its recovery checks, with `ASKED`, since it is Jon's to inspect. Reviewers are pi: Claude Code stops at its workspace trust prompt in every new snapshot (it trusts only that exact repository root), and nothing answers it unattended, so `org_review_task` and the dispatcher refuse Claude as a reviewer. Do not call `org_review_task` start or advance on these tasks; report the outcome, and record Jon's human acceptance with action `human` when he gives it. The rest of this skill describes the loop for tasks without a standing setting.
+A task whose `REVIEW` is `agent` (in its drawer, or the project file's `#+PROPERTY:`) carries Jon's standing delegation, and the dispatcher on its host runs the loop: when the agent finishes at LOOK and has settled, it starts the review of the exact HEAD commit with a contract built from the task (reviewer `REVIEWER`, else pi; checks `REVIEW_CHECKS`, else the Scope and Checklist; human checks `REVIEW_HUMAN`; the developer keeps the task's own commit, push and deploy permissions). When the reviewer settles at LOOK with its verdict, the dispatcher advances it: fixes return to the developer, a pass closes the task or leaves it at LOOK for the named human checks, and anything blocked, a third round, a fixes round without a new commit, or a refusal goes to Jon as LOOK with `ASKED` and a Dispatcher entry. It never retries on its own. A review that could not start for certain stays HOLD, for its recovery checks, with `ASKED`, since it is Jon's to inspect. Reviewers are pi: Claude Code stops at its workspace trust prompt in every new snapshot (it trusts only that exact repository root), and nothing answers it unattended, so `org_review_task` and the dispatcher refuse Claude as a reviewer. Do not call `org_review_task` start or advance on these tasks; report the outcome, and record Jon's human acceptance with action `human` when he gives it. The rest of this skill describes the loop for tasks without a standing setting.
 
 ## Workshop loop
 
@@ -35,7 +35,7 @@ Keep a single development task as outcome owner. Use `org_review_task`, not gene
 
 ## Start at LOOK
 
-LOOK means ready for someone to test or review. It does not imply Jon or an agent specifically. The developer must finish feasible checks and publish only if authorized, with an exact full commit hash. Wait until the original linked worker has settled or exited. Never interrupt it or send a named prompt to hurry a handoff.
+LOOK means ready for someone to test or review. It does not imply Jon or an agent specifically. The developer must finish feasible checks and publish only if authorized, with an exact full commit hash. Wait until the original linked agent has settled or exited. Never interrupt it or send a named prompt to hurry a handoff.
 
 Read the current task with `org_read_task`. Use `org_review_task` action `start`, its revision and the full commit hash. First start also needs:
 
@@ -53,7 +53,7 @@ On the review's LOOK notice, read its whole Outcome, immutable verdict and evide
 
 - `fixes` returns the same development task to AUTO with its original agent and session history. Its `LOGBOOK` entry links the review, copies its findings summary and repeats permissions. Developer reads the full review, corrects only authorized findings, verifies and finishes LOOK with a new commit. Then `start` a new exact-revision review. Do not ask Jon to relay findings.
 - `pass` accepts agent checks for that commit. If human checks remain, development stays LOOK. Otherwise it closes DONE under the delegated contract. Never use this to close a task that still needs separate acceptance outside the contract.
-- `blocked`, missing permission or the third unsuccessful round leaves development at LOOK with `ASKED` for Jon (not HOLD, which means waiting on something outside). Do not reset the counter, create a replacement loop or commission follow-up work. Findings outside scope need Jon, not another worker.
+- `blocked`, missing permission or the third unsuccessful round leaves development at LOOK with `ASKED` for Jon (not HOLD, which means waiting on something outside). Do not reset the counter, create a replacement loop or commission follow-up work. Findings outside scope need Jon, not another agent.
 
 Read results before claiming anything changed. A replay can return an earlier phase without changing a later task state. If development is LOOK after fixes but its commit is unchanged, do not spin on duplicate `start` calls. Ask Jon about the unresolved finding. Unexpected branch/source movement, a reviewer HOLD/crash, missing verdict or a dirty/partial snapshot also needs inspection. Escalate rather than repeatedly launching or resetting snapshots. Existing stop/reassign safeguards still apply. No action proves child processes ended.
 

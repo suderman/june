@@ -1,7 +1,7 @@
 ;;; org-edit.el --- Let Org make agents' state and date changes  -*- lexical-binding: t; -*-
 
 ;; Batch entry points, run through the org-edit wrapper:
-;;   org-edit-todo      FILE HEADING STATE [--expect STATE] [--headline LINE]
+;;   org-edit-todo      FILE HEADING STATE [--expect STATE] [--report LINE]
 ;;                      [--request KEY --host HOST [--agent AGENT] [--depends REFS] --note TEXT]
 ;;   org-edit-remove-dependencies FILE id:UUID --expect STATE --revision HASH --remove REFS --request KEY --note TEXT
 ;;   org-edit-schedule  FILE HEADING WHEN
@@ -312,7 +312,7 @@ started carries an org.session label."
 
 (defun org-edit-todo ()
   "Set FILE HEADING to STATE, optionally checking --expect STATE.
-For LOOK, DONE or HOLD, --headline LINE binds a fresh worker report to this write.
+For LOOK, DONE or HOLD, --report LINE (once --headline) binds a fresh agent's report to this write.
 --protected makes the user's own TODO or DONE in a file another program
 rebuilds (`org-edit-protected'), and allows nothing else.
 --who NAME makes a resume the user's own, from June's boards: the note is
@@ -332,7 +332,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
          result protected who)
     (setq command-line-args-left nil)
     (unless (and file heading (not (string-empty-p state)))
-      (error "usage: org-edit todo FILE HEADING STATE [--expect STATE] [--headline LINE] [--request KEY --host HOST [--agent AGENT] [--depends REFS] [--revision SHA256] [--live-content JSON|none] [--deployment JSON] --note TEXT]"))
+      (error "usage: org-edit todo FILE HEADING STATE [--expect STATE] [--report LINE] [--request KEY --host HOST [--agent AGENT] [--depends REFS] [--revision SHA256] [--live-content JSON|none] [--deployment JSON] --note TEXT]"))
     (while args
       (let ((flag (pop args)) value)
         (if (equal flag "--protected") (setq protected t)
@@ -346,7 +346,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
           ("--agent" (setq agent value))
           ("--note" (setq note value))
           ("--depends" (setq depends (split-string value)))
-          ("--headline" (setq headline (org-dispatch--validate-headline value)))
+          ((or "--report" "--headline") (setq headline (org-dispatch--validate-headline value)))
           ("--revision" (setq revision value))
           ("--live-content" (setq live-content value))
           ("--deployment" (setq deployment value))
@@ -369,7 +369,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
       (unless (member (if (equal state "NONE") expected state) (org-dispatch-task-states "plain"))
         (error "only %s go to or from no state" (string-join (org-dispatch-task-states "plain") ", "))))
     (when (and headline (not (member state (org-dispatch-task-states "reportable"))))
-      (error "--headline is only for LOOK, DONE, or HOLD"))
+      (error "--report is only for LOOK, DONE, or HOLD"))
     (when (and revision (not (string-match-p "\\`[0-9a-f]\\{64\\}\\'" revision)))
       (error "revision must be SHA256 from org_read_task"))
     (when (and live-content (not revision)) (error "live-content needs --revision from org_read_task"))

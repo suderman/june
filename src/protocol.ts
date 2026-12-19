@@ -120,7 +120,7 @@ export type Request =
 	/** The user's words typed into the live agent session in TERMINAL on HOST, which must still run AGENT; FILES go beside
 	 * the terminal first, their paths after the words. */
 	| { op: "say"; requestId: string; host: string; terminal: string; agent: string; text: string; files?: FileAttachment[]; followUp?: { key: string; session: string } }
-	/** June's page (src/june-page.ts): her briefs, open items, followed tasks, schedule and identity files. */
+	/** June's page (src/june-page.ts): her briefs, promises, followed tasks, schedule and identity files. */
 	| { op: "june"; requestId: string }
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
 	| { op: "identity"; requestId: string; name: string; text?: string; revision?: string }

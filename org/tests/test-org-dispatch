@@ -261,7 +261,7 @@ Standing instructions.
 :ID:       00000000-0000-0000-0000-000000000006
 :END:
 EOF
-out=$(run finish 00000000-0000-0000-0000-000000000005 DONE "No change." --headline "Checked again. Nothing changed!")
+out=$(run finish 00000000-0000-0000-0000-000000000005 DONE "No change." --report "Checked again. Nothing changed!")
 check "finish returns a repeat to AUTO" has "$out" "is now AUTO"
 check "finish advances the repeat, drops :auto:, and pads no tags" line "$repeat_file" "^\* AUTO Daily check :kit:$"
 check "finish advances SCHEDULED" line "$repeat_file" "^SCHEDULED: <2026-10-15 Thu 04:30 +1d>$"
@@ -286,14 +286,14 @@ check "finish logs the worker's exact headline as the note of its LOOK" bash -c 
 check "finish puts the note in LOGBOOK as the worker's word" line "$repeat_file" '^- Agent \[[^]]*\]: Done\.$'
 check "finish keeps no report in the drawer" lacks "$(<"$repeat_file")" '^:\(HEADLINE[A-Z_]*\|DISPATCH_FINISH\):'
 check "the report is the newest entry, read back" has "$(report 00000000-0000-0000-0000-000000000006)" '^LOOK LOOK Done, checks pass!$'
-run finish 00000000-0000-0000-0000-000000000006 HOLD "Which copy should I keep?" --headline "I'm stuck. Which copy do I keep?" >/dev/null
+run finish 00000000-0000-0000-0000-000000000006 HOLD "Which copy should I keep?" --report "I'm stuck. Which copy do I keep?" >/dev/null
 check "HOLD logs a fresh headline" has "$(report 00000000-0000-0000-0000-000000000006)" "^HOLD HOLD I'm stuck\. Which copy do I keep?$"
 check "HOLD keeps its question in LOGBOOK" line "$repeat_file" '^- Agent .*: Which copy should I keep?$'
 check "HOLD logs a second entry, keeping the first" bash -c "[[ \$(grep -c '^- State \"\(LOOK\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
-check "finish refuses a multiline headline" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline $'two\nlines')" '--headline needs one non-empty line'
-check "finish refuses an empty headline" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline '')" '--headline needs one non-empty line'
-check "finish refuses a headline it would have to trim" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline ' padded ')" '--headline needs one non-empty line'
-check "finish refuses a missing headline argument" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline)" '--headline needs one non-empty line'
+check "finish refuses a multiline headline" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline $'two\nlines')" '--report needs one non-empty line'
+check "finish refuses an empty headline" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline '')" '--report needs one non-empty line'
+check "finish refuses a headline it would have to trim" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline ' padded ')" '--report needs one non-empty line'
+check "finish refuses a missing headline argument" has "$(run finish 00000000-0000-0000-0000-000000000006 LOOK note --headline)" '--report needs one non-empty line'
 run finish 00000000-0000-0000-0000-000000000006 LOOK "Legacy finish, no headline." >/dev/null
 check "a finish without a headline leaves no current report" has "$(report 00000000-0000-0000-0000-000000000006)" "^LOOK HOLD I'm stuck"
 check "a finish to another state needs no entry to end the report" bash -c "[[ \$(grep -c '^- State \"\(LOOK\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
@@ -353,8 +353,8 @@ check "the prompt counts the retries left" has "$(render 1 '')" "allowed 1 more 
 check "the prompt omits retry at RETRY 0" lacks "$(render 0 '')" "org-dispatch retry 0000"
 check "the prompt omits retry for a repeat" lacks "$(render 2 'SCHEDULED: <2026-10-15 Thu 04:30 +1d>\n')" "org-dispatch retry 0000"
 check "the prompt fills every placeholder" lacks "$(render 2 '')" "{{"
-check "the prompt asks for the worker's own headline" has "$(render 0 '')" 'one-line headline in your own voice'
-check "the prompt passes the headline on LOOK, ASK and HOLD" bash -c '[[ $(grep -c -- "org-dispatch finish .* --headline" <<<"$1") -eq 3 ]]' _ "$(render 0 '')"
+check "the prompt asks for the agent's own report" has "$(render 0 '')" 'one-line report in your own voice'
+check "the prompt passes the report on LOOK, ASK and HOLD" bash -c '[[ $(grep -c -- "org-dispatch finish .* --report" <<<"$1") -eq 3 ]]' _ "$(render 0 '')"
 check "the prompt sends questions through ASK, not HOLD" has "$(render 0 '')" 'finish 00000000-0000-0000-0000-000000000007 ASK "question"'
 check "the prompt keeps HOLD for outside blockers" has "$(render 0 '')" 'HOLD means Jon has nothing to do yet'
 review_file="$ORG_DISPATCH_ROOT/agent-review.org"
@@ -2039,6 +2039,17 @@ check "org-dispatch.el byte-compiles cleanly" test -z "$compile"
 cp "$org/edit/org-review.el" "$fixture/org-review.el"
 compile=$(emacs -Q --batch -L "$org/dispatch" -L "$org/edit" --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile "$fixture/org-review.el" 2>&1 | grep -v '^Loading' || true)
 check "org-review.el byte-compiles cleanly" test -z "$compile"
+
+# A terminal is named for its agent and task, within hc's rules and unique among the live ones.
+names=$(emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval '(progn
+  (defalias (quote org-dispatch--hc) (lambda (&rest _) (quote ((terminals . (((name . "fern-growth-chart"))))))))
+  (dolist (c (quote (("fern" "The growth chart") ("fern" "Order seeds") ("claude" "Jérôme’s café 東京: a very long title that goes on") ("pi" nil))))
+    (princ (concat (org-dispatch--terminal-name (car c) (cadr c)) "\n")))
+  (defalias (quote org-dispatch--hc) (lambda (&rest _) (error "down")))
+  (princ (org-dispatch--terminal-name "pi" "Order seeds")))' 2>/dev/null)
+check "a terminal is named for its agent and task, with a number when the name is taken" has "$(head -2 <<<"$names" | paste -sd,)" '^fern-growth-chart-2,fern-order-seeds$'
+check "every terminal name is one hc takes" bash -c '! grep -qvE "^[a-z0-9][a-z0-9_-]{0,31}$" <<<"$1"' _ "$names"
+check "without hc's list a name carries the time" has "$(tail -1 <<<"$names")" '^pi-order-seeds-[0-9]\{6\}$'
 
 if ((failures)); then
   echo "$failures failed"

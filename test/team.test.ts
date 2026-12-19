@@ -312,7 +312,7 @@ test("team tools inspect live standing, deploy clankers, coach memory, and rate 
 			fauxToolCall("clankers_status", { clanker: "pax" }),
 			fauxToolCall("clanker_rate_run", { run: "run-old", rating: "good", note: "Fast and solid" }),
 			fauxToolCall("clanker_memory", { clanker: "pax", action: "add", lesson: "Check git status before staging." }),
-			fauxToolCall("clanker_deploy", { clanker: "pax", dir: "~/src/suderman/june" }),
+			fauxToolCall("clanker_start", { clanker: "pax", dir: "~/src/suderman/june" }),
 		], { stopReason: "toolUse" }),
 		(ctx) => {
 			for (const msg of ctx.messages) {
@@ -351,7 +351,7 @@ test("team tools inspect live standing, deploy clankers, coach memory, and rate 
 	const [mem] = byTool("clanker_memory");
 	assert.deepEqual(mem.lessons, ["Run unit tests after editing.", "Check git status before staging."]);
 
-	const [deployed] = byTool("clanker_deploy");
+	const [deployed] = byTool("clanker_start");
 	assert.equal(deployed.clanker, "pax");
 	assert.equal(deployed.host, "kit");
 	assert.equal(deployed.terminal, "t7");

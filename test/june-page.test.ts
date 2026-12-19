@@ -52,7 +52,7 @@ test("her schedule comes from config and the receipts, soonest first", async (t)
 	const rows = schedule(config, tmp.dir, now, open);
 	assert.deepEqual(rows.map((r) => [r.name, r.at]), [
 		["heartbeat", at(14, 30)],
-		["open items", at(15, 0)],
+		["promises", at(15, 0)],
 		["loose ends", at(20, 30)],
 		["quiet hours", at(22, 0)],
 		["reflection", at(1, 0, 5)],
@@ -61,11 +61,11 @@ test("her schedule comes from config and the receipts, soonest first", async (t)
 	writeFileSync(join(tmp.dir, "heartbeat.json"), JSON.stringify({ at: new Date(2026, 11, 4, 21, 30).getTime() }));
 	const late = schedule(config, tmp.dir, new Date(2026, 11, 4, 21, 50));
 	assert.equal(late.find((r) => r.name === "heartbeat")!.at, at(5, 0, 5), "a heartbeat that would fall after quiet waits for the morning");
-	assert.match(rows.find((r) => r.name === "open items")!.note, /next «Find the warranty»$/);
-	assert.equal(schedule(config, tmp.dir, now).find((r) => r.name === "open items")!.at, undefined, "with nothing due, no time");
+	assert.match(rows.find((r) => r.name === "promises")!.note, /next «Find the warranty»$/);
+	assert.equal(schedule(config, tmp.dir, now).find((r) => r.name === "promises")!.at, undefined, "with nothing due, no time");
 });
 
-test("promised lists her open items with when her pass looks next", async (t) => {
+test("promised lists her promises with when her pass looks next", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const file = join(tmp.dir, "OPEN.org");

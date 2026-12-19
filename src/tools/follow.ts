@@ -186,7 +186,7 @@ export function followNotice(input: FollowInput, seen: Observation, signal: stri
 	const news = !update && ["DONE", "LOOK", "asks", "HOLD"].includes(signal) && seen.headline !== undefined
 		? { title: input.title, signal: signal === "asks" ? "LOOK" : signal, headline: seen.headline, ...seen.worker }
 		: undefined;
-	const workerLine = news ? `\nWorker headline${news.agent ? ` (${news.agent})` : ""}: ${news.headline}` : "";
+	const workerLine = news ? `\nAgent's report${news.agent ? ` (${news.agent})` : ""}: ${news.headline}` : "";
 	return { requestId, content: `[follow] ${say}${news ? clankerSaid(news) + clankerNote() : ""}`, source: "follow", label: `${say}${workerLine}`, ...(news ? { follow: news } : {}) };
 }
 

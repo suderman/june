@@ -1,4 +1,4 @@
-// June's open items: what she told the user she would do and has not finished, kept in OPEN.org beside her memory and
+// June's promises: what she told the user she would do and has not finished, kept in OPEN.org beside her memory and
 // journal, with no TODO keywords, since the user's Org records hold tasks for them and the clankers. She opens, updates
 // and closes items with her own tools, and a pass decided here, not by the model, keeps them moving around the clock: a
 // private check of the items that are hers to move, a few minutes after they change and then every hour or so, never
@@ -213,18 +213,18 @@ export function line(item: Item, now: number, maxTries?: number): string {
 }
 
 const RULE = () =>
-	`When you tell ${user()} you will do something and do not finish it in the same turn, open an item for it with open_item before you reply, so it is not lost when the conversation moves on. Keep items light and your own: a lookup, a list, a follow-up, a check. Anything that grows into real work belongs in an Org task for a clanker; queue it and close the item. Keep each item current with update_open_item as you work on it, and close it with close_open_item once it is done or no longer wanted. A question for ${user()} does not stop an item: pin it on the item and do every step that does not depend on the answer; set the item waiting on ${user()} only when nothing else can move. Never hand ${user()} a step your own tools can do. Ask ${user()} your pinned questions together, once, and mark them asked.`;
+	`When you tell ${user()} you will do something and do not finish it in the same turn, record it with make_promise before you reply, so it is not lost when the conversation moves on. Keep items light and your own: a lookup, a list, a follow-up, a check. Anything that grows into real work belongs in an Org task for a clanker; queue it and close the item. Keep each item current with update_promise as you work on it, and close it with close_promise once it is done or no longer wanted. A question for ${user()} does not stop an item: pin it on the item and do every step that does not depend on the answer; set the item waiting on ${user()} only when nothing else can move. Never hand ${user()} a step your own tools can do. Ask ${user()} your pinned questions together, once, and mark them asked.`;
 
 export function createOpenExtension(options: { files: () => PromptFiles; state: string; maxTries: () => number | undefined; now?: () => Date }) {
 	const now = () => (options.now?.() ?? new Date()).getTime();
 	const file = () => {
 		const f = options.files().openFile;
-		if (f === undefined) throw new Error("No open items file: SOUL.org has no directory to keep it beside");
+		if (f === undefined) throw new Error("No promises file: SOUL.org has no directory to keep it beside");
 		return f;
 	};
 	const waiting = union([lit("june"), lit("user"), lit("outside")]);
 	const openItem = defineTool({
-		name: "open_item",
+		name: "make_promise",
 		description: `Open an item in your own list, OPEN.org: something you told ${user()} you would do and have not finished. Not for ${user()}'s tasks, which stay in their Org records. waiting is june (yours to move, the default), user (nothing can move until ${user()} answers its question), or outside (it waits on someone or something else).`,
 		parameters: obj({
 			title: str({ description: "What you will do, in a few words: \"Recipient list for the Christmas card\"" }),
@@ -262,8 +262,8 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 		},
 	});
 	const updateItem = defineTool({
-		name: "update_open_item",
-		description: "Record where one of your open items stands: its next step, who it waits on, a question for the user pinned on it (an empty question clears it), or that you asked that question. Any update counts as progress.",
+		name: "update_promise",
+		description: "Record where one of your promises stands: its next step, who it waits on, a question for the user pinned on it (an empty question clears it), or that you asked that question. Any update counts as progress.",
 		parameters: obj({
 			id: str({ description: "The item's id, in brackets in your list" }),
 			next: opt(str({ description: "The new next step" })),
@@ -296,13 +296,13 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 				delete item.triedAt;
 				return true;
 			});
-			if (!found) throw new Error(`No open item ${args.id}; it may be closed already`);
+			if (!found) throw new Error(`No promise ${args.id}; it may be closed already`);
 			return { output: [{ type: "text", text: `Updated ${args.id}.` }] };
 		},
 	});
 	const closeItem = defineTool({
-		name: "close_open_item",
-		description: "Close one of your open items: it is done, handed to an Org task, or no longer wanted. Say what came of it.",
+		name: "close_promise",
+		description: "Close one of your promises: it is done, handed to an Org task, or no longer wanted. Say what came of it.",
 		parameters: obj({
 			id: str({ description: "The item's id" }),
 			outcome: str({ description: "What came of it, in a line" }),
@@ -313,7 +313,7 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 				const i = list.findIndex((item) => item.id === args.id.trim());
 				return i === -1 ? undefined : list.splice(i, 1)[0];
 			});
-			if (!closed) return { output: [{ type: "text", text: `No open item ${args.id}; it is closed already.` }] };
+			if (!closed) return { output: [{ type: "text", text: `No promise ${args.id}; it is closed already.` }] };
 			logClosed(options.state, { title: closed.title, outcome: args.outcome.trim(), at: now() });
 			return { output: [{ type: "text", text: `Closed ${args.id}: ${closed.title}.` }] };
 		},
@@ -328,7 +328,7 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 				const list = items(f);
 				const at = now();
 				return [
-					`Your open items, in ${f}: what you told ${user()} you would do and have not finished.`,
+					`Your promises, in ${f}: what you told ${user()} you would do and have not finished.`,
 					RULE(),
 					list.length ? list.map((i) => line(i, at, options.maxTries())).join("\n") : "Your list is empty.",
 				].join("\n");
@@ -351,16 +351,16 @@ export function due(item: Item, config: OpenConfig, waking: boolean): number | u
 export function passPrompt({ due: list, rest, night, now }: { due: readonly Item[]; rest: readonly Item[]; night: boolean; now: number }): string {
 	const unasked = list.filter((i) => i.question !== undefined && i.asked === undefined);
 	return [
-		`[heartbeat] A private check of your open items: what you told ${user()} you would do and have not finished. ${User()} does not see this or anything you do for it, only a message you choose to send them.`,
-		`Move each item below forward now. Do its next step yourself with your tools, or hand a longer step to work with a self-contained brief. Then record where it stands with update_open_item (the new next step, who it waits on, a pinned question), or close it with close_open_item and what came of it. A question for ${user()} does not stop an item: pin it and do every step that does not depend on the answer. Set an item waiting on ${user()} only when nothing else can move, and on something outside only when that is truly what it waits for. If an item has grown into real work, queue an Org task for a clanker and close the item.`,
+		`[heartbeat] A private check of your promises: what you told ${user()} you would do and have not finished. ${User()} does not see this or anything you do for it, only a message you choose to send them.`,
+		`Move each item below forward now. Do its next step yourself with your tools, or hand a longer step to work with a self-contained brief. Then record where it stands with update_promise (the new next step, who it waits on, a pinned question), or close it with close_promise and what came of it. A question for ${user()} does not stop an item: pin it and do every step that does not depend on the answer. Set an item waiting on ${user()} only when nothing else can move, and on something outside only when that is truly what it waits for. If an item has grown into real work, queue an Org task for a clanker and close the item.`,
 		`Your usual approval rules hold: nothing goes out on ${user()}'s behalf, such as mail, messages to others, purchases, or deploys, without their approval.`,
 		night
 			? `It is night and ${user()} is asleep. Do not message them: keep any question pinned on its item, unasked, for your first check in the morning, and answer ${QUIET}.`
 			: unasked.length
-				? `These questions for ${user()} are not asked yet. Ask only the ones that block an item, together in one short message, and mark each asked with update_open_item:\n${unasked.map((i) => `- ${i.title}: ${i.question}`).join("\n")}`
+				? `These questions for ${user()} are not asked yet. Ask only the ones that block an item, together in one short message, and mark each asked with update_promise:\n${unasked.map((i) => `- ${i.title}: ${i.question}`).join("\n")}`
 				: `Send ${user()} a message only if something now needs them.`,
 		`Items to move now:\n${list.map((i) => line(i, now)).join("\n")}`,
-		rest.length ? `Your other open items, for context only:\n${rest.map((i) => line(i, now)).join("\n")}` : "",
+		rest.length ? `Your other promises, for context only:\n${rest.map((i) => line(i, now)).join("\n")}` : "",
 		`When you are done, answer with exactly ${QUIET} unless you are sending ${user()} a message; then answer with only that message, in the markup of where they last spoke.`,
 	]
 		.filter(Boolean)
@@ -429,7 +429,7 @@ export function createOpenPass(options: {
 						}
 				});
 				const content = passPrompt({ due: ready, rest: list.filter((i) => !ids.has(i.id)), night: !waking, now: at.getTime() });
-				const notice = { requestId: `open:${at.getTime()}`, content, source: "heartbeat", label: "open items" };
+				const notice = { requestId: `open:${at.getTime()}`, content, source: "heartbeat", label: "promises" };
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, notice), BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("open_pass_unanswered", { status: settled.status });
