@@ -454,7 +454,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const relax = () => root.configure({ model, thinkingLevel: agent.thinkingLevel }, BG);
 		const follows = pollFollowing(() => harness.commit((tx) => listFollowing(tx), BG), options.followingMs ?? 15_000, log);
 
-		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
+		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
 		const edits = options.edits ?? taskEdits;
 		// June's :live: tag on the PROG tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
@@ -759,7 +759,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// Org holds the time: SCHEDULED is when it comes back. Waking clears it only where the snooze put it.
 				if (!wake) await scope.edits.apply(task, { action: "schedule", when: request.until }, `board:${request.requestId}`);
 				else if (boards().isSnoozed(task) && task.scheduled !== undefined && (task.scheduledAt ?? 0) > Date.now()) await scope.edits.apply(task, { action: "schedule", when: "none" }, `board:${request.requestId}`);
-				const { revision, value } = await boards().snooze(request.key, !wake);
+				const { revision, value } = await boards().snooze(request.key, !wake, wake ? undefined : request.until.trim());
 				return send({ type: "agents", requestId: request.requestId, revision, agents: value });
 			}
 			case "settle": {

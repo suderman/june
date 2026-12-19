@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { areaOf, Boards, dueToResume, dueToSettle, RESUME_AFTER_MS, RESUME_PROMPT, RESUME_WINDOW_MS, SETTLE_DONE_MS, SETTLE_RESTED_MS, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
+import { areaOf, Boards, dueToResume, dueToSettle, RESUME_AFTER_MS, RESUME_PROMPT, RESUME_WINDOW_MS, SETTLE_DONE_MS, SETTLE_RESTED_MS, snoozeWrote, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -837,4 +837,52 @@ test("a session's screen gives the floor its latest narration and the last lines
 	const described = `● Checking the cache.\n\n● Note the tail fix and CI repair in june.org\n  ⎿  $ F=~/org/june.org; python3 - "$F" <<'EOF'\n     import sys\n${"─".repeat(40)}\n❯ \n${"─".repeat(40)}\n`;
 	assert.equal(narration(described).line, "Checking the cache.", "a command Claude heads with its description is a tool call, not narration");
 	assert.equal(narration("• I'll look at the log.\n\n• Looking up the tag\n  └ 0.9.4 tagged upstream\n").line, "I'll look at the log.", "so is one of Codex's");
+});
+
+test("a snooze's SCHEDULED lasts only while it sleeps: it goes when the task leaves LOOK or the time passes, unless changed since", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const task = { file: join(tmp.dir, "w.org"), line: 3, level: 1, title: "Review it", state: "LOOK", id: "t1", tags: [], path: [], sessions: [], revision: "r" } as Record<string, unknown>;
+	const raw = () => ({ today: "2026-12-19", days: [{ date: "2026-12-19", entries: [] }], tasks: { "id:t1": task } });
+	const cleared: string[] = [];
+	const boards = new Boards({ config, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => JSON.stringify(raw()), clearSchedule: async (t) => { cleared.push(`${t.key} ${t.state} ${t.scheduled}`); } });
+	// Snoozed until 2040: it sleeps, and its date stays.
+	task.scheduled = "<2040-01-09 Mon 09:00>";
+	await boards.snooze("id:t1", true, "2040-01-09 09:00");
+	assert.deepEqual(cleared, []);
+	// Taken back to TODO: the snooze is over, and its date goes.
+	task.state = "TODO";
+	await boards.refresh();
+	assert.deepEqual(cleared, ["id:t1 TODO <2040-01-09 Mon 09:00>"]);
+	await boards.refresh();
+	assert.equal(cleared.length, 1, "once");
+	// A date the user set since stays.
+	task.state = "LOOK";
+	await boards.snooze("id:t1", true, "2040-01-09 09:00");
+	task.scheduled = "<2040-02-01 Wed 10:00>";
+	task.state = "TODO";
+	await boards.refresh();
+	assert.equal(cleared.length, 1, "a changed date is the user's");
+	// Its time passed while still in LOOK: back in needs you, and the date goes.
+	task.state = "LOOK";
+	task.scheduled = "<2020-01-06 Mon 09:00>";
+	await boards.snooze("id:t1", true, "2020-01-06 09:00");
+	assert.deepEqual(cleared.slice(1), ["id:t1 LOOK <2020-01-06 Mon 09:00>"]);
+	// Woken by hand, the daemon clears it there; nothing is left to clear here.
+	task.scheduled = "<2040-01-09 Mon 09:00>";
+	await boards.snooze("id:t1", true, "2040-01-09 09:00");
+	await boards.snooze("id:t1", false);
+	task.state = "TODO";
+	await boards.refresh();
+	assert.equal(cleared.length, 2);
+});
+
+test("only the SCHEDULED a snooze wrote counts as its own: same day and time, and no repeat", () => {
+	assert.equal(snoozeWrote("<2026-12-21 Mon 09:00>", "2026-12-21 09:00"), true);
+	assert.equal(snoozeWrote("<2026-12-21 Mon>", "2026-12-21"), true);
+	assert.equal(snoozeWrote("<2026-12-21 Mon 09:00>", "2026-12-21"), false);
+	assert.equal(snoozeWrote("<2026-12-21 Mon 09:00 +1w>", "2026-12-21 09:00"), false);
+	assert.equal(snoozeWrote("<2026-12-22 Tue 09:00>", "2026-12-21 09:00"), false);
+	assert.equal(snoozeWrote(undefined, "2026-12-21 09:00"), false);
 });

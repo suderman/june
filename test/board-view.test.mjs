@@ -41,6 +41,29 @@ test("three columns start at 1200 px, grow together toward comfortable caps, and
 
 const task = (key, extra = {}) => ({ key, file: "work/demo/demo.org", line: 7, level: 1, title: key, tags: [], path: [], project: "Demo", sessions: [], ...extra });
 
+test("the desk's agenda starts today with what needs you: reviews and questions by state, not date, but for snoozed and agent-reviewed ones", () => {
+	const agenda = {
+		generatedAt: 0, today: "2026-12-19", overdue: [], days: [{ date: "2026-12-19", entries: [] }, { date: "2026-12-20", entries: [] }],
+		tasks: {
+			old: task("old", { state: "LOOK", headline: { text: "done", at: 1000 } }),
+			fresh: task("fresh", { state: "LOOK", headline: { text: "done too", at: 5000 } }),
+			asks: task("asks", { state: "HOLD", asked: "2026-12-19 Sat 08:00", headline: { text: "which?", at: 3000 } }),
+			held: task("held", { state: "HOLD" }),
+			asleep: task("asleep", { state: "LOOK", scheduled: "<2026-12-21 Mon 09:00>" }),
+			agentsLook: task("agentsLook", { state: "LOOK" }),
+			todo: task("todo", { state: "TODO" }),
+		},
+		counts: {}, projects: [],
+	};
+	const agents = { workers: [], needs: [], snoozed: ["asleep"], reviewing: ["agentsLook"] };
+	const v = deskView(agenda, { agents });
+	assert.equal(v.sections[0].label, "NEEDS YOU · 3");
+	assert.deepEqual(v.sections[0].rows.map((r) => [r.task, r.state, r.meta]), [["fresh", "LOOK", "Demo · for review"], ["asks", "HOLD", "Demo · asks you"], ["old", "LOOK", "Demo · for review"]]);
+	assert.ok(v.sections[0].alert);
+	assert.deepEqual(deskView(agenda, { agents, day: 1 }).sections.map((s) => s.id), ["day|2026-12-20"], "only from today");
+	assert.equal(deskView(agenda, { agents: null }).sections[0].rows.length, 5, "without the agents board, every review and question");
+});
+
 test("the desk's agenda reads as overdue, then a section for every day of the week from the one picked, in plain words", () => {
 	const agenda = {
 		generatedAt: 0, today: "2026-11-21",

@@ -573,6 +573,48 @@ export class Seen {
 	}
 }
 
+/**
+ * Whether Org's SCHEDULED (`<2026-12-19 Sat 09:00>`) is still the one a snooze wrote for WHEN ("YYYY-MM-DD" or
+ * "YYYY-MM-DD HH:MM"): the same day and time, and no repeat, so a date the user set since is never cleared.
+ */
+export function snoozeWrote(scheduled: string | undefined, when: string): boolean {
+	const m = /^<(\d{4}-\d\d-\d\d) [^ >]+(?: (\d\d:\d\d))?>$/.exec(scheduled ?? "");
+	return m !== null && m[1] === when.slice(0, 10) && (m[2] ?? "") === when.slice(11, 16);
+}
+
+/** The SCHEDULED each snooze wrote, by task key, so it can be cleared when the snooze ends. */
+class SnoozeDates {
+	readonly #file: string;
+	#dates: Record<string, string> | undefined;
+
+	constructor(file: string) {
+		this.#file = file;
+	}
+
+	all(): Readonly<Record<string, string>> {
+		if (this.#dates === undefined) {
+			try {
+				this.#dates = existsSync(this.#file) ? JSON.parse(readFileSync(this.#file, "utf8")) as Record<string, string> : {};
+			} catch {
+				this.#dates = {};
+			}
+		}
+		return this.#dates!;
+	}
+
+	set(key: string, when: string | undefined): void {
+		const next = { ...this.all() };
+		if (when === undefined) {
+			if (!(key in next)) return;
+			delete next[key];
+		} else next[key] = when;
+		const tmp = `${this.#file}.tmp`;
+		writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+		renameSync(tmp, this.#file);
+		this.#dates = next;
+	}
+}
+
 export type BoardsOptions = {
 	config: Config;
 	seenFile: string;
@@ -582,6 +624,11 @@ export type BoardsOptions = {
 	autoSettle?: boolean;
 	/** Whether June resumes a hand-started session once its account's limit resets (dueToResume); on unless false. */
 	autoResume?: boolean;
+	/**
+	 * Clears a task's SCHEDULED once its snooze has ended (woken, its time passed, or the task left LOOK) and the date is
+	 * still the one the snooze wrote: a snooze's date lasts only while it sleeps. Without it, dates stay.
+	 */
+	clearSchedule?: (task: Task) => Promise<unknown>;
 	log: Logger;
 	herdr?: Herdr;
 	run?: Run;
@@ -608,7 +655,7 @@ type Held<T> = { value: T; revision: string; at: number };
  * agenda files and the agents are checked every `agentsMs`, and listeners hear of a new revision.
  */
 export class Boards {
-	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume">> & {
+	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume" | "clearSchedule">> & {
 		env?: Record<string, string>;
 		herdr: Herdr;
 		org?: OrgEngine;
@@ -616,9 +663,11 @@ export class Boards {
 		stateDir?: string;
 		configFile?: string;
 		here: string;
+		clearSchedule?: (task: Task) => Promise<unknown>;
 	};
 	readonly #seen: Seen;
 	readonly #snoozed: Seen;
+	readonly #snoozeDates: SnoozeDates;
 	readonly #autoSettle: boolean;
 	/** When the automatic settle last tried each session, by host/terminal/session, so a failure waits an hour. */
 	readonly #settleTried = new Map<string, number>();
@@ -663,6 +712,7 @@ export class Boards {
 		this.#o = { run: runProcess, agentsMs: 15_000, agendaMs: 600_000, herdr: new Herdr(options.config.herdr), here: shortHostname(), ...options };
 		this.#seen = new Seen(options.seenFile);
 		this.#snoozed = new Seen(options.snoozedFile ?? join(dirname(options.seenFile), "snoozed.json"));
+		this.#snoozeDates = new SnoozeDates(join(dirname(options.snoozedFile ?? options.seenFile), "snoozed-dates.json"));
 		this.#autoSettle = options.autoSettle !== false;
 		this.#autoResume = options.autoResume !== false;
 	}
@@ -731,16 +781,36 @@ export class Boards {
 	 * Snooze task KEY off needs you, once its SCHEDULED time has been written (the caller writes it), or wake it with
 	 * ON false. Answers with the agents board, the agenda read again so the new time is in it.
 	 */
-	async snooze(key: string, on: boolean): Promise<Held<Agents>> {
+	async snooze(key: string, on: boolean, until?: string): Promise<Held<Agents>> {
 		await this.refresh();
 		const task = (await this.agenda()).value.tasks[key];
 		if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
 		if (on) {
 			if (!snoozable(task)) throw new Error("Only a task in LOOK, or a question on HOLD, is snoozed");
 			this.#snoozed.add([reviewKey(task)]);
-		} else this.#snoozed.remove([reviewKey(task)]);
+			if (until !== undefined) this.#snoozeDates.set(key, until);
+		} else {
+			this.#snoozed.remove([reviewKey(task)]);
+			this.#snoozeDates.set(key, undefined);
+		}
 		this.#recompute();
 		return this.agents();
+	}
+
+	/**
+	 * Snoozes that have ended: woken by a new report or question, past their time, or their task gone from LOOK (or its
+	 * question answered). Each one's SCHEDULED goes, if it is still the snooze's.
+	 */
+	#endSnoozes(agenda: Agenda, now = Date.now()): void {
+		for (const [key, when] of Object.entries(this.#snoozeDates.all())) {
+			const task = agenda.tasks[key];
+			if (task !== undefined && snoozable(task) && this.#snoozed.marks().has(reviewKey(task)) && (task.scheduledAt ?? 0) > now) continue;
+			this.#snoozeDates.set(key, undefined);
+			const clear = this.#o.clearSchedule;
+			if (task === undefined || clear === undefined || !snoozeWrote(task.scheduled, when)) continue;
+			this.#o.log.info("snooze_ended", { key, scheduled: task.scheduled ?? "", state: task.state });
+			clear(task).catch((error: unknown) => this.#o.log.warn("snooze_clear_failed", { key, error: error instanceof Error ? error.message : String(error) }));
+		}
 	}
 
 	/** Whether task KEY is snoozed now, at its current mark. */
@@ -1237,6 +1307,7 @@ export class Boards {
 		if (!this.#seen.started) this.#seen.add(reviews);
 		else this.#seen.prune(new Set(reviews));
 		this.#snoozed.prune(new Set(Object.values(agenda.tasks).filter(snoozable).map(reviewKey)));
+		this.#endSnoozes(agenda);
 		if (this.#workers) {
 			const { hosts, host, agent, agents } = this.#o.config.dispatch;
 			const dispatch = { hosts: [...hosts], ...(host ?? hosts[0] ? { host: host ?? hosts[0] } : {}), agents: [...(agents ?? [agent ?? "pi"])] };

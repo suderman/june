@@ -214,6 +214,10 @@ export function deskView(agenda, opts) {
 		}));
 		if (query === "") {
 			const sections = [];
+			// What waits on the user, first, from today (Jon, 2026-12-19): each review and question, kept by its state, not a
+			// date, until it is answered or snoozed; a snoozed one is back on the day its SCHEDULED brings it.
+			const needs = day === 0 ? needsYouRows(agenda, o.agents) : [];
+			if (needs.length > 0) sections.push({ id: "needs", label: `NEEDS YOU · ${needs.length}`, alert: true, more: "", rows: needs });
 			if (agenda.overdue.length > 0) {
 				const rows = agenda.overdue.map((e) => row(e, agenda, { overdue: true, lead: e.date ? `−${Math.max(1, -daysBetween(agenda.today, e.date))} d` : "" }));
 				sections.push({ id: "overdue", label: `OVERDUE · ${rows.length}`, alert: true, more: "", rows });
@@ -313,6 +317,19 @@ export function captureWhere(view, agenda) {
 }
 
 /** A day's rows, its all-day entries first (they have no time to sort by), each marked as such. */
+/**
+ * The Desk's needs-you rows: each task in LOOK, and each on HOLD with a question, newest report first, but for those
+ * snoozed (AGENTS.snoozed) and those agents are reviewing (AGENTS.reviewing).
+ */
+export function needsYouRows(agenda, agents) {
+	const away = new Set([].concat(agents?.snoozed ?? [], agents?.reviewing ?? []));
+	const at = (t) => (t.headline && Number.isFinite(t.headline.at) ? t.headline.at : 0);
+	return Object.keys(agenda.tasks).map((k) => agenda.tasks[k])
+		.filter((t) => (t.state === "LOOK" || (t.state === "HOLD" && t.asked !== undefined)) && !away.has(t.key))
+		.sort((a, b) => at(b) - at(a))
+		.map((t) => ({ key: `need|${t.key}`, task: t.key, state: t.state, title: t.title, time: "", meta: [t.project, t.state === "HOLD" ? "asks you" : "for review"].filter((x) => x).join(" · "), link: taskLink(t) }));
+}
+
 function dayRows(entries, agenda) {
 	const allDay = entries.filter((e) => !e.time).map((e) => row(e, agenda, { allDay: true }));
 	return allDay.concat(entries.filter((e) => e.time).map((e) => row(e, agenda, {})));
