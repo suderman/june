@@ -1385,6 +1385,26 @@ export function clankersView(agents, now) {
 }
 
 /**
+ * What the user already said on a task, newest first, for Up in its empty reply box (Jon, 2026-12-18, after T3 Code's
+ * prompt recall): their replies kept with it (the page's DIALOG entries of kind "user") and their words in the
+ * session thread shown (THREAD, the daemon's thread reply), each once, its newest saying kept.
+ */
+export function replyHistory(dialog, thread, max = 50) {
+	const said = [];
+	for (const e of dialog || []) if (e && e.kind === "user") said.push({ text: String(e.text ?? ""), at: Number.isFinite(e.when) ? e.when : 0 });
+	const items = Array.isArray(thread && thread.items) ? thread.items : [];
+	for (const it of items) if (it && it.kind === "you") said.push({ text: String(it.text ?? ""), at: Number.isFinite(it.at) ? it.at : 0 });
+	said.sort((a, b) => b.at - a.at);
+	const out = [];
+	for (const s of said) {
+		const text = s.text.trim();
+		if (text !== "" && !out.includes(text)) out.push(text);
+		if (out.length >= max) break;
+	}
+	return out;
+}
+
+/**
  * The task of the next item in needs you after KEY's, from the floor's view (agentsView): the first review or question
  * that is not KEY's, in the floor's order; "" when none waits. A permission prompt is answered on the floor, so it is
  * not one to open.
@@ -1978,7 +1998,7 @@ export function taskDetail(task, user, today, now, pending, workers) {
 		threads,
 		answer: answerPlan(task, threads, agent),
 		ticketNo: ticketNo(task.key),
-		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), text: e.text, blocks: dialogBlocks(e.text) })),
+		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), when: stampMs(e.at), text: e.text, blocks: dialogBlocks(e.text) })),
 		// The entry to lead with when the task asks the user, and the user's words still to be read; the rest is earlier.
 		ask: task.asked !== undefined ? askingEntry(task.dialog ?? [], user) : "",
 		waiting: waitingEntries(task.dialog ?? [], user, task.state ?? ""),

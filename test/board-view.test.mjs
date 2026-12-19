@@ -1111,3 +1111,14 @@ test("the next need after one answered is the floor's next review or question, n
 	assert.equal(Board.nextNeed({ needs: [{ task: "a", kind: "review" }] }, "a"), "", "none left");
 	assert.equal(Board.nextNeed(null, "a"), "");
 });
+
+test("Up recalls what the user said on a task, newest first, from its kept replies and its session, each once", () => {
+	const dialog = [
+		{ kind: "user", text: "first reply", when: 1000 },
+		{ kind: "agent", text: "agent words", when: 1500 },
+		{ kind: "user", text: "same words", when: 2000 },
+	];
+	const thread = { items: [{ kind: "you", text: "said in the session", at: 3000 }, { kind: "said", text: "ok", at: 3100 }, { kind: "you", text: "same words ", at: 4000 }, { kind: "you", text: "  ", at: 5000 }] };
+	assert.deepEqual(Board.replyHistory(dialog, thread), ["same words", "said in the session", "first reply"]);
+	assert.deepEqual(Board.replyHistory([], null), []);
+});

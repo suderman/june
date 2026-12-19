@@ -2835,6 +2835,7 @@ Item {
         imageDirs: page.threads?.screenshotDirs ?? []
         recent: url => { if (page.attach && page.detail) page.attach.read(page.detail.key ?? "", page.pathsOf([url])); }
         send: (text, followUp) => { page.sendReply(); return false; }
+        history: Board.replyHistory(page.detail?.dialog ?? [], page.threadReply?.error === undefined ? page.threadReply : null)
         onTextChanged: page.keepReply()
         escAction: () => page.restoreFocus()
         function focusField() { focusInput(); }

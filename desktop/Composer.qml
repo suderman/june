@@ -50,6 +50,20 @@ Rectangle {
   property var imageDirs: []
   property var recent: null
   property var taken: ({})
+  // What was said before, newest first: Up in the empty box brings back the one before, Down the one after, and Down
+  // past the newest empties it again. A recalled one edited stays as written.
+  property var history: []
+  property int recallAt: -1
+  // A thread read again keeps the place of the one recalled.
+  onHistoryChanged: recallAt = recallAt >= 0 ? history.indexOf(input.text) : -1
+  function recall(step) {
+    const to = recallAt + step;
+    if (to < -1 || to >= history.length) return false;
+    recallAt = to;
+    input.text = to < 0 ? "" : history[to];
+    input.cursorPosition = input.length;
+    return true;
+  }
   onAttachmentsChanged: if (attachments.length === 0) taken = ({})
   function nextImage() {
     let best = "", bestAt = -1;
@@ -265,8 +279,18 @@ Rectangle {
           event.accepted = true;
           return;
         }
+        // Up in the empty box, or on the first line of one recalled and unchanged; Down on its last line.
+        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) && composer.history.length > 0) {
+          const recalled = composer.recallAt >= 0 && input.text === composer.history[composer.recallAt];
+          if (!recalled && input.text !== "") composer.recallAt = -1;
+          const up = event.key === Qt.Key_Up;
+          const at = input.cursorPosition;
+          const edge = up ? input.text.lastIndexOf("\n", at - 1) < 0 : input.text.indexOf("\n", at) < 0;
+          if ((input.text === "" && up) || (recalled && edge)) { if (composer.recall(up ? 1 : -1)) { event.accepted = true; return; } }
+        }
         if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return;
         if (event.modifiers & Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
+        composer.recallAt = -1;
         if (composer.send(input.text, Boolean(event.modifiers & Qt.ShiftModifier))) input.clear();
         event.accepted = true;
       }

@@ -1786,3 +1786,61 @@ Item {
 	assert.equal(code, 0, output);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
+
+test("Qt recalls earlier replies with Up in an empty reply box and Down back to empty", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	await copyFile(new URL("../desktop/Composer.qml", import.meta.url), join(dir, "ui", "Composer.qml"));
+	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_recall.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 500; height: 200
+  property int sends: 0
+  Composer { id: bar; width: 480; canAttach: false; history: ["newest", "older\\ntwo lines"]; send: (text) => { root.sends += 1; return true; } }
+  TestCase {
+    name: "Recall"
+    when: windowShown
+    function test_recall() {
+      bar.focusInput();
+      keyClick(Qt.Key_Up);
+      compare(bar.text, "newest");
+      keyClick(Qt.Key_Up);
+      compare(bar.text, "older\\ntwo lines");
+      keyClick(Qt.Key_Up);
+      compare(bar.text, "older\\ntwo lines", "nothing older: Up moved the cursor to its first line");
+      keyClick(Qt.Key_Down);
+      compare(bar.text, "older\\ntwo lines", "Down within it moves the cursor first");
+      keyClick(Qt.Key_Down);
+      compare(bar.text, "newest");
+      keyClick(Qt.Key_Down);
+      compare(bar.text, "", "past the newest, empty again");
+      keyClick(Qt.Key_Up);
+      keyClick(Qt.Key_X);
+      compare(bar.text, "newestx");
+      keyClick(Qt.Key_Up);
+      compare(bar.text, "newestx", "an edited recall stays");
+      bar.clear();
+      bar.history = [];
+      keyClick(Qt.Key_Up);
+      compare(bar.text, "", "no history, nothing");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
