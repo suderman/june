@@ -427,7 +427,7 @@ private fun AssignedField(name: String, host: String, named: Boolean, harness: S
 
 /** One of the ticket's fields: a small label over its value, the whole a 48 dp target that opens its editor. */
 @Composable
-private fun TicketField(label: String, value: String, set: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TicketField(label: String, value: String, set: Boolean, enabled: Boolean, modifier: Modifier, unset: String? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "$label: ${if (set) value else "not set"}" }
@@ -439,7 +439,7 @@ private fun TicketField(label: String, value: String, set: Boolean, enabled: Boo
             autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = p.type.label.fontSize),
         )
         Text(
-            if (set) value else if (enabled) "set…" else "—",
+            if (set) value else if (enabled) unset ?: "set…" else "—",
             style = p.type.meta.copy(color = if (set) p.surfaceInk else p.surfaceMuted, fontWeight = if (set) FontWeight.Bold else FontWeight.Medium, textDecoration = if (!set && enabled) TextDecoration.Underline else null),
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -1022,21 +1022,14 @@ internal fun TaskSheet(
                                 titled = false,
                             )
                         } else Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val snoozable = actions.snooze != null && datable && (state == "LOOK" || (state == "HOLD" && d.optString("ask").isNotEmpty()))
                             AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
-                            TicketField("Scheduled", d.optString("scheduledLabel"), d.optBoolean("hasScheduled"), datable, Modifier.weight(1f)) { editor = "schedule" }
+                            // While it needs the user, Scheduled is where it is snoozed (Jon, 2026-12-19: not a row of its own).
+                            TicketField(
+                                "Scheduled", if (snoozable && snoozed) "snoozed · " + d.optString("scheduledLabel").ifEmpty { "later" } else d.optString("scheduledLabel"),
+                                d.optBoolean("hasScheduled"), datable, Modifier.weight(1f), unset = if (snoozable) "snooze…" else null,
+                            ) { editor = if (snoozable) "snooze" else "schedule" }
                             TicketField("Deadline", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
-                        }
-                        // Snooze, under the fields, for a review or question that is the user's: the times to put it off
-                        // until, or while it sleeps, when it wakes and Wake.
-                        val snooze = actions.snooze
-                        if (snooze != null && datable && editor != "assign" && (state == "LOOK" || (state == "HOLD" && d.optString("ask").isNotEmpty()))) {
-                            Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
-                                if (snoozed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text((if (p.console) "snoozed, wakes " else "SNOOZED · WAKES ") + d.optString("scheduledLabel").ifEmpty { "later" }, Modifier.weight(1f), style = t.label.copy(color = p.surfaceMuted))
-                                    PressTab("Wake", { snooze("none") }, kind = Press.Secondary, small = true)
-                                }
-                                else SnoozeChoices({ until -> snooze(until); actions.nextNeed() }, null)
-                            }
                         }
                     }
                 },
@@ -1127,12 +1120,29 @@ internal fun TaskSheet(
         },
         dismissButton = { TextButton({ setState("DONE") }) { Text("Close, keep the draft") } },
     )
-    if (editor == "schedule" || editor == "deadline" || editor == "handoff") WhenDialogs(
-        title = when (editor) { "deadline" -> "Deadline"; "handoff" -> "Start at"; else -> if (d.optBoolean("repeats")) "Scheduled, keeping its repeat" else "Scheduled" },
+    // Snoozing, from Scheduled: its times, each with when it comes back, or Wake while it sleeps; another time picks a
+    // day as Scheduled does, and snoozes until it.
+    val snoozeTo = actions.snooze
+    if (editor == "snooze" && snoozeTo != null) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet({ editor = "" }, sheetState = sheet, containerColor = p.page, contentColor = p.pageInk) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (p.console) (if (snoozed) "snoozed:" else "snooze until:") else if (snoozed) "SNOOZED" else "SNOOZE UNTIL", style = t.label.copy(color = p.muted))
+                if (snoozed) FieldRow("Wake now", onClick = { editor = ""; snoozeTo("none") }) { FieldValue("until " + d.optString("scheduledLabel").ifEmpty { "later" }, muted = true) }
+                else {
+                    for ((label, until) in snoozeChoices()) FieldRow(label.replace(Regex(" \\d+:\\d\\d$"), ""), onClick = { editor = ""; snoozeTo(until); actions.nextNeed() }) { FieldValue(until.substring(11), muted = true) }
+                    FieldRow("Another time…", last = true, onClick = { editor = "snoozeAt" }) { FieldValue("") }
+                }
+            }
+        }
+    }
+    if (editor == "schedule" || editor == "deadline" || editor == "handoff" || editor == "snoozeAt") WhenDialogs(
+        title = when (editor) { "deadline" -> "Deadline"; "handoff" -> "Start at"; "snoozeAt" -> "Snooze until"; else -> if (d.optBoolean("repeats")) "Scheduled, keeping its repeat" else "Scheduled" },
         start = d.optJSONObject(if (editor == "deadline") "deadline" else "scheduled") ?: JSONObject(),
-        canClear = editor != "handoff" && d.optBoolean(if (editor == "deadline") "hasDeadline" else "hasScheduled"),
+        canClear = editor != "handoff" && editor != "snoozeAt" && d.optBoolean(if (editor == "deadline") "hasDeadline" else "hasScheduled"),
         onPicked = { at ->
             if (editor == "handoff") { handoff = handoff?.copy(start = at); editor = "assign" }
+            else if (editor == "snoozeAt") { editor = ""; snoozeTo?.invoke(at); actions.nextNeed() }
             else { edit(JSONObject().put("action", editor).put("when", at), null); editor = "" }
         },
         onClear = { edit(JSONObject().put("action", editor).put("when", "none"), null); editor = "" },

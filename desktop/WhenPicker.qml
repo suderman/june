@@ -17,6 +17,12 @@ Rectangle {
   signal picked(string when)
   signal cleared()
   signal cancelled()
+  // Snoozing (board.mjs snoozeChoices): its times, a row each with when it comes back, above the calendar, each picked
+  // at once (Jon, 2026-12-19: snooze lives in Scheduled, not a row of its own); WAKES, while it sleeps, offers Wake.
+  property var snoozes: []
+  property string wakes: ""
+  signal snoozed(string until)
+  signal woken()
 
   // Which date of which task the picker is for; a new one starts it again even while it stays open.
   property string slot: ""
@@ -127,6 +133,15 @@ Rectangle {
       text: picker.title
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 12
       color: Theme.pageInk
+    }
+    Column {
+      objectName: "pickerSnoozes"
+      visible: picker.snoozes.length > 0 || picker.wakes !== ""
+      width: parent.width
+      SnoozeList { width: parent.width; choices: picker.snoozes; wakes: picker.wakes; onPicked: until => picker.snoozed(until); onWoken: picker.woken() }
+      Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.pageInk, 0.25) }
+      Item { width: 1; height: 4 }
+      Text { text: "or another time"; font.family: Theme.caption; font.pixelSize: 12; color: Theme.muted }
     }
     Flow {
       width: parent.width

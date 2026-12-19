@@ -54,14 +54,23 @@ internal fun snoozeChoices(now: java.time.ZonedDateTime = java.time.ZonedDateTim
     return out
 }
 
-/** The snooze choices as small buttons, then Cancel where there is one: PICK gets the chosen time. */
+/**
+ * The snooze choices as a short list, a row each with its name and the time it comes back, so none is left alone on a
+ * line (Jon, 2026-12-19), then Cancel where there is one: PICK gets the chosen time.
+ */
 @Composable
 internal fun SnoozeChoices(pick: (String) -> Unit, cancel: (() -> Unit)?) {
     val p = LocalPalette.current
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (p.console) "snooze until:" else "SNOOZE UNTIL", Modifier.align(Alignment.CenterVertically), style = p.type.label.copy(color = p.surfaceMuted))
-        for ((label, until) in snoozeChoices()) PressTab(label, { pick(until) }, kind = Press.Secondary, small = true)
-        if (cancel != null) PressTab("Cancel", cancel, kind = Press.Secondary, small = true)
+    Column(Modifier.fillMaxWidth()) {
+        Text(if (p.console) "snooze until:" else "SNOOZE UNTIL", Modifier.padding(bottom = 2.dp), style = p.type.label.copy(color = p.surfaceMuted))
+        for ((label, until) in snoozeChoices()) Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { pick(until) }.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label.replace(Regex(" \\d+:\\d\\d$"), ""), Modifier.weight(1f), style = p.type.row.copy(color = p.surfaceInk))
+            Text(until.substring(11), style = p.type.meta.copy(color = p.surfaceMuted))
+        }
+        if (cancel != null) Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.CenterEnd) { PressTab("Cancel", cancel, kind = Press.Secondary, small = true) }
     }
 }
 

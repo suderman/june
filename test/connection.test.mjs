@@ -1818,6 +1818,12 @@ Item {
     for (let i = 0; i < item.children.length; i++) { const t = root.tab(item.children[i], text); if (t) return t; }
     return null;
   }
+  function words(item, text) {
+    if (item.visible === false) return null;
+    if (item.text === text) return item;
+    for (let i = 0; i < item.children.length; i++) { const t = root.words(item.children[i], text); if (t) return t; }
+    return null;
+  }
   TestCase {
     name: "CardSnooze"
     when: windowShown
@@ -1825,11 +1831,71 @@ Item {
       tryVerify(() => root.tab(board, "Snooze") !== null);
       mouseClick(root.tab(board, "Snooze"));
       const choice = Board.snoozeChoices(Date.now())[0];
-      tryVerify(() => root.tab(board, choice.label) !== null);
-      wait(50); // the Flow places its choices on the next polish
-      mouseClick(root.tab(board, choice.label));
+      tryVerify(() => root.words(board, choice.label) !== null);
+      wait(50); // the column places its rows on the next polish
+      mouseClick(root.words(board, choice.label));
       compare(root.snoozed, ["id:quote", choice.until]);
       tryVerify(() => root.tab(board, "Snooze") !== null, 2000, "the card's buttons come back");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
+test("Qt's Scheduled picker snoozes from its list of times, or wakes a sleeping task", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-picker-snooze-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "harnesses.json", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_picker_snooze.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 340; height: 700
+  property var got: []
+  WhenPicker {
+    id: picker; width: 320; today: "2026-12-19"; title: "Snooze until"; setLabel: "Snooze"
+    snoozes: [{ label: "3 hours", until: "2026-12-19 08:50" }, { label: "tomorrow 9:00", until: "2026-12-20 09:00" }]
+    onSnoozed: until => root.got = ["snoozed", until]
+    onWoken: root.got = ["woken"]
+  }
+  function find(item, text) {
+    if (item.visible === false) return null;
+    if (item.text === text) return item;
+    for (let i = 0; i < item.children.length; i++) { const f = root.find(item.children[i], text); if (f) return f; }
+    return null;
+  }
+  TestCase {
+    name: "PickerSnooze"
+    when: windowShown
+    function test_rows() {
+      verify(root.find(picker, "3 hours") !== null);
+      verify(root.find(picker, "08:50") !== null, "each row says when it comes back");
+      verify(root.find(picker, "tomorrow") !== null, "its time is on the right, not in its name");
+      mouseClick(root.find(picker, "tomorrow"));
+      compare(root.got, ["snoozed", "2026-12-20 09:00"]);
+      picker.wakes = "Mon 09:00";
+      tryVerify(() => root.find(picker, "Wake now") !== null);
+      verify(root.find(picker, "3 hours") === null, "asleep, it offers only Wake");
+      mouseClick(root.find(picker, "Wake now"));
+      compare(root.got, ["woken"]);
+      picker.wakes = ""; picker.snoozes = [];
+      tryVerify(() => root.find(picker, "or another time") === null, 2000, "a plain Scheduled shows no snooze");
     }
   }
 }

@@ -761,21 +761,20 @@ Item {
         text: "“" + card.need.line + "”"
         color: Qt.alpha(Theme.surfaceInk, 0.9)
       }
-      Flow {
+      // Snoozing: when it comes back, as a list (SnoozeList.qml), then Cancel.
+      Column {
         visible: card.choosing
         x: 10
         width: parent.width - 20
-        spacing: 8
-        Words { role: "label"; text: "snooze until"; color: Theme.surfaceMuted; height: 28; verticalAlignment: Text.AlignVCenter }
-        Repeater {
-          model: card.choosing ? Board.snoozeChoices(Date.now()) : []
-          delegate: PressTab {
-            required property var modelData
-            text: modelData.label; kind: "secondary"; small: true
-            onClicked: card.snoozeUntil(modelData.until)
-          }
+        spacing: 4
+        Words { role: "label"; text: Theme.consoleStyle ? "snooze until:" : "SNOOZE UNTIL"; color: Theme.surfaceMuted }
+        SnoozeList {
+          width: parent.width
+          choices: card.choosing ? Board.snoozeChoices(Date.now()) : []
+          ink: Theme.surfaceInk; muted: Theme.surfaceMuted
+          onPicked: until => card.snoozeUntil(until)
         }
-        PressTab { text: "Cancel"; kind: "secondary"; small: true; onClicked: card.choosing = false }
+        PressTab { anchors.right: parent.right; text: "Cancel"; kind: "secondary"; small: true; onClicked: card.choosing = false }
       }
       Item {
         visible: !card.choosing && ((card.need.link ?? "") !== "" || answering || card.snoozes)

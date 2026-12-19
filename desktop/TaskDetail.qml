@@ -1543,7 +1543,7 @@ Item {
           Repeater {
             model: [
               ["Assigned", page.agent === "" ? "—" : page.host !== "" ? page.agentName + " · " + page.host : page.agentName],
-              ["Scheduled", (page.detail?.scheduledLabel ?? "") !== "" ? page.detail.scheduledLabel : page.editable ? "set…" : "—"],
+              ["Scheduled", page.snoozedUntil !== "" ? "snoozed · " + page.snoozedUntil : (page.detail?.scheduledLabel ?? "") !== "" ? page.detail.scheduledLabel : page.snoozable ? "snooze…" : page.editable ? "set…" : "—"],
               ["Deadline", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : page.editable ? "set…" : "—"],
             ]
             delegate: Item {
@@ -1590,25 +1590,6 @@ Item {
               }
             }
           }
-        }
-        // Snooze, under the fields: the times to put it off until, or while it sleeps, when it wakes and Wake.
-        Flow {
-          objectName: "taskDetailSnooze"
-          visible: page.snoozable && !page.assignOpen && !ticketEdit.visible
-          x: 12
-          width: parent.width - 24
-          spacing: 8
-          bottomPadding: 10
-          Words { role: "label"; height: 26; verticalAlignment: Text.AlignVCenter; color: Theme.surfaceMuted; text: page.snoozedUntil !== "" ? (Theme.consoleStyle ? "snoozed, wakes " : "SNOOZED · WAKES ") + page.snoozedUntil : Theme.consoleStyle ? "snooze until:" : "SNOOZE UNTIL" }
-          Repeater {
-            model: page.snoozable && page.snoozedUntil === "" ? Board.snoozeChoices(Date.now()) : []
-            delegate: PressTab {
-              required property var modelData
-              text: modelData.label; kind: "secondary"; small: true
-              onClicked: { page.send({ action: "snooze", until: modelData.until }); page.nextNeed(); }
-            }
-          }
-          PressTab { visible: page.snoozedUntil !== ""; text: "Wake"; kind: "secondary"; small: true; onClicked: page.send({ action: "snooze", until: "none" }) }
         }
         // A handoff to confirm, or a date being picked, in place of the fields (Jon, 2026-12-14: they had opened the
         // old change box down in desk); Set, Hand off or Cancel puts the fields back.
@@ -1675,11 +1656,19 @@ Item {
           visible: page.picking === "schedule" || page.picking === "deadline"
           slot: page.picking + "|" + (page.detail?.key ?? "")
           width: parent.width
-          title: page.picking === "schedule" ? (page.detail?.repeats ? "Scheduled, keeping its repeat" : "Scheduled") : "Deadline"
+          // While it needs the user, Scheduled is where it is snoozed: the snooze times on top, and a day picked below
+          // snoozes it too, so it comes back to needs you then.
+          readonly property bool snoozing: page.picking === "schedule" && page.snoozable
+          title: snoozing ? (page.snoozedUntil !== "" ? "Snoozed" : "Snooze until") : page.picking === "schedule" ? (page.detail?.repeats ? "Scheduled, keeping its repeat" : "Scheduled") : "Deadline"
           today: page.today
           start: page.picking === "deadline" ? (page.detail?.deadline ?? ({ date: page.today, time: "" })) : (page.detail?.scheduled ?? ({ date: page.today, time: "" }))
-          canClear: page.picking === "schedule" ? (page.detail?.hasScheduled ?? false) : (page.detail?.hasDeadline ?? false)
-          onPicked: when => page.send({ action: page.picking, when: when })
+          canClear: !snoozing && (page.picking === "schedule" ? (page.detail?.hasScheduled ?? false) : (page.detail?.hasDeadline ?? false))
+          setLabel: snoozing ? "Snooze" : "Set"
+          snoozes: snoozing && page.snoozedUntil === "" ? Board.snoozeChoices(Date.now()) : []
+          wakes: snoozing ? page.snoozedUntil : ""
+          onSnoozed: until => { page.send({ action: "snooze", until: until }); page.picking = ""; page.nextNeed(); }
+          onWoken: { page.send({ action: "snooze", until: "none" }); page.picking = ""; }
+          onPicked: when => { if (snoozing) snoozed(when); else page.send({ action: page.picking, when: when }); }
           onCleared: page.send({ action: page.picking, when: "none" })
           onCancelled: page.picking = ""
         }
