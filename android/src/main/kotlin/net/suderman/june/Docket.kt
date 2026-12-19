@@ -324,7 +324,7 @@ private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Comp
         )
         Row(Modifier.fillMaxSize().padding(top = 6.dp)) {
             Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { terminal() }
-            for ((i, name) in listOf(0 to "floor", 1 to "desk")) {
+            for ((i, name) in listOf(0 to "sessions", 1 to "outline")) {
                 if (i == 1) Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { star() }
                 val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
                 Row(
@@ -932,9 +932,9 @@ internal fun TaskDocket(
                                 Text(
                                     when {
                                         locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."
-                                        state.isEmpty() -> "NOTE is a heading without a task keyword."
+                                        state.isEmpty() -> "A note is a heading with no state."
                                         state == "AUTO" -> "Queued. To change who runs it, move it to TODO first."
-                                        state == "PROG" -> "Running. Moving it does not stop the worker."
+                                        state == "PROG" -> "Running. Moving it does not stop the agent."
                                         else -> "Choose AUTO to pick an agent in Assigned."
                                     },
                                     Modifier.weight(1f), style = t.meta.copy(color = p.surfaceMuted),
@@ -1007,7 +1007,7 @@ internal fun TaskDocket(
                         } else Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AssignedStub(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
                             StubField("Scheduled", d.optString("scheduledLabel"), d.optBoolean("hasScheduled"), datable, Modifier.weight(1f)) { editor = "schedule" }
-                            StubField("Due", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
+                            StubField("Deadline", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
                         }
                     }
                 },
@@ -1097,7 +1097,7 @@ internal fun TaskDocket(
         dismissButton = { TextButton({ setState("DONE") }) { Text("Close, keep the draft") } },
     )
     if (editor == "schedule" || editor == "deadline" || editor == "handoff") WhenDialogs(
-        title = when (editor) { "deadline" -> "Due"; "handoff" -> "Start at"; else -> if (d.optBoolean("repeats")) "Scheduled, keeping its repeat" else "Scheduled" },
+        title = when (editor) { "deadline" -> "Deadline"; "handoff" -> "Start at"; else -> if (d.optBoolean("repeats")) "Scheduled, keeping its repeat" else "Scheduled" },
         start = d.optJSONObject(if (editor == "deadline") "deadline" else "scheduled") ?: JSONObject(),
         canClear = editor != "handoff" && d.optBoolean(if (editor == "deadline") "hasDeadline" else "hasScheduled"),
         onPicked = { at ->
@@ -1138,18 +1138,18 @@ private fun AssignSheet(
     if (!assignable) {
         Text(
             when (d.optString("state")) {
-                "AUTO" -> "Queued for its clanker. To hand it to another, move it to TODO first; its schedule stays."
+                "AUTO" -> "Queued for its agent. To assign another, move it to TODO first; its schedule stays."
                 "PROG" -> "Running now. It changes hands once it stops: wait for EVAL, or move it to HOLD."
-                "DONE" -> "Done. Move it back to TODO to hand it on."
-                "" -> "A plain heading. Give it a state first: TODO, then a clanker."
-                else -> "This task can't be handed to a clanker from here."
+                "DONE" -> "Done. Move it back to TODO to assign it."
+                "" -> "A note. Give it a state first: TODO, then an agent."
+                else -> "This task can't be assigned from here."
             },
             style = t.body.copy(color = p.muted),
         )
         return
     }
     if (held == null) {
-        Text(if (p.console) "hand to:" else "HAND TO", style = t.label.copy(color = p.muted))
+        Text(if (p.console) "assign to:" else "ASSIGN TO", style = t.label.copy(color = p.muted))
         // The roster as the crew draws it, four to a row (Jon, 2026-12-14: a list ran off the sheet), the one it names
         // picked.
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1162,7 +1162,7 @@ private fun AssignSheet(
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Text(if (p.console) "nameless:" else "NAMELESS HARNESS", style = t.label.copy(color = p.muted))
+        Text(if (p.console) "harness:" else "HARNESS", style = t.label.copy(color = p.muted))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (a in agents) Stamp(a, colours.frame(a, p), on = false, tilt = 0f) { pick(Handoff(a, host.ifEmpty { defaultHost }, "")) }
         }
@@ -1170,14 +1170,14 @@ private fun AssignSheet(
     }
     val starts = d.optString("starts")
     val start = if (held.start.isNotEmpty()) held.start.replace("T", " ") else if (starts == "now") "now" else "at its schedule, $starts"
-    Text("Hand to ${held.name} on ${held.host.ifEmpty { "its host" }}, starting $start?", style = t.row.copy(color = p.pageInk))
+    Text("Assign to ${held.name} on ${held.host.ifEmpty { "its host" }}, starting $start?", style = t.row.copy(color = p.pageInk))
     Text("This queues it for the dispatcher; nothing runs until you confirm.", style = t.meta.copy(color = p.muted))
     if (!held.fixed && hosts.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("on", Modifier.padding(top = 9.dp, end = 4.dp), style = t.label.copy(color = p.muted))
         for (h in hosts) Stamp(h, p.line, on = h == held.host, tilt = 0f) { pick(held.copy(host = h)) }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PressTab(if (held.start.isEmpty() && starts == "now") "Hand off now" else "Hand off", { confirm(held) }, kind = Press.Primary)
+        PressTab(if (held.start.isEmpty() && starts == "now") "Assign now" else "Assign", { confirm(held) }, kind = Press.Primary)
         PressTab(if (held.start.isNotEmpty()) "Change start" else "Start later…", later)
         PressTab("Back", { pick(null) }, kind = Press.Quiet)
     }
@@ -1656,10 +1656,10 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String, hidden: 
                 )
             }
             if (sv.all.size > 1) {
-                Text("‹", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Older run" }.clickable(enabled = at < sv.all.size - 1) { sv.pick(at + 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at < sv.all.size - 1) p.pageInk else p.muted.copy(alpha = 0.5f)))
+                Text("‹", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Older session" }.clickable(enabled = at < sv.all.size - 1) { sv.pick(at + 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at < sv.all.size - 1) p.pageInk else p.muted.copy(alpha = 0.5f)))
                 Text("${sv.all.size - at}/${sv.all.size}", style = p.type.number.copy(color = p.pageInk))
-                Text("›", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Newer run" }.clickable(enabled = at > 0) { sv.pick(at - 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at > 0) p.pageInk else p.muted.copy(alpha = 0.5f)))
-                PressTab(if (runsOpen) "runs ▴" else "runs ▾", { runsOpen = !runsOpen }, small = true)
+                Text("›", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Newer session" }.clickable(enabled = at > 0) { sv.pick(at - 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at > 0) p.pageInk else p.muted.copy(alpha = 0.5f)))
+                PressTab(if (runsOpen) "sessions ▴" else "sessions ▾", { runsOpen = !runsOpen }, small = true)
             }
         }
         if (runsOpen) sv.all.forEachIndexed { i, t ->
@@ -1809,7 +1809,7 @@ private fun ThreadWords(text: String, style: androidx.compose.ui.text.TextStyle,
 }
 
 /** Planning keywords as the Task view words them. */
-private val PlanningNames = mapOf("scheduled" to "Scheduled", "deadline" to "Due", "closed" to "Closed")
+private val PlanningNames = mapOf("scheduled" to "Scheduled", "deadline" to "Deadline", "closed" to "Closed")
 
 /**
  * What the reply has to say, docked over the sheet's bar: the files and screenshots to go with it (PENDING), what could
@@ -1911,7 +1911,7 @@ private fun DeskTools(
         fun rule() = Box(Modifier.width(1.dp).height(20.dp).background(p.rule))
         tool(ToolAssign, "Assign", assign)
         tool(ToolSchedule, "Schedule", schedule)
-        tool(ToolDue, "Due", due)
+        tool(ToolDue, "Deadline", due)
         rule()
         tool(if (allOpen) ToolFold else ToolUnfold, if (allOpen) "Fold all sections" else "Open all sections", sections)
         rule()

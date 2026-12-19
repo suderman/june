@@ -63,7 +63,7 @@ Item {
       PressTab { text: (Theme.consoleLook ? "< " : "‹  ") + "back"; kind: "quiet"; small: true; onClicked: picker.back() }
       Column {
         width: parent.width
-        Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; text: "deploy " + picker.what; color: Theme.pageInk }
+        Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; text: "start " + picker.what; color: Theme.pageInk }
         Words { visible: picker.notice.busy; role: "meta"; text: "starting…"; color: Theme.muted }
         Words { visible: !picker.notice.busy && (picker.notice.text ?? "") !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: picker.notice.text ?? ""; color: Theme.accent }
       }

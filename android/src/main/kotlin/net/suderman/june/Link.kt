@@ -1347,7 +1347,7 @@ class Link(private val context: Context) {
         if (deployPendingId.isNotEmpty()) {
             deployPendingId = ""
             deployBusy = false
-            deployNotice = "The connection dropped; look on the hosts tab before deploying again"
+            deployNotice = "The connection dropped; look at the floor before starting it again"
         }
         agentsFetching = false
     }

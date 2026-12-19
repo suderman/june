@@ -709,7 +709,7 @@ private fun AgentsWaiting(link: Link, v: JSONObject?) {
     val label = when {
         link.status is LinkStatus.Linked -> if (v == null) "asking hc…" else ""
         link.agentsFetchedAt > 0 -> "Last activity as of ${asOf(link.agentsFetchedAt)} · actions need a connection"
-        else -> "No agents board saved"
+        else -> "Nothing saved for the floor"
     }
     if (label.isNotEmpty()) Text(label, Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
 }
@@ -859,7 +859,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 item { Spacer(Modifier.height(0.dp)) }
                 if (v != null && colours != null && searching) {
                     if (found.isEmpty()) item { Text("Nothing on the floor answers to that.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
-                    for ((group, name) in listOf("sessions" to "SESSIONS", "clankers" to "CLANKERS", "hosts" to "HOSTS", "tasks" to "TODAY'S TASKS")) {
+                    for ((group, name) in listOf("sessions" to "TERMINALS", "clankers" to "CLANKERS", "hosts" to "HOSTS", "tasks" to "TODAY'S TASKS")) {
                         val rows = found.filter { it.optString("group") == group }
                         if (rows.isEmpty()) continue
                         item(key = "found|$group") { SectionRule("$name · ${rows.size}") }
@@ -878,7 +878,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                 }
                 if (v != null && colours != null && !searching && shown == "activity") {
-                    if (needs.isNotEmpty()) item { SectionRule("YOUR MOVE · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
+                    if (needs.isNotEmpty()) item { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
                     else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
                     if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedDocket(n, colours, { show(n.optString("task"), ""); shelf.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null) { url -> open.openUri(url) } }
                     val working = v.optJSONArray("working").objects()
@@ -913,7 +913,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 if (v != null && colours != null && !searching && shown == "crew") {
                     val clankers = crew?.optJSONArray("clankers").objects()
                     item {
-                        SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ build", build, small = true) }
+                        SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ new", build, small = true) }
                     }
                     if (clankers.isEmpty()) item { Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted)) }
                     else item(key = "grid") { ClankerGrid(clankers, colours) { c -> openClanker(c.optString("slug")) } }
@@ -960,8 +960,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                                 PressTab("clone", { clone(card.optString("slug")) }, small = true)
                                 // A clanker at work is visited, in its terminal; an idle one is deployed somewhere first.
                                 val at = card.optString("terminal")
-                                if (at.contains('/')) PressTab("visit", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
-                                else PressTab("deploy", { link.deployNotice = ""; clankerDeploying = true }, small = true, enabled = card.optJSONArray("problems").strings().isEmpty())
+                                if (at.contains('/')) PressTab("open terminal", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
+                                else PressTab("start", { link.deployNotice = ""; clankerDeploying = true }, small = true, enabled = card.optJSONArray("problems").strings().isEmpty())
                                 PressTab("edit card", { rosterEditing = true }, small = true)
                             }
                         }
@@ -1015,7 +1015,7 @@ private fun DeployPicker(link: Link, what: String, places: List<String>, onBack:
         item { BackLink("back", onBack) }
         item {
             Column {
-                Text("deploy $what", style = p.type.title.copy(color = p.pageInk))
+                Text("start $what", style = p.type.title.copy(color = p.pageInk))
                 if (link.deployBusy) Text("starting…", style = p.type.meta.copy(color = p.muted))
                 if (link.deployNotice.isNotEmpty()) Text(link.deployNotice, style = p.type.meta.copy(color = p.accent, fontWeight = FontWeight.Bold))
             }
@@ -1073,13 +1073,13 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
                                 Text(x.optString("energyText").ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 6, overflow = TextOverflow.Ellipsis)
                             }
                             // A raw session of it here: not a clanker, the harness as typed in a new terminal.
-                            PressTab("deploy", { onDeploy(x.optString("harness")) }, small = true, enabled = linked)
+                            PressTab("start", { onDeploy(x.optString("harness")) }, small = true, enabled = linked)
                         }
                     }
                 }
             }
         }
-        item { SectionRule("SESSIONS · ${sessions.size}") }
+        item { SectionRule("TERMINALS · ${sessions.size}") }
         if (sessions.isEmpty()) item { Text(if (ok) "No sessions." else "Out of reach.", style = p.type.lettering.copy(color = p.muted)) }
         else item(key = "sessions") {
             Pad {

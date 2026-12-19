@@ -238,9 +238,9 @@ Sheet {
         spacing: 16
 
         Part { visible: !sheet.settingsMode; sectionId: "now"; title: "NOW" }
-        Part { visible: !sheet.settingsMode; sectionId: "promised"; title: "PROMISED · " + sheet.section("promised").rows.length + ((sheet.section("promised").you ?? 0) > 0 ? " · " + sheet.section("promised").you + " ON YOU" : "") }
+        Part { visible: !sheet.settingsMode; sectionId: "promised"; title: "PROMISED · " + sheet.section("promised").rows.length + ((sheet.section("promised").you ?? 0) > 0 ? " · " + sheet.section("promised").you + " NEEDS YOU" : "") }
         Part { visible: !sheet.settingsMode; sectionId: "watching"; title: "WATCHING · " + sheet.section("watching").rows.length; keyed: true }
-        Part { visible: !sheet.settingsMode; sectionId: "schedule"; title: "SCHEDULE"; timed: true }
+        Part { visible: !sheet.settingsMode; sectionId: "schedule"; title: "TIMERS"; timed: true }
 
         // The look: system, paper or neon, and the console apart, for a client call, in either light (Jon, 2026-12-15).
         Column {

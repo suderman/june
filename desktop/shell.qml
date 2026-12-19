@@ -1550,7 +1550,7 @@ ShellRoot {
       }
       if (deployPendingId !== "") {
         deployPendingId = "";
-        deployNotice = { text: "The connection dropped; look on the hosts tab before deploying again", busy: false };
+        deployNotice = { text: "The connection dropped; look at the floor before starting it again", busy: false };
       }
       agentsFetching = false;
       if (boardsWanted) fetchBoards(true, true);

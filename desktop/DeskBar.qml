@@ -29,7 +29,7 @@ Rectangle {
   readonly property var tools: [
     { name: "handTo", tip: "Assign (A)", d: "M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8M4.5 20.5c0-4 3.4-6 7.5-6s7.5 2 7.5 6" },
     { name: "schedule", tip: "Schedule (w)", d: "M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5ZM3.5 10h17M8 3v4M16 3v4" },
-    { name: "deadline", tip: "Due (W)", d: "M5.5 21V4M5.5 4.5h12.5l-3 4.25 3 4.25H5.5" },
+    { name: "deadline", tip: "Deadline (W)", d: "M5.5 21V4M5.5 4.5h12.5l-3 4.25 3 4.25H5.5" },
     { name: "sections", tip: "Open all sections (S-Tab)", d: "M7 9l5-5 5 5M7 15l5 5 5-5" },
     { name: "previous", tip: "Previous task (p)", d: "M20 12H4M11 5l-7 7 7 7" },
     { name: "next", tip: "Next task (n)", d: "M4 12h16M13 5l7 7-7 7" },

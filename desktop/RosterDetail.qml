@@ -148,7 +148,7 @@ Item {
           visible: !page.editing && page.card !== null
           anchors.right: editLink.left; anchors.rightMargin: 8
           readonly property string at: page.card?.terminal ?? ""
-          text: at.indexOf("/") > 0 ? "visit" : "deploy"
+          text: at.indexOf("/") > 0 ? "open terminal" : "start"
           small: true
           enabled: at.indexOf("/") > 0 || (page.card?.problems ?? []).length === 0
           onClicked: at.indexOf("/") > 0 ? page.visit(at) : page.deploy()
@@ -210,7 +210,7 @@ Item {
                 role: "meta"
                 elide: Text.ElideRight
                 textFormat: Text.StyledText
-                text: "<b><font color='" + (Theme.consoleLook ? Theme.surfaceInk : Theme.harnessTone(page.card?.clanker ?? "other")) + "'>" + ((page.card?.harness ?? "") !== "" ? page.card.harness : "no class").toUpperCase() + "</font></b>"
+                text: "<b><font color='" + (Theme.consoleLook ? Theme.surfaceInk : Theme.harnessTone(page.card?.clanker ?? "other")) + "'>" + ((page.card?.harness ?? "") !== "" ? page.card.harness : "no harness").toUpperCase() + "</font></b>"
                   + ((page.card?.loadout ?? "") !== "" ? "  ·  " + page.card.loadout : "")
                 color: Theme.surfaceMuted
               }
@@ -433,7 +433,7 @@ Item {
               visible: !page.hosts.includes(page.fHost)
               width: parent.width
               height: host.implicitHeight + 6
-              RuledField { id: host; x: 10; width: parent.width - 20; label: "Other unit"; placeholder: "host name"; mono: true; onEdited: text => page.fHost = text; onEscaped: page.restoreFocus() }
+              RuledField { id: host; x: 10; width: parent.width - 20; label: "Other host"; placeholder: "host name"; mono: true; onEdited: text => page.fHost = text; onEscaped: page.restoreFocus() }
             }
             FieldRow {
               label: "Harness"

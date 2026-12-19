@@ -42,7 +42,7 @@ Column {
 
   SectionRule {
     text: "CLANKERS · " + (crew.view.clankers ?? []).length
-    PressTab { text: "+ build"; small: true; onClicked: crew.build() }
+    PressTab { text: "+ new"; small: true; onClicked: crew.build() }
   }
   Grid {
     id: grid

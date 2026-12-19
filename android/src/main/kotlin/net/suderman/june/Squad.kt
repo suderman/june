@@ -176,7 +176,7 @@ private fun ClassLine(card: JSONObject, colours: Colours, modifier: Modifier = M
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(color = if (p.console) p.surfaceInk else colours.frame(card.optString("clanker"), p), fontWeight = FontWeight.Bold, letterSpacing = p.type.label.letterSpacing)) {
-                append(harness.ifEmpty { "no class" }.uppercase())
+                append(harness.ifEmpty { "no harness" }.uppercase())
             }
             if (loadout.isNotEmpty()) append("  ·  $loadout")
         },

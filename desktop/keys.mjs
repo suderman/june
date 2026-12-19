@@ -618,14 +618,14 @@ export function helpSections(surface, column, sheet) {
 				],
 			},
 			{
-				title: "Sessions",
+				title: "Terminals",
 				rows: [
-					["[ / ]", "prev / next session"],
-					["/", "find a session"],
-					["t / RET", "the session's task"],
+					["[ / ]", "prev / next terminal"],
+					["/", "find a terminal"],
+					["t / RET", "the terminal's task"],
 					["g", "find in the output"],
 					["o", "open in Herdr"],
-					["x", "close the pane (asks)"],
+					["x", "close the terminal (asks)"],
 					["m", "a letter on everything clickable"],
 					["1–9", "the Nth head"],
 					["q / Bksp", "leave the terminal"],
@@ -642,14 +642,14 @@ export function helpSections(surface, column, sheet) {
 					["j / k", "next / prev row, through a long one first"],
 					["[ / ]", reading ? "prev / next section" : "prev / next section, or turn of the thread"],
 					["N / P / Z", "page down / up, bottom ↔ top"],
-					["h / l", "floor / desk (on a row of choices, choose)"],
+					["h / l", "sessions / outline (on a row of choices, choose)"],
 					["RET", "do what a click does: fold, tick, open"],
 					["o", "open the row's link or picture"],
 					["Tab / S-Tab", "fold this section / all of them"],
 					["m", "a letter on everything clickable"],
 				].concat(reading
 					? [["Esc / Bksp / q", "back a level"], ["X", "straight back to the task"]]
-					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest run"], ["Esc", "minimize to the shelf"], ["Ctrl+W / q / Bksp", "dismiss the sheet"], ["Ctrl+Tab", "cycle open tasks"], ["Ctrl+Shift+H", "hide or restore sheets"]]),
+					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest session"], ["Esc", "minimize to the taskbar"], ["Ctrl+W / q / Bksp", "dismiss the sheet"], ["Ctrl+Tab", "cycle open tasks"], ["Ctrl+Shift+H", "hide or restore sheets"]]),
 			},
 			{
 				title: "Do",
@@ -659,7 +659,7 @@ export function helpSections(surface, column, sheet) {
 					["b / f", "back / forward, undoing and redoing what was done"],
 					["u", "undo the last change, staying here"],
 					["w / W", "schedule / deadline"],
-					["A", "assign or hand off (1–9, j k)"],
+					["A", "assign (1–9, j k)"],
 					["R", "rename"],
 					["*", "have June watch it, or stop"],
 					["i / a / r", "reply (Enter sends)"],
@@ -675,16 +675,16 @@ export function helpSections(surface, column, sheet) {
 	if (sheet === "host" || sheet === "roster" || sheet === "deploy") {
 		const rows = sheet === "host"
 			? [
-				["j / k", "select harness / session"],
-				["[ / ]", "harnesses ↔ sessions"],
+				["j / k", "select harness / terminal"],
+				["[ / ]", "harnesses ↔ terminals"],
 				["n / p", "page down / up"],
-				["RET", "deploy harness / open session"],
+				["RET", "start harness / open terminal"],
 				["Z", "bottom ↔ top"],
 				["q / Esc / Bksp", "close host page"],
 			]
 			: sheet === "roster"
 				? [
-					["d / RET", "visit or deploy clanker"],
+					["d / RET", "open terminal, or start clanker"],
 					["e", "edit clanker card"],
 					["[ / ]", "prev / next section"],
 					["j k / n p", "scroll / page"],
@@ -694,15 +694,15 @@ export function helpSections(surface, column, sheet) {
 				: [
 					["j / k", "select folder"],
 					["n / p", "page down / up"],
-					["RET", "deploy there / type path"],
+					["RET", "start there / type path"],
 					["q / Esc / Bksp", "back"],
 				];
-		return [{ title: sheet === "host" ? "Host page" : sheet === "roster" ? "Clanker card" : "Deploy picker", rows: rows }];
+		return [{ title: sheet === "host" ? "Host page" : sheet === "roster" ? "Clanker card" : "Start an agent", rows: rows }];
 	}
 	const nav = [
 		["i / a", "Insert mode (Esc back)"],
 		["h / l", "left / right through the pages, out to terminal / editor"],
-		["[ / ]", "prev / next tab"],
+		["[ / ]", "prev / next lens"],
 		["1 / 2 / 3", "floor / june / desk"],
 		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
 		["Alt+h j k l", "h j k l from anywhere, typing included: in the terminal h / l leave and j / k scroll; in the editor only h / l, so Emacs keeps M-j and M-k"],
@@ -743,11 +743,11 @@ export function helpSections(surface, column, sheet) {
 					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
 					["N / P", "page down / up"],
-					["RET", "open docket / card / host"],
+					["RET", "open task / card / host"],
 					["Tab / S-Tab", "cycle fold (repeat: all)"],
 					["o", "toggle this heading"],
-					["C", "build a clanker (crew)"],
-					["i / a / /", "find sessions, clankers, hosts (Esc back)"],
+					["C", "new clanker (crew)"],
+					["i / a / /", "find terminals, clankers, hosts (Esc back)"],
 					["t / e", "terminal / editor"],
 					["q / Bksp", "close sheet"],
 				],

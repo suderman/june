@@ -437,7 +437,7 @@ Item {
           color: Theme.muted
         }
         Repeater {
-          model: [["sessions", "SESSIONS"], ["clankers", "CLANKERS"], ["hosts", "HOSTS"], ["tasks", "TODAY'S TASKS"]]
+          model: [["sessions", "TERMINALS"], ["clankers", "CLANKERS"], ["hosts", "HOSTS"], ["tasks", "TODAY'S TASKS"]]
             .map(g => ({ name: g[1], rows: board.found.filter(r => r.group === g[0]) })).filter(g => g.rows.length > 0)
           delegate: Column {
             id: foundGroup
@@ -493,7 +493,7 @@ Item {
 
         SectionRule {
           id: needsRule
-          text: "YOUR MOVE · " + board.view.needs.length
+          text: "NEEDS YOU · " + board.view.needs.length
           alert: true
           collapsible: true
           expanded: board.sectionOpen("needs")
@@ -653,7 +653,7 @@ Item {
     // Under an open sheet it takes no clicks.
     enabled: !board.sheetOpen
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
-    placeholder: "find a session, clanker or host…"
+    placeholder: "find a terminal, clanker or host…"
     // One row found opens; several hand the keys to them, to choose with j and k and open with Return.
     onAccepted: ctrl => {
       if (board.found.length === 0) return;

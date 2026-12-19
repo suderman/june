@@ -296,7 +296,7 @@ export function deskView(agenda, opts) {
  */
 export function captureWhere(view, agenda) {
 	if (!view) return "the desk";
-	const words = { agenda: "agenda lens", tasks: "open lens", projects: "projects lens" };
+	const words = { agenda: "agenda lens", tasks: "tasks lens", projects: "projects lens" };
 	const on = (view.rail || []).filter((c) => c.on)[0];
 	let pick = "";
 	if (on && on.kind === "day" && !on.today) {
@@ -1458,7 +1458,7 @@ export function agentsView(agents, now, today, user, pending) {
 	});
 	const hosts = agents.hosts.filter((h) => h.ok).map((h) => h.host);
 	const down = agents.hosts.filter((h) => !h.ok).map((h) => h.host);
-	const summary = [`${working.length} at work`, ...(needs.length ? [`${needs.length} your move`] : []), ...down.map((h) => `${h} out of reach`)].join(" · ");
+	const summary = [`${working.length} at work`, ...(needs.length ? [`${needs.length} need${needs.length === 1 ? "s" : ""} you`] : []), ...down.map((h) => `${h} out of reach`)].join(" · ");
 	// The patrol rail: who wants the user at its left, who works pacing the middle, the latest resting sessions on the right.
 	// Its host and terminal too, so a session without a herdr: link still opens by its address.
 	const head = (x, mood) => {
@@ -1478,7 +1478,7 @@ export function agentsView(agents, now, today, user, pending) {
 		const clankers = rv.cards.filter((c) => c.host === h.host).map((c) => c.name);
 		const load = h.ok ? h.load : undefined;
 		const meta = h.ok
-			? [`${busy} working`, `${sessions.length} session${sessions.length === 1 ? "" : "s"}`, ...(typeof load?.cpu === "number" ? [`cpu ${load.cpu}%`] : [])].join(" · ")
+			? [`${busy} working`, `${sessions.length} terminal${sessions.length === 1 ? "" : "s"}`, ...(typeof load?.cpu === "number" ? [`cpu ${load.cpu}%`] : [])].join(" · ")
 			: "offline";
 		// The harnesses a raw session there could run, each with the quota it would spend: the same accounts on every host,
 		// but the host's own launch model (agy's pinned default) where the daemon read one.
@@ -1620,7 +1620,7 @@ function crewView(agents, cards, hostRows, needs, now) {
 	const hosts = hostRows.map((h) => {
 		const wait = waiting(h.host);
 		const raw = (agents.hosts || []).find((x) => x.host === h.host) || {};
-		const words = h.ok ? [...(h.working ? [`${h.working} working`] : []), ...(wait ? [`${wait} waiting`] : []), `${h.sessions.length + wait} session${h.sessions.length + wait === 1 ? "" : "s"}`].join(" · ") : "no answer";
+		const words = h.ok ? [...(h.working ? [`${h.working} working`] : []), ...(wait ? [`${wait} waiting`] : []), `${h.sessions.length + wait} live`].join(" · ") : "no answer";
 		return {
 			key: h.host, host: h.host, ok: h.ok,
 			state: h.ok ? "online" : typeof raw.seenAt === "number" ? `asleep · ${since(raw.seenAt, now)}` : "out of reach",
@@ -1873,7 +1873,7 @@ function answerPlan(task, threads, agent) {
 		return { how: "resume", who, hint: `Sending hands the task back to ${who}${host ? " on " + host : ""}.` };
 	}
 	if (live) return { how: "say", who: "", hint: "" };
-	const hint = state === "AUTO" ? `Kept with the task; ${who || "its worker"} reads it when it starts.`
+	const hint = state === "AUTO" ? `Kept with the task; ${who || "its agent"} reads it when it starts.`
 		: state === "DONE" ? "This task is done. What you write is kept with it, and nothing runs."
 		: state === "PROG" ? "Its session has ended. What you write is kept with the task until it is handed on."
 		: "Kept with the task for whoever starts it; nothing runs.";

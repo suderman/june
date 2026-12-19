@@ -1411,9 +1411,9 @@ Item {
                 wrapMode: Text.Wrap
                 color: Theme.surfaceMuted
                 text: page.locked ? (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here."
-                  : page.orgState === "" ? "NOTE is a heading without a task keyword."
+                  : page.orgState === "" ? "A note is a heading with no state."
                   : page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first."
-                  : page.orgState === "PROG" ? "Running. Moving it does not stop the worker."
+                  : page.orgState === "PROG" ? "Running. Moving it does not stop the agent."
                   : "Choose AUTO to pick an agent in Assigned."
               }
               PressTab { id: keysCancel; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "cancel"; kind: "quiet"; small: true; onClicked: page.stateKeys = false }
@@ -1518,7 +1518,7 @@ Item {
             model: [
               ["Assigned", page.agent === "" ? "—" : page.host !== "" ? page.agentName + " · " + page.host : page.agentName],
               ["Scheduled", (page.detail?.scheduledLabel ?? "") !== "" ? page.detail.scheduledLabel : page.editable ? "set…" : "—"],
-              ["Due", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : page.editable ? "set…" : "—"],
+              ["Deadline", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : page.editable ? "set…" : "—"],
             ]
             delegate: Item {
               id: stub
@@ -1584,7 +1584,7 @@ Item {
             width: parent.width
             role: "row"
             wrapMode: Text.Wrap
-            text: "Hand to " + (page.handoff?.name ?? "") + (page.handoff?.fixed ? " on " + page.handoff.host : "") + ", starting " + ((page.handoff?.when ?? "") !== ""
+            text: "Assign to " + (page.handoff?.name ?? "") + (page.handoff?.fixed ? " on " + page.handoff.host : "") + ", starting " + ((page.handoff?.when ?? "") !== ""
               ? Board.dayWord(page.handoff.when.slice(0, 10), page.today) + page.handoff.when.slice(10)
               : page.detail?.starts === "now" ? "now" : "at its schedule, " + (page.detail?.starts ?? "")) + "."
           }
@@ -1617,7 +1617,7 @@ Item {
             width: parent.width
             spacing: 8
             PressTab {
-              text: (page.handoff?.when ?? "") === "" && page.detail?.starts === "now" ? "Hand off now" : "Hand off"
+              text: (page.handoff?.when ?? "") === "" && page.detail?.starts === "now" ? "Assign now" : "Assign"
               kind: "primary"
               onClicked: page.confirmHandoff()
             }
@@ -1673,7 +1673,7 @@ Item {
             }
             PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
           }
-          Words { visible: page.assignable; role: "label"; text: Theme.consoleLook ? "hand to:" : "HAND TO"; color: Theme.surfaceMuted }
+          Words { visible: page.assignable; role: "label"; text: Theme.consoleLook ? "assign to:" : "ASSIGN TO"; color: Theme.surfaceMuted }
           // The roster as the crew draws it (Jon, 2026-12-14), the one it names picked.
           Grid {
             id: handTiles
@@ -1698,7 +1698,7 @@ Item {
             visible: page.assignable
             width: parent.width
             spacing: 5
-            Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleLook ? "nameless:" : "NAMELESS"; color: Theme.surfaceMuted }
+            Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleLook ? "harness:" : "HARNESS"; color: Theme.surfaceMuted }
             Repeater {
               model: page.assignable ? (page.dispatch?.agents ?? ["pi", "claude"]) : []
               delegate: Stamp {
@@ -1798,7 +1798,7 @@ Item {
             Words {
               anchors.verticalCenter: parent.verticalCenter
               role: "button"
-              text: tab.modelData.id === "dialog" ? (Theme.consoleLook && tab.on ? "[floor]" : "floor") + (tab.sessions > 0 ? " " + tab.sessions : "") : (Theme.consoleLook && tab.on ? "[desk]" : "desk")
+              text: tab.modelData.id === "dialog" ? (Theme.consoleLook && tab.on ? "[sessions]" : "sessions") + (tab.sessions > 0 ? " " + tab.sessions : "") : (Theme.consoleLook && tab.on ? "[outline]" : "outline")
               color: tab.on ? Theme.pageInk : Theme.muted
             }
             // A question waiting is the floor's, as the boards count what needs the user.
@@ -1817,7 +1817,7 @@ Item {
             onClicked: { if (tab.on) page.unfold(); else page.view = tab.modelData.id; }
           }
           Accessible.role: Accessible.PageTab
-          Accessible.name: tab.modelData.id === "dialog" ? "floor" : "desk"
+          Accessible.name: tab.modelData.id === "dialog" ? "sessions" : "outline"
         }
       }
       BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
@@ -2343,10 +2343,10 @@ Item {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           spacing: 4
-          PressTab { small: true; kind: "quiet"; text: "‹"; enabled: page.threadIndex < page.threadList.length - 1; onClicked: page.stepRun(-1); Accessible.name: "Older run" }
+          PressTab { small: true; kind: "quiet"; text: "‹"; enabled: page.threadIndex < page.threadList.length - 1; onClicked: page.stepRun(-1); Accessible.name: "Older session" }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: (page.threadList.length - page.threadIndex) + "/" + page.threadList.length; color: Theme.pageInk }
-          PressTab { small: true; kind: "quiet"; text: "›"; enabled: page.threadIndex > 0; onClicked: page.stepRun(1); Accessible.name: "Newer run" }
-          PressTab { objectName: "taskDetailRunsToggle"; small: true; kind: "secondary"; text: page.runsOpen ? "runs ▴" : "runs ▾"; onClicked: page.runsOpen = !page.runsOpen }
+          PressTab { small: true; kind: "quiet"; text: "›"; enabled: page.threadIndex > 0; onClicked: page.stepRun(1); Accessible.name: "Newer session" }
+          PressTab { objectName: "taskDetailRunsToggle"; small: true; kind: "secondary"; text: page.runsOpen ? "sessions ▴" : "sessions ▾"; onClicked: page.runsOpen = !page.runsOpen }
         }
       }
       // Every run, newest first: one picked shows its thread.
@@ -2915,7 +2915,7 @@ Item {
       }
       Text {
         visible: page.assignPick
-        text: "HAND TO:"
+        text: "ASSIGN TO:"
         font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 11
         color: Theme.accent
       }

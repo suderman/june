@@ -115,9 +115,9 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
                 val you = info.optInt("you")
                 val title = when (id) {
                     "now" -> "NOW"
-                    "promised" -> "PROMISED · ${rows.length()}" + if (you > 0) " · $you ON YOU" else ""
+                    "promised" -> "PROMISED · ${rows.length()}" + if (you > 0) " · $you NEEDS YOU" else ""
                     "watching" -> "WATCHING · ${rows.length()}"
-                    else -> "SCHEDULE"
+                    else -> "TIMERS"
                 }
                 val shut = id in folded
                 item(key = id) { SectionRule(title, alert = you > 0, expanded = !shut, onClick = { toggle(id) }) }
@@ -235,7 +235,7 @@ internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Uni
                 }
                 val you = rail.optInt("you")
                 if (you > 0) Text(
-                    "$you " + if (you == 1) "waits on you" else "wait on you", Modifier.padding(start = 6.dp, bottom = 3.dp),
+                    "$you " + if (you == 1) "needs you" else "need you", Modifier.padding(start = 6.dp, bottom = 3.dp),
                     style = p.type.meta.copy(color = p.accent), maxLines = 2,
                 )
             }

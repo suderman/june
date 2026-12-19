@@ -1942,7 +1942,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 		"sec:reviewing", "rev:0",
 	], "the queue is on the desk's open lens, not the floor");
 	const actCollapsed = K.agentsItems(aView, "activity", { openSections: { needs: false, working: false, queued: false, reviewing: false, idle: false, recent: false } });
-	assert.deepEqual(actCollapsed.map(x => x.key), ["sec:needs", "sec:working", "sec:idle", "sec:recent", "sec:reviewing"], "the floor's order: your move, at work, resting, earlier today, then agent review");
+	assert.deepEqual(actCollapsed.map(x => x.key), ["sec:needs", "sec:working", "sec:idle", "sec:recent", "sec:reviewing"], "the floor's order: needs you, at work, resting, earlier today, then agent review");
 	const actItems = K.agentsItems(aView, "activity", { openSections: { needs: true, working: true, queued: true, reviewing: true, idle: false, recent: true } });
 	assert.equal(actItems[K.stepGroup(actItems, 0, 1)].key, "sec:working");
 	assert.equal(actItems[K.stepGroup(actItems, 2, 1)].key, "sec:idle");

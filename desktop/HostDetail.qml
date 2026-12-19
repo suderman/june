@@ -123,7 +123,7 @@ Item {
             PressTab {
               id: deployTab
               anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-              text: "deploy"; small: true
+              text: "start"; small: true
               onClicked: page.deploy(harnessRow.modelData.harness)
             }
             Clanker { id: harnessArt; x: 12; anchors.verticalCenter: parent.verticalCenter; harness: harnessRow.modelData.clanker; size: 26; claws: false }
@@ -155,7 +155,7 @@ Item {
         }
       }
 
-      SectionRule { text: "SESSIONS · " + page.sessions.length }
+      SectionRule { text: "TERMINALS · " + page.sessions.length }
       Words {
         visible: page.sessions.length === 0
         role: "lettering"

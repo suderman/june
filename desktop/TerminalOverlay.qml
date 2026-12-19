@@ -29,7 +29,7 @@ Item {
   // The terminal on show, {host, terminal, link}; the board's first agent when none was chosen.
   property var target: null
   property bool choosing: false
-  // Asking before "Close pane" ends the program and removes its pane.
+  // Asking before "Close terminal" ends the program and removes its pane.
   property bool confirming: false
   property bool closing: false
   // The agent on show by name, for the question.
@@ -353,7 +353,7 @@ Item {
         LineButton {
           objectName: "terminalClosePane"
           svg: overlay.closing ? "" : "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z"
-          label: overlay.closing ? "Closing…" : "Close pane"
+          label: overlay.closing ? "Closing…" : "Close terminal"
           danger: true
           visible: !overlay.editor && ((overlay.pane?.stream?.attached ?? false) || overlay.closing)
           onClicked: if (!overlay.closing) overlay.confirming = true
@@ -677,7 +677,7 @@ Item {
     }
   }
 
-  // "Close pane?", as the phone asks it: a working agent, or one on a task, is named as such.
+  // "Close terminal?", as the phone asks it: a working agent, or one on a task, is named as such.
   Rectangle {
     objectName: "terminalConfirm"
     visible: overlay.confirming
@@ -699,21 +699,21 @@ Item {
         id: question
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20
         spacing: 14
-        Text { text: "Close pane?"; color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 15; font.bold: true }
+        Text { text: "Close terminal?"; color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 15; font.bold: true }
         Text {
           objectName: "terminalConfirmText"
           width: parent.width
           wrapMode: Text.Wrap
           color: "#B8C0D2"; font.family: "CommitMono"; font.pixelSize: 13
           text: overlay.current?.status === "working" || (overlay.current?.task ?? "") !== ""
-            ? overlay.label + " is " + (overlay.current.status === "working" ? "currently working" : "linked to a task") + ". Closing kills its terminal and removes the pane without changing Org task state."
+            ? overlay.label + " is " + (overlay.current.status === "working" ? "currently working" : "linked to a task") + ". Closing ends its terminal without changing the task's state."
             : "End the terminal program and remove " + overlay.label + " from Herdr?"
         }
         Row {
           anchors.right: parent.right
           spacing: 8
           LineButton { objectName: "terminalConfirmCancel"; label: "Cancel"; onClicked: overlay.confirming = false }
-          LineButton { objectName: "terminalConfirmClose"; label: "Close pane"; danger: true; onClicked: overlay.closePane() }
+          LineButton { objectName: "terminalConfirmClose"; label: "Close terminal"; danger: true; onClicked: overlay.closePane() }
         }
       }
     }

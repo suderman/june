@@ -38,7 +38,7 @@ Item {
           x: promisedCount.x + promisedCount.width + 6
           anchors.baseline: promisedCount.baseline
           role: "meta"
-          text: rail.view.you + (rail.view.you === 1 ? " waits on you" : " wait on you")
+          text: rail.view.you + (rail.view.you === 1 ? " needs you" : " need you")
           color: Theme.accent
         }
       }

@@ -1089,7 +1089,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         alpha = kotlin.math.sqrt(agentsWeight)
                                     },
                                 ) { mod ->
-                                    DeskField(floorQuery, { floorQuery = it }, palette, modifier = mod.lensSwipe(floorSwipe, floorQuery.isEmpty(), FloorLenses, floorLens) { floorLens = it }, placeholder = "find a session, clanker or host…") { if (agentsWeight > 0.5f) floorEnter++ }
+                                    DeskField(floorQuery, { floorQuery = it }, palette, modifier = mod.lensSwipe(floorSwipe, floorQuery.isEmpty(), FloorLenses, floorLens) { floorLens = it }, placeholder = "find a terminal, clanker or host…") { if (agentsWeight > 0.5f) floorEnter++ }
                                 }
                                 // The desk's find-or-capture field; its lenses are switched in its masthead.
                                 if (projectsWeight > 0.001f) SheetBarOr(

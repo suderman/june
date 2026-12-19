@@ -72,8 +72,8 @@ export function presence(items, state, page) {
 	const briefs = page && page.briefs ? page.briefs.length : s.background || 0;
 	if (briefs > 0) parts.push(briefs === 1 ? "on 1 thing in the background" : "on " + briefs + " things in the background");
 	const asked = askedOfYou(page);
-	if (asked.length === 1) parts.push("waiting on you about «" + clip(asked[0].title, 32) + "»");
-	else if (asked.length > 1) parts.push("waiting on you about " + asked.length + " things");
+	if (asked.length === 1) parts.push("needs you about «" + clip(asked[0].title, 32) + "»");
+	else if (asked.length > 1) parts.push("needs you about " + asked.length + " things");
 	const following = page && page.following ? page.following.length : s.following || 0;
 	if (parts.length === 0 && following > 0) parts.push(following === 1 ? "keeping an eye on 1 task" : "keeping an eye on " + following + " tasks");
 	else if (following > 0) parts.push("watching " + following);
@@ -120,7 +120,7 @@ export function rail(page, floor, now) {
 	};
 }
 
-const WAITS = { june: "hers to move", user: "waits on you", outside: "waits on something outside" };
+const WAITS = { june: "hers to move", user: "needs you", outside: "waits on something outside" };
 
 /**
  * The page's tabs, each with its rows: a `title`, a `detail` line or two, a `meta` line, a `tone` ("you" for what waits on

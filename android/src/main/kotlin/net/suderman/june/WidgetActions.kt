@@ -232,7 +232,7 @@ class ViewPickerActivity : ComponentActivity() {
                                 startActivity(Intent(this@ViewPickerActivity, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
                                     .setData(android.net.Uri.parse("june://projects")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                                 finish()
-                            }, Modifier.padding(horizontal = 8.dp)) { Text("Open the projects board") }
+                            }, Modifier.padding(horizontal = 8.dp)) { Text("Open the desk") }
                         }
                     }
                 }

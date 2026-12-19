@@ -461,7 +461,7 @@ internal fun TerminalPage(
                     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
                     android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                if (attached && !closing) BarIcon(TrashIcon, "Close pane", palette.fail) { confirmClose = true }
+                if (attached && !closing) BarIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
             }
         }
         if (finding) {
@@ -687,10 +687,10 @@ internal fun TerminalPage(
         val label = here?.let { "${it.name} (${it.detail})" } ?: target.key.removePrefix("herdr:")
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmClose = false },
-            title = { Text("Close pane?") },
+            title = { Text("Close terminal?") },
             text = {
                 Text(
-                    if (busy) "$label is ${if (here?.status == "working") "currently working" else "linked to a task"}. Closing kills its terminal and removes the pane without changing Org task state."
+                    if (busy) "$label is ${if (here?.status == "working") "currently working" else "linked to a task"}. Closing ends its terminal without changing the task's state."
                     else "End the terminal program and remove $label from Herdr?",
                 )
             },
@@ -718,7 +718,7 @@ internal fun TerminalPage(
                             }
                         }
                     },
-                ) { Text("Close pane", color = palette.fail) }
+                ) { Text("Close terminal", color = palette.fail) }
             },
         )
     }
@@ -795,7 +795,7 @@ private fun CopySheet(
             Row(Modifier.fillMaxWidth().background(palette.page).padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Select to copy", Modifier.weight(1f), color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (canKill) {
-                    BarIcon(TrashIcon, "Close pane", palette.fail) { onKill() }
+                    BarIcon(TrashIcon, "Close terminal", palette.fail) { onKill() }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                 }
                 if (kotlin.math.abs(view.fontSp - TerminalView.DEFAULT_SP) > 0.3f) BarIcon(ResetZoomIcon, "Reset zoom", action) { resetZoom() }

@@ -118,7 +118,7 @@ test("the desk's find overrides the lens: what the daemon found, DONE too, then 
 	// What the desk showed goes with a capture, for June to place it.
 	assert.equal(captureWhere(v, agenda), "the desk, agenda lens, 2+ found");
 	assert.equal(captureWhere(deskView(agenda, { query: "zzz", found: { query: "zzz", results: [], more: false } }), agenda), "the desk, agenda lens, nothing found");
-	assert.equal(captureWhere(deskView(agenda, { lens: "tasks", state: "PROG", query: "zzz" }), agenda), "the desk, open lens: PROG", "still looking: nothing said about results");
+	assert.equal(captureWhere(deskView(agenda, { lens: "tasks", state: "PROG", query: "zzz" }), agenda), "the desk, tasks lens: PROG", "still looking: nothing said about results");
 	assert.equal(captureWhere(deskView(agenda, { lens: "projects", area: "work" }), agenda), "the desk, projects lens: work");
 	const week = { ...agenda, days: [{ date: "2026-11-21", entries: [] }, { date: "2026-11-22", entries: [] }] };
 	assert.equal(captureWhere(deskView(week, { day: 1 }), week), "the desk, agenda lens: Sun Nov 22");
@@ -217,7 +217,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(v.idle.map((w) => [w.title, w.link]), [["org", null]], "a blocked worker is a need, not idle; a bare terminal names its directory");
 	assert.deepEqual(v.queued.map((q) => [q.title, q.who, q.when]), [["Steady", "pi on kit", "today 23:30"]]);
 	assert.deepEqual(v.recent.map((r) => [r.title, r.when]), [["Report", "2 h"]]);
-	assert.equal(v.summary, "1 at work · 3 your move · cog out of reach");
+	assert.equal(v.summary, "1 at work · 3 need you · cog out of reach");
 	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "PROG"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
 	assert.deepEqual(v.needs.map((n) => [n.tag, n.mark]), [["ALLOW?", "!"], ["ASKS", "?"], ["REVIEW", "?"]]);
 	assert.equal(v.needs[0].answer, undefined, "only Claude Code's permission prompt is answered from the floor");
@@ -235,7 +235,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	}), "a blocked head has its address; a task's need has none");
 	assert.deepEqual(v.down, ["cog"]);
 	assert.deepEqual(v.crew.hosts.map((h) => [h.host, h.state, h.sessions, h.memText, h.memLevel]), [
-		["kit", "online", "1 working · 1 waiting · 3 sessions", "10.7/31.1 GB", 34],
+		["kit", "online", "1 working · 1 waiting · 3 live", "10.7/31.1 GB", 34],
 		["cog", "asleep · 2 h", "no answer", "", -1],
 	], "the crew sheet's hosts: a blocked session counts as waiting, and a host out of reach says since when");
 	assert.equal(v.crew.title, "HOSTS · 1 UP · 1 OUT OF REACH");
@@ -246,7 +246,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual([v.roster[0].accounts.harness, v.roster[0].accounts.spare], ["claude", "then 1 more account with 15%"], "a clanker's card carries its harness's accounts");
 	assert.deepEqual([v.hosts[0].harnesses[0].accounts.spare, v.hosts[0].harnesses[0].batteryAccount], ["then 1 more account with 15%", "home"], "so does a host's harness, its account named by its label");
 	assert.deepEqual(v.hosts.map((h) => [h.host, h.ok, h.meta, h.error, h.sessions.map((w) => w.key)]), [
-		["kit", true, "1 working · 2 sessions · cpu 15%", "", ["kit|t9", "kit|t2"]],
+		["kit", true, "1 working · 2 terminals · cpu 15%", "", ["kit|t9", "kit|t2"]],
 		["cog", false, "offline", "down", []],
 	], "each host with its sessions; a blocked worker is a need, not one of them");
 	assert.equal(v.hosts[0].loadText, "cpu 15% · 10.7 of 31.1 GB");

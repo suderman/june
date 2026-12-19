@@ -19,7 +19,7 @@ const page = {
 test("the status line says who is waiting on whom", () => {
 	const items = [{ kind: "user", id: "u1", text: "can you check the cache?" }];
 	assert.deepEqual(presence(items, { running: true, queued: 1 }, page), {
-		text: "replying to you · your next message waits its turn · on 1 thing in the background · waiting on you about «Find the warranty» · watching 1",
+		text: "replying to you · your next message waits its turn · on 1 thing in the background · needs you about «Find the warranty» · watching 1",
 		you: true,
 	});
 	assert.equal(presence([], {}, { briefs: [], promised: [], following: page.following }).text, "keeping an eye on 1 task");
