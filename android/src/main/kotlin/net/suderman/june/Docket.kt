@@ -1419,12 +1419,11 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val board = d.optJSONArray("dialog").objects()
     val thread = page?.optJSONArray("thread").objects().ifEmpty { board.map(stand) }
     val said = floorDialog(thread, board, d.optString("ask"), d.optJSONArray("waiting").strings(), stand)
-    // The heading's own :SESSIONS: drawer, above what was said (heading.mjs taskPage gives it as sessionSection).
+    // The heading's own :SESSIONS: drawer, above what was said (heading.mjs taskPage gives it as sessionSection). The
+    // tab over it names and counts them.
     val sessions = page?.optJSONObject("sessionSection")
     val sessionsHead: @Composable () -> Unit = {
         if (sessions != null) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            val n = page?.optJSONArray("sessionLinks")?.length() ?: 0
-            Text(if (p.console) "sessions:" else "SESSIONS" + if (n > 0) " · $n" else "", Modifier.padding(vertical = 6.dp), style = p.type.label.copy(color = p.muted))
             SessionList(sessions, open)
             Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.5.dp).background(p.rule))
         }

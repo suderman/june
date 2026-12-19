@@ -2285,7 +2285,7 @@ Item {
       }
 
       // Sessions: the heading's own :SESSIONS: drawer (heading.mjs taskPage gives it as sessionSection), one button each.
-      SectionRule { visible: page.view === "dialog" && (page.org?.sessionLinks ?? []).length > 0; text: "SESSIONS · " + (page.org?.sessionLinks ?? []).length }
+      // The tab over them names and counts them.
       Repeater {
         model: page.view === "dialog" ? (page.org?.sessionLinks ?? []) : []
         delegate: Item {
