@@ -390,6 +390,20 @@ you forgot to link it. Still link it when you start, so the thread shows its
 session while you work. A heading you write by hand and never change through
 `org-edit todo` gets no link, so change states only through it.
 
+Editing Org on another host over ssh, there is no hc terminal there, so
+`org-edit` links nothing. Stamp your session on your own host and pass the
+link along:
+
+```sh
+ssh bot "ORG_EDIT_SESSION='$(herdr-link stamp)' org-edit todo FILE HEADING LOOK --report 'your line'"
+```
+
+`org-edit todo` and `org-edit session` record that link. Over ssh without
+one, `org-edit todo` warns `no session linked`; treat that as a missed link to
+fix, not noise. Bot runs June and the dispatcher, which write Org files too,
+so editing a file from another host while bot is writing it can leave a
+Syncthing conflict copy. Prefer editing on bot this way.
+
 ```org
 * PROG Fix duplicate webhook delivery
 :PROPERTIES:
