@@ -8,7 +8,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Pushes from the daemon when the agenda changes (src/push.ts), so the widget and reminders refresh within seconds of
+ * Pushes from the daemon when the agenda or the floor changes (src/push.ts), so the widget and reminders refresh within seconds of
  * an edit made elsewhere, not at the next 15-minute refresh. They come through UnifiedPush with the ntfy app as the
  * distributor: June registers with it, it answers with an address on the ntfy server, June gives the daemon that
  * address, and ntfy hands each push to PushReceiver, even while June is closed. Plain broadcasts; no library.
@@ -40,7 +40,7 @@ object Push {
 
     /** Tell the daemon where to push. Blocks. */
     fun sendEndpoint(context: Context, endpoint: String): Boolean =
-        DaemonCall.request(context, JSONObject().put("op", "push").put("endpoint", endpoint))?.optString("type") == "push"
+        DaemonCall.request(context, JSONObject().put("op", "push").put("endpoint", endpoint).put("floor", true))?.optString("type") == "push"
 
     fun ack(context: Context, id: String) {
         context.sendBroadcast(Intent("org.unifiedpush.android.distributor.MESSAGE_ACK").setPackage(DISTRIBUTOR).putExtra("token", token(context)).putExtra("id", id))
@@ -64,9 +64,19 @@ class PushReceiver : BroadcastReceiver() {
                     }
                 }.start()
             }
-            // The agenda changed: fetch it at once.
+            // The agenda changed: fetch it at once. The floor moved: read it for its notification (FloorNotice).
             "org.unifiedpush.android.connector.MESSAGE" -> {
-                AgendaJob.now(context)
+                val body = intent.getByteArrayExtra("bytesMessage")?.toString(Charsets.UTF_8) ?: intent.getStringExtra("message").orEmpty()
+                if (body.trim() == "floor") {
+                    val pending = goAsync()
+                    Thread {
+                        try {
+                            FloorNotice.fetch(context)
+                        } finally {
+                            pending.finish()
+                        }
+                    }.start()
+                } else AgendaJob.now(context)
                 intent.getStringExtra("id")?.let { Push.ack(context, it) }
             }
             "org.unifiedpush.android.connector.UNREGISTERED" -> Push.saveEndpoint(context, null)

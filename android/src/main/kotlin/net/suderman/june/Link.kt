@@ -1250,6 +1250,7 @@ class Link(private val context: Context) {
                         "agents" -> {
                             boardAsks.remove(reply.optString("requestId"))?.let { toast(it) }
                             agents = reply.optJSONObject("agents")
+                            agents?.let { FloorNotice.update(context, it) }
                             agentsRevision = reply.optString("revision")
                             agentsFetchedAt = System.currentTimeMillis()
                             val current = ticket

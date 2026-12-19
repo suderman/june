@@ -4,22 +4,28 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxProvider } from "@earendil-works/pi-ai";
 import { Client } from "../src/protocol.ts";
-import { Pushes } from "../src/push.ts";
+import { floorSignature, Pushes } from "../src/push.ts";
 import { createLogger } from "../src/runtime.ts";
 import { openTestDaemon, tempDir } from "./helpers.ts";
 
-/** Boards as far as pushes see them: a revision that moves, its listeners, and who watches the agenda. */
+type Floor = { workers: { status: string }[]; needs: { level: 1 | 2; kind: "blocked" | "asks" | "review"; task?: string; worker?: { host: string; terminal: string } }[] };
+
+/** Boards as far as pushes see them: revisions that move, their listeners, the floor, and who keeps them fresh. */
 function fakeBoards() {
 	let revision = "r1";
+	let agentsRevision: string | undefined;
+	let floor: Floor = { workers: [], needs: [] };
 	const listeners = new Set<() => void>();
 	const watch = { watching: 0, calls: 0 };
 	return {
 		watch,
 		move(to: string) { revision = to; for (const l of listeners) l(); },
+		floor(to: Floor) { floor = to; agentsRevision = String(Math.random()); for (const l of listeners) l(); },
 		boards: {
-			revisions: () => ({ agenda: revision }),
+			revisions: () => ({ agenda: revision, ...(agentsRevision ? { agents: agentsRevision } : {}) }),
 			onChange: (l: () => void) => { listeners.add(l); return () => listeners.delete(l); },
-			watchAgenda: () => { watch.watching++; watch.calls++; return () => { watch.watching--; }; },
+			subscribe: () => { watch.watching++; watch.calls++; return () => { watch.watching--; }; },
+			agents: async () => ({ revision: agentsRevision ?? "", at: Date.now(), value: floor as never }),
 		},
 	};
 }
@@ -74,4 +80,41 @@ test("only a paired phone sets a push address", async (t) => {
 	const reply = await client.request({ op: "push", requestId: randomUUID(), endpoint: "https://ntfy.example/up1" });
 	assert.equal(reply.type, "error");
 	assert.match(reply.type === "error" ? reply.message : "", /paired phone/);
+});
+
+test("the floor pushes when its counts or waiting permissions and questions change, and says only floor", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const sent: string[] = [];
+	const fake = fakeBoards();
+	const pushes = new Pushes({ file: join(tmp.dir, "push.json"), origin: "https://ntfy.example", boards: fake.boards, log: createLogger({ sink: () => {} }), post: async (_url, init) => { sent.push(String(init.body)); return { ok: true, status: 200 }; }, debounceMs: 20 });
+	t.after(() => pushes.stop());
+	pushes.register("old", "https://ntfy.example/up0");
+	pushes.register("gem", "https://ntfy.example/up1", true);
+	fake.floor({ workers: [{ status: "working" }], needs: [] });
+	await sleep(50);
+	assert.equal(sent.length, 0, "the first floor seen is where it starts");
+	fake.floor({ workers: [{ status: "working" }, { status: "working" }], needs: [] });
+	await sleep(50);
+	assert.deepEqual(sent, ["floor"]);
+	fake.floor({ workers: [{ status: "working" }, { status: "working" }], needs: [] });
+	await sleep(50);
+	assert.deepEqual(sent, ["floor"], "the same floor pushes nothing");
+	fake.floor({ workers: [{ status: "idle" }, { status: "working" }], needs: [{ level: 1, kind: "blocked", worker: { host: "kit", terminal: "t1" } }] });
+	await sleep(50);
+	assert.deepEqual(sent, ["floor", "floor"], "only to the phone that asked for them");
+	// Kept across a restart, with the phone that asked for them.
+	pushes.stop();
+	const again = new Pushes({ file: join(tmp.dir, "push.json"), origin: "https://ntfy.example", boards: fake.boards, log: createLogger({ sink: () => {} }), post: async (url, init) => { sent.push(`${url} ${String(init.body)}`); return { ok: true, status: 200 }; }, debounceMs: 20 });
+	t.after(() => again.stop());
+	fake.floor({ workers: [], needs: [] });
+	await sleep(50);
+	fake.floor({ workers: [{ status: "working" }], needs: [] });
+	await sleep(50);
+	assert.deepEqual(sent.slice(2), ["https://ntfy.example/up1 floor"]);
+});
+
+test("a floor's signature counts work and needs, and names the permissions and questions waiting", () => {
+	const at = floorSignature({ workers: [{ status: "working" }, { status: "idle" }] as never, needs: [{ level: 2, kind: "review", task: "a" }, { level: 2, kind: "asks", task: "b" }, { level: 1, kind: "blocked", worker: { host: "kit", terminal: "t2" } }] });
+	assert.deepEqual(JSON.parse(at), [1, 3, ["kit/t2", "task:b"]]);
 });

@@ -96,7 +96,8 @@ export type Request =
 	/** Settle a resting session: close the terminal of an agent at rest; its saved session stays. Answered with the agents board. */
 	| { op: "settle"; requestId: string; host: string; terminal: string }
 	/** A paired phone's UnifiedPush address on the ntfy server, pushed to when the agenda changes (src/push.ts). */
-	| { op: "push"; requestId: string; endpoint: string }
+	/** FLOOR: the phone also takes floor pushes (its notification, android FloorNotice.kt); older apps leave it out. */
+	| { op: "push"; requestId: string; endpoint: string; floor?: boolean }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
 	/** One task's whole heading by key, for its page (desktop/heading.mjs reads the text); read-only. */

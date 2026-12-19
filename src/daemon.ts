@@ -771,7 +771,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			case "push": {
 				if (local || device === undefined) throw new Error("Push addresses come from a paired phone");
 				if (typeof request.endpoint !== "string") throw new Error("push needs an endpoint");
-				scope.pushes.register(device, request.endpoint);
+				scope.pushes.register(device, request.endpoint, request.floor === true);
 				return send({ type: "push", requestId: request.requestId });
 			}
 			case "task": {

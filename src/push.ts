@@ -4,30 +4,53 @@
 // address here (the `push` request), and when the agenda's revision moves this posts a short message to it, which ntfy
 // hands to June's app even while it is closed (android Push.kt). Only addresses on the configured ntfy server are kept,
 // so a paired device cannot point the daemon elsewhere.
+//
+// The floor pushes too (Jon, 2026-12-18, after T3 Code's live updates): when how many agents are at work, how many
+// things need the user, or which permissions and questions wait changes, it posts "floor", and the phone reads the
+// agents board itself to keep its quiet ongoing notification current (android FloorNotice.kt). A push carries only
+// that word, so no task's words pass through ntfy.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Boards } from "./board.ts";
+import type { Agents, Boards } from "./board.ts";
 import type { Logger } from "./runtime.ts";
 
 type Post = (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 
 export type PushesOptions = {
-	/** Where each device's address is kept: { device: endpoint }. */
+	/** Where each device's address is kept: { device: endpoint }, or { device: { endpoint, floor: true } } for a phone
+	 * that takes floor pushes too. */
 	file: string;
 	/** The ntfy server's origin, from ntfy.url; without one, pushes are off. */
 	origin: string | undefined;
-	boards: Pick<Boards, "onChange" | "revisions" | "watchAgenda">;
+	boards: Pick<Boards, "onChange" | "revisions" | "subscribe" | "agents">;
 	log: Logger;
 	post?: Post;
 	/** How long the agenda must stay unchanged before a push, so a burst of edits sends one. */
 	debounceMs?: number;
 };
 
+/**
+ * What a phone's floor notification shows of the agents board: how many sessions work, how many things need the user,
+ * and which permissions and questions wait (by terminal or task). A push goes when it changes.
+ */
+export function floorSignature(agents: Pick<Agents, "workers" | "needs">): string {
+	const working = agents.workers.filter((w) => w.status === "working").length;
+	const alerts = agents.needs
+		.filter((n) => n.kind === "blocked" || n.kind === "asks")
+		.map((n) => (n.kind === "blocked" && n.worker ? `${n.worker.host}/${n.worker.terminal}` : `task:${n.task ?? ""}`))
+		.sort();
+	return JSON.stringify([working, agents.needs.length, alerts]);
+}
+
 export class Pushes {
 	readonly #o: Required<Omit<PushesOptions, "origin">> & { origin: string | undefined };
 	#endpoints: Record<string, string> = {};
+	/** Devices that asked for floor pushes; an older app reads any push as the agenda's, so it is sent only those. */
+	#floorDevices = new Set<string>();
 	#pushed: string | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	#floor: string | undefined;
+	#floorTimer: ReturnType<typeof setTimeout> | undefined;
 	#unwatch: (() => void) | undefined;
 	readonly #stopListening: () => void;
 
@@ -35,7 +58,12 @@ export class Pushes {
 		this.#o = { post: (url, init) => fetch(url, init), debounceMs: 2_000, ...options };
 		try {
 			const saved = JSON.parse(readFileSync(options.file, "utf8"));
-			for (const [device, endpoint] of Object.entries(saved)) if (typeof endpoint === "string" && this.#allowed(endpoint)) this.#endpoints[device] = endpoint;
+			for (const [device, kept] of Object.entries(saved)) {
+				const endpoint = typeof kept === "string" ? kept : (kept as { endpoint?: unknown })?.endpoint;
+				if (typeof endpoint !== "string" || !this.#allowed(endpoint)) continue;
+				this.#endpoints[device] = endpoint;
+				if ((kept as { floor?: unknown })?.floor === true) this.#floorDevices.add(device);
+			}
 		} catch {}
 		this.#pushed = options.boards.revisions().agenda;
 		this.#stopListening = options.boards.onChange(() => this.#changed());
@@ -43,19 +71,23 @@ export class Pushes {
 	}
 
 	/** DEVICE's push address, from its distributor; refused unless it is on the ntfy server. */
-	register(device: string, endpoint: string): void {
+	register(device: string, endpoint: string, floor = false): void {
 		if (!this.#o.origin) throw new Error("Pushes need ntfy.url in June's config");
 		if (!this.#allowed(endpoint)) throw new Error(`A push address must be on ${this.#o.origin}`);
-		if (this.#endpoints[device] === endpoint) return;
+		if (this.#endpoints[device] === endpoint && this.#floorDevices.has(device) === floor) return;
 		this.#endpoints[device] = endpoint;
+		if (floor) this.#floorDevices.add(device);
+		else this.#floorDevices.delete(device);
 		mkdirSync(dirname(this.#o.file), { recursive: true });
-		writeFileSync(this.#o.file, `${JSON.stringify(this.#endpoints)}\n`);
+		const kept = Object.fromEntries(Object.entries(this.#endpoints).map(([d, e]) => [d, this.#floorDevices.has(d) ? { endpoint: e, floor: true } : e]));
+		writeFileSync(this.#o.file, `${JSON.stringify(kept)}\n`);
 		this.#o.log.info("push_registered", { device });
 		this.#watch();
 	}
 
 	stop(): void {
 		clearTimeout(this.#timer);
+		clearTimeout(this.#floorTimer);
 		this.#stopListening();
 		this.#unwatch?.();
 		this.#unwatch = undefined;
@@ -70,12 +102,38 @@ export class Pushes {
 		}
 	}
 
-	/** While any phone takes pushes, the agenda follows its files even with no board open. */
+	/** While any phone takes pushes, both boards stay fresh even with no board open. */
 	#watch(): void {
-		if (!this.#unwatch && Object.keys(this.#endpoints).length > 0) this.#unwatch = this.#o.boards.watchAgenda();
+		if (!this.#unwatch && Object.keys(this.#endpoints).length > 0) this.#unwatch = this.#o.boards.subscribe();
+	}
+
+	#send(body: string): void {
+		for (const [device, endpoint] of Object.entries(this.#endpoints)) {
+			if (body === "floor" && !this.#floorDevices.has(device)) continue;
+			void this.#o.post(endpoint, { method: "POST", body }).then(
+				(r) => (r.ok ? this.#o.log.info("push_sent", { device, body }) : this.#o.log.warn("push_refused", { device, status: r.status })),
+				(error: Error) => this.#o.log.warn("push_failed", { device, error: error.message }),
+			);
+		}
+	}
+
+	/** The floor's signature moved: push once it has held still for the debounce. */
+	#floorChanged(): void {
+		if (this.#floorDevices.size === 0) return;
+		clearTimeout(this.#floorTimer);
+		this.#floorTimer = setTimeout(() => {
+			void this.#o.boards.agents(60_000).then(({ value }) => {
+				const now = floorSignature(value);
+				if (this.#floor === undefined) { this.#floor = now; return; }
+				if (now === this.#floor) return;
+				this.#floor = now;
+				this.#send("floor");
+			}, () => {});
+		}, this.#o.debounceMs);
 	}
 
 	#changed(): void {
+		if (this.#o.boards.revisions().agents !== undefined) this.#floorChanged();
 		const revision = this.#o.boards.revisions().agenda;
 		if (revision === undefined || revision === this.#pushed || Object.keys(this.#endpoints).length === 0) return;
 		clearTimeout(this.#timer);
@@ -83,12 +141,7 @@ export class Pushes {
 			const now = this.#o.boards.revisions().agenda;
 			if (now === undefined || now === this.#pushed) return;
 			this.#pushed = now;
-			for (const [device, endpoint] of Object.entries(this.#endpoints)) {
-				void this.#o.post(endpoint, { method: "POST", body: "agenda" }).then(
-					(r) => (r.ok ? this.#o.log.info("push_sent", { device }) : this.#o.log.warn("push_refused", { device, status: r.status })),
-					(error: Error) => this.#o.log.warn("push_failed", { device, error: error.message }),
-				);
-			}
+			this.#send("agenda");
 		}, this.#o.debounceMs);
 	}
 }
