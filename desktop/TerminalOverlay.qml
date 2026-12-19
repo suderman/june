@@ -219,8 +219,15 @@ Item {
     const m = /^herdr:([^/]+)\/([a-z]+):/.exec(target?.link ?? "");
     return m ? m[2][0].toUpperCase() + m[2].slice(1) + " · " + m[1] : "Session";
   }
-  // The agent BY places from the one on show in the switcher's order, wrapping round.
+  // The agent BY places from the one on show in the switcher's order, wrapping round; on the Editor tab, cycles hosts.
   function stepAgent(by) {
+    if (editor) {
+      if (hosts.length < 2) return;
+      const cur = activeHost || hosts[0] || "";
+      const at = Math.max(0, hosts.indexOf(cur));
+      switchHost(hosts[(at + by + hosts.length) % hosts.length]);
+      return;
+    }
     if (agents.length === 0) return;
     const at = agents.findIndex(a => Terms.isTarget(a, target));
     choose(agents[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + agents.length) % agents.length]);
@@ -377,11 +384,19 @@ Item {
           icon: "external"
           label: "Open in Emacs"
           visible: overlay.editing !== "" || overlay.editor
-          // The buffer on show's file, at the same path here (~/org syncs), else the link it was asked to show, else
-          // GUI Emacs as it starts.
+          // The buffer on show's file, at the same path here (~/org syncs) or over TRAMP for non-Org files on another
+          // host, else the link it was asked to show, else GUI Emacs as it starts.
           onClicked: {
             const file = overlay.editor ? (overlay.shownBuffer?.file ?? "") : "";
-            if (file !== "") overlay.openLink("external:file:" + file);
+            if (file !== "") {
+              const host = overlay.activeHost || overlay.hosts[0] || "";
+              const local = overlay.shell?.localDevice ?? "";
+              const syncedOrg = /^~\/org(?:\/|$)|^\/home\/[^/]+\/org(?:\/|$)/.test(file);
+              const target = host !== "" && local !== "" && host !== local && !syncedOrg && !file.startsWith("/ssh:")
+                ? "/ssh:" + host + ":" + file
+                : file;
+              overlay.openLink("external:file:" + target);
+            }
             else if (overlay.editing !== "") overlay.openLink("external:" + overlay.editing);
             else overlay.guiEditor();
           }

@@ -438,6 +438,7 @@ ShellRoot {
   property string editLink: ""
   property bool editInWindow: false
   property string editorHost: ""
+  property string localDevice: ""
   readonly property var editorHosts: {
     const out = [];
     const add = h => { if (typeof h === "string" && h !== "" && out.indexOf(h) < 0) out.push(h); };
@@ -1568,6 +1569,7 @@ ShellRoot {
     }
     if (reply.type === "hello") {
       features = Outbox.featuresOf(reply);
+      if (reply.device) localDevice = String(reply.device);
       reconciled = false;
       // Reads the last link never answered, and those asked for before this one, go out again on this one.
       const unread = Object.values(headingAsks).concat(Object.keys(headingWaiting));
