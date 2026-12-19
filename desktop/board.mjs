@@ -155,6 +155,8 @@ export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["LOOK", "IN REVIEW", "lo
 const DESK_LISTS = [["NONE", "NOTES", "note"], LISTS[3], ["AUTO", "QUEUED", "auto"], LISTS[0], LISTS[1], LISTS[2], ["DONE", "DONE THIS WEEK", "done"]];
 /** How many of a state's tasks the open lens shows before "all N ›". */
 const PREVIEW = 3;
+/** How many of what needs the user the agenda shows before "all N ›". */
+const NEEDS_PREVIEW = 5;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
 const AREAS = [["work", "WORK"], ["life", "LIFE"], ["finance", "FINANCE"], ["todo", "TODO.ORG"], ["other", "OTHER"]];
 const COUNT_WORDS = { PROG: "in progress", LOOK: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
@@ -216,8 +218,11 @@ export function deskView(agenda, opts) {
 			const sections = [];
 			// What waits on the user, first, from today (Jon, 2026-12-19): each review and question, kept by its state, not a
 			// date, until it is answered or snoozed; a snoozed one is back on the day its SCHEDULED brings it.
+			// The newest few, so the day stays in view (Jon, 2026-12-19: 46 pushed it pages down); "all N ›" opens the rest
+			// in place, and "fewer" folds them again.
 			const needs = day === 0 ? needsYouRows(agenda, o.agents) : [];
-			if (needs.length > 0) sections.push({ id: "needs", label: `NEEDS YOU · ${needs.length}`, alert: true, more: "", rows: needs });
+			const folds = needs.length > NEEDS_PREVIEW;
+			if (needs.length > 0) sections.push({ id: "needs", label: `NEEDS YOU · ${needs.length}`, alert: true, more: !folds ? "" : o.needsAll ? "fewer" : `all ${needs.length} ›`, pick: folds ? "needs:all" : "", rows: folds && !o.needsAll ? needs.slice(0, NEEDS_PREVIEW) : needs });
 			if (agenda.overdue.length > 0) {
 				const rows = agenda.overdue.map((e) => row(e, agenda, { overdue: true, lead: e.date ? `−${Math.max(1, -daysBetween(agenda.today, e.date))} d` : "" }));
 				sections.push({ id: "overdue", label: `OVERDUE · ${rows.length}`, alert: true, more: "", rows });

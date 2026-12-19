@@ -1166,6 +1166,8 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     var day by nav.int("deskDay")
     var pickState by nav.part("deskState")
     var pickArea by nav.part("deskArea")
+    // Whether the agenda's needs-you list shows all of it, not only the newest few (board.mjs deskView needsAll).
+    var needsAll by remember { mutableStateOf(false) }
     val user = link.agents?.optString("user") ?: ""
     val now = minute()
     val q = query.trim()
@@ -1175,10 +1177,10 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     }
     @Composable
     fun viewFor(lens: String): JSONObject? {
-        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, q, now) {
+        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, q, now, needsAll) {
             val agenda = link.agenda
             val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
-                .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now)
+                .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now).put("needsAll", needsAll)
                 .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
                 .put("trash", link.trashSupported).put("shelf", link.archivedShelf)
             value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
@@ -1233,6 +1235,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             "day" -> day = if (day == value.toInt()) 0 else value.toInt()
             "key" -> pickState = if (pickState == value) "" else value
             "area" -> pickArea = if (pickArea == value) "" else value
+            "needs" -> needsAll = !needsAll
         }
     }
     Column(modifier.clipToBounds()) {

@@ -64,7 +64,7 @@ Item {
 
   readonly property var view: Board.deskView(board.agenda, {
     lens: board.mode, day: board.day, state: board.pickState, area: board.pickArea,
-    query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now(),
+    query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now(), needsAll: board.needsAll,
     archived: board.archived, archive: board.archive, trash: board.trash, shelf: board.shelf
   })
   readonly property var navItems: KeyNav.deskItems(board.view)
@@ -104,8 +104,11 @@ Item {
     setSection(KeyNav.PROJECT_SECTIONS[((i >= 0 ? i : 0) + delta + n) % n]);
   }
   // A rail cell: a day, a state or an area; picking the one picked lets it go (a day goes back to today).
+  // Whether the agenda's needs-you list shows all of it, not only the newest few.
+  property bool needsAll: false
   function pickRail(id) {
     const [kind, value] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+    if (kind === "needs") { needsAll = !needsAll; return; }
     if (kind === "day") { mode = "agenda"; day = day === Number(value) ? 0 : Number(value); }
     else if (kind === "key") { mode = "tasks"; pickState = pickState === value ? "" : value; }
     else if (kind === "area") { mode = "projects"; pickArea = pickArea === value ? "" : value; }

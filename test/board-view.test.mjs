@@ -62,6 +62,14 @@ test("the desk's agenda starts today with what needs you: reviews and questions 
 	assert.ok(v.sections[0].alert);
 	assert.deepEqual(deskView(agenda, { agents, day: 1 }).sections.map((s) => s.id), ["day|2026-12-20"], "only from today");
 	assert.equal(deskView(agenda, { agents: null }).sections[0].rows.length, 5, "without the agents board, every review and question");
+	assert.deepEqual([v.sections[0].more, v.sections[0].pick], ["", ""], "a short list has nothing to fold");
+	// A long one shows the newest five and opens the rest in place.
+	for (let i = 0; i < 6; i++) agenda.tasks[`more${i}`] = task(`more${i}`, { state: "LOOK" });
+	const long = deskView(agenda, { agents });
+	assert.deepEqual([long.sections[0].label, long.sections[0].rows.length, long.sections[0].more, long.sections[0].pick], ["NEEDS YOU · 9", 5, "all 9 ›", "needs:all"]);
+	assert.equal(long.sections[0].rows[0].task, "fresh", "newest first");
+	const all = deskView(agenda, { agents, needsAll: true });
+	assert.deepEqual([all.sections[0].rows.length, all.sections[0].more], [9, "fewer"]);
 });
 
 test("the desk's agenda reads as overdue, then a section for every day of the week from the one picked, in plain words", () => {
