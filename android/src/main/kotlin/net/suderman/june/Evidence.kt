@@ -81,12 +81,59 @@ internal fun EvidenceOverlay(ref: JSONObject, attachments: Attachments, decision
     }
 }
 
+/**
+ * Recall evidence body rendered inside either the modal EvidenceOverlay or a taskbar MediaSheet window.
+ */
+@Composable
+internal fun EvidenceSheetBody(
+    path: String,
+    attachments: Attachments,
+    decisions: Decisions,
+    modifier: Modifier = Modifier,
+    onLoaded: (title: String, source: String) -> Unit = { _, _ -> },
+) {
+    val page by produceState<JSONObject?>(null, path, attachments) {
+        val evidence = attachments.bytes(path)?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
+        value = if (evidence == null) JSONObject() else runCatching {
+            val now = System.currentTimeMillis()
+            val header = JSONObject(decisions.call("evidence.evidenceHeader", evidence, now))
+            JSONObject()
+                .put("look", JSONObject(decisions.call("evidence.evidenceLook", evidence.optString("source"))))
+                .put("header", header)
+                .put("rows", JSONArray(decisions.call("evidence.evidenceRows", evidence, now)))
+                .put("fields", JSONArray(decisions.call("evidence.evidenceFields", evidence)))
+                .put("evidence", evidence)
+        }.getOrDefault(JSONObject())
+    }
+    LaunchedEffect(page) {
+        val p = page ?: return@LaunchedEffect
+        if (p.has("header")) {
+            val title = p.optJSONObject("header")?.optString("title").orEmpty()
+            val source = p.optJSONObject("evidence")?.optString("source").orEmpty()
+            onLoaded(title, source)
+        }
+    }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val p = page
+        when {
+            p == null -> Text("loading…", color = Color.White, fontSize = 16.sp)
+            !p.has("look") -> Text(
+                "June could not read this evidence. Recall may have rebuilt that day since she cited it.",
+                color = Color.White,
+                fontSize = 16.sp,
+                modifier = Modifier.padding(24.dp),
+            )
+            else -> EvidencePage(p, full = true)
+        }
+    }
+}
+
 internal val evidenceClient by lazy { okhttp3.OkHttpClient() }
 
 private fun hex(value: String, fallback: Color = Color.Black): Color = runCatching { Color(android.graphics.Color.parseColor(value)) }.getOrDefault(fallback)
 
 @Composable
-private fun EvidencePage(page: JSONObject) {
+private fun EvidencePage(page: JSONObject, full: Boolean = false) {
     val look = page.getJSONObject("look")
     val header = page.getJSONObject("header")
     val evidence = page.getJSONObject("evidence")
@@ -98,11 +145,14 @@ private fun EvidencePage(page: JSONObject) {
     val bubbles = look.optBoolean("bubbles")
     val radius = look.optInt("radius", 12).dp
     val base = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
+    val boxShape = if (full) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp)
+    val headerShape = if (full) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
     Column(
-        Modifier.fillMaxWidth().widthIn(max = 560.dp).background(hex(look.optString("ground"), Color.White), RoundedCornerShape(12.dp))
+        (if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().widthIn(max = 560.dp))
+            .background(hex(look.optString("ground"), Color.White), boxShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Column(Modifier.fillMaxWidth().background(hex(look.optString("header"), Color.White), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(Modifier.fillMaxWidth().background(hex(look.optString("header"), Color.White), headerShape).padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(header.optString("title"), style = base.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = hex(look.optString("headerInk"))), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(header.optString("meta"), style = base.copy(fontSize = 12.sp, color = hex(look.optString("headerMeta"))), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

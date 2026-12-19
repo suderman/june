@@ -257,12 +257,12 @@ ShellRoot {
     if (outside) url = url.slice(Strip.EXTERNAL.length);
     const kind = Strip.linkKind(url);
     if (kind === "web") return Qt.openUrlExternally(url);
-    // Recall evidence June cites opens as its source shows it, over the window it was clicked in (EvidenceView.qml).
+    // Recall evidence June cites opens as a taskbar window in the window it was clicked in (MediaSheet.qml / EvidenceView.qml).
     const cited = Evidence.evidenceOf(url);
     if (!outside && cited !== null && root.evidence !== "") {
-      const item = { kind: "evidence", url: Evidence.evidenceUrl(root.evidence, cited), name: "" };
-      if (inWindow === true) stripWindow.showPreview(item);
-      else { preview.show(item); if (!shown && !windowShown) show(); }
+      const item = { kind: "evidence", url: Evidence.evidenceUrl(root.evidence, cited), name: "Recall" };
+      if (inWindow === true) stripWindow.showMedia(item, column);
+      else { overlayTasks.openMedia(item, column); if (!shown && !windowShown) show(); }
       return false;
     }
     if (!outside && kind === "herdr" && embeddedTerminal) {

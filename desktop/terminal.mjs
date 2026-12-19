@@ -202,6 +202,13 @@ export function juneOscReader() {
 					const host = at ? at[1] : "";
 					const path = decode(at ? at[2] : payload);
 					if (path) events.push({ kind: "preview", host, path });
+				} else if (text.startsWith("evidence;")) {
+					const m = /^evidence;(\d{1,9});(.+)$/.exec(text);
+					if (m) {
+						const line = Number(m[1]);
+						const path = decode(m[2]);
+						if (line > 0 && path) events.push({ kind: "evidence", line, path });
+					}
 				}
 				continue;
 			}

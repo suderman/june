@@ -3,6 +3,7 @@
 // and Preview.qml's zoom/pan/coast and PDF paging mechanics.
 import QtQuick
 import "Code.mjs" as Code
+import "evidence.mjs" as Evidence
 import "keys.mjs" as KeyNav
 import "scroll.mjs" as Scroll
 
@@ -30,11 +31,17 @@ Item {
   property var set: []
   property int at: 0
   property var what: null
+  property var evidence: null
   readonly property bool stepping: set.length > 1
   readonly property string kind: what ? (what.kind ?? "picture") : "picture"
-  readonly property string title: what?.name ?? "Media"
+  readonly property string evidenceSource: evidence?.source ?? ""
+  readonly property var evidenceLook: kind === "evidence" ? Evidence.evidenceLook(evidenceSource) : null
+  readonly property string title: kind === "evidence"
+    ? (evidence ? (Evidence.evidenceHeader(evidence, Date.now()).title || "Recall") : (what?.name || "Recall"))
+    : (what?.name ?? "Media")
   readonly property string thumbUrl: kind === "picture" ? (what?.url ?? "") : kind === "pdf" && pages > 0 ? (what?.url ?? "") + "/page/1" : ""
-  readonly property string kindLabel: kind === "picture" ? "image" : kind === "pdf" ? "pdf" : kind === "video" ? "video" : kind === "audio" ? "audio" : kind === "text" ? "text" : "file"
+  readonly property string kindLabel: kind === "evidence" ? (evidenceSource || "recall")
+    : kind === "picture" ? "image" : kind === "pdf" ? "pdf" : kind === "video" ? "video" : kind === "audio" ? "audio" : kind === "text" ? "text" : "file"
 
   property int pages: -1
   property int pageNo: 1
@@ -73,9 +80,11 @@ Item {
   onItemChanged: if (item) loadItem(item)
 
   function look(entry) {
-    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; fit();
+    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; fit();
     if (!entry) return;
-    if (kind === "artifact") { words = entry.text ?? ""; lit = entry.lines ?? null; }
+    if (kind === "evidence") {
+      ask(entry.url, text => { try { evidence = JSON.parse(text); } catch (e) { failed = true; } }, () => { failed = true; });
+    } else if (kind === "artifact") { words = entry.text ?? ""; lit = entry.lines ?? null; }
     else if (kind === "text") {
       ask(entry.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
       ask(entry.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
@@ -92,14 +101,17 @@ Item {
     wordsFlick.contentY = Math.max(0, Math.min(maxY, wordsFlick.contentY + dy));
   }
   function scrollStep(delta) {
-    if (kind === "text" || kind === "artifact") scrollBy(delta * 84);
+    if (kind === "evidence") evidenceView.scrollBy(delta * 84);
+    else if (kind === "text" || kind === "artifact") scrollBy(delta * 84);
     else if (delta > 0) next(); else previous();
   }
   function scrollPage(delta) {
-    if (kind === "text" || kind === "artifact") scrollBy(delta * Math.max(160, wordsFlick.height * 0.85));
+    if (kind === "evidence") evidenceView.scrollBy(delta * Math.max(160, evidenceView.height * 0.85));
+    else if (kind === "text" || kind === "artifact") scrollBy(delta * Math.max(160, wordsFlick.height * 0.85));
     else if (delta > 0) next(); else previous();
   }
   function toggleBottomTop() {
+    if (kind === "evidence") { evidenceView.toggleBottomTop(); return; }
     if (kind !== "text" && kind !== "artifact") return;
     const maxY = Math.max(0, wordsFlick.contentHeight - wordsFlick.height);
     wordsFlick.contentY = wordsFlick.contentY >= maxY - 8 ? 0 : maxY;
@@ -110,6 +122,10 @@ Item {
 
   function handleKey(ev) {
     if (!ev || ev.ctrl || ev.alt || ev.meta) return false;
+    if ((kind === "video" || kind === "audio") && playerLoader.item && (ev.key === "Space" || ev.text === " ")) {
+      playerLoader.item.togglePlay();
+      return true;
+    }
     const res = KeyNav.dispatchNormalKey(ev, { previewOpen: true, previewZoomed: zoom > 1 });
     if (!res) return false;
     switch (res.action) {
@@ -117,8 +133,14 @@ Item {
       if (ev.key === "Escape" && sheet) sheet.minimize();
       else if (sheet) sheet.dismissed();
       return true;
-    case "previewPrev": if (paging || stepping) previous(); return true;
-    case "previewNext": if (paging || stepping) next(); return true;
+    case "previewPrev":
+      if ((kind === "video" || kind === "audio") && playerLoader.item) playerLoader.item.seekBy(-5000);
+      else if (paging || stepping) previous();
+      return true;
+    case "previewNext":
+      if ((kind === "video" || kind === "audio") && playerLoader.item) playerLoader.item.seekBy(5000);
+      else if (paging || stepping) next();
+      return true;
     case "previewScroll": scrollStep(res.delta); return true;
     case "previewPage": scrollPage(res.delta); return true;
     case "previewBottomTop": toggleBottomTop(); return true;
@@ -126,7 +148,7 @@ Item {
     case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
     case "previewFit": fit(); return true;
     case "previewCopy": if (what?.text) copyText(what.text); return true;
-    case "previewExternal": if (what?.url) external(what.url); return true;
+    case "previewExternal": if (kind !== "evidence" && kind !== "artifact" && what?.url) external(what.url); return true;
     }
     return false;
   }
@@ -178,7 +200,7 @@ Item {
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
         TaskTool { visible: page.zoom > 1.01; width: 32; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
-        TaskTool { visible: (page.what?.url ?? "") !== ""; width: 32; symbol: "↗"; label: "Open in browser"; onClicked: page.external(page.what.url) }
+        TaskTool { visible: page.kind !== "evidence" && page.kind !== "artifact" && (page.what?.url ?? "") !== ""; width: 32; symbol: "↗"; label: "Open in browser"; onClicked: page.external(page.what.url) }
         TaskTool { label: "Dismiss"; symbol: "×"; onClicked: if (page.sheet) page.sheet.dismissed() }
       }
       TaskTool {
@@ -214,7 +236,7 @@ Item {
       Item {
         id: stage
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: page.kind === "evidence" ? 0 : 12
 
         Rectangle {
           anchors.centerIn: picture
@@ -267,10 +289,33 @@ Item {
           }
         }
 
+        EvidenceView {
+          id: evidenceView
+          objectName: "mediaEvidence"
+          anchors.fill: parent
+          radius: 0
+          visible: page.kind === "evidence" && page.evidence !== null
+          evidence: page.evidence
+        }
+
+        Loader {
+          id: playerLoader
+          objectName: "mediaPlayer"
+          anchors.fill: parent
+          active: (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
+          source: "VideoPlayer.qml"
+          onLoaded: {
+            item.source = Qt.binding(() => page.what?.url ?? "");
+            item.audioOnly = Qt.binding(() => page.kind === "audio");
+            item.active = Qt.binding(() => page.visible && !(page.sheet?.minimized ?? false));
+            item.external.connect(url => page.external(url));
+          }
+        }
+
         Column {
           anchors.centerIn: parent
           readonly property bool plays: page.kind === "video" || page.kind === "audio"
-          visible: page.kind === "file" || plays
+          visible: page.kind === "file" || (plays && playerLoader.status === Loader.Error)
           spacing: 14
           Rectangle {
             objectName: "mediaPlayCard"
@@ -291,14 +336,15 @@ Item {
         objectName: "mediaStatus"
         anchors.centerIn: parent
         readonly property bool loading: (page.kind === "picture" || (page.kind === "pdf" && page.pages > 0)) ? picture.status !== Image.Ready && picture.status !== Image.Error
-          : page.kind === "pdf" ? page.pages < 0 : page.kind === "text" && page.words === "" && !page.failed
+          : page.kind === "pdf" ? page.pages < 0 : page.kind === "evidence" ? page.evidence === null && !page.failed : page.kind === "text" && page.words === "" && !page.failed
         readonly property bool broken: (page.kind === "picture" || (page.kind === "pdf" && page.pages > 0)) ? picture.status === Image.Error
-          : page.kind === "pdf" ? page.pages === 0 : page.kind === "text" && page.failed
+          : page.kind === "pdf" ? page.pages === 0 : (page.kind === "text" || page.kind === "evidence") && page.failed
         visible: loading || broken
         width: Math.min(implicitWidth, parent.width - 32)
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
         text: loading ? "loading…"
+          : page.kind === "evidence" ? "June could not read this evidence. Recall may have rebuilt that day since she cited it."
           : page.kind === "pdf" && page.pages === 0 ? "Its pages could not be read here. Open it in the browser instead."
           : "It could not be loaded. The file may be gone or outside June's media folders."
         font.family: Theme.caption; font.pixelSize: 15; color: "#d7dbe3"

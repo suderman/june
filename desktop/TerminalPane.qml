@@ -9,6 +9,7 @@ import JuneTerminal
 import "terminal.mjs" as Terms
 import "keys.mjs" as KeyNav
 import "board.mjs" as Board
+import "evidence.mjs" as Evidence
 
 Item {
   id: pane
@@ -76,6 +77,7 @@ Item {
   property string mediaBase: ""
   property string mediaHost: ""
   property string mediaDir: ""
+  property string evidenceBase: ""
   property string putAway: ""
   readonly property bool showingSaid: composing && said.key !== "" && said.key !== putAway && mediaBase !== ""
   signal previewMedia(var item)
@@ -313,6 +315,11 @@ Item {
       const name = path.slice(path.lastIndexOf("/") + 1);
       const from = host || stream.attachedHost || pane.mediaHost;
       pane.previewMedia(Board.mediaPreview({ path, kind, name }, Board.mediaUrl(pane.mediaBase, from, path)));
+    }
+    onEvidence: (line, path) => {
+      if (pane.evidenceBase === "") return;
+      const url = Evidence.evidenceUrl(pane.evidenceBase, { line, path });
+      if (url !== "") pane.previewMedia({ kind: "evidence", url, name: "Recall" });
     }
   }
 

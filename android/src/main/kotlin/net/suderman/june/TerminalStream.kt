@@ -178,6 +178,7 @@ class TerminalStream(
                     for (ev in events) when (ev) {
                         is OscEvent.Leave -> main.post { if (socket === webSocket) onLeave?.invoke() }
                         is OscEvent.Preview -> main.post { if (socket === webSocket) onPreview?.invoke(ev.path, ev.host) }
+                        is OscEvent.Evidence -> main.post { if (socket === webSocket) onEvidence?.invoke(ev.line, ev.path) }
                     }
                     val replies = view.feed(out)
                     if (replies.isNotEmpty()) send(replies, true)
@@ -313,12 +314,15 @@ class TerminalStream(
     var onLeave: (() -> Unit)? = null
     /** Media opened in June's terminal Emacs (june-preview in org/links/june-links.el): open a media window in the taskbar. */
     var onPreview: ((path: String, host: String) -> Unit)? = null
+    /** Recall evidence opened in June's terminal Emacs: open an evidence window in the taskbar. */
+    var onEvidence: ((line: Int, path: String) -> Unit)? = null
     // Private OSC 6973 scanner; the feeder thread's alone.
     private val oscScanner = OscScanner()
 
     sealed interface OscEvent {
         data object Leave : OscEvent
         data class Preview(val path: String, val host: String) : OscEvent
+        data class Evidence(val line: Int, val path: String) : OscEvent
     }
 
     /** Stateful scanner for ESC ] 6973 ; <cmd> (BEL | ESC \) across arbitrary frame splits. */
@@ -364,6 +368,12 @@ class TerminalStream(
 
         private fun parseCommand(text: String): OscEvent? {
             if (text == "leave") return OscEvent.Leave
+            if (text.startsWith("evidence;")) {
+                val m = Regex("^evidence;(\\d{1,9});(.+)$").matchEntire(text) ?: return null
+                val line = m.groupValues[1].toIntOrNull() ?: return null
+                val path = decodePercent(m.groupValues[2])
+                return if (line > 0 && path.isNotEmpty()) OscEvent.Evidence(line, path) else null
+            }
             if (!text.startsWith("preview;")) return null
             val payload = text.removePrefix("preview;")
             val hostMatch = Regex("^@([\\w.-]{1,64}):(.+)$").matchEntire(payload)

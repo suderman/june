@@ -363,6 +363,11 @@ internal fun TerminalPage(
                 else if (media != null) viewing = listOf(item) to 0
             }
         }
+        stream.onEvidence = { line, path ->
+            val item = Previewing("evidence", "evidence/$line/${android.net.Uri.encode(path)}", "Recall")
+            view.hideKeyboard()
+            showInTaskbar?.invoke(listOf(item), 0)
+        }
     }
     val folder by androidx.compose.runtime.rememberUpdatedState(here?.worker?.optString("cwd").orEmpty())
     val tapScope = androidx.compose.runtime.rememberCoroutineScope()

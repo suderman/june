@@ -2185,6 +2185,9 @@ test("juneOscReader parses leave and preview OSC 6973 commands across chunk spli
 	assert.deepEqual(read(enc("\x1b]6973;preview;@kit:%2Fhome%2Fjon%2FPictures%2Fa.jpg\x1b\\")), [
 		{ kind: "preview", host: "kit", path: "/home/jon/Pictures/a.jpg" },
 	]);
+	assert.deepEqual(read(enc("\x1b]6973;evidence;42;%2Fhome%2Fjon%2F.local%2Fshare%2Frecall%2Ftelegram%2Fdata%2Fnormalized%2F2026%2F2026-12-18.jsonl\x07")), [
+		{ kind: "evidence", line: 42, path: "/home/jon/.local/share/recall/telegram/data/normalized/2026/2026-12-18.jsonl" },
+	]);
 });
 
 test("the terminal's heads follow the latest-first picker and keep the floor's marks", async () => {

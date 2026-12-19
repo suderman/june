@@ -276,7 +276,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         Links.Handler(context, leave, link::openMoment) { url ->
             linkScope.launch {
                 val cited = if (link.evidencePath != null) decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("evidence.evidenceOf", url) + "]").optJSONObject(0) }.getOrNull() } else null
-                if (cited != null) { evidenceRef = cited; return@launch }
+                if (cited != null) {
+                    if (boardsShown[0]) {
+                        taskbar.openMedia(listOf(Previewing("evidence", "evidence/${cited.optInt("line")}/${android.net.Uri.encode(cited.optString("path"))}", "Recall")), 0)
+                    } else {
+                        evidenceRef = cited
+                    }
+                    return@launch
+                }
                 val tasks = org.json.JSONObject()
                 for (board in listOf(link.agenda, link.agents)) board?.optJSONObject("tasks")?.let { t -> t.keys().forEach { k -> tasks.put(k, t.get(k)) } }
                 val key = decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("strip.taskKeyOfLink", url, tasks) + "]").optString(0) }.getOrNull() }.orEmpty()

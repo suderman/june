@@ -219,12 +219,25 @@ Item {
       evidence: preview.evidence
     }
 
+    Loader {
+      id: playerLoader
+      anchors.fill: parent
+      active: (preview.kind === "video" || preview.kind === "audio") && (preview.what?.url ?? "") !== ""
+      source: "VideoPlayer.qml"
+      onLoaded: {
+        item.source = Qt.binding(() => preview.what?.url ?? "");
+        item.audioOnly = Qt.binding(() => preview.kind === "audio");
+        item.active = Qt.binding(() => preview.open);
+        item.external.connect(url => preview.external(url));
+      }
+    }
+
     // Any other file: its page, folded at the corner, and that there is nothing to show of it here. A video or a
-    // recording (a task's media; the desktop's Qt has no player) plays in the browser, from its card or the button.
+    // recording falls back to opening in the browser if QtMultimedia is absent.
     Column {
       anchors.centerIn: parent
       readonly property bool plays: preview.kind === "video" || preview.kind === "audio"
-      visible: preview.kind === "file" || plays
+      visible: preview.kind === "file" || (plays && playerLoader.status === Loader.Error)
       spacing: 14
       Rectangle {
         objectName: "playCard"

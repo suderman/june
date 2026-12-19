@@ -67,11 +67,15 @@ internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
     var at by mutableIntStateOf(start.coerceIn(0, (set.size - 1).coerceAtLeast(0)))
     val current get() = set[at.coerceIn(0, (set.size - 1).coerceAtLeast(0))]
     var page by mutableIntStateOf(1)
+    var titleOverride by mutableStateOf("")
+    var sourceOverride by mutableStateOf("")
 
     fun step(by: Int) {
         if (set.size <= 1) return
         at = (at + by + set.size) % set.size
         page = 1
+        titleOverride = ""
+        sourceOverride = ""
     }
 }
 
@@ -306,8 +310,9 @@ internal fun TaskbarButton(label: String, glyph: String, action: () -> Unit) {
 }
 
 @Composable
-private fun MediaChipBadge(item: Previewing, attachments: Attachments?) {
+private fun MediaChipBadge(window: MediaWindow, attachments: Attachments?) {
     val p = LocalPalette.current
+    val item = window.current
     val thumb by produceState<ImageBitmap?>(null, item.path, item.kind, attachments) {
         value = when {
             attachments == null -> null
@@ -317,13 +322,26 @@ private fun MediaChipBadge(item: Previewing, attachments: Attachments?) {
         }
     }
     val shape = p.corner(4.dp)
+    val bg = if (item.kind == "evidence") when (window.sourceOverride) {
+        "telegram" -> Color(0xFF2A6F4E)
+        "imessage", "messages" -> Color(0xFF1F6FEB)
+        "slack" -> Color(0xFF611F69)
+        "email" -> Color(0xFF4A5568)
+        else -> Color(0xFF2A6F4E)
+    } else Color(0xFF1B1E2B)
     Box(
-        Modifier.size(24.dp).clip(shape).background(Color(0xFF1B1E2B)).border(1.dp, p.rule, shape),
+        Modifier.size(24.dp).clip(shape).background(bg).border(1.dp, p.rule, shape),
         contentAlignment = Alignment.Center,
     ) {
         if (thumb != null) Image(thumb!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(
             when (item.kind) {
+                "evidence" -> when (window.sourceOverride) {
+                    "email" -> "✉"
+                    "calendar" -> "◫"
+                    "slack" -> "#"
+                    else -> "◈"
+                }
                 "pdf" -> "P"
                 "video" -> "▶"
                 "audio" -> "♪"
@@ -368,8 +386,9 @@ private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, attachment
         }.padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (media != null) {
-                MediaChipBadge(media.current, attachments)
-                Text(media.current.name, style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                MediaChipBadge(media, attachments)
+                val label = if (media.current.kind == "evidence") media.titleOverride.ifEmpty { media.current.name } else media.current.name
+                Text(label, style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             } else {
                 StateKey(state)
                 Text(task?.optString("title") ?: "Task unavailable", style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -497,8 +516,8 @@ internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chi
 internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val attachments = remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.keepPictures) {
-        link.pictureStamp?.let { Attachments(context, mediaClient, it, link.attachedPath, link.keepPictures, media = link.mediaPath) }
+    val attachments = remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.evidencePath, link.keepPictures) {
+        link.pictureStamp?.let { Attachments(context, mediaClient, it, link.attachedPath, link.keepPictures, media = link.mediaPath, evidence = link.evidencePath) }
     }
     val saved = rememberSaveableStateHolder()
     val strip = rememberLazyListState()
@@ -662,7 +681,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
                             val mediaWindow = ticket.media
                             if (mediaWindow != null) {
-                                MediaSheet(mediaWindow, attachments, taskbar) { dismiss(ticket) }
+                                MediaSheet(mediaWindow, attachments, taskbar, decisions) { dismiss(ticket) }
                             } else {
                                 TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
                                     home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)

@@ -221,6 +221,7 @@ QtObject {
       for (const ev of events) {
         if (ev.kind === "leave") Qt.callLater(stream.leave);
         else if (ev.kind === "preview") Qt.callLater(() => stream.preview(ev.path, ev.host));
+        else if (ev.kind === "evidence") Qt.callLater(() => stream.evidence(ev.line, ev.path));
       }
     }
   }
@@ -237,6 +238,7 @@ QtObject {
   // ignores: `leave` goes back to the task sheet; `preview;<path>` opens a media window in the upper taskbar.
   signal leave()
   signal preview(string path, string host)
+  signal evidence(int line, string path)
   property var oscReader: Terms.juneOscReader()
   onRunningChanged: if (!running) oscReader = Terms.juneOscReader()
 

@@ -25,6 +25,7 @@
 
 (defvar org-protocol-protocol-alist)
 (declare-function android-browse-url "term/android-win" (url &optional send))
+(declare-function json-encode "json" (object))
 
 (defgroup june-links nil "Open file links from June." :group 'org-link)
 
@@ -226,14 +227,112 @@ Without PATH, use the file at point in Dired or Org, or prompt."
     (message "Previewing %s in June" (file-name-nondirectory target))
     t))
 
+(defcustom june-remote-hosts '("kit" "cog" "bot")
+  "Hosts checked over SSH when an Org file link is missing on this machine.
+Link descriptions like \"kit: Mobile\" and the heading's :HOST: property
+are tried first."
+  :type '(repeat string)
+  :group 'june-links)
+
+(defconst june-evidence-re
+  "\\.local/share/recall/[^/]+/data/normalized/[0-9]\\{4\\}/[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}\\.jsonl\\'"
+  "Normalized Recall export path that June previews as evidence.")
+
+(defun june-evidence-link-p (path line)
+  "Non-nil when PATH and numeric LINE cite a Recall evidence message."
+  (and (stringp path)
+       (integerp line) (> line 0)
+       (string-match-p june-evidence-re (expand-file-name path))
+       t))
+
+(defun june-evidence-sequence (path line)
+  "Return the private OSC 6973 sequence that previews Recall evidence in June."
+  (require 'url-util)
+  (let ((encoded (url-hexify-string
+                  (encode-coding-string (expand-file-name path) 'utf-8))))
+    (format "\e]6973;evidence;%d;%s\a" line encoded)))
+
+(defun june--local-hostname ()
+  "Short hostname of this machine."
+  (car (split-string (system-name) "\\.")))
+
+(defun june--link-host-hints ()
+  "Return candidate remote host names hinted by the Org link or heading at point."
+  (let (hints)
+    (when (derived-mode-p 'org-mode)
+      (let ((ctx (ignore-errors (org-element-context))))
+        (when (eq (car-safe ctx) 'link)
+          (let ((cbeg (org-element-property :contents-begin ctx))
+                (cend (org-element-property :contents-end ctx)))
+            (when (and cbeg cend (< cbeg cend))
+              (let ((desc (string-trim (buffer-substring-no-properties cbeg cend))))
+                (when (string-match "\\`\\([a-z0-9-]+\\):" desc)
+                  (push (match-string 1 desc) hints)))))))
+      (let ((prop (ignore-errors (org-entry-get nil "HOST" t))))
+        (when (and (stringp prop) (string-match-p "\\`[a-z0-9-]+\\'" prop))
+          (push prop hints))))
+    (let ((self (june--local-hostname))
+          (out nil))
+      (dolist (h (append (nreverse hints) june-remote-hosts))
+        (when (and (stringp h) (not (string-empty-p h))
+                   (not (equal h self))
+                   (not (member h out)))
+          (push h out)))
+      (nreverse out))))
+
+(defun june--remote-file-exists-p (host path)
+  "Return non-nil when PATH exists on HOST via non-interactive SSH."
+  (and (executable-find "ssh")
+       (eq 0 (call-process
+              "ssh" nil nil nil
+              "-o" "BatchMode=yes"
+              "-o" "ConnectTimeout=2"
+              "-o" "ControlMaster=auto"
+              "-o" "ControlPersist=60"
+              "-o" (format "ControlPath=%s"
+                           (expand-file-name "ssh-june-%%r@%%h:%%p"
+                                             temporary-file-directory))
+              host
+              (format "test -e %s" (shell-quote-argument path))))))
+
+(defun june--resolve-remote-file (path)
+  "When local PATH is missing here, return a TRAMP path on a host that has it."
+  (when (and (stringp path)
+             (not (string-empty-p path))
+             (not (file-remote-p path)))
+    (let ((expanded (expand-file-name path)))
+      (unless (file-exists-p expanded)
+        (catch 'found
+          (dolist (host (june--link-host-hints))
+            (when (june--remote-file-exists-p host expanded)
+              (throw 'found (format "/ssh:%s:%s" host expanded)))))))))
+
 (defun june--org-open-file-preview (orig-fn path &optional in-emacs line search)
-  "Route media file links in June's terminal frame to June's taskbar preview."
-  (if (and (frame-parameter nil 'june-terminal)
+  "Route media, Recall evidence, and remote files opened from Org."
+  (let ((num-line (cond ((integerp line) line)
+                        ((and (stringp line) (string-match-p "\\`[0-9]+\\'" line))
+                         (string-to-number line)))))
+    (cond
+     ((and (frame-parameter nil 'june-terminal)
+           (not (memq in-emacs '(emacs system)))
+           (not (equal in-emacs '(4)))
+           (june-evidence-link-p path num-line))
+      (send-string-to-terminal (june-evidence-sequence path num-line))
+      (message "Previewing Recall evidence in June")
+      t)
+     ((and (frame-parameter nil 'june-terminal)
            (not (memq in-emacs '(emacs system)))
            (not (equal in-emacs '(4)))
            (june-preview-media-p path))
-      (june-preview path)
-    (funcall orig-fn path in-emacs line search)))
+      (june-preview path))
+     (t
+      (let ((remote (and (not (equal in-emacs '(4)))
+                         (june--resolve-remote-file path))))
+        (if remote
+            (progn
+              (message "Opening %s via %s" (file-name-nondirectory path) remote)
+              (funcall orig-fn remote in-emacs line search))
+          (funcall orig-fn path in-emacs line search)))))))
 
 (defun june--dired-find-file-preview (orig-fn &rest args)
   "Route media files opened from Dired in June's terminal frame to June."

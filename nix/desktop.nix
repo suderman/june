@@ -59,9 +59,9 @@ in
     runtimeInputs = [quickshell systemd];
     text = ''
       # Only this Qt's modules and plugins: the desktop's Qt settings may name plugins built against another Qt.
-      export QML2_IMPORT_PATH=${lib.concatMapStringsSep ":" (p: "${p}/lib/qt-6/qml") ([qt6.qtwebsockets] ++ terminal)}
-      # WebP, which finished avatar art is; Qt's own image formats stop at GIF, JPEG, and SVG.
-      export QT_PLUGIN_PATH="${qt6.qtimageformats}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+      export QML2_IMPORT_PATH=${lib.concatMapStringsSep ":" (p: "${p}/lib/qt-6/qml") ([qt6.qtwebsockets qt6.qtmultimedia] ++ terminal)}
+      # WebP (avatar art) and QtMultimedia FFmpeg/GStreamer plugins (inline video and audio playback).
+      export QT_PLUGIN_PATH="${qt6.qtimageformats}/lib/qt-6/plugins:${qt6.qtmultimedia}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
       export QT_QUICK_CONTROLS_STYLE=Basic
       # Qt 6.12's QV4::ExecutableCompilationUnit::templateObjectAt caches tagged template objects without a GC write
       # barrier (unfixed on qtdeclarative dev as of 2026-12-11; sibling of QTBUG-134749), so incremental GC can sweep

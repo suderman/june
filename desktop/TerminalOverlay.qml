@@ -516,6 +516,7 @@ Item {
           item.mediaBase = Qt.binding(() => overlay.shell?.media ?? "");
           item.mediaHost = Qt.binding(() => overlay.target?.host ?? "");
           item.mediaDir = Qt.binding(() => overlay.worker?.cwd ?? "");
+          item.evidenceBase = Qt.binding(() => overlay.shell?.evidence ?? "");
           item.previewMedia.connect(shown => {
             if (overlay.workspace && typeof overlay.workspace.openMedia === "function") overlay.workspace.openMedia(shown, "chat");
             else mediaPreview.show(shown);

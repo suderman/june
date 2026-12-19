@@ -186,6 +186,7 @@ internal fun MediaSheet(
     window: MediaWindow,
     attachments: Attachments?,
     taskbar: Taskbar,
+    decisions: Decisions? = null,
     onDismiss: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -237,6 +238,7 @@ internal fun MediaSheet(
         detectTapGestures(onDoubleTap = { expand() })
     }
     val kindLabel = when (shown.kind) {
+        "evidence" -> window.sourceOverride.ifEmpty { "recall" }
         "picture" -> "image"
         "pdf" -> "pdf"
         "video" -> "video"
@@ -244,6 +246,7 @@ internal fun MediaSheet(
         "text" -> "text"
         else -> "file"
     }
+    val displayTitle = if (shown.kind == "evidence") window.titleOverride.ifEmpty { shown.name } else shown.name
 
     Column(Modifier.fillMaxSize()) {
         // Window band: drag vertically to resize/minimize, swipe horizontally to switch taskbar items.
@@ -253,7 +256,7 @@ internal fun MediaSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val label = "$kindLabel · ${shown.name}"
+                    val label = "$kindLabel · $displayTitle"
                     Text(
                         if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(),
                         style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)),
@@ -267,7 +270,7 @@ internal fun MediaSheet(
                         TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
                         TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
                     }
-                    if (shown.path.isNotEmpty()) {
+                    if (shown.kind != "evidence" && shown.path.isNotEmpty()) {
                         TaskbarButton("Open in browser", "↗") {
                             val address = attachments?.url(shown.path)
                             val opened = address != null && runCatching {
@@ -290,14 +293,23 @@ internal fun MediaSheet(
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C))) {
             Box(
                 Modifier.fillMaxSize().padding(
-                    top = 8.dp,
-                    bottom = if (stepping || (shown.kind == "pdf" && pages > 0)) 44.dp else 8.dp,
-                    start = 8.dp,
-                    end = 8.dp,
+                    top = if (shown.kind == "evidence") 0.dp else 8.dp,
+                    bottom = if (shown.kind == "evidence") 0.dp else if (stepping || (shown.kind == "pdf" && pages > 0)) 44.dp else 8.dp,
+                    start = if (shown.kind == "evidence") 0.dp else 8.dp,
+                    end = if (shown.kind == "evidence") 0.dp else 8.dp,
                 ),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
+                    shown.kind == "evidence" && attachments != null && decisions != null -> EvidenceSheetBody(
+                        shown.path,
+                        attachments,
+                        decisions,
+                        Modifier.fillMaxSize(),
+                    ) { title, src ->
+                        if (title.isNotEmpty()) window.titleOverride = title
+                        if (src.isNotEmpty()) window.sourceOverride = src
+                    }
                     picture != null -> key(shown.path, window.page) {
                         Box(Modifier.fillMaxSize().then(if (shown.kind == "pdf") Modifier.background(Color.White) else Modifier)) {
                             ZoomPicture(picture, shown.name) {}

@@ -273,7 +273,7 @@ Item {
                         : column === "floor" ? centerX - Board.GAP - span
                         : column === "desk" ? centerX + workspaceRoot.centerWidth + Board.GAP : centerX
       property real posY: isMedia ? Math.min(20, Math.max(0, workspaceRoot.room - tall)) : 0
-      property real span: isMedia ? Math.min(maxSpan, Math.max(workspaceRoot.centerWidth, 680))
+      property real span: isMedia ? Math.min(maxSpan, media?.kind === "evidence" ? 560 : Math.max(workspaceRoot.centerWidth, 680))
                         : column === "chat" ? workspaceRoot.centerWidth : workspaceRoot.sideWidth
       property real tall: isMedia ? Math.min(workspaceRoot.room - 24, Math.max(460, Math.round(workspaceRoot.room * 0.85))) : workspaceRoot.room
       // Keep temporary placements out of the task's saved layout.
@@ -738,7 +738,9 @@ Item {
           visible: chip.isMedia
           x: 7; anchors.verticalCenter: parent.verticalCenter
           width: 22; height: 22; radius: 4
-          color: "#1b1e2b"
+          color: (chip.ticket?.page?.kind ?? chip.ticket?.media?.kind) === "evidence"
+            ? (chip.ticket?.page?.evidenceLook?.mine ?? "#2a6f4e")
+            : "#1b1e2b"
           border.width: 1; border.color: Theme.rule
           clip: true
           Image {
@@ -753,10 +755,16 @@ Item {
           Text {
             visible: chipThumb.status !== Image.Ready
             anchors.centerIn: parent
-            color: "#e4e8f2"
+            color: (chip.ticket?.page?.kind ?? chip.ticket?.media?.kind) === "evidence"
+              ? (chip.ticket?.page?.evidenceLook?.mineInk ?? "#ffffff")
+              : "#e4e8f2"
             font.pixelSize: 11; font.bold: true
             text: {
               const k = chip.ticket?.page?.kind ?? chip.ticket?.media?.kind ?? "";
+              if (k === "evidence") {
+                const s = chip.ticket?.page?.evidenceSource ?? "";
+                return s === "email" ? "✉" : s === "calendar" ? "◫" : s === "slack" ? "#" : "◈";
+              }
               return k === "pdf" ? "P" : k === "video" ? "▶" : k === "audio" ? "♪" : k === "text" ? "≡" : "▣";
             }
           }

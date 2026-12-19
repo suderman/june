@@ -35,5 +35,9 @@ class LeaveTest {
             listOf(TerminalStream.OscEvent.Preview("/home/jon/Pictures/a.jpg", "kit")),
             scanner.feed(bytes("\u001b]6973;preview;@kit:%2Fhome%2Fjon%2FPictures%2Fa.jpg\u001b\\")),
         )
+        assertEquals(
+            listOf(TerminalStream.OscEvent.Evidence(42, "/home/jon/.local/share/recall/telegram/data/normalized/2026/2026-12-18.jsonl")),
+            scanner.feed(bytes("\u001b]6973;evidence;42;%2Fhome%2Fjon%2F.local%2Fshare%2Frecall%2Ftelegram%2Fdata%2Fnormalized%2F2026%2F2026-12-18.jsonl\u0007")),
+        )
     }
 }
