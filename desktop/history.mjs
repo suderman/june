@@ -184,7 +184,7 @@ export function dayName(day) {
 
 // A task sheet's view as its tab names it; its first, task, needs no word.
 function viewName(view) {
-	return view === "dialog" ? "sessions" : view === "properties" ? "properties" : "";
+	return view === "dialog" ? "session" : view === "properties" ? "properties" : "";
 }
 
 // The document a sheet's desk reads, one a task links: "reading review.org".

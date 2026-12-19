@@ -303,7 +303,7 @@ class Nav {
             val d = place["deskDay"]?.toIntOrNull() ?: 0
             val days = if (d == 0) "" else (if (d > 0) "+$d" else "$d") + if (kotlin.math.abs(d) == 1) " day" else " days"
             val deskLens = join(place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
-            fun viewName(v: String?) = when (v) { "dialog" -> "sessions"; "properties" -> "properties"; else -> "" }
+            fun viewName(v: String?) = when (v) { "dialog" -> "session"; "properties" -> "properties"; else -> "" }
             val floorSheet = when {
                 has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens, viewName(place["floorTaskView"]), Trail.reading(place["floorTaskDocs"]))
                 has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"

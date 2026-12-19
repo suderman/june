@@ -1835,7 +1835,7 @@ Item {
             Words {
               anchors.verticalCenter: parent.verticalCenter
               role: "button"
-              text: tab.modelData.id === "dialog" ? (Theme.consoleStyle && tab.on ? "[sessions]" : "sessions") : (Theme.consoleStyle && tab.on ? "[outline]" : "outline")
+              text: tab.modelData.id === "dialog" ? (Theme.consoleStyle && tab.on ? "[session]" : "session") : (Theme.consoleStyle && tab.on ? "[outline]" : "outline")
               color: tab.on ? Theme.pageInk : Theme.muted
             }
             // A question waiting is the floor's, as the boards count what needs the user.
@@ -1854,7 +1854,7 @@ Item {
             onClicked: { if (tab.on) page.unfold(); else page.view = tab.modelData.id; }
           }
           Accessible.role: Accessible.PageTab
-          Accessible.name: tab.modelData.id === "dialog" ? "sessions" : "outline"
+          Accessible.name: tab.modelData.id === "dialog" ? "session" : "outline"
         }
       }
       BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.terminalLink }
@@ -2696,45 +2696,118 @@ Item {
         }
       }
 
-      // What the session is doing now, where its answer will come; its steps so far open under it.
-      Column {
+      // What the session is doing now, styled like the floor's working card with its live TUI screen snapshot;
+      // its steps so far open under it.
+      Rectangle {
         id: liveRow
         objectName: "taskDetailLive"
         visible: page.liveShown
         width: column.width
+        height: liveInner.implicitHeight + 20
+        radius: Theme.consoleStyle ? 0 : 8
+        color: Theme.consoleStyle ? "transparent" : Qt.alpha(Theme.surface, 0.72)
+        border.width: 1
+        border.color: page.live?.blocked ? Theme.accent : Qt.alpha(Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")), 0.55)
         onHeightChanged: page.keepEnd()
-        spacing: 2
-        topPadding: 6
-        Row {
+        readonly property var tail: Array.isArray(page.thread?.tail) ? page.thread.tail.slice(-6) : []
+        readonly property string quoteLine: (page.live?.text ?? "") === "" ? (page.thread?.line ?? "") : ""
+        Column {
+          id: liveInner
+          x: 12; y: 10
+          width: parent.width - 24
           spacing: 6
-          Clanker { anchors.verticalCenter: parent.verticalCenter; size: 24; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: page.live?.blocked ? "rest" : "work" }
-          Words { anchors.verticalCenter: parent.verticalCenter; role: "label"; color: page.live?.blocked ? Theme.accent : Theme.pageInk; text: (page.live?.who ?? "") + " " + (page.live?.head ?? "") }
-          Words { anchors.verticalCenter: parent.verticalCenter; role: "meta"; color: Theme.muted; text: { const c = Board.liveClock(page.live?.since ?? 0, page.liveNow); return c === "" ? "" : "· " + c; } }
-        }
-        Words { objectName: "taskDetailLiveStep"; visible: text !== ""; width: parent.width; leftPadding: 30; role: "body"; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; color: Theme.muted; text: page.live?.text ?? "" }
-        Words {
-          objectName: "taskDetailLiveCount"
-          visible: text !== ""
-          leftPadding: 30; topPadding: 2; bottomPadding: 4
-          role: "meta"
-          color: stepsArea.containsMouse ? Theme.accent : Theme.muted
-          readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
-          onSelectedChanged: if (selected) page.ensureVisible(liveRow)
-          StopMark { anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: -6; shown: parent.selected }
-          text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + page.live.count
-          MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
-        }
-        Repeater {
-          model: page.liveShown && page.stepsOpen ? page.live.steps : []
-          delegate: Words {
-            required property var modelData
-            width: column.width
-            leftPadding: 30
-            role: "meta"
-            wrapMode: Text.Wrap
+          Item {
+            width: parent.width
+            height: liveWhoRow.height
+            Row {
+              id: liveWhoRow
+              spacing: 6
+              Clanker { anchors.verticalCenter: parent.verticalCenter; size: 22; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: page.live?.blocked ? "rest" : "work" }
+              Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; color: page.live?.blocked ? Theme.accent : Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")); text: (page.live?.who ?? "") + (page.live?.head ? " " + page.live.head : "") }
+              Words {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: (page.thread?.host ?? "") !== "" && (page.thread?.terminal ?? "") !== ""
+                role: "number"; color: Theme.surfaceMuted
+                text: "· " + (page.thread?.host ?? "") + "/" + (page.thread?.terminal ?? "")
+              }
+            }
+            Words {
+              anchors.right: parent.right; anchors.verticalCenter: liveWhoRow.verticalCenter
+              role: "number"
+              color: page.live?.blocked ? Theme.accent : Theme.tone("AUTO")
+              text: { const c = Board.liveClock(page.live?.since ?? 0, page.liveNow); return c === "" ? "" : (Theme.consoleStyle ? "" : "● ") + c; }
+            }
+          }
+          Words {
+            objectName: "taskDetailLiveStep"
+            visible: text !== ""
+            width: parent.width
+            role: liveRow.quoteLine !== "" ? "lettering" : "body"
+            wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             textFormat: Text.PlainText
-            color: Theme.muted
-            text: (modelData.kind === "note" ? "“" + modelData.text + "”" : (Theme.consoleStyle ? "> " : "∴ ") + modelData.text)
+            color: liveRow.quoteLine !== "" ? Qt.alpha(Theme.surfaceInk, 0.9) : Theme.muted
+            text: (page.live?.text ?? "") !== "" ? page.live.text : (liveRow.quoteLine !== "" ? "“" + liveRow.quoteLine + "”" : "")
+          }
+          // Its screen's last lines, in the terminal's own face; click to jump to the live terminal.
+          Rectangle {
+            objectName: "taskDetailLiveTail"
+            visible: liveRow.tail.length > 0
+            width: parent.width
+            height: liveTailLines.implicitHeight + 12
+            radius: Theme.consoleStyle ? 0 : 6
+            clip: true
+            color: Theme.consoleStyle ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.neon ? "#0e0b18" : "#1b1a1f"
+            border.width: liveTailHover.containsMouse && page.terminalLink !== "" ? 1 : 0
+            border.color: Theme.accent
+            Column {
+              id: liveTailLines
+              x: 8; y: 6; width: parent.width - 16
+              Repeater {
+                model: liveRow.tail
+                delegate: Text {
+                  required property string modelData
+                  width: liveTailLines.width
+                  text: modelData
+                  textFormat: Text.PlainText
+                  elide: Text.ElideRight
+                  font.family: "monospace"; font.pixelSize: 11
+                  color: Theme.consoleStyle ? Theme.surfaceMuted : "#c9c3da"
+                }
+              }
+            }
+            MouseArea {
+              id: liveTailHover
+              anchors.fill: parent
+              hoverEnabled: true
+              enabled: page.terminalLink !== ""
+              cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+              onClicked: page.openLink(page.terminalLink)
+            }
+          }
+          Words {
+            objectName: "taskDetailLiveCount"
+            visible: text !== ""
+            topPadding: 2
+            role: "meta"
+            color: stepsArea.containsMouse ? Theme.accent : Theme.muted
+            readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
+            onSelectedChanged: if (selected) page.ensureVisible(liveRow)
+            StopMark { anchors.fill: parent; anchors.leftMargin: -6; anchors.rightMargin: -6; shown: parent.selected }
+            text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + page.live.count
+            MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
+          }
+          Repeater {
+            model: page.liveShown && page.stepsOpen ? page.live.steps : []
+            delegate: Words {
+              required property var modelData
+              width: liveInner.width
+              leftPadding: 12
+              role: "meta"
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+              color: Theme.muted
+              text: (modelData.kind === "note" ? "“" + modelData.text + "”" : (Theme.consoleStyle ? "> " : "∴ ") + modelData.text)
+            }
           }
         }
       }

@@ -331,7 +331,7 @@ private fun TicketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Un
         )
         Row(Modifier.fillMaxSize().padding(top = 6.dp)) {
             Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { terminal() }
-            for ((i, name) in listOf(0 to "sessions", 1 to "outline")) {
+            for ((i, name) in listOf(0 to "session", 1 to "outline")) {
                 if (i == 1) Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { star() }
                 val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
                 Row(
@@ -1630,7 +1630,18 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                 }
             }
         }
-        if (live != null && s != null) item(key = "live") { LiveLine(live, lively?.optString("clock") ?: "", s.optString("agent"), colours) }
+        if (live != null && s != null) item(key = "live") {
+            LiveLine(
+                live,
+                lively?.optString("clock") ?: "",
+                s.optString("agent"),
+                colours,
+                tail = s.optJSONArray("tail").strings().takeLast(6),
+                quote = s.optString("line"),
+                where = s.optString("host").let { h -> s.optString("terminal").let { t -> if (h.isNotEmpty() && t.isNotEmpty()) "$h/$t" else "" } },
+                onOpenTerminal = s.optString("link").takeIf { it.isNotEmpty() }?.let { lnk -> { open(lnk) } },
+            )
+        }
         // The question, when the task asks one, next to where it is answered; then the user's words still to be read.
         said.asks?.let { q ->
             item(key = "asks") {
@@ -1646,28 +1657,70 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     }
 }
 
-/** What the session is doing now (board.mjs liveLine): who, for how long, its newest step, and all of them on a tap. */
+/** What the session is doing now, styled like the floor's working card with its live TUI screen snapshot. */
 @Composable
-private fun LiveLine(line: JSONObject, clock: String, harness: String, colours: Colours) {
+private fun LiveLine(
+    line: JSONObject,
+    clock: String,
+    harness: String,
+    colours: Colours,
+    tail: List<String> = emptyList(),
+    quote: String = "",
+    where: String = "",
+    onOpenTerminal: (() -> Unit)? = null,
+) {
     val p = LocalPalette.current
     var opened by remember { mutableStateOf(false) }
     val blocked = line.optBoolean("blocked")
     val step = line.optString("text")
     val count = line.optString("count")
+    val shape = p.corner(8.dp)
+    val border = if (blocked) p.accent else (if (p.console) p.rule else colours.frame(harness, p).copy(alpha = 0.55f))
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
-            .then(if (count.isEmpty()) Modifier else Modifier.clickable(onClickLabel = if (opened) "Fold its steps" else "Show its steps") { opened = !opened }),
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)
+            .clip(shape)
+            .background(if (p.console) androidx.compose.ui.graphics.Color.Transparent else p.surface.copy(alpha = 0.72f))
+            .border(1.dp, border, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Clanker(harness, colours, 24, claws = false, mood = if (blocked) "alert" else "")
-            Text("${line.optString("who")} ${line.optString("head")}", Modifier.weight(1f, fill = false), style = p.type.label.copy(color = if (blocked) p.accent else p.pageInk))
-            if (clock.isNotEmpty()) Text("· $clock", style = p.type.meta.copy(color = p.muted))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Clanker(harness, colours, 22, claws = false, mood = if (blocked) "alert" else "work")
+            Text(
+                "${line.optString("who")} ${line.optString("head")}",
+                style = p.type.number.copy(color = if (blocked) p.accent else if (p.console) p.pageInk else colours.frame(harness, p)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (where.isNotEmpty()) Text("· $where", Modifier.weight(1f), style = p.type.number.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Spacer(Modifier.weight(1f))
+            if (clock.isNotEmpty()) Text((if (p.console) "" else "● ") + clock, style = p.type.number.copy(color = if (blocked) p.accent else p.tone("AUTO")), maxLines = 1)
         }
-        if (step.isNotEmpty()) Text(step, Modifier.padding(start = 30.dp, top = 2.dp), style = p.type.body.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (count.isNotEmpty()) Text((if (opened) (if (p.console) "[-] " else "▾ ") else (if (p.console) "[+] " else "▸ ")) + count, Modifier.padding(start = 30.dp, top = 6.dp, bottom = 6.dp), style = p.type.meta.copy(color = p.muted))
+        if (step.isNotEmpty()) Text(step, style = p.type.body.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        else if (quote.isNotEmpty()) Text("“$quote”", style = p.type.lettering.copy(color = p.pageInk.copy(alpha = 0.9f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (tail.isNotEmpty()) Column(
+            Modifier.fillMaxWidth().clip(p.corner(6.dp))
+                .background(if (p.console) p.pageInk.copy(alpha = 0.06f) else if (p.neon) androidx.compose.ui.graphics.Color(0xFF0E0B18) else androidx.compose.ui.graphics.Color(0xFF1B1A1F))
+                .then(if (onOpenTerminal != null) Modifier.clickable(onClick = onOpenTerminal) else Modifier)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            for (t in tail) Text(
+                t,
+                style = p.type.number.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, letterSpacing = 0.sp, color = if (p.console) p.muted else androidx.compose.ui.graphics.Color(0xFFC9C3DA)),
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                softWrap = false,
+            )
+        }
+        if (count.isNotEmpty()) Text(
+            (if (opened) (if (p.console) "[-] " else "▾ ") else (if (p.console) "[+] " else "▸ ")) + count,
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (opened) "Fold its steps" else "Show its steps") { opened = !opened }.padding(vertical = 4.dp),
+            style = p.type.meta.copy(color = p.muted),
+        )
         if (opened) for (x in line.optJSONArray("steps").objects()) Text(
             if (x.optString("kind") == "note") "“${x.optString("text")}”" else (if (p.console) "> " else "∴ ") + x.optString("text"),
-            Modifier.padding(start = 30.dp, bottom = 3.dp), style = p.type.meta.copy(color = p.muted),
+            Modifier.padding(start = 12.dp, bottom = 3.dp), style = p.type.meta.copy(color = p.muted),
         )
     }
 }

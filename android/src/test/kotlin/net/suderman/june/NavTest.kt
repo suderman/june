@@ -117,7 +117,7 @@ class NavTest {
         n.parts["floorTaskView"] = "properties"
         task = "id:b"
         assertEquals("properties", n.parts["floorTaskView"])
-        assertEquals("Fix it" to "floor · activity · sessions", Nav.describe(at("agents", "floorTask" to "id:a", "floorTaskView" to "dialog"), floorTask = "Fix it").let { it["title"] to it["detail"] })
+        assertEquals("Fix it" to "floor · activity · session", Nav.describe(at("agents", "floorTask" to "id:a", "floorTaskView" to "dialog"), floorTask = "Fix it").let { it["title"] to it["detail"] })
     }
 
     @Test fun theDocumentsASheetReadsAreStepsOfTheirOwn() {

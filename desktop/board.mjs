@@ -740,6 +740,7 @@ export function taskThreads(workers, task) {
 			followUp: task.state === "DONE" ? task.key : "",
 			who: w.rosterAgent || w.agent, label: `${w.rosterAgent || w.agent}@${w.host} · ${w.terminal}`, live: true,
 			status: w.status, working: w.status === "working", readable: THREADED.indexOf(w.agent) >= 0, link: w.herdrLink ?? "",
+			line: w.line ?? "", tail: Array.isArray(w.tail) ? w.tail : [],
 			stamp: `${w.status}:${w.changedAt ?? ""}:${w.line ?? ""}:${w.said?.at ?? ""}:${w.session ?? ""}`,
 		});
 	}
@@ -749,7 +750,7 @@ export function taskThreads(workers, task) {
 		seen.add(session);
 		out.push({
 			key: `${host}/${agent}:${session}`, host, terminal: "", agent, session, who: agent, label: `${agent}@${host} · ended`,
-			live: false, status: "", working: false, readable: THREADED.indexOf(agent) >= 0, link: target, stamp: "",
+			live: false, status: "", working: false, readable: THREADED.indexOf(agent) >= 0, link: target, line: "", tail: [], stamp: "",
 		});
 	}
 	return out;
