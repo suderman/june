@@ -293,10 +293,10 @@ private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: ()
  * The docket's tabs on the ticket's bottom edge (Jon, 2026-12-14), in five columns as the navbar has its icons: the
  * terminal's door (TERMINAL) and floor, June's column, desk and the editor's door (EDITOR). The folder tab follows AT,
  * the pager's place (0 floor, 1 desk), open at its foot to the view below; a tap on a tab goes there, and on the one
- * showing, back to its top (PICK). SESSIONS counts the floor's; a question waiting (ASKED) is marked on it.
+ * showing, back to its top (PICK). A question waiting (ASKED) is marked on sessions.
  */
 @Composable
-private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, star: @Composable () -> Unit, pick: (Int) -> Unit) {
+private fun DocketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, star: @Composable () -> Unit, pick: (Int) -> Unit) {
     val p = LocalPalette.current
     val line = if (p.console) 1.dp else 1.5.dp
     val tab = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
@@ -332,7 +332,7 @@ private fun DocketTabs(at: Float, sessions: Int, asked: Boolean, terminal: @Comp
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pick(i) },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val label = (if (p.console && on) "[$name]" else name) + if (i == 0 && sessions > 0) " $sessions" else ""
+                    val label = if (p.console && on) "[$name]" else name
                     Text(label, style = p.type.button.copy(color = if (on) p.pageInk else p.muted), maxLines = 1, softWrap = false)
                     if (i == 0 && asked) Text(
                         "?", Modifier.padding(start = 4.dp).background(p.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 5.dp),
@@ -871,7 +871,8 @@ internal fun TaskDocket(
             val id = d.optString("id").ifEmpty { page?.optJSONArray("properties").objects().firstOrNull { it.optString("name") == "ID" }?.optString("value") ?: "" }
             val sessions = page?.optJSONArray("sessions").objects().map { it.optString("link") }.ifEmpty { listOfNotNull(d.optString("herdr").takeIf { it.isNotEmpty() && it != "null" }) }
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
-            val herdr = sessions.lastOrNull()
+            // The terminal's door opens the session the thread shows, else the heading's newest link.
+            val herdr = session?.optString("link")?.ifEmpty { null } ?: sessions.lastOrNull()
             // A pull on the ticket moves the sheet. The reading area only scrolls.
             val ticketPull = if (sheetPull == null) Modifier else Modifier.draggable(
                 rememberDraggableState { dy -> sheetPull.drag(dy) },
@@ -1035,9 +1036,8 @@ internal fun TaskDocket(
             // The tabs on the ticket's bottom edge, in the navbar's five columns so each sits over its icon there: the
             // terminal's door and floor at the left, desk and the editor's door at the right, June's column between.
             // The tab showing is a folder tab open to the view under it; its door opens the raw view of the same thing.
-            val sessionCount = page?.optJSONArray("sessionLinks")?.length() ?: 0
             DocketTabs(
-                at = pager.currentPage + pager.currentPageOffsetFraction, sessions = sessionCount, asked = d.optBoolean("asked"),
+                at = pager.currentPage + pager.currentPageOffsetFraction, asked = d.optBoolean("asked"),
                 terminal = { TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null) },
                 editor = { TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) }) },
                 star = { if (actions.watch != null && d.optString("id").isNotEmpty()) WatchStar(watched, enabled = !readOnly && !locked) { actions.watch.invoke(!watched) } },
@@ -1229,7 +1229,9 @@ private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key:
                 if (r.depth == 0) Box(Modifier.fillMaxWidth().height(1.5.dp).background(p.rule))
                 SectionHead(s.optString("label").ifEmpty { s.optString("title") }, s.optString("state"), r.depth, open, s.optInt("done"), s.optInt("all")) { toggle(s.optString("key")) }
                 if (open) Box(Modifier.padding(start = (14 * r.depth + 20).dp, bottom = 6.dp)) {
-                    if (s.optString("title") == "Sessions") SessionList(s, actions.open)
+                    if (s.optString("title") == "Sessions") SessionList(
+                        s.optJSONArray("blocks").objects().flatMap { b -> b.optJSONArray("items").objects() }.flatMap { it.optJSONArray("runs").objects() }.filter { it.optString("kind") == "link" }, actions.open,
+                    )
                     else OrgBlocks(s.optJSONArray("blocks").objects(), p.pageInk, p.muted, t.body, actions.open, tick)
                 }
             }
@@ -1381,12 +1383,16 @@ private val ToolTask by lazy { strokeIcon("Task", "M6 3.5h12a1.5 1.5 0 0 1 1.5 1
 private val ToolEdit by lazy { strokeIcon("Edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
 private val ToolHome by lazy { strokeIcon("Home", "M5 5l14 14M19 5L5 19") }
 
-/** The :SESSIONS: drawer's links as tappable rows, newest last as Org keeps them. */
+/** The heading's session links that none of THREADS (board.mjs taskThreads) stands for, as board.mjs strayLinks. */
+private fun strayLinks(page: JSONObject?, threads: List<JSONObject>): List<JSONObject> {
+    val known = threads.map { it.optString("session") }.filter { it.isNotEmpty() }
+    return page?.optJSONArray("sessionLinks").objects().filter { l -> known.none { it in l.optString("target") } }
+}
+
+/** Session links as tappable rows, newest last as Org keeps them. */
 @Composable
-private fun SessionList(s: JSONObject, open: (String) -> Unit) {
+private fun SessionList(links: List<JSONObject>, open: (String) -> Unit) {
     val p = LocalPalette.current
-    val links = s.optJSONArray("blocks").objects().flatMap { b -> b.optJSONArray("items").objects() }.flatMap { it.optJSONArray("runs").objects() }.filter { it.optString("kind") == "link" }
-    if (links.isEmpty()) { OrgBlocks(s.optJSONArray("blocks").objects(), p.pageInk, p.muted, p.type.body, open, null); return }
     Column {
         for (l in links) Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { role = Role.Button }.clickable { open(l.optString("target")) },
@@ -1399,7 +1405,7 @@ private fun SessionList(s: JSONObject, open: (String) -> Unit) {
 }
 
 /**
- * The floor view: the heading's :SESSIONS: links, the picked session's thread under what was said before it (folded
+ * The floor view: any session link the run bar does not show, the picked session's thread under what was said before it (folded
  * to a line while there is a thread to read) and the live line where its answer will come, then the question the task
  * asks and the user's words still to be read. The reply is the sheet's bar, under it (WRITING while it is typed in);
  * SHOWING says the view is the tab in front. Opened for an agent's reply or a question (TONEWEST), at the newest, saying so once there (ARRIVED). Without
@@ -1419,12 +1425,11 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val board = d.optJSONArray("dialog").objects()
     val thread = page?.optJSONArray("thread").objects().ifEmpty { board.map(stand) }
     val said = floorDialog(thread, board, d.optString("ask"), d.optJSONArray("waiting").strings(), stand)
-    // The heading's own :SESSIONS: drawer, above what was said (heading.mjs taskPage gives it as sessionSection). The
-    // tab over it names and counts them.
-    val sessions = page?.optJSONObject("sessionSection")
+    // A session the heading's :SESSIONS: drawer links that the run bar does not show, above what was said.
+    val stray = strayLinks(page, sv?.all.orEmpty())
     val sessionsHead: @Composable () -> Unit = {
-        if (sessions != null) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            SessionList(sessions, open)
+        if (stray.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            SessionList(stray, open)
             Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.5.dp).background(p.rule))
         }
     }
@@ -1498,7 +1503,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val earlierOpen = earlierOpened ?: (s == null || !s.optBoolean("readable") || read?.has("error") == true)
     // Read from the top, oldest first, as the Task view is. The end: the last item, an empty foot, so going to it shows
     // the whole of a long newest message's end.
-    val end = (if (sessions != null) 1 else 0) + (if (sv != null) 1 + rowsShown else 0) + (if (earlierFold) 1 else 0) +
+    val end = (if (stray.isNotEmpty()) 1 else 0) + (if (sv != null) 1 + rowsShown else 0) + (if (earlierFold) 1 else 0) +
         (if (earlierOpen) said.earlier.size else 0) + (if (said.asks != null) 1 else 0) + (if (live != null) 1 else 0) + said.waiting.size
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
     LaunchedEffect(toNewest) {
@@ -1533,7 +1538,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
         val keys = HashMap<String, Int>()
-        if (sessions != null) item(key = "sessions") { sessionsHead() }
+        if (stray.isNotEmpty()) item(key = "sessions") { sessionsHead() }
         if (sv != null && s != null) {
             item(key = "thread-head") { ThreadHead(sv, colours, note, hidden) { show += 40 } }
         }

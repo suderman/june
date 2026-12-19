@@ -872,6 +872,11 @@ test("a task's sessions are its live ones, newest change first, then the ones it
 	assert.equal(threads[2].link, `herdr:bot/pi:${s3}@t3`);
 	assert.deepEqual(taskThreads(undefined, { key: "x", sessions: [`herdr:kit/agy:${s1}@t1`, "herdr:kit/opencode:ses_d88d0e851ffeuEasHBqY7kvS9o@t2", `herdr:kit/hermes:0a1b2c3d-0000-4000-8000-0000000000ff@t3`] }).map((t) => [t.label, t.readable]), [["hermes@kit · ended", false], ["opencode@kit · ended", true], ["agy@kit · ended", true]], "agy and OpenCode, whose IDs are not UUIDs, are read; a harness June cannot read is not");
 	assert.deepEqual(taskThreads([], null), []);
+	// The run bar stands for a linked session; only a link it cannot match is shown as one.
+	const strays = [{ target: `herdr:kit/agy:${s1}@t1` }, { target: "file:~/notes.org" }];
+	assert.deepEqual(Board.strayLinks(strays, taskThreads([], { key: "x", sessions: [strays[0].target] })), [strays[1]]);
+	assert.deepEqual(Board.strayLinks(strays, []), strays);
+	assert.deepEqual(Board.strayLinks(undefined, undefined), []);
 });
 
 test("a thread's rows go a turn at a time: the user's words, the work folded, then the answer", () => {

@@ -733,6 +733,12 @@ export function taskThreads(workers, task) {
 	return out;
 }
 
+/** The heading's session LINKS ({ target }) that none of THREADS (taskThreads) stands for. */
+export function strayLinks(links, threads) {
+	const known = (threads ?? []).map((t) => t.session).filter(Boolean);
+	return (links ?? []).filter((l) => !known.some((s) => String(l.target).indexOf(s) >= 0));
+}
+
 /**
  * A long thread's middle, folded (Jon, 2026-12-14): the first prompt stays, then from the user's last words (or, with
  * none after the first, the last two rows) to the end; ROWS (threadRows) between are FROM to TO, exclusive, HIDDEN of

@@ -259,6 +259,10 @@ Item {
   readonly property var threadList: detail?.threads ?? []
   readonly property int threadIndex: Math.max(0, Math.min(threadPick, threadList.length - 1))
   readonly property var thread: threadList.length > 0 ? threadList[threadIndex] : null
+  // What the terminal's door opens: the session the thread shows, else the heading's newest link.
+  readonly property string terminalLink: (thread?.link ?? "") || (detail?.herdr && detail.herdr !== "null" ? detail.herdr : "")
+  // The :SESSIONS: links the run bar does not already stand for (a harness June does not know, or no boards yet).
+  readonly property var strayLinks: Board.strayLinks(org?.sessionLinks, threadList)
   readonly property var threadReply: thread !== null && threads ? (threads.threads[thread.key] ?? null) : null
   readonly property var threadView: Board.threadRows(threadReply?.error === undefined ? threadReply : null, Date.now(), threadShow, live !== null)
   readonly property string lastFinal: {
@@ -556,7 +560,7 @@ Item {
     viewParts: page.view === "task" ? page.stopParts : [],
     docFile: page.view === "task" && page.reading && page.docReply?.line !== undefined && page.doc !== null,
     retry: page.view === "task" && (page.reading ? page.docReply?.error !== undefined : page.org === null && (page.heading?.error ?? "") !== ""),
-    sessionCount: page.view === "dialog" ? (page.org?.sessionLinks ?? []).length : 0,
+    sessionCount: page.view === "dialog" ? page.strayLinks.length : 0,
     runCount: page.threadList.length > 1 ? page.threadList.length : 0,
     runsOpen: page.runsOpen,
     threadMore: page.thread !== null && page.threadView.hidden > 0,
@@ -578,7 +582,7 @@ Item {
   readonly property var bandStops: detail === null ? [] : [
     (detail.id ?? "") !== "" ? "id" : "",
     (detail.emacs ?? "") !== "" && detail.emacs !== "null" ? "emacs" : "",
-    (detail.herdr ?? "") !== "" && detail.herdr !== "null" ? "herdr" : "",
+    terminalLink !== "" ? "herdr" : "",
   ].filter(x => x !== "")
   readonly property var stubStops: [
     page.orgState !== "" && page.assignable && page.assignCandidates.length > 0 ? "handTo" : "",
@@ -976,11 +980,11 @@ Item {
     }
     if (it.kind === "band") {
       if (it.name === "id") page.copyText(page.detail.id);
-      else page.follow(it.name === "emacs" ? "edit:" + page.detail.emacs : page.detail.herdr);
+      else page.follow(it.name === "emacs" ? "edit:" + page.detail.emacs : page.terminalLink);
       return;
     }
     if (it.kind === "stub") { openStub(it.opens); return; }
-    if (it.kind === "session") { const l = (page.org?.sessionLinks ?? [])[it.index]; if (l) page.follow(l.target); return; }
+    if (it.kind === "session") { const l = page.strayLinks[it.index]; if (l) page.follow(l.target); return; }
     // On a heading Return folds or opens its section; on a checkbox, ticks it.
     if (it.kind === "row") {
       const st = page.taskStops[it.index];
@@ -1249,7 +1253,7 @@ Item {
     if (t === "D" && page.closable && page.orgState !== "DONE") { page.doneAndNext(); return true; }
     // June's star, as in her column: * asks her to watch the task, or to stop.
     if (t === "*" && page.watchable) { page.toggleWatch(); return true; }
-    if (t === "t" && (page.detail?.herdr ?? "") !== "" && page.detail.herdr !== "null") { page.follow(page.detail.herdr); return true; }
+    if (t === "t" && page.terminalLink !== "") { page.follow(page.terminalLink); return true; }
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
     if (t === "y" && page.copyReply()) return true;
     if (t === "c" && page.detail) {
@@ -1787,7 +1791,6 @@ Item {
           id: tab
           required property var modelData
           readonly property bool on: page.view === modelData.id
-          readonly property int sessions: (page.org?.sessionLinks ?? []).length
           x: tabRow.cell * modelData.at
           y: 6
           width: tabRow.cell
@@ -1798,7 +1801,7 @@ Item {
             Words {
               anchors.verticalCenter: parent.verticalCenter
               role: "button"
-              text: tab.modelData.id === "dialog" ? (Theme.consoleLook && tab.on ? "[sessions]" : "sessions") + (tab.sessions > 0 ? " " + tab.sessions : "") : (Theme.consoleLook && tab.on ? "[outline]" : "outline")
+              text: tab.modelData.id === "dialog" ? (Theme.consoleLook && tab.on ? "[sessions]" : "sessions") : (Theme.consoleLook && tab.on ? "[outline]" : "outline")
               color: tab.on ? Theme.pageInk : Theme.muted
             }
             // A question waiting is the floor's, as the boards count what needs the user.
@@ -1820,7 +1823,7 @@ Item {
           Accessible.name: tab.modelData.id === "dialog" ? "sessions" : "outline"
         }
       }
-      BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.detail?.herdr ?? "" }
+      BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.terminalLink }
       // June's column: a plain star, an outline while she does not watch the task and filled while she does.
       Item {
         id: star
@@ -2284,10 +2287,9 @@ Item {
         }
       }
 
-      // Sessions: the heading's own :SESSIONS: drawer (heading.mjs taskPage gives it as sessionSection), one button each.
-      // The tab over them names and counts them.
+      // A session the heading's :SESSIONS: drawer links that the run bar below does not show, one button each.
       Repeater {
-        model: page.view === "dialog" ? (page.org?.sessionLinks ?? []) : []
+        model: page.view === "dialog" ? page.strayLinks : []
         delegate: Item {
           id: sessionButton
           required property var modelData
