@@ -181,7 +181,7 @@ rm -r "$ORG_DISPATCH_ROOT/typed" "$ORG_DISPATCH_ROOT/june"
 # Retry: allowed, refused, and what it leaves behind.
 retry_file="$ORG_DISPATCH_ROOT/retry.org"
 cat >"$retry_file" <<'EOF'
-* PROG Wait for upstream :kit:auto:
+* PROG Wait for upstream :kit:live:
 :PROPERTIES:
 :ID:       00000000-0000-0000-0000-000000000001
 :RETRY:    1
@@ -218,7 +218,7 @@ SCHEDULED: <2026-10-14 Wed 04:30 +1d>
 EOF
 out=$(run retry 00000000-0000-0000-0000-000000000001 "+1d 06:00" "upstream lacks the fix")
 check "retry reports AUTO with no retries left" has "$out" "is now AUTO, scheduled for .* 06:00> with 0 retries left"
-check "retry sets AUTO, drops :auto:, and pads no tags" line "$retry_file" "^\* AUTO Wait for upstream :kit:$"
+check "retry sets AUTO, drops :live:, and pads no tags" line "$retry_file" "^\* AUTO Wait for upstream :kit:$"
 check "retry keeps the time of day" line "$retry_file" "^SCHEDULED: <.* 06:00>$"
 check "retry lowers RETRY" line "$retry_file" "^:RETRY: *0$"
 check "retry logs the session link" line "$retry_file" "\[\[herdr:kit/pi:aaaa@w1:p1\].*Retry <"
@@ -256,14 +256,14 @@ SCHEDULED: <2026-10-14 Wed 04:30 +1d>
 :END:
 
 Standing instructions.
-* PROG Reviewed one-off :kit:auto:
+* PROG Reviewed one-off :kit:live:
 :PROPERTIES:
 :ID:       00000000-0000-0000-0000-000000000006
 :END:
 EOF
 out=$(run finish 00000000-0000-0000-0000-000000000005 DONE "No change." --report "Checked again. Nothing changed!")
 check "finish returns a repeat to AUTO" has "$out" "is now AUTO"
-check "finish advances the repeat, drops :auto:, and pads no tags" line "$repeat_file" "^\* AUTO Daily check :kit:$"
+check "finish advances the repeat, drops :live:, and pads no tags" line "$repeat_file" "^\* AUTO Daily check :kit:$"
 check "finish advances SCHEDULED" line "$repeat_file" "^SCHEDULED: <2026-10-15 Thu 04:30 +1d>$"
 check "finish logs the run with its session" line "$repeat_file" "\[\[herdr:kit/pi:bbbb@w2:p1\].*No change.$"
 check "finish removes the run's SESSIONS drawer" bash -c "! grep -q '^:SESSIONS:' '$repeat_file'"
@@ -297,7 +297,7 @@ check "finish refuses a missing headline argument" has "$(run finish 00000000-00
 run finish 00000000-0000-0000-0000-000000000006 LOOK "Legacy finish, no headline." >/dev/null
 check "a finish without a headline leaves no current report" has "$(report 00000000-0000-0000-0000-000000000006)" "^LOOK HOLD I'm stuck"
 check "a finish to another state needs no entry to end the report" bash -c "[[ \$(grep -c '^- State \"\(LOOK\|HOLD\)\"' '$repeat_file') -eq 2 ]]"
-check "finish drops :auto:" line "$repeat_file" "^\* LOOK Reviewed one-off :kit:$"
+check "finish drops :live:" line "$repeat_file" "^\* LOOK Reviewed one-off :kit:$"
 check "finish refuses HOLD without what it waits for" has "$(run finish 00000000-0000-0000-0000-000000000006 HOLD)" "HOLD needs what the task waits for"
 check "finish refuses ASK without a question" has "$(run finish 00000000-0000-0000-0000-000000000006 ASK)" "ASK needs the question for Jon"
 check "finish refuses AUTO" has "$(run finish 00000000-0000-0000-0000-000000000006 AUTO note)" "STATE must be LOOK, ASK, HOLD, or DONE"
@@ -383,7 +383,7 @@ claim "Keep my drawer" 00000000-0000-0000-0000-0000000000c2
 check "a claim writes the tagged host" line "$claim_file" '^:HOST: *cog$'
 check "a claim writes the tagged agent" line "$claim_file" '^:AGENT: *pi$'
 check "a claim keeps the ID beside them" line "$claim_file" '^:ID: *00000000-0000-0000-0000-0000000000c1$'
-check "a claim leaves an existing HOST and the tags, adding only :auto:" bash -c "[[ \$(grep -c '^:HOST:' '$claim_file') -eq 2 ]] && ! grep -q '^:HOST: *kit' '$claim_file' && grep -q '^\* PROG Keep my drawer :kit:auto:$' '$claim_file'"
+check "a claim leaves an existing HOST and the tags, adding only :live:" bash -c "[[ \$(grep -c '^:HOST:' '$claim_file') -eq 2 ]] && ! grep -q '^:HOST: *kit' '$claim_file' && grep -q '^\* PROG Keep my drawer :kit:live:$' '$claim_file'"
 check "a claim fills the default agent" bash -c "[[ \$(grep -c '^:AGENT: *pi$' '$claim_file') -eq 2 ]]"
 check "resumed claims clear old results and questions" bash -c "! grep -q '^:HEADLINE' '$claim_file'"
 rm "$claim_file"
@@ -808,7 +808,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
           (plist-get task :file) (plist-get task :id)
           (lambda ()
             (should (equal (org-get-todo-state) "PROG"))
-            (should (equal (org-get-tags nil t) '("auto")))
+            (should (equal (org-get-tags nil t) '("live")))
             (should (string-search (format "herdr:kit/%s:%s@t-new][%s@kit/" test-agent session test-agent)
                                    (org-dispatch--subtree-text))))))
        ;; Even if stale AUTO text is scanned, a running record prevents another launch.
@@ -1951,8 +1951,8 @@ esac
      (with-temp-file file
        (insert-file-contents file)
        (goto-char (point-min))
-       (should (re-search-forward "^\\* PROG Test launch +:auto:$" nil t))
-       (replace-match "* DONE Test launch :auto:"))
+       (should (re-search-forward "^\\* PROG Test launch +:live:$" nil t))
+       (replace-match "* DONE Test launch :live:"))
      (setq test-calls nil)
      (org-dispatch--watch (car (org-dispatch--states)))
      (should-not (org-dispatch--states))

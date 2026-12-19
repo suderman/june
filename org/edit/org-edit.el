@@ -541,10 +541,11 @@ is parked at HOLD with the same receipt and touches no terminal."
            (setq request (org-entry-get nil "JUNE_STOP_REQUEST"))))
          (setq replay (equal request (org-entry-get nil "JUNE_STOP_REQUEST"))
                confirmed (and replay (equal request (org-entry-get nil "JUNE_STOPPED"))))
-         ;; No dispatcher run owns the task: no :auto: tag, and no run starting, running, stopping or uncertain.
+         ;; No dispatcher run owns the task: none starting, running, stopping or uncertain in its state file, or,
+         ;; with that file gone, no busy terminal still labelled as the dispatcher's for the task.
          (setq unowned (and (not confirmed) (not replay) (equal (org-dispatch-heading-state) "PROG")
-                            (not (member "auto" (org-get-tags nil t)))
-                            (or (null state) (member (plist-get state :status) '("finished" "stopped")))))
+                            (if state (member (plist-get state :status) '("finished" "stopped"))
+                              (not (org-dispatch--busy-workers id)))))
          (when unowned
            (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                     (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
@@ -878,8 +879,9 @@ statistics cookies above it, as a C-c C-c on the box does."
     (princ "ok\n")))
 
 ;; :live: marks a PROG task an agent session holds now, dispatched or started by
-;; hand, so Jon's agenda tells agents' work from his own. June's daemon sets it
-;; from the sessions herdr reports and takes it off when the session ends;
+;; hand, so Jon's agenda tells agents' work from his own. The dispatcher sets it
+;; at launch; June's daemon sets it from the sessions herdr reports and takes it
+;; off when the session ends;
 ;; leaving PROG takes it off at once (org-dispatch--leave-prog).
 ;;
 ;; A task an agent is at is PROG until its turn ends (Jon, 2026-12-14), though
@@ -1536,7 +1538,7 @@ beside FILE, with Org's ARCHIVE_ context. Prints the heading."
   "Move FILE HEADING, a task in any state, to trash.org beside FILE, with
 Org's ARCHIVE_ context: the user's delete. `org-edit purge' removes it once
 its days have passed; until then restore brings it back. Refuses a task, or
-one under it, whose dispatched worker is still running. Prints the heading."
+one under it, that an agent is still on (:live:). Prints the heading."
   (pcase-let ((`(,file ,heading) (org-edit--args 2 "trash FILE HEADING")))
     (when (org-edit--worker-p) (error "deleting is the user's, not a coding worker's"))
     (org-edit--shelve
@@ -1545,8 +1547,8 @@ one under it, whose dispatched worker is still running. Prints the heading."
        (let ((end (save-excursion (org-end-of-subtree t t))))
          (save-excursion
            (while (progn
-                    (when (and (equal (org-dispatch-heading-state) "PROG") (member "auto" (org-get-tags nil t)))
-                      (error "%s has a worker running; stop it first" (org-get-heading t t t t)))
+                    (when (and (equal (org-dispatch-heading-state) "PROG") (member "live" (org-get-tags nil t)))
+                      (error "%s has an agent on it; stop it first" (org-get-heading t t t t)))
                     (and (outline-next-heading) (< (point) end))))))))))
 
 (defun org-edit--shelf-home (shelf)

@@ -72,7 +72,7 @@ One word per thing, the same on screen, in docs, in commands and in new code. He
 
 Older identifiers and file names still use retired words, such as =worker=, =headline=, =roster=, =Docket.kt= and =Squad.kt=. Rename one when already working in that file, not for its own sake. Never rename these, because Org files, hc labels, configuration, scripts and running agents depend on them:
 
-- Org properties =:AGENT:=, =:AGENTS:= and =:HOST:=, the =:auto:= tag, and =org-edit todo --agent=.
+- Org properties =:AGENT:=, =:AGENTS:= and =:HOST:=, the =:live:= tag, and =org-edit todo --agent=.
 - =dispatch.agent= and =dispatch.agents= in =config.json=, and =AGENTS.md=.
 - =june agents= and its subcommands (=pick=, =owners=, =record=, =leaderboard=, =stats=, =history=); the =agents= board, request and reply.
 - hc labels =org.agent= and =june.agent=, and =herdr:HOST/AGENT:SESSION= links.

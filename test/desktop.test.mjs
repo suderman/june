@@ -1918,7 +1918,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(locked.map(o => o.key + ":" + o.state), ["t:TODO", "d:DONE"]);
 	// Any task can be deleted, DONE ones archived too, but not one whose dispatched worker runs.
 	assert.deepEqual(K.taskStateOptions({ state: "DONE", next: ["TODO"] }, false).map(o => o.key + ":" + o.state), ["t:TODO", "$:archive", "D:trash"]);
-	assert.deepEqual(K.taskStateOptions({ state: "PROG", tags: ["auto"], next: ["LOOK"] }, false).map(o => o.key + ":" + o.state), ["e:LOOK"]);
+	assert.deepEqual(K.taskStateOptions({ state: "PROG", tags: ["live"], next: ["LOOK"] }, false).map(o => o.key + ":" + o.state), ["e:LOOK"]);
 
 	// Agents board flattening across hosts, clankers, and activity (with queue/idle toggles).
 	const aView = {

@@ -331,7 +331,7 @@ test("an unfingerprinted queue key refuses every retry without writing", { skip:
 		[record("AUTO [#B] Check priority"), { title: "[#A] Check priority", body }, { title: "[#B] Check priority", body }],
 		[record("AUTO Inspect fixture", body.replace("[ ]", "[X]")), { title: "Inspect fixture", body }, { title: "Inspect fixture", body: body.replace("[ ]", "[X]") }],
 		[record("AUTO Inspect date", body, { planning: "SCHEDULED: <2030-01-08 Tue 09:30>\n" }), { title: "Inspect date", body, scheduled: "2030-01-07 09:30" }, { title: "Inspect date", body, scheduled: "2030-01-08 09:30" }],
-		[record("PROG Inspect fixture :auto:", body + "\n\n" + sessions, { agents: ":AGENTS: pi codex\n:AGENT:    codex" }), { title: "Inspect fixture", body, agents: ["pi", "codex"] }, { title: "Inspect fixture", body: body + "\n\n" + sessions, agents: ["pi", "codex"] }],
+		[record("PROG Inspect fixture :live:", body + "\n\n" + sessions, { agents: ":AGENTS: pi codex\n:AGENT:    codex" }), { title: "Inspect fixture", body, agents: ["pi", "codex"] }, { title: "Inspect fixture", body: body + "\n\n" + sessions, agents: ["pi", "codex"] }],
 		[record("AUTO VERIFY Check literal title", body, { preamble: "#+TODO: AUTO VERIFY | DONE\n" }), { title: "VERIFY Check literal title", body }, { title: "Check literal title", body }],
 		[record("Check cleared state"), { title: "Check cleared state", body }, { title: "Changed state", body }],
 	];
@@ -362,13 +362,13 @@ test("a fingerprinted queue request replays after a claim and ordinary Org edits
 	const spec = { request: "current:claimed", title, host: "kit", agents: ["pi", "codex"], body, scheduled: "2030-01-07 09:30" };
 	const created = JSON.parse(await warm("queue-task", f.file, JSON.stringify(spec)));
 	assert.equal(created.written, true);
-	const edited = (await readFile(f.file, "utf8")).replace(`* AUTO ${title}`, "* PROG [#B] Inspect fixture :auto:")
+	const edited = (await readFile(f.file, "utf8")).replace(`* AUTO ${title}`, "* PROG [#B] Inspect fixture :live:")
 		.replace("<2030-01-07 Mon 09:30>", "<2030-01-08 Tue 09:30>").replace("- [ ] Inspect.", "- [X] Inspect.")
 		.replace(":END:", ":AGENT:    codex\n:END:") + "\n" + sessions + "\n";
 	await writeFile(f.file, edited);
 	for (const run of [warm, cli]) {
 		const replay = JSON.parse(await run("queue-task", f.file, JSON.stringify(spec)));
-		assert.deepEqual(replay, { id: created.id, written: false, heading: "PROG [#B] Inspect fixture :auto:", scheduled: "<2030-01-08 Tue 09:30>" });
+		assert.deepEqual(replay, { id: created.id, written: false, heading: "PROG [#B] Inspect fixture :live:", scheduled: "<2030-01-08 Tue 09:30>" });
 		for (const change of [{ title: "[#B] Inspect fixture" }, { body: body.replace("[ ]", "[X]") }, { scheduled: "2030-01-08 09:30" }, { body: body + "\n\n" + sessions }])
 			await assert.rejects(run("queue-task", f.file, JSON.stringify({ ...spec, ...change })), /request key reused with different content/);
 		assert.equal(await readFile(f.file, "utf8"), edited);

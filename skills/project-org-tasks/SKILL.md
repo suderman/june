@@ -414,13 +414,13 @@ a `** Sessions` section: theirs moved into the drawer on 2026-12-14.
 
 Read [queueing.md](queueing.md), beside this file, before queueing a plan, setting or explaining a task's dispatch properties, `:DEPENDS:` or `:RETRY:`, or, as June, queueing, resuming, reassigning, pausing or stopping a task. A dispatched agent does not need it: its brief has its own permissions and any retry it may use.
 
-The dispatcher sets `PROG` and an `:auto:` tag when it launches; the agent ends
+The dispatcher sets `PROG` and a `:live:` tag when it launches; the agent ends
 at `LOOK`, `ASK` (a question for Jon: LOOK with `ASKED`), `HOLD` (waiting on
 something outside), or `DONE`, and leaving `PROG` removes the tag. An agent the
 dispatcher has to give up on (failed launch, time limit, no longer running,
 nudges used up) also goes to Jon as LOOK with `ASKED`. Leaving LOOK clears
 `ASKED`. Never add or
-remove `:auto:` yourself. Jon answers from June's task sheet, into the agent's
+remove `:live:` yourself. Jon answers from June's task sheet, into the agent's
 session or its `LOGBOOK`, and sets `AUTO` again to resume the agent, or `TODO`
 to take the task back. A repeating task returns to `AUTO`
 through its `REPEAT_TO_STATE` property, which the dispatcher adds.

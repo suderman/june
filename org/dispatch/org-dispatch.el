@@ -23,7 +23,7 @@
 ;; task waits on something outside, and nothing is for Jon to do, except an
 ;; uncertain review-loop launch, which stays HOLD with ASKED.
 ;; DEPENDS lists id:UUID prerequisites; every one must be DONE before launch.
-;; While an agent works on it, a PROG task carries the :auto: tag.
+;; While an agent works on it, a PROG task carries the :live: tag.
 
 (require 'org)
 (require 'org-id)
@@ -318,23 +318,22 @@ not influence the result. See orgTime in src/tools/org.ts."
       auto-save-default nil
       create-lockfiles nil)
 
-;; :auto: tells a PROG task an agent is working on from one Jon left in PROG.
-;; Claiming adds it. Any other state removes it, however it changes in batch
-;; Org (finish, retry, a hold, org-edit); the watcher covers changes in Jon's Emacs.
-(defun org-dispatch--untag-auto ()
-  "Remove :auto: from the heading at point."
-  (when (member "auto" (org-get-tags nil t))
-    (org-toggle-tag "auto" 'off)))
-
 (defvar org-state)
 (defvar org-last-state)
+;; :live: marks a PROG task an agent is at. Claiming adds it; June's daemon adds
+;; it for an agent started by hand and takes it off when the session ends
+;; (org-edit live). Which runs are the dispatcher's own is in its state files.
+(defun org-dispatch--untag-live ()
+  "Remove :live:, and the :auto: it replaced, from the heading at point."
+  (dolist (tag '("live" "auto"))
+    (when (member tag (org-get-tags nil t)) (org-toggle-tag tag 'off))))
+
 (defun org-dispatch--leave-prog ()
-  "Out of PROG, a task is no agent's now: take off :auto: and June's :live:,
+  "Out of PROG, a task is no agent's now: take off :live:,
 and the state she had taken it from for an agent at work (org-edit-live)."
   (unless (equal org-state "PROG")
     (when (org-entry-get nil "LIVE_FROM") (org-entry-delete nil "LIVE_FROM"))
-    (org-dispatch--untag-auto)
-    (when (member "live" (org-get-tags nil t)) (org-toggle-tag "live" 'off))))
+    (org-dispatch--untag-live)))
 (add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-prog)
 
 ;; ASKED marks a LOOK that holds a question or a problem for Jon. Leaving LOOK,
@@ -2424,7 +2423,7 @@ start, nothing is linked."
          (org-entry-put nil "REPEAT_TO_STATE" "AUTO")
          (org-dispatch--trim-log (plist-get task :id)))
        (org-todo "PROG")
-       (org-toggle-tag "auto" 'on)
+       (org-toggle-tag "live" 'on)
        (unless (or (null terminal) (null session)
                    (string-search (concat link "@" terminal) (or (org-dispatch--sessions-text) "")))
          (org-dispatch--add-session (org-dispatch--session-link agent session terminal))))
@@ -2899,7 +2898,7 @@ missing or duplicate ID still reads as nil."
                          id (plist-get state :terminal) status))
      ((not (equal todo "PROG"))
       ;; A state change made elsewhere is not permission to interrupt the worker.
-      (ignore-errors (org-dispatch--edit (plist-get state :file) id #'org-dispatch--untag-auto))
+      (ignore-errors (org-dispatch--edit (plist-get state :file) id #'org-dispatch--untag-live))
       (org-dispatch--drop-state id)
       (org-dispatch--record-run "end" state
                                 (if (member todo (org-dispatch-task-states "reportable")) (downcase todo) "stopped")

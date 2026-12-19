@@ -55,10 +55,10 @@ out=$(run todo "$tasks" "Fix the thing" prog)
 check "todo sets a state by title" line "$tasks" '^\* PROG Fix the thing :kit:$'
 check "todo prints the heading" has "$out" 'PROG Fix the thing'
 
-sed -i 's/^\* PROG Fix the thing :kit:$/* PROG Fix the thing :kit:auto:/' "$tasks"
+sed -i 's/^\* PROG Fix the thing :kit:$/* PROG Fix the thing :kit:live:/' "$tasks"
 run todo "$tasks" "Fix the thing" DONE >/dev/null
 check "DONE writes CLOSED" line "$tasks" '^CLOSED: \[20'
-check "leaving PROG drops :auto:" line "$tasks" '^\* DONE Fix the thing :kit:$'
+check "leaving PROG drops :live:" line "$tasks" '^\* DONE Fix the thing :kit:$'
 
 run todo "$tasks" "Water plants" DONE >/dev/null
 check "DONE on a repeater advances it" line "$tasks" 'SCHEDULED: <2026-10-08 Thu +1w>'
@@ -821,18 +821,18 @@ cat >>"$live_file" <<'EOF'
 :ID:       trash-1
 :END:
 ** HOLD Its step
-* PROG Running work :auto:
+* PROG Running work :live:
 :PROPERTIES:
 :ID:       trash-2
 :END:
 * Holder
-** PROG Running child :auto:
+** PROG Running child :live:
 EOF
 cp "$live_file" "$fixture/trash-before"
 out=$(run trash "$live_file" id:trash-2)
-check "trash refuses a task whose worker is running" has "$out" "Running work has a worker running; stop it first"
+check "trash refuses a task whose worker is running" has "$out" "Running work has an agent on it; stop it first"
 out=$(run trash "$live_file" Holder)
-check "trash refuses a task with a running worker under it" has "$out" "Running child has a worker running"
+check "trash refuses a task with a running worker under it" has "$out" "Running child has an agent on it"
 check "refused trash writes nothing" bash -c "cmp -s '$live_file' '$fixture/trash-before' && [ ! -e '$trash_file' ]"
 out=$(run trash "$live_file" id:trash-1)
 check "trash prints the heading" has "$out" '^\* TODO Made by mistake'

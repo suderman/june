@@ -33,6 +33,8 @@
      `((terminals . ,(if (equal filter (concat "org.session=" (alist-get 'org.session (alist-get 'labels (test-stop-record)))))
                          (vector `((address . "t-exact") (state . ,(alist-get 'state (test-stop-record)))))
                        []))))
+    (`("ls" "--label" ,(pred (equal (concat "org.task=" test-stop-id))))
+     `((terminals . [((address . "t-exact") (state . ,(alist-get 'state (test-stop-record))) (status . ,test-stop-status))])))
     (`("get" "t-exact") (test-stop-record))
     (`("get" "t-human-shell") '((address . "t-human-shell") (state . "live") (labels)))
     (`("get" "t-new") `((address . "t-new") (state . "live") (status (state . "working"))
@@ -67,7 +69,7 @@
            (setenv "CLAUDECODE" nil)
            (setenv "PI_SESSION_ID" nil)
            (with-temp-file test-stop-file
-             (insert "* PROG Task :auto:\n:PROPERTIES:\n:ID: " test-stop-id
+             (insert "* PROG Task :live:\n:PROPERTIES:\n:ID: " test-stop-id
                      "\n:HOST: kit\n:AGENT: claude\n:RETRY: 2\n:DEPENDS: id:keep\n:END:\n:SESSIONS:\n- [[herdr:kit/claude:"
                      test-stop-session "@t-exact][old worker]]\n:END:\nBody stays.\n\n** Notes\n- Jon [2026-11-09 Mon 09:39]: use pi\n"))
            (org-dispatch--save-state
@@ -103,7 +105,7 @@
       (org-dispatch--edit test-stop-file test-stop-id
        (lambda ()
          (should (equal (org-get-todo-state) "HOLD"))
-         (should-not (member "auto" (org-get-tags nil t)))
+         (should-not (member "live" (org-get-tags nil t)))
          (should (equal (org-entry-get nil "AGENT") "claude"))
          (should (equal (org-entry-get nil "RETRY") "2"))
          (should (equal (org-entry-get nil "DEPENDS") "id:keep"))
@@ -215,9 +217,12 @@
       (insert "* TODO Duplicate\n:PROPERTIES:\n:ID: " test-stop-id "\n:END:\n"))
     (should-error (test-stop))
     (delete-file (expand-file-name "duplicate.org" org-dispatch-root))
+    ;; Its record lost while its worker is busy: a second one must not be started beside it.
     (org-dispatch--drop-state test-stop-id)
+    (setq test-stop-status "working")
     (should-error (test-stop))
-    (should-not test-stop-calls)))
+    (should-not (seq-find (lambda (args) (member (car args) '("send" "keys" "interrupt" "kill"))) test-stop-calls))
+    (org-dispatch--edit test-stop-file test-stop-id (lambda () (should (equal (org-get-todo-state) "PROG"))))))
 
 (ert-deftest stop-never-touches-another-runs-terminal ()
   ;; The run's address now carries another session or run: fail closed, touch nothing.
@@ -445,16 +450,16 @@
 
 ;; An interactive session leaves PROG with no dispatcher run behind it; June parks it so the task can be handed on.
 (ert-deftest stop-parks-a-prog-task-no-run-owns-without-touching-a-terminal ()
-  (dolist (left '(none finished))
+  (dolist (left '(none finished live))
     (test-with-stop
-      (org-dispatch--edit test-stop-file test-stop-id (lambda () (org-set-tags nil)))
-      (if (eq left 'none)
+      (org-dispatch--edit test-stop-file test-stop-id (lambda () (org-set-tags (and (eq left 'live) '("live")))))
+      (if (memq left '(none live))
           (org-dispatch--drop-state test-stop-id)
         (org-dispatch--save-state (plist-put (car (org-dispatch--states)) :status "finished")))
       (let ((revision (test-stop-revision)))
         (should-error (test-stop (make-string 64 ?0)))
         (test-stop revision)
-        (should-not test-stop-calls)
+        (should-not (seq-remove (lambda (args) (equal (car args) "ls")) test-stop-calls))
         (org-dispatch--edit test-stop-file test-stop-id
          (lambda ()
            (should (equal (org-get-todo-state) "HOLD"))
@@ -469,14 +474,11 @@
         (let ((text (with-temp-buffer (insert-file-contents test-stop-file) (buffer-string))))
           (test-stop revision)
           (should (equal text (with-temp-buffer (insert-file-contents test-stop-file) (buffer-string)))))
-        (should-not test-stop-calls)))))
+        (should-not (seq-remove (lambda (args) (equal (car args) "ls")) test-stop-calls))))))
 
 (ert-deftest stop-refuses-a-prog-task-a-run-may-still-own ()
-  ;; The :auto: tag or a live run means a dispatcher owns it: the normal checks apply.
+  ;; A run in the state file means the dispatcher owns it: the normal checks apply.
   (test-with-stop
-    (org-dispatch--drop-state test-stop-id)
-    (should-error (test-stop))
-    (org-dispatch--edit test-stop-file test-stop-id (lambda () (org-set-tags nil)))
     (dolist (status '("starting" "launch-uncertain"))
       (org-dispatch--save-state (list :id test-stop-id :file test-stop-file :status status :run "run-x"))
       (should-error (test-stop)))

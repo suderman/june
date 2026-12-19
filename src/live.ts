@@ -1,6 +1,6 @@
 // June's :live: tag (see "Agents and projects" in docs/interfaces.org): Jon's agenda mixes tasks he hands to agents
 // with his own, so a PROG task an agent session holds now carries :live:, dispatched or started by hand, and loses it
-// when the session ends. The daemon is its one writer, through org-edit's `live` command under the dispatcher's lock;
+// when the session ends. The dispatcher puts it on at launch; for the rest the daemon writes it, through org-edit's `live` command under the dispatcher's lock;
 // leaving PROG takes it off at once in Org itself (org-dispatch--leave-prog), and this catches the rest: a session
 // that closed, a state changed in Jon's Emacs. A change waits a minute, so a restarting session does not flap the tag.
 //

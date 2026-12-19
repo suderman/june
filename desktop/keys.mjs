@@ -232,9 +232,9 @@ export const STATE_KEY_MAP = [
 	["", "x"],
 ];
 
-/** Whether DETAIL is running dispatched work, which org-edit trash refuses until its worker stops. */
+/** Whether DETAIL has an agent on it, which org-edit trash refuses until it stops. */
 export function trashBlocked(detail) {
-	return detail.state === "PROG" && (detail.tags ?? []).indexOf("auto") >= 0;
+	return detail.state === "PROG" && (detail.tags ?? []).indexOf("live") >= 0;
 }
 
 /** Returns allowed single-key state transitions for a TaskDetail page. */
