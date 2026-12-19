@@ -165,7 +165,7 @@ test("a place is titled by what it shows most closely", () => {
 
 test("a task sheet's tab is part of the place, and its menu line says which", () => {
 	assert.equal(same(at("agents", { floorSheet: "task:id:a", floorView: "task" }), at("agents", { floorSheet: "task:id:a", floorView: "dialog" })), false);
-	assert.deepEqual([describe(at("agents", { floorSheet: "task:id:a", floorView: "dialog" }), { floorTask: "Fix it" }).detail], ["floor · activity · sessions"]);
+	assert.deepEqual([describe(at("agents", { floorSheet: "task:id:a", floorView: "dialog" }), { floorTask: "Fix it" }).detail], ["floor · activity · session"]);
 	assert.deepEqual([describe(at("projects", { desk: "tasks", deskSheet: "id:b", deskView: "properties" }), { deskTask: "Docs" }).detail], ["desk · tasks · properties"]);
 	assert.equal(describe(at("agents", { floorSheet: "task:id:a", floorView: "task" })).detail, "floor · activity");
 });
