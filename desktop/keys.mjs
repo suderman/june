@@ -352,7 +352,7 @@ export function initialNormalMode({ tab, narrow, past }) {
 	return false;
 }
 
-/** Flat ordered list of keyboard-selectable items inside a TaskDetail docket. */
+/** Flat ordered list of keyboard-selectable items inside a TaskDetail sheet. */
 export function taskDetailItems(opts) {
 	const o = opts || {};
 	const out = [];
@@ -360,12 +360,12 @@ export function taskDetailItems(opts) {
 	if (o.view) {
 		// Everything on the ticket that a click works is a stop too, in reading order, and Return does what the click
 		// does: the band's links (BAND: "id", "emacs", "herdr" as shown), the state stamp, which is always one and opens
-		// the change rows, the title when it can be renamed, and the stub's fields (STUBS: "handTo", "schedule",
+		// the change rows, the title when it can be renamed, and the ticket's fields (FIELDS: "handTo", "schedule",
 		// "deadline" as they can be changed).
 		for (const name of Array.isArray(o.band) ? o.band : []) out.push({ kind: "band", name, group: "ticket", key: "band:" + name });
 		out.push({ kind: "ticket", group: "ticket", key: "ticket" });
 		if (o.renamable) out.push({ kind: "title", group: "ticket", key: "title" });
-		for (const opens of Array.isArray(o.stubs) ? o.stubs : []) out.push({ kind: "stub", opens, group: "ticket", key: "stub:" + opens });
+		for (const opens of Array.isArray(o.fields) ? o.fields : []) out.push({ kind: "field", opens, group: "ticket", key: "field:" + opens });
 		if ((Number(o.stateCount) || 0) > 0) out.push({ kind: "moveTo", group: "ticket", key: "moveTo" });
 		if (o.assignable && (Number(o.assignCount) || 0) > 0) out.push({ kind: "handTo", group: "ticket", key: "handTo" });
 		if (o.datable) out.push({ kind: "schedule", group: "ticket", key: "schedule" });
@@ -672,7 +672,7 @@ export function helpSections(surface, column, sheet) {
 	if (sheet === "preview") {
 		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ["e / o", "open it outside June"], ["c", "copy code or a note"], ["q / Esc / Bksp", "close"]] }];
 	}
-	if (sheet === "host" || sheet === "roster" || sheet === "deploy") {
+	if (sheet === "host" || sheet === "roster" || sheet === "start") {
 		const rows = sheet === "host"
 			? [
 				["j / k", "select harness / terminal"],
@@ -850,7 +850,7 @@ export function dispatchNormalKey(ev, ctx) {
 		if (text === "m") return { action: "hint" };
 		if (text === "c") return { action: "copyNewest" };
 		if (key === "Return" || key === "Enter") return { action: "activateNewest" };
-		if (text >= "1" && text <= "9") return { action: "visitShelf", index: Number(text) - 1 };
+		if (text >= "1" && text <= "9") return { action: "visitPatrol", index: Number(text) - 1 };
 		return null;
 	}
 

@@ -47,7 +47,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The squad: the roster's enlisted clankers, each on an enlistment card (board.mjs rosterView). The list shows a
+ * The squad: the roster's enlisted clankers, each on an enlistment card (board.mjs clankersView). The list shows a
  * compact landscape card, the clanker's own page the full portrait one, and enlisting or editing fills in a blank.
  */
 
@@ -62,13 +62,13 @@ internal class Colours(json: JSONObject) {
     private val aliases = json.getJSONObject("aliases")
     val harnesses: List<String> = json.getJSONArray("harnesses").strings()
     val efforts: List<String> = json.optJSONArray("efforts").strings().ifEmpty { listOf("", "low", "medium", "high", "xhigh", "max") }
-    fun chip(state: String): Pair<Color, Color>? = chips.optJSONObject(state)?.let { Look.color(it.optString("fill")) to Look.color(it.optString("ink")) }
+    fun chip(state: String): Pair<Color, Color>? = chips.optJSONObject(state)?.let { Style.color(it.optString("fill")) to Style.color(it.optString("ink")) }
     fun clanker(name: String): Pair<Color, Color> = (harness.optJSONObject(name) ?: harness.getJSONObject("other"))
-        .let { Look.color(it.getString("eye")) to Look.color(it.getString("band")) }
-    fun frame(name: String, palette: Look.Palette): Color {
+        .let { Style.color(it.getString("eye")) to Style.color(it.getString("band")) }
+    fun frame(name: String, palette: Style.Palette): Color {
         if (palette.console) return palette.line
         val set = tones.getJSONObject(if (palette.neon) "neon" else "paper")
-        return Look.color(set.optString(aliases.optString(name, name), set.getString("other")))
+        return Style.color(set.optString(aliases.optString(name, name), set.getString("other")))
     }
 }
 
@@ -85,7 +85,7 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
         return
     }
     val (eye, band) = colours.clanker(harness)
-    val ink = if (p.neon) colours.frame(harness, p) else Look.ink
+    val ink = if (p.neon) colours.frame(harness, p) else Style.ink
     val body = if (p.neon) Color(0xFF2A2347) else Color(0xFFF3E3D3)
     Box(Modifier.size(size.dp)) {
         Canvas(Modifier.size(size.dp)) {
@@ -103,18 +103,18 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
                 drawOval(band, Offset(17f, 40.5f), Size(30f, 9f)); drawOval(ink, Offset(17f, 40.5f), Size(30f, 9f), style = line)
                 // At rest its lid is down: the eye a closed line.
                 if (mood == "rest") drawLine(ink, Offset(26f, 29f), Offset(42f, 29f), 2.5f, StrokeCap.Round)
-                else { drawCircle(if (p.neon) Color(0xFF0E0B18) else ink, 10f, Offset(34f, 28f)); drawCircle(eye, 7f, Offset(34f, 28f)); drawCircle(Look.balloon, 2.2f, Offset(31f, 25f)) }
+                else { drawCircle(if (p.neon) Color(0xFF0E0B18) else ink, 10f, Offset(34f, 28f)); drawCircle(eye, 7f, Offset(34f, 28f)); drawCircle(Style.balloon, 2.2f, Offset(31f, 25f)) }
             }
         }
         if (mark.isNotEmpty()) Text(
-            mark, style = p.type.label.copy(color = Look.balloon, letterSpacing = p.type.number.letterSpacing),
+            mark, style = p.type.label.copy(color = Style.balloon, letterSpacing = p.type.number.letterSpacing),
             modifier = Modifier.align(Alignment.TopEnd).background(markColour, androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 5.dp),
         )
     }
 }
 
 /** A status stamp's colour: working in the in-progress colour, an invalid card in the alarm's, the rest muted. */
-private fun Look.Palette.statusTone(stamp: String) = when (stamp) { "WORKING" -> tone("PROG"); "INVALID" -> tone("TODO"); else -> muted }
+private fun Style.Palette.statusTone(stamp: String) = when (stamp) { "WORKING" -> tone("PROG"); "INVALID" -> tone("TODO"); else -> muted }
 
 /**
  * The clanker's portrait window: a frame in its harness colour over a screentone wash of the same, the clanker in
@@ -184,7 +184,7 @@ private fun ClassLine(card: JSONObject, colours: Colours, modifier: Modifier = M
     )
 }
 
-/** A docket's or card's header band: a small-caps LABEL on screentone, and a number at the right. */
+/** A ticket's or card's header band: a small-caps LABEL on screentone, and a number at the right. */
 @Composable
 internal fun Band(label: String, number: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
     val p = LocalPalette.current
@@ -202,7 +202,7 @@ internal fun Band(label: String, number: String, modifier: Modifier = Modifier, 
     }
 }
 
-/** One printed row of a card or docket: a LABEL column, then its value or controls, ruled off below. */
+/** One printed row of a card or ticket: a LABEL column, then its value or controls, ruled off below. */
 @Composable
 internal fun FieldRow(label: String, modifier: Modifier = Modifier, last: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val p = LocalPalette.current
@@ -301,7 +301,7 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours, directives: List
     }
 }
 
-/** What the clanker form sends: the card's fields, as Link.editRoster's "save" takes them. */
+/** What the clanker form sends: the card's fields, as Link.editClankerCard's "save" takes them. */
 internal data class Enlistment(val name: String, val host: String, val harness: String, val model: String, val effort: String, val instructions: String)
 
 /**

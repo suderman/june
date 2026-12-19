@@ -29,7 +29,7 @@ Item {
   readonly property bool later: end !== "" && end < today
   function page(by) { end = by > 0 ? (Strip.shiftDay(end, 7) > today ? today : Strip.shiftDay(end, 7)) : Strip.shiftDay(end, -7); }
 
-  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
+  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleStyle ? 1 : 2; color: Theme.consoleStyle ? Theme.edge : Theme.rule }
 
   component Arrow: Item {
     id: arrow
@@ -51,7 +51,7 @@ Item {
 
   Row {
     anchors.fill: parent
-    anchors.bottomMargin: Theme.consoleLook ? 1 : 2
+    anchors.bottomMargin: Theme.consoleStyle ? 1 : 2
     spacing: 2
     Arrow { objectName: "earlierWeek"; back: true; can: rail.earlier }
     Repeater {
@@ -67,9 +67,9 @@ Item {
         Rectangle {
           visible: cell.modelData.picked || (cellHover.hovered && cell.modelData.open)
           anchors.fill: parent
-          radius: Theme.consoleLook ? 0 : 10
+          radius: Theme.consoleStyle ? 0 : 10
           color: cell.modelData.picked ? Theme.chipFill : Qt.alpha(Theme.pageInk, 0.06)
-          Rectangle { visible: !Theme.consoleLook; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 10; color: parent.color }
+          Rectangle { visible: !Theme.consoleStyle; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 10; color: parent.color }
         }
         Column {
           anchors.horizontalCenter: parent.horizontalCenter
@@ -100,7 +100,7 @@ Item {
             spacing: 2
             Repeater {
               model: cell.modelData.dots
-              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleLook ? 0 : 2.5; color: Theme.accent }
+              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5; color: Theme.accent }
             }
           }
         }

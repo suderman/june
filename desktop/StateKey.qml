@@ -35,9 +35,9 @@ Item {
   readonly property string word: orgState !== "" ? orgState : "NOTE"
   readonly property color tone: Theme.keyTone(orgState)
   readonly property bool small: size < 28
-  readonly property real lift: Theme.consoleLook ? 0 : small ? 1 : 2
+  readonly property real lift: Theme.consoleStyle ? 0 : small ? 1 : 2
   readonly property bool sunk: pressed || (clickable && press.pressed)
-  readonly property bool paperLook: !Theme.consoleLook && !Theme.dark
+  readonly property bool paperStyle: !Theme.consoleStyle && !Theme.dark
   // A label wider than the key centres the key over it.
   readonly property real inset: Math.max(0, (width - size) / 2)
   readonly property bool hovered: clickable && press.containsMouse
@@ -54,7 +54,7 @@ Item {
 
   // The keyboard's place: a soft halo behind the key, whose own edge takes the accent.
   Rectangle {
-    visible: key.selected && !Theme.consoleLook
+    visible: key.selected && !Theme.consoleStyle
     x: face.x - 5; y: face.y - 5
     width: key.size + 10 + key.lift; height: key.size + 10 + key.lift
     radius: face.radius + 5
@@ -63,23 +63,23 @@ Item {
   // The shadow under a raised key: ink on paper, a dark ledge in neon.
   Rectangle {
     visible: key.lift > 0 && !key.sunk
-    x: key.inset + (key.paperLook ? key.lift : 0); y: key.lift
+    x: key.inset + (key.paperStyle ? key.lift : 0); y: key.lift
     width: key.size; height: key.size
     radius: face.radius
-    color: key.paperLook ? Theme.pageInk : "#0a0910"
+    color: key.paperStyle ? Theme.pageInk : "#0a0910"
   }
   Rectangle {
     id: face
-    x: key.inset + (key.sunk && key.paperLook ? key.lift : 0)
-    y: key.sunk && key.paperLook ? key.lift : 0
+    x: key.inset + (key.sunk && key.paperStyle ? key.lift : 0)
+    y: key.sunk && key.paperStyle ? key.lift : 0
     width: key.size; height: key.size
     radius: Math.max(3, Math.round(key.size * 0.14))
-    color: Theme.consoleLook ? (key.sunk ? Qt.alpha(key.tone, 0.12) : Theme.surface)
-      : key.paperLook ? (key.sunk ? "#ece4d4" : key.hovered ? "#fff6e6" : Theme.surface)
+    color: Theme.consoleStyle ? (key.sunk ? Qt.alpha(key.tone, 0.12) : Theme.surface)
+      : key.paperStyle ? (key.sunk ? "#ece4d4" : key.hovered ? "#fff6e6" : Theme.surface)
       : "transparent"
     gradient: Theme.neon ? (key.sunk ? sunkGlass : raisedGlass) : null
-    border.width: (key.paperLook ? (key.small ? 1.5 : 2) : 1) + (key.selected ? 1 : 0)
-    border.color: key.selected ? Theme.accent : key.paperLook ? Theme.pageInk : Theme.consoleLook ? (key.sunk ? key.tone : Theme.edge)
+    border.width: (key.paperStyle ? (key.small ? 1.5 : 2) : 1) + (key.selected ? 1 : 0)
+    border.color: key.selected ? Theme.accent : key.paperStyle ? Theme.pageInk : Theme.consoleStyle ? (key.sunk ? key.tone : Theme.edge)
       : (key.sunk ? "#4a4458" : key.hovered ? "#5a5370" : "#3d3849")
     Gradient { id: raisedGlass; GradientStop { position: 0; color: "#2c2836" } GradientStop { position: 1; color: "#1b1822" } }
     Gradient { id: sunkGlass; GradientStop { position: 0; color: "#141119" } GradientStop { position: 1; color: "#211d2b" } }

@@ -150,7 +150,7 @@ internal data class Recruit(val slug: String, val name: String, val host: String
  * WATCH asks June to watch the task (true) or stop; DONE is done & next, given the edit that undoes it (or null) and
  * the task's title. Either is null where the page cannot.
  */
-internal class DocketActions(
+internal class TaskSheetActions(
     val edit: (String, JSONObject, JSONObject?) -> Unit, val undo: () -> Unit, val open: (String) -> Unit, val editor: (String) -> Unit = open,
     val threads: Threads? = null, val watch: ((Boolean) -> Unit)? = null, val done: ((JSONObject?, String) -> Unit)? = null,
 )
@@ -290,13 +290,13 @@ private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: ()
 }
 
 /**
- * The docket's tabs on the ticket's bottom edge (Jon, 2026-12-14), in five columns as the navbar has its icons: the
+ * The sheet's tabs on the ticket's bottom edge (Jon, 2026-12-14), in five columns as the navbar has its icons: the
  * terminal's door (TERMINAL) and floor, June's column, desk and the editor's door (EDITOR). The folder tab follows AT,
  * the pager's place (0 floor, 1 desk), open at its foot to the view below; a tap on a tab goes there, and on the one
  * showing, back to its top (PICK). A question waiting (ASKED) is marked on sessions.
  */
 @Composable
-private fun DocketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, star: @Composable () -> Unit, pick: (Int) -> Unit) {
+private fun TicketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, star: @Composable () -> Unit, pick: (Int) -> Unit) {
     val p = LocalPalette.current
     val line = if (p.console) 1.dp else 1.5.dp
     val tab = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
@@ -398,7 +398,7 @@ private fun AssigneeArt(named: Boolean, harness: String, colours: Colours, size:
 
 /** Assigned as its clanker (Jon, 2026-12-14): the art beside its name and host, a 48 dp target that opens the panel. */
 @Composable
-private fun AssignedStub(name: String, host: String, named: Boolean, harness: String, colours: Colours, enabled: Boolean, working: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun AssignedField(name: String, host: String, named: Boolean, harness: String, colours: Colours, enabled: Boolean, working: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Assigned: ${if (named) "$name on ${host.ifEmpty { "any host" }}" else "nobody"}. Show details and choose" }
@@ -418,9 +418,9 @@ private fun AssignedStub(name: String, host: String, named: Boolean, harness: St
     }
 }
 
-/** One of the ticket's stub fields: a small label over its value, the whole a 48 dp target that opens its editor. */
+/** One of the ticket's fields: a small label over its value, the whole a 48 dp target that opens its editor. */
 @Composable
-private fun StubField(label: String, value: String, set: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TicketField(label: String, value: String, set: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "$label: ${if (set) value else "not set"}" }
@@ -510,7 +510,7 @@ internal fun replyFileName(name: String, mimeType: String): String =
     if (mimeType == "image/jpeg" && !name.lowercase().let { it.endsWith(".jpg") || it.endsWith(".jpeg") }) name.substringBeforeLast('.', name) + ".jpg" else name
 
 /**
- * The ticket, folding: BAND, MAIN (stamp and title), REST (headline, tear and stub) and the folded LINE are measured
+ * The ticket, folding: BAND, MAIN (stamp and title), REST (headline, tear and fields) and the folded LINE are measured
  * at full size. The first pixels folded tip REST back under the tear like paper; then MAIN
  * gives way to LINE. Its height is always its full height less what has folded, so it moves with the scroll.
  */
@@ -571,10 +571,10 @@ private fun copy(context: android.content.Context, label: String, text: String) 
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun TaskDocket(
+internal fun TaskSheet(
     d: JSONObject?, page: JSONObject?, pageNote: String, gone: Boolean, colours: Colours,
     agents: List<String>, clankers: List<Recruit>, hosts: List<String>, defaultHost: String, notice: String, canUndo: Boolean,
-    actions: DocketActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
+    actions: TaskSheetActions, readOnly: Boolean, reply: String, onReply: (String) -> Unit,
     from: String, revision: String, onFlip: (Int) -> Boolean, modifier: Modifier = Modifier,
     foreground: Boolean = true, shownView: String = "", onView: (String) -> Unit = {}, home: String = "task", watched: Boolean = false, hasNext: Boolean = false,
     reading: Reading? = null, tabs: SheetTabs = remember { SheetTabs() },
@@ -582,12 +582,12 @@ internal fun TaskDocket(
     val p = LocalPalette.current
     val t = p.type
     val context = LocalContext.current
-    val shelf = LocalTaskShelf.current
+    val taskbar = LocalTaskbar.current
     val sheetPull = LocalSheetPull.current
     if (d == null) {
         Row(modifier.padding(8.dp)) {
             if (gone) Text("That task is no longer on the boards.", Modifier.weight(1f), style = t.lettering.copy(color = p.muted))
-            ShelfButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
+            TaskbarButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
         }
         return
     }
@@ -867,7 +867,7 @@ internal fun TaskDocket(
         Column(Modifier.fillMaxSize()) {
             val project = d.optString("project").ifEmpty { "Task" }
             val tags = page?.optJSONArray("tags").strings()
-            val docket = d.optString("docket")
+            val number = d.optString("ticketNo")
             val id = d.optString("id").ifEmpty { page?.optJSONArray("properties").objects().firstOrNull { it.optString("name") == "ID" }?.optString("value") ?: "" }
             val sessions = page?.optJSONArray("sessions").objects().map { it.optString("link") }.ifEmpty { listOfNotNull(d.optString("herdr").takeIf { it.isNotEmpty() && it != "null" }) }
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
@@ -882,8 +882,8 @@ internal fun TaskDocket(
             FoldingTicket(
                 fold,
                 band = {
-                    val expand: (() -> Unit)? = if (shelf.top > 0f) ({ shelf.resize(0f) }) else null
-                    val taps = if (expand == null) Modifier else Modifier.pointerInput(shelf) {
+                    val expand: (() -> Unit)? = if (taskbar.top > 0f) ({ taskbar.resize(0f) }) else null
+                    val taps = if (expand == null) Modifier else Modifier.pointerInput(taskbar) {
                         detectTapGestures(onDoubleTap = { expand() })
                     }
                     Column(Modifier.fillMaxWidth()) {
@@ -892,11 +892,11 @@ internal fun TaskDocket(
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
                                 Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Grabber({ shelf.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                            Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
-                                    if (p.console) docket else "№ $docket",
+                                    if (p.console) number else "№ $number",
                                     Modifier.weight(1f, fill = false).heightIn(min = 44.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
                                         .clickable {
                                             if (id.isNotEmpty()) copy(context, "ID", id)
@@ -904,7 +904,7 @@ internal fun TaskDocket(
                                         }.padding(horizontal = 3.dp, vertical = 14.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
                                 )
-                                ShelfButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
+                                TaskbarButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
@@ -1006,9 +1006,9 @@ internal fun TaskDocket(
                                 titled = false,
                             )
                         } else Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AssignedStub(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
-                            StubField("Scheduled", d.optString("scheduledLabel"), d.optBoolean("hasScheduled"), datable, Modifier.weight(1f)) { editor = "schedule" }
-                            StubField("Deadline", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
+                            AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
+                            TicketField("Scheduled", d.optString("scheduledLabel"), d.optBoolean("hasScheduled"), datable, Modifier.weight(1f)) { editor = "schedule" }
+                            TicketField("Deadline", d.optString("deadlineLabel"), d.optBoolean("hasDeadline"), datable, Modifier.weight(1f)) { editor = "deadline" }
                         }
                     }
                 },
@@ -1036,7 +1036,7 @@ internal fun TaskDocket(
             // The tabs on the ticket's bottom edge, in the navbar's five columns so each sits over its icon there: the
             // terminal's door and floor at the left, desk and the editor's door at the right, June's column between.
             // The tab showing is a folder tab open to the view under it; its door opens the raw view of the same thing.
-            DocketTabs(
+            TicketTabs(
                 at = pager.currentPage + pager.currentPageOffsetFraction, asked = d.optBoolean("asked"),
                 terminal = { TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null) },
                 editor = { TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) }) },
@@ -1185,7 +1185,7 @@ private fun AssignSheet(
 
 /** The Task view: the heading's own text, then its sections in order and nesting, each folding; checklists tick. */
 @Composable
-private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: DocketActions, edit: (JSONObject, JSONObject?) -> Unit, opened: Set<String>, onOpened: (Set<String>) -> Unit, onCopy: (String, String) -> Unit) {
+private fun TaskView(page: JSONObject?, d: JSONObject, list: LazyListState, key: String, revision: String, readOnly: Boolean, actions: TaskSheetActions, edit: (JSONObject, JSONObject?) -> Unit, opened: Set<String>, onOpened: (Set<String>) -> Unit, onCopy: (String, String) -> Unit) {
     val p = LocalPalette.current
     val t = p.type
     val isOpen = { k: String -> k in opened }

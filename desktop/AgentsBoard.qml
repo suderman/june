@@ -1,7 +1,7 @@
 // The agents board as the clankers' room (board.mjs agentsView), drawn as the phone draws it: what needs the user, as
-// dockets, most urgent first; then who is working, what is under agent review, who is
-// idle, and what reported today, each list a pad of docket stubs; or the clankers; or the hosts. Its tabs read hosts,
-// clankers, activity, left to right, activity (beside the strip) the default. A docket or row opens where it can: its
+// cards, most urgent first; then who is working, what is under agent review, who is
+// idle, and what reported today, each list a pad of rows; or the clankers; or the hosts. Its tabs read hosts,
+// clankers, activity, left to right, activity (beside the strip) the default. A card or row opens where it can: its
 // task's page, a clanker's card or a host's page in a sheet risen over the board, an agent's session in Herdr. See
 // "Agents and projects" in docs/interfaces.org.
 import QtQuick
@@ -12,7 +12,7 @@ Item {
   id: board
 
   // agentsView's shape; empty until the daemon's board arrives.
-  property var view: ({ summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [] })
+  property var view: ({ summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [] })
   property bool loaded: false
   property var openSections: ({ needs: true, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
@@ -63,53 +63,53 @@ Item {
   property string mode: "activity"
   // The host whose page is open, or "".
   property string hostKey: ""
-  // Deploying from a sheet: the host's harness, or the open clanker; DEPLOYASKED once a folder is picked, so the
+  // Starting from a sheet: the host's harness, or the open clanker; STARTASKED once a folder is picked, so the
   // picker closes when the session has started. The session shows in the Herdr app (shell.qml showSession).
-  property string deployingHarness: ""
-  property bool clankerDeploying: false
-  property bool deployAsked: false
-  property var deployNotice: ({ text: "", busy: false })
-  signal deploy(var request)
+  property string startingHarness: ""
+  property bool clankerStarting: false
+  property bool startAsked: false
+  property var startNotice: ({ text: "", busy: false })
+  signal start(var request)
   signal visit(string host, string terminal)
   // A blocked session's permission prompt answered here ("allow" or "deny"), where the daemon can (canAnswer).
   signal answer(var request, string answer)
   property bool canAnswer: false
-  onDeployNoticeChanged: if (deployAsked && !deployNotice.busy && (deployNotice.text ?? "") === "") { deployAsked = false; deployingHarness = ""; clankerDeploying = false; }
+  onStartNoticeChanged: if (startAsked && !startNotice.busy && (startNotice.text ?? "") === "") { startAsked = false; startingHarness = ""; clankerStarting = false; }
   readonly property var activeHost: (view.hosts ?? []).find(h => h.host === shownHost) ?? null
   // The pointer is over the board, so Esc puts its sheet away (shell.qml).
   readonly property bool hovered: hover.hovered
   HoverHandler { id: hover }
-  property string rosterSlug: ""
-  property bool rosterNew: false
-  property var rosterNotice: ({ text: "", busy: false, seq: 0, saved: "" })
-  signal rosterEdit(var edit)
-  onRosterNoticeChanged: {
-    if ((rosterNotice.saved ?? "") !== "") {
-      rosterSlug = rosterNotice.saved;
-      rosterNew = false;
-    } else if (rosterNotice.deleted) {
-      rosterSlug = "";
-      rosterNew = false;
+  property string clankerSlug: ""
+  property bool clankerNew: false
+  property var clankerNotice: ({ text: "", busy: false, seq: 0, saved: "" })
+  signal clankerEdit(var edit)
+  onClankerNoticeChanged: {
+    if ((clankerNotice.saved ?? "") !== "") {
+      clankerSlug = clankerNotice.saved;
+      clankerNew = false;
+    } else if (clankerNotice.deleted) {
+      clankerSlug = "";
+      clankerNew = false;
     }
   }
   // What the clanker and host sheets show: the open one, else the last, while the sheet slides away.
   property string shownSlug: ""
   property bool shownNew: false
   property string shownHost: ""
-  onRosterSlugChanged: { if (rosterSlug !== "") { shownSlug = rosterSlug; shownNew = false; } else clankerDeploying = false; }
-  onRosterNewChanged: if (rosterNew) shownNew = true
+  onClankerSlugChanged: { if (clankerSlug !== "") { shownSlug = clankerSlug; shownNew = false; } else clankerStarting = false; }
+  onClankerNewChanged: if (clankerNew) shownNew = true
   // The head's own height, and the height the window gives all three heads so their rails line up (StripWindow).
   readonly property real headNatural: Math.max(lenses.height, names.implicitHeight)
   property real headBand: 0
   // A new clanker, blank (build) or with CLONE's fields filled in.
   property var cloneTemplate: null
-  function buildClanker() { cloneTemplate = null; rosterSlug = ""; rosterNew = true; }
+  function buildClanker() { cloneTemplate = null; clankerSlug = ""; clankerNew = true; }
   function cloneClanker(slug) {
     cloneTemplate = (view.roster ?? []).find(c => c.slug === slug) ?? null;
-    rosterSlug = "";
-    rosterNew = true;
+    clankerSlug = "";
+    clankerNew = true;
   }
-  onHostKeyChanged: { if (hostKey !== "") shownHost = hostKey; else deployingHarness = ""; }
+  onHostKeyChanged: { if (hostKey !== "") shownHost = hostKey; else startingHarness = ""; }
   readonly property var activeCard: {
     if (shownNew || shownSlug === "") return null;
     const cards = view.roster ?? [];
@@ -127,14 +127,14 @@ Item {
   // Return to the default subsection (activity) and close any open sheet.
   function resetHome() {
     mode = "activity";
-    rosterSlug = "";
-    rosterNew = false;
+    clankerSlug = "";
+    clankerNew = false;
     hostKey = "";
   }
 
   // Whether a sheet is open, so Esc has something to put away.
-  readonly property bool sheetOpen: rosterSlug !== "" || rosterNew || hostKey !== ""
-  readonly property string activeSheet: (rosterSlug !== "" || rosterNew) ? (clankerDeploying ? "deploy" : "roster") : hostKey !== "" ? (deployingHarness !== "" ? "deploy" : "host") : ""
+  readonly property bool sheetOpen: clankerSlug !== "" || clankerNew || hostKey !== ""
+  readonly property string activeSheet: (clankerSlug !== "" || clankerNew) ? (clankerStarting ? "start" : "roster") : hostKey !== "" ? (startingHarness !== "" ? "start" : "host") : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
   // The find field at the bottom (Jon, 2026-12-10): while it holds words, the floor shows what answers to them
@@ -219,7 +219,7 @@ Item {
   function activateItem(it) {
     if (!it) return;
     if (it.kind === "host") { board.hostKey = it.host; return; }
-    if (it.kind === "clanker") { board.rosterNew = false; board.rosterSlug = it.slug; return; }
+    if (it.kind === "clanker") { board.clankerNew = false; board.clankerSlug = it.slug; return; }
     if (it.kind === "section") { board.toggleSection(it.section); return; }
     if (it.kind === "need") { board.show(it.task, ""); return; }
     // A session found by search opens its task's floor, where its words are (Jon, 2026-12-18); one with no task its
@@ -235,8 +235,8 @@ Item {
     if (it.section) { board.toggleSection(it.section); return; }
   }
   function handleSheetKey(ev) {
-    if (rosterSlug !== "" || rosterNew) return clankerDeploying ? clankerDeployPicker.handleKey(ev) : rosterPage.handleKey(ev);
-    if (hostKey !== "") return deployingHarness !== "" ? hostDeployPicker.handleKey(ev) : hostPage.handleKey(ev);
+    if (clankerSlug !== "" || clankerNew) return clankerStarting ? clankerStartPicker.handleKey(ev) : clankerPage.handleKey(ev);
+    if (hostKey !== "") return startingHarness !== "" ? hostStartPicker.handleKey(ev) : hostPage.handleKey(ev);
     return false;
   }
   readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
@@ -250,7 +250,7 @@ Item {
 
   // The showing section again: put its sheet away and go back to its top.
   function resetSection() {
-    if (mode !== "activity") { rosterSlug = ""; rosterNew = false; hostKey = ""; }
+    if (mode !== "activity") { clankerSlug = ""; clankerNew = false; hostKey = ""; }
     flick.contentY = 0;
   }
 
@@ -259,7 +259,7 @@ Item {
 
   // Put away the open sheet, if there is one; whether there was.
   function dismissSheet() {
-    if (rosterSlug !== "" || rosterNew) { rosterSlug = ""; rosterNew = false; }
+    if (clankerSlug !== "" || clankerNew) { clankerSlug = ""; clankerNew = false; }
     else if (hostKey !== "") hostKey = "";
     else return false;
     return true;
@@ -286,35 +286,35 @@ Item {
     // Over the sections bar too, as on the phone: while a sheet is open, putting it away is the way back to the board.
     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
     z: 2
-    open: board.rosterSlug !== "" || board.rosterNew
-    onDismissed: { board.rosterSlug = ""; board.rosterNew = false; }
-    RosterDetail {
-      id: rosterPage
+    open: board.clankerSlug !== "" || board.clankerNew
+    onDismissed: { board.clankerSlug = ""; board.clankerNew = false; }
+    ClankerDetail {
+      id: clankerPage
       anchors.fill: parent
-      visible: !board.clankerDeploying
+      visible: !board.clankerStarting
       card: board.activeCard
       creating: board.shownNew
       template: board.shownNew ? board.cloneTemplate : null
       onClone: slug => board.cloneClanker(slug)
-      hosts: board.view.rosterHosts ?? []
-      notice: board.rosterNotice
-      onBack: { board.rosterSlug = ""; board.rosterNew = false; }
-      onSave: edit => board.rosterEdit(edit)
-      onRemove: slug => board.rosterEdit({ action: "delete", slug: slug })
-      onDeploy: { board.deployAsked = false; board.clankerDeploying = true; }
+      hosts: board.view.clankerHosts ?? []
+      notice: board.clankerNotice
+      onBack: { board.clankerSlug = ""; board.clankerNew = false; }
+      onSave: edit => board.clankerEdit(edit)
+      onRemove: slug => board.clankerEdit({ action: "delete", slug: slug })
+      onStart: { board.startAsked = false; board.clankerStarting = true; }
       onVisit: at => board.visit(at.split("/")[0], at.split("/")[1])
       onRestoreFocus: board.restoreFocus()
     }
-    DeployPicker {
-      id: clankerDeployPicker
+    StartPicker {
+      id: clankerStartPicker
       anchors.fill: parent
-      visible: board.clankerDeploying && board.activeCard !== null
+      visible: board.clankerStarting && board.activeCard !== null
       keyboardFocused: board.keyboardFocused && visible
       what: (board.activeCard?.name ?? "") + " on " + (board.activeCard?.host ?? "")
       places: board.view.places ?? []
-      notice: board.deployNotice
-      onBack: board.clankerDeploying = false
-      onPicked: dir => { board.deployAsked = true; board.deploy({ clanker: board.activeCard.slug, dir: dir }); }
+      notice: board.startNotice
+      onBack: board.clankerStarting = false
+      onPicked: dir => { board.startAsked = true; board.start({ clanker: board.activeCard.slug, dir: dir }); }
       onRestoreFocus: board.restoreFocus()
     }
   }
@@ -329,26 +329,26 @@ Item {
     HostDetail {
       id: hostPage
       anchors.fill: parent
-      visible: board.deployingHarness === ""
+      visible: board.startingHarness === ""
       keyboardFocused: board.keyboardFocused && visible && board.hostKey !== ""
       host: board.activeHost
       tiles: (board.view.crew?.clankers ?? []).filter(c => c.host === (board.activeHost?.host ?? ""))
-      onClanker: slug => { board.hostKey = ""; board.rosterNew = false; board.rosterSlug = slug; }
+      onClanker: slug => { board.hostKey = ""; board.clankerNew = false; board.clankerSlug = slug; }
       onClone: slug => { board.hostKey = ""; board.cloneClanker(slug); }
       onBack: board.hostKey = ""
       onOpen: link => board.open(link)
-      onDeploy: harness => { board.deployAsked = false; board.deployingHarness = harness; }
+      onStart: harness => { board.startAsked = false; board.startingHarness = harness; }
     }
-    DeployPicker {
-      id: hostDeployPicker
+    StartPicker {
+      id: hostStartPicker
       anchors.fill: parent
-      visible: board.deployingHarness !== ""
+      visible: board.startingHarness !== ""
       keyboardFocused: board.keyboardFocused && visible
-      what: board.deployingHarness + " on " + board.shownHost
+      what: board.startingHarness + " on " + board.shownHost
       places: board.view.places ?? []
-      notice: board.deployNotice
-      onBack: board.deployingHarness = ""
-      onPicked: dir => { board.deployAsked = true; board.deploy({ host: board.shownHost, harness: board.deployingHarness, dir: dir }); }
+      notice: board.startNotice
+      onBack: board.startingHarness = ""
+      onPicked: dir => { board.startAsked = true; board.start({ host: board.shownHost, harness: board.startingHarness, dir: dir }); }
       onRestoreFocus: board.restoreFocus()
     }
   }
@@ -370,7 +370,7 @@ Item {
           id: names
           y: Math.max(0, lenses.height - implicitHeight)
           anchors { left: parent.left; right: lenses.left; rightMargin: 8 }
-          Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "floor"; color: Theme.pageInk }
+          Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + "floor"; color: Theme.pageInk }
           Words {
             width: parent.width
             role: "meta"
@@ -389,7 +389,7 @@ Item {
           anchors.right: parent.right
           spacing: 8
           SectionBar {
-            width: Theme.consoleLook ? 230 : 196
+            width: Theme.consoleStyle ? 230 : 196
             height: 32
             sections: [{ id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
             current: board.mode
@@ -448,7 +448,7 @@ Item {
             Pad {
               Repeater {
                 model: foundGroup.modelData.rows
-                delegate: StubRow {
+                delegate: PadRow {
                   id: foundRow
                   workspace: board.workspace; task: modelData.task ?? ""
                   required property var modelData
@@ -480,7 +480,7 @@ Item {
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)
         onHost: name => board.hostKey = name
-        onClanker: slug => { board.rosterNew = false; board.rosterSlug = slug; }
+        onClanker: slug => { board.clankerNew = false; board.clankerSlug = slug; }
         onBuild: board.buildClanker()
         onClone: slug => board.cloneClanker(slug)
       }
@@ -504,7 +504,7 @@ Item {
         }
         Repeater {
           model: board.sectionOpen("needs") ? board.view.needs : []
-          delegate: NeedDocket {
+          delegate: NeedCard {
             id: needCard
             required property var modelData
             required property int index
@@ -560,7 +560,7 @@ Item {
           visible: board.sectionOpen("idle") && board.view.idle.length > 0
           Repeater {
             model: board.sectionOpen("idle") ? board.view.idle : []
-            delegate: StubRow {
+            delegate: PadRow {
               id: idleRow
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
@@ -589,7 +589,7 @@ Item {
           visible: board.sectionOpen("recent") && board.view.recent.length > 0
           Repeater {
             model: board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
-            delegate: StubRow {
+            delegate: PadRow {
               id: recRow
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
@@ -618,7 +618,7 @@ Item {
           visible: board.sectionOpen("reviewing") && board.view.reviewing.length > 0
           Repeater {
             model: board.sectionOpen("reviewing") ? board.view.reviewing : []
-            delegate: StubRow {
+            delegate: PadRow {
               id: revRow
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
@@ -676,8 +676,8 @@ Item {
     onStep: way => board.setSection(KeyNav.AGENT_SECTIONS[at + way])
   }
 
-  // A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens.
-  component NeedDocket: Item {
+  // A card for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens.
+  component NeedCard: Item {
     id: card
     property var need
     property bool selected: false
@@ -685,7 +685,7 @@ Item {
     height: inner.implicitHeight
     Inked { anchors.fill: parent; edge: card.selected ? Theme.accent : card.urgent ? Theme.tone("TODO") : card.need.kind === "asks" ? Theme.accent : Theme.edge; lift: 3; lineWidth: card.selected || card.urgent ? 2.5 : 2 }
     Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.selected || hover.containsMouse; color: card.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
-    // The docket opens the task's page; its button opens Herdr or Emacs straight away.
+    // The card opens the task's page; its button opens Herdr or Emacs straight away.
     TaskHit { id: hover; workspace: board.workspace; task: card.need.task ?? ""; onClicked: board.show(card.need.task ?? "", "") }
     Column {
       id: inner
@@ -777,7 +777,7 @@ Item {
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: tile.work.name !== "" ? tile.work.name : tile.work.agent; color: Theme.harnessTone(tile.work.harness) }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: "· " + tile.work.agent + " · " + tile.work.host + "/" + tile.work.key.split("|")[1]; color: Theme.surfaceMuted }
         }
-        Words { anchors.right: parent.right; anchors.verticalCenter: whoRow.verticalCenter; role: "number"; text: (Theme.consoleLook ? "" : "● ") + tile.work.age; color: Theme.tone("AUTO"); visible: tile.work.age !== "" }
+        Words { anchors.right: parent.right; anchors.verticalCenter: whoRow.verticalCenter; role: "number"; text: (Theme.consoleStyle ? "" : "● ") + tile.work.age; color: Theme.tone("AUTO"); visible: tile.work.age !== "" }
       }
       Words { x: 12; width: parent.width - 24; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: tile.work.title }
       Words {
@@ -794,7 +794,7 @@ Item {
         height: tailLines.implicitHeight + 12
         radius: 6
         clip: true
-        color: Theme.consoleLook ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.neon ? "#0e0b18" : "#1b1a1f"
+        color: Theme.consoleStyle ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.neon ? "#0e0b18" : "#1b1a1f"
         // A line each, cut at the box's edge: one multi-line Text elides only its last line, so the others ran out.
         Column {
           id: tailLines
@@ -808,7 +808,7 @@ Item {
               textFormat: Text.PlainText
               elide: Text.ElideRight
               font.family: "monospace"; font.pixelSize: 11
-              color: Theme.consoleLook ? Theme.surfaceMuted : "#c9c3da"
+              color: Theme.consoleStyle ? Theme.surfaceMuted : "#c9c3da"
             }
           }
         }

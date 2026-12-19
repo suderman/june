@@ -60,10 +60,10 @@ import androidx.compose.ui.unit.dp
  * press tabs and folder tabs. Each piece draws itself in the look LocalPalette names (paper and ink, late night neon,
  * or a text-only terminal) from the palette's tokens, so callers never branch on the look.
  */
-val LocalPalette = staticCompositionLocalOf { Look.palette(console = false, dark = false) }
+val LocalPalette = staticCompositionLocalOf { Style.palette(console = false, dark = false) }
 
-/** The small radius every docket, card and button shares; the console's frames are square. */
-fun Look.Palette.corner(radius: Dp = 6.dp): Shape = if (console) RectangleShape else RoundedCornerShape(radius)
+/** The small radius every ticket, card and button shares; the console's frames are square. */
+fun Style.Palette.corner(radius: Dp = 6.dp): Shape = if (console) RectangleShape else RoundedCornerShape(radius)
 
 /**
  * A printed panel's stock, edge and shadow: on paper, FILL with a WIDTH ink edge over a hard, unblurred shadow LIFT
@@ -77,12 +77,12 @@ fun Modifier.inked(shape: Shape = LocalPalette.current.corner(), edge: Color? = 
         val outline = (if (p.console) RectangleShape else shape).createOutline(size, layoutDirection, this)
         val line = edge ?: p.line
         when (p.kind) {
-            Look.Kind.Paper -> {
+            Style.Kind.Paper -> {
                 if (lift > 0.dp) translate(lift.toPx(), lift.toPx()) { drawOutline(outline, p.shadow) }
                 if (fill != null) drawOutline(outline, fill)
                 drawOutline(outline, line, style = Stroke(width.toPx()))
             }
-            Look.Kind.Neon -> {
+            Style.Kind.Neon -> {
                 if (lift > 0.dp) {
                     val shift = lift.toPx() * 0.6f
                     translate(shift, shift) {
@@ -92,7 +92,7 @@ fun Modifier.inked(shape: Shape = LocalPalette.current.corner(), edge: Color? = 
                 if (fill != null) drawOutline(outline, fill)
                 drawOutline(outline, line, style = Stroke((width * 0.7f).toPx()))
             }
-            Look.Kind.Console -> {
+            Style.Kind.Console -> {
                 if (fill != null) drawOutline(outline, fill)
                 drawOutline(outline, line, style = Stroke(1.dp.toPx()))
             }
@@ -126,7 +126,7 @@ fun Modifier.screentone(shape: Shape = RectangleShape, density: Float = 0.16f, t
 }
 
 /**
- * A ticket's tear line across a docket: a dashed rule with a punched notch at each edge, as wide as its parent so
+ * The tear line across a ticket: a dashed rule with a punched notch at each edge, as wide as its parent so
  * the notches bite the panel's edge. The console draws a plain dashed rule.
  */
 @Composable
@@ -273,7 +273,7 @@ fun SectionRule(title: String, modifier: Modifier = Modifier, alert: Boolean = f
 
 /**
  * A blank on a form: a printed LABEL over a ruled ink underline, no box. The console prompts "label> ". ON is the
- * colour scheme it sits on: a docket's surface or the page.
+ * colour scheme it sits on: a ticket's surface or the page.
  */
 @Composable
 fun RuledField(
@@ -335,7 +335,7 @@ fun MemoField(value: String, onValueChange: (String) -> Unit, placeholder: Strin
                     .drawBehind {
                         if (p.console) return@drawBehind
                         val top = 10.dp.toPx()
-                        val rule = if (p.neon) p.rule else Look.noteLine.copy(alpha = 0.28f)
+                        val rule = if (p.neon) p.rule else Style.noteLine.copy(alpha = 0.28f)
                         var y = top + lineHeight
                         while (y < size.height - 4.dp.toPx()) { drawLine(rule, Offset(4.dp.toPx(), y), Offset(size.width - 4.dp.toPx(), y), 1.dp.toPx()); y += lineHeight }
                         val x = margin.toPx() - 6.dp.toPx()
@@ -353,7 +353,7 @@ fun MemoField(value: String, onValueChange: (String) -> Unit, placeholder: Strin
     )
 }
 
-/** The two app icons the tab bar and a docket's band share: Herdr's terminal and Emacs's pen over paper. */
+/** The two app icons the tab bar and a ticket's band share: Herdr's terminal and Emacs's pen over paper. */
 enum class Glyph { Terminal, Editor }
 
 /**

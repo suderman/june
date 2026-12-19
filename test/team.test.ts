@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import { promptFiles } from "../src/config.ts";
 import { renderTeam } from "../src/prompt.ts";
 import { Client, type Reply } from "../src/protocol.ts";
-import { editClanker, editClankerMemory, parseHosts, readClankerMemory, readClankers } from "../src/roster.ts";
+import { editClanker, editClankerMemory, parseHosts, readClankerMemory, readClankers } from "../src/clankers.ts";
 import { leaderboard, levelOf, listRuns, rateRun, recordRunEnd, recordRunStart, runXp } from "../src/runs.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { createTeamExtension } from "../src/tools/team.ts";
@@ -241,7 +241,7 @@ test("remote WebSocket messages carry @device for proximity while local socket m
 	assert.deepEqual(heard, ["[gui] from kit", "[gui@cog] from laptop"]);
 });
 
-test("team tools inspect live standing, deploy clankers, coach memory, and rate runs", async (t) => {
+test("team tools inspect live standing, start clankers, coach memory, and rate runs", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	await writeFile(join(tmp.dir, "HOSTS.org"), "* kit\nDesktop with GPU.\n\n* cog\nLaptop.\n");
@@ -287,7 +287,7 @@ test("team tools inspect live standing, deploy clankers, coach memory, and rate 
 		return "";
 	});
 
-	let deployedCalls = 0;
+	let startedCalls = 0;
 	const config = testConfig(tmp.dir, { dispatch: { hosts: ["kit", "cog"] }, herdr: { host: "kit", hosts: { cog: {} }, allowPrompt: false } });
 	const teamExt = createTeamExtension({
 		config,
@@ -296,7 +296,7 @@ test("team tools inspect live standing, deploy clankers, coach memory, and rate 
 		stateDir: tmp.paths.state,
 		configFile: join(tmp.dir, "config.json"),
 		database: tmp.paths.database,
-		onDeployed: () => { deployedCalls++; },
+		onStarted: () => { startedCalls++; },
 		now: () => now,
 		readAccounts: async () => ({
 			logins: [{ name: "claude1", harness: "claude", provider: "anthropic", number: 1, label: "home", loggedIn: true, problems: [] }],
@@ -355,7 +355,7 @@ test("team tools inspect live standing, deploy clankers, coach memory, and rate 
 	assert.equal(deployed.clanker, "pax");
 	assert.equal(deployed.host, "kit");
 	assert.equal(deployed.terminal, "t7");
-	assert.equal(deployedCalls, 1);
+	assert.equal(startedCalls, 1);
 });
 
 test("the team section names what each specialist owns and tells June to hand it the deeper dives", async (t) => {

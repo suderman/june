@@ -203,7 +203,7 @@ internal class TerminalBar(val swipe: BarSwipe) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun TerminalPage(
-    link: Link, target: TerminalTarget, palette: Look.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false,
+    link: Link, target: TerminalTarget, palette: Style.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false,
     heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -755,7 +755,7 @@ private fun BarIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 private fun CopySheet(
     text: String,
     view: TerminalView,
-    palette: Look.Palette,
+    palette: Style.Palette,
     termBg: Color,
     termFg: Color,
     action: Color,
@@ -830,7 +830,7 @@ private fun EditorTools(
     view: TerminalView, ink: Color, lit: Color, ctrl: Boolean, alt: Boolean,
     setCtrl: (Boolean) -> Unit, setAlt: (Boolean) -> Unit, command: (String) -> Unit, modifier: Modifier,
 ) {
-    // One group in the middle, spaced as the task sheet's desk bar is (Docket.kt DeskTools).
+    // One group in the middle, spaced as the task sheet's desk bar is (TaskSheet.kt DeskTools).
     Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean = false, act: () -> Unit) = Box(
@@ -874,7 +874,7 @@ private val ToolKeypad by lazy { strokeIcon("Keypad", "M4.5 3h4A1.5 1.5 0 0 1 10
 private val ToolTab by lazy { strokeIcon("Tab", "M5 6l6 6-6 6M18 5v14") }
 private val ToolEscape by lazy { strokeIcon("Escape", "M4 12a8 8 0 1 0 8-8M10.5 10.5 3.5 3.5M3.5 8.5v-5h5") }
 
-private fun statusColour(status: String, state: TerminalStream.State?, palette: Look.Palette): Color = when {
+private fun statusColour(status: String, state: TerminalStream.State?, palette: Style.Palette): Color = when {
     state is TerminalStream.State.Closed -> palette.muted
     state is TerminalStream.State.Dropped || state is TerminalStream.State.Connecting -> palette.busy
     status == "working" -> palette.tone("PROG")

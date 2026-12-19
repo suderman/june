@@ -82,7 +82,7 @@ export function admitReply(files, adding) {
 
 /**
  * What a reply with COUNT files says while it has more than one reply carries, as a refused reply put back with a newer
- * draft's files can: how many to remove before it can go. Empty when it can go (Docket.kt tooManyFiles on the phone).
+ * draft's files can: how many to remove before it can go. Empty when it can go (TaskSheet.kt tooManyFiles on the phone).
  */
 export function tooManyReplyFiles(count) {
 	const over = count - MAX_REPLY_FILES;

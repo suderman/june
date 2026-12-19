@@ -1,4 +1,4 @@
-// A list on ruled paper: one inked pad holding its rows (StubRow), each ruled off from the one before.
+// A list on ruled paper: one inked pad holding its rows (PadRow), each ruled off from the one before.
 import QtQuick
 
 Item {

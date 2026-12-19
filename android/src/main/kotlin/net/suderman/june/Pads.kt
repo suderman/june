@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 /**
- * The boards' lists as docket stubs: the masthead over its folder tabs, pads of ruled rows, and the docket for what
+ * The boards' lists as rows: the masthead over its folder tabs, pads of ruled rows, and the card for what
  * needs the user. The boards (Boards.kt) fill them from board.mjs.
  */
 
@@ -37,14 +37,14 @@ import org.json.JSONObject
 internal fun clickOf(w: JSONObject, go: () -> Unit): (() -> Unit)? =
     if (w.optString("task").isNotEmpty() || w.optString("link").let { it.isNotEmpty() && it != "null" }) go else null
 
-/** A docket for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens. */
+/** A card for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens. */
 @Composable
-internal fun NeedDocket(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, open: (String) -> Unit) {
+internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, open: (String) -> Unit) {
     val p = LocalPalette.current
-    val shelf = LocalTaskShelf.current
+    val taskbar = LocalTaskbar.current
     val urgent = n.optInt("level") == 1
     val kind = n.optString("kind")
-    Column(Modifier.fillMaxWidth().inked(edge = if (urgent) p.tone("TODO") else if (kind == "asks") p.accent else null, lift = 3.dp, width = if (urgent) 2.5.dp else 2.dp).combinedClickable(onClick = page, onLongClickLabel = "Add to taskbar", onLongClick = { shelf.addMinimized(n.optString("task"), "floorTask") })) {
+    Column(Modifier.fillMaxWidth().inked(edge = if (urgent) p.tone("TODO") else if (kind == "asks") p.accent else null, lift = 3.dp, width = if (urgent) 2.5.dp else 2.dp).combinedClickable(onClick = page, onLongClickLabel = "Add to taskbar", onLongClick = { taskbar.addMinimized(n.optString("task"), "floorTask") })) {
         Band(n.optString("label"), "") { Text(n.optString("where"), Modifier.padding(end = 6.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1) }
         Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Clanker(n.optString("harness"), colours, 38, if (kind == "blocked") "!" else if (kind == "asks") "?" else "", if (kind == "blocked") p.tone("TODO") else p.accent)
@@ -108,14 +108,14 @@ internal fun rememberCapTop(style: androidx.compose.ui.text.TextStyle): CapTop {
 }
 
 /**
- * A docket stub: one ruled line of a pad with its LEAD (a time or day) in a column, its ART (a clanker), title,
+ * A pad's row: one ruled line of a pad with its LEAD (a time or day) in a column, its ART (a clanker), title,
  * a quoted last word and its meta. A STAMP that is an Org state is drawn as its transport key left of the title, after
- * the lead, as desktop/StubRow.qml and the task sheet keep it; STATEKEY asks for one on a row with no state too (an
+ * the lead, as desktop/PadRow.qml and the task sheet keep it; STATEKEY asks for one on a row with no state too (an
  * asterisk). Any other stamp, such as OFFLINE, stays a stamp at the end. Rows without a lead, key or stamp take no space.
  * ART on a row with a key stands under it, in the key's column, so the titles line up (Jon, 2026-12-14).
  */
 @Composable
-internal fun StubRow(
+internal fun PadRow(
     title: String, meta: String = "", lead: String = "", leadWidth: Dp = 0.dp, stamp: String = "", quote: String = "", overdue: Boolean = false,
     first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null,
     /** An agent is at its task right now: a PROG key flashes. */
@@ -134,7 +134,7 @@ internal fun StubRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadWidth > 0.dp) Text(lead, Modifier.width(leadWidth), style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted))
-        // The key's top at the top of the title's capitals, as the desktop's StubRow.qml keeps it (Jon, 2026-12-10).
+        // The key's top at the top of the title's capitals, as the desktop's PadRow.qml keeps it (Jon, 2026-12-10).
         val capTop = rememberCapTop(t.row)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             if (stateKey) Column(Modifier.padding(top = capTop.top), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {

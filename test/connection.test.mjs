@@ -1050,9 +1050,9 @@ Item {
     function test_whole_lines() {
       const widths = { comic: 0, console: 0 };
       for (const look of [false, true]) {
-        Theme.consoleLook = look;
+        Theme.consoleStyle = look;
         const tag = look ? "console" : "comic";
-        board.rosterSlug = "";
+        board.clankerSlug = "";
         board.mode = "crew";
         for (const key of ${JSON.stringify(hosts)}) {
           board.hostKey = key;
@@ -1069,13 +1069,13 @@ Item {
         wait(350);
         tc.save(tag + "-crew");
         for (const key of ["lux", "pow"]) {
-          board.rosterSlug = "gyro-" + key;
+          board.clankerSlug = "gyro-" + key;
           tryVerify(() => root.shown(board, "detailEnergy", []).length === 1);
           wait(350);
           tc.check(root.shown(board, "detailEnergy", [])[0], tag + " detail " + key);
           tc.save(tag + "-detail-" + key);
         }
-        board.rosterSlug = "";
+        board.clankerSlug = "";
         wait(350);
       }
       // The console sheet's wider margins and bracketed deploy button leave the least room (184px with June's fonts).
@@ -1248,19 +1248,19 @@ import "ui"
 Item {
  id: root
  width: 1450; height: 940
- property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task shelf",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"PROG",title:"Check the release",project:"June",file:"example.org",path:[]}}})
+ property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"PROG",title:"Check the release",project:"June",file:"example.org",path:[]}}})
  property var agentsBoard: null
  property var replyAttach: null
  property var agentsView: null
  property var pendingEdits: ({})
  property var taskNotice: ({})
- property var headings: ({a:{text:"* TODO Design a task shelf\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
+ property var headings: ({a:{text:"* TODO Design a task taskbar\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
  property var navItems: [{task:"a"},{task:"b"}]
  property var agents: navItems
  function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
  function fetchHeading(k) {}
  property string stored: ""
- function taskShelfFile(inWindow) { return root }
+ function taskbarFileFor(inWindow) { return root }
  function text() { return stored }
  function setText(value) { stored=value }
  Component {
@@ -1277,7 +1277,7 @@ Item {
     onTouched: (moving, at) => { if (moving && w.followColumn(at)) normal.forceActiveFocus() }
   }
  }
- StubRow { id: row; y: 140; title: "Hold"; workspace: w; task: "b"; source: "desk"; onClicked: w.open(task,source) }
+ PadRow { id: row; y: 140; title: "Hold"; workspace: w; task: "b"; source: "desk"; onClicked: w.open(task,source) }
  TaskWorkspace {
   id: w; anchors.fill: parent; wide: width > 950; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420
   columnsVisible: false; columnFocused: normal.activeFocus; history: moves
@@ -1309,8 +1309,8 @@ Item {
     compare(opened.x,455)
     compare(opened.width,540)
     compare(opened.height,w.room)
-    const shelf=findChild(w,"taskShelf")
-    compare(shelf.count,1)
+    const taskbar=findChild(w,"taskbar")
+    compare(taskbar.count,1)
     compare(opened.y,0)
     wait(180)
     compare(opened.reveal,1)
@@ -1327,19 +1327,19 @@ Item {
     mouseRelease(w,landing-40,74,Qt.LeftButton)
     wait(230)
     fuzzyCompare(opened.x,landing-170,1)
-    const chip=shelf.itemAtIndex(0)
+    const chip=taskbar.itemAtIndex(0)
     verify(chip.selected)
     mouseClick(chip,50,18)
     wait(190)
     verify(!opened.visible && !chip.selected)
-    compare(shelf.count,1)
+    compare(taskbar.count,1)
     mouseClick(chip,50,18)
     wait(170)
     verify(opened.visible && chip.selected)
-    compare(shelf.count,1)
+    compare(taskbar.count,1)
     mouseClick(chip,chip.width-16,18)
     wait(160)
-    compare(shelf.count,0)
+    compare(taskbar.count,0)
     const a=w.open("a","floor");
     wait(170)
     const handle=findChild(a,"taskHandle");
@@ -1368,28 +1368,28 @@ Item {
     // Docked, a sheet also covers the 20 px gutter between the window's edge and its board; an edge drag still
     // changes its span by the distance dragged.
     compare(a.width,originalWidth+20)
-    mouseDrag(w,a.width-3,w.shelfHeight+300,80,0,Qt.LeftButton)
+    mouseDrag(w,a.width-3,w.taskbarHeight+300,80,0,Qt.LeftButton)
     compare(a.width,originalWidth+100)
     compare(a.span,originalWidth+80)
     compare(a.x,0)
     a.dock=1
-    mouseDrag(w,a.x+3,w.shelfHeight+300,80,0,Qt.LeftButton)
+    mouseDrag(w,a.x+3,w.taskbarHeight+300,80,0,Qt.LeftButton)
     compare(a.width,originalWidth+20)
     compare(a.x+a.width,w.width)
     a.dock=-1
     a.toggleSize()
     wait(170)
     const pressX=a.x+640
-    mousePress(w,pressX,w.shelfHeight+18,Qt.LeftButton)
+    mousePress(w,pressX,w.taskbarHeight+18,Qt.LeftButton)
     verify(a.maximized)
-    mouseMove(w,pressX-60,w.shelfHeight+38)
+    mouseMove(w,pressX-60,w.taskbarHeight+38)
     verify(a.floating)
     fuzzyCompare(a.x+originalWidth*640/854,pressX-60,1)
     compare(a.width,originalWidth)
-    mouseMove(w,pressX-360,w.shelfHeight+58)
+    mouseMove(w,pressX-360,w.taskbarHeight+58)
     fuzzyCompare(a.x+originalWidth*640/854,pressX-360,1)
     compare(a.y,40)
-    mouseRelease(w,pressX-360,w.shelfHeight+58,Qt.LeftButton)
+    mouseRelease(w,pressX-360,w.taskbarHeight+58,Qt.LeftButton)
     verify(a.visible && a.floating)
     a.dock=-1
     mouseDrag(handle,110,15,90,15,Qt.LeftButton);
@@ -1397,13 +1397,13 @@ Item {
     wait(400)
     for (const left of [false,true]) for (const top of [false,true]) {
       const x=a.x, y=a.y, width=a.width, height=a.height
-      mouseDrag(w,x+(left?9:width-9),w.shelfHeight+y+(top?9:height-9),
+      mouseDrag(w,x+(left?9:width-9),w.taskbarHeight+y+(top?9:height-9),
                 left?24:-24,top?30:-30,Qt.LeftButton)
       compare(a.width,width-24)
       compare(a.height,height-30)
       compare(a.x,left?x+24:x)
       compare(a.y,top?y+30:y)
-      mouseDrag(w,a.x+(left?9:a.width-9),w.shelfHeight+a.y+(top?9:a.height-9),
+      mouseDrag(w,a.x+(left?9:a.width-9),w.taskbarHeight+a.y+(top?9:a.height-9),
                 left?-24:24,top?-30:30,Qt.LeftButton)
       compare(a.width,width)
       compare(a.height,height)
@@ -1420,7 +1420,7 @@ Item {
     }
     a.focusKeys();
     reply.text="Keep this draft"
-    mouseDrag(w,a.x+a.width-3,w.shelfHeight+a.y+90,500,0,Qt.LeftButton)
+    mouseDrag(w,a.x+a.width-3,w.taskbarHeight+a.y+90,500,0,Qt.LeftButton)
     compare(a.width,854)
     const b=w.open("b","terminal");
     wait(170)
@@ -1452,45 +1452,45 @@ Item {
     mouseMove(a,60,120)
     verify(reply.fieldFocused,"same sheet keeps INSERT")
     const pill=findChild(nav,"navPill-chat")
-    verify(shelf.itemAtIndex(0).keyed && !pill.on)
+    verify(taskbar.itemAtIndex(0).keyed && !pill.on)
     mouseMove(b,50,130)
     tryVerify(() => b.page.keyboardFocused,500,"another sheet starts in NORMAL")
-    verify(!shelf.itemAtIndex(0).keyed && shelf.itemAtIndex(1).keyed && !pill.on)
+    verify(!taskbar.itemAtIndex(0).keyed && taskbar.itemAtIndex(1).keyed && !pill.on)
     mouseMove(a,50,140)
     mouseClick(reply,90,15)
     verify(reply.fieldFocused)
     mouseMove(w,1400,320)
     tryVerify(() => normal.activeFocus,500,"crossing to a column ends INSERT")
-    verify(!shelf.itemAtIndex(0).keyed && pill.on)
+    verify(!taskbar.itemAtIndex(0).keyed && pill.on)
     compare(reply.text,"Keep this draft")
     w.columnsVisible=false
     a.posX=oldX
     w.raise(b)
     const right=b.x+b.width
-    mouseDrag(w,b.x+3,w.shelfHeight+b.y+90,-430,0,Qt.LeftButton)
+    mouseDrag(w,b.x+3,w.taskbarHeight+b.y+90,-430,0,Qt.LeftButton)
     compare(b.width,854)
     compare(b.x+b.width,right)
-    const first=shelf.itemAtIndex(0)
-    mousePress(shelf,50,18,Qt.LeftButton)
-    mouseMove(shelf,245,18,20,Qt.LeftButton)
+    const first=taskbar.itemAtIndex(0)
+    mousePress(taskbar,50,18,Qt.LeftButton)
+    mouseMove(taskbar,245,18,20,Qt.LeftButton)
     wait(60)
     verify(first.held)
-    fuzzyCompare(first.mapToItem(shelf,50,18).x,245,1)
+    fuzzyCompare(first.mapToItem(taskbar,50,18).x,245,1)
     compare(w.cards[0],b)
-    mouseRelease(shelf,245,18,Qt.LeftButton)
+    mouseRelease(taskbar,245,18,Qt.LeftButton)
     wait(150)
     verify(!first.held)
     mouseClick(w,w.width-40,25)
     verify(w.overview)
     wait(55)
-    verify(shelf.height>38 && shelf.height<82)
+    verify(taskbar.height>38 && taskbar.height<82)
     wait(120)
-    mousePress(shelf,50,18,Qt.LeftButton)
-    mouseMove(shelf,50,56,20,Qt.LeftButton)
+    mousePress(taskbar,50,18,Qt.LeftButton)
+    mouseMove(taskbar,50,56,20,Qt.LeftButton)
     wait(60)
     compare(w.cards[0],a)
-    fuzzyCompare(shelf.itemAtIndex(1).mapToItem(shelf,50,18).y,56,1)
-    mouseRelease(shelf,50,56,Qt.LeftButton)
+    fuzzyCompare(taskbar.itemAtIndex(1).mapToItem(taskbar,50,18).y,56,1)
+    mouseRelease(taskbar,50,56,Qt.LeftButton)
     wait(140)
     compare(w.open("a","desk"),a);
     compare(w.cards.length,2)
@@ -1519,7 +1519,7 @@ Item {
     root.width=320;
     wait(200)
     verify(!b.visible && a.visible);
-    compare(shelf.count,2)
+    compare(taskbar.count,2)
     const bottom=a.mapToItem(w,0,a.height).y;
     compare(bottom,w.height)
     mousePress(w,110,72,Qt.LeftButton)
@@ -1556,12 +1556,12 @@ Item {
     verify(number.mapToItem(grip,0,0).x >= grip.width)
     wait(160)
     mouseClick(grip,28,15)
-    compare(shelf.count,2)
+    compare(taskbar.count,2)
     wait(70)
     verify(a.reveal>0 && a.reveal<1 && a.visible)
     wait(130)
     verify(!a.visible)
-    compare(shelf.count,2)
+    compare(taskbar.count,2)
     w.reorder(b,a);
     compare(w.cards[0],b)
     w.raise(a);
@@ -1578,7 +1578,7 @@ Item {
     compare(b.x,old)
     w.reorder(a,b)
     wait(155)
-    const closing=shelf.itemAtIndex(0), following=shelf.itemAtIndex(1)
+    const closing=taskbar.itemAtIndex(0), following=taskbar.itemAtIndex(1)
     keyClick(Qt.Key_W,Qt.ControlModifier);
     wait(55);
     verify(closing.scale>0 && closing.scale<1)
@@ -1593,7 +1593,7 @@ Item {
     w.open("a","desk",true);
     verify(w.peek.visible);
     compare(JSON.parse(root.stored).tasks.length,0)
-    compare(shelf.count,0)
+    compare(taskbar.count,0)
     w.endPeek();
     compare(w.cards.length,0)
     wait(180)
@@ -1602,7 +1602,7 @@ Item {
     compare(one.width,420)
     compare(one.height,w.room)
     wait(160)
-    mouseDrag(w,one.x+9,w.shelfHeight+9,-45,80,Qt.LeftButton)
+    mouseDrag(w,one.x+9,w.taskbarHeight+9,-45,80,Qt.LeftButton)
     compare(one.y,80)
     compare(one.width,465)
     w.minimize(one,false)
@@ -1687,7 +1687,7 @@ Item {
     wait(170)
     compare(fourth.x+fourth.width,w.width)
     compare(fourth.width,560)
-    mouseDrag(w,fourth.x+3,w.shelfHeight+90,-35,0,Qt.LeftButton)
+    mouseDrag(w,fourth.x+3,w.taskbarHeight+90,-35,0,Qt.LeftButton)
     compare(fourth.width,595)
     compare(fourth.x+fourth.width,w.width)
     w.raise(middle)
@@ -1703,22 +1703,22 @@ Item {
     for(let i=0;i<11;i++) w.open("extra-"+i,"floor")
     wait(180)
     const dragged=w.cards[0]
-    verify(shelf.contentX>shelf.originX)
+    verify(taskbar.contentX>taskbar.originX)
     w.raise(dragged)
     wait(100)
-    fuzzyCompare(shelf.contentX,shelf.originX,1)
-    mousePress(shelf,45,18,Qt.LeftButton)
-    mouseMove(shelf,shelf.width-5,18,25,Qt.LeftButton)
+    fuzzyCompare(taskbar.contentX,taskbar.originX,1)
+    mousePress(taskbar,45,18,Qt.LeftButton)
+    mouseMove(taskbar,taskbar.width-5,18,25,Qt.LeftButton)
     tryVerify(()=>w.cards[10]===dragged,1800)
-    mouseRelease(shelf,shelf.width-5,18,Qt.LeftButton)
-    verify(shelf.contentX>shelf.originX)
+    mouseRelease(taskbar,taskbar.width-5,18,Qt.LeftButton)
+    verify(taskbar.contentX>taskbar.originX)
     mouseClick(w,w.width-40,25)
     wait(180)
     verify(w.overview)
     mouseClick(w,20,100)
     verify(!w.overview)
   }
-  function test_legacyShelf() {
+  function test_legacyTaskbar() {
     root.stored=JSON.stringify([["a","desk"],["b","floor"]])
     const legacy=restart.createObject(root)
     compare(legacy.cards.length,2)

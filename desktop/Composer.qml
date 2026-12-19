@@ -41,7 +41,7 @@ Rectangle {
   // A task's reply in Dialog (TaskDetail.qml): its own placeholder, the keyboard's selection marked
   // on its edge, and + only where files can be read (CANATTACH).
   property bool memo: false
-  property string placeholder: Theme.consoleLook ? "› message june" : "to june…"
+  property string placeholder: Theme.consoleStyle ? "› message june" : "to june…"
   property bool selected: false
   property bool canAttach: true
   // The newest picture in IMAGEDIRS not yet taken since the attachments last emptied, as the terminal's bar has it
@@ -107,12 +107,12 @@ Rectangle {
     yScale: 1 + 0.06 * composer.flashStrength
   }
 
-  readonly property real shelf: attachments.length > 0 ? 54 : 0
+  readonly property real tray: attachments.length > 0 ? 54 : 0
   // The phone's compose bar: Theme.barHeight for a line, as tall as the boards' section bars beside it, growing with
   // more; the section bars' fill and line, a pill.
   readonly property real words: Math.min(Math.max(Theme.barHeight, input.contentHeight + 24), 220)
-  height: words + shelf
-  radius: Theme.consoleLook ? 6 : Math.min(height / 2, Theme.barHeight / 2)
+  height: words + tray
+  radius: Theme.consoleStyle ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   color: Theme.surface
   // Its text field has the keys; a reply's page keeps the composer in view while it grows.
   readonly property bool fieldFocused: input.activeFocus
@@ -123,7 +123,7 @@ Rectangle {
   // Attached pictures as thumbnails and files by name, above the words.
   ListView {
     id: shelfView
-    visible: composer.shelf > 0
+    visible: composer.tray > 0
     x: 26; y: 10
     width: composer.width - 52; height: 40
     orientation: ListView.Horizontal
@@ -183,7 +183,7 @@ Rectangle {
     Rectangle {
       visible: plus.activeFocus
       anchors.fill: parent; anchors.margins: 2
-      radius: Theme.consoleLook ? 4 : width / 2
+      radius: Theme.consoleStyle ? 4 : width / 2
       color: "transparent"
       border.color: Theme.accent; border.width: 1.5
     }
@@ -222,7 +222,7 @@ Rectangle {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
     anchors.rightMargin: 18
-    anchors.topMargin: composer.shelf
+    anchors.topMargin: composer.tray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {
       id: input
@@ -234,7 +234,7 @@ Rectangle {
       font.family: Theme.lettering
       font.pixelSize: 15
       color: Theme.balloonInk
-      placeholderTextColor: Theme.consoleLook || Theme.neon ? Theme.muted : "#9a958a"
+      placeholderTextColor: Theme.consoleStyle || Theme.neon ? Theme.muted : "#9a958a"
       background: null
       onTextChanged: if (composer.setDraft && text !== composer.draft) composer.setDraft(text)
       onActiveFocusChanged: if (activeFocus && composer.normalMode) composer.enteredInsert()

@@ -116,7 +116,7 @@ export function rail(page, floor, now) {
 		watching: watching.slice(0, RAIL_HEADS),
 		following: watching.length,
 		more: Math.max(0, watching.length - RAIL_HEADS),
-		nextLook: next === undefined ? "" : when(next, now),
+		nextCheck: next === undefined ? "" : when(next, now),
 	};
 }
 

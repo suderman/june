@@ -57,8 +57,8 @@ test("the header's rail counts her promises, shows the tasks she watches by stat
 	const r = rail(watched, floor, now);
 	assert.deepEqual([r.promised, r.you, r.following, r.more], [2, 1, 3, 0]);
 	assert.deepEqual(r.watching.map((h) => [h.task, h.state, h.harness, h.mood, h.mark]), [["id:ID-2", "LOOK", "other", "alert", "?"], ["id:ID-1", "PROG", "claude", "work", ""], ["id:ID-3", "HOLD", "other", "rest", ""]]);
-	assert.equal(r.nextLook, "14:30", "the heartbeat or her pass over promises, not reflection");
-	assert.deepEqual(rail(null, null, now), { promised: 0, you: 0, watching: [], following: 0, more: 0, nextLook: "" });
+	assert.equal(r.nextCheck, "14:30", "the heartbeat or her pass over promises, not reflection");
+	assert.deepEqual(rail(null, null, now), { promised: 0, you: 0, watching: [], following: 0, more: 0, nextCheck: "" });
 	const many = Object.assign({}, page, { following: Array.from({ length: 9 }, (_, i) => ({ id: "M" + i, title: "t", host: "kit", signal: "PROG", queuedAt: now })) });
 	assert.deepEqual([rail(many, null, now).watching.length, rail(many, null, now).more], [6, 3]);
 	// The sheet's watching rows carry the task's state for its key.

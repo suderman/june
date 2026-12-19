@@ -10,7 +10,7 @@ import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
-import { accountBatteries, type AccountBattery, agyLaunchModel, assignRosterAgents, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type RosterBattery, type RosterEntry } from "./roster.ts";
+import { accountBatteries, type AccountBattery, agyLaunchModel, assignClankers, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type ClankerBattery, type Standing } from "./clankers.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { SAID_AGENTS, type Said } from "./said.ts";
@@ -150,20 +150,20 @@ export type Agents = {
 	/** Who a task can be handed to from the boards, and where by default (the dispatch config). */
 	dispatch?: { hosts: string[]; host?: string; agents: string[] };
 	/** Named agents from clankers/, with live busy state and provider battery. */
-	roster?: RosterEntry[];
+	roster?: Standing[];
 	/** Each harness with a login and its battery, for a raw session on any host: the same accounts are on every host. */
-	harnesses?: { harness: string; battery: RosterBattery }[];
+	harnesses?: { harness: string; battery: ClankerBattery }[];
 	/** Every signed-in account of each harness with its own level, for the crew sheet; NEXT marks the one a new session would spend. */
 	accounts?: { harness: string; accounts: AccountBattery[] }[];
-	/** Folders to offer when deploying a session (deployPlaces). */
+	/** Folders to offer when starting a session (startPlaces). */
 	places?: string[];
 };
 
 /**
- * Folders to offer when deploying, as ~/ paths: where sessions work now, the busiest first, then each checkout under
+ * Folders to offer when starting one, as ~/ paths: where sessions work now, the busiest first, then each checkout under
  * ~/src/OWNER/REPO here. Home is always offered beside them, so it is not one.
  */
-export function deployPlaces(workers: readonly { cwd?: string }[], home = homedir(), limit = 40): string[] {
+export function startPlaces(workers: readonly { cwd?: string }[], home = homedir(), limit = 40): string[] {
 	const tilde = (dir: string) => (dir === home ? "~" : dir.startsWith(home + "/") ? "~" + dir.slice(home.length) : dir);
 	const count = new Map<string, number>();
 	for (const w of workers) if (w.cwd && w.cwd !== home) count.set(tilde(w.cwd), (count.get(tilde(w.cwd)) ?? 0) + 1);
@@ -177,7 +177,7 @@ export function deployPlaces(workers: readonly { cwd?: string }[], home = homedi
  * A host work goes to: whether hc answered, its load when it could be read, and each harness a raw session there would
  * run with the quota it would spend, for the host's own launch model where the host pins one (agy).
  */
-export type Host = { host: string; ok: boolean; error?: string; load?: Load; /** For a host out of reach, when it last answered while the daemon ran. */ seenAt?: number; harnesses?: { harness: string; battery: RosterBattery }[] };
+export type Host = { host: string; ok: boolean; error?: string; load?: Load; /** For a host out of reach, when it last answered while the daemon ran. */ seenAt?: number; harnesses?: { harness: string; battery: ClankerBattery }[] };
 
 /** CPU busy since the last look, in percent (none on the first); memory in use and in all, in GiB. Rounded, so a board
  * does not change for every flicker: CPU to 5%, memory to a tenth. */
@@ -554,10 +554,10 @@ export class Boards {
 	#watchers: FSWatcher[] = [];
 	/** Each watched directory's device and inode when its watcher started, or undefined when it was missing. */
 	#watchedDirs = new Map<string, string | undefined>();
-	#rosterWatch?: FSWatcher;
+	#clankersWatch?: FSWatcher;
 	#debounce?: ReturnType<typeof setTimeout>;
 	#dayTimer?: ReturnType<typeof setTimeout>;
-	#rosterDebounce?: ReturnType<typeof setTimeout>;
+	#clankersDebounce?: ReturnType<typeof setTimeout>;
 	/** When the agenda files were first watched in the current subscription. */
 	#watchedSince?: number;
 	/** Bumped whenever agenda watching starts or stops, so work queued for one watch never runs in the next or after it. */
@@ -605,7 +605,7 @@ export class Boards {
 	}
 
 	/** Recompute the agents board now after ROSTER.org changed. */
-	async refreshRoster(): Promise<void> {
+	async refreshClankers(): Promise<void> {
 		if (!this.#workers) await this.#refreshWorkers().catch(() => {});
 		else {
 			await this.#loadAccountState().catch(() => {});
@@ -672,14 +672,14 @@ export class Boards {
 
 	#startAgents(): void {
 		this.#agentTimers.push(setInterval(() => void this.#refreshWorkers().catch(() => {}), this.#o.agentsMs));
-		if (this.#o.dataDir && !this.#rosterWatch) {
+		if (this.#o.dataDir && !this.#clankersWatch) {
 			try {
 				// ACCOUNTS.org, and any clanker's card or folder; not the clankers' own MEMORY.org.
-				this.#rosterWatch = watch(this.#o.dataDir, { recursive: true }, (_event, name) => {
+				this.#clankersWatch = watch(this.#o.dataDir, { recursive: true }, (_event, name) => {
 					const file = name?.toString() ?? "";
 					if (file === "ACCOUNTS.org" || file === "HOSTS.org" || (file.startsWith("clankers") && !file.endsWith("MEMORY.org") && !file.endsWith(".june-tmp"))) {
-						clearTimeout(this.#rosterDebounce);
-						this.#rosterDebounce = setTimeout(() => void this.refreshRoster().catch(() => {}), 500);
+						clearTimeout(this.#clankersDebounce);
+						this.#clankersDebounce = setTimeout(() => void this.refreshClankers().catch(() => {}), 500);
 					}
 				});
 			} catch {}
@@ -689,9 +689,9 @@ export class Boards {
 	#stopAgents(): void {
 		for (const timer of this.#agentTimers) clearInterval(timer);
 		this.#agentTimers = [];
-		this.#rosterWatch?.close();
-		this.#rosterWatch = undefined;
-		clearTimeout(this.#rosterDebounce);
+		this.#clankersWatch?.close();
+		this.#clankersWatch = undefined;
+		clearTimeout(this.#clankersDebounce);
 	}
 
 	#stopAgenda(): void {
@@ -949,7 +949,7 @@ export class Boards {
 		}
 	}
 
-	#readRoster(agenda: Agenda, quotas: Quota[]): { roster?: RosterEntry[]; workers: AgentSummary[] } {
+	#readStandings(agenda: Agenda, quotas: Quota[]): { roster?: Standing[]; workers: AgentSummary[] } {
 		const rawWorkers = this.#workers!.workers;
 		if (!this.#o.dataDir) return { workers: rawWorkers };
 		const cards = readClankers(this.#o.dataDir);
@@ -965,7 +965,7 @@ export class Boards {
 			}
 		}
 		const taskOf = (w: AgentSummary) => (w.task ? byId.get(w.task) : undefined) ?? (w.session ? bySession.get(w.session) : undefined);
-		const workers = assignRosterAgents(cards, rawWorkers, {
+		const workers = assignClankers(cards, rawWorkers, {
 			taskAgent: (w) => taskOf(w)?.agent,
 			runAgent: (taskId) => runningByTask.get(taskId)?.agent,
 		});
@@ -1033,7 +1033,7 @@ export class Boards {
 			const dispatch = { hosts: [...hosts], ...(host ?? hosts[0] ? { host: host ?? hosts[0] } : {}), agents: [...(agents ?? [agent ?? "pi"])] };
 			const r = this.#roster;
 			const quotas = r?.quotas.map(boardQuota) ?? [];
-			const { roster, workers } = this.#readRoster(agenda, quotas);
+			const { roster, workers } = this.#readStandings(agenda, quotas);
 			const harnesses = r ? harnessBatteries(r.logins, quotas) : [];
 			const accounts = r ? accountBatteries(r.logins, r.quotas) : [];
 			// Each answering host's own: plain agy there opens its pinned model, whose group's quota it spends.
@@ -1042,7 +1042,7 @@ export class Boards {
 				const model = agyLaunchModel(r.logins, this.#agy.get(h.host)?.settings);
 				return { ...h, harnesses: harnessBatteries(r.logins, quotas, Date.now(), model ? { agy: model } : {}) };
 			});
-			const places = deployPlaces(workers);
+			const places = startPlaces(workers);
 			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}

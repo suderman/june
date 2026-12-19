@@ -66,7 +66,7 @@ internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modi
     }
 }
 
-private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Look.Palette, glow: Float = 0f) {
+private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Style.Palette, glow: Float = 0f) {
     val small = side < 28.dp.toPx()
     val paper = !p.console && !p.dark
     val lift = if (p.console) 0f else (if (small) 1.dp else 2.dp).toPx()

@@ -81,7 +81,7 @@ Item {
   Words {
     id: name
     objectName: "juneName"
-    text: (Theme.consoleLook ? "$ " : "") + "june"
+    text: (Theme.consoleStyle ? "$ " : "") + "june"
     role: "masthead"
     color: Theme.pageInk
     MouseArea { anchors.fill: parent; enabled: masthead.linked; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: masthead.togglePage() }
@@ -93,7 +93,7 @@ Item {
     visible: masthead.daysShown
     anchors.right: parent.right
     y: Math.max(masthead.implicitHeight, masthead.band) - height
-    width: Theme.consoleLook ? 156 : 132
+    width: Theme.consoleStyle ? 156 : 132
     height: 32
     sections: [{ id: "chat", label: "chat" }, { id: "days", label: "days" }]
     current: masthead.onDays ? "days" : "chat"

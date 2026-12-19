@@ -95,8 +95,8 @@ test("the rhythm, reflection, heartbeat, and patter timing have defaults, take o
 	assert.deepEqual(defaults.dispatch, { hosts: ["kit", "cog"], host: "kit", agent: "pi" });
 	const roster = loadConfig({ ...tmp.paths, config: await layer("roster", { dispatch: { hosts: ["kit"], roster: ["bolt", "sprocket"] } }) });
 	assert.deepEqual(roster.dispatch.roster, ["bolt", "sprocket"]);
-	const badRoster = await layer("badroster", { dispatch: { hosts: ["kit"], roster: "bolt" } });
-	assert.throws(() => loadConfig({ ...tmp.paths, config: badRoster }), /dispatch\.roster must be a list/);
+	const badClankers = await layer("badroster", { dispatch: { hosts: ["kit"], roster: "bolt" } });
+	assert.throws(() => loadConfig({ ...tmp.paths, config: badClankers }), /dispatch\.roster must be a list/);
 	const spaced = await layer("spaced", { dispatch: { hosts: ["kit"], agent: "pi claude" } });
 	assert.throws(() => loadConfig({ ...tmp.paths, config: spaced }), /dispatch\.agent must be a plain name/);
 	const agents = loadConfig({ ...tmp.paths, config: await layer("agents", { dispatch: { hosts: ["kit"], agent: "pi", agents: ["pi", "claude"] } }) });

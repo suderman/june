@@ -1,6 +1,6 @@
 // June's pages, risen as a sheet from the chat masthead or her rail, one at a time by the shell's pageTab. Plans: what
 // she is doing NOW, what she has PROMISED, the tasks she is WATCHING (each with its transport key) and her SCHEDULE
-// (june-page.mjs tabs). Settings: the APPEARANCE (system, paper or neon, and the console look apart from it), THIS
+// (june-page.mjs tabs). Settings: the APPEARANCE (system, paper or neon, and the console style apart from it), THIS
 // DEVICE's toggles and HER FILES (Jon, 2026-12-15: settings were a scroll down her page, and the look switch sat in its
 // head). A watched task opens on the floor; a file opens here, read-only or, for the ones the user may change, edited
 // with care and saved only over the version they opened (src/june-page.ts). Each section folds from its rule; in normal
@@ -45,7 +45,7 @@ Sheet {
   property var folded: ({})
   function fold(id, shut) { const f = Object.assign({}, folded); f[id] = shut; folded = f; }
   // The keyboard's stops, in the order they show. Plans: each section's rule and, unfolded, its lines. Settings: the
-  // appearance switch, the console look, then the device's rule and her files.
+  // appearance switch, the console style, then the device's rule and her files.
   readonly property var navItems: {
     const out = [];
     if (settingsMode) {
@@ -66,7 +66,7 @@ Sheet {
   property int cursor: -1
   readonly property var current: cursor >= 0 && cursor < navItems.length ? navItems[cursor] : null
   function at(kind, id, index) { return current !== null && current.kind === kind && current.id === id && (index === undefined || current.index === index); }
-  function nextLook(step) {
+  function nextStyle(step) {
     const looks = ["system", "light", "dark"];
     pickAppearance(looks[(looks.indexOf(appearance) + step + looks.length) % looks.length]);
   }
@@ -86,7 +86,7 @@ Sheet {
     }
     if (c === null) return false;
     if (ev.key === "Return" || ev.key === "Space" || ev.text === "o") {
-      if (c.kind === "look") nextLook(1);
+      if (c.kind === "look") nextStyle(1);
       else if (c.kind === "console") toggleConsole();
       else if (c.kind === "section") fold(c.id, !folded[c.id]);
       else if (c.kind === "row" && c.row.open?.task !== undefined) shell.openAgents(c.row.open.task);
@@ -94,14 +94,14 @@ Sheet {
       return true;
     }
     if (ev.text === "h" || ev.key === "Left") {
-      if (c.kind === "look") nextLook(-1);
-      else if (c.kind === "console") { if (Theme.consoleLook) toggleConsole(); }
+      if (c.kind === "look") nextStyle(-1);
+      else if (c.kind === "console") { if (Theme.consoleStyle) toggleConsole(); }
       else { fold(c.id, true); cursor = headerIndex(c.id); }
       return true;
     }
     if (ev.text === "l" || ev.key === "Right") {
-      if (c.kind === "look") nextLook(1);
-      else if (c.kind === "console") { if (!Theme.consoleLook) toggleConsole(); }
+      if (c.kind === "look") nextStyle(1);
+      else if (c.kind === "console") { if (!Theme.consoleStyle) toggleConsole(); }
       else if (c.kind === "section") fold(c.id, false);
       return true;
     }
@@ -118,7 +118,7 @@ Sheet {
   function pickAppearance(id) { if (shell) shell.scheme = id; }
   function toggleConsole() { if (shell) shell.look = shell.look === "console" ? "comic" : "console"; }
 
-  // One line of a section, as a pad's stub: a transport key in front, the title, then its detail and meta, and its time
+  // One line of a section, as a pad's row: a transport key in front, the title, then its detail and meta, and its time
   // at the right end, as the desk's rows have it (Jon, 2026-12-10).
   component Line: Item {
     id: line
@@ -143,7 +143,7 @@ Sheet {
       horizontalAlignment: Text.AlignRight
       role: "number"; wrapMode: Text.Wrap; text: line.trail; color: Theme.surfaceMuted
     }
-    // At the top of the title's capitals, as the boards' rows keep theirs (StubRow.qml).
+    // At the top of the title's capitals, as the boards' rows keep theirs (PadRow.qml).
     StateKey { id: key; visible: line.keyed; x: 10; y: Math.round(words.y + lineTitle.baselineOffset - lineMetrics.tightBoundingRect("H").height + 1); size: 22; orgState: line.row.state ?? ""; working: line.row.tone === "work" }
     FontMetrics { id: lineMetrics; font: lineTitle.font }
     Column {
@@ -217,7 +217,7 @@ Sheet {
         height: parent.height
         spacing: 8
         TabIcon { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; kind: "chat"; on: true; ink: Theme.accent; paper: Theme.paper }
-        Words { objectName: "junePageTitle"; anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + (sheet.settingsMode ? "settings" : "plans"); color: Theme.pageInk }
+        Words { objectName: "junePageTitle"; anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + (sheet.settingsMode ? "settings" : "plans"); color: Theme.pageInk }
       }
     }
 
@@ -251,20 +251,20 @@ Sheet {
           SectionRule { width: parent.width; text: "APPEARANCE" }
           Item {
             width: parent.width
-            height: lookSwitch.height
+            height: styleSwitch.height
             Rectangle {
               visible: sheet.at("look", "look")
-              anchors.fill: lookSwitch; anchors.margins: -3
-              radius: Theme.consoleLook ? 0 : height / 2
+              anchors.fill: styleSwitch; anchors.margins: -3
+              radius: Theme.consoleStyle ? 0 : height / 2
               color: "transparent"
               border.color: Theme.accent; border.width: 2
             }
             SectionBar {
-              id: lookSwitch
-              objectName: "lookSwitch"
+              id: styleSwitch
+              objectName: "styleSwitch"
               x: 4
-              width: Math.min(Theme.consoleLook ? 330 : 300, parent.width - 8)
-              sections: [{ id: "system", label: "system" }, { id: "light", label: Theme.consoleLook ? "light" : "paper" }, { id: "dark", label: Theme.consoleLook ? "dark" : "neon" }]
+              width: Math.min(Theme.consoleStyle ? 330 : 300, parent.width - 8)
+              sections: [{ id: "system", label: "system" }, { id: "light", label: Theme.consoleStyle ? "light" : "paper" }, { id: "dark", label: Theme.consoleStyle ? "dark" : "neon" }]
               current: sheet.appearance
               onPicked: id => sheet.pickAppearance(id)
             }
@@ -280,7 +280,7 @@ Sheet {
             Rectangle {
               visible: sheet.at("console", "console")
               anchors.fill: consolePill; anchors.margins: -3
-              radius: Theme.consoleLook ? 0 : height / 2
+              radius: Theme.consoleStyle ? 0 : height / 2
               color: "transparent"
               border.color: Theme.accent; border.width: 2
             }
@@ -290,21 +290,21 @@ Sheet {
               x: 4; y: 4
               width: consoleLabel.implicitWidth + 24
               height: 30
-              radius: Theme.consoleLook ? 0 : 15
-              color: Theme.consoleLook ? Theme.pageInk : "transparent"
+              radius: Theme.consoleStyle ? 0 : 15
+              color: Theme.consoleStyle ? Theme.pageInk : "transparent"
               border.color: Theme.pageInk
               border.width: 2
               Text {
                 id: consoleLabel
                 anchors.centerIn: parent
-                text: "console look"
+                text: "console style"
                 font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.button.size
-                color: Theme.consoleLook ? Theme.paper : Theme.pageInk
+                color: Theme.consoleStyle ? Theme.paper : Theme.pageInk
               }
               MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sheet.toggleConsole() }
               Accessible.role: Accessible.CheckBox
-              Accessible.checked: Theme.consoleLook
-              Accessible.name: "console look"
+              Accessible.checked: Theme.consoleStyle
+              Accessible.name: "console style"
             }
             Words {
               anchors.left: consolePill.right; anchors.leftMargin: 12; anchors.right: parent.right
@@ -364,7 +364,7 @@ Sheet {
                 onSelectedChanged: if (selected) sheet.ensureVisible(tile)
                 Rectangle {
                   anchors.fill: parent
-                  radius: Theme.consoleLook ? 0 : 8
+                  radius: Theme.consoleStyle ? 0 : 8
                   color: tile.selected ? Qt.alpha(Theme.accent, 0.12) : tileHover.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.surface
                   border.width: tile.selected ? 2 : tile.modelData.editable ? 1.5 : 0
                   border.color: tile.selected ? Theme.accent : Theme.rule
@@ -378,7 +378,7 @@ Sheet {
                     strokeStyle: ShapePath.DashLine
                     dashPattern: [3, 3]
                     fillColor: "transparent"
-                    PathRectangle { x: 0.75; y: 0.75; width: tile.width - 1.5; height: tile.height - 1.5; radius: Theme.consoleLook ? 0 : 8 }
+                    PathRectangle { x: 0.75; y: 0.75; width: tile.width - 1.5; height: tile.height - 1.5; radius: Theme.consoleStyle ? 0 : 8 }
                   }
                 }
                 Column {

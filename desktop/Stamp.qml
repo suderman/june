@@ -16,16 +16,16 @@ Item {
   signal clicked()
 
   readonly property string label: text.toUpperCase()
-  readonly property color ink: on || !Theme.consoleLook ? tone : Theme.muted
-  implicitWidth: words.implicitWidth + (Theme.consoleLook ? 0 : big ? 18 : 12)
-  implicitHeight: Math.max(stamp.clickable ? 26 : 0, words.implicitHeight + (Theme.consoleLook ? 0 : big ? 8 : 4))
+  readonly property color ink: on || !Theme.consoleStyle ? tone : Theme.muted
+  implicitWidth: words.implicitWidth + (Theme.consoleStyle ? 0 : big ? 18 : 12)
+  implicitHeight: Math.max(stamp.clickable ? 26 : 0, words.implicitHeight + (Theme.consoleStyle ? 0 : big ? 8 : 4))
 
   Item {
     id: face
     anchors.centerIn: parent
-    width: words.implicitWidth + (Theme.consoleLook ? 0 : stamp.big ? 18 : 12)
-    height: words.implicitHeight + (Theme.consoleLook ? 0 : stamp.big ? 8 : 4)
-    rotation: Theme.consoleLook ? 0 : stamp.tilt
+    width: words.implicitWidth + (Theme.consoleStyle ? 0 : stamp.big ? 18 : 12)
+    height: words.implicitHeight + (Theme.consoleStyle ? 0 : stamp.big ? 8 : 4)
+    rotation: Theme.consoleStyle ? 0 : stamp.tilt
     // Neon's glow, then the stamp's ink, its inner line, or the faint dashed edge of a choice not taken.
     Repeater {
       model: Theme.neon && stamp.on ? [[7, 0.10], [4, 0.22]] : []
@@ -38,7 +38,7 @@ Item {
       }
     }
     Rectangle {
-      visible: !Theme.consoleLook && stamp.on
+      visible: !Theme.consoleStyle && stamp.on
       anchors.fill: parent
       radius: 3
       color: Qt.alpha(stamp.tone, Theme.neon ? 0.14 : hover.containsMouse ? 0.14 : 0.07)
@@ -52,7 +52,7 @@ Item {
       }
     }
     Shape {
-      visible: !Theme.consoleLook && !stamp.on
+      visible: !Theme.consoleStyle && !stamp.on
       anchors.fill: parent
       preferredRendererType: Shape.CurveRenderer
       ShapePath {
@@ -66,7 +66,7 @@ Item {
     }
     // The console's chosen tag is inverted; a neutral one inverts to the page's ink, which reads where grey would not.
     Rectangle {
-      visible: Theme.consoleLook && stamp.on && stamp.clickable
+      visible: Theme.consoleStyle && stamp.on && stamp.clickable
       anchors.fill: parent
       color: Qt.colorEqual(stamp.tone, Theme.edge) ? Theme.pageInk : stamp.tone
     }
@@ -75,8 +75,8 @@ Item {
       anchors.centerIn: parent
       role: stamp.big ? "button" : "label"
       font.letterSpacing: Theme.type.label.spacing
-      text: Theme.consoleLook ? "[" + stamp.label + "]" : stamp.label
-      color: Theme.consoleLook && stamp.on && stamp.clickable ? Theme.paper : stamp.ink
+      text: Theme.consoleStyle ? "[" + stamp.label + "]" : stamp.label
+      color: Theme.consoleStyle && stamp.on && stamp.clickable ? Theme.paper : stamp.ink
     }
   }
   MouseArea {

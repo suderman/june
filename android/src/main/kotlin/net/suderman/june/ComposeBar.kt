@@ -80,7 +80,7 @@ fun ComposeBar(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     placeholder: String,
-    palette: Look.Palette,
+    palette: Style.Palette,
     canSend: Boolean,
     onSend: () -> Unit,
     onRecentImage: () -> Unit,

@@ -25,7 +25,7 @@ Item {
   readonly property real laneEnd: fit.laneEnd + 2 - size
 
   // The rule under it, as the desk's keys and June's rail have theirs.
-  Rectangle { x: 0; y: rail.height - height; width: rail.width; height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
+  Rectangle { x: 0; y: rail.height - height; width: rail.width; height: Theme.consoleStyle ? 1 : 2; color: Theme.consoleStyle ? Theme.edge : Theme.rule }
 
   component Head: Item {
     id: head

@@ -59,7 +59,7 @@ import org.json.JSONObject
  * care and saved only over the version they opened (src/june-page.ts).
  */
 @Composable
-fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: String, onTab: (String) -> Unit, settings: @Composable () -> Unit, modifier: Modifier = Modifier, framed: Boolean = true) {
+fun JunePage(link: Link, decisions: Decisions, palette: Style.Palette, tab: String, onTab: (String) -> Unit, settings: @Composable () -> Unit, modifier: Modifier = Modifier, framed: Boolean = true) {
     val p = palette
     val context = androidx.compose.ui.platform.LocalContext.current
     val minute by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() } }
@@ -86,25 +86,25 @@ fun JunePage(link: Link, decisions: Decisions, palette: Look.Palette, tab: Strin
         if (fileOpen) IdentityFile(link, p, file)
         else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             if (settingsMode) {
-                // System follows Android's dark mode; paper and neon hold light or dark. The console look is its own
+                // System follows Android's dark mode; paper and neon hold light or dark. The console style is its own
                 // switch over either, named light and dark there (desktop JuneSheet's APPEARANCE).
                 item(key = "look") {
                     Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionRule("APPEARANCE")
                         val schemes = listOf("", "light", "dark")
                         val names = if (p.console) listOf("system", "light", "dark") else listOf("system", "paper", "neon")
-                        LensSwitch(names, schemes.indexOf(LookChoice.scheme).coerceAtLeast(0)) { i -> LookChoice.hold(context, schemes[i]) }
+                        LensSwitch(names, schemes.indexOf(StyleChoice.scheme).coerceAtLeast(0)) { i -> StyleChoice.hold(context, schemes[i]) }
                         val now = if (p.console) (if (p.dark) "dark" else "light") else if (p.dark) "neon" else "paper"
                         Text(
-                            if (LookChoice.scheme == "") "Follows Android, which is $now now." else "Stays $now whatever Android does.",
+                            if (StyleChoice.scheme == "") "Follows Android, which is $now now." else "Stays $now whatever Android does.",
                             style = p.type.meta.copy(color = p.muted),
                         )
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("console look", style = p.type.row.copy(color = p.pageInk))
+                                Text("console style", style = p.type.row.copy(color = p.pageInk))
                                 Text("plain text, no comic: for a client call", style = p.type.meta.copy(color = p.muted))
                             }
-                            LensSwitch(listOf("off", "on"), if (LookChoice.console) 1 else 0) { i -> LookChoice.set(context, i == 1) }
+                            LensSwitch(listOf("off", "on"), if (StyleChoice.console) 1 else 0) { i -> StyleChoice.set(context, i == 1) }
                         }
                     }
                 }
@@ -175,7 +175,7 @@ private fun JuneLine(row: JSONObject, first: Boolean, keyed: Boolean, timed: Boo
         Modifier.fillMaxWidth().heightIn(min = 44.dp).then(if (opens) Modifier.clickable(onClick = onOpen) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Stubs.kt StubRow).
+        // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Pads.kt PadRow).
         val capTop = rememberCapTop(t.row)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         if (keyed) StateKey(row.optString("state"), modifier = Modifier.padding(top = capTop.top), working = tone == "work")
@@ -223,7 +223,7 @@ private fun IdentityTile(label: String, changed: String, editable: Boolean, modi
  * it opens Plans.
  */
 @Composable
-internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Unit) {
+internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Unit) {
     val p = palette
     val label = p.type.label.copy(color = p.muted)
     Column(Modifier.fillMaxWidth().semantics { role = Role.Button }.clickable(onClick = onOpen)) {
@@ -265,7 +265,7 @@ internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Uni
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("NEXT CHECK", style = label)
-                Text(rail.optString("nextLook").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
+                Text(rail.optString("nextCheck").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
             }
         }
         Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 2.dp).background(if (p.console) p.line else p.rule))
@@ -274,7 +274,7 @@ internal fun JuneRail(rail: JSONObject, palette: Look.Palette, onOpen: () -> Uni
 
 /** An identity file: read, or edited with care. */
 @Composable
-private fun IdentityFile(link: Link, p: Look.Palette, file: JSONObject) {
+private fun IdentityFile(link: Link, p: Style.Palette, file: JSONObject) {
     val info = link.junePage?.optJSONArray("files")?.let { list -> (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optString("name") == file.optString("name") } } ?: JSONObject()
     val editable = info.optBoolean("editable") && !file.optBoolean("truncated") && !file.optBoolean("busy")
     var editing by remember(file.optString("name")) { mutableStateOf(false) }

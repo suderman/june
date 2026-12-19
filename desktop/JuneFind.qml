@@ -121,7 +121,7 @@ Rectangle {
     property bool can: true
     signal hit()
     width: 44; height: 44
-    radius: Theme.consoleLook ? 0 : 12
+    radius: Theme.consoleStyle ? 0 : 12
     color: squareHover.hovered && can ? Theme.chipFill : Theme.surface
     border.color: Theme.rule
     border.width: 1.5
@@ -145,7 +145,7 @@ Rectangle {
       Rectangle {
         width: parent.width - 3 * 44 - 3 * 8 - 28
         height: 44
-        radius: Theme.consoleLook ? 0 : 12
+        radius: Theme.consoleStyle ? 0 : 12
         color: Theme.surface
         border.color: Theme.rule
         border.width: 1.5
@@ -190,7 +190,7 @@ Rectangle {
         readonly property bool opens: said > 0 || today
         readonly property bool current: key === find.shown
         objectName: "day-" + key
-        radius: Theme.consoleLook ? 0 : 10
+        radius: Theme.consoleStyle ? 0 : 10
         color: current ? Theme.accent : cellHover.hovered && opens ? Theme.chipFill : "transparent"
         border.color: today && !current ? Theme.edge : "transparent"
         border.width: 2
@@ -211,7 +211,7 @@ Rectangle {
             spacing: 2
             Repeater {
               model: cell.said > 0 ? Math.min(3, Math.ceil(Math.log2(cell.said + 1) / 2)) : 0
-              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleLook ? 0 : 2.5; color: cell.current ? Theme.paper : Theme.accent }
+              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5; color: cell.current ? Theme.paper : Theme.accent }
             }
           }
         }
@@ -260,7 +260,7 @@ Rectangle {
         visible: row.modelData.hit !== undefined
         width: parent.width
         height: lines.implicitHeight + 24
-        radius: Theme.consoleLook ? 0 : 12
+        radius: Theme.consoleStyle ? 0 : 12
         color: cardHover.hovered ? Theme.chipFill : Theme.surface
         border.color: row.modelData.hit === find.selectedHit ? Theme.accent : Theme.rule
         border.width: row.modelData.hit === find.selectedHit ? 2 : 1.5

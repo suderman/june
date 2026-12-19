@@ -128,19 +128,19 @@ class Link(private val context: Context) {
         private set
     private var noticeAt = 0L
     /** Roster edit state: whether one is in flight, its last message, and (seq, slug) on completion ("" after delete). */
-    var rosterBusy: Boolean by mutableStateOf(false)
+    var clankerBusy: Boolean by mutableStateOf(false)
         private set
-    var rosterNotice: String by mutableStateOf("")
+    var clankerNotice: String by mutableStateOf("")
         private set
-    var rosterDone: Pair<Int, String> by mutableStateOf(0 to "")
+    var clankerDone: Pair<Int, String> by mutableStateOf(0 to "")
         private set
-    private var rosterPendingId = ""
-    /** A deploy on its way (Boards.kt): busy while it is, and why the last one failed, or "". */
-    var deployBusy: Boolean by mutableStateOf(false)
-    var deployNotice: String by mutableStateOf("")
-    private var deployPendingId = ""
-    private var rosterDeleting = false
-    private var rosterNoticeAt = 0L
+    private var clankerPendingId = ""
+    /** A start on its way (Boards.kt): busy while it is, and why the last one failed, or "". */
+    var startBusy: Boolean by mutableStateOf(false)
+    var startNotice: String by mutableStateOf("")
+    private var startPendingId = ""
+    private var clankerDeleting = false
+    private var clankerNoticeAt = 0L
     /** A board and task a link asked for (june://task?key=KEY, june://projects): the tab, and the task's key or "". */
     var requested: Pair<String, String>? by mutableStateOf(null)
 
@@ -185,7 +185,7 @@ class Link(private val context: Context) {
         private set
 
     /**
-     * Headings a reply's answer gave an ID, new key to old, until the boards read them under it (Docket.kt
+     * Headings a reply's answer gave an ID, new key to old, until the boards read them under it (TaskSheet.kt
      * stillMoved): the page finds its task by the old key meanwhile (Boards.kt editedTask). Unlike the pending edit,
      * this does not lapse when "saved" settles or when the next edit goes, so a slow board refresh keeps the page.
      */
@@ -230,7 +230,7 @@ class Link(private val context: Context) {
     private var ticking = false
     private fun tick() {
         tickPending()
-        if (pending.length() > 0 || taskNotice.second == "saved" || rosterNotice == "saved") main.postDelayed(::tick, 1_000) else ticking = false
+        if (pending.length() > 0 || taskNotice.second == "saved" || clankerNotice == "saved") main.postDelayed(::tick, 1_000) else ticking = false
     }
 
     private fun pendingById(id: String): String =
@@ -329,24 +329,24 @@ class Link(private val context: Context) {
         if (lost.isNotEmpty()) notice(lost.first(), "June didn't answer; this is what the board says")
         if (lost.isNotEmpty() || settled.isNotEmpty()) changePending { p -> (lost + settled).forEach { p.remove(it) } }
         if (taskNotice.second == "saved" && now - noticeAt > 5_000) notice(taskNotice.first, "")
-        if (rosterNotice == "saved" && now - rosterNoticeAt > 4_000) rosterNotice = ""
+        if (clankerNotice == "saved" && now - clankerNoticeAt > 4_000) clankerNotice = ""
     }
 
     /**
-     * Start a session through the daemon's `deploy` op (src/deploy.ts): a CLANKER, or HARNESS on HOST, in DIR; a clanker
+     * Start a session through the daemon's `deploy` op (src/start.ts): a CLANKER, or HARNESS on HOST, in DIR; a clanker
      * at work is visited. Its terminal then opens on the Terminal page.
      */
-    fun deploy(host: String, harness: String, clanker: String, dir: String) {
+    fun startAgent(host: String, harness: String, clanker: String, dir: String) {
         val id = requestId()
         val op = JSONObject().put("op", "deploy").put("dir", dir)
         if (clanker.isNotEmpty()) op.put("clanker", clanker) else op.put("host", host).put("harness", harness)
         if (!send(op, id)) {
-            deployNotice = "not connected"
+            startNotice = "not connected"
             return
         }
-        deployPendingId = id
-        deployBusy = true
-        deployNotice = ""
+        startPendingId = id
+        startBusy = true
+        startNotice = ""
     }
 
     /**
@@ -623,17 +623,17 @@ class Link(private val context: Context) {
     fun closeIdentity() { identity = JSONObject(); identityPendingId = "" }
 
     /** Save or destroy a clanker in clankers/ through the daemon's `roster` op. */
-    fun editRoster(edit: JSONObject) {
+    fun editClankerCard(edit: JSONObject) {
         val id = requestId()
         if (!send(JSONObject().put("op", "roster").put("edit", edit), id)) {
-            rosterBusy = false
-            rosterNotice = "not connected"
+            clankerBusy = false
+            clankerNotice = "not connected"
             return
         }
-        rosterPendingId = id
-        rosterDeleting = edit.optString("action") == "delete"
-        rosterBusy = true
-        rosterNotice = ""
+        clankerPendingId = id
+        clankerDeleting = edit.optString("action") == "delete"
+        clankerBusy = true
+        clankerNotice = ""
     }
 
     private fun settlePending() {
@@ -1174,20 +1174,20 @@ class Link(private val context: Context) {
                             editorWanted = true
                             wantBoards()
                         }
-                        "deploy" -> if (reply.optString("requestId") == deployPendingId && deployPendingId.isNotEmpty()) {
-                            deployPendingId = ""
-                            deployBusy = false
+                        "deploy" -> if (reply.optString("requestId") == startPendingId && startPendingId.isNotEmpty()) {
+                            startPendingId = ""
+                            startBusy = false
                             fetchBoards(agenda = false, agents = true)
                             openTerminal(TerminalTarget(reply.optString("host"), reply.optString("terminal")))
                         }
-                        "roster" -> if (reply.optString("requestId") == rosterPendingId && rosterPendingId.isNotEmpty()) {
-                            rosterPendingId = ""
-                            val del = rosterDeleting
-                            rosterDeleting = false
-                            rosterBusy = false
-                            rosterNotice = if (del) "" else "saved"
-                            rosterNoticeAt = System.currentTimeMillis()
-                            rosterDone = (rosterDone.first + 1) to (if (del) "" else reply.optString("slug"))
+                        "roster" -> if (reply.optString("requestId") == clankerPendingId && clankerPendingId.isNotEmpty()) {
+                            clankerPendingId = ""
+                            val del = clankerDeleting
+                            clankerDeleting = false
+                            clankerBusy = false
+                            clankerNotice = if (del) "" else "saved"
+                            clankerNoticeAt = System.currentTimeMillis()
+                            clankerDone = (clankerDone.first + 1) to (if (del) "" else reply.optString("slug"))
                             if (!del && !ticking) {
                                 ticking = true
                                 main.postDelayed(::tick, 1_000)
@@ -1243,10 +1243,10 @@ class Link(private val context: Context) {
                             } else if (reqId.isNotEmpty() && reqId == editPendingId) {
                                 editPendingId = ""
                                 notice = "Emacs: " + reply.optString("message")
-                            } else if (reqId.isNotEmpty() && reqId == deployPendingId) {
-                                deployPendingId = ""
-                                deployBusy = false
-                                deployNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == startPendingId) {
+                                startPendingId = ""
+                                startBusy = false
+                                startNotice = reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId == findPendingId) {
                                 findPendingId = ""
                                 notice = reply.optString("message").ifEmpty { "find failed" }
@@ -1264,11 +1264,11 @@ class Link(private val context: Context) {
                             } else if (reqId.isNotEmpty() && reqId == identityPendingId) {
                                 identityPendingId = ""
                                 identity = JSONObject(identity.toString()).put("busy", false).put("notice", reply.optString("message"))
-                            } else if (reqId.isNotEmpty() && reqId == rosterPendingId) {
-                                rosterPendingId = ""
-                                rosterDeleting = false
-                                rosterBusy = false
-                                rosterNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == clankerPendingId) {
+                                clankerPendingId = ""
+                                clankerDeleting = false
+                                clankerBusy = false
+                                clankerNotice = reply.optString("message")
                             } else if (reqId.isNotEmpty() && reqId in threadAsks) {
                                 threadAnswered(reqId, JSONObject().put("error", reply.optString("message").ifEmpty { "not read" }))
                             } else if (reqId.isNotEmpty() && reqId in sayAsks) {
@@ -1338,16 +1338,16 @@ class Link(private val context: Context) {
         val unanswered = editKeys().filter { pending.optJSONObject(it)?.optBoolean("done") == false }
         if (unanswered.isNotEmpty()) notice(unanswered.first(), "The connection dropped; this is what the board says")
         pending = JSONObject()
-        if (rosterPendingId.isNotEmpty()) {
-            rosterPendingId = ""
-            rosterDeleting = false
-            rosterBusy = false
-            rosterNotice = "The connection dropped"
+        if (clankerPendingId.isNotEmpty()) {
+            clankerPendingId = ""
+            clankerDeleting = false
+            clankerBusy = false
+            clankerNotice = "The connection dropped"
         }
-        if (deployPendingId.isNotEmpty()) {
-            deployPendingId = ""
-            deployBusy = false
-            deployNotice = "The connection dropped; look at the floor before starting it again"
+        if (startPendingId.isNotEmpty()) {
+            startPendingId = ""
+            startBusy = false
+            startNotice = "The connection dropped; look at the floor before starting it again"
         }
         agentsFetching = false
     }

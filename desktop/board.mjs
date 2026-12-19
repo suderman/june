@@ -71,12 +71,12 @@ export const HARNESS = (() => {
 
 /** Harnesses and effort levels offered by the roster card editor. */
 // A clanker's harness is one the dispatcher can start (Jon retired OpenCode as a worker, 2026-12-14).
-export const ROSTER_HARNESSES = LAUNCHABLE_HARNESSES;
-export const ROSTER_EFFORTS = ["", "low", "medium", "high", "xhigh", "max"];
+export const CLANKER_HARNESSES = LAUNCHABLE_HARNESSES;
+export const CLANKER_EFFORTS = ["", "low", "medium", "high", "xhigh", "max"];
 
 /** The chip and clanker colours together, for clients that cannot read the constants directly (the phone). */
 export function colours() {
-	return { chips: CHIPS, harness: HARNESS, harnesses: ROSTER_HARNESSES, efforts: ROSTER_EFFORTS,
+	return { chips: CHIPS, harness: HARNESS, harnesses: CLANKER_HARNESSES, efforts: CLANKER_EFFORTS,
 		harnessTones: HARNESS_TONES, aliases: HARNESS_ALIASES };
 }
 
@@ -1145,7 +1145,7 @@ export function resetIn(hours) {
 
 /**
  * Why a clanker's quota has no level, in a few words for its card: a quota that could not be read is not an empty
- * one. REASON is the roster's (src/roster.ts), which may name each account it tried.
+ * one. REASON is the roster's (src/clankers.ts), which may name each account it tried.
  */
 export function quotaWhy(reason) {
 	const r = String(reason ?? "");
@@ -1158,7 +1158,7 @@ export function quotaWhy(reason) {
 	return "quota unread";
 }
 
-/** A short, steady hash of TEXT, for docket and service numbers that do not move when the list does. */
+/** A short, steady hash of TEXT, for ticket and service numbers that do not move when the list does. */
 function hash(text) {
 	let h = 0x811c9dc5;
 	const s = String(text ?? "");
@@ -1183,8 +1183,8 @@ export function loadout(harness, model, effort) {
 	return [m, effort ?? ""].filter((s) => s !== "").join(" · ");
 }
 
-/** A task's docket number: the first four digits of its ID, or four from a hash of its key. */
-export function docketNo(key) {
+/** A task's ticket number: the first four digits of its ID, or four from a hash of its key. */
+export function ticketNo(key) {
 	const m = /^id:([0-9a-f]{4})/i.exec(String(key ?? ""));
 	if (m) return m[1].toUpperCase();
 	return (hash(key) & 0xffff).toString(16).toUpperCase().padStart(4, "0");
@@ -1233,7 +1233,7 @@ export function dialogBlocks(text) {
 const phrase = (s) => String(s).replace(/ /g, "\u00a0");
 
 /**
- * A battery (src/roster.ts RosterBattery) as the boards draw it: its level (-1 unread), tone, words with its reset,
+ * A battery (src/clankers.ts ClankerBattery) as the boards draw it: its level (-1 unread), tone, words with its reset,
  * the whole of why when unread, and a text gauge. A level kept from the last good read, because the newest failed, is
  * greyed with its age. Without a provider reset time it says the reset is unknown, and a quota group shown for want of
  * a known launch model is named first. A known level that cannot be spent now (its 5 hour gate, or 0% weekly) is still
@@ -1284,7 +1284,7 @@ export function loadText(load) {
 	return `${cpu}${load.mem} of ${load.memTotal} GB`;
 }
 
-export function rosterView(agents, now) {
+export function clankersView(agents, now) {
 	const list = agents && Array.isArray(agents.roster) ? agents.roster : [];
 	const hostSet = Object.create(null);
 	const hosts = [];
@@ -1388,9 +1388,9 @@ export function rosterView(agents, now) {
  * `user` signs the user's Dialog entries.
  */
 export function agentsView(agents, now, today, user, pending) {
-	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], rosterLeaderboard: [], rosterHasStats: false, rosterHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
+	if (!agents) return { summary: "", needs: [], working: [], idle: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
 	agents = withPending(agents, pending, user);
-	const rv = rosterView(agents, now);
+	const rv = clankersView(agents, now);
 	const tasks = agents.tasks;
 	// A review the user just opened is seen before the daemon says so.
 	const seen = pending?.seen ?? [];
@@ -1505,7 +1505,7 @@ export function agentsView(agents, now, today, user, pending) {
 	};
 	for (const c of rv.cards) pooled(c, c.harness);
 	for (const h of hostRows) for (const x of h.harnesses) pooled(x, x.harness);
-	return { summary, rail, crew, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, rosterLeaderboard: rv.leaderboard, rosterHasStats: rv.hasStats, rosterHosts: rv.hosts };
+	return { summary, rail, crew, needs, working, idle, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, clankerLeaderboard: rv.leaderboard, clankerHasStats: rv.hasStats, clankerHosts: rv.hosts };
 }
 
 /**
@@ -1922,7 +1922,7 @@ export function taskDetail(task, user, today, now, pending, workers) {
 		// Its sessions, to read each one's thread and answer a live one (taskThreads).
 		threads,
 		answer: answerPlan(task, threads, agent),
-		docket: docketNo(task.key),
+		ticketNo: ticketNo(task.key),
 		dialog: (task.dialog ?? []).map((e, i) => ({ key: String(i), who: e.who || "note", kind: dialogKind(e.who, user), at: e.sending ? "sending…" : stampShort(e.at), text: e.text, blocks: dialogBlocks(e.text) })),
 		// The entry to lead with when the task asks the user, and the user's words still to be read; the rest is earlier.
 		ask: task.asked !== undefined ? askingEntry(task.dialog ?? [], user) : "",

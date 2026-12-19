@@ -302,8 +302,8 @@ internal fun ThreadMessage(m: JSONObject, colours: Colours, asks: Boolean, open:
     val user = kind == "user"
     val first = m.optBoolean("first")
     val last = m.optBoolean("last")
-    val ink = if (user && !p.neon && !p.console) Look.noteInk else p.surfaceInk
-    val muted = if (user && !p.neon && !p.console) Look.noteInk.copy(alpha = 0.7f) else p.surfaceMuted
+    val ink = if (user && !p.neon && !p.console) Style.noteInk else p.surfaceInk
+    val muted = if (user && !p.neon && !p.console) Style.noteInk.copy(alpha = 0.7f) else p.surfaceMuted
     val text = m.optString("text")
     val long = text.length > PREVIEW_CHARS
     var read by rememberSaveable(m.optString("key"), m.optString("at")) { mutableStateOf(asks) }
@@ -323,8 +323,8 @@ internal fun ThreadMessage(m: JSONObject, colours: Colours, asks: Boolean, open:
             (if (user) Modifier.fillMaxWidth(0.84f) else Modifier.weight(1f, fill = false))
                 .inked(
                     p.corner(if (kind == "june") 16.dp else 8.dp),
-                    edge = if (asks) p.accent else if (user) (if (p.neon) p.user else if (p.console) p.line else Look.noteLine) else null,
-                    fill = if (user && !p.neon && !p.console) Look.noteFill else p.surface,
+                    edge = if (asks) p.accent else if (user) (if (p.neon) p.user else if (p.console) p.line else Style.noteLine) else null,
+                    fill = if (user && !p.neon && !p.console) Style.noteFill else p.surface,
                     lift = if (asks) 3.dp else if (last) 2.dp else 0.dp, width = if (asks) 2.5.dp else 1.75.dp,
                 )
                 .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -452,7 +452,7 @@ internal fun SectionHead(title: String, state: String, depth: Int, open: Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(if (open) "▾" else "▸", Modifier.width(20.dp), style = p.type.row.copy(color = p.muted))
-        // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Stubs.kt StubRow).
+        // The key's top at the top of the title's capitals, as the boards' rows keep theirs (Pads.kt PadRow).
         val style = (if (depth == 0) p.type.title.copy(fontSize = p.type.title.fontSize * 0.85f) else p.type.row).copy(color = p.pageInk)
         val capTop = rememberCapTop(style)
         Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {

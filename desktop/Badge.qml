@@ -12,9 +12,9 @@ Rectangle {
   property bool edged: true
   width: Math.max(size, label.implicitWidth + size * 0.55)
   height: size
-  radius: Theme.consoleLook ? 0 : size / 2
+  radius: Theme.consoleStyle ? 0 : size / 2
   color: fill
-  border.width: Theme.consoleLook || !edged ? 0 : 1.5
+  border.width: Theme.consoleStyle || !edged ? 0 : 1.5
   border.color: Theme.paper
   // The digits' ink about the baseline; TextMetrics keeps it current as the font changes.
   TextMetrics { id: digitInk; font: label.font; text: "0123456789" }

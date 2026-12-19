@@ -29,7 +29,7 @@ Row {
       spacing: 3
       Rectangle {
         width: parent.width; height: 8
-        radius: Theme.consoleLook ? 0 : 2
+        radius: Theme.consoleStyle ? 0 : 2
         color: Qt.alpha(Theme.surfaceInk, 0.12)
         border.width: acct.modelData.next ? 1.5 : 0
         border.color: Theme.surfaceInk
@@ -46,7 +46,7 @@ Row {
       Rectangle {
         visible: (acct.modelData.heat ?? -1) >= 0
         width: parent.width; height: 3
-        radius: Theme.consoleLook ? 0 : 1.5
+        radius: Theme.consoleStyle ? 0 : 1.5
         color: Qt.alpha(Theme.surfaceInk, 0.08)
         Rectangle {
           width: parent.width * Math.max(0, acct.modelData.heat ?? 0) / 100

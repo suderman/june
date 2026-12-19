@@ -24,7 +24,7 @@ Item {
   readonly property var colours: Board.HARNESS[harness] ?? Board.HARNESS.other
 
   Text {
-    visible: Theme.consoleLook
+    visible: Theme.consoleStyle
     anchors.verticalCenter: parent.verticalCenter
     text: clanker.mood === "rest" ? "(-)" : clanker.mood === "alert" ? "(" + (clanker.mark !== "" ? clanker.mark : "!") + ")" : "(o)"
     font.family: "monospace"; font.pixelSize: 11; font.bold: true
@@ -32,7 +32,7 @@ Item {
   }
   Canvas {
     id: canvas
-    visible: !Theme.consoleLook
+    visible: !Theme.consoleStyle
     // Drawn at twice its size and shown at half: the canvas keeps whole-number pixel ratios, so on a display scaled
     // by 1.33 its art was stretched and soft (Jon, 2026-12-10); shrinking a sharper drawing keeps it crisp.
     width: clanker.width * 2
@@ -89,11 +89,11 @@ Item {
   onFacingChanged: canvas.requestPaint()
   onMoodChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
-  Connections { target: Theme; function onDarkChanged() { canvas.requestPaint(); } function onConsoleLookChanged() { canvas.requestPaint(); } }
+  Connections { target: Theme; function onDarkChanged() { canvas.requestPaint(); } function onConsoleStyleChanged() { canvas.requestPaint(); } }
 
   // The console's glyph carries the mark itself.
   Rectangle {
-    visible: clanker.mark !== "" && !Theme.consoleLook
+    visible: clanker.mark !== "" && !Theme.consoleStyle
     anchors.right: parent.right
     anchors.top: parent.top
     anchors.rightMargin: -6

@@ -46,7 +46,7 @@ export const slugOf = (name: string) =>
 		.replace(/^-|-$/g, "");
 
 /** Every first-level heading of TEXT as a card. Child headings belong to the card's directives. */
-export function parseRoster(text: string): Card[] {
+export function parseCards(text: string): Card[] {
 	const cards: Card[] = [];
 	const sections = text.split(/^(?=\* )/m).filter((s) => s.startsWith("* "));
 	for (const section of sections) {
@@ -136,7 +136,7 @@ export function readClankers(dataDir: string): Card[] {
 		try {
 			text = readFileSync(join(dir, "CARD.org"), "utf8");
 		} catch {}
-		const card = parseRoster(text)[0] ?? { name: folder, slug: folder, instructions: "", problems: ["CARD.org has no heading"] };
+		const card = parseCards(text)[0] ?? { name: folder, slug: folder, instructions: "", problems: ["CARD.org has no heading"] };
 		const problems = [...card.problems];
 		if (card.slug !== folder && !problems.length) problems.push(`its heading names ${card.name}, but its folder is ${folder}`);
 		return { ...card, slug: folder, dir, problems };
@@ -286,7 +286,7 @@ export function choose(options: readonly Option[]): { chosen?: string; why: stri
 	return { chosen: first.name, why: `${first.name} is the first available` };
 }
 
-export type PickOption = Option & { row?: RosterEntry; legacy?: string };
+export type PickOption = Option & { row?: Standing; legacy?: string };
 
 /**
  * Which of NAMES, in the caller's order, to give a task, from ROWS (computeStanding): an agent on HOST whose harness
@@ -295,11 +295,11 @@ export type PickOption = Option & { row?: RosterEntry; legacy?: string };
  * is offered only when no idle one is free. A harness name is an unnamed worker on it: always free, any number at once.
  */
 export function pickAgent(
-	rows: readonly RosterEntry[],
+	rows: readonly Standing[],
 	names: readonly string[],
 	{ host, harnesses, skipped = new Set(), taken = new Map() }: { host?: string; harnesses?: readonly string[]; skipped?: ReadonlySet<string>; taken?: ReadonlyMap<string, number> } = {},
 ): { result: { chosen?: string; why: string }; options: PickOption[] } {
-	const option = (row: RosterEntry, multitask: boolean): PickOption => {
+	const option = (row: Standing, multitask: boolean): PickOption => {
 		const b = row.battery;
 		const quota = b && "account" in b && b.reason === undefined ? { weekly: b.weekly, hours: b.hours, rate: b.rate } : {};
 		const base = { name: row.card.slug, row, ...quota };
@@ -349,9 +349,9 @@ export type BatteryLevel = { account: string; weekly: number; hours: number; rat
  * A battery is a level to spend, or a REASON none can be spent now. A spent one still carries the level it knows, for
  * display only: the account shown and WAIT, why that account waits (its 5 hour gate, or no weekly quota left).
  */
-export type RosterBattery = (BatteryLevel & { reason?: undefined }) | { reason: string } | (BatteryLevel & { reason: string; wait: string });
+export type ClankerBattery = (BatteryLevel & { reason?: undefined }) | { reason: string } | (BatteryLevel & { reason: string; wait: string });
 
-export type RosterStats = {
+export type ClankerStats = {
 	rank: number;
 	runs: number;
 	completed: number;
@@ -365,7 +365,7 @@ export type RosterStats = {
 	lastRunAt?: number;
 };
 
-export type RosterRecentRun = {
+export type ClankerRun = {
 	taskId: string;
 	taskTitle: string;
 	outcome: string;
@@ -373,7 +373,7 @@ export type RosterRecentRun = {
 	durationMs?: number;
 };
 
-export type RosterEntry = {
+export type Standing = {
 	card: Card;
 	status: string;
 	/** The first live terminal it works in. */
@@ -381,13 +381,13 @@ export type RosterEntry = {
 	/** How many tasks it is working now, and how many it may work at once. */
 	running?: number;
 	tasks?: number;
-	battery?: RosterBattery;
-	stats?: RosterStats;
-	recentRuns?: RosterRecentRun[];
+	battery?: ClankerBattery;
+	stats?: ClankerStats;
+	recentRuns?: ClankerRun[];
 };
 
 /** A clanker edit from a client: save (create or update) one card, or delete (destroy, archiving its folder) one by slug. */
-export type RosterEdit =
+export type ClankerEdit =
 	| { action: "save"; original?: string; name: string; host: string; harness: string; model?: string; effort?: string; tasks?: number | string; owns?: string; instructions?: string }
 	| { action: "delete"; slug: string };
 
@@ -406,7 +406,7 @@ export function dispatchActive(id: string): boolean {
  * Fill in `rosterAgent` on live workers that belong to a roster card on their host, from their `june.agent` label,
  * else their linked task's assigned `:AGENT:`, else an active run record. Unnamed harness workers stay unnamed.
  */
-export function assignRosterAgents(
+export function assignClankers(
 	cards: readonly Card[],
 	workers: readonly AgentSummary[],
 	resolve: { taskAgent?: (w: AgentSummary) => string | undefined; runAgent?: (taskId: string) => string | undefined } = {},
@@ -444,8 +444,8 @@ export function computeStanding(
 	here: string,
 	active: (id: string, host?: string, status?: string) => boolean = (id, host, status) => (host && host !== here ? status === "working" : dispatchActive(id)),
 	now = Date.now(),
-): RosterEntry[] {
-	return cards.map((card): RosterEntry => {
+): Standing[] {
+	return cards.map((card): Standing => {
 		if (card.problems.length) return { card, status: "invalid" };
 		const terminals = hosts.get(card.host!);
 		if (!terminals) return { card, status: `${card.host} unreachable` };
@@ -466,7 +466,7 @@ export function computeStanding(
  * as behind its 5 hour gate or at 0% weekly, the reason comes with that level to show. The same accounts are signed
  * in on every host.
  */
-export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), model?: string): RosterBattery {
+export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), model?: string): ClankerBattery {
 	const mine = logins.filter((r) => r.harness === harness && r.loggedIn && !r.problems.length);
 	if (!mine.length) return { reason: `no ${harness} login here` };
 	const ranked = rank(mine.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, model);
@@ -490,7 +490,7 @@ export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas
  * gives a host's launch model for a harness when known (agy's pinned default), so its battery is that model's quota
  * group; without one, a provider with separate groups shows the best one, named in the battery's pool.
  */
-export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), models: Readonly<Record<string, string>> = {}): { harness: string; battery: RosterBattery }[] {
+export function harnessBatteries(logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), models: Readonly<Record<string, string>> = {}): { harness: string; battery: ClankerBattery }[] {
 	const signed = new Set(logins.filter((r) => r.loggedIn).map((r) => r.harness as string));
 	return Object.keys(HARNESS_TABLE).filter((h) => signed.has(h)).map((harness) => ({ harness, battery: batteryOf(harness, logins, quotas, now, models[harness]) }));
 }
@@ -613,7 +613,7 @@ const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
  * renames the folder (and so its memory) when the name changes, and starts an empty MEMORY.org for a new clanker. A
  * delete moves the folder to clankers/.destroyed/<slug>-<day>/; nothing is removed. Returns a save's slug.
  */
-export function editClanker(dataDir: string, edit: RosterEdit, now = new Date()): { slug?: string } {
+export function editClanker(dataDir: string, edit: ClankerEdit, now = new Date()): { slug?: string } {
 	const root = clankersDir(dataDir);
 	const slugs = readClankers(dataDir).map((c) => c.slug);
 	if (edit.action === "delete") {

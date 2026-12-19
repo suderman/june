@@ -13,10 +13,10 @@ Item {
   property real lineWidth: 2
   // Corners each panel may square off, as a folder tab's bottom does.
   property bool squareBottom: false
-  readonly property real r: Theme.consoleLook ? 0 : radius
+  readonly property real r: Theme.consoleStyle ? 0 : radius
 
   Rectangle {
-    visible: !Theme.consoleLook && !Theme.neon && inked.lift > 0
+    visible: !Theme.consoleStyle && !Theme.neon && inked.lift > 0
     x: inked.lift; y: inked.lift
     width: parent.width; height: parent.height
     radius: inked.r
@@ -44,6 +44,6 @@ Item {
     bottomLeftRadius: inked.squareBottom ? 0 : inked.r; bottomRightRadius: inked.squareBottom ? 0 : inked.r
     color: inked.filled ? inked.fill : "transparent"
     border.color: inked.edge
-    border.width: Theme.consoleLook ? 1 : Theme.neon ? inked.lineWidth * 0.7 : inked.lineWidth
+    border.width: Theme.consoleStyle ? 1 : Theme.neon ? inked.lineWidth * 0.7 : inked.lineWidth
   }
 }

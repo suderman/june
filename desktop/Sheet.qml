@@ -52,7 +52,7 @@ Item {
     // there the board's opaque parts were drawn over the sheet's.
     layer.enabled: sheet.visible
     color: Theme.paper
-    radius: Theme.consoleLook ? 0 : 14
+    radius: Theme.consoleStyle ? 0 : 14
     border.color: Theme.pageInk
     border.width: 1.5
 

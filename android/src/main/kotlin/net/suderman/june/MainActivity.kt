@@ -142,7 +142,7 @@ private fun Status(resumed: Int) {
 
 /** A group of settings under its name, on a card. */
 @Composable
-private fun Section(title: String, p: Look.Palette, content: @Composable () -> Unit) {
+private fun Section(title: String, p: Style.Palette, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title.uppercase(), style = p.type.label.copy(color = p.muted))
         val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
@@ -155,7 +155,7 @@ private fun Section(title: String, p: Look.Palette, content: @Composable () -> U
 
 /** A setting's name and its value on one line; a tap does ON_TAP when given. */
 @Composable
-private fun Setting(name: String, value: String, p: Look.Palette, onTap: (() -> Unit)? = null) {
+private fun Setting(name: String, value: String, p: Style.Palette, onTap: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +170,7 @@ private fun stamp(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(
 
 /** What a swipe up or down on June's header does (Swipes.kt), in the sheet and the full screen. */
 @Composable
-private fun SwipeSettings(p: Look.Palette) {
+private fun SwipeSettings(p: Style.Palette) {
     val context = LocalContext.current
     var changed by remember { mutableIntStateOf(0) }
     var choosing by remember { mutableStateOf<Swipes.Direction?>(null) }
@@ -203,7 +203,7 @@ private fun SwipeSettings(p: Look.Palette) {
  * the address, opened by a tap (Jon, 2026-12-11: rarely touched, but still needed).
  */
 @Composable
-private fun PairingForm(p: Look.Palette) {
+private fun PairingForm(p: Style.Palette) {
     val context = LocalContext.current
     val saved = remember { Pairing.load(context) }
     var url by remember { mutableStateOf(saved?.url.orEmpty()) }

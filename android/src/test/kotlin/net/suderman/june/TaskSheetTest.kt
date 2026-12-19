@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
 
-class DocketTest {
+class TaskSheetTest {
     @Test fun changingTicketHeightPreservesTheReadersFold() {
         assertEquals(0f, resizedFold(0f, 0f, 400f), 0f)
         assertEquals(0f, resizedFold(0f, 300f, 400f), 0f)

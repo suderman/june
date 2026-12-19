@@ -1,4 +1,4 @@
-// Deploying from the boards: a raw harness session on a host, or a clanker on its own host, in a folder the user
+// Starting from the boards: a raw harness session on a host, or a clanker on its own host, in a folder the user
 // picks, each in a new herdr-core terminal the way the dispatcher starts its workers. A clanker already at work is
 // visited instead: its terminal comes back, and nothing new starts. A raw session is the harness as the user would type
 // it, so its wrapper picks the account; a clanker runs `june start NAME`, which gives it its card and memory. Each joins
@@ -6,17 +6,17 @@
 // made then if the host has none, so the app shows it; a terminal hc starts with no space stays hidden there.
 import { homedir } from "node:os";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
-import { findCard, readClankers } from "./roster.ts";
+import { findCard, readClankers } from "./clankers.ts";
 import type { Herdr } from "./tools/herdr.ts";
 
-/** What a client asks to deploy: a CLANKER, or a HARNESS on HOST; DIR is "~" or empty for home. */
-export type DeployRequest = { host?: string; harness?: string; clanker?: string; dir?: string };
+/** What a client asks to start: a CLANKER, or a HARNESS on HOST; DIR is "~" or empty for home. */
+export type StartRequest = { host?: string; harness?: string; clanker?: string; dir?: string };
 
 /** Where the session runs: its host and terminal (t7), whether it was already running, and whether hc lists it yet. */
-export type Deployed = { host: string; terminal: string; existing?: boolean; listed: boolean };
+export type Started = { host: string; terminal: string; existing?: boolean; listed: boolean };
 
 /** DIR as a folder on the target host: undefined for its home ("", "~"), "~/x" under the home, or an absolute path. */
-export function deployDir(dir: string | undefined, home = homedir()): string | undefined {
+export function startDir(dir: string | undefined, home = homedir()): string | undefined {
 	const d = (dir ?? "").trim();
 	if (/[\u0000-\u001f]/.test(d) || d.length > 512) throw new Error("The folder must be one line");
 	if (d === "" || d === "~") return undefined;
@@ -28,9 +28,9 @@ export function deployDir(dir: string | undefined, home = homedir()): string | u
 const stamp = (d: Date) => [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join("");
 
 /** Start (or, for a clanker at work, find) the session REQUEST asks for. */
-export async function deploy(herdr: Herdr, dataDir: string, request: DeployRequest, options: { now?: Date; home?: string; waitMs?: number } = {}): Promise<Deployed> {
+export async function startAgent(herdr: Herdr, dataDir: string, request: StartRequest, options: { now?: Date; home?: string; waitMs?: number } = {}): Promise<Started> {
 	const now = options.now ?? new Date();
-	const dir = deployDir(request.dir, options.home);
+	const dir = startDir(request.dir, options.home);
 	if (request.clanker) {
 		const card = findCard(readClankers(dataDir), request.clanker);
 		if (!card) throw new Error(`No clanker called ${request.clanker}`);

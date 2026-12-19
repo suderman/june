@@ -5,12 +5,12 @@ import QtQuick
 
 Item {
   id: rail
-  // june-page.mjs rail: { promised, you, watching: [{ key, state, mark }], following, more, nextLook }.
-  property var view: ({ promised: 0, you: 0, watching: [], following: 0, more: 0, nextLook: "" })
+  // june-page.mjs rail: { promised, you, watching: [{ key, state, mark }], following, more, nextCheck }.
+  property var view: ({ promised: 0, you: 0, watching: [], following: 0, more: 0, nextCheck: "" })
   signal opened()
   implicitHeight: Theme.railHeight
 
-  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
+  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.consoleStyle ? 1 : 2; color: Theme.consoleStyle ? Theme.edge : Theme.rule }
 
   component Label: Words { role: "label"; color: Theme.muted }
 
@@ -88,7 +88,7 @@ Item {
       id: next
       spacing: 2
       Label { anchors.right: parent.right; text: "NEXT CHECK" }
-      Words { objectName: "railNext"; anchors.right: parent.right; role: "number"; font.pixelSize: 13; text: rail.view.nextLook !== "" ? rail.view.nextLook : "–"; color: Theme.pageInk }
+      Words { objectName: "railNext"; anchors.right: parent.right; role: "number"; font.pixelSize: 13; text: rail.view.nextCheck !== "" ? rail.view.nextCheck : "–"; color: Theme.pageInk }
     }
   }
 

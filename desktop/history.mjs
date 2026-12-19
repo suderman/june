@@ -242,7 +242,7 @@ export function describe(place, names = {}) {
  * the documents its desk reads (heading.mjs trailOf), and the desk rail's pick. Read in a window's place binding, so it follows their properties.
  */
 export function boardsPlace(ab, pb) {
-	const floorSheet = !ab ? "" : ab.detailKey !== "" ? "task:" + ab.detailKey : ab.rosterNew ? "new" : ab.rosterSlug !== "" ? "clanker:" + ab.rosterSlug : ab.hostKey !== "" ? "host:" + ab.hostKey : "";
+	const floorSheet = !ab ? "" : ab.detailKey !== "" ? "task:" + ab.detailKey : ab.clankerNew ? "new" : ab.clankerSlug !== "" ? "clanker:" + ab.clankerSlug : ab.hostKey !== "" ? "host:" + ab.hostKey : "";
 	return {
 		floor: ab ? ab.mode : "",
 		floorSheet,
@@ -265,8 +265,8 @@ export function restoreBoards(ab, pb, place) {
 		const [kind, value] = splitSheet(place.floorSheet);
 		if (ab.workspace) ab.workspace.restore("floor", kind === "task" ? value : "", place.floorView, place.floorDocs);
 		else ab.detailKey = kind === "task" ? value : "";
-		ab.rosterNew = kind === "new";
-		ab.rosterSlug = kind === "clanker" ? value : "";
+		ab.clankerNew = kind === "new";
+		ab.clankerSlug = kind === "clanker" ? value : "";
 		ab.hostKey = kind === "host" ? value : "";
 		// After the task, whose change puts its sheet on the view it opens on.
 		if (!ab.workspace && kind === "task" && place.floorView && ab.detailView !== undefined) ab.detailView = place.floorView;

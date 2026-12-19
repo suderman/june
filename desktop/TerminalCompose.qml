@@ -89,7 +89,7 @@ Rectangle {
 
   height: Math.min(Math.max(oneLine, input.contentHeight + 26), 6 * 20 + 26)
   // Shaped as the chat's composer is (Composer.qml).
-  radius: Theme.consoleLook ? 6 : Math.min(height / 2, Theme.barHeight / 2)
+  radius: Theme.consoleStyle ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   color: Qt.rgba(1, 1, 1, 0.06)
   border.color: input.activeFocus ? Qt.alpha(colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
   border.width: 1
@@ -113,7 +113,7 @@ Rectangle {
     property color tint
     property bool active: true
     signal clicked()
-    width: 34; height: 34; radius: Theme.consoleLook ? 4 : 17
+    width: 34; height: 34; radius: Theme.consoleStyle ? 4 : 17
     anchors.bottom: parent.bottom
     anchors.bottomMargin: (Theme.barHeight - 34) / 2
     color: area.containsMouse && active ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
@@ -183,7 +183,7 @@ Rectangle {
     readonly property bool ready: bar.canSend && input.text.trim() !== ""
     anchors.right: parent.right; anchors.rightMargin: 6
     anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 34) / 2
-    width: 34; height: 34; radius: Theme.consoleLook ? 4 : 17
+    width: 34; height: 34; radius: Theme.consoleStyle ? 4 : 17
     color: ready ? bar.colors.cursor : Qt.rgba(1, 1, 1, 0.08)
     Glyph {
       anchors.centerIn: parent

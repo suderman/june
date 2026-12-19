@@ -83,19 +83,19 @@ test("history keeps at most LIMIT places, dropping the oldest", () => {
 
 test("a window's boards give their lenses, sheets and pick, and are put back so", async () => {
 	const { boardsPlace, restoreBoards } = await import("../desktop/history.mjs");
-	const floor = { mode: "activity", detailKey: "", rosterNew: false, rosterSlug: "", hostKey: "", setSection(m) { this.mode = m; this.detailKey = ""; this.rosterSlug = ""; this.hostKey = ""; } };
+	const floor = { mode: "activity", detailKey: "", clankerNew: false, clankerSlug: "", hostKey: "", setSection(m) { this.mode = m; this.detailKey = ""; this.clankerSlug = ""; this.hostKey = ""; } };
 	const desk = { mode: "agenda", day: 0, pickState: "", pickArea: "", detailKey: "", setSection(m) { this.mode = m; this.detailKey = ""; } };
 	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", floorView: "", floorDocs: "", deskView: "", deskDocs: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "", deskSheet: "" });
 	restoreBoards(floor, desk, { floor: "crew", floorSheet: "clanker:pax", desk: "tasks", deskState: "LOOK", deskSheet: "id:abc" });
 	assert.equal(floor.mode, "crew");
-	assert.equal(floor.rosterSlug, "pax");
+	assert.equal(floor.clankerSlug, "pax");
 	assert.equal(desk.mode, "tasks");
 	assert.equal(desk.pickState, "LOOK");
 	assert.equal(desk.detailKey, "id:abc");
 	assert.equal(boardsPlace(floor, desk).floorSheet, "clanker:pax");
 	restoreBoards(floor, desk, { floor: "crew", floorSheet: "task:a:b", desk: "tasks" });
 	assert.equal(floor.detailKey, "a:b");
-	assert.equal(floor.rosterSlug, "");
+	assert.equal(floor.clankerSlug, "");
 	assert.equal(desk.detailKey, "");
 });
 
@@ -172,7 +172,7 @@ test("a task sheet's tab is part of the place, and its menu line says which", ()
 
 test("boards put back a task sheet's view after its task", () => {
 	const log = [];
-	const ab = { mode: "activity", setSection() {}, set detailKey(v) { log.push("key " + v); this._k = v; }, get detailKey() { return this._k ?? ""; }, set detailView(v) { log.push("view " + v); }, get detailView() { return "task"; }, rosterNew: false, rosterSlug: "", hostKey: "" };
+	const ab = { mode: "activity", setSection() {}, set detailKey(v) { log.push("key " + v); this._k = v; }, get detailKey() { return this._k ?? ""; }, set detailView(v) { log.push("view " + v); }, get detailView() { return "task"; }, clankerNew: false, clankerSlug: "", hostKey: "" };
 	restoreBoards(ab, null, { floor: "activity", floorSheet: "task:id:a", floorView: "dialog" });
 	assert.deepEqual(log, ["key id:a", "view dialog"]);
 	assert.equal(boardsPlace(ab, null).floorView, "task");

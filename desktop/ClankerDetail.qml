@@ -1,4 +1,4 @@
-// One clanker's page (clankers/<slug>/CARD.org via the daemon's `roster` op), as the phone's Squad.kt draws it: the
+// One clanker's page (clankers/<slug>/CARD.org via the daemon's `roster` op), as the phone's Clankers.kt draws it: the
 // full clanker card (portrait, name, host, harness, model, quota, directives, history); or the card filled in to
 // create a new clanker or edit this one, where destroying asks once more before it archives the clanker's folder.
 import QtQuick
@@ -9,7 +9,7 @@ import "keys.mjs" as KeyNav
 Item {
   id: page
 
-  // Shaped card from board.mjs rosterView, or null when creating a new clanker.
+  // Shaped card from board.mjs clankersView, or null when creating a new clanker.
   property var card: null
   property bool creating: false
   // A card to copy into a new one (clone): its fields filled in but the name, which the new clanker needs its own of.
@@ -17,8 +17,8 @@ Item {
   property var hosts: []
   property var notice: ({ text: "", busy: false, seq: 0, saved: "" })
   signal back()
-  // Deploy this clanker somewhere, or visit it at work (AT is HOST/TERMINAL).
-  signal deploy()
+  // Start this clanker somewhere, or visit it at work (AT is HOST/TERMINAL).
+  signal start()
   signal clone(string slug)
   signal visit(string at)
   signal save(var edit)
@@ -66,7 +66,7 @@ Item {
       if (t === "d" || k === "Return" || k === "Enter") {
         const at = card.terminal ?? "";
         if (at.indexOf("/") > 0) page.visit(at);
-        else if ((card.problems ?? []).length === 0) page.deploy();
+        else if ((card.problems ?? []).length === 0) page.start();
         return true;
       }
       if (t === "e") { loadForm(card); editing = true; name.focusField(); return true; }
@@ -86,7 +86,7 @@ Item {
     confirmingDelete = false;
     fName = c?.name ?? "";
     fHost = c?.host ?? (hosts[0] ?? "");
-    fHarness = c?.harness && Board.ROSTER_HARNESSES.includes(c.harness) ? c.harness : "claude";
+    fHarness = c?.harness && Board.CLANKER_HARNESSES.includes(c.harness) ? c.harness : "claude";
     fModel = c?.model ?? "";
     fEffort = c ? (c.effort ?? "") : "high";
     fInstructions = c?.instructions ?? "";
@@ -135,27 +135,27 @@ Item {
         PressTab {
           id: backLink
           visible: page.editing && !page.creating
-          text: (Theme.consoleLook ? "< " : "‹  ") + "card"
+          text: (Theme.consoleStyle ? "< " : "‹  ") + "card"
           kind: "quiet"; small: true
           onClicked: {
             if (page.editing && !page.creating) { page.editing = false; page.confirmingDelete = false; }
             else page.back();
           }
         }
-        // A clanker at work is visited, in its terminal; an idle one is deployed somewhere first.
+        // A clanker at work is visited, in its terminal; an idle one is started somewhere first.
         PressTab {
-          id: deployTab
+          id: startTab
           visible: !page.editing && page.card !== null
           anchors.right: editLink.left; anchors.rightMargin: 8
           readonly property string at: page.card?.terminal ?? ""
           text: at.indexOf("/") > 0 ? "open terminal" : "start"
           small: true
           enabled: at.indexOf("/") > 0 || (page.card?.problems ?? []).length === 0
-          onClicked: at.indexOf("/") > 0 ? page.visit(at) : page.deploy()
+          onClicked: at.indexOf("/") > 0 ? page.visit(at) : page.start()
         }
         PressTab {
           visible: !page.editing && page.card !== null
-          anchors.right: editLink.left; anchors.rightMargin: 8 + (deployTab.visible ? deployTab.width + 8 : 0)
+          anchors.right: editLink.left; anchors.rightMargin: 8 + (startTab.visible ? startTab.width + 8 : 0)
           text: "clone"; small: true
           onClicked: page.clone(page.card.slug)
         }
@@ -197,20 +197,20 @@ Item {
               topPadding: 10; bottomPadding: 10
               spacing: 6
               Portrait {
-                visible: !Theme.consoleLook
+                visible: !Theme.consoleStyle
                 width: parent.width; height: 130
                 harness: page.card?.clanker ?? "other"
                 stamp: page.card?.stamp ?? ""
                 art: 88
               }
-              Words { visible: Theme.consoleLook; role: "number"; text: "(o)  " + ((page.card?.stamp ?? "") !== "" ? page.card.stamp.toLowerCase() : "idle"); color: Theme.muted }
+              Words { visible: Theme.consoleStyle; role: "number"; text: "(o)  " + ((page.card?.stamp ?? "") !== "" ? page.card.stamp.toLowerCase() : "idle"); color: Theme.muted }
               Words { width: parent.width; role: "masthead"; elide: Text.ElideRight; text: page.card?.name ?? "" }
               Words {
                 width: parent.width
                 role: "meta"
                 elide: Text.ElideRight
                 textFormat: Text.StyledText
-                text: "<b><font color='" + (Theme.consoleLook ? Theme.surfaceInk : Theme.harnessTone(page.card?.clanker ?? "other")) + "'>" + ((page.card?.harness ?? "") !== "" ? page.card.harness : "no harness").toUpperCase() + "</font></b>"
+                text: "<b><font color='" + (Theme.consoleStyle ? Theme.surfaceInk : Theme.harnessTone(page.card?.clanker ?? "other")) + "'>" + ((page.card?.harness ?? "") !== "" ? page.card.harness : "no harness").toUpperCase() + "</font></b>"
                   + ((page.card?.loadout ?? "") !== "" ? "  ·  " + page.card.loadout : "")
                 color: Theme.surfaceMuted
               }
@@ -407,10 +407,10 @@ Item {
             Item {
               width: parent.width
               height: Math.max(formPortrait.height, name.implicitHeight) + 20
-              Portrait { id: formPortrait; visible: !Theme.consoleLook; x: 10; y: 10; width: 48; height: 48; harness: Board.harnessOf(page.fHarness); art: 36 }
+              Portrait { id: formPortrait; visible: !Theme.consoleStyle; x: 10; y: 10; width: 48; height: 48; harness: Board.harnessOf(page.fHarness); art: 36 }
               RuledField {
                 id: name
-                x: Theme.consoleLook ? 10 : formPortrait.x + formPortrait.width + 10
+                x: Theme.consoleStyle ? 10 : formPortrait.x + formPortrait.width + 10
                 y: 10
                 width: parent.width - x - 10
                 label: "Name"; placeholder: "e.g. pax"
@@ -441,7 +441,7 @@ Item {
                 width: parent.width
                 spacing: 5
                 Repeater {
-                  model: Board.ROSTER_HARNESSES
+                  model: Board.CLANKER_HARNESSES
                   delegate: Stamp { required property string modelData; text: modelData; tone: Theme.harnessTone(modelData); on: page.fHarness === modelData; clickable: true; tilt: 0; onClicked: page.fHarness = modelData }
                 }
               }
@@ -457,7 +457,7 @@ Item {
                 width: parent.width
                 spacing: 5
                 Repeater {
-                  model: Board.ROSTER_EFFORTS
+                  model: Board.CLANKER_EFFORTS
                   delegate: Stamp { required property string modelData; text: modelData === "" ? "default" : modelData; tone: Theme.edge; on: page.fEffort === modelData; clickable: true; tilt: 0; onClicked: page.fEffort = modelData }
                 }
               }

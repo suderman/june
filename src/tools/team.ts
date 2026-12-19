@@ -7,9 +7,9 @@ import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-
 import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus, type Quota, type SlotStatus } from "../accounts.ts";
 import { parseLoad, type Load } from "../board.ts";
 import type { Config } from "../config.ts";
-import { deploy } from "../deploy.ts";
+import { startAgent } from "../start.ts";
 import {
-	assignRosterAgents,
+	assignClankers,
 	computeStanding,
 	editClankerMemory,
 	EXPIRING_HOURS,
@@ -20,8 +20,8 @@ import {
 	readClankers,
 	readHosts,
 	type Card,
-	type RosterBattery,
-} from "../roster.ts";
+	type ClankerBattery,
+} from "../clankers.ts";
 import { activeRunsByTask, levelOf, rateRunAsync, RUN_RATINGS, statsByAgent, type AgentRun, type AgentStats, type ModelStats } from "../runs.ts";
 import type { AgentSummary, Herdr } from "./herdr.ts";
 import { user } from "../user.ts";
@@ -33,8 +33,8 @@ export type TeamOptions = {
 	stateDir: string;
 	configFile: string;
 	database: string;
-	/** Called after a live terminal is deployed, e.g. to refresh the agents board. */
-	onDeployed?: () => void;
+	/** Called after a live terminal is started, e.g. to refresh the agents board. */
+	onStarted?: () => void;
 	/** Tests may inject logins and quotas instead of reading host accounts. */
 	readAccounts?: () => Promise<{ logins: SlotStatus[]; quotas: Quota[] }>;
 	now?: () => number;
@@ -49,7 +49,7 @@ type HostStanding = {
 	notes?: string;
 };
 
-const isBatteryExpiring = (b: RosterBattery | undefined): boolean =>
+const isBatteryExpiring = (b: ClankerBattery | undefined): boolean =>
 	Boolean(b && "account" in b && b.reason === undefined && b.hours <= EXPIRING_HOURS && b.weekly >= EXPIRING_PERCENT);
 
 function summarizeDirectives(text: string): string {
@@ -138,7 +138,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 						const load = loadText ? parseLoad(loadText).load : undefined;
 						return {
 							info: { host, ok: true, ...(load ? { load } : {}), dispatcher: dispatchHosts.has(host), ...(notes ? { notes } : {}) } satisfies HostStanding,
-							workers: assignRosterAgents(cards, workers, { runAgent: (taskId) => runningByTask.get(taskId)?.agent }),
+							workers: assignClankers(cards, workers, { runAgent: (taskId) => runningByTask.get(taskId)?.agent }),
 						};
 					} catch (error) {
 						return {
@@ -159,8 +159,8 @@ export function createTeamExtension(options: TeamOptions): Extension {
 
 			const ts = now();
 			const standing = computeStanding(selected, byHost, accountState.logins, accountState.quotas, config.herdr.host, undefined, ts);
-			const rosterSlugs = cards.map((c) => c.slug);
-			const { stats, recent } = statsByAgent(database, single ? 10 : 5, rosterSlugs.length ? { agents: rosterSlugs } : {});
+			const clankerSlugs = cards.map((c) => c.slug);
+			const { stats, recent } = statsByAgent(database, single ? 10 : 5, clankerSlugs.length ? { agents: clankerSlugs } : {});
 
 			const clankers = standing.map((entry) => {
 				const { card, status, terminal, battery } = entry;
@@ -255,8 +255,8 @@ export function createTeamExtension(options: TeamOptions): Extension {
 		execute: async (args) => {
 			const card = findCard(readClankers(dataDir), args.clanker);
 			if (!card) throw new Error(`No clanker called ${args.clanker}`);
-			const done = await deploy(herdr, dataDir, { clanker: card.slug, ...(args.dir ? { dir: args.dir } : {}) });
-			options.onDeployed?.();
+			const done = await startAgent(herdr, dataDir, { clanker: card.slug, ...(args.dir ? { dir: args.dir } : {}) });
+			options.onStarted?.();
 			const agent = (await herdr.agents(done.host).catch(() => [])).find((a) => a.terminal === done.terminal);
 			return {
 				output: [{

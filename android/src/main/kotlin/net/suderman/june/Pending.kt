@@ -27,7 +27,7 @@ import java.time.format.DateTimeFormatter
  * id), Retry (the same id, after what waits) and Delete. A refused pairing says so; nothing in the outbox is lost to it.
  */
 @Composable
-fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Look.Palette) {
+fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Style.Palette) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
     val clock = DateTimeFormatter.ofPattern("H:mm")
@@ -72,6 +72,6 @@ fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Look.Palette) 
 }
 
 @Composable
-private fun Action(label: String, palette: Look.Palette, onClick: () -> Unit) {
+private fun Action(label: String, palette: Style.Palette, onClick: () -> Unit) {
     Text(label, color = palette.pageInk, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onClick).padding(start = 12.dp, top = 6.dp, bottom = 6.dp))
 }

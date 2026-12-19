@@ -53,7 +53,7 @@ test("a captured TODO says so under its words on desktop and phone, with where t
 	];
 	const { items, state } = fold(entries, {});
 	assert.deepEqual(items.map((i) => i.captureLabel), ["TODO capture · the desk, projects lens: work, nothing found", "TODO capture", undefined]);
-	// The console look: marked + rather than ›, the capture's words above a late message's times.
+	// The console style: marked + rather than ›, the capture's words above a late message's times.
 	assert.deepEqual(phoneConsole(items, state, false).map(({ lines: [line] }) => [line.prefix, line.writtenLabel]), [
 		["gui +", "TODO capture · the desk, projects lens: work, nothing found"],
 		["+", "TODO capture\nwritten Thu 10:47 · arrived 10:50"],
@@ -1100,7 +1100,7 @@ test("a room covers the panel with its window on the open side, and props stand 
 	assert.deepEqual(placeProps(tree, study, place, 820, 420, [{ x: 0, y: 0, w: 820, h: 420 }]), [], "no room, no props");
 });
 
-test("the console look gives every expression a text face, never an emoji", () => {
+test("the console style gives every expression a text face, never an emoji", () => {
 	assert.deepEqual(LOOKS, ["comic", "console"]);
 	assert.deepEqual(Object.keys(FACES).sort(), Object.keys(EXPRESSIONS).sort());
 	for (const [name, text] of Object.entries(FACES)) {
@@ -1798,8 +1798,8 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	const mini = { surface: "mini", column: "chat", leader: false, helpOpen: false, previewOpen: false };
 	assert.deepEqual(dispatchNormalKey({ text: "k" }, mini), { action: "expandOverlay" });
 	assert.deepEqual(dispatchNormalKey({ text: "z" }, mini), { action: "expandOverlay" });
-	assert.deepEqual(dispatchNormalKey({ text: "1" }, mini), { action: "visitShelf", index: 0 });
-	assert.deepEqual(dispatchNormalKey({ text: "3" }, mini), { action: "visitShelf", index: 2 });
+	assert.deepEqual(dispatchNormalKey({ text: "1" }, mini), { action: "visitPatrol", index: 0 });
+	assert.deepEqual(dispatchNormalKey({ text: "3" }, mini), { action: "visitPatrol", index: 2 });
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, mini), { action: "copyNewest" });
 	assert.deepEqual(dispatchNormalKey({ key: "Return" }, mini), { action: "activateNewest" });
 
@@ -1892,9 +1892,9 @@ test("live June suppresses popups and Left Alt focuses the June window when it i
 	assert.deepEqual(juneWindowVisibility({ ...base, monitors: [], toplevels: [], windowFocused: true, windowWidth: 200 }), { visible: false, address: "" }, "tiny size still rejected outside Hyprland");
 });
 
-test("a deployed session shows in the Herdr app through hc and herdr-app, its host and terminal kept out of the script", async () => {
-	const { showDeployedCommand } = await import("../desktop/desktop.mjs");
-	const argv = showDeployedCommand("cog", "t7; rm -rf ~");
+test("a started session shows in the Herdr app through hc and herdr-app, its host and terminal kept out of the script", async () => {
+	const { showStartedCommand } = await import("../desktop/desktop.mjs");
+	const argv = showStartedCommand("cog", "t7; rm -rf ~");
 	assert.deepEqual(argv.slice(0, 2), ["sh", "-c"]);
 	assert.deepEqual(argv.slice(3), ["june-show", "cog", "t7; rm -rf ~"], "host and terminal are arguments, never script text");
 	assert.doesNotMatch(argv[2], /t7|cog/);
@@ -1924,7 +1924,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	const aView = {
 		hosts: [{ host: "kit" }, { host: "cog" }],
 		roster: [{ slug: "pax" }, { slug: "wrench" }],
-		rosterLeaderboard: [{ slug: "wrench" }, { slug: "pax" }],
+		clankerLeaderboard: [{ slug: "wrench" }, { slug: "pax" }],
 		needs: [{ task: "t1", link: "herdr://1" }],
 		working: [{ task: "t2", link: "" }],
 		queued: [{ task: "q1" }, { task: "q2" }, { task: "q3" }, { task: "q4" }],
@@ -1981,10 +1981,10 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(tv({ view: "task", viewCount: 2 }), ["ticket", "row:0", "row:1"]);
 	assert.deepEqual(tv({ view: "properties", viewCount: 1, renamable: true }), ["ticket", "title", "prop:0"]);
 	// Everything clickable on the ticket is a stop, in reading order (December 7), and Sessions' links lead its view.
-	assert.deepEqual(tv({ view: "dialog", band: ["id", "emacs", "herdr"], renamable: true, stubs: ["handTo", "schedule", "deadline"], sessionCount: 2, earlierCount: 1 }),
-		["band:id", "band:emacs", "band:herdr", "ticket", "title", "stub:handTo", "stub:schedule", "stub:deadline", "session:0", "session:1", "entry:0", "reply"]);
-	const stub = K.taskDetailItems({ view: "task", stubs: ["schedule"] }).find(x => x.kind === "stub");
-	assert.deepEqual([stub.opens, stub.group], ["schedule", "ticket"]);
+	assert.deepEqual(tv({ view: "dialog", band: ["id", "emacs", "herdr"], renamable: true, fields: ["handTo", "schedule", "deadline"], sessionCount: 2, earlierCount: 1 }),
+		["band:id", "band:emacs", "band:herdr", "ticket", "title", "field:handTo", "field:schedule", "field:deadline", "session:0", "session:1", "entry:0", "reply"]);
+	const field = K.taskDetailItems({ view: "task", fields: ["schedule"] }).find(x => x.kind === "field");
+	assert.deepEqual([field.opens, field.group], ["schedule", "ticket"]);
 	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", earlierCount: 1, stateCount: 3, assignable: true, datable: true }), ["ticket", "moveTo", "handTo", "schedule", "deadline", "entry:0", "asked", "reply"]);
 	assert.deepEqual(tv({ view: "dialog", hasAsked: true, earlierFold: true }), ["ticket", "earlier", "asked", "reply"]);
 	assert.deepEqual(tv({ view: "task", viewCount: 0 }), ["ticket", "view"]);

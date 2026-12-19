@@ -1,7 +1,7 @@
-// Persistent clanker shelf: shows working clankers patrolling along the bottom of the focused monitor, even while
+// The patrol: shows working clankers patrolling along the bottom of the focused monitor, even while
 // minimised June is dismissed below the screen. Resting in Hyprland's 20 px bottom margin gap, each clanker shrinks to
 // a compact hovering orb (revealing its name and task on hover, click to visit). When minimised June rises, the same
-// shelf glides smoothly up onto the top of her panel and expands to full size without interrupting patrol motion.
+// patrol glides smoothly up onto the top of her panel and expands to full size without interrupting patrol motion.
 // Uses its own layer namespace ("june-shelf") so Hyprland's june_showing() check for long-press Alt stays untouched.
 import QtQuick
 import QtQuick.Effects
@@ -13,10 +13,10 @@ PanelWindow {
   id: win
 
   // Each working session from agentsView.working ({ key, name, agent, harness, title }).
-  property var shelf: []
-  // Whether this shelf should be shown at all (enabled, overlay closed, not over a fullscreen window).
+  property var agents: []
+  // Whether the patrol should be shown at all (enabled, overlay closed, not over a fullscreen window).
   property bool active: false
-  // Whether minimised June is currently up, so the shelf perches atop her panel instead of the bottom screen gap.
+  // Whether minimised June is currently up, so the patrol perches atop her panel instead of the bottom screen gap.
   property bool perched: false
   // Height from the screen's bottom edge to the top of LiveWindow's panel (plus gap) when perched.
   property real perchBottom: 0
@@ -26,8 +26,8 @@ PanelWindow {
   signal visit(string host, string terminal)
 
   function visitIndex(idx) {
-    if (idx < 0 || idx >= shelfModel.count) return false;
-    const row = shelfModel.get(idx);
+    if (idx < 0 || idx >= patrolModel.count) return false;
+    const row = patrolModel.get(idx);
     if (!row || row.leaving) return false;
     const at = String(row.key).split("|");
     if (at.length !== 2) return false;
@@ -40,11 +40,11 @@ PanelWindow {
   readonly property real stripSpan: Math.min(Theme.stripWidth, (win.screen ? win.screen.width : Theme.stripWidth + 32) - 32)
   readonly property real side: Math.max(0, Math.min(halo, ((win.screen ? win.screen.width : stripSpan) - stripSpan) / 2))
   readonly property real trackWidth: Math.max(120, stripSpan - 2 * margin - 20)
-  // True while any clanker on the shelf is hovered (keeps the mask tall enough for the tooltip above the bot).
+  // True while any clanker on patrol is hovered (keeps the mask tall enough for the tooltip above the bot).
   property int hoverCount: 0
   readonly property bool anyHovered: hoverCount > 0
 
-  visible: active && shelfModel.count > 0
+  visible: active && patrolModel.count > 0
 
   anchors { bottom: true }
   // Smoothly ride up with minimised June's panel and glide back into Hyprland's bottom gap when she sinks.
@@ -72,32 +72,32 @@ PanelWindow {
   }
 
   // Keep delegates alive by session key across periodic agentsBoard refreshes so patrol positions never reset.
-  // Departing bots stay in the model with `leaving: true` long enough to hop down below the shelf/screen edge.
-  ListModel { id: shelfModel }
+  // Departing bots stay in the model with `leaving: true` long enough to hop down below the window/screen edge.
+  ListModel { id: patrolModel }
   function removeByKey(k) {
-    for (let i = shelfModel.count - 1; i >= 0; i--) {
-      const row = shelfModel.get(i);
-      if (row.key === k && row.leaving) shelfModel.remove(i);
+    for (let i = patrolModel.count - 1; i >= 0; i--) {
+      const row = patrolModel.get(i);
+      if (row.key === k && row.leaving) patrolModel.remove(i);
     }
   }
   function pruneLeaving() {
-    for (let i = shelfModel.count - 1; i >= 0; i--) {
-      if (shelfModel.get(i).leaving) shelfModel.remove(i);
+    for (let i = patrolModel.count - 1; i >= 0; i--) {
+      if (patrolModel.get(i).leaving) patrolModel.remove(i);
     }
   }
   onVisibleChanged: if (!visible) pruneLeaving()
-  function syncShelf() {
-    const list = Array.isArray(shelf) ? shelf : [];
+  function syncPatrol() {
+    const list = Array.isArray(agents) ? agents : [];
     const wanted = {};
     for (let i = 0; i < list.length; i++) {
       const k = String(list[i].key ?? "");
       if (k !== "") wanted[k] = list[i];
     }
-    for (let i = shelfModel.count - 1; i >= 0; i--) {
-      const row = shelfModel.get(i);
+    for (let i = patrolModel.count - 1; i >= 0; i--) {
+      const row = patrolModel.get(i);
       if (!wanted[row.key]) {
-        if (!win.visible) shelfModel.remove(i);
-        else if (!row.leaving) shelfModel.setProperty(i, "leaving", true);
+        if (!win.visible) patrolModel.remove(i);
+        else if (!row.leaving) patrolModel.setProperty(i, "leaving", true);
       }
     }
     for (let i = 0; i < list.length; i++) {
@@ -108,21 +108,21 @@ PanelWindow {
       const harness = String(item.harness || "other");
       const title = String(item.title || "");
       let found = -1;
-      for (let j = 0; j < shelfModel.count; j++) {
-        if (shelfModel.get(j).key === k) { found = j; break; }
+      for (let j = 0; j < patrolModel.count; j++) {
+        if (patrolModel.get(j).key === k) { found = j; break; }
       }
       if (found >= 0) {
-        if (shelfModel.get(found).name !== name) shelfModel.setProperty(found, "name", name);
-        if (shelfModel.get(found).harness !== harness) shelfModel.setProperty(found, "harness", harness);
-        if (shelfModel.get(found).title !== title) shelfModel.setProperty(found, "title", title);
-        if (shelfModel.get(found).leaving) shelfModel.setProperty(found, "leaving", false);
+        if (patrolModel.get(found).name !== name) patrolModel.setProperty(found, "name", name);
+        if (patrolModel.get(found).harness !== harness) patrolModel.setProperty(found, "harness", harness);
+        if (patrolModel.get(found).title !== title) patrolModel.setProperty(found, "title", title);
+        if (patrolModel.get(found).leaving) patrolModel.setProperty(found, "leaving", false);
       } else {
-        shelfModel.append({ key: k, name: name, harness: harness, title: title, leaving: false });
+        patrolModel.append({ key: k, name: name, harness: harness, title: title, leaving: false });
       }
     }
   }
-  onShelfChanged: syncShelf()
-  Component.onCompleted: syncShelf()
+  onAgentsChanged: syncPatrol()
+  Component.onCompleted: syncPatrol()
 
   // Clip cleanly at the window's bottom floor (screen edge or mini June's panel top) so clankers hop up out of it
   // and dive back below it without clipping shadows at the sides or top.
@@ -138,7 +138,7 @@ PanelWindow {
       anchors.bottom: parent.bottom
 
       Repeater {
-        model: shelfModel
+        model: patrolModel
         delegate: Item {
           id: bot
           required property string key
@@ -153,7 +153,7 @@ PanelWindow {
           property int facing: 1
           property bool cruising: false
           property int step: 0
-          // Vertical hop offset for arrive/leave: > 0 tucks the bot below the shelf/screen edge.
+          // Vertical hop offset for arrive/leave: > 0 tucks the bot below the window/screen edge.
           property real hopY: 72
 
           z: botHover.hovered ? 2 : 0
@@ -197,7 +197,7 @@ PanelWindow {
           }
           SequentialAnimation {
             id: leaveAnim
-            // Quick cartoon hop up before diving below the shelf/screen edge.
+            // Quick cartoon hop up before diving below the window/screen edge.
             NumberAnimation { target: bot; property: "hopY"; to: -12; duration: 110; easing.type: Easing.OutQuad }
             NumberAnimation { target: bot; property: "hopY"; to: 72; duration: 230; easing.type: Easing.InCubic }
             onFinished: win.removeByKey(bot.key)
@@ -372,7 +372,7 @@ PanelWindow {
             enabled: !bot.leaving
             onTapped: {
               const at = bot.key.split("|");
-              console.info("shelf: visit", bot.key);
+              console.info("patrol: visit", bot.key);
               if (at.length === 2) win.visit(at[0], at[1]);
             }
           }

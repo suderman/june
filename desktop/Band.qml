@@ -1,4 +1,4 @@
-// A docket's or card's header band: a small-caps LABEL on screentone and a NUMBER ("№ 4F2A") at the right, then what
+// A ticket's or card's header band: a small-caps LABEL on screentone and a NUMBER ("№ 4F2A") at the right, then what
 // TRAILS it (the item's children), over a rule. The console opens its frame: "┌─ label".
 import QtQuick
 
@@ -15,7 +15,7 @@ Item {
   height: 32
 
   // On its card's surface (Inked's fill), painted under the dots, and unclipped: the canvas keeps to its own size.
-  Screentone { anchors.fill: parent; anchors.margins: Theme.consoleLook ? 0 : 2; density: 0.13; base: Theme.surface; radius: Math.max(0, band.radius - 2) }
+  Screentone { anchors.fill: parent; anchors.margins: Theme.consoleStyle ? 0 : 2; density: 0.13; base: Theme.surface; radius: Math.max(0, band.radius - 2) }
   Words {
     anchors.left: parent.left
     anchors.leftMargin: 10
@@ -23,7 +23,7 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     role: "label"
     elide: Text.ElideRight
-    text: Theme.consoleLook ? "┌─ " + band.label.toLowerCase() : band.label.toUpperCase()
+    text: Theme.consoleStyle ? "┌─ " + band.label.toLowerCase() : band.label.toUpperCase()
     color: Qt.alpha(Theme.surfaceInk, 0.85)
   }
   Words {
@@ -32,7 +32,7 @@ Item {
     anchors.rightMargin: band.number !== "" ? 6 : 0
     anchors.verticalCenter: parent.verticalCenter
     role: "number"
-    text: band.number === "" ? "" : (Theme.consoleLook ? band.number : "№ " + band.number)
+    text: band.number === "" ? "" : (Theme.consoleStyle ? band.number : "№ " + band.number)
     color: Theme.surfaceMuted
   }
   Row {
@@ -45,7 +45,7 @@ Item {
   Rectangle {
     anchors.bottom: parent.bottom
     width: parent.width
-    height: Theme.neon || Theme.consoleLook ? 1 : 1.5
+    height: Theme.neon || Theme.consoleStyle ? 1 : 1.5
     color: Theme.neon ? Qt.alpha(Theme.edge, 0.6) : Theme.edge
   }
 }

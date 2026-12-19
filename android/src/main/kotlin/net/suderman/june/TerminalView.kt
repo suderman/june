@@ -32,7 +32,7 @@ data class TerminalColors(val foreground: Int, val background: Int, val cursor: 
     companion object {
         private fun argb(vararg rgb: Int) = rgb.map { it or 0xFF000000.toInt() }.toIntArray()
 
-        fun of(palette: Look.Palette): TerminalColors = when {
+        fun of(palette: Style.Palette): TerminalColors = when {
             palette.neon -> TerminalColors(
                 foreground = 0xFFF4EEFF.toInt(),
                 background = 0xFF12101C.toInt(),
@@ -67,7 +67,7 @@ data class TerminalColors(val foreground: Int, val background: Int, val cursor: 
     }
 }
 
-class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: TerminalColors = TerminalColors.of(Look.palette(console = false, dark = true))) : View(context) {
+class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: TerminalColors = TerminalColors.of(Style.palette(console = false, dark = true))) : View(context) {
     /** Bytes for the program; AUTO marks the emulator's own replies rather than typing. */
     var onInput: (ByteArray, Boolean) -> Unit = { _, _ -> }
     /** The grid fits the view: columns and rows, and the cell size in pixels. */

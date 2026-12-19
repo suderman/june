@@ -24,8 +24,8 @@ ListView {
   signal copyText(string text)
   // A link in June's words was clicked, in either look.
   signal link(string url)
-  // The console look instead of the comic strip.
-  property bool consoleLook: Theme.consoleLook
+  // The console style instead of the comic strip.
+  property bool consoleStyle: Theme.consoleStyle
 
   // The panel holding a moment opened from June's history, outlined until another day opens; "" for none.
   property string marked: ""
@@ -415,7 +415,7 @@ ListView {
     }
     contentItem: Rectangle {
       implicitWidth: 6
-      radius: Theme.consoleLook ? 0 : 3
+      radius: Theme.consoleStyle ? 0 : 3
       color: scrub.pressed ? Theme.pageInk : Theme.muted
       opacity: scrub.pressed ? 0.9 : scrub.hovered ? 0.75 : stripHover.hovered ? 0.45 : 0
       Behavior on opacity { NumberAnimation { duration: 140 } }
@@ -435,7 +435,7 @@ ListView {
     anchors.bottomMargin: 12
     width: 36
     height: 36
-    radius: Theme.consoleLook ? 4 : 18
+    radius: Theme.consoleStyle ? 4 : 18
     color: Theme.surface
     border.color: newestHover.hovered ? Theme.pageInk : Theme.rule
     border.width: 1
@@ -461,7 +461,7 @@ ListView {
     required property string json
     required property string pid
     width: list.width
-    sourceComponent: list.consoleLook ? consoleCell : comicCell
+    sourceComponent: list.consoleStyle ? consoleCell : comicCell
     // The newest panel's height changes. Its first measuring snaps, unless it just arrived in front of the strip; a comic
     // panel says when it has measured (Panel.measured).
     onHeightChanged: if (index === 0) list.newestResized(list.arriving === pid || (item !== null && item.measured !== false))

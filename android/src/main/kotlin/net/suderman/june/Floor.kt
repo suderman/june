@@ -154,7 +154,7 @@ private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONOb
 @Composable
 internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: () -> Unit) {
     val p = LocalPalette.current
-    val shelf = LocalTaskShelf.current
+    val taskbar = LocalTaskbar.current
     val harness = w.optString("harness")
     Column(Modifier.fillMaxWidth().inked(lift = 3.dp).semantics { role = Role.Button }.clickable(onClick = open)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,7 +181,7 @@ internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: (
         if (w.optString("task").isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { role = Role.Button }.combinedClickable(onClick = task, onLongClickLabel = "Add to taskbar", onLongClick = { shelf.addMinimized(w.optString("task"), "floorTask") }).padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { role = Role.Button }.combinedClickable(onClick = task, onLongClickLabel = "Add to taskbar", onLongClick = { taskbar.addMinimized(w.optString("task"), "floorTask") }).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StateKey(w.optString("state"), 18.dp, working = w.optString("status") == "working")

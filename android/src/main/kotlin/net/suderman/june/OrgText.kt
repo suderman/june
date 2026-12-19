@@ -85,7 +85,7 @@ internal fun AnnotatedString.Builder.orgWords(line: String, markdown: Boolean, f
  * `stress` is how *bold* reads (a balloon highlights it, as the desktop's do); `link` colours a link's words; `terminal`,
  * when given, styles code as a terminal does in a balloon, light on dark with a space each side.
  */
-fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold), link: Color = Look.noteLine, terminal: SpanStyle? = null, markdown: Boolean = false): AnnotatedString = buildAnnotatedString {
+fun orgText(text: String, code: Color, stress: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold), link: Color = Style.noteLine, terminal: SpanStyle? = null, markdown: Boolean = false): AnnotatedString = buildAnnotatedString {
     val face = mapOf(
         'b' to stress,
         'i' to SpanStyle(fontStyle = FontStyle.Italic),

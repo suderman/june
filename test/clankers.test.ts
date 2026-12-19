@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES, rank } from "../src/accounts.ts";
-import { accountBatteries, agyLaunchModel, assignRosterAgents, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, impliedHost, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseRoster, pickAgent, projectOf, readClankers } from "../src/roster.ts";
+import { accountBatteries, agyLaunchModel, assignClankers, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, impliedHost, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseCards, pickAgent, projectOf, readClankers } from "../src/clankers.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -39,7 +39,7 @@ Quick fixes.
 `;
 
 test("cards take their properties, keep child headings as instructions, and report what is missing", () => {
-	const [bolt, rivet, broken] = parseRoster(ROSTER);
+	const [bolt, rivet, broken] = parseCards(ROSTER);
 	assert.deepEqual(bolt, {
 		name: "Bolt",
 		slug: "bolt",
@@ -52,7 +52,7 @@ test("cards take their properties, keep child headings as instructions, and repo
 	});
 	assert.deepEqual([rivet!.name, rivet!.slug, rivet!.harness, rivet!.model, rivet!.problems], ["Rivet Jr", "rivet-jr", "codex", undefined, []]);
 	assert.deepEqual(broken!.problems, [":HARNESS: gemini is not one of claude, codex, pi, opencode, agy", "no :HOST:", ":EFFORT: huge is not one of low, medium, high, xhigh, max"]);
-	assert.equal(findCard(parseRoster(ROSTER), "RIVET JR")?.slug, "rivet-jr");
+	assert.equal(findCard(parseCards(ROSTER), "RIVET JR")?.slug, "rivet-jr");
 });
 
 test("each harness starts with the card's model, effort and instructions in its own flags", () => {
@@ -186,7 +186,7 @@ test("clanker edits create, update, rename and destroy folders, keeping memory a
 test("a card's :OWNS: names its files, edits keep it, and ownersOf finds a file's usable owners", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
-	const [ledger, odd] = parseRoster("* Ledger\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:OWNS: ~/org/finance/ /srv/notes.org\n:END:\n* Odd\n:PROPERTIES:\n:HOST: kit\n:HARNESS: pi\n:OWNS: org/house\n:END:\n");
+	const [ledger, odd] = parseCards("* Ledger\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:OWNS: ~/org/finance/ /srv/notes.org\n:END:\n* Odd\n:PROPERTIES:\n:HOST: kit\n:HARNESS: pi\n:OWNS: org/house\n:END:\n");
 	assert.deepEqual(ledger!.owns, ["~/org/finance/", "/srv/notes.org"]);
 	assert.deepEqual(odd!.problems, [":OWNS: org/house is not an absolute or ~/ path"]);
 	const home = process.env.HOME!;
@@ -206,7 +206,7 @@ test("a card's :OWNS: names its files, edits keep it, and ownersOf finds a file'
 });
 
 test("computeStanding combines roster cards, live workers, and account battery", () => {
-	const [bolt, rivet] = parseRoster(ROSTER);
+	const [bolt, rivet] = parseCards(ROSTER);
 	const now = Date.UTC(2026, 10, 23, 12);
 	const hosts = new Map([
 		["kit", [{ host: "kit", terminal: "t3", agent: "claude", status: "working", cwd: "/w", task: "t1", rosterAgent: "bolt" }]],
@@ -231,7 +231,7 @@ test("computeStanding combines roster cards, live workers, and account battery",
 
 test("computeStanding shares Antigravity pools across same-group specialists and isolates Antigravity Claude from native Claude", () => {
 	const now = Date.UTC(2026, 10, 23, 12);
-	const cards = parseRoster(`
+	const cards = parseCards(`
 * NativeClaude
 :PROPERTIES:
 :HOST: kit
@@ -345,7 +345,7 @@ test("shared harness data drives the QML, accounts and dispatch tables", async (
 	assert.deepEqual(LAUNCHABLE, LAUNCHABLE_HARNESSES);
 });
 
-test("assignRosterAgents and activeRunsByTask link unlabelled dispatched workers without claiming plain harness runs", async (t) => {
+test("assignClankers and activeRunsByTask link unlabelled dispatched workers without claiming plain harness runs", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const db = join(tmp.dir, "june.sqlite");
@@ -356,7 +356,7 @@ test("assignRosterAgents and activeRunsByTask link unlabelled dispatched workers
 	assert.equal(running.get("task-bolt")?.agent, "bolt");
 	assert.equal(running.get("task-done"), undefined);
 
-	const cards = parseRoster(`${ROSTER}\n* CogBot\n:PROPERTIES:\n:HOST: cog\n:HARNESS: pi\n:END:\n`);
+	const cards = parseCards(`${ROSTER}\n* CogBot\n:PROPERTIES:\n:HOST: cog\n:HARNESS: pi\n:END:\n`);
 	const workers = [
 		{ host: "kit", terminal: "t1", agent: "claude", status: "working", cwd: "/w", task: "task-bolt" },
 		{ host: "kit", terminal: "t2", agent: "codex", status: "working", cwd: "/w", task: "task-rivet" },
@@ -364,7 +364,7 @@ test("assignRosterAgents and activeRunsByTask link unlabelled dispatched workers
 		{ host: "cog", terminal: "t4", agent: "claude", status: "working", cwd: "/w", task: "task-bolt" },
 		{ host: "cog", terminal: "t5", agent: "pi", status: "done", cwd: "/w", task: "task-cog", rosterAgent: "cogbot" },
 	];
-	const enriched = assignRosterAgents(cards, workers, {
+	const enriched = assignClankers(cards, workers, {
 		taskAgent: (w) => (w.task === "task-rivet" ? "rivet-jr" : w.task === "task-plain" ? "pi" : undefined),
 		runAgent: (id) => running.get(id)?.agent,
 	});
@@ -444,7 +444,7 @@ test("a known weekly balance shows with its reset while the 5 hour gate or an em
 			{ name: "5 hour", remaining: 100, seconds: 18000, group: "Claude and GPT models" },
 		],
 	}];
-	const cards = parseRoster("* Gyro\n:PROPERTIES:\n:HOST: kit\n:HARNESS: agy\n:MODEL: gemini-4-neon\n:END:\n");
+	const cards = parseCards("* Gyro\n:PROPERTIES:\n:HOST: kit\n:HARNESS: agy\n:MODEL: gemini-4-neon\n:END:\n");
 	const route = (quotas: ReturnType<typeof quota>) => pickAgent(computeStanding(cards, new Map([["kit", []]]), logins, quotas, "kit", () => false, now), ["gyro"]);
 
 	// Gemini behind its 5 hour gate (3%, two hours off): kit's host card shows 40% weekly and its reset, and why it waits.
@@ -474,7 +474,7 @@ test("a reading with only a 5 hour window is weekly unread for display, while sc
 	const s = Math.floor(now / 1000);
 	const logins = [{ name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, label: "home", loggedIn: true, problems: [] }];
 	const only5h = (remaining: number) => [{ provider: "google" as const, number: 1, fetched: s, groups: [{ name: "Gemini Models", models: ["Gemini 4 Neon"] }], windows: [{ name: "5 hour", remaining, resetAt: s + 2 * 3600, seconds: 18000, group: "Gemini Models" }] }];
-	const cards = parseRoster("* Gyro\n:PROPERTIES:\n:HOST: kit\n:HARNESS: agy\n:MODEL: gemini-4-neon\n:END:\n");
+	const cards = parseCards("* Gyro\n:PROPERTIES:\n:HOST: kit\n:HARNESS: agy\n:MODEL: gemini-4-neon\n:END:\n");
 	const route = (quotas: ReturnType<typeof only5h>) => pickAgent(computeStanding(cards, new Map([["kit", []]]), logins, quotas, "kit", () => false, now), ["gyro"]);
 	// At 3% the 5 hour gate blocks it; the battery says so and marks the weekly figures as not weekly.
 	assert.deepEqual(batteryOf("agy", logins, only5h(3), now, "gemini-4-neon"), { account: "agy1", weekly: 3, hours: 2, rate: 1.5, weeklyUnread: true, reason: "agy1: 5 hour at 3%", wait: "5 hour at 3%" });
@@ -506,7 +506,7 @@ test("plain agy's launch model on a host is the one every signed-in agy account 
 });
 
 test("a clanker works up to its :TASKS: at once, and an idle candidate goes ahead of a working one", () => {
-	const cards = parseRoster(`* Pax
+	const cards = parseCards(`* Pax
 :PROPERTIES:
 :HOST: kit
 :HARNESS: pi

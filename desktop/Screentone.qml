@@ -12,7 +12,7 @@ Canvas {
   property color base: "transparent"
   // Round top corners, for a tone at the top of a round-cornered sheet.
   property real radius: 0
-  visible: !Theme.consoleLook
+  visible: !Theme.consoleStyle
   onPaint: {
     const ctx = getContext("2d");
     ctx.reset();

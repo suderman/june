@@ -5,7 +5,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
 import { type Config, type Paths, type PromptFiles, promptFiles } from "./config.ts";
 import { latestEntry, recentDayEnds } from "./journal.ts";
-import { clankersDir, hostsFile, readClankers, readHosts } from "./roster.ts";
+import { clankersDir, hostsFile, readClankers, readHosts } from "./clankers.ts";
 import { DEFAULT_BASH_TIMEOUT } from "./tools/coding.ts";
 import { User, user } from "./user.ts";
 

@@ -1155,8 +1155,8 @@ async function quotaCommand(p: ReturnType<typeof paths>, args: string[], json: b
 
 /** Each roster card with whether it is busy (a live terminal carries its june.agent label) and, on this host, its battery:
  * the tightest window left on the account its harness would pick now. */
-async function rosterStanding(p: ReturnType<typeof paths>): Promise<import("./roster.ts").RosterEntry[]> {
-	const { assignRosterAgents, computeStanding, readClankers } = await import("./roster.ts");
+async function clankerStanding(p: ReturnType<typeof paths>): Promise<import("./clankers.ts").Standing[]> {
+	const { assignClankers, computeStanding, readClankers } = await import("./clankers.ts");
 	const { activeRunsByTask } = await import("./runs.ts");
 	const a = await import("./accounts.ts");
 	const { Herdr } = await import("./tools/herdr.ts");
@@ -1171,7 +1171,7 @@ async function rosterStanding(p: ReturnType<typeof paths>): Promise<import("./ro
 	const hosts = new Map<string, Awaited<ReturnType<typeof herdr.agents>> | undefined>();
 	for (const host of new Set(cards.flatMap((c) => (c.host ? [c.host] : [])))) {
 		const found = await herdr.agents(host).catch(() => undefined);
-		hosts.set(host, found ? assignRosterAgents(cards, found, { runAgent: (taskId) => running.get(taskId)?.agent }) : undefined);
+		hosts.set(host, found ? assignClankers(cards, found, { runAgent: (taskId) => running.get(taskId)?.agent }) : undefined);
 	}
 	const accounts = a.accountsConfig(readConfigFile(p).accounts);
 	const logins = await a.status(accounts, people(p, a.parseAccountsOrg));
@@ -1191,9 +1191,9 @@ async function agentsCommand(p: ReturnType<typeof paths>, args: string[], json: 
 		console.error(USAGE);
 		return 2;
 	}
-	const { findCard } = await import("./roster.ts");
+	const { findCard } = await import("./clankers.ts");
 	const { statsByAgent } = await import("./runs.ts");
-	let rows = await rosterStanding(p);
+	let rows = await clankerStanding(p);
 	if (!rows.length) {
 		console.error(`june agents: ${p.data}/clankers holds no clankers`);
 		return 1;
@@ -1215,7 +1215,7 @@ async function agentsCommand(p: ReturnType<typeof paths>, args: string[], json: 
 		console.log(JSON.stringify(args[0] ? rows[0] : rows));
 		return 0;
 	}
-	const battery = (b: import("./roster.ts").RosterEntry["battery"]) =>
+	const battery = (b: import("./clankers.ts").Standing["battery"]) =>
 		!b ? "" : "account" in b && b.weeklyUnread ? `weekly unread, via ${b.account}${b.reason !== undefined ? `; waits: ${b.wait}` : ""}` : "account" in b ? `${b.weekly}% weekly, ${b.resetUnknown ? "reset unknown" : `resets in ${b.hours < 48 ? `${Math.round(b.hours)}h` : `${Math.round(b.hours / 24)}d`}`}, via ${b.account}${b.reason !== undefined ? `; waits: ${b.wait}` : ""}` : b.reason;
 	if (args[0]) {
 		const { card, status, terminal, battery: b, stats: s } = rows[0]!;
@@ -1470,7 +1470,7 @@ async function agentsHistory(p: ReturnType<typeof paths>, args: string[], json: 
  */
 /** `june agents hosts`: the usable clankers, by slug, and the host each works on. */
 async function agentsHosts(p: ReturnType<typeof paths>, json: boolean): Promise<number> {
-	const { readClankers } = await import("./roster.ts");
+	const { readClankers } = await import("./clankers.ts");
 	const hosts = readClankers(p.data).filter((c) => !c.problems.length && c.host).map((c) => [c.slug, c.host!] as const);
 	if (json) console.log(JSON.stringify(Object.fromEntries(hosts)));
 	else for (const [slug, host] of hosts) console.log(`${slug}\t${host}`);
@@ -1479,7 +1479,7 @@ async function agentsHosts(p: ReturnType<typeof paths>, json: boolean): Promise<
 
 /** `june agents owners`: the usable clankers that own files, in roster order, with ~ expanded. */
 async function agentsOwners(p: ReturnType<typeof paths>, json: boolean): Promise<number> {
-	const { readClankers } = await import("./roster.ts");
+	const { readClankers } = await import("./clankers.ts");
 	const { expandHome } = await import("./config.ts");
 	const owners = readClankers(p.data)
 		.filter((c) => !c.problems.length && c.owns?.length)
@@ -1490,7 +1490,7 @@ async function agentsOwners(p: ReturnType<typeof paths>, json: boolean): Promise
 }
 
 async function agentsPick(p: ReturnType<typeof paths>, args: string[], json: boolean): Promise<number> {
-	const { pickAgent, launchInstructions } = await import("./roster.ts");
+	const { pickAgent, launchInstructions } = await import("./clankers.ts");
 	const flag = (name: string) => {
 		const i = args.indexOf(name);
 		if (i < 0) return undefined;
@@ -1513,7 +1513,7 @@ async function agentsPick(p: ReturnType<typeof paths>, args: string[], json: boo
 		console.error("june agents pick: name the candidates, in order");
 		return 2;
 	}
-	const { result, options } = pickAgent(await rosterStanding(p), names, { host, harnesses, skipped, taken });
+	const { result, options } = pickAgent(await clankerStanding(p), names, { host, harnesses, skipped, taken });
 	const picked = options.find((o) => o.name === result.chosen);
 	if (json)
 		console.log(
@@ -1537,8 +1537,8 @@ async function startCommand(p: ReturnType<typeof paths>, args: string[]): Promis
 		console.error(USAGE);
 		return 2;
 	}
-	const { findCard, launchArgs } = await import("./roster.ts");
-	const rows = await rosterStanding(p);
+	const { findCard, launchArgs } = await import("./clankers.ts");
+	const rows = await clankerStanding(p);
 	const row = rows.find((r) => r.card === findCard(rows.map((x) => x.card), name));
 	if (!row) {
 		console.error(`june start: no clanker called ${name}; the clankers are ${rows.map((r) => r.card.name).join(", ") || "none"}`);

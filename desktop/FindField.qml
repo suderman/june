@@ -19,7 +19,7 @@ Rectangle {
 
   implicitHeight: Theme.barHeight
   height: implicitHeight
-  radius: Theme.consoleLook ? 0 : height / 2
+  radius: Theme.consoleStyle ? 0 : height / 2
   color: Theme.surface
   border.color: input.activeFocus || input.text !== "" ? Theme.edge : Theme.rule
   border.width: input.activeFocus ? 1.5 : 1

@@ -1,4 +1,4 @@
-// Where to deploy WHAT ("pi on cog", "cid on cog"), as the phone's DeployPicker asks it: home, for throwaways and
+// Where to start WHAT ("pi on cog", "cid on cog"), as the phone's StartPicker asks it: home, for throwaways and
 // chat; a folder where sessions work now or a checkout (board.mjs agentsView places); or one typed in. A pick starts
 // it; NOTICE says it is starting, or why it could not.
 import QtQuick
@@ -10,7 +10,7 @@ Item {
   property var places: []
   property bool keyboardFocused: false
   property int cursorIndex: 0
-  // { text, busy } from shell.qml's deployNotice.
+  // { text, busy } from shell.qml's startNotice.
   property var notice: ({ text: "", busy: false })
   signal picked(string dir)
   signal back()
@@ -60,7 +60,7 @@ Item {
       width: parent.width - 4
       spacing: 10
 
-      PressTab { text: (Theme.consoleLook ? "< " : "‹  ") + "back"; kind: "quiet"; small: true; onClicked: picker.back() }
+      PressTab { text: (Theme.consoleStyle ? "< " : "‹  ") + "back"; kind: "quiet"; small: true; onClicked: picker.back() }
       Column {
         width: parent.width
         Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; text: "start " + picker.what; color: Theme.pageInk }
@@ -69,7 +69,7 @@ Item {
       }
       SectionRule { text: "WHERE" }
       Pad {
-        StubRow {
+        PadRow {
           id: homeRow
           first: true
           selected: picker.keyboardFocused && picker.cursorIndex === 0
@@ -78,7 +78,7 @@ Item {
         }
         Repeater {
           model: picker.places
-          delegate: StubRow {
+          delegate: PadRow {
             id: placeRow
             required property var modelData
             required property int index

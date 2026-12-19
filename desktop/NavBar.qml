@@ -146,7 +146,7 @@ Item {
             width: arrow ? 38 : pillRow.implicitWidth + 28; height: 38
             Rectangle {
               anchors.fill: parent
-              radius: Theme.consoleLook ? 0 : 12
+              radius: Theme.consoleStyle ? 0 : 12
               color: pill.on ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
                              : Qt.alpha(Theme.pageInk, pillHover.containsMouse && pill.usable ? 0.06 : 0)
               border.width: pill.on ? 2 : 0

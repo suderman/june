@@ -1,7 +1,7 @@
 // The floor's crew lens (AgentsBoard), beside activity in its head (Jon, 2026-12-10), stacked as he reads it: every
 // clanker, with build and a clone on each; each harness's accounts with the weekly quota left, the one a new session
 // would spend ringed; and each host with its state, load and the clankers that live there. A host or a clanker opens
-// its own sheet (HostDetail, RosterDetail). SELECTED is the keyboard's place ("host:NAME", "clanker:SLUG"); REACHED
+// its own sheet (HostDetail, ClankerDetail). SELECTED is the keyboard's place ("host:NAME", "clanker:SLUG"); REACHED
 // asks the board to bring it into view.
 import QtQuick
 
@@ -22,7 +22,7 @@ Column {
   component Meter: Rectangle {
     property real level: 0
     property color fill: Theme.accent
-    height: 6; radius: Theme.consoleLook ? 0 : 3
+    height: 6; radius: Theme.consoleStyle ? 0 : 3
     color: Qt.alpha(Theme.surfaceInk, 0.12)
     Rectangle { width: parent.width * Math.max(0, Math.min(100, parent.level)) / 100; height: parent.height; radius: parent.radius; color: parent.fill }
   }
@@ -138,7 +138,7 @@ Column {
           delegate: Rectangle {
             required property var modelData
             height: chip.implicitHeight + 4; width: chip.implicitWidth + 14
-            radius: Theme.consoleLook ? 0 : height / 2
+            radius: Theme.consoleStyle ? 0 : height / 2
             color: "transparent"; border.width: 1; border.color: Theme.rule
             Words { id: chip; anchors.centerIn: parent; role: "number"; text: parent.modelData.name; color: Theme.harnessTone(parent.modelData.harness) }
           }

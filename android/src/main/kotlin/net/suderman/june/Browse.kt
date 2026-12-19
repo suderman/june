@@ -131,7 +131,7 @@ fun keptHits(hits: List<SearchHit>, filter: String): List<SearchHit> = if (filte
  * in from the side they come from.
  */
 @Composable
-internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, hits: List<SearchHit>?, filter: String, onPick: (String) -> Unit) {
+internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Style.Palette, hits: List<SearchHit>?, filter: String, onPick: (String) -> Unit) {
     val p = palette
     val today = link.today
     val shown = link.past?.date ?: today
@@ -213,7 +213,7 @@ internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Look.Palette, 
 }
 
 @Composable
-private fun WeekArrow(mark: String, can: Boolean, p: Look.Palette, onTap: () -> Unit) {
+private fun WeekArrow(mark: String, can: Boolean, p: Style.Palette, onTap: () -> Unit) {
     Box(
         Modifier.width(26.dp).fillMaxHeight().semantics { role = Role.Button }.clickable(enabled = can, onClick = onTap).alpha(if (can) 1f else 0.3f),
         contentAlignment = Alignment.Center,
@@ -227,7 +227,7 @@ private fun WeekArrow(mark: String, can: Boolean, p: Look.Palette, onTap: () -> 
  */
 @Composable
 internal fun JuneFind(
-    link: Link, palette: Look.Palette, query: String, filter: String, marked: Long, list: LazyListState,
+    link: Link, palette: Style.Palette, query: String, filter: String, marked: Long, list: LazyListState,
     onDay: (String) -> Unit, onHit: (SearchHit) -> Unit, modifier: Modifier = Modifier,
 ) {
     val p = palette
@@ -273,7 +273,7 @@ internal fun JuneFind(
 
 /** The month the day on show is in: ‹ and › between months, today, and the days, those with conversation dotted. */
 @Composable
-private fun JuneMonth(link: Link, p: Look.Palette, onDay: (String) -> Unit, modifier: Modifier) {
+private fun JuneMonth(link: Link, p: Style.Palette, onDay: (String) -> Unit, modifier: Modifier) {
     val shown = link.past?.date ?: link.today
     val todayMonth = runCatching { YearMonth.from(LocalDate.parse(link.today)) }.getOrDefault(YearMonth.now())
     var month by remember(shown) { mutableStateOf(runCatching { YearMonth.from(LocalDate.parse(shown)) }.getOrDefault(todayMonth)) }

@@ -24,7 +24,7 @@ Flow {
     signal clicked()
     width: label.implicitWidth + 24
     height: 30
-    radius: Theme.consoleLook ? 0 : 15
+    radius: Theme.consoleStyle ? 0 : 15
     // Outlined when off, filled when on, so either reads on any page.
     color: on ? Theme.pageInk : "transparent"
     border.color: Theme.pageInk
@@ -54,14 +54,14 @@ Flow {
   }
   // The console has no light to preview.
   Pill {
-    visible: !Theme.consoleLook
+    visible: !Theme.consoleStyle
     text: (device.shell?.lightHour ?? -1) < 0 ? "light: each panel's hour" : "light: " + device.clock(device.shell.lightHour)
     on: (device.shell?.lightHour ?? -1) >= 0
     onClicked: device.shell.lightHour = device.shell.lightHour < 0 ? Math.round(new Date().getHours() + new Date().getMinutes() / 60) % 24 : -1
   }
   Slider {
     id: hour
-    visible: (device.shell?.lightHour ?? -1) >= 0 && !Theme.consoleLook
+    visible: (device.shell?.lightHour ?? -1) >= 0 && !Theme.consoleStyle
     width: 220
     height: 30
     from: 0

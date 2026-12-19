@@ -23,7 +23,7 @@ Rectangle {
 
   readonly property real oneLine: Theme.barHeight
   height: oneLine
-  radius: Theme.consoleLook ? 6 : Theme.barHeight / 2
+  radius: Theme.consoleStyle ? 6 : Theme.barHeight / 2
   color: Qt.rgba(1, 1, 1, 0.06)
   border.color: Qt.rgba(1, 1, 1, 0.12)
   border.width: 1
@@ -57,7 +57,7 @@ Rectangle {
         readonly property bool lit: (modelData.mod ?? 0) !== 0 && (bar.sticky & modelData.mod) !== 0
         objectName: "editorTool_" + modelData.name
         width: row.size; height: row.size
-        radius: Theme.consoleLook ? 4 : width / 2
+        radius: Theme.consoleStyle ? 4 : width / 2
         color: lit ? Qt.alpha(bar.colors.cursor, 0.28) : area.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
         Shape {
           anchors.centerIn: parent

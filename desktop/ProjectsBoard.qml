@@ -218,7 +218,7 @@ Item {
       id: names
       y: Math.max(0, lenses.height - implicitHeight)
       anchors { left: parent.left; right: lenses.left; rightMargin: 8 }
-      Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleLook ? "$ " : "") + "desk"; color: Theme.pageInk }
+      Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + "desk"; color: Theme.pageInk }
       Row {
         width: parent.width
         spacing: 0
@@ -245,7 +245,7 @@ Item {
       spacing: 8
       SectionBar {
         // The console brackets the lens showing, and needs the room for "[projects]".
-        width: Theme.consoleLook ? 264 : 216
+        width: Theme.consoleStyle ? 264 : 216
         height: 32
         sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "tasks" }, { id: "projects", label: "projects" }]
         current: board.query.trim() !== "" ? "" : board.mode
@@ -266,10 +266,10 @@ Item {
     id: rail
     anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 6; rightMargin: 4 }
     height: Theme.railHeight
-    Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: Theme.consoleLook ? 1 : 2; color: Theme.consoleLook ? Theme.edge : Theme.rule }
+    Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: Theme.consoleStyle ? 1 : 2; color: Theme.consoleStyle ? Theme.edge : Theme.rule }
     Row {
       anchors.fill: parent
-      anchors.bottomMargin: Theme.consoleLook ? 1 : 2
+      anchors.bottomMargin: Theme.consoleStyle ? 1 : 2
       spacing: 2
       Repeater {
         model: board.view.rail
@@ -283,9 +283,9 @@ Item {
           Rectangle {
             visible: cell.modelData.on || cellHover.hovered
             anchors.fill: parent
-            radius: Theme.consoleLook ? 0 : 10
+            radius: Theme.consoleStyle ? 0 : 10
             color: cell.modelData.on ? Theme.chipFill : Qt.alpha(Theme.pageInk, 0.06)
-            Rectangle { visible: !Theme.consoleLook; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 10; color: parent.color }
+            Rectangle { visible: !Theme.consoleStyle; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 10; color: parent.color }
           }
           Column {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -335,7 +335,7 @@ Item {
                 model: cell.modelData.dots ?? []
                 delegate: Rectangle {
                   required property var modelData
-                  width: 5; height: 5; radius: Theme.consoleLook ? 0 : 2.5
+                  width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5
                   color: modelData === "" ? Theme.muted : Theme.keyTone(modelData)
                 }
               }
@@ -393,7 +393,7 @@ Item {
             visible: section.modelData.rows.length > 0
             Repeater {
               model: section.modelData.rows
-              delegate: StubRow {
+              delegate: PadRow {
                 id: deskRow
                 required property var modelData
                 required property int index
@@ -433,7 +433,7 @@ Item {
         onSelectedChanged: if (selected) board.ensureVisible(captureRow)
         width: parent.width
         height: captureText.implicitHeight + 20
-        radius: Theme.consoleLook ? 0 : 10
+        radius: Theme.consoleStyle ? 0 : 10
         color: captureHover.hovered || selected ? Qt.alpha(Theme.accent, 0.1) : "transparent"
         border.color: selected ? Theme.accent : Theme.rule
         border.width: 1.5

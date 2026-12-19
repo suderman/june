@@ -12,7 +12,7 @@ Item {
   signal open(string link)
   signal back()
   // A raw session of HARNESS on this host: the harness as typed, not a clanker.
-  signal deploy(string harness)
+  signal start(string harness)
   // The clankers that live here as the crew grid draws them (board.mjs crewView clankers), opened or cloned from here.
   property var tiles: []
   signal clanker(string slug)
@@ -52,7 +52,7 @@ Item {
       return true;
     }
     if (k === "Return" || k === "Enter") {
-      if (cursorIndex >= 0 && cursorIndex < harnesses.length) { page.deploy(harnesses[cursorIndex].harness); return true; }
+      if (cursorIndex >= 0 && cursorIndex < harnesses.length) { page.start(harnesses[cursorIndex].harness); return true; }
       const si = cursorIndex - harnesses.length;
       if (si >= 0 && si < sessions.length && (sessions[si].link ?? "") !== "") { page.open(sessions[si].link); return true; }
       return true;
@@ -121,15 +121,15 @@ Item {
             Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 3; visible: harnessRow.selected; color: Qt.alpha(Theme.accent, 0.14) }
             Rectangle { visible: harnessRow.selected; x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5; color: Theme.accent }
             PressTab {
-              id: deployTab
+              id: startTab
               anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
               text: "start"; small: true
-              onClicked: page.deploy(harnessRow.modelData.harness)
+              onClicked: page.start(harnessRow.modelData.harness)
             }
             Clanker { id: harnessArt; x: 12; anchors.verticalCenter: parent.verticalCenter; harness: harnessRow.modelData.clanker; size: 26; claws: false }
             Column {
               id: harnessText
-              anchors.left: harnessArt.right; anchors.leftMargin: 10; anchors.right: deployTab.left; anchors.rightMargin: 8
+              anchors.left: harnessArt.right; anchors.leftMargin: 10; anchors.right: startTab.left; anchors.rightMargin: 8
               anchors.verticalCenter: parent.verticalCenter
               spacing: 3
               Words { role: "row"; text: harnessRow.modelData.harness; color: Theme.surfaceInk }
@@ -143,7 +143,7 @@ Item {
                 width: parent.width
                 role: "meta"
                 // Its pool, level, reset and any wait in full: a narrow sidebar wraps it between phrases. The console's
-                // sheet leaves it about 184px beside deploy at 368px, four lines for a wait; six is only a runaway guard.
+                // sheet leaves it about 184px beside start at 368px, four lines for a wait; six is only a runaway guard.
                 wrapMode: Text.Wrap
                 maximumLineCount: 6
                 elide: Text.ElideRight
@@ -166,7 +166,7 @@ Item {
         visible: page.sessions.length > 0
         Repeater {
           model: page.sessions
-          delegate: StubRow {
+          delegate: PadRow {
             id: sessionRow
             required property var modelData
             required property int index

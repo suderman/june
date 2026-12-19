@@ -1,4 +1,4 @@
-// One live TaskDetail per open task. Shelf order is independent of stacking order.
+// One live TaskDetail per open task. Taskbar order is independent of stacking order.
 // Narrow layout changes visibility only, leaving the wide positions and sizes intact.
 import QtQuick
 import "board.mjs" as Board
@@ -40,28 +40,28 @@ Item {
   readonly property var tasks: Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
-  property var shelfFile: null
+  property var taskbarFile: null
   // Keep the layout responsive until the user moves or resizes a sheet.
   readonly property string savedTasks: JSON.stringify({
     split, tasks: listed.map(c => [c.key, c.source, c.column, c.custom ? [c.posX, c.posY, c.span, c.tall] : null, c.dock, c.maximized])
   })
   // A drag can change multiple coordinates on every frame.
-  onSavedTasksChanged: if (shelfFile) saveSoon.restart()
+  onSavedTasksChanged: if (taskbarFile) saveSoon.restart()
   Timer {
     id: saveSoon
     interval: 80
-    onTriggered: workspaceRoot.shelfFile.setText(workspaceRoot.savedTasks + "\n")
+    onTriggered: workspaceRoot.taskbarFile.setText(workspaceRoot.savedTasks + "\n")
   }
-  Component.onDestruction: if (saveSoon.running && shelfFile) shelfFile.setText(savedTasks + "\n")
+  Component.onDestruction: if (saveSoon.running && taskbarFile) taskbarFile.setText(savedTasks + "\n")
   Component.onCompleted: {
-    const file = shell.taskShelfFile(inWindow);
+    const file = shell.taskbarFileFor(inWindow);
     if (!file) return;
-    restoreShelf(file.text());
-    shelfFile = file;
+    restoreTaskbar(file.text());
+    taskbarFile = file;
   }
   // Rebuild minimized, even before either board has arrived. Opening a task would
   // steal focus and mark requests seen. Keyboard previews never enter this list.
-  function restoreShelf(text) {
+  function restoreTaskbar(text) {
     let data;
     try { data = JSON.parse(text); } catch (e) { return; }
     const rows = Array.isArray(data) ? data : data?.tasks;
@@ -84,10 +84,10 @@ Item {
     }
   }
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
-  readonly property int shelfHeight: listed.length ? 54 : 0
+  readonly property int taskbarHeight: listed.length ? 54 : 0
   Item {
     id: surface
-    y: workspaceRoot.shelfHeight
+    y: workspaceRoot.taskbarHeight
     width: parent.width; height: workspaceRoot.room
   }
   // Observe the click without taking it from the board or terminal underneath.
@@ -98,7 +98,7 @@ Item {
       else Qt.callLater(() => workspaceRoot.press = null);
     }
   }
-  readonly property real room: Math.max(0, height - shelfHeight)
+  readonly property real room: Math.max(0, height - taskbarHeight)
   readonly property bool hasKeys: current?.activeFocus ?? false
   onNoticeChanged: {
     const c = cards.find(item => item.key === notice.from);
@@ -473,7 +473,7 @@ Item {
       Rectangle {
         anchors.fill: parent
         color: Theme.paper
-        radius: Theme.consoleLook || card.full ? 0 : 12
+        radius: Theme.consoleStyle || card.full ? 0 : 12
         border.width: 2
         border.color: card.activeFocus ? Theme.accent : Theme.muted
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
@@ -516,7 +516,7 @@ Item {
         attach: threads.replyAttach
         keeper: threads.replyDrafts ?? null
         dispatch: threads.agentsBoard?.dispatch ?? null
-        roster: threads.rosterCards ?? threads.agentsView?.roster ?? []
+        roster: threads.clankerCards ?? threads.agentsView?.roster ?? []
         user: threads.agentsBoard?.user ?? ""
         today: threads.agendaBoard?.today ?? ""
         detail: Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? [])
@@ -597,7 +597,7 @@ Item {
     anchors.right: parent.right
     width: workspaceRoot.overview ? Math.min(parent.width, 620) : parent.width
     clip: true
-    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, chips.count * 44 + 10) : workspaceRoot.shelfHeight
+    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, chips.count * 44 + 10) : workspaceRoot.taskbarHeight
     z: workspaceRoot.serial + 1
     color: Theme.paper
     bottomLeftRadius: workspaceRoot.overview ? 12 : 0
@@ -617,7 +617,7 @@ Item {
       }
       orientation: workspaceRoot.overview ? ListView.Vertical : ListView.Horizontal
       clip: true; spacing: 6
-      objectName: "taskShelf"
+      objectName: "taskbar"
       model: chips
       readonly property bool vertical: orientation === ListView.Vertical
       onVerticalChanged: {

@@ -101,9 +101,9 @@ ShellRoot {
   }
   // Live June in the corner: off, she never pops up and the key goes straight between hidden and the strip.
   property bool liveEnabled: true
-  // The comic strip, or the console look for when June should look professional (a client meeting).
+  // The comic strip, or the console style for when June should look professional (a client meeting).
   property string look: "comic"
-  Binding { target: Theme; property: "consoleLook"; value: root.look === "console" }
+  Binding { target: Theme; property: "consoleStyle"; value: root.look === "console" }
 
   // The desktop's say, polled over D-Bus (desktop.mjs): mako's modes, null without mako, and the portal's colour scheme.
   property var systemModes: null
@@ -354,34 +354,34 @@ ShellRoot {
   // pendingEdits: { [key]: { applied, change, queue, id, done, at, undo } }, and seen: the reviews opened since the
   // last agents board.
   property var taskNotice: ({ key: "", text: "", pending: "", from: "", undo: null })
-  // The roster's clankers (board.mjs rosterView), for handing a task to one from the projects board's pages too.
-  readonly property var rosterCards: Board.rosterView(agentsBoard).cards
+  // The roster's clankers (board.mjs clankersView), for handing a task to one from the projects board's pages too.
+  readonly property var clankerCards: Board.clankersView(agentsBoard).cards
   property var pendingEdits: ({})
-  property var rosterNotice: ({ text: "", busy: false, seq: 0, saved: "", deleted: false })
-  property string rosterPendingId: ""
-  property bool rosterDeleting: false
-  function editRoster(edit) {
+  property var clankerNotice: ({ text: "", busy: false, seq: 0, saved: "", deleted: false })
+  property string clankerPendingId: ""
+  property bool clankerDeleting: false
+  function editClankerCard(edit) {
     const id = rid();
     if (!send({ op: "roster", requestId: id, edit: edit })) {
-      rosterNotice = { text: "needs a connection", busy: false, seq: rosterNotice.seq + 1, saved: "", deleted: false };
+      clankerNotice = { text: "needs a connection", busy: false, seq: clankerNotice.seq + 1, saved: "", deleted: false };
       return;
     }
-    rosterPendingId = id;
-    rosterDeleting = edit.action === "delete";
-    rosterNotice = { text: "", busy: true, seq: rosterNotice.seq + 1, saved: "", deleted: false };
+    clankerPendingId = id;
+    clankerDeleting = edit.action === "delete";
+    clankerNotice = { text: "", busy: true, seq: clankerNotice.seq + 1, saved: "", deleted: false };
   }
-  // A deploy from the boards (src/deploy.ts) on its way, and why the last one failed; its session then shows in the
-  // Herdr app here (Desktop.showDeployedCommand).
-  property var deployNotice: ({ text: "", busy: false })
-  property string deployPendingId: ""
-  function deploy(request) {
+  // An agent started from the boards (src/start.ts) on its way, and why the last one failed; its session then shows in the
+  // Herdr app here (Desktop.showStartedCommand).
+  property var startNotice: ({ text: "", busy: false })
+  property string startPendingId: ""
+  function startAgent(request) {
     const id = rid();
     if (!send(Object.assign({ op: "deploy", requestId: id }, request))) {
-      deployNotice = { text: "needs a connection", busy: false };
+      startNotice = { text: "needs a connection", busy: false };
       return;
     }
-    deployPendingId = id;
-    deployNotice = { text: "", busy: true };
+    startPendingId = id;
+    startNotice = { text: "", busy: true };
   }
   // Showing a session in herdr-app; a failure is logged with its words, since nothing else shows it.
   Process {
@@ -415,7 +415,7 @@ ShellRoot {
     }
     if (openApp("terminal") && !inWindow) hide();
   }
-  // The session a link, a worker row or a deploy names, asked of both terminal overlays ({host, terminal, link, seq}).
+  // The session a link, an agent's row or a start names, asked of both terminal overlays ({host, terminal, link, seq}).
   property var terminalAsk: null
   // A session in the embedded terminal: by HOST and TERMINAL, or by its herdr: LINK; Herdr itself without the module.
   function visitSession(host, terminal, link, inWindow, edit) {
@@ -501,17 +501,17 @@ ShellRoot {
     terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
   }
   // The overlay and the ordinary window have independent taskbars.
-  component ShelfFile: FileView {
+  component TaskbarFile: FileView {
     __printErrors: false
     blockLoading: true
     atomicWrites: true
   }
-  ShelfFile { id: windowShelf }
-  ShelfFile { id: overlayShelf }
-  function taskShelfFile(inWindow) {
+  TaskbarFile { id: windowTaskbar }
+  TaskbarFile { id: overlayTaskbar }
+  function taskbarFileFor(inWindow) {
     const owner = pairingKey();
     if (!owner) return null;
-    const file = inWindow ? windowShelf : overlayShelf;
+    const file = inWindow ? windowTaskbar : overlayTaskbar;
     const base = Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state";
     file.path = base + "/june-desktop/tasks-" + (inWindow ? "window-" : "overlay-") + owner + ".json";
     return file;
@@ -553,11 +553,11 @@ ShellRoot {
     }
     console.info("showing", host + "/" + terminal);
     shower.showing = host + "/" + terminal;
-    shower.command = Desktop.showDeployedCommand(host, terminal);
+    shower.command = Desktop.showStartedCommand(host, terminal);
     shower.running = true;
     hide();
   }
-  Timer { id: rosterNoticeFade; interval: 4000; onTriggered: if (root.rosterNotice.text === "saved") root.rosterNotice = { text: "", busy: false, seq: root.rosterNotice.seq + 1, saved: "", deleted: false } }
+  Timer { id: clankerNoticeFade; interval: 4000; onTriggered: if (root.clankerNotice.text === "saved") root.clankerNotice = { text: "", busy: false, seq: root.clankerNotice.seq + 1, saved: "", deleted: false } }
   property bool agentsFetching: false
   function setPending(next) { pendingEdits = next; }
   // The watch star on a task's sheet (op watch): June follows the task, or stops. Drawn at once as asked (watchHeld,
@@ -1093,7 +1093,7 @@ ShellRoot {
     function quiet(state: string): void { root.setQuiet(state === "on" ? true : state === "off" ? false : !root.quiet); }
     // Follow the system's colour scheme, or hold to dark or light.
     function scheme(name: string): void { if (Desktop.SCHEMES.includes(name)) root.scheme = name; }
-    // The comic strip or the console look; anything else flips between them.
+    // The comic strip or the console style; anything else flips between them.
     function look(name: string): void { root.look = Console.LOOKS.includes(name) ? name : root.look === "console" ? "comic" : "console"; }
     // The Alt tap (Jon, 2026-11-26): live June on and off, her compose bar open; Tab there opens the full strip. When
     // she has popped up by herself, the tap opens her compose bar under her news, as if she had been summoned; from
@@ -1147,17 +1147,17 @@ ShellRoot {
     onOpenStripNormal: root.show(true)
     onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
     onOpenLink: url => { if (root.openLink(url)) root.hideMini(); }
-    onVisitShelf: idx => { if (shelf.visitIndex(idx)) root.hideMini(); }
+    onVisitPatrol: idx => { if (patrolWindow.visitIndex(idx)) root.hideMini(); }
     onLeaderCommand: (action, arg) => root.runLeaderCommand(action, arg, true)
     onDismissed: root.hideMini()
   }
 
-  // Persistent patrolling clanker shelf: rests in Hyprland's bottom margin gap on the focused monitor while minimised
+  // Persistent patrolling clanker window: rests in Hyprland's bottom margin gap on the focused monitor while minimised
   // June is away, and rides smoothly up onto her panel when she rises.
-  ShelfWindow {
-    id: shelf
+  PatrolWindow {
+    id: patrolWindow
     screen: live.visible ? root.miniScreen : root.currentScreen
-    shelf: root.agentsView.working ?? []
+    agents: root.agentsView.working ?? []
     active: root.liveEnabled && !root.shown && (live.visible || !root.focusedFullscreen)
     perched: live.shown
     perchBottom: live.panelTopFromBottom
@@ -1543,14 +1543,14 @@ ShellRoot {
       const unanswered = Object.keys(pendingEdits).filter(k => k !== "seen" && !pendingEdits[k].done);
       if (unanswered.length > 0) taskNotice = { key: unanswered[0], text: "The connection dropped; this is what the board says", pending: "", from: "", undo: null };
       dropPending(unanswered);
-      if (rosterPendingId !== "") {
-        rosterPendingId = "";
-        rosterDeleting = false;
-        rosterNotice = { text: "The connection dropped", busy: false, seq: rosterNotice.seq + 1, saved: "", deleted: false };
+      if (clankerPendingId !== "") {
+        clankerPendingId = "";
+        clankerDeleting = false;
+        clankerNotice = { text: "The connection dropped", busy: false, seq: clankerNotice.seq + 1, saved: "", deleted: false };
       }
-      if (deployPendingId !== "") {
-        deployPendingId = "";
-        deployNotice = { text: "The connection dropped; look at the floor before starting it again", busy: false };
+      if (startPendingId !== "") {
+        startPendingId = "";
+        startNotice = { text: "The connection dropped; look at the floor before starting it again", busy: false };
       }
       agentsFetching = false;
       if (boardsWanted) fetchBoards(true, true);
@@ -1635,31 +1635,31 @@ ShellRoot {
       say(reply.message);
       return;
     }
-    if (reply.type === "deploy" && reply.requestId === deployPendingId) {
-      deployPendingId = "";
-      deployNotice = { text: "", busy: false };
+    if (reply.type === "deploy" && reply.requestId === startPendingId) {
+      startPendingId = "";
+      startNotice = { text: "", busy: false };
       fetchBoards(false, true);
       visitSession(reply.host, reply.terminal, "", windowShown && !shown);
       return;
     }
-    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === deployPendingId) {
-      deployPendingId = "";
-      deployNotice = { text: reply.message, busy: false };
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === startPendingId) {
+      startPendingId = "";
+      startNotice = { text: reply.message, busy: false };
       return;
     }
-    if (reply.type === "roster" && reply.requestId === rosterPendingId) {
-      rosterPendingId = "";
-      const del = rosterDeleting;
-      rosterDeleting = false;
-      rosterNotice = { text: del ? "" : "saved", busy: false, seq: rosterNotice.seq + 1, saved: reply.slug ?? "", deleted: del };
-      if (!del) rosterNoticeFade.restart();
+    if (reply.type === "roster" && reply.requestId === clankerPendingId) {
+      clankerPendingId = "";
+      const del = clankerDeleting;
+      clankerDeleting = false;
+      clankerNotice = { text: del ? "" : "saved", busy: false, seq: clankerNotice.seq + 1, saved: reply.slug ?? "", deleted: del };
+      if (!del) clankerNoticeFade.restart();
       fetchBoards(false, true);
       return;
     }
-    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === rosterPendingId) {
-      rosterPendingId = "";
-      rosterDeleting = false;
-      rosterNotice = { text: reply.message, busy: false, seq: rosterNotice.seq + 1, saved: "", deleted: false };
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === clankerPendingId) {
+      clankerPendingId = "";
+      clankerDeleting = false;
+      clankerNotice = { text: reply.message, busy: false, seq: clankerNotice.seq + 1, saved: "", deleted: false };
       return;
     }
     if (reply.type === "error" && reply.requestId !== undefined && pendingById(reply.requestId) !== "") {
@@ -2334,7 +2334,7 @@ ShellRoot {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
-            anchors.topMargin: 16 + overlayTasks.shelfHeight
+            anchors.topMargin: 16 + overlayTasks.taskbarHeight
             linked: root.linked
             refusals: root.refusals
             offline: root.offlineLine
@@ -2407,10 +2407,10 @@ ShellRoot {
             anchors.bottomMargin: 8
             view: root.agentsView
       request: root.agentsRequest
-            rosterNotice: root.rosterNotice
-            onRosterEdit: edit => root.editRoster(edit)
-            deployNotice: root.deployNotice
-            onDeploy: request => root.deploy(request)
+            clankerNotice: root.clankerNotice
+            onClankerEdit: edit => root.editClankerCard(edit)
+            startNotice: root.startNotice
+            onStart: request => root.startAgent(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
             canAnswer: root.answerSupported
             onAnswer: (request, answer) => root.answerDialog(request, answer)
@@ -2643,7 +2643,7 @@ ShellRoot {
       Item {
         anchors.fill: parent
         anchors.margins: Board.GAP
-        anchors.topMargin: 16 + overlayTasks.shelfHeight
+        anchors.topMargin: 16 + overlayTasks.taskbarHeight
         // The compose bar's line, so the section bars end where it does.
         anchors.bottomMargin: 22
         AgentsBoard {
@@ -2654,10 +2654,10 @@ ShellRoot {
           height: parent.height
           view: root.agentsView
       request: root.agentsRequest
-    rosterNotice: root.rosterNotice
-    onRosterEdit: edit => root.editRoster(edit)
-            deployNotice: root.deployNotice
-            onDeploy: request => root.deploy(request)
+    clankerNotice: root.clankerNotice
+    onClankerEdit: edit => root.editClankerCard(edit)
+            startNotice: root.startNotice
+            onStart: request => root.startAgent(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
             canAnswer: root.answerSupported
             onAnswer: (request, answer) => root.answerDialog(request, answer)
@@ -2687,7 +2687,7 @@ ShellRoot {
       Item {
         anchors.fill: parent
         anchors.margins: Board.GAP
-        anchors.topMargin: 16 + overlayTasks.shelfHeight
+        anchors.topMargin: 16 + overlayTasks.taskbarHeight
         // The compose bar's line, so the section bars end where it does.
         anchors.bottomMargin: 22
         ProjectsBoard {
@@ -2766,7 +2766,7 @@ ShellRoot {
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.topMargin: overlayTasks.shelfHeight
+      anchors.topMargin: overlayTasks.taskbarHeight
       anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0)
       ask: root.terminalAsk
       imageDirs: root.screenshotDirs
@@ -2799,7 +2799,7 @@ ShellRoot {
       parent: docked ? page : window.contentItem
       z: 10
       anchors.fill: parent
-      anchors.topMargin: overlayTasks.shelfHeight
+      anchors.topMargin: overlayTasks.taskbarHeight
       anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0)
       ask: root.editorAsk
       imageDirs: root.screenshotDirs

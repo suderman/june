@@ -1,4 +1,4 @@
-// One task's page in a board column, as the phone's Docket.kt draws it: the ticket (board.mjs taskDetail), with the
+// One task's page in a board column, as the phone's TaskSheet.kt draws it: the ticket (board.mjs taskDetail), with the
 // state stamp at its left, its title, and below its tear who has it and when, each field the control that changes it;
 // then one of three views of the heading itself (heading.mjs taskPage of the daemon's heading reply): Task, its own
 // text and sections with checklists to tick; Sessions, the heading's agent sessions, then what was said with the question
@@ -107,7 +107,7 @@ Item {
   signal flip(int delta)
   property int flipDir: 1
   // The new card comes in from the side it was asked for, like the next card of a stack slid over; a lone
-  // docket nudges and settles instead. Both only move the drawing, so a held key flips as fast as it repeats.
+  // sheet nudges and settles instead. Both only move the drawing, so a held key flips as fast as it repeats.
   transform: [
     Translate { id: flipShift },
     Rotation { id: flipTurn; origin.x: page.width / 2; origin.y: page.height }
@@ -153,16 +153,16 @@ Item {
   function toggleWatch() { if (watchable && !locked) page.edit({ action: "watch", on: !watched }); }
   // Who a task can be handed to, and where by default: { hosts, host, agents }.
   property var dispatch: null
-  // The roster's cards (board.mjs rosterView), so a task can be handed to a clanker on its own host.
+  // The roster's cards (board.mjs clankersView), so a task can be handed to a clanker on its own host.
   property var roster: []
   // The daemon's heading reply for this task ({ text, revision, line, stale } or { error }), and the user's name, for
   // the views; the page asks again whenever the boards show the task's revision moved.
   property var heading: null
   property string user: ""
   signal wantHeading(string key)
-  readonly property var rosterCards: (roster ?? []).map(c => ({ slug: c.slug, name: c.name, harness: c.harness }))
+  readonly property var clankerCards: (roster ?? []).map(c => ({ slug: c.slug, name: c.name, harness: c.harness }))
   readonly property var org: heading && !heading.error && (heading.text ?? "") !== ""
-    ? Heading.taskPage(heading.text, user, rosterCards, today, heading.dir ?? "") : null
+    ? Heading.taskPage(heading.text, user, clankerCards, today, heading.dir ?? "") : null
   // Two tabs under the ticket, as the navbar has them (Jon, 2026-12-14): floor (the view named dialog: the task's
   // sessions, their threads and its Dialog) at the left, desk (task: its text, then its properties) at the right. A
   // task opens on HOME, the tab of the board it was opened from, or floor for a question; a task flipped back to shows
@@ -473,7 +473,7 @@ Item {
   // An entry's file and session links (an Attached file, a screenshot, a Herdr session), drawn under its words as
   // buttons the keyboard cursor stops on; a notice's are left in its words.
   function entryLinks(entry) {
-    if (!entry || entry.kind === "dispatcher" || Heading.participant(entry, user, rosterCards).kind === "event") return [];
+    if (!entry || entry.kind === "dispatcher" || Heading.participant(entry, user, clankerCards).kind === "event") return [];
     return entryRuns(entry.text ?? "").filter(r => r.kind === "link" && /^(file|herdr):/.test(r.target));
   }
   // Org inline runs (heading.mjs inlineRuns) as styled text, links clickable.
@@ -518,7 +518,7 @@ Item {
   property bool statePick: false
   property bool assignPick: false
   property int assignIndex: 0
-  // Item-by-item keyboard cursor inside the docket (title, Dialog entries, reply, Change rows & pills).
+  // Item-by-item keyboard cursor inside the sheet (title, Dialog entries, reply, Change rows & pills).
   property string lastDetailKey: ""
   property int cursorIndex: 0
   property int stateCursor: 0
@@ -528,7 +528,7 @@ Item {
   readonly property var stateOptions: KeyNav.taskStateOptions(page.detail, page.locked)
   readonly property var moveToStates: page.detail?.next ?? []
   function chooseState(state) {
-    if (state === "AUTO") { page.unfold(); page.openStub("handTo"); }
+    if (state === "AUTO") { page.unfold(); page.openField("handTo"); }
     else page.send({ action: "state", state: state });
   }
   readonly property var assignCandidates: {
@@ -556,7 +556,7 @@ Item {
     propCount: page.view === "task" && !page.reading ? page.props.length : 0,
     renamable: page.renamable,
     band: page.bandStops,
-    stubs: page.stubStops,
+    fields: page.fieldStops,
     viewParts: page.view === "task" ? page.stopParts : [],
     docFile: page.view === "task" && page.reading && page.docReply?.line !== undefined && page.doc !== null,
     retry: page.view === "task" && (page.reading ? page.docReply?.error !== undefined : page.org === null && (page.heading?.error ?? "") !== ""),
@@ -584,7 +584,7 @@ Item {
     (detail.emacs ?? "") !== "" && detail.emacs !== "null" ? "emacs" : "",
     terminalLink !== "" ? "herdr" : "",
   ].filter(x => x !== "")
-  readonly property var stubStops: [
+  readonly property var fieldStops: [
     page.orgState !== "" && page.assignable && page.assignCandidates.length > 0 ? "handTo" : "",
     page.editable ? "schedule" : "",
     page.editable ? "deadline" : "",
@@ -616,8 +616,8 @@ Item {
     if (open) for (const k of sectionKeys) o[k] = true;
     keepOpen(o);
   }
-  // A stub field opens in place of the fields: Assigned its panel, a date its picker.
-  function openStub(opens) {
+  // A field opens in place of the fields: Assigned its panel, a date its picker.
+  function openField(opens) {
     page.stateKeys = false;
     page.handoff = null;
     if (opens === "handTo") { page.picking = ""; page.assignOpen = true; page.assignPick = page.keyboardFocused && page.assignable && page.assignCandidates.length > 0; page.assignIndex = 0; }
@@ -897,7 +897,7 @@ Item {
   }
   // The state keys in place of the title (Jon, 2026-12-14: by the key that opens them, not down the page).
   property bool stateKeys: false
-  // Done & next (Jon, 2026-12-14): DONE, then the next open task on the shelf, or with none the
+  // Done & next (Jon, 2026-12-14): DONE, then the next open task on the taskbar, or with none the
   // sheet closes; a toast names what closed, with undo, which puts its state back. DONE from the state keys stays.
   property var doneFlash: null
   function showDone(was) { doneFlash = was; doneFlashTimer.restart(); }
@@ -983,7 +983,7 @@ Item {
       else page.follow(it.name === "emacs" ? "edit:" + page.detail.emacs : page.terminalLink);
       return;
     }
-    if (it.kind === "stub") { openStub(it.opens); return; }
+    if (it.kind === "field") { openField(it.opens); return; }
     if (it.kind === "session") { const l = page.strayLinks[it.index]; if (l) page.follow(l.target); return; }
     // On a heading Return folds or opens its section; on a checkbox, ticks it.
     if (it.kind === "row") {
@@ -1239,7 +1239,7 @@ Item {
     }
     if (t === "w" && page.editable) { page.handoff = null; page.picking = "schedule"; scrollToBottom(); return true; }
     if (t === "W" && page.editable) { page.handoff = null; page.picking = "deadline"; scrollToBottom(); return true; }
-    if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.handoff = null; page.unfold(); page.openStub("handTo"); return true; }
+    if (t === "A" && page.assignable && page.assignCandidates.length > 0) { page.handoff = null; page.unfold(); page.openField("handTo"); return true; }
     if (t === "+" && page.attachFiles()) return true;
     if (t === "R" && page.renamable && page.detail) { page.renaming = true; rename.text = page.detail.title; flick.contentY = 0; rename.focusField(); return true; }
     // Reading a document: the Editor has it at the same place, its own task's sheet, and straight back to this task.
@@ -1288,14 +1288,14 @@ Item {
     width: parent.width
     spacing: 0
 
-    // The slip: band, title and stamp, then its stub of who and when below the tear; folded, one line.
+    // The slip: band, title and stamp, then its fields of who and when below the tear; folded, one line.
     Item {
       id: ticket
       width: parent.width
       height: band.height + (!page.detail ? 0 : page.folded ? foldedLine.height : slip.implicitHeight)
       clip: true
       Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-      readonly property real corner: page.sheet && !page.sheet.full && !Theme.consoleLook ? 12.5 : 0
+      readonly property real corner: page.sheet && !page.sheet.full && !Theme.consoleStyle ? 12.5 : 0
       Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
       // Drag anywhere on the ticket, including the grip.
       DragHandler {
@@ -1315,7 +1315,7 @@ Item {
           onDoubleClicked: page.sheet.toggleSize()
         }
         Band {
-          id: docketBand
+          id: ticketBand
           height: parent.height
           middle: grip.width
           radius: ticket.corner
@@ -1326,7 +1326,7 @@ Item {
             rightPadding: 4
             objectName: "taskNumber"
             role: "number"
-            text: (Theme.consoleLook ? "" : "№ ") + (page.detail?.docket ?? "")
+            text: (Theme.consoleStyle ? "" : "№ ") + (page.detail?.ticketNo ?? "")
             color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
             StopMark { anchors.fill: parent; anchors.margins: -3; z: -1; shown: page.keyboardFocused && page.activeItemKey === "band:id" }
             MouseArea {
@@ -1343,7 +1343,7 @@ Item {
         TaskTool {
           id: grip
           objectName: "taskGrip"
-          x: docketBand.middleX
+          x: ticketBand.middleX
           anchors.verticalCenter: parent.verticalCenter
           width: 56
           label: "Minimize"
@@ -1456,7 +1456,7 @@ Item {
               width: parent.width
               role: "meta"
               elide: Text.ElideRight
-              text: (Theme.consoleLook ? "at " : "◷ ") + (page.org?.when?.label ?? "")
+              text: (Theme.consoleStyle ? "at " : "◷ ") + (page.org?.when?.label ?? "")
               color: Theme.surfaceInk
             }
           }
@@ -1525,23 +1525,23 @@ Item {
               ["Deadline", (page.detail?.deadlineLabel ?? "") !== "" ? page.detail.deadlineLabel : page.editable ? "set…" : "—"],
             ]
             delegate: Item {
-              id: stub
+              id: ticketField
               required property var modelData
               required property int index
               // Each opens what changes it: who to hand it to, or the calendar.
               readonly property string opens: ["handTo", "schedule", "deadline"][index]
               readonly property bool live: opens === "handTo" ? page.orgState !== "" && page.assignable && page.assignCandidates.length > 0 : page.editable
               width: (header.width - 24 - 16) / 3
-              height: stubCol.implicitHeight
-              StopMark { anchors.fill: parent; anchors.margins: -4; shown: page.keyboardFocused && page.activeItemKey === "stub:" + stub.opens }
+              height: fieldCol.implicitHeight
+              StopMark { anchors.fill: parent; anchors.margins: -4; shown: page.keyboardFocused && page.activeItemKey === "field:" + ticketField.opens }
               Column {
-                id: stubCol
+                id: fieldCol
                 width: parent.width
-                Words { role: "label"; text: (Theme.consoleLook ? stub.modelData[0].toLowerCase() : stub.modelData[0].toUpperCase()) + (stub.live && !Theme.consoleLook ? " ▾" : ""); color: Theme.surfaceMuted }
-                Words { visible: stub.index > 0; width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: stub.live && stubHover.containsMouse; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: stub.modelData[1] }
+                Words { role: "label"; text: (Theme.consoleStyle ? ticketField.modelData[0].toLowerCase() : ticketField.modelData[0].toUpperCase()) + (ticketField.live && !Theme.consoleStyle ? " ▾" : ""); color: Theme.surfaceMuted }
+                Words { visible: ticketField.index > 0; width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: ticketField.live && fieldHover.containsMouse; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: ticketField.modelData[1] }
                 // Assigned: the clanker it names, drawn, with its name and host; a dashed ring for nobody.
                 Row {
-                  visible: stub.index === 0
+                  visible: ticketField.index === 0
                   width: parent.width
                   spacing: 6
                   topPadding: 3
@@ -1553,18 +1553,18 @@ Item {
                   Column {
                     width: parent.width - 32
                     anchors.verticalCenter: parent.verticalCenter
-                    Words { width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: stub.live && stubHover.containsMouse; elide: Text.ElideRight; text: page.agent === "" ? "nobody" : page.agentName; color: page.agent === "" ? Theme.surfaceMuted : Theme.surfaceInk }
+                    Words { width: parent.width; role: "meta"; font.weight: Font.Bold; font.underline: ticketField.live && fieldHover.containsMouse; elide: Text.ElideRight; text: page.agent === "" ? "nobody" : page.agentName; color: page.agent === "" ? Theme.surfaceMuted : Theme.surfaceInk }
                     Words { visible: page.agent !== ""; width: parent.width; role: "meta"; elide: Text.ElideRight; text: page.host !== "" ? page.host : "any host"; color: Theme.surfaceMuted }
                   }
                 }
               }
               MouseArea {
-                id: stubHover
+                id: fieldHover
                 anchors.fill: parent
-                enabled: stub.index === 0 ? page.agent !== "" || stub.live : stub.live
+                enabled: ticketField.index === 0 ? page.agent !== "" || ticketField.live : ticketField.live
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: if (stub.index === 0) { page.assignOpen = true; page.stateKeys = false; } else page.openStub(stub.opens)
+                onClicked: if (ticketField.index === 0) { page.assignOpen = true; page.stateKeys = false; } else page.openField(ticketField.opens)
               }
             }
           }
@@ -1677,7 +1677,7 @@ Item {
             }
             PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
           }
-          Words { visible: page.assignable; role: "label"; text: Theme.consoleLook ? "assign to:" : "ASSIGN TO"; color: Theme.surfaceMuted }
+          Words { visible: page.assignable; role: "label"; text: Theme.consoleStyle ? "assign to:" : "ASSIGN TO"; color: Theme.surfaceMuted }
           // The roster as the crew draws it (Jon, 2026-12-14), the one it names picked.
           Grid {
             id: handTiles
@@ -1702,7 +1702,7 @@ Item {
             visible: page.assignable
             width: parent.width
             spacing: 5
-            Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleLook ? "harness:" : "HARNESS"; color: Theme.surfaceMuted }
+            Words { height: 26; verticalAlignment: Text.AlignVCenter; role: "label"; text: Theme.consoleStyle ? "harness:" : "HARNESS"; color: Theme.surfaceMuted }
             Repeater {
               model: page.assignable ? (page.dispatch?.agents ?? ["pi", "claude"]) : []
               delegate: Stamp {
@@ -1766,7 +1766,7 @@ Item {
       width: parent.width
       height: 42
       readonly property real cell: width / 5
-      readonly property real line: Theme.consoleLook ? 1 : 1.5
+      readonly property real line: Theme.consoleStyle ? 1 : 1.5
       Rectangle { anchors.fill: parent; color: Theme.surface }
       Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: tabRow.line; color: Theme.edge }
       Rectangle {
@@ -1778,8 +1778,8 @@ Item {
         color: Theme.paper
         border.color: Theme.edge
         border.width: tabRow.line
-        topLeftRadius: Theme.consoleLook ? 0 : 10
-        topRightRadius: Theme.consoleLook ? 0 : 10
+        topLeftRadius: Theme.consoleStyle ? 0 : 10
+        topRightRadius: Theme.consoleStyle ? 0 : 10
         Behavior on x { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         // Open at the bottom, into the view, and a little past it: on a screen with a fractional scale the edge and the
         // ticket would show through the last pixel as a line (Jon, 2026-12-14).
@@ -1801,7 +1801,7 @@ Item {
             Words {
               anchors.verticalCenter: parent.verticalCenter
               role: "button"
-              text: tab.modelData.id === "dialog" ? (Theme.consoleLook && tab.on ? "[sessions]" : "sessions") : (Theme.consoleLook && tab.on ? "[outline]" : "outline")
+              text: tab.modelData.id === "dialog" ? (Theme.consoleStyle && tab.on ? "[sessions]" : "sessions") : (Theme.consoleStyle && tab.on ? "[outline]" : "outline")
               color: tab.on ? Theme.pageInk : Theme.muted
             }
             // A question waiting is the floor's, as the boards count what needs the user.
@@ -1832,8 +1832,8 @@ Item {
         x: tabRow.cell * 2 + (tabRow.cell - width) / 2
         y: 3 + (parent.height - 6 - height) / 2
         width: 40; height: 40
-        readonly property color fill: Theme.consoleLook ? "#ffd36b" : Theme.dark ? "#ffc247" : "#f0ad00"
-        readonly property color edge: page.watched ? (Theme.consoleLook || Theme.dark ? fill : "#9a6a00") : starHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
+        readonly property color fill: Theme.consoleStyle ? "#ffd36b" : Theme.dark ? "#ffc247" : "#f0ad00"
+        readonly property color edge: page.watched ? (Theme.consoleStyle || Theme.dark ? fill : "#9a6a00") : starHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
         onEdgeChanged: starArt.requestPaint()
         Connections { target: page; function onWatchedChanged() { starArt.requestPaint(); } }
         Canvas {
@@ -1862,7 +1862,7 @@ Item {
       }
       BandLink { x: tabRow.cell * 4 + (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
     }
-    // What else holds the task, as the facts line has it, less what the stub shows.
+    // What else holds the task, as the facts line has it, less what the ticket shows.
     Words {
       readonly property var extra: (page.detail?.facts ?? "").split(" · ").filter(f => f.indexOf("waits on") === 0 || f.endsWith("review"))
       visible: extra.length > 0
@@ -2249,13 +2249,13 @@ Item {
                 Accessible.name: "Copy " + prop.modelData.name
                 Rectangle {
                   x: 7; y: 6; width: 11; height: 13
-                  radius: Theme.consoleLook ? 0 : 2
+                  radius: Theme.consoleStyle ? 0 : 2
                   color: "transparent"
                   border.color: copyHover.containsMouse ? Theme.pageInk : Theme.muted; border.width: 1.5
                 }
                 Rectangle {
                   x: 12; y: 11; width: 11; height: 13
-                  radius: Theme.consoleLook ? 0 : 2
+                  radius: Theme.consoleStyle ? 0 : 2
                   color: Theme.surface
                   border.color: copyHover.containsMouse ? Theme.pageInk : Theme.muted; border.width: 1.5
                 }
@@ -2274,7 +2274,7 @@ Item {
                 anchors.right: copyIcon.visible ? copyIcon.left : parent.right; anchors.rightMargin: copyIcon.visible ? 2 : 6
                 y: 4
                 role: "label"
-                text: prop.opened ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
+                text: prop.opened ? (Theme.consoleStyle ? "[less]" : "less ▴") : (Theme.consoleStyle ? "[more]" : "more ▾")
                 color: Theme.accent
                 MouseArea {
                   anchors.fill: parent; anchors.margins: -6
@@ -2309,7 +2309,7 @@ Item {
             width: parent.width - 20
             role: "meta"
             elide: Text.ElideMiddle
-            text: (sessionButton.modelData.target.startsWith("herdr:") ? (Theme.consoleLook ? "> " : "▸ ") : (Theme.consoleLook ? "# " : "▤ ")) + sessionButton.modelData.text
+            text: (sessionButton.modelData.target.startsWith("herdr:") ? (Theme.consoleStyle ? "> " : "▸ ") : (Theme.consoleStyle ? "# " : "▤ ")) + sessionButton.modelData.text
             color: Theme.pageInk
           }
           MouseArea { id: sessionArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.follow(sessionButton.modelData.target) }
@@ -2383,7 +2383,7 @@ Item {
         visible: page.view === "dialog" && page.earlierFold
         role: "label"
         topPadding: 4; bottomPadding: 4
-        text: (Theme.consoleLook ? (page.earlierOpen ? "[-] " : "[+] ") : (page.earlierOpen ? "▾ " : "▸ ")) + "earlier · " + page.earlier.length
+        text: (Theme.consoleStyle ? (page.earlierOpen ? "[-] " : "[+] ") : (page.earlierOpen ? "▾ " : "▸ ")) + "earlier · " + page.earlier.length
         color: earlierArea.containsMouse || selected ? Theme.accent : Theme.muted
         Accessible.role: Accessible.Button
         Accessible.name: "Earlier notes, " + page.earlier.length + (page.earlierOpen ? ", open" : ", folded")
@@ -2422,7 +2422,7 @@ Item {
         id: threadEarlier
         visible: page.view === "dialog" && page.thread !== null && page.threadView.hidden > 0
         role: "label"
-        text: (Theme.consoleLook ? "[" : "▴ ") + "show " + Math.min(40, page.threadView.hidden) + " earlier" + (Theme.consoleLook ? "]" : "")
+        text: (Theme.consoleStyle ? "[" : "▴ ") + "show " + Math.min(40, page.threadView.hidden) + " earlier" + (Theme.consoleStyle ? "]" : "")
         color: Theme.accent
         readonly property bool selected: page.keyboardFocused && page.activeItemKey === "more"
         onSelectedChanged: if (selected) page.ensureVisible(threadEarlier)
@@ -2600,7 +2600,7 @@ Item {
             topPadding: 2; bottomPadding: 2
             role: "meta"
             wrapMode: Text.Wrap
-            text: (row.opened ? (Theme.consoleLook ? "[-] " : "▾ ") : (Theme.consoleLook ? "[+] " : "▸ ")) + (row.modelData.live ? "working" : "worked") + " · " + row.modelData.text
+            text: (row.opened ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + (row.modelData.live ? "working" : "worked") + " · " + row.modelData.text
             color: workArea.containsMouse ? Theme.accent : Theme.muted
             MouseArea {
               id: workArea
@@ -2634,7 +2634,7 @@ Item {
                 width: row.width - 14
                 markdown: modelData.kind === "note"
                 role: modelData.kind === "note" ? "body" : "meta"
-                source: modelData.kind === "note" ? modelData.text : (Theme.consoleLook ? "> " : "∴ ") + modelData.text
+                source: modelData.kind === "note" ? modelData.text : (Theme.consoleStyle ? "> " : "∴ ") + modelData.text
                 color: Theme.muted
                 onLink: link => page.follow(link)
               }
@@ -2683,7 +2683,7 @@ Item {
           readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
           onSelectedChanged: if (selected) page.ensureVisible(liveRow)
           StopMark { anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: -6; shown: parent.selected }
-          text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleLook ? "[-] " : "▾ ") : (Theme.consoleLook ? "[+] " : "▸ ")) + page.live.count
+          text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + page.live.count
           MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
         }
         Repeater {
@@ -2696,7 +2696,7 @@ Item {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             color: Theme.muted
-            text: (modelData.kind === "note" ? "“" + modelData.text + "”" : (Theme.consoleLook ? "> " : "∴ ") + modelData.text)
+            text: (modelData.kind === "note" ? "“" + modelData.text + "”" : (Theme.consoleStyle ? "> " : "∴ ") + modelData.text)
           }
         }
       }
@@ -2782,7 +2782,7 @@ Item {
         canAttach: page.attach !== null
         selected: page.keyboardFocused && page.activeItemKey === "reply"
         onSelectedChanged: if (selected && page.view === "dialog" && !page.restoringScroll) flick.contentY = Math.max(0, flick.contentHeight - flick.height)
-        placeholder: (page.toSession ? (page.listener.working ? "queue a reply to " : "reply to ") + page.listener.who : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleLook ? "" : "…")
+        placeholder: (page.toSession ? (page.listener.working ? "queue a reply to " : "reply to ") + page.listener.who : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleStyle ? "" : "…")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
@@ -2807,7 +2807,7 @@ Item {
         busy: page.busy
         done: page.closable && page.orgState !== "DONE" ? (page.hasNext ? "done & next" : "done & close") : ""
         allOpen: page.allOpen
-        able: page.stubStops.concat(page.sectionKeys.length > 0 ? ["sections"] : [], page.hasNext ? ["previous", "next"] : [])
+        able: page.fieldStops.concat(page.sectionKeys.length > 0 ? ["sections"] : [], page.hasNext ? ["previous", "next"] : [])
         onTool: name => {
           if (name === "done") page.doneAndNext();
           else if (name === "previous" || name === "next") page.flip(name === "next" ? 1 : -1);
@@ -2817,7 +2817,7 @@ Item {
             const was = name === "handTo" ? page.assignOpen : page.picking === name;
             page.scrollToBottom();
             page.picking = "";
-            if (!was) page.openStub(name);
+            if (!was) page.openField(name);
           }
         }
       }
@@ -2872,7 +2872,7 @@ Item {
     anchors.right: flick.right; anchors.rightMargin: 14
     anchors.bottom: flick.bottom; anchors.bottomMargin: 12 + clear
     width: 40; height: 40
-    radius: Theme.consoleLook ? 4 : 20
+    radius: Theme.consoleStyle ? 4 : 20
     color: Theme.surface
     border.color: Theme.rule; border.width: 1
     Accessible.role: Accessible.Button
@@ -2943,13 +2943,13 @@ Item {
   // None in a sheet (backLabel ""), which closes the page itself.
   component BackLink: PressTab {
     visible: page.backLabel !== ""
-    text: (Theme.consoleLook ? "< " : "‹  ") + page.backLabel
+    text: (Theme.consoleStyle ? "< " : "‹  ") + page.backLabel
     kind: "quiet"
     small: true
     onClicked: page.back()
   }
 
-  // A link on the docket's band, Emacs or Herdr, drawn as the tab bar draws them; the console names it.
+  // A link on the ticket's band, Emacs or Herdr, drawn as the tab bar draws them; the console names it.
   component BandLink: Item {
     id: bandLink
     property string kind: "editor"
@@ -2958,12 +2958,12 @@ Item {
     // With nothing to open it stays in its place, faint (Jon, 2026-12-14), as on the phone.
     readonly property bool usable: link !== "" && link !== "null"
     opacity: usable ? 1 : 0.3
-    width: Theme.consoleLook ? label.implicitWidth + 6 : 26
+    width: Theme.consoleStyle ? label.implicitWidth + 6 : 26
     height: 26
     Rectangle { anchors.fill: parent; radius: 5; visible: linkHover.containsMouse; color: Qt.alpha(Theme.surfaceInk, 0.1) }
     StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "band:" + bandLink.name }
-    TabIcon { visible: !Theme.consoleLook; anchors.centerIn: parent; width: 18; height: 18; kind: bandLink.kind; ink: Theme.surfaceInk; paper: Theme.surface }
-    Words { id: label; visible: Theme.consoleLook; anchors.centerIn: parent; role: "number"; text: "[" + bandLink.name + "]" }
+    TabIcon { visible: !Theme.consoleStyle; anchors.centerIn: parent; width: 18; height: 18; kind: bandLink.kind; ink: Theme.surfaceInk; paper: Theme.surface }
+    Words { id: label; visible: Theme.consoleStyle; anchors.centerIn: parent; role: "number"; text: "[" + bandLink.name + "]" }
     MouseArea { id: linkHover; anchors.fill: parent; enabled: bandLink.usable; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.follow((bandLink.name === "emacs" ? "edit:" : "") + bandLink.link) }
   }
 
@@ -2983,21 +2983,21 @@ Item {
     function toggle() { page.toggleSingleEntry(entryKey !== "" ? entryKey : (entry?.key ?? ""), lead); }
     // Who signed it (heading.mjs participant): a roster clanker by name, a harness, or nobody in particular; and the
     // boards' handoff and resume notes, written in the user's name, read as the notices they are.
-    readonly property var person: Heading.participant(entry, page.user, page.rosterCards)
+    readonly property var person: Heading.participant(entry, page.user, page.clankerCards)
     readonly property string kind: person.kind === "event" ? "dispatcher" : (entry?.kind ?? "")
     readonly property bool mine: kind === "user"
     readonly property bool narration: kind === "dispatcher"
-    readonly property bool agentNote: kind === "agent" && !Theme.consoleLook
+    readonly property bool agentNote: kind === "agent" && !Theme.consoleStyle
     readonly property bool long: (entry?.text ?? "").length > 280
     readonly property string role: long || mine ? "body" : "lettering"
     // Whether the folded text ran past its lines, so there is more to open.
     readonly property bool more: foldedProbe.truncated
-    readonly property color noteInk: mine && !Theme.neon && !Theme.consoleLook ? Theme.noteInk : Theme.surfaceInk
+    readonly property color noteInk: mine && !Theme.neon && !Theme.consoleStyle ? Theme.noteInk : Theme.surfaceInk
     readonly property real cap: mine ? width * 0.86 : narration ? width : width - (agentNote ? 36 : 0)
     height: narration ? captionCol.implicitHeight : box.height + (agentNote ? 6 : 0) + 2
 
-    readonly property string captionText: (Theme.consoleLook ? "# " : (e.open ? "▾ " : "▸ ")) + (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + " — " + (e.open ? (e.entry?.text ?? "") : (e.entry?.text ?? "").replace(/\n+/g, " "))
-    Words { id: captionProbe; visible: false; width: e.width; role: "meta"; wrapMode: Text.Wrap; maximumLineCount: 3; text: (Theme.consoleLook ? "# " : "▸ ") + (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + " — " + (e.entry?.text ?? "").replace(/\n+/g, " ") }
+    readonly property string captionText: (Theme.consoleStyle ? "# " : (e.open ? "▾ " : "▸ ")) + (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + " — " + (e.open ? (e.entry?.text ?? "") : (e.entry?.text ?? "").replace(/\n+/g, " "))
+    Words { id: captionProbe; visible: false; width: e.width; role: "meta"; wrapMode: Text.Wrap; maximumLineCount: 3; text: (Theme.consoleStyle ? "# " : "▸ ") + (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + " — " + (e.entry?.text ?? "").replace(/\n+/g, " ") }
     Column {
       id: captionCol
       visible: e.narration
@@ -3017,7 +3017,7 @@ Item {
         visible: captionProbe.truncated
         anchors.right: parent.right
         role: "label"
-        text: e.open ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
+        text: e.open ? (Theme.consoleStyle ? "[less]" : "less ▴") : (Theme.consoleStyle ? "[more]" : "more ▾")
         color: Theme.muted
       }
     }
@@ -3053,8 +3053,8 @@ Item {
       Inked {
         anchors.fill: parent
         radius: e.kind === "june" ? 14 : 4
-        edge: e.selected || (e.lead && !e.mine) ? Theme.accent : e.mine ? (Theme.neon ? Theme.consoleUser : Theme.consoleLook ? Theme.edge : Theme.noteLine) : Theme.edge
-        fill: e.mine && !Theme.neon && !Theme.consoleLook ? Theme.noteFill : Theme.surface
+        edge: e.selected || (e.lead && !e.mine) ? Theme.accent : e.mine ? (Theme.neon ? Theme.consoleUser : Theme.consoleStyle ? Theme.edge : Theme.noteLine) : Theme.edge
+        fill: e.mine && !Theme.neon && !Theme.consoleStyle ? Theme.noteFill : Theme.surface
         lift: e.selected || (e.lead && !e.mine) ? 3 : 2
         lineWidth: e.selected || (e.lead && !e.mine) ? 2.5 : 2
       }
@@ -3076,7 +3076,7 @@ Item {
         x: 12; y: 9
         width: box.width - 24
         spacing: 2
-        Words { id: who; role: "label"; font.letterSpacing: Theme.type.number.spacing; text: (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + (Theme.consoleLook ? ":" : ""); color: e.mine && !Theme.neon && !Theme.consoleLook ? Theme.noteInk : Theme.surfaceMuted }
+        Words { id: who; role: "label"; font.letterSpacing: Theme.type.number.spacing; text: (e.entry?.who ?? "").toLowerCase() + ((e.entry?.at ?? "") !== "" ? " · " + e.entry.at : "") + (Theme.consoleStyle ? ":" : ""); color: e.mine && !Theme.neon && !Theme.consoleStyle ? Theme.noteInk : Theme.surfaceMuted }
         // Folded: one run of text, its points marked inline, its links (an Attached file) clickable as when open.
         Words {
           id: folded
@@ -3147,7 +3147,7 @@ Item {
                 width: parent.width - 20
                 role: "meta"
                 elide: Text.ElideMiddle
-                text: (modelData.target.startsWith("herdr:") ? (Theme.consoleLook ? "> " : "▸ ") : (Theme.consoleLook ? "# " : "▤ ")) + modelData.text
+                text: (modelData.target.startsWith("herdr:") ? (Theme.consoleStyle ? "> " : "▸ ") : (Theme.consoleStyle ? "# " : "▤ ")) + modelData.text
                 color: e.noteInk
               }
               MouseArea {
@@ -3162,7 +3162,7 @@ Item {
           visible: e.more
           anchors.right: parent.right
           role: "label"
-          text: e.open ? (Theme.consoleLook ? "[less]" : "less ▴") : (Theme.consoleLook ? "[more]" : "more ▾")
+          text: e.open ? (Theme.consoleStyle ? "[less]" : "less ▴") : (Theme.consoleStyle ? "[more]" : "more ▾")
           color: e.lead && !e.mine ? Theme.accent : Theme.surfaceMuted
         }
       }

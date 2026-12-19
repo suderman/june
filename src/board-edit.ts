@@ -13,7 +13,7 @@ import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
 import { OrgEditError, type OrgEngine } from "./org-worker.ts";
 import { TaskCommands } from "./task-commands.ts";
-import { findCard, impliedHost, readClankers } from "./roster.ts";
+import { findCard, impliedHost, readClankers } from "./clankers.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskEdit =

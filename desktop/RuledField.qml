@@ -15,18 +15,18 @@ Item {
   function focusField() { input.forceActiveFocus(); }
   function blurField() { input.focus = false; }
   width: parent ? parent.width : 0
-  implicitHeight: Theme.consoleLook ? 28 : caption.implicitHeight + 30
+  implicitHeight: Theme.consoleStyle ? 28 : caption.implicitHeight + 30
 
   Words {
     id: caption
-    visible: !Theme.consoleLook
+    visible: !Theme.consoleStyle
     role: "label"
     text: field.label.toUpperCase()
     color: Theme.surfaceMuted
   }
   Words {
     id: prompt
-    visible: Theme.consoleLook
+    visible: Theme.consoleStyle
     anchors.verticalCenter: input.verticalCenter
     role: "value"
     text: field.label.toLowerCase() + "> "
@@ -34,12 +34,12 @@ Item {
   }
   TextField {
     id: input
-    x: Theme.consoleLook ? prompt.implicitWidth : 0
-    y: Theme.consoleLook ? 0 : caption.implicitHeight + 2
+    x: Theme.consoleStyle ? prompt.implicitWidth : 0
+    y: Theme.consoleStyle ? 0 : caption.implicitHeight + 2
     width: field.width - x
     height: 28
     leftPadding: 0; rightPadding: 0; topPadding: 4; bottomPadding: 6
-    placeholderText: Theme.consoleLook ? (field.placeholder !== "" ? field.placeholder : "_") : field.placeholder
+    placeholderText: Theme.consoleStyle ? (field.placeholder !== "" ? field.placeholder : "_") : field.placeholder
     placeholderTextColor: Qt.alpha(Theme.surfaceMuted, 0.85)
     color: Theme.surfaceInk
     selectionColor: Qt.alpha(Theme.neon ? Theme.accent : Theme.edge, 0.3)
@@ -55,7 +55,7 @@ Item {
       }
     }
     background: Rectangle {
-      visible: !Theme.consoleLook
+      visible: !Theme.consoleStyle
       anchors.bottom: parent.bottom
       width: parent.width
       height: input.activeFocus ? 2 : 1.5

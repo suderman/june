@@ -30,7 +30,7 @@ Item {
     objectName: "cloneClanker"
     visible: cell.cloneable && (cellOver.hovered || cell.picked)
     anchors { top: parent.top; right: parent.right; margins: 4 }
-    width: 22; height: 22; radius: Theme.consoleLook ? 0 : 6
+    width: 22; height: 22; radius: Theme.consoleStyle ? 0 : 6
     color: cloneArea.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.14) : Qt.alpha(Theme.surfaceInk, 0.06)
     Accessible.role: Accessible.Button
     Accessible.name: "Clone " + (cell.clanker.name ?? "")

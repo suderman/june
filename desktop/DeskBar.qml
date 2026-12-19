@@ -1,7 +1,7 @@
 // The task sheet's bar on its desk tab, where the floor tab has its composer (Jon, 2026-12-14): as the editor's toolbar,
 // the sheet's own actions rather than words nobody needs there. They stay in reach while the ticket is folded: who has
 // the task, its dates, its sections all open or folded, the task before and after, and done & next. The phone's
-// DeskTools (Docket.kt) has the same.
+// DeskTools (TaskSheet.kt) has the same.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
@@ -20,7 +20,7 @@ Rectangle {
   signal tool(string name)
 
   height: Theme.barHeight
-  radius: Theme.consoleLook ? 6 : Theme.barHeight / 2
+  radius: Theme.consoleStyle ? 6 : Theme.barHeight / 2
   color: Theme.surface
   border.color: Theme.rule
   border.width: 1
@@ -63,7 +63,7 @@ Rectangle {
         required property var modelData
         objectName: modelData.name === "done" ? "taskDetailDone" : "deskTool_" + modelData.name
         width: row.size; height: row.size
-        radius: Theme.consoleLook ? 4 : width / 2
+        radius: Theme.consoleStyle ? 4 : width / 2
         enabled: bar.can(modelData.name)
         opacity: enabled ? 1 : 0.3
         readonly property bool filled: modelData.name === "done" && enabled

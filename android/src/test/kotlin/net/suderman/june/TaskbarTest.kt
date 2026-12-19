@@ -1,0 +1,117 @@
+package net.suderman.june
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class TaskbarTest {
+    @Test fun reopenInSavedOrderWithoutTakingFocusOrReopeningClosedTickets() {
+        var saved = ""
+        fun restart() = Taskbar(Nav(), saved) { saved = it }
+        val taskbar = restart()
+        taskbar.open("a", "floorTask")
+        taskbar.minimize()
+        taskbar.open("b", "deskTask")
+        taskbar.move(taskbar.current!!, -1)
+        taskbar.moved("a", "id:a")
+        taskbar.open("id:a", "terminalTask")
+        val restored = restart()
+        assertNull(restored.active)
+        assertEquals(listOf("b", "id:a"), restored.tickets.map { it.key })
+        assertEquals(listOf("deskTask", "terminalTask"), restored.tickets.map { it.source })
+        restored.dismiss(restored.tickets.first())
+        assertEquals("id:a", restart().tickets.single().key)
+        restored.dismiss(restored.tickets.single())
+        assertTrue(restart().tickets.isEmpty())
+    }
+
+    @Test fun skipDamagedAndDuplicateSavedTickets() {
+        assertTrue(Taskbar(Nav(), "broken").tickets.isEmpty())
+        val saved = """[null,["","deskTask"],["a","invalid"],["a","deskTask"],["a","floorTask"]]"""
+        assertEquals("deskTask", Taskbar(Nav(), saved).tickets.single().source)
+    }
+
+    @Test fun addMinimizedKeepsFocusSplitAndOrder() {
+        var saved = ""
+        val taskbar = Taskbar(Nav()) { saved = it }
+        taskbar.addMinimized("first", "floorTask")
+        assertNull(taskbar.active)
+        assertEquals(0f, taskbar.top)
+        taskbar.open("first", "floorTask")
+        taskbar.resize(0.6f)
+        val current = taskbar.current
+        taskbar.addMinimized("second", "deskTask")
+        taskbar.addMinimized("first", "deskTask")
+        assertSame(current, taskbar.current)
+        assertEquals("floorTask", taskbar.source)
+        assertEquals(0.6f, taskbar.top)
+        assertEquals(listOf("first", "second"), Taskbar(Nav(), saved).tickets.map { it.key })
+    }
+
+    @Test fun partialSheetStaysAcrossTabsAndRestoresItsHeader() {
+        val taskbar = Taskbar(Nav())
+        taskbar.resize(0.5f)
+        taskbar.open("new", "deskTask")
+        val ticket = taskbar.current!!
+        assertTrue(ticket.tabs.fold.startCompact)
+        taskbar.leavePage()
+        assertSame(ticket, taskbar.current)
+        taskbar.resize(0f)
+        assertFalse(ticket.tabs.fold.startCompact)
+        taskbar.leavePage()
+        assertNull(taskbar.active)
+        assertSame(ticket, taskbar.tickets.single())
+        taskbar.open("new", "floorTask")
+        assertSame(ticket, taskbar.current)
+    }
+
+    @Test fun gatheringAndReturningFromOtherTabs() {
+        val nav = Nav()
+        val taskbar = Taskbar(nav)
+        taskbar.open("a", "floorTask")
+        val a = taskbar.current!!
+        nav.parts["floorTaskView"] = "task"
+        nav.parts["floorTaskDocs"] = "notes"
+        taskbar.resize(0.27f)
+        taskbar.open("b", "deskTask")
+        assertEquals(listOf("a", "b"), taskbar.tickets.map { it.key })
+        val b = taskbar.current!!
+        assertEquals(mapOf("deskTask" to "b"), nav.parts.toMap())
+        taskbar.minimize()
+        assertTrue(nav.parts.isEmpty())
+        assertSame(b, taskbar.returning)
+        assertEquals(listOf(a, b), taskbar.tickets.toList())
+        taskbar.open("a", "terminalTask")
+        taskbar.returned(b)
+        assertNull(taskbar.returning)
+        assertSame(a, taskbar.current)
+        assertEquals("task", nav.parts["terminalTaskView"])
+        assertEquals("notes", nav.parts["terminalTaskDocs"])
+        assertEquals(0.27f, taskbar.top, 0.001f)
+        taskbar.move(a, 1)
+        assertSame(a, taskbar.tickets.last())
+        assertTrue(taskbar.cycle(1))
+        assertEquals("b", taskbar.active)
+        taskbar.dismiss(a)
+        assertEquals("b", taskbar.active)
+        taskbar.moved("b", "id:b")
+        assertEquals("id:b", taskbar.active)
+        taskbar.dismiss(taskbar.current!!)
+        assertTrue(taskbar.tickets.isEmpty())
+        assertTrue(nav.parts.isEmpty())
+        assertNull(taskbar.returning)
+    }
+
+    @Test fun reorderPreservesActiveTicketAndMinimizingKeepsItsSlot() {
+        val taskbar = Taskbar(Nav())
+        for (key in listOf("a", "b", "c")) taskbar.open(key, "deskTask")
+        val active = taskbar.current!!
+        taskbar.move(active, -2)
+        assertSame(active, taskbar.current)
+        taskbar.minimize()
+        assertEquals(listOf("c", "a", "b"), taskbar.tickets.map { it.key })
+        taskbar.returned(active)
+        assertNull(taskbar.returning)
+        taskbar.open("c", "deskTask")
+        assertSame(active, taskbar.tickets.first())
+    }
+}

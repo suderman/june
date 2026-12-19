@@ -1,6 +1,6 @@
 // The task sheet's bar while its desk reads a linked document (Jon, 2026-12-14), in DeskBar's place and look: back one
 // level, named by what is there; then the document's sections all open or folded, its own task's sheet when it is one,
-// the same document in the Editor, and straight back to the task from deeper in. The phone's DocTools (Docket.kt) has
+// the same document in the Editor, and straight back to the task from deeper in. The phone's DocTools (TaskSheet.kt) has
 // the same.
 import QtQuick
 import QtQuick.Controls
@@ -19,7 +19,7 @@ Rectangle {
   signal tool(string name)
 
   height: Theme.barHeight
-  radius: Theme.consoleLook ? 6 : Theme.barHeight / 2
+  radius: Theme.consoleStyle ? 6 : Theme.barHeight / 2
   color: Theme.surface
   border.color: Theme.rule
   border.width: 1
@@ -54,7 +54,7 @@ Rectangle {
     objectName: "docBack"
     anchors { left: parent.left; right: row.left; verticalCenter: parent.verticalCenter; leftMargin: 6; rightMargin: 6 }
     height: 34
-    radius: Theme.consoleLook ? 4 : height / 2
+    radius: Theme.consoleStyle ? 4 : height / 2
     color: backArea.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.1) : "transparent"
     Glyph { id: arrow; x: 5; anchors.verticalCenter: parent.verticalCenter; d: "M20 12H4M11 5l-7 7 7 7" }
     Words {
@@ -84,7 +84,7 @@ Rectangle {
         // A tool that has no use here takes no room; the Editor and the sections keep their place, dimmed.
         visible: bar.can(modelData.name) || modelData.name === "editor" || modelData.name === "sections"
         width: 34; height: 34
-        radius: Theme.consoleLook ? 4 : width / 2
+        radius: Theme.consoleStyle ? 4 : width / 2
         readonly property bool able: bar.can(modelData.name)
         opacity: able ? 1 : 0.3
         color: able && area.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.1) : "transparent"

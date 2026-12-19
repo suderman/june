@@ -79,7 +79,7 @@ export function shouldPopReply({ overlayShown, windowVisible, windowFocused, liv
 
 /**
  * Deterministic positive integer hash for a working clanker's key, so each bot keeps its own patrol rhythm without
- * syncing up or resetting when other bots join or leave the shelf.
+ * syncing up or resetting when other bots join or leave the patrol.
  */
 export function patrolSeed(key) {
 	const s = String(key ?? "");
@@ -99,7 +99,7 @@ function patrolRand(seed, step) {
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-/** Starting X along a track of `trackWidth` for a bot of `botWidth`, spread across the shelf by key. */
+/** Starting X along a track of `trackWidth` for a bot of `botWidth`, spread across the track by key. */
 export function patrolStartX(key, trackWidth, botWidth) {
 	const span = Math.max(0, Number(trackWidth) - Number(botWidth));
 	if (span <= 0) return 0;
@@ -107,7 +107,7 @@ export function patrolStartX(key, trackWidth, botWidth) {
 }
 
 /**
- * Next leg of a clanker's busy shelf patrol: picks a fresh destination across the track (preferring the opposite side
+ * Next leg of a clanker's busy patrol: picks a fresh destination across the track (preferring the opposite side
  * so it travels back and forth), travel duration in ms proportional to distance, facing direction (-1 or 1), and a
  * brief inspection pause after arriving.
  */
@@ -119,7 +119,7 @@ export function nextPatrolStep(key, currentX, trackWidth, botWidth, step) {
 	const r1 = patrolRand(seed, step * 3 + 1);
 	const r2 = patrolRand(seed, step * 3 + 2);
 	const r3 = patrolRand(seed, step * 3 + 3);
-	// Prefer crossing toward the side with more room so bots roam the whole shelf instead of pacing one corner.
+	// Prefer crossing toward the side with more room so bots roam the whole track instead of pacing one corner.
 	const goRight = cur < span * 0.25 ? true : cur > span * 0.75 ? false : r1 >= 0.5;
 	const minHop = Math.min(span * 0.65, Math.max(70, span * 0.22));
 	const room = goRight ? span - cur : cur;

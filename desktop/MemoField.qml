@@ -16,11 +16,11 @@ Item {
   width: parent ? parent.width : 0
   implicitHeight: Math.max(lines * Theme.type.body.line + 20, area.implicitHeight + 4)
 
-  Inked { anchors.fill: parent; radius: 4; lift: Theme.consoleLook ? 0 : 2; edge: memo.selected ? Theme.accent : Theme.edge; lineWidth: memo.selected ? 2.5 : (Theme.neon ? 1.5 : 1.75) }
+  Inked { anchors.fill: parent; radius: 4; lift: Theme.consoleStyle ? 0 : 2; edge: memo.selected ? Theme.accent : Theme.edge; lineWidth: memo.selected ? 2.5 : (Theme.neon ? 1.5 : 1.75) }
   Canvas {
     id: ruling
     anchors.fill: parent
-    visible: !Theme.consoleLook
+    visible: !Theme.consoleStyle
     onPaint: {
       const ctx = getContext("2d");
       ctx.reset();
@@ -37,7 +37,7 @@ Item {
     onWidthChanged: requestPaint()
   }
   Words {
-    visible: Theme.consoleLook
+    visible: Theme.consoleStyle
     x: 8; y: 9
     role: "body"
     text: ">"
@@ -46,7 +46,7 @@ Item {
   TextArea {
     id: area
     anchors.fill: parent
-    leftPadding: Theme.consoleLook ? 22 : 26
+    leftPadding: Theme.consoleStyle ? 22 : 26
     rightPadding: 10; topPadding: 9; bottomPadding: 9
     wrapMode: TextEdit.Wrap
     placeholderText: memo.placeholder

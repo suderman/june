@@ -71,8 +71,8 @@ import { Boards } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { monthArchives, shelvedTasks } from "./archived.ts";
 import { answerDialog } from "./answer.ts";
-import { editClanker } from "./roster.ts";
-import { deploy } from "./deploy.ts";
+import { editClanker } from "./clankers.ts";
+import { startAgent } from "./start.ts";
 import { type DocumentRead, documentFile, fromHome } from "./document.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors, fileLink, idLink } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
@@ -207,7 +207,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			createOrgExtension(config, org),
 			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created),
 			createHerdrExtension(config, herdr),
-			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onDeployed: () => void boards?.agents(0).catch(() => {}) }),
+			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onStarted: () => void boards?.agents(0).catch(() => {}) }),
 			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created, watcher)] : []),
 		];
 		const situation = createSituation({ config: config.situation, env: { ...(options.env ?? process.env), ...options.secrets }, log });
@@ -579,7 +579,7 @@ type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: stri
 /** The sky a view sends with its state, and how it learns of a change. */
 type SkySource = Pick<Situation, "sky" | "onSky">;
 /** The boards' revisions a view sends with its state, and their contents for the requests. */
-type BoardSource = Pick<Boards, "revisions" | "onChange" | "agenda" | "agents" | "seen" | "subscribe" | "refresh" | "refreshRoster" | "watchAgenda" | "herdr">;
+type BoardSource = Pick<Boards, "revisions" | "onChange" | "agenda" | "agents" | "seen" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr">;
 /** How many followed tasks are still going, and how a view learns of a change. */
 export type FollowSource = { following(): number; follows(): Followed[]; onFollowing(listener: () => void): () => void; refresh?(): Promise<void> };
 
@@ -923,7 +923,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				return send({ type: "watch", requestId: request.requestId, key: request.key, on: request.on });
 			}
 			case "deploy": {
-				const done = await deploy(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });
+				const done = await startAgent(scope.boards.herdr, scope.dataDir, { host: request.host, harness: request.harness, clanker: request.clanker, dir: request.dir });
 				scope.log.info("deploy", { host: done.host, terminal: done.terminal, clanker: request.clanker ?? "", harness: request.harness ?? "", existing: done.existing === true, device: device ?? "socket" });
 				// The boards show it working soon after, rather than at the next look.
 				void scope.boards.agents(0).catch(() => {});
@@ -960,7 +960,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				if (!request.edit || typeof request.edit.action !== "string") throw new Error("roster needs an edit");
 				const { slug } = editClanker(scope.dataDir, request.edit);
 				scope.log.info("roster_edit", { action: request.edit.action, slug: slug ?? "", device: device ?? "socket" });
-				await scope.boards.refreshRoster();
+				await scope.boards.refreshClankers();
 				return send({ type: "roster", requestId: request.requestId, ...(slug ? { slug } : {}) });
 			}
 			case "hide": {

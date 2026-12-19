@@ -1,4 +1,4 @@
-// One printed row of a docket or card: a LABEL column, then its value or controls (the item's children), ruled off
+// One printed row of a ticket or card: a LABEL column, then its value or controls (the item's children), ruled off
 // below unless LAST. With `clickable` the whole row is a button with a chevron.
 import QtQuick
 
@@ -29,7 +29,7 @@ Item {
     width: row.labelWidth
     anchors.verticalCenter: parent.verticalCenter
     role: "label"
-    text: Theme.consoleLook ? row.label.toLowerCase() : row.label.toUpperCase()
+    text: Theme.consoleStyle ? row.label.toLowerCase() : row.label.toUpperCase()
     color: Theme.surfaceMuted
   }
   Item {

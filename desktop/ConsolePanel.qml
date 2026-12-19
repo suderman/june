@@ -1,6 +1,6 @@
-// One exchange in the console look: the panel's lines (console.mjs) in a terminal style, prefix and words on one line,
+// One exchange in the console style: the panel's lines (console.mjs) in a terminal style, prefix and words on one line,
 // selectable for copying. While she works in the newest panel, a quiet status line says what she is doing. See "The
-// console look" in docs/interfaces.org.
+// console style" in docs/interfaces.org.
 import QtQuick
 import QtQuick.Controls as Controls
 import "console.mjs" as Console

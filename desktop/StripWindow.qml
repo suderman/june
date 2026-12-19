@@ -493,7 +493,7 @@ FloatingWindow {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.leftMargin: 16
-      anchors.topMargin: 16 + windowTasks.shelfHeight
+      anchors.topMargin: 16 + windowTasks.taskbarHeight
       anchors.rightMargin: 16
       linked: win.shell.linked
       refusals: win.shell.refusals
@@ -575,10 +575,10 @@ FloatingWindow {
       anchors.bottomMargin: 8
       view: win.shell.agentsView
       request: win.shell.agentsRequest
-    rosterNotice: win.shell.rosterNotice
-    onRosterEdit: edit => win.shell.editRoster(edit)
-      deployNotice: win.shell.deployNotice
-      onDeploy: request => win.shell.deploy(request)
+    clankerNotice: win.shell.clankerNotice
+    onClankerEdit: edit => win.shell.editClankerCard(edit)
+      startNotice: win.shell.startNotice
+      onStart: request => win.shell.startAgent(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
       canAnswer: win.shell.answerSupported
       onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
@@ -809,16 +809,16 @@ FloatingWindow {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.right: column.left
-    anchors.topMargin: 16 + windowTasks.shelfHeight
+    anchors.topMargin: 16 + windowTasks.taskbarHeight
     anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.rightMargin: win.layout.gap - 16
     width: win.layout.side
     view: win.shell.agentsView
       request: win.shell.agentsRequest
-    rosterNotice: win.shell.rosterNotice
-    onRosterEdit: edit => win.shell.editRoster(edit)
-      deployNotice: win.shell.deployNotice
-      onDeploy: request => win.shell.deploy(request)
+    clankerNotice: win.shell.clankerNotice
+    onClankerEdit: edit => win.shell.editClankerCard(edit)
+      startNotice: win.shell.startNotice
+      onStart: request => win.shell.startAgent(request)
       onVisit: (host, terminal) => win.shell.visitSession(host, terminal, "", true)
       canAnswer: win.shell.answerSupported
       onAnswer: (request, answer) => win.shell.answerDialog(request, answer)
@@ -839,7 +839,7 @@ FloatingWindow {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.left: column.right
-    anchors.topMargin: 16 + windowTasks.shelfHeight
+    anchors.topMargin: 16 + windowTasks.taskbarHeight
     anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.leftMargin: win.layout.gap - 16
     width: win.layout.side
@@ -950,7 +950,7 @@ FloatingWindow {
     workspace: windowTasks
     id: windowTerminal
     anchors.fill: parent
-    anchors.topMargin: windowTasks.shelfHeight
+    anchors.topMargin: windowTasks.taskbarHeight
     anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin)
     docked: true
     url: win.shell.url
@@ -981,7 +981,7 @@ FloatingWindow {
     id: windowEditor
     editor: true
     anchors.fill: parent
-    anchors.topMargin: windowTasks.shelfHeight
+    anchors.topMargin: windowTasks.taskbarHeight
     anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin)
     docked: true
     url: win.shell.url

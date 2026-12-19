@@ -7,8 +7,8 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** The strip's colours and faces, as desktop/Theme.qml has them for the comic look in light. */
-object Look {
+/** The strip's colours and faces, as desktop/Theme.qml has them for the comic style in light. */
+object Style {
     val ink = Color(0xFF1B1A1F)
     val paper = Color(0xFFF6F1E7)
     val balloon = Color(0xFFFFFCF5)
@@ -47,7 +47,7 @@ object Look {
     /**
      * The page around the strip and the console's colours, by look and scheme, as Theme.qml's pick() has them: the
      * comic's light (paper) and dark (neon; the strip's panels stay printed in either), the console's dark and light.
-     * SURFACE is a docket's or card's stock and SURFACEINK and SURFACEMUTED the text on it; LINE draws its edge, RULE
+     * SURFACE is a ticket's or card's stock and SURFACEINK and SURFACEMUTED the text on it; LINE draws its edge, RULE
      * its ruled lines, SHADOW its hard offset shadow (paper) or glow (neon). TONES gives each state its meaning colour. The tones pass 4.5:1 on SURFACE.
      */
     data class Palette(
@@ -60,12 +60,12 @@ object Look {
         // The transport keys' colours (desktop Theme.qml keyTones), "" for the asterisk of no state.
         val keyTones: Map<String, Color> = emptyMap(),
         // Comic strip balloons and elements: light printed paper by default, inverted/darkened in late night neon.
-        val balloon: Color = Look.balloon, val balloonInk: Color = Look.ink, val balloonLine: Color = Look.ink,
-        val balloonHighlight: Color = Look.highlight, val thoughtInk: Color = Look.thoughtInk, val codeFill: Color = Look.cardFill,
-        val noteFill: Color = Look.noteFill, val noteLine: Color = Look.noteLine, val noteInk: Color = Look.noteInk,
-        val chipFill: Color = Look.chipFill, val chipLine: Color = Color(0xFFB0A4D8), val chipInk: Color = Look.chipInk,
-        val burstFill: Color = Look.burstFill, val burstLine: Color = Look.ink, val burstInk: Color = Look.ink,
-        val fileCardFill: Color = Color(0xFFFBF8F1), val fileCardLine: Color = Look.ink, val fileCardPage: Color = Color.White,
+        val balloon: Color = Style.balloon, val balloonInk: Color = Style.ink, val balloonLine: Color = Style.ink,
+        val balloonHighlight: Color = Style.highlight, val thoughtInk: Color = Style.thoughtInk, val codeFill: Color = Style.cardFill,
+        val noteFill: Color = Style.noteFill, val noteLine: Color = Style.noteLine, val noteInk: Color = Style.noteInk,
+        val chipFill: Color = Style.chipFill, val chipLine: Color = Color(0xFFB0A4D8), val chipInk: Color = Style.chipInk,
+        val burstFill: Color = Style.burstFill, val burstLine: Color = Style.ink, val burstInk: Color = Style.ink,
+        val fileCardFill: Color = Color(0xFFFBF8F1), val fileCardLine: Color = Style.ink, val fileCardPage: Color = Color.White,
     ) {
         val console get() = kind == Kind.Console
         val neon get() = kind == Kind.Neon
@@ -136,7 +136,7 @@ object Look {
         private val cap = if (console) mono else caption
         /** The board's name over its rule. */
         val masthead = if (console) style(mono, 20f, 26f, FontWeight.Bold) else style(display, 26f, 32f, FontWeight.Normal)
-        /** A docket's title, a card's name on its own page. */
+        /** A ticket's title, a card's name on its own page. */
         val title = style(cap, if (console) 17f else 20f, if (console) 23f else 26f, FontWeight.Bold)
         /** A clanker's name on its card. */
         val name = if (console) style(mono, 16f, 21f, FontWeight.Bold) else style(display, 18f, 23f, FontWeight.Normal)
@@ -155,8 +155,8 @@ object Look {
         /** Plain reading text, for long Dialog entries and notes. */
         val body = style(cap, 14f, 20f)
         /** June's and the agents' hand lettering. */
-        val lettering = if (console) style(mono, 14f, 20f) else style(Look.lettering, 15f, 20.5f)
-        /** Docket and service numbers. */
+        val lettering = if (console) style(mono, 14f, 20f) else style(Style.lettering, 15f, 20.5f)
+        /** Ticket and service numbers. */
         val number = style(mono, 12f, 16f, FontWeight.Bold, 0.5f)
     }
 

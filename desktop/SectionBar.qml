@@ -19,7 +19,7 @@ Rectangle {
 
   // The compose bar's height, fill and line, so the bottom bars line up across the columns as on the phone.
   implicitHeight: Theme.barHeight
-  radius: Theme.consoleLook ? 0 : height / 2
+  radius: Theme.consoleStyle ? 0 : height / 2
   color: Theme.surface
   border.color: Theme.rule
   border.width: 1
@@ -31,7 +31,7 @@ Rectangle {
     y: 4
     width: bar.cell
     height: bar.height - 8
-    radius: Theme.consoleLook ? 0 : height / 2
+    radius: Theme.consoleStyle ? 0 : height / 2
     color: Theme.pageInk
     Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
   }
@@ -61,7 +61,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             role: "button"
             font.pixelSize: Math.round(spec.size * bar.fit)
-            text: Theme.consoleLook && cellItem.on ? "[" + cellItem.modelData.label + "]" : cellItem.modelData.label
+            text: Theme.consoleStyle && cellItem.on ? "[" + cellItem.modelData.label + "]" : cellItem.modelData.label
             color: cellItem.on ? Theme.paper : (hover.hovered ? Theme.pageInk : Theme.muted)
           }
           // What needs the user, after the name, as the tab bar counts it.

@@ -71,7 +71,7 @@ internal class Ticket(key: String, var source: String, var from: String) {
     }
 }
 
-internal class TaskShelf(private val nav: Nav, saved: String = "", private val save: (String) -> Unit = {}) {
+internal class Taskbar(private val nav: Nav, saved: String = "", private val save: (String) -> Unit = {}) {
     private val sources = listOf("floorTask", "deskTask", "terminalTask")
     val tickets = mutableStateListOf<Ticket>()
     // One fractional split for the whole workspace, including newly opened tasks.
@@ -235,31 +235,31 @@ internal class TaskShelf(private val nav: Nav, saved: String = "", private val s
     }
 }
 
-internal val LocalTaskShelf = staticCompositionLocalOf<TaskShelf> { error("Task shelf missing") }
-internal val ShelfHeight = 56.dp
+internal val LocalTaskbar = staticCompositionLocalOf<Taskbar> { error("Taskbar missing") }
+internal val TaskbarHeight = 56.dp
 
 // Observe the original touch. Leave gestures to the board.
-internal fun Modifier.sheetOrigin(shelf: TaskShelf) = pointerInput(shelf) {
+internal fun Modifier.sheetOrigin(taskbar: Taskbar) = pointerInput(taskbar) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        shelf.lastPress = down.position
-        shelf.pressedAt = down.uptimeMillis
+        taskbar.lastPress = down.position
+        taskbar.pressedAt = down.uptimeMillis
     }
 }
 
 @Composable
-internal fun ShelfButton(label: String, glyph: String, action: () -> Unit) {
+internal fun TaskbarButton(label: String, glyph: String, action: () -> Unit) {
     Box(Modifier.size(48.dp).semantics { contentDescription = label }.clickable(onClick = action), contentAlignment = Alignment.Center) {
         Text(glyph, style = LocalPalette.current.type.button.copy(color = LocalPalette.current.pageInk))
     }
 }
 
 @Composable
-private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, vertical: Boolean, modifier: Modifier, dismiss: () -> Unit) {
+private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, vertical: Boolean, modifier: Modifier, dismiss: () -> Unit) {
     val p = LocalPalette.current
     val task = link.task(ticket.key)
     val state = task?.optString("state").orEmpty()
-    val active = shelf.current === ticket
+    val active = taskbar.current === ticket
     val edge by animateColorAsState(if (active) p.accent else p.rule, tween(100), label = "Task outline")
     val fill by animateColorAsState(if (active) p.accent.copy(alpha = 0.12f) else p.surface, tween(100), label = "Task fill")
     Row(
@@ -276,23 +276,23 @@ private fun ShelfItem(link: Link, shelf: TaskShelf, ticket: Ticket, vertical: Bo
         Row(Modifier.weight(1f).height(48.dp).semantics {
             selected = active
             customActions = buildList {
-                if (shelf.tickets.firstOrNull() !== ticket) add(CustomAccessibilityAction("Move earlier") { shelf.move(ticket, -1); true })
-                if (shelf.tickets.lastOrNull() !== ticket) add(CustomAccessibilityAction("Move later") { shelf.move(ticket, 1); true })
+                if (taskbar.tickets.firstOrNull() !== ticket) add(CustomAccessibilityAction("Move earlier") { taskbar.move(ticket, -1); true })
+                if (taskbar.tickets.lastOrNull() !== ticket) add(CustomAccessibilityAction("Move later") { taskbar.move(ticket, 1); true })
             }
         }.clickable {
-            if (active && !vertical) shelf.minimize() else shelf.open(ticket.key, ticket.source)
+            if (active && !vertical) taskbar.minimize() else taskbar.open(ticket.key, ticket.source)
         }.padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StateKey(state)
             Text(task?.optString("title") ?: "Task unavailable", style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        ShelfButton("Dismiss", "×", dismiss)
+        TaskbarButton("Dismiss", "×", dismiss)
     }
 }
 
 // Track the finger in list coordinates so moving a keyed row never resets the gesture.
 @Composable
-private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertical: Boolean, modifier: Modifier, dismiss: (Ticket) -> Unit) {
+private fun TaskbarList(link: Link, taskbar: Taskbar, state: LazyListState, vertical: Boolean, modifier: Modifier, dismiss: (Ticket) -> Unit) {
     val haptic = LocalHapticFeedback.current
     var held by remember(vertical) { mutableStateOf<Ticket?>(null) }
     var center by remember { mutableFloatStateOf(0f) }
@@ -300,11 +300,11 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
     fun reorder() {
         val item = held ?: return
         val target = state.layoutInfo.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - center) } ?: return
-        val index = shelf.tickets.indexOf(item)
+        val index = taskbar.tickets.indexOf(item)
         if (index < 0 || index == target.index) return
         val first = state.firstVisibleItemIndex
         val offset = state.firstVisibleItemScrollOffset
-        shelf.move(item, target.index - index)
+        taskbar.move(item, target.index - index)
         // Keep the viewport fixed even when the first visible item changes places.
         state.requestScrollToItem(first, offset)
     }
@@ -315,7 +315,7 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
             val info = state.layoutInfo.visibleItemsInfo.firstOrNull {
                 press.position.axis() in it.offset.toFloat()..(it.offset + it.size).toFloat()
             } ?: return@awaitEachGesture
-            held = shelf.tickets.getOrNull(info.index) ?: return@awaitEachGesture
+            held = taskbar.tickets.getOrNull(info.index) ?: return@awaitEachGesture
             center = info.offset + info.size / 2f
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             try {
@@ -347,7 +347,7 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
         }
     }
     val rows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        items(shelf.tickets, key = { it.key }) { item ->
+        items(taskbar.tickets, key = { it.key }) { item ->
             val moving = held === item
             val placement = if (!moving) Modifier.animateItem(fadeInSpec = tween(110), placementSpec = tween(125), fadeOutSpec = null) else Modifier.zIndex(1f).graphicsLayer {
                 val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.key }
@@ -355,7 +355,7 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
                 if (vertical) translationY = delta else translationX = delta
                 alpha = 0.86f
             }
-            ShelfItem(link, shelf, item, vertical, placement) { dismiss(item) }
+            TaskbarItem(link, taskbar, item, vertical, placement) { dismiss(item) }
         }
     }
     if (vertical) LazyColumn(drag.heightIn(max = 440.dp), state, verticalArrangement = Arrangement.spacedBy(4.dp), content = rows)
@@ -364,11 +364,11 @@ private fun ShelfList(link: Link, shelf: TaskShelf, state: LazyListState, vertic
 
 // The start point decides which gesture owns the drag. Leave taps, vertical
 // scrolling and the bottom bar alone, even when the sheet is partially open.
-private fun Modifier.taskSwipe(shelf: TaskShelf, swipe: BarSwipe) = pointerInput(shelf, swipe) {
+private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe) = pointerInput(taskbar, swipe) {
     val threshold = 52.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (down.position.y >= size.height / 2f || shelf.tickets.size < 2) return@awaitEachGesture
+        if (down.position.y >= size.height / 2f || taskbar.tickets.size < 2) return@awaitEachGesture
         var horizontal = false
         try {
             while (true) {
@@ -385,7 +385,7 @@ private fun Modifier.taskSwipe(shelf: TaskShelf, swipe: BarSwipe) = pointerInput
                     swipe.dragTo(delta.x, size.width.toFloat())
                 }
                 if (!change.pressed) {
-                    if (horizontal && shelf.finishSwipe(delta.x, delta.y, threshold)) swipe.turn(shelf.direction)
+                    if (horizontal && taskbar.finishSwipe(delta.x, delta.y, threshold)) swipe.turn(taskbar.direction)
                     break
                 }
             }
@@ -403,20 +403,20 @@ internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chi
 }
 
 @Composable
-internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf: TaskShelf, shelfSpace: Dp) {
+internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp) {
     val p = LocalPalette.current
     val saved = rememberSaveableStateHolder()
     val strip = rememberLazyListState()
     val swipe = rememberBarSwipe()
     val overview = rememberLazyListState()
-    val active = shelf.active
-    val ticket = shelf.current
+    val active = taskbar.active
+    val ticket = taskbar.current
     // History can restore a task directly, without a tap on its row.
-    LaunchedEffect(active, shelf.source) {
-        val source = shelf.source ?: return@LaunchedEffect
-        if (active != null && ticket == null) shelf.include(active, source, "reopen")
+    LaunchedEffect(active, taskbar.source) {
+        val source = taskbar.source ?: return@LaunchedEffect
+        if (active != null && ticket == null) taskbar.include(active, source, "reopen")
     }
-    LaunchedEffect(link.taskMoved) { shelf.moved(link.taskMoved.first, link.taskMoved.second) }
+    LaunchedEffect(link.taskMoved) { taskbar.moved(link.taskMoved.first, link.taskMoved.second) }
     // Interpolate between the two chip positions, including the last-to-first wrap.
     LaunchedEffect(strip, swipe) {
         var moving = false
@@ -425,25 +425,25 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
             moving = shift != 0f
             val layout = strip.layoutInfo
             val first = layout.visibleItemsInfo.firstOrNull() ?: return@collect
-            val index = shelf.tickets.indexOf(shelf.current)
-            if (index < 0 || shelf.overview) return@collect
+            val index = taskbar.tickets.indexOf(taskbar.current)
+            if (index < 0 || taskbar.overview) return@collect
             val pitch = first.size + layout.mainAxisItemSpacing
-            val target = stripPosition(index, shelf.tickets.size, shift, pitch, first.size, layout.viewportEndOffset)
+            val target = stripPosition(index, taskbar.tickets.size, shift, pitch, first.size, layout.viewportEndOffset)
             strip.dispatchRawDelta(target - (first.index * pitch - first.offset))
         }
     }
     // Reveal a newly added chip without selecting it or moving the current sheet.
-    LaunchedEffect(ticket, shelf.overview, shelf.added) {
-        val reveal = shelf.added ?: ticket ?: return@LaunchedEffect
-        if (shelf.overview || swipe.shift != 0f) return@LaunchedEffect
+    LaunchedEffect(ticket, taskbar.overview, taskbar.added) {
+        val reveal = taskbar.added ?: ticket ?: return@LaunchedEffect
+        if (taskbar.overview || swipe.shift != 0f) return@LaunchedEffect
         withFrameNanos { }
         val layout = strip.layoutInfo
         val first = layout.visibleItemsInfo.firstOrNull() ?: return@LaunchedEffect
-        val index = shelf.tickets.indexOf(reveal)
+        val index = taskbar.tickets.indexOf(reveal)
         if (index < 0) return@LaunchedEffect
         val pitch = first.size + layout.mainAxisItemSpacing
         if (reveal === ticket) {
-            val target = stripPosition(index, shelf.tickets.size, 0f, pitch, first.size, layout.viewportEndOffset)
+            val target = stripPosition(index, taskbar.tickets.size, 0f, pitch, first.size, layout.viewportEndOffset)
             strip.animateScrollBy(target - (first.index * pitch - first.offset), tween(220))
             return@LaunchedEffect
         }
@@ -457,18 +457,18 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
         scope.launch {
             item.presence.animateTo(0f, tween(95))
             saved.removeState(PageSlots.of(item.key))
-            shelf.dismiss(item)
+            taskbar.dismiss(item)
         }
     }
-    val requested = ticket ?: shelf.returning?.takeIf { active == null }
+    val requested = ticket ?: taskbar.returning?.takeIf { active == null }
     // Prepare only the two neighbors. Their pages stay unmounted until the drag starts.
     val details = remember { mutableStateMapOf<Ticket, JSONObject?>() }
-    val nearby = listOfNotNull(requested, shelf.neighbor(-1), shelf.neighbor(1)).distinct()
+    val nearby = listOfNotNull(requested, taskbar.neighbor(-1), taskbar.neighbor(1)).distinct()
     // A chip can jump past the prepared neighbors. Keep the old sheet until
     // the new detail is ready, so even that jump starts with two full sheets.
     var last by remember { mutableStateOf<Ticket?>(null) }
     val displayed = if (ticket != null && ticket !in details && swipe.shift == 0f)
-        last?.takeIf { it in shelf.tickets } ?: requested else requested
+        last?.takeIf { it in taskbar.tickets } ?: requested else requested
     LaunchedEffect(nearby, displayed) {
         last = displayed
         details.keys.retainAll(nearby.toSet() + listOfNotNull(displayed))
@@ -482,25 +482,25 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
     }
     Box(Modifier.fillMaxSize()) {
         if (displayed != null) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),
-            { if (it in shelf.tickets) shelf.direction else 0 }, shelf::neighbor) { ticket, slide ->
+            { if (it in taskbar.tickets) taskbar.direction else 0 }, taskbar::neighbor) { ticket, slide ->
             val foreground = ticket === requested
-            val returning = ticket === shelf.returning
-            val source = if (ticket === requested) shelf.source ?: ticket.source else ticket.source
+            val returning = ticket === taskbar.returning
+            val source = if (ticket === requested) taskbar.source ?: ticket.source else ticket.source
             val viewPart = if (ticket === requested) source + "View" else ""
             val flip: (Int) -> Boolean = { delta ->
-                val switched = shelf.cycle(delta)
+                val switched = taskbar.cycle(delta)
                 if (switched && link.doneFlash?.optString("key") == ticket.key) dismiss(ticket)
                 switched
             }
             BackHandler(enabled = foreground && !returning) {
-                shelf.back()
+                taskbar.back()
             }
             val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            BoxWithConstraints(Modifier.fillMaxSize().padding(top = shelfSpace).clipToBounds()) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(top = taskbarSpace).clipToBounds()) {
                 val room = constraints.maxHeight.coerceAtLeast(1).toFloat()
                 val density = LocalDensity.current
                 val lowest = (room - with(density) { 240.dp.toPx() }).coerceAtLeast(0f)
-                val target = if (ime) 0f else (shelf.top * room).coerceAtMost(lowest)
+                val target = if (ime) 0f else (taskbar.top * room).coerceAtMost(lowest)
                 var dragging by remember { mutableStateOf(false) }
                 var position by remember { mutableFloatStateOf(0f) }
                 val resting by animateFloatAsState(if (dragging) position.coerceAtMost(lowest) else target,
@@ -512,35 +512,35 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                         position = (position + delta).coerceIn(0f, room)
                     }, {
                         if (dragging) {
-                            if (position > room * 0.9f) shelf.minimize()
-                            else if (!ime) shelf.resize(position.coerceAtMost(lowest) / room)
+                            if (position > room * 0.9f) taskbar.minimize()
+                            else if (!ime) taskbar.resize(position.coerceAtMost(lowest) / room)
                         }
                         dragging = false
                     }, { dismiss(ticket) })
                 }
                 val offset = with(density) { (if (dragging) position.coerceAtMost(lowest) else resting).toDp() }
                 val origin = remember(ticket) {
-                    shelf.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - shelf.pressedAt < 850 }
+                    taskbar.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - taskbar.pressedAt < 850 }
                 }
-                val direction = remember(ticket) { if (foreground) shelf.direction else 1 }
+                val direction = remember(ticket) { if (foreground) taskbar.direction else 1 }
                 val progress = remember { Animatable(if (direction == 0) 0f else 1f) }
                 var destination by remember { mutableStateOf(Offset.Zero) }
                 LaunchedEffect(returning) {
                     if (!returning) {
                         progress.animateTo(1f, tween(130))
                     } else {
-                        val index = shelf.tickets.indexOf(ticket)
+                        val index = taskbar.tickets.indexOf(ticket)
                         if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.key == ticket.key }) strip.scrollToItem(index)
                         val chip = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.key == ticket.key }
                         destination = Offset(with(density) { 8.dp.toPx() } + (chip?.let { it.offset + it.size / 2f } ?: 0f),
-                            with(density) { -shelfSpace.toPx() / 2 - offset.toPx() })
+                            with(density) { -taskbarSpace.toPx() / 2 - offset.toPx() })
                         progress.animateTo(0f, tween(155))
-                        shelf.returned(ticket)
+                        taskbar.returned(ticket)
                     }
                 }
                 // Measure gestures in the stationary viewport. Moving the pointer handler
                 // with the sheet would feed its own translation back into the drag.
-                val gesture = if (foreground && !returning) Modifier.taskSwipe(shelf, swipe) else Modifier
+                val gesture = if (foreground && !returning) Modifier.taskSwipe(taskbar, swipe) else Modifier
                 Column(Modifier.fillMaxSize().padding(top = offset).then(gesture).then(slide).graphicsLayer {
                     val enter = progress.value
                     translationX = 0f
@@ -548,7 +548,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     alpha = enter
                     transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
                         (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                        ((origin.y - shelfSpace.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                        ((origin.y - taskbarSpace.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
                     )
                     scaleX = 0.78f + enter * 0.22f
                     scaleY = scaleX
@@ -566,26 +566,26 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, shelf
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
                             TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
-                                home = if (source == "deskTask") "task" else "dialog", hasNext = shelf.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)
+                                home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)
                         }
                     }
                 }
             }
         }
-        if (shelf.tickets.isNotEmpty()) {
-            BackHandler(enabled = shelf.overview) { shelf.overview = false }
+        if (taskbar.tickets.isNotEmpty()) {
+            BackHandler(enabled = taskbar.overview) { taskbar.overview = false }
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 AnimatedContent(
-                    shelf.overview, Modifier.weight(1f),
+                    taskbar.overview, Modifier.weight(1f),
                     transitionSpec = {
                         (fadeIn(tween(100, delayMillis = 35)) togetherWith fadeOut(tween(75)))
                             .using(SizeTransform { _, _ -> tween(145) })
                     },
                     label = "Task overview",
                 ) { expanded ->
-                    ShelfList(link, shelf, if (expanded) overview else strip, expanded, Modifier.fillMaxWidth(), ::dismiss)
+                    TaskbarList(link, taskbar, if (expanded) overview else strip, expanded, Modifier.fillMaxWidth(), ::dismiss)
                 }
-                ShelfButton(if (shelf.overview) "Collapse tasks" else "All open tasks", "≡ ${shelf.tickets.size}") { shelf.overview = !shelf.overview }
+                TaskbarButton(if (taskbar.overview) "Collapse tasks" else "All open tasks", "≡ ${taskbar.tickets.size}") { taskbar.overview = !taskbar.overview }
             }
         }
         DoneFlash(link, active.orEmpty())

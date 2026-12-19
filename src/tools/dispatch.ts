@@ -9,7 +9,7 @@ import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-sc
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { LAUNCHABLE_HARNESSES } from "../../shared/harnesses.mjs";
 import { type Config, expandHome } from "../config.ts";
-import { type Card, findCard, impliedHost, ownersOf, readClankers } from "../roster.ts";
+import { type Card, findCard, impliedHost, ownersOf, readClankers } from "../clankers.ts";
 import { leaderboard, listRuns } from "../runs.ts";
 import { parityFile } from "../run-news.ts";
 import { mirrorFile } from "../runlog.ts";
@@ -72,7 +72,7 @@ export function dispatchAgents(dispatch: Config["dispatch"]): readonly string[] 
 export const LAUNCHABLE = LAUNCHABLE_HARNESSES;
 
 /** The clankers in clankers/ beside SOUL.org: June's named agents. */
-export function rosterCards(config: Pick<Config, "soulFile">): Card[] {
+export function clankerCards(config: Pick<Config, "soulFile">): Card[] {
 	return config.soulFile ? readClankers(dirname(config.soulFile)) : [];
 }
 
@@ -320,7 +320,7 @@ export class Dispatch {
 	#hostIn(text: string): string | undefined {
 		const own = text.split(/\n\*+ /, 1)[0]!;
 		const named = (property: string) => new RegExp(`^[ \\t]*:${property}:[ \\t]+(\\S.*)$`, "m").exec(own)?.[1]?.trim();
-		return named("HOST") ?? impliedHost(rosterCards(this.#config), (named("AGENTS") ?? named("AGENT") ?? "").split(/\s+/))
+		return named("HOST") ?? impliedHost(clankerCards(this.#config), (named("AGENTS") ?? named("AGENT") ?? "").split(/\s+/))
 			?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
 	}
 
@@ -368,7 +368,7 @@ export class Dispatch {
 	/** Queue once. An initial start and the AUTO heading are published together. */
 	async queue(request: QueueRequest) {
 		if (request.scheduled === "") request = { ...request, scheduled: undefined };
-		const roster = rosterCards(this.#config);
+		const roster = clankerCards(this.#config);
 		checkRequest(request, this.#config.dispatch, roster);
 		const path = await this.#target(request.file);
 		// Naming no agent gives the task to the clankers that own its file, as the dispatcher would.
@@ -406,7 +406,7 @@ export class Dispatch {
 			checkRequest(
 				{ file: task.file, title: task.title, body: task.body, host, agent: task.agent, ...(task.agents ? { agents: task.agents } : {}), dir: task.dir, review: task.review ?? true, key: request.key },
 				this.#config.dispatch,
-				rosterCards(this.#config),
+				clankerCards(this.#config),
 			);
 			if (task.dir !== undefined && !(await stat(expandHome(task.dir)).catch(() => undefined))?.isDirectory())
 				throw new Error(`dir ${task.dir} is not a directory`);
@@ -415,14 +415,14 @@ export class Dispatch {
 				if (!keys.has(ref) && !/^id:[0-9A-Za-z-]{8,64}$/.test(ref)) throw new Error(`${task.key} depends on ${ref}, which is neither a task key in this plan nor id:UUID`);
 			}
 			const path = await this.#target(task.file);
-			const owners = task.agent || task.agents?.length ? [] : ownersOf(rosterCards(this.#config), path).map((c) => c.slug);
+			const owners = task.agent || task.agents?.length ? [] : ownersOf(clankerCards(this.#config), path).map((c) => c.slug);
 			const names = task.agents?.length ? task.agents : task.agent ? [task.agent] : owners;
 			tasks.push({
 				key: task.key,
 				file: this.#org.rel(path),
 				title: task.title,
 				body: task.body.trim(),
-				host: hostFor(host, names, rosterCards(this.#config), this.#config.dispatch.hosts),
+				host: hostFor(host, names, clankerCards(this.#config), this.#config.dispatch.hosts),
 				...(task.agents?.length ? { agents: [...task.agents] } : owners.length ? { agents: owners } : { agent: task.agent ?? defaultAgent }),
 				...(task.depends?.length ? { depends: [...task.depends] } : {}),
 				...(task.dir ? { dir: task.dir } : {}),
@@ -463,7 +463,7 @@ export class Dispatch {
 		if (request.agent !== undefined) {
 			const agents = dispatchAgents(this.#config.dispatch);
 			if (!agents.includes(request.agent)) {
-				const roster = rosterCards(this.#config);
+				const roster = clankerCards(this.#config);
 				const card = findCard(roster, request.agent);
 				if (!card) checkAgent(request.agent, agents);
 				else {
@@ -500,7 +500,7 @@ export class Dispatch {
 			if (request.revision && request.revision !== task.revision) throw new Error("task revision changed; read the task again");
 			if (request.agent === undefined) {
 				const current = (/^[ \t]*:AGENTS?:[ \t]+(.+)$/m.exec(properties)?.[1] ?? "").trim().split(/\s+/).filter(Boolean);
-				const strangers = strangersIn(request.note, rosterCards(this.#config), current);
+				const strangers = strangersIn(request.note, clankerCards(this.#config), current);
 				if (strangers.length > 0)
 					throw new Error(`Your note names ${strangers.join(" and ")}, but the task runs as ${current.join(" ") || "its default agent"}, so the dispatcher would wake that agent, not ${strangers.join(" or ")}. Nothing was written. To hand it over, pass agent with the clanker's lowercase name; to keep its own agent, pass agent: ${current[0] ?? "its harness"}.`);
 			}
@@ -643,7 +643,7 @@ export class Dispatch {
 		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(heading)) throw new Error("heading must be id:UUID of the queued task");
 		if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!note.trim() || /[\n\r]/.test(note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction`);
-		const roster = rosterCards(this.#config);
+		const roster = clankerCards(this.#config);
 		checkAgents(agents, dispatchAgents(this.#config.dispatch), roster);
 		const owner = await this.#owner(file, heading);
 		if (owner) return this.#routed("reassign-task", owner, { heading, revision, key, note: note.trim(), agents: [...agents] });
@@ -1215,7 +1215,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the agen
 				}),
 				replay: "safe",
 				execute: async (args) => {
-					const slugs = rosterCards(config).map((c) => c.slug);
+					const slugs = clankerCards(config).map((c) => c.slug);
 					const all = leaderboard(database);
 					return {
 						output: [{

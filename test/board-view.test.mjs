@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Board from "../desktop/board.mjs";
-import { HARNESS, actOf, applyEntry, canRevert, revertEdit, agoWords, HARNESS_TONES, ROSTER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, docketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, rosterView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, actOf, applyEntry, canRevert, revertEdit, agoWords, HARNESS_TONES, CLANKER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, ticketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, clankersView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -148,7 +148,7 @@ test("the roster shapes each card with its battery tone, status label, spec line
 			{ card: { slug: "broken", name: "Broken", host: "", instructions: "", problems: ["no :HOST:"] }, status: "invalid", battery: { reason: "no login" } },
 		],
 	};
-	const rv = rosterView(agents);
+	const rv = clankersView(agents);
 	assert.deepEqual(rv.hosts, ["kit", "cog"]);
 	assert.equal(rv.hasStats, true);
 	assert.deepEqual(rv.leaderboard.map((c) => c.slug), ["rivet", "bolt", "gyro", "broken"]);
@@ -171,9 +171,9 @@ test("the roster shapes each card with its battery tone, status label, spec line
 	assert.match(rv.cards[3].serviceNo, /^NONE-\d{3}$/, "a clanker with no host says so in its ID");
 	const av = agentsView(agents, 0, "2026-11-21", "Alex");
 	assert.equal(av.roster.length, 4);
-	assert.equal(av.rosterHasStats, true);
-	assert.deepEqual(av.rosterLeaderboard.map((c) => c.slug), ["rivet", "bolt", "gyro", "broken"]);
-	assert.deepEqual(av.rosterHosts, ["kit", "cog"]);
+	assert.equal(av.clankerHasStats, true);
+	assert.deepEqual(av.clankerLeaderboard.map((c) => c.slug), ["rivet", "bolt", "gyro", "broken"]);
+	assert.deepEqual(av.clankerHosts, ["kit", "cog"]);
 });
 
 test("the agents board puts what needs the user first, in its own words, and links each card where it opens", () => {
@@ -296,7 +296,7 @@ test("with no weekly window reported, the weekly quota reads unread, though scor
 	const open = batteryView({ account: "agy1", weekly: 80, hours: 5, rate: 16, weeklyUnread: true, pool: "Gemini Models" }, now);
 	assert.deepEqual([open.batteryLevel, plain(open.energyText), open.energyDetail], [-1, "Gemini Models: weekly unread", "the provider reported no weekly window"]);
 	// The roster's available flag still follows routing: the 5 hour figures stand in for scoring.
-	const rv = rosterView({ hosts: [], roster: [
+	const rv = clankersView({ hosts: [], roster: [
 		{ card: { slug: "gated", name: "Gated", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: gated },
 		{ card: { slug: "open", name: "Open", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: { account: "agy1", weekly: 80, hours: 5, rate: 16, weeklyUnread: true } },
 	] }, now);
@@ -319,7 +319,7 @@ test("a known weekly level that cannot be spent now still shows, with its reset 
 	assert.deepEqual([e.batteryLevel, e.batteryTone, plain(e.energyText), e.gauge], [0, "low", "0% · resets 2d · waiting: weekly at 0%", "[----------]"]);
 	assert.equal(plain(batteryView({ ...gated, pool: "Gemini Models", resetUnknown: true }, now).energyText), "Gemini Models: 40% · reset unknown · waiting: 5 hour at 3%");
 	assert.equal(batteryView({ account: "agy1", weekly: 40, hours: 50, rate: 0.8 }, now).batteryWaiting, false);
-	const rv = rosterView({ hosts: [], roster: [
+	const rv = clankersView({ hosts: [], roster: [
 		{ card: { slug: "gyro", name: "Gyro", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: gated },
 		{ card: { slug: "nova", name: "Nova", host: "kit", harness: "agy", problems: [] }, status: "idle", battery: empty },
 		{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { account: "claude1", weekly: 70, hours: 20, rate: 3.5 } },
@@ -559,13 +559,13 @@ test("a task's page offers the states its state flows to, and a protected file's
 	assert.equal(taskDetail(task("id:4f2a9c00-1111", { id: "4f2a9c00-1111" }), "Alex", "2026-11-21").id, "4f2a9c00-1111", "the page has the full ID the short number copies");
 });
 
-test("clanker card words: resets, loadouts, docket numbers", () => {
+test("clanker card words: resets, loadouts, ticket numbers", () => {
 	assert.deepEqual([resetIn(0.4), resetIn(0.001), resetIn(1), resetIn(47), resetIn(72), resetIn(undefined)], ["24m", "1m", "1h", "47h", "3d", ""]);
 	assert.equal(loadout("claude", "claude-opus-5-5", "high"), "opus-5-5 · high");
 	assert.equal(loadout("pi", "gpt-6.2-sol", ""), "gpt-6.2-sol");
-	assert.equal(docketNo("id:4f2a9c00-1111"), "4F2A");
-	assert.match(docketNo("work/demo.org::*A/B"), /^[0-9A-F]{4}$/);
-	assert.equal(docketNo("work/demo.org::*A/B"), docketNo("work/demo.org::*A/B"));
+	assert.equal(ticketNo("id:4f2a9c00-1111"), "4F2A");
+	assert.match(ticketNo("work/demo.org::*A/B"), /^[0-9A-F]{4}$/);
+	assert.equal(ticketNo("work/demo.org::*A/B"), ticketNo("work/demo.org::*A/B"));
 });
 
 test("a Dialog entry's numbered points become list items, even run together on one line", () => {
@@ -587,7 +587,7 @@ test("a task's page leads with the agent's latest entry when it asks", () => {
 	const t = task("id:ab12", { state: "LOOK", asked: "[2026-11-21 Sat 01:00]", dialog: [{ who: "Agent", text: "First?" }, { who: "Alex", text: "Yes." }, { who: "Pi", text: "Second?" }, { who: "June", text: "Noted." }] });
 	const d = taskDetail(t, "Alex", "2026-11-21");
 	assert.equal(d.ask, "2");
-	assert.equal(d.docket, "AB12");
+	assert.equal(d.ticketNo, "AB12");
 	assert.equal(taskDetail(task("id:x", { dialog: [{ who: "Agent", text: "Done." }] }), "Alex", "2026-11-21").ask, "", "only a task that asks leads with a question");
 });
 
@@ -650,19 +650,19 @@ test("a quota that could not be read says so, rather than reading as empty", () 
 	assert.equal(quotaWhy("quota is read on cog"), "quota read on cog");
 	assert.equal(quotaWhy("no claude login here"), "no claude login here");
 	assert.equal(quotaWhy(""), "quota unread");
-	const rv = rosterView({ hosts: [], roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { reason: "claude1: claude1: usage endpoint rate limited" } }] });
+	const rv = clankersView({ hosts: [], roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { reason: "claude1: claude1: usage endpoint rate limited" } }] });
 	assert.deepEqual([rv.cards[0].batteryTone, plain(rv.cards[0].energyText), rv.cards[0].energyDetail], ["unknown", "quota unread (rate limited)", "claude1: usage endpoint rate limited"]);
 });
 
 test("a quota level kept from the last good read is greyed and says how old it is", () => {
 	const now = Date.UTC(2026, 10, 23, 12);
-	const rv = rosterView({ hosts: [], roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { account: "claude1", weekly: 4, hours: 0.4, rate: 1, stale: true, fetched: now / 1000 - 720 } }] }, now);
+	const rv = clankersView({ hosts: [], roster: [{ card: { slug: "bolt", name: "Bolt", host: "kit", harness: "claude", problems: [] }, status: "idle", battery: { account: "claude1", weekly: 4, hours: 0.4, rate: 1, stale: true, fetched: now / 1000 - 720 } }] }, now);
 	assert.deepEqual([rv.cards[0].batteryLevel, rv.cards[0].batteryTone, plain(rv.cards[0].energyText), rv.cards[0].batteryStale], [4, "stale", "4% · read 12 min ago", true]);
 });
 
 test("board harness colours and roster list come from shared/harnesses.mjs", () => {
-	assert.deepEqual(ROSTER_HARNESSES, LAUNCHABLE_HARNESSES);
-	assert.ok(!ROSTER_HARNESSES.includes("opencode"), "a clanker cannot be given a harness the dispatcher does not start");
+	assert.deepEqual(CLANKER_HARNESSES, LAUNCHABLE_HARNESSES);
+	assert.ok(!CLANKER_HARNESSES.includes("opencode"), "a clanker cannot be given a harness the dispatcher does not start");
 	assert.deepEqual(colours().harnessTones, HARNESS_TONES);
 	assert.equal(colours().aliases.antigravity, "agy");
 	for (const name of HARNESS_NAMES) {
@@ -706,9 +706,9 @@ test("agentsView names a worker by its clanker from terminal match or rosterAgen
 });
 
 test("roster host choices use board data and an empty board leaves the host unnamed", () => {
-	assert.deepEqual(rosterView({ dispatch: { hosts: ["ridge"] }, hosts: [{ host: "relay" }], roster: [{ card: { host: "archive" } }] }, 0).hosts, ["ridge", "relay", "archive"]);
-	assert.deepEqual(rosterView({}, 0).hosts, []);
-	assert.deepEqual(agentsView(null, 0).rosterHosts, []);
+	assert.deepEqual(clankersView({ dispatch: { hosts: ["ridge"] }, hosts: [{ host: "relay" }], roster: [{ card: { host: "archive" } }] }, 0).hosts, ["ridge", "relay", "archive"]);
+	assert.deepEqual(clankersView({}, 0).hosts, []);
+	assert.deepEqual(agentsView(null, 0).clankerHosts, []);
 });
 
 test("a daemon's scheduled epoch wins over the desktop or phone's local clock", () => {

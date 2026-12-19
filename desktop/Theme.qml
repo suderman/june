@@ -1,21 +1,21 @@
 // The strip's design tokens, until the theme system serves them (see "Themes" in docs/interfaces.org). Two looks, each
-// light or dark, set by the shell: the comic strip, and the console (`consoleLook`), a terminal style for when June
+// light or dark, set by the shell: the comic strip, and the console (`consoleStyle`), a terminal style for when June
 // should look professional; `dark` follows the desktop's colour scheme unless the device holds to one. In the comic's
 // dark (late night neon, `neon`) the page goes indigo-black and panels, balloons, notes and bursts darken to match,
 // while `ink` stays dark for printed art details; text set on the page uses `pageInk`. Components draw from these tokens, so most follow the look without knowing it. The boards' own
-// tokens (surface, rule, shadow, a colour per state and harness, the type scale) match the phone's Look.kt.
+// tokens (surface, rule, shadow, a colour per state and harness, the type scale) match the phone's Style.kt.
 pragma Singleton
 import QtQuick
 import Quickshell
 import "shared/harnesses.mjs" as Harnesses
 
 Singleton {
-  property bool consoleLook: false
+  property bool consoleStyle: false
   property bool dark: false
 
   // A token by look and scheme: the comic's light and dark, the console's dark and light.
   function pick(comic, comicDark, console_, consoleLight) {
-    return consoleLook ? (dark ? console_ : consoleLight) : (dark ? comicDark : comic);
+    return consoleStyle ? (dark ? console_ : consoleLight) : (dark ? comicDark : comic);
   }
 
   readonly property color ink: pick("#1b1a1f", "#1b1a1f", "#d7dbe3", "#24292f")
@@ -69,9 +69,9 @@ Singleton {
     ? ["#272038", "#34242d", "#1d293b", "#1f302a", "#332a1f"]
     : ["#e6d7ea", "#f6dccb", "#d7e4f2", "#dfead6", "#f2e3c8"]
 
-  // ---- The boards: dockets, stubs and clanker cards, in paper and ink, neon, or the console. ----
-  readonly property bool neon: !consoleLook && dark
-  // A docket's or card's stock and the text on it; its edge, its ruled lines, and its hard shadow (paper) or glow (neon).
+  // ---- The boards: tickets, pads and clanker cards, in paper and ink, neon, or the console. ----
+  readonly property bool neon: !consoleStyle && dark
+  // A ticket's or card's stock and the text on it; its edge, its ruled lines, and its hard shadow (paper) or glow (neon).
   readonly property color surface: pick("#fffcf5", "#1c1830", "#121418", "#f6f7f9")
   readonly property color surfaceInk: pick("#1b1a1f", "#f4eeff", "#d7dbe3", "#24292f")
   readonly property color surfaceMuted: pick("#66636c", "#ada5cc", "#8a93a5", "#636c76")
@@ -100,26 +100,26 @@ Singleton {
   // strip, whose lettering already matches it. Each has its line height set: Zen Kaku Gothic New's own is nearly a line tall,
   // so a wrapped title would otherwise read as two rows. Words.qml sets a Text from a role.
   readonly property var type: ({
-    masthead: { family: display, size: consoleLook ? 20 : 26, line: consoleLook ? 26 : 32, weight: consoleLook ? Font.Bold : Font.Normal, spacing: 0 },
-    title: { family: caption, size: consoleLook ? 17 : 20, line: consoleLook ? 23 : 26, weight: Font.Bold, spacing: 0 },
-    name: { family: display, size: consoleLook ? 16 : 18, line: consoleLook ? 21 : 23, weight: consoleLook ? Font.Bold : Font.Normal, spacing: 0 },
-    row: { family: caption, size: consoleLook ? 14 : 15, line: 20, weight: Font.Bold, spacing: 0 },
+    masthead: { family: display, size: consoleStyle ? 20 : 26, line: consoleStyle ? 26 : 32, weight: consoleStyle ? Font.Bold : Font.Normal, spacing: 0 },
+    title: { family: caption, size: consoleStyle ? 17 : 20, line: consoleStyle ? 23 : 26, weight: Font.Bold, spacing: 0 },
+    name: { family: display, size: consoleStyle ? 16 : 18, line: consoleStyle ? 21 : 23, weight: consoleStyle ? Font.Bold : Font.Normal, spacing: 0 },
+    row: { family: caption, size: consoleStyle ? 14 : 15, line: 20, weight: Font.Bold, spacing: 0 },
     meta: { family: caption, size: 12.5, line: 17, weight: Font.Medium, spacing: 0 },
     label: { family: caption, size: 10.5, line: 14, weight: Font.Bold, spacing: 1.2 },
     section: { family: caption, size: 12, line: 16, weight: Font.Bold, spacing: 1.4 },
     button: { family: caption, size: 14, line: 18, weight: Font.Bold, spacing: 0 },
     value: { family: caption, size: 15, line: 20, weight: Font.Medium, spacing: 0 },
     body: { family: caption, size: 14, line: 20, weight: Font.Medium, spacing: 0 },
-    lettering: { family: lettering, size: consoleLook ? 14 : 15, line: 20.5, weight: Font.Medium, spacing: 0 },
+    lettering: { family: lettering, size: consoleStyle ? 14 : 15, line: 20.5, weight: Font.Medium, spacing: 0 },
     number: { family: "monospace", size: 12, line: 16, weight: Font.Bold, spacing: 0.5 },
   })
 
-  readonly property string lettering: consoleLook ? "monospace" : "Shantell Sans"
+  readonly property string lettering: consoleStyle ? "monospace" : "Shantell Sans"
   // The clankers' lettering: a pixel terminal face, clunky against June's hand. It comes through fontconfig
   // (nix/desktop.nix).
   readonly property string robot: "VT323"
-  readonly property string display: consoleLook ? "monospace" : "Dela Gothic One"
-  readonly property string caption: consoleLook ? "monospace" : "Zen Kaku Gothic New"
+  readonly property string display: consoleStyle ? "monospace" : "Dela Gothic One"
+  readonly property string caption: consoleStyle ? "monospace" : "Zen Kaku Gothic New"
 
   readonly property int stripWidth: 820
   // The bottom bars, the compose bar and the boards' section bars, as the phone has both: one height, a pill.
@@ -127,7 +127,7 @@ Singleton {
   // The rails under the three heads (the floor's clankers, June's promised and watching, the desk's keys): one height,
   // their rules on one line across the wide window (Jon, 2026-12-10).
   readonly property int railHeight: 72
-  readonly property real line: consoleLook ? 1.5 : 2.5
+  readonly property real line: consoleStyle ? 1.5 : 2.5
 
   function hash(id) {
     let h = 0;

@@ -177,7 +177,7 @@ Item {
     fg: "#F4EEFF", bg: "#12101C", cursor: "#B48CFF", selection: "#3A2B66",
     ansi: ["#1C1830", "#FF5C7A", "#A8F05A", "#FFC247", "#6FA8FF", "#B48CFF", "#3FE0F0", "#F4EEFF",
            "#584E82", "#FF7591", "#B8F573", "#FFD166", "#89BDFF", "#C9A8FF", "#6BEBF7", "#FFFFFF"],
-  } : Theme.consoleLook && Theme.dark ? {
+  } : Theme.consoleStyle && Theme.dark ? {
     fg: "#D7DBE3", bg: "#121418", cursor: "#8FB4FF", selection: "#2D3B55",
     ansi: ["#1A1D23", "#FF8F80", "#86E08F", "#FFD36B", "#8FB4FF", "#C9A8FF", "#6FD6C8", "#D7DBE3",
            "#5C6577", "#FFA599", "#9EE8A6", "#FFDF8E", "#A8C6FF", "#D9C0FF", "#8CE3D8", "#FFFFFF"],

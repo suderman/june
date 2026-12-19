@@ -199,7 +199,7 @@ export class Herdr {
 	}
 
 	/**
-	 * HOST's agy account settings, for the model plain agy opens there (roster.ts parseAgySettings): each account folder
+	 * HOST's agy account settings, for the model plain agy opens there (clankers.ts parseAgySettings): each account folder
 	 * as a "== NAME" line and its settings.json. Read as load is; the script has no single quotes, for SSH's shell.
 	 */
 	async agySettings(host: string): Promise<string> {

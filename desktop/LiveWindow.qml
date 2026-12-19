@@ -1,7 +1,7 @@
 // Live June: the desktop client's minimised form, the bottom of the strip on its own (see "Live June, the minimised
 // form" in docs/interfaces.org). Her newest panel, the strip's own at the strip's width, sits at the middle of the focused
 // screen's bottom; summoned, the strip's compose bar is under it, where the strip has it, so neither moves when the full
-// strip grows up out of them. Above the panel, a shelf holds one small clanker for each session at work. She rises from
+// strip grows up out of them. Above the panel, the patrol holds one small clanker for each session at work. She rises from
 // below the screen's edge when she shows and sinks back into it. Only what is drawn takes the mouse; the keyboard only
 // while the compose bar is open, where Tab opens the full strip. The shell decides when she shows (see live.mjs).
 import QtQuick
@@ -32,12 +32,12 @@ PanelWindow {
   property var paste: (fallback) => fallback()
   property var pick: () => {}
   readonly property bool hovered: hover.hovered
-  // Height from the screen's bottom edge to the top of June's panel, for ShelfWindow to perch right on it.
+  // Height from the screen's bottom edge to the top of June's panel, for PatrolWindow to perch right on it.
   readonly property real panelTopFromBottom: (cell.item ? panel.height : 0) + (inputShown ? gap + composer.height : 0) + dock + gap
   // The draft every compose bar shares (Composer.qml), so it moves to the strip's compose bar and back.
   property string draft: ""
   property var setDraft: null
-  // Modal keyboard state: INSERT (typing) ↔ NORMAL (navigating mini June & jumping to shelf clankers 1–9).
+  // Modal keyboard state: INSERT (typing) ↔ NORMAL (navigating mini June & jumping to patrolling clankers 1–9).
   property bool normalMode: false
   property bool leader: false
   property bool helpOpen: false
@@ -49,7 +49,7 @@ PanelWindow {
   signal dismissed()
   signal copyText(string text)
   signal openLink(string url)
-  signal visitShelf(int index)
+  signal visitPatrol(int index)
   signal leaderCommand(string action, string arg)
 
   function enterNormal() {
@@ -159,7 +159,7 @@ PanelWindow {
       openStripNormal();
       return;
     }
-    if (res.action === "visitShelf") { visitShelf(res.index); return; }
+    if (res.action === "visitPatrol") { visitPatrol(res.index); return; }
     leaderCommand(res.action, res.app ?? "");
   }
 
@@ -168,7 +168,7 @@ PanelWindow {
   // 22, or above the tab bar where the strip has one (a screen too narrow for the boards beside it).
   property int dock: 22
   readonly property int gap: 8
-  // Room around what is drawn for the shadow behind her panel and the shelf, as far as the screen allows; the content
+  // Room around what is drawn for the shadow behind her panel and the patrol, as far as the screen allows; the content
   // sits inside it, so the panel and the compose bar stay where the strip has them.
   readonly property int halo: 28
   readonly property real stripSpan: Math.min(Theme.stripWidth, (win.screen ? win.screen.width : Theme.stripWidth + 32) - 32)
@@ -263,7 +263,7 @@ PanelWindow {
         id: cell
         width: parent.width
         active: win.panelJson !== ""
-        sourceComponent: Theme.consoleLook ? consoleCell : comicCell
+        sourceComponent: Theme.consoleStyle ? consoleCell : comicCell
       }
       Component {
         id: comicCell

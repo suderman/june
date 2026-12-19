@@ -29,7 +29,7 @@ Item {
     anchors.leftMargin: rule.selected ? 7 : 0
     anchors.verticalCenter: parent.verticalCenter
     role: "section"
-    text: (Theme.consoleLook ? "── " : "") + rule.text + (rule.collapsible ? (rule.expanded ? "  ▾" : "  ›") : rule.clickable ? "  ›" : "")
+    text: (Theme.consoleStyle ? "── " : "") + rule.text + (rule.collapsible ? (rule.expanded ? "  ▾" : "  ›") : rule.clickable ? "  ›" : "")
     color: rule.selected || rule.alert ? Theme.accent : Theme.neon ? Theme.muted : Qt.alpha(Theme.pageInk, 0.8)
     font.underline: rule.interactive && hover.containsMouse
   }
@@ -39,8 +39,8 @@ Item {
     anchors.right: trail.left
     anchors.rightMargin: trail.implicitWidth > 0 ? 8 : 0
     anchors.verticalCenter: parent.verticalCenter
-    height: Theme.consoleLook ? 1 : 1.5
-    color: rule.alert ? Qt.alpha(Theme.accent, 0.6) : Theme.consoleLook ? Theme.edge : Theme.rule
+    height: Theme.consoleStyle ? 1 : 1.5
+    color: rule.alert ? Qt.alpha(Theme.accent, 0.6) : Theme.consoleStyle ? Theme.edge : Theme.rule
   }
   Row {
     id: trail

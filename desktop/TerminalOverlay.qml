@@ -135,7 +135,7 @@ Item {
   }
   KeyOverlay { anchors.fill: parent; hints: overlay.hints; hintTyped: overlay.hintTyped }
   signal openLink(string url)
-  // A session asked for by a link, a worker row or a deploy (shell.qml visitSession), which it shows even when the board
+  // A session asked for by a link, an agent's row or a start (shell.qml visitSession), which it shows even when the board
   // does not list it yet.
   property var ask: null
   property bool asked: false
@@ -307,7 +307,7 @@ Item {
           visible: mode !== "" && (overlay.pane?.engaged ?? false)
           anchors.verticalCenter: parent.verticalCenter
           width: modeText.implicitWidth + 16; height: 22
-          radius: Theme.consoleLook ? 0 : 11
+          radius: Theme.consoleStyle ? 0 : 11
           color: mode === "normal" ? Qt.rgba(1, 1, 1, 0.06) : Qt.alpha(overlay.pane?.colors?.cursor ?? "#89B4FA", 0.22)
           Text {
             id: modeText
@@ -385,7 +385,7 @@ Item {
             objectName: "terminalHead"
             width: headContent.width + 18
             height: 34
-            radius: Theme.consoleLook ? 0 : 17
+            radius: Theme.consoleStyle ? 0 : 17
             color: chosen ? Qt.rgba(1, 1, 1, 0.14) : headArea.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
             border.color: chosen ? Qt.rgba(1, 1, 1, 0.32) : "transparent"
             Accessible.role: Accessible.Button
@@ -398,7 +398,7 @@ Item {
                 width: 24; height: 24
                 anchors.verticalCenter: parent.verticalCenter
                 Clanker {
-                  visible: !Theme.consoleLook
+                  visible: !Theme.consoleStyle
                   size: 24; claws: false
                   harness: headPill.modelData.harness
                   mood: headPill.modelData.mood
@@ -407,7 +407,7 @@ Item {
                 }
                 // The console has no art: its glyph, in the terminal's own colours.
                 Text {
-                  visible: Theme.consoleLook
+                  visible: Theme.consoleStyle
                   anchors.verticalCenter: parent.verticalCenter
                   text: headPill.modelData.mood === "rest" ? "(-)" : headPill.modelData.mood === "alert" ? "(" + (headPill.modelData.mark || "!") + ")" : "(o)"
                   font.family: "monospace"; font.pixelSize: 11; font.bold: true
@@ -436,7 +436,7 @@ Item {
       anchors.top: heads.bottom; anchors.left: parent.left; anchors.right: parent.right
       anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: has ? 4 : 0
       height: has ? 32 : 0
-      Rectangle { anchors.fill: parent; radius: Theme.consoleLook ? 0 : 6; color: stripArea.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04) }
+      Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: stripArea.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04) }
       Row {
         x: 8; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 16 - stripMore.width - 8

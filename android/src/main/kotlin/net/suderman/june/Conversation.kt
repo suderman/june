@@ -85,7 +85,7 @@ import androidx.compose.ui.unit.sp
  * This phone's look: the comic strip or the console, as the desktop's window toggles it per device. Kept in the app's
  * preferences, so the session and the full screen agree and the choice outlasts them.
  */
-object LookChoice {
+object StyleChoice {
     var console by mutableStateOf(false)
         private set
     /** Dark or light held, or "" to follow Android's dark mode: Settings' system, paper and neon, as the desktop's. */
@@ -106,7 +106,7 @@ object LookChoice {
         context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putBoolean("console", on).apply()
     }
 
-    /** Settings' appearance (Jon, 2026-12-15): "" to follow Android, "light" (paper) or "dark" (neon); the console look is its own switch. */
+    /** Settings' appearance (Jon, 2026-12-15): "" to follow Android, "light" (paper) or "dark" (neon); the console style is its own switch. */
     fun hold(context: android.content.Context, to: String) {
         scheme = to
         context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putString("scheme", to).apply()
@@ -117,10 +117,10 @@ object LookChoice {
 
 /** The page's palette for this phone's look and Android's dark mode. */
 @Composable
-fun pagePalette(): Look.Palette {
+fun pagePalette(): Style.Palette {
     val context = LocalContext.current
-    remember { LookChoice.load(context) }
-    return Look.palette(LookChoice.console, LookChoice.dark(isSystemInDarkTheme()))
+    remember { StyleChoice.load(context) }
+    return Style.palette(StyleChoice.console, StyleChoice.dark(isSystemInDarkTheme()))
 }
 
 @Composable
@@ -240,12 +240,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val leave = LocalLeave.current
     // Where the full screen has been (Nav.kt), whose parts hold what makes a place; the assistant sheet's own, unused.
     val places = LocalNav.current ?: remember { Nav() }
-    val shelf = remember(places, fromSheet) {
+    val taskbar = remember(places, fromSheet) {
         val pairing = if (fromSheet) null else Pairing.load(context)
-        if (pairing == null) TaskShelf(places) else {
+        if (pairing == null) Taskbar(places) else {
             val prefs = context.getSharedPreferences("task-shelf", android.content.Context.MODE_PRIVATE)
             val owner = OutboxSteps.pairingHash(pairing.url, pairing.token)
-            TaskShelf(places, prefs.getString(owner, null).orEmpty()) { saved ->
+            Taskbar(places, prefs.getString(owner, null).orEmpty()) { saved ->
                 prefs.edit().putString(owner, saved).apply()
             }
         }
@@ -415,13 +415,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The Editor tab or a ticket's Emacs link: its page.
     LaunchedEffect(link.editorWanted, editorOn) {
         if (!link.editorWanted || !editorOn) return@LaunchedEffect
-        shelf.leavePage()
+        taskbar.leavePage()
         // Cleared only once there: clearing it first changes this effect's key, which cancels the scroll it starts.
         try { settleOn(first + editorRel) } finally { link.editorWanted = false }
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
-        if (shelf.source != "terminalTask") shelf.leavePage()
+        if (taskbar.source != "terminalTask") taskbar.leavePage()
         link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
     }
@@ -510,17 +510,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     androidx.compose.runtime.SideEffect { if (boardsAvailable && !hadBoards) hadBoards = true }
     val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
     boardsShown[0] = boards
-    val shelfSpace by androidx.compose.animation.core.animateDpAsState(
-        if (boards && shelf.tickets.isNotEmpty()) ShelfHeight else 0.dp,
-        androidx.compose.animation.core.tween(120), label = "Task shelf",
+    val taskbarSpace by androidx.compose.animation.core.animateDpAsState(
+        if (boards && taskbar.tickets.isNotEmpty()) TaskbarHeight else 0.dp,
+        androidx.compose.animation.core.tween(120), label = "Taskbar",
     )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
     // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
     val actsScope = androidx.compose.runtime.rememberCoroutineScope()
     val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts, LocalTaskShelf provides shelf) {
-    Box(Modifier.fillMaxSize().sheetOrigin(shelf).padding(horizontal = 16.dp).navigationBarsPadding()) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts, LocalTaskbar provides taskbar) {
+    Box(Modifier.fillMaxSize().sheetOrigin(taskbar).padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
         if (boards) {
             val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
@@ -532,7 +532,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     // A page's lens from its tab's long-press list: the page, and there that lens, June's calendar and
                     // search, Plans, or Settings.
                     onLens = { page, lens ->
-                        shelf.leavePage()
+                        taskbar.leavePage()
                         val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
                         when {
                             page == "agents" -> floorLens = lens
@@ -545,12 +545,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
                     },
                     // The Terminal tab, when terminals open in June: its page, left of the agents board.
-                    onTerminal = { shelf.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
+                    onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
                     // The Editor tab: June's terminal Emacs, right of the projects board.
                     editor = board == editorRel,
-                    onEditor = { shelf.leavePage(); link.openEditor() },
+                    onEditor = { taskbar.leavePage(); link.openEditor() },
                 ) { page ->
-                    shelf.leavePage()
+                    taskbar.leavePage()
                     if (board == page) {
                         // The tab of the page on show: a sheet up on it goes away (Jon, 2026-12-11), as the desktop's
                         // icons do; with none, the page goes home as before.
@@ -567,10 +567,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         Column(
             Modifier.fillMaxWidth().layout { measurable, constraints ->
                 val pad = maxOf(if (boards) TabsHeight.roundToPx() else 0, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)) +
-                    shelfSpace.roundToPx()
+                    taskbarSpace.roundToPx()
                 val h = (constraints.maxHeight - pad).coerceAtLeast(0)
                 val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
-                layout(placeable.width, placeable.height + shelfSpace.roundToPx()) { placeable.place(0, shelfSpace.roundToPx()) }
+                layout(placeable.width, placeable.height + taskbarSpace.roundToPx()) { placeable.place(0, taskbarSpace.roundToPx()) }
             },
         ) {
         // June's masthead, shaped as the floor's and the desk's (Jon's redesign; desktop Masthead.qml): her name, and
@@ -682,7 +682,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text("Not connected to June yet; nothing saved on this device.", color = palette.muted)
                             }
-                        } else if (ready != null && LookChoice.console) {
+                        } else if (ready != null && StyleChoice.console) {
                             ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
                         } else if (ready != null && avatar != null) {
                             Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
@@ -903,7 +903,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val headerReveal = minOf(if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f, 1f - editorPos)
             // The terminal's compose bar joins the shared capsule while its page is there to hand it over; otherwise the
             // capsule slides off with the boards, as it did.
-            // A task's sheet open on a page hands its own bar over in place of the page's (Docket.kt), so the capsule
+            // A task's sheet open on a page hands its own bar over in place of the page's (TaskSheet.kt), so the capsule
             // stays while the pages swipe by.
             val covers = remember { HashMap<Int, SheetCover>() }
             val coverOf: (Int) -> SheetCover = { covers.getOrPut(it) { SheetCover() }.also { c -> c.showing = it == pager.currentPage } }
@@ -951,7 +951,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             } else if (target != null) androidx.compose.runtime.key(target) {
                                 TerminalPage(
                                     link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar,
-                                    heads = terminalHeads, colours = terminalColours, onTask = { shelf.open(it, "terminalTask") },
+                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") },
                                 )
                             } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
@@ -1145,7 +1145,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, shelf, shelfSpace)
+                TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace)
             }
         }
     }

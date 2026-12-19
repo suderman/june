@@ -307,7 +307,7 @@ internal class Attachments(
  * and the layout engine places them. See "What the phone shares with the desktop" in docs/interfaces.org.
  */
 @Composable
-fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Look.Palette = Look.palette(console = false, dark = false), modifier: Modifier = Modifier) {
+fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette = Style.palette(console = false, dark = false), modifier: Modifier = Modifier) {
     val stamp = link.pictureStamp
     val base = link.attachedPath
     val attachments = remember(avatar, stamp, base, link.keepPictures) {
@@ -366,7 +366,7 @@ internal class Pictures(val attachments: Attachments?, val open: (List<Previewin
 data class Previewing(
     val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null,
     // The user's own message (a long note's Show all), drawn as their note in the strip with this palette's colours.
-    val note: Look.Palette? = null,
+    val note: Style.Palette? = null,
 )
 
 /** Everything a note's message brought, every picture (not only the three drawn) then every file, as the preview steps through them. */
@@ -459,11 +459,11 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                     }
                 }
                 picture != null -> androidx.compose.runtime.key(shown, page) { ZoomPicture(picture, shown.name, close) }
-                shown.kind in setOf("text", "artifact") && lit != null -> Box(still.fillMaxSize().background(Look.cardFill, RoundedCornerShape(6.dp)).padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    androidx.compose.foundation.text.selection.SelectionContainer { Text(codeText(lit!!), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Look.cardInk), softWrap = false) }
+                shown.kind in setOf("text", "artifact") && lit != null -> Box(still.fillMaxSize().background(Style.cardFill, RoundedCornerShape(6.dp)).padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    androidx.compose.foundation.text.selection.SelectionContainer { Text(codeText(lit!!), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Style.cardInk), softWrap = false) }
                 }
                 (shown.kind == "text" && !words.isNullOrEmpty() || shown.kind == "artifact") -> Box(still.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(6.dp)).padding(14.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, color = Look.ink)) }
+                    androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, color = Style.ink)) }
                 }
                 shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
                     Player(address, still.fillMaxWidth().then(if (shown.kind == "audio") Modifier.height(160.dp) else Modifier))
@@ -523,19 +523,19 @@ private fun CopyArtifact(text: String, icon: Boolean = false) {
     if (icon) androidx.compose.material3.IconButton(onClick = { copy() }, modifier = Modifier.size(48.dp).semantics {
         contentDescription = "Copy full text"
         stateDescription = if (copied > 0) "Copied" else ""
-    }) { ArtifactIcon(if (copied > 0) "check" else "copy", if (copied > 0) Color(0xFFC3E88D) else Look.cardInk) }
+    }) { ArtifactIcon(if (copied > 0) "check" else "copy", if (copied > 0) Color(0xFFC3E88D) else Style.cardInk) }
     else androidx.compose.material3.TextButton(onClick = { copy() }, modifier = Modifier.heightIn(min = 48.dp).background(Color.White, RoundedCornerShape(6.dp))) {
-        Text(if (copied > 0) "Copied" else "Copy", color = Look.ink, style = noteBody.copy(fontSize = 14.sp))
+        Text(if (copied > 0) "Copied" else "Copy", color = Style.ink, style = noteBody.copy(fontSize = 14.sp))
     }
 }
 
 private val artifactFill = Color(0xFF252836)
 private val artifactAccent = Color(0xFFCFB9F0)
 private val artifactRule = Color(0xFF685C7B)
-private val artifactBody = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Look.cardInk)
+private val artifactBody = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Style.cardInk)
 
 @Composable
-private fun ArtifactIcon(name: String, ink: Color = Look.cardInk) {
+private fun ArtifactIcon(name: String, ink: Color = Style.cardInk) {
     val outline = remember(name) { path(when (name) {
         "preview" -> "M 2 12 Q 12 -1 22 12 Q 12 25 2 12 Z M 15.5 12 A 3.5 3.5 0 1 1 8.5 12 A 3.5 3.5 0 1 1 15.5 12 Z"
         "copy" -> "M 8 8 H 20 V 21 H 8 Z M 16 8 V 3 H 4 V 16 H 8"
@@ -568,7 +568,7 @@ private fun ArtifactBalloon(artifact: JSONObject, modifier: Modifier = Modifier)
                     Spacer(Modifier.width(8.dp))
                 }
                 Box(Modifier.weight(1f)) {
-                    Text(if (language == "text") "Copy text" else language, color = if (language == "text") Look.cardInk else Color(0xFFE3CEF9),
+                    Text(if (language == "text") "Copy text" else language, color = if (language == "text") Style.cardInk else Color(0xFFE3CEF9),
                         style = noteBody.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (language == "text") Modifier else Modifier.background(Color(0xFF49405C), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
                 }
@@ -624,7 +624,7 @@ private fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString {
 private fun PreviewButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier.alpha(if (enabled) 1f else 0.4f).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(50)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    ) { Text(label, style = noteBody.copy(fontSize = 14.sp, color = Look.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)) }
+    ) { Text(label, style = noteBody.copy(fontSize = 14.sp, color = Style.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)) }
 }
 
 /**
@@ -633,7 +633,7 @@ private fun PreviewButton(label: String, enabled: Boolean = true, onClick: () ->
  * first card sits, as the note's measure left room for them.
  */
 @Composable
-private fun FileCards(item: JSONObject, el: JSONObject, files: org.json.JSONArray, noteW: Float, top: Float, palette: Look.Palette) {
+private fun FileCards(item: JSONObject, el: JSONObject, files: org.json.JSONArray, noteW: Float, top: Float, palette: Style.Palette) {
     val pictures = LocalPictures.current
     for (i in 0 until files.length()) {
         val file = files.getJSONObject(i)
@@ -668,7 +668,7 @@ private fun FileCards(item: JSONObject, el: JSONObject, files: org.json.JSONArra
  * rest as document cards below, loose with no container, each opening the preview over all of them, as the desktop client does.
  */
 @Composable
-private fun Shown(el: JSONObject, w: Float, palette: Look.Palette) {
+private fun Shown(el: JSONObject, w: Float, palette: Style.Palette) {
     val pictures = LocalPictures.current
     val files = el.optJSONArray("files") ?: JSONArray()
     val all = (0 until files.length()).map { files.getJSONObject(it) }
@@ -682,7 +682,7 @@ private fun Shown(el: JSONObject, w: Float, palette: Look.Palette) {
             Modifier.offset((14 + i * 16).dp, (12 + i * 3).dp).zIndex((shots.size - i).toFloat()).size(62.dp, 74.dp).rotate(listOf(-4f, 5f, -2f)[i])
                 .clickable(enabled = path != null) { pictures?.open(set, at) },
         ) {
-            Box(Modifier.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(2.dp)).border(1.5.dp, Look.ink, RoundedCornerShape(2.dp)))
+            Box(Modifier.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(2.dp)).border(1.5.dp, Style.ink, RoundedCornerShape(2.dp)))
             Box(Modifier.offset(5.dp, 5.dp).size(52.dp).background(Color(0xFFCFD6E3)).clipToBounds()) {
                 image?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
             }
@@ -722,7 +722,7 @@ private fun Polaroids(item: JSONObject, el: JSONObject, count: Int, noteW: Float
                 .size(62.dp, 74.dp).rotate(listOf(-6f, 5f, -2f)[index])
                 .clickable(enabled = path != null) { pictures?.open(brought(item, el), index) },
         ) {
-            Box(Modifier.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(2.dp)).border(1.5.dp, Look.ink, RoundedCornerShape(2.dp)))
+            Box(Modifier.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(2.dp)).border(1.5.dp, Style.ink, RoundedCornerShape(2.dp)))
             Box(Modifier.offset(5.dp, 5.dp).size(52.dp).background(Color(0xFFCFD6E3)).clipToBounds()) {
                 image?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
             }
@@ -779,23 +779,23 @@ private const val NOTE_CAP = 220f
 private val SOURCE_ALIASES = mapOf("kitty" to "tui", "apk" to "app", "telegram" to "tgm")
 
 /** A clanker's lettering: VT323, a pixel terminal face, set larger since it runs small. */
-private fun robotStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.robot, fontSize = (if (newest) 24 else 22).sp, color = color)
+private fun robotStyle(newest: Boolean, color: Color = Style.ink) = TextStyle(fontFamily = Style.robot, fontSize = (if (newest) 24 else 22).sp, color = color)
 
-private fun balloonStyle(newest: Boolean, color: Color = Look.ink) = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
-private val noteMarker = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Look.noteLine)
-private val noteBody = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Look.noteInk)
+private fun balloonStyle(newest: Boolean, color: Color = Style.ink) = TextStyle(fontFamily = Style.lettering, fontWeight = FontWeight.Medium, fontSize = (if (newest) 19 else 17).sp, color = color)
+private val noteMarker = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Style.noteLine)
+private val noteBody = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Style.noteInk)
 private val noteLabel = noteBody.copy(fontSize = 13.sp)
-private val chipStyle = TextStyle(fontFamily = Look.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Look.chipInk)
+private val chipStyle = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Style.chipInk)
 private val cardMark = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-private val cardLine = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Look.cardInk)
-private val thoughtStyle = TextStyle(fontFamily = Look.lettering, fontStyle = FontStyle.Italic, fontSize = 14.sp, color = Look.thoughtInk)
-private val burstStyle = TextStyle(fontFamily = Look.lettering, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Look.ink)
+private val cardLine = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Style.cardInk)
+private val thoughtStyle = TextStyle(fontFamily = Style.lettering, fontStyle = FontStyle.Italic, fontSize = 14.sp, color = Style.thoughtInk)
+private val burstStyle = TextStyle(fontFamily = Style.lettering, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Style.ink)
 
 private fun kindOf(e: JSONObject) = if (e.optString("kind") == "tools") (if (e.getJSONArray("items").length() > 1) "card" else "chip") else e.optString("kind")
 
-private fun juneText(e: JSONObject, palette: Look.Palette = Look.palette(console = false, dark = false)): AnnotatedString = buildAnnotatedString {
+private fun juneText(e: JSONObject, palette: Style.Palette = Style.palette(console = false, dark = false)): AnnotatedString = buildAnnotatedString {
     // Paths and commands read as a terminal, as the tool card does: smaller, light on dark.
-    append(orgText(e.optString("text"), code = palette.chipInk, stress = SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, background = palette.balloonHighlight), link = palette.noteLine, terminal = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.8.em, color = Look.cardInk, background = palette.codeFill)))
+    append(orgText(e.optString("text"), code = palette.chipInk, stress = SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, background = palette.balloonHighlight), link = palette.noteLine, terminal = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.8.em, color = Style.cardInk, background = palette.codeFill)))
     if (e.optBoolean("streaming") && !awaitingWords(e)) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
 }
 
@@ -847,9 +847,9 @@ internal fun noteLabelText(item: JSONObject): String =
 private fun calls(e: JSONObject): List<JSONObject> = (0 until e.getJSONArray("items").length()).map { e.getJSONArray("items").getJSONObject(it) }
 
 private fun callMark(call: JSONObject) = when (call.optString("status")) {
-    "error" -> "✗" to Look.cardFail
-    "running" -> "…" to Look.cardBusy
-    else -> "✓" to Look.cardOk
+    "error" -> "✗" to Style.cardFail
+    "running" -> "…" to Style.cardBusy
+    else -> "✓" to Style.cardOk
 }
 
 /** Measure one element as the desktop client's Panel.qml sizes it, in dp: the width its words take, padding, and minimums. */
@@ -956,7 +956,7 @@ private fun path(d: String): Path = PathParser().parsePathString(d).toPath()
 
 /** One panel: its ground, June framed into her clip, the words where the layout put them, and the frame over all. */
 @Composable
-private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONObject, decisions: Decisions, avatar: Avatar, artVersion: Int, now: Long, sky: JSONObject?, link: Link, palette: Look.Palette) {
+private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONObject, decisions: Decisions, avatar: Avatar, artVersion: Int, now: Long, sky: JSONObject?, link: Link, palette: Style.Palette) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val textWidth = m.getDouble("textWidth").toFloat()
@@ -993,7 +993,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
     val scene = l.optJSONObject("scene")
     val height = l.getDouble("height")
     val border = 3.dp
-    PanelActions(panel, link, Modifier.width(width.dp).height(height.dp).clipToBounds().background(Look.color(scene?.optString("ground") ?: l.optString("tint")))) {
+    PanelActions(panel, link, Modifier.width(width.dp).height(height.dp).clipToBounds().background(Style.color(scene?.optString("ground") ?: l.optString("tint")))) {
         if (scene != null) SceneView(scene, avatar, artVersion)
         scene?.optJSONObject("cutaway")?.let { CutawayView(it, avatar) }
         val clip = l.getJSONObject("clip")
@@ -1004,7 +1004,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             val roomFigureBottom = if (pictureUrl == poseUrl) scene?.optDouble("roomFigureBottom") ?: Double.NaN else Double.NaN
             val mirror = l.optBoolean("mirror")
             val figure = scene?.optJSONObject("figure")
-            val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
+            val grade = Style.color(scene?.optString("grade") ?: "#ffffff")
             val key = scene?.optJSONObject("key")
             // She takes the room's grade more gently, and the key light from the open side falls on her alone.
             val filter = remember(grade, figure?.toString()) {
@@ -1033,7 +1033,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
                         drawImage(picture, dstOffset = offset, dstSize = poseSize, colorFilter = filter)
                     }
                     if (key != null) {
-                        val glow = Look.color(key.optString("colour"))
+                        val glow = Style.color(key.optString("colour"))
                         val clear = glow.copy(alpha = 0f)
                         val strength = (key.optDouble("strength", 0.0) * 0.4).toFloat().coerceIn(0f, 1f)
                         drawRect(Brush.horizontalGradient(if (side == "left") listOf(clear, glow) else listOf(glow, clear)), alpha = strength, blendMode = BlendMode.SrcAtop)
@@ -1041,8 +1041,8 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
                 }
             }
         }
-        if (clip.optBoolean("inset")) Box(Modifier.offset(clip.getDouble("x").dp, clip.getDouble("y").dp).size(clip.getDouble("w").dp, clip.getDouble("h").dp).border(2.dp, Look.ink))
-        scene?.optJSONObject("desk")?.let { DeskView(it, avatar, Look.color(scene.getString("grade")), scene.getDouble("gradeAmount").toFloat()) }
+        if (clip.optBoolean("inset")) Box(Modifier.offset(clip.getDouble("x").dp, clip.getDouble("y").dp).size(clip.getDouble("w").dp, clip.getDouble("h").dp).border(2.dp, Style.ink))
+        scene?.optJSONObject("desk")?.let { DeskView(it, avatar, Style.color(scene.getString("grade")), scene.getDouble("gradeAmount").toFloat()) }
         // A worker's clanker, come to say its headline itself: beside the words, facing June, in the panel's light.
         l.optJSONObject("companion")?.let { CompanionView(it, avatar, scene) }
         // Marks that reinforce her pose, beside her face, under the words (compose.mjs MARK_SHAPES).
@@ -1056,7 +1056,7 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
                 ElementView(measured[i], box, newest, palette)
             }
         }
-        Box(Modifier.matchParentSize().border(border, Look.ink))
+        Box(Modifier.matchParentSize().border(border, Style.ink))
     }
 }
 
@@ -1074,15 +1074,15 @@ private fun CompanionView(at: JSONObject, avatar: Avatar, scene: JSONObject?) {
     // Its sound effect by its head, in its robotic face, outlined like comic lettering.
     at.optJSONObject("sound")?.let { sound ->
         val size = sound.getDouble("size").toFloat()
-        val colour = Look.color(at.optJSONObject("look")?.optString("sound") ?: "#555555")
-        val style = TextStyle(fontFamily = Look.robot, fontSize = size.sp, fontWeight = FontWeight.Bold, color = colour, shadow = androidx.compose.ui.graphics.Shadow(Color(0xFFFFFCF5), blurRadius = 3f))
+        val colour = Style.color(at.optJSONObject("look")?.optString("sound") ?: "#555555")
+        val style = TextStyle(fontFamily = Style.robot, fontSize = size.sp, fontWeight = FontWeight.Bold, color = colour, shadow = androidx.compose.ui.graphics.Shadow(Color(0xFFFFFCF5), blurRadius = 3f))
         Text(sound.optString("text"), style = style, maxLines = 1, softWrap = false, modifier = Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
             layout(0, 0) { placeable.place(((sound.getDouble("x").toFloat() * density) - placeable.width / 2f).toInt(), ((sound.getDouble("y").toFloat() * density) - placeable.height / 2f).toInt()) }
         }.graphicsLayer(rotationZ = sound.getDouble("angle").toFloat()))
     }
     val figure = scene?.optJSONObject("figure")
-    val grade = Look.color(scene?.optString("grade") ?: "#ffffff")
+    val grade = Style.color(scene?.optString("grade") ?: "#ffffff")
     val filter = remember(grade, figure?.toString()) {
         figure?.let { comicGrade(grade, it.optDouble("grade", 0.0).toFloat(), it.optDouble("brightness", 1.0).toFloat() - 1f, it.optDouble("saturation", 1.0).toFloat()) }
     }
@@ -1142,10 +1142,10 @@ private fun DeskView(desk: JSONObject, avatar: Avatar, grade: Color, amount: Flo
         }
         val lip = 12f * density
         val line = 2f * density
-        drawRect(Look.color(desk.getString("front")), Offset(0f, y), Size(size.width, h))
-        drawRect(Look.color(desk.getString("top")), Offset(0f, y), Size(size.width, lip))
-        drawRect(Look.ink, Offset(0f, y), Size(size.width, line))
-        drawRect(Look.ink, Offset(0f, y + lip), Size(size.width, line))
+        drawRect(Style.color(desk.getString("front")), Offset(0f, y), Size(size.width, h))
+        drawRect(Style.color(desk.getString("top")), Offset(0f, y), Size(size.width, lip))
+        drawRect(Style.ink, Offset(0f, y), Size(size.width, line))
+        drawRect(Style.ink, Offset(0f, y + lip), Size(size.width, line))
     }
 }
 
@@ -1170,7 +1170,7 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
     val picture = backdropImage
     if (picture != null && backdrop != null) {
         val box = backdrop.getJSONObject("box")
-        val grade = Look.color(scene.getString("grade"))
+        val grade = Style.color(scene.getString("grade"))
         val amount = scene.getDouble("gradeAmount").toFloat()
         val paint = remember(grade, amount) {
             val matrix = android.graphics.ColorMatrix().apply {
@@ -1198,8 +1198,8 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
         Canvas(Modifier.fillMaxSize()) {
             scale(density, density, pivot = Offset.Zero) {
                 val alpha = pattern.optDouble("opacity", 1.0).toFloat()
-                if (pattern.optString("fill") != "transparent") drawPath(shape, Look.color(pattern.optString("fill")), alpha = alpha)
-                if (pattern.optString("stroke") != "transparent") drawPath(shape, Look.color(pattern.optString("stroke")), alpha = alpha, style = Stroke(pattern.optDouble("width", 1.0).toFloat(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                if (pattern.optString("fill") != "transparent") drawPath(shape, Style.color(pattern.optString("fill")), alpha = alpha)
+                if (pattern.optString("stroke") != "transparent") drawPath(shape, Style.color(pattern.optString("stroke")), alpha = alpha, style = Stroke(pattern.optDouble("width", 1.0).toFloat(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
             }
         }
     }
@@ -1220,7 +1220,7 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
             value = (0 until props.length()).mapNotNull { i -> props.getJSONObject(i).optString("url").let { url -> avatar.image(url)?.let { url to it } } }.toMap()
         }
         val falling = remember(scene.optString("falling")) { scene.optString("falling").takeIf { it.isNotEmpty() }?.let { path(it) } }
-        val grade = Look.color(scene.optString("grade"))
+        val grade = Style.color(scene.optString("grade"))
         val amount = scene.optDouble("gradeAmount", 0.0).toFloat().coerceIn(0f, 1f)
         val blur = scene.optDouble("blur", 0.0).toFloat()
         val gradePaint = remember(grade, amount) {
@@ -1239,11 +1239,11 @@ private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
                 val ww = win.getDouble("w").toFloat() * d
                 val wh = win.getDouble("h").toFloat() * d
                 clipRect(wx, wy, wx + ww, wy + wh) {
-                    drawRect(Brush.verticalGradient(listOf(Look.color(sky.optString("top")), Look.color(sky.optString("bottom"))), startY = wy, endY = wy + wh), topLeft = Offset(wx, wy), size = androidx.compose.ui.geometry.Size(ww, wh))
+                    drawRect(Brush.verticalGradient(listOf(Style.color(sky.optString("top")), Style.color(sky.optString("bottom"))), startY = wy, endY = wy + wh), topLeft = Offset(wx, wy), size = androidx.compose.ui.geometry.Size(ww, wh))
                     val stars = sky.optDouble("stars", 0.0).toFloat()
                     if (stars > 0) for ((fx, fy) in STARS) drawCircle(Color.White.copy(alpha = stars.coerceIn(0f, 1f)), 1.5f * d, Offset(wx + fx * ww, wy + fy * wh))
                     val sunOpacity = sky.optDouble("sunOpacity", 0.0).toFloat()
-                    if (sunOpacity > 0) drawCircle(Look.color(sky.optString("sun")).copy(alpha = sunOpacity.coerceIn(0f, 1f)), max(8f * d, min(ww, wh) * 0.09f), Offset(wx + sky.optDouble("sunX", 0.5).toFloat() * ww, wy + sky.optDouble("sunY", 0.3).toFloat() * wh))
+                    if (sunOpacity > 0) drawCircle(Style.color(sky.optString("sun")).copy(alpha = sunOpacity.coerceIn(0f, 1f)), max(8f * d, min(ww, wh) * 0.09f), Offset(wx + sky.optDouble("sunX", 0.5).toFloat() * ww, wy + sky.optDouble("sunY", 0.3).toFloat() * wh))
                     plateImage?.let { img ->
                         val ph = max(wh * 0.5f, ww * plate!!.getDouble("height").toFloat() / plate.getDouble("width").toFloat())
                         drawImage(img, dstOffset = IntOffset(wx.toInt(), (wy + wh - ph).toInt()), dstSize = IntSize(ww.toInt(), ph.toInt()))
@@ -1334,12 +1334,12 @@ private fun MarksView(marks: JSONArray, shapes: JSONObject?, faceMarks: JSONObje
             val d = shape.optString("path")
             if (d.isEmpty()) continue
             val outline = paths.getOrPut(d) { path(d) }
-            val stroke = shape.optString("stroke").let { if (it == "ink") Look.ink else Look.color(it) }
+            val stroke = shape.optString("stroke").let { if (it == "ink") Style.ink else Style.color(it) }
             val fill = shape.optString("fill")
             val unit = markSize / 100f * density
             translate(x, y) {
                 scale(unit, unit, pivot = Offset.Zero) {
-                    if (fill != "transparent" && fill.isNotEmpty()) drawPath(outline, Look.color(fill))
+                    if (fill != "transparent" && fill.isNotEmpty()) drawPath(outline, Style.color(fill))
                     drawPath(outline, stroke, style = Stroke(width = 7f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
                 }
             }
@@ -1348,7 +1348,7 @@ private fun MarksView(marks: JSONArray, shapes: JSONObject?, faceMarks: JSONObje
 }
 
 @Composable
-private fun Outline(d: String, fill: Color, stroke: Float, line: Color = Look.ink) {
+private fun Outline(d: String, fill: Color, stroke: Float, line: Color = Style.ink) {
     val shape = remember(d) { path(d) }
     Canvas(Modifier.fillMaxSize()) {
         scale(density, density, pivot = Offset.Zero) {
@@ -1361,10 +1361,10 @@ private fun Outline(d: String, fill: Color, stroke: Float, line: Color = Look.in
 /** A clanker's printout in the light look: green-bar stripes, dashed perforations and tractor-feed holes (compose.mjs clankerPaper). */
 @Composable
 private fun Printout(paper: JSONObject, look: JSONObject) {
-    val stripe = Look.color(look.optString("stripe"))
-    val hole = Look.color(look.optString("hole"))
-    val ring = Look.color(look.optString("ring"))
-    val perforation = Look.color(look.optString("perforation"))
+    val stripe = Style.color(look.optString("stripe"))
+    val hole = Style.color(look.optString("hole"))
+    val ring = Style.color(look.optString("ring"))
+    val perforation = Style.color(look.optString("perforation"))
     val perforations = remember(paper.optString("perforations")) { path(paper.optString("perforations")) }
     Canvas(Modifier.fillMaxSize()) {
         scale(density, density, pivot = Offset.Zero) {
@@ -1411,7 +1411,7 @@ private fun MessageWords(at: Long, modifier: Modifier = Modifier, content: @Comp
 }
 
 @Composable
-private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: Look.Palette) {
+private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: Style.Palette) {
     val el = e.element
     when (e.kind) {
         "june" -> {
@@ -1426,12 +1426,12 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
         }
         "worker" -> {
             val look = box.optJSONObject("look")
-            Outline(box.optString("path"), Look.color(look?.optString("fill") ?: "#e8f4f2"), 2.5f, Look.color(look?.optString("line") ?: "#1b1a1f"))
+            Outline(box.optString("path"), Style.color(look?.optString("fill") ?: "#e8f4f2"), 2.5f, Style.color(look?.optString("line") ?: "#1b1a1f"))
             box.optJSONObject("paper")?.let { paper -> if (look != null) Printout(paper, look) }
             // At the width the layout chose: its own, or wider over June's head.
             val words = max(e.textW, box.optDouble("w", e.w.toDouble()).toFloat() - 48)
             MessageWords(el.optJSONObject("item")?.optLong("at") ?: 0L, Modifier.offset(24.dp, 15.dp).width(words.dp)) {
-                Text(el.optString("text"), style = robotStyle(newest, Look.color(look?.optString("ink") ?: "#15171c")))
+                Text(el.optString("text"), style = robotStyle(newest, Style.color(look?.optString("ink") ?: "#15171c")))
             }
         }
         "user" -> {
@@ -1475,7 +1475,7 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
         }
         "card" -> {
             val all = calls(el)
-            Box(Modifier.fillMaxSize().background(Look.cardFill, RoundedCornerShape(10.dp)).border(2.dp, Look.cardLine, RoundedCornerShape(10.dp)))
+            Box(Modifier.fillMaxSize().background(Style.cardFill, RoundedCornerShape(10.dp)).border(2.dp, Style.cardLine, RoundedCornerShape(10.dp)))
             Column(Modifier.offset(14.dp, 12.dp).width((e.w - 28).dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (call in all.takeLast(5)) {
                     val (mark, color) = callMark(call)
@@ -1512,12 +1512,12 @@ private fun ElementView(e: Measured, box: JSONObject, newest: Boolean, palette: 
 }
 
 /**
- * The strip in the console look (console.mjs and ConsolePanel.qml on the desktop): each panel's lines in monospace, a
+ * The strip in the console style (console.mjs and ConsolePanel.qml on the desktop): each panel's lines in monospace, a
  * prefix in its colour and the words after it, her face as an emoticon after her name, tool lines marked by status,
  * and a quiet status line while she works. Newest at the bottom, as the comic strip.
  */
 @Composable
-fun ConsoleStrip(link: Link, decisions: Decisions, palette: Look.Palette, modifier: Modifier = Modifier) {
+fun ConsoleStrip(link: Link, decisions: Decisions, palette: Style.Palette, modifier: Modifier = Modifier) {
     val strip by produceState(JSONArray(), link.shownItems, link.shownState) {
         value = runCatching { JSONArray(decisions.call("consoleStrip", JSONArray(link.shownItems.map { it.raw }), link.shownState.raw, false)) }
             .onFailure { android.util.Log.w(TAG, "console strip failed: $it") }.getOrDefault(value)
@@ -1549,7 +1549,7 @@ fun ConsoleStrip(link: Link, decisions: Decisions, palette: Look.Palette, modifi
 }
 
 @Composable
-private fun ConsoleLine(line: JSONObject, palette: Look.Palette) {
+private fun ConsoleLine(line: JSONObject, palette: Style.Palette) {
     line.optJSONObject("artifact")?.let { ArtifactBalloon(it, Modifier.fillMaxWidth()); return }
     val kind = line.optString("kind")
     val quiet = kind == "tool" || kind == "thought"
@@ -1602,7 +1602,7 @@ private fun CutawayView(cut: JSONObject, avatar: Avatar) {
             ) {
                 Row(Modifier.offset(2.dp, 2.dp).size((w - 4).dp, 22.dp).background(Color(0xFF353D56)), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(8.dp).background(Look.color(pane.optString("dot")), RoundedCornerShape(50)))
+                    Box(Modifier.size(8.dp).background(Style.color(pane.optString("dot")), RoundedCornerShape(50)))
                     Spacer(Modifier.width(6.dp))
                     Text(pane.optString("name"), style = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1621,8 +1621,8 @@ private fun CutawayView(cut: JSONObject, avatar: Avatar) {
                 for (i in 0 until nodes.length()) {
                     val node = nodes.getJSONObject(i)
                     val c = Offset(node.getDouble("x").toFloat(), node.getDouble("y").toFloat())
-                    drawCircle(Look.color(node.optString("fill")), 14f, c)
-                    drawCircle(Look.ink, 14f, c, style = Stroke(2.5f))
+                    drawCircle(Style.color(node.optString("fill")), 14f, c)
+                    drawCircle(Style.ink, 14f, c, style = Stroke(2.5f))
                 }
             }
         }
@@ -1643,7 +1643,7 @@ private fun CutawayView(cut: JSONObject, avatar: Avatar) {
         for (i in 0 until drawers.length()) {
             val drawer = drawers.getJSONObject(i)
             val w = drawer.getDouble("w").toFloat()
-            val fill = Look.color(drawer.optString("fill"))
+            val fill = Style.color(drawer.optString("fill"))
             val folder = pictures["digging-folder-" + drawer.optString("skin")]
             val paper = drawer.optJSONObject("paper")
             Box(Modifier.offset(drawer.getDouble("x").dp, drawer.getDouble("y").dp).size(w.dp, (w * 0.69f).dp).rotate(drawer.getDouble("r").toFloat())) {
@@ -1653,13 +1653,13 @@ private fun CutawayView(cut: JSONObject, avatar: Avatar) {
                         val tab = Math.round(14f * density)
                         drawImage(folder, dstOffset = IntOffset(0, -tab), dstSize = IntSize(size.width.toInt(), size.height.toInt() + tab))
                     }
-                    Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(paper.getDouble("x").dp, paper.getDouble("y").dp).width(paper.getDouble("w").dp))
+                    Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Style.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(paper.getDouble("x").dp, paper.getDouble("y").dp).width(paper.getDouble("w").dp))
                 } else {
-                    Box(Modifier.offset(14.dp, (-14).dp).size(60.dp, 18.dp).background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Look.ink, RoundedCornerShape(6.dp)))
-                    Box(Modifier.fillMaxSize().background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Look.ink, RoundedCornerShape(6.dp)))
-                    Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(12.dp, 14.dp).width((w - 24).dp))
-                    Box(Modifier.offset(12.dp, (w * 0.69f * 0.42f).dp).size((w - 26).dp, 6.dp).background(Look.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
-                    Box(Modifier.offset(12.dp, (w * 0.69f * 0.56f).dp).size((w - 52).dp, 6.dp).background(Look.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+                    Box(Modifier.offset(14.dp, (-14).dp).size(60.dp, 18.dp).background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Style.ink, RoundedCornerShape(6.dp)))
+                    Box(Modifier.fillMaxSize().background(fill, RoundedCornerShape(6.dp)).border(2.5.dp, Style.ink, RoundedCornerShape(6.dp)))
+                    Text(drawer.optString("label"), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Style.ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(12.dp, 14.dp).width((w - 24).dp))
+                    Box(Modifier.offset(12.dp, (w * 0.69f * 0.42f).dp).size((w - 26).dp, 6.dp).background(Style.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+                    Box(Modifier.offset(12.dp, (w * 0.69f * 0.56f).dp).size((w - 52).dp, 6.dp).background(Style.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
                 }
             }
         }
@@ -1694,7 +1694,7 @@ private fun landOn(link: Link, shown: JSONArray, decisions: Decisions, list: and
  * from the bottom, so the newest panel is item 0. A short way scrolls there; a long way jumps, as a day can hold hundreds.
  */
 @Composable
-private fun ToNewest(list: androidx.compose.foundation.lazy.LazyListState, palette: Look.Palette, modifier: Modifier = Modifier) {
+private fun ToNewest(list: androidx.compose.foundation.lazy.LazyListState, palette: Style.Palette, modifier: Modifier = Modifier) {
     val wanted by androidx.compose.runtime.remember(list) {
         androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 }
     }

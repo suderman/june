@@ -73,7 +73,7 @@ private const val DismissVelocity = 1800f
 
 /**
  * What a sheet's content says about where it is: ATTOP, whether a pull down from here would be past its very top (a
- * task's docket: the view showing at its top, the ticket open). Content that sets nothing is at its top when its own
+ * task's sheet: the view showing at its top, the ticket open). Content that sets nothing is at its top when its own
  * scrolling leaves a pull down unused.
  */
 internal class SheetGate {
@@ -110,7 +110,7 @@ internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label
  */
 internal class SheetCover {
     val open = androidx.compose.runtime.mutableStateListOf<Any>()
-    /** Each sheet's bar, by its token, for the shared capsule (Conversation.kt); a task's has one (Docket.kt). */
+    /** Each sheet's bar, by its token, for the shared capsule (Conversation.kt); a task's has one (TaskSheet.kt). */
     val bars = androidx.compose.runtime.mutableStateMapOf<Any, @Composable (Modifier) -> Unit>()
     /** The newest open sheet's bar, or null: no sheet, or one without. */
     val bar: (@Composable (Modifier) -> Unit)? get() = open.lastOrNull()?.let { bars[it] }
@@ -263,7 +263,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
 fun SectionBar(
     labels: List<String>,
     position: Float,
-    palette: Look.Palette,
+    palette: Style.Palette,
     badges: Map<Int, Int> = emptyMap(),
     modifier: Modifier = Modifier,
     framed: Boolean = true,

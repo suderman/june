@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fauxProvider } from "@earendil-works/pi-ai";
-import { areaOf, Boards, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, deployPlaces } from "../src/board.ts";
+import { areaOf, Boards, loadAgenda, narration, sessionTasks, nextMidnight, parseDialog, parseLoad, reviewKey, shapeAgenda, shapeAgents, type Agenda, type Task, startPlaces } from "../src/board.ts";
 import { Client } from "../src/protocol.ts";
 import { recordRunEnd, recordRunStart } from "../src/runs.ts";
 import { createLogger } from "../src/runtime.ts";
@@ -634,14 +634,14 @@ test("a host's load is the CPU it spent since the last look and the memory in us
 	assert.deepEqual(parseLoad("nonsense"), {});
 });
 
-test("deploy places are where sessions work now, the busiest first, then each checkout under ~/src", async (t) => {
+test("start places are where sessions work now, the busiest first, then each checkout under ~/src", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const home = tmp.dir;
 	for (const d of ["src/suderman/june", "src/suderman/nixos", "src/nonfiction/site", "src/.cache/x"]) await mkdir(join(home, d), { recursive: true });
 	const workers = [{ cwd: `${home}/org` }, { cwd: `${home}/src/suderman/june` }, { cwd: `${home}/src/suderman/june` }, { cwd: home }, {}];
-	assert.deepEqual(deployPlaces(workers, home), ["~/src/suderman/june", "~/org", "~/src/nonfiction/site", "~/src/suderman/nixos"]);
-	assert.deepEqual(deployPlaces([], join(home, "none")), [], "no ~/src, no checkouts");
+	assert.deepEqual(startPlaces(workers, home), ["~/src/suderman/june", "~/org", "~/src/nonfiction/site", "~/src/suderman/nixos"]);
+	assert.deepEqual(startPlaces([], join(home, "none")), [], "no ~/src, no checkouts");
 });
 
 test("the agenda, Org lookup and dispatcher resolve an overlap independently of entry order and type", { skip: !hasEmacs }, async (t) => {

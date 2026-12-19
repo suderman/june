@@ -6,7 +6,7 @@ import type { Source } from "../shared/sources.ts";
 import type { Act } from "./tools/phone.ts";
 import type { Agenda, Agents } from "./board.ts";
 import type { TaskEdit } from "./board-edit.ts";
-import type { RosterEdit } from "./roster.ts";
+import type { ClankerEdit } from "./clankers.ts";
 import type { JunePage } from "./june-page.ts";
 import type { Activity, ThreadItem } from "./thread.ts";
 import { connect, type Socket } from "node:net";
@@ -125,8 +125,8 @@ export type Request =
 	/** One identity file by name; with `text`, the user's edit, saved only if the file is still at `revision`. */
 	| { op: "identity"; requestId: string; name: string; text?: string; revision?: string }
 	/** The user's edit of a clanker (create, update, or destroy one in clankers/). */
-	| { op: "roster"; requestId: string; edit: RosterEdit }
-	/** Start a session from the boards (src/deploy.ts): a CLANKER, or HARNESS on HOST, in DIR; a working clanker is visited. */
+	| { op: "roster"; requestId: string; edit: ClankerEdit }
+	/** Start a session from the boards (src/start.ts): a CLANKER, or HARNESS on HOST, in DIR; a working clanker is visited. */
 	| { op: "deploy"; requestId: string; host?: string; harness?: string; clanker?: string; dir?: string }
 	/** Open a file: LINK (a task's, as Emacs links name it) in June's terminal Emacs (src/editor.ts). */
 	| { op: "edit"; requestId: string; link: string }
@@ -236,7 +236,7 @@ export type Reply =
 	| { type: "identity"; requestId: string; name: string; text: string; revision: string; truncated?: true; saved?: true }
 	/** A clanker edit saved in clankers/; `slug` is the saved clanker's slug for saves. */
 	| { type: "roster"; requestId: string; slug?: string }
-	/** Where a deployed session runs: its host and terminal, whether it was already running, and whether hc lists it yet. */
+	/** Where a started session runs: its host and terminal, whether it was already running, and whether hc lists it yet. */
 	| { type: "deploy"; requestId: string; host: string; terminal: string; existing?: boolean; listed: boolean }
 	/** The editor terminal showing the link, for the client to attach to. */
 	| { type: "edit"; requestId: string; host: string; terminal: string }

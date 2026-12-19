@@ -25,7 +25,7 @@ Popup {
   margins: 8
   focus: true
   closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-  background: Rectangle { radius: Theme.consoleLook ? 0 : 8; color: Theme.paper; border.color: Theme.pageInk; border.width: 1 }
+  background: Rectangle { radius: Theme.consoleStyle ? 0 : 8; color: Theme.paper; border.color: Theme.pageInk; border.width: 1 }
 
   function pick(i) {
     const e = entries[i];
@@ -59,7 +59,7 @@ Popup {
       height: menu.rowHeight
       Rectangle {
         anchors.fill: parent
-        radius: Theme.consoleLook ? 0 : 6
+        radius: Theme.consoleStyle ? 0 : 6
         color: Theme.pageInk
         opacity: row.ListView.isCurrentItem ? 0.1 : 0
       }

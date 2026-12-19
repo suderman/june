@@ -293,7 +293,7 @@ test("planning stamps read as words, keeping times, ranges, repeats and warnings
 	assert.deepEqual(swapped.sessionLinks.map((l) => l.text), ["pi@kit/2026-12-07T1200"]);
 	assert.deepEqual(swapped.logbook.map((e) => e.to), ["LOOK"]);
 	assert.deepEqual(swapped.body.map((b) => b.kind), ["para"]);
-	// The ticket's stubs carry the same words; the picker keeps the stored date, time and repeat flag.
+	// The ticket's fields carry the same words; the picker keeps the stored date, time and repeat flag.
 	const detail = taskDetail({ key: "k", title: "T", project: "p", file: "f.org", scheduled: "<2026-12-08 Tue 09:00 +1w>", deadline: "<2026-12-19 Sat -2d>" }, "Jon", today, Date.parse("2026-12-05T12:00:00Z"));
 	assert.equal(detail.scheduledLabel, "Tue 09:00 · every week");
 	assert.equal(detail.deadlineLabel, "Dec 19 · warns 2 days ahead");
