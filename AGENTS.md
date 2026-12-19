@@ -2,6 +2,10 @@
 
 Check `~/org/work/suderman/june/june.org` before substantive work, or `art.org` beside it for art work. Keep its checklist and verification current. It records active scope and work that still needs approval.
 
+## Keep the README current
+
+When a change alters a screen, name, command or agent the README shows, update the README in the same commit. Take its pictures offscreen with invented data, and get the user's approval before publishing a new one.
+
 ## Ship the testable result
 
 Jon wants verified increments committed, pushed and deployed, not left waiting for a separate publication request. This permission applies to `suderman/june`, not other repositories. Run relevant checks, publish, deploy affected components, then report live verification and what Jon still needs to test.
