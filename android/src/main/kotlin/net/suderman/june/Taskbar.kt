@@ -15,9 +15,17 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -54,9 +62,24 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
+/** State for a windowed media preview held inside a taskbar ticket. */
+internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
+    var at by mutableIntStateOf(start.coerceIn(0, (set.size - 1).coerceAtLeast(0)))
+    val current get() = set[at.coerceIn(0, (set.size - 1).coerceAtLeast(0))]
+    var page by mutableIntStateOf(1)
+
+    fun step(by: Int) {
+        if (set.size <= 1) return
+        at = (at + by + set.size) % set.size
+        page = 1
+    }
+}
+
 // Only the foreground sheet participates in navigation. The other tickets are local to this conversation.
-internal class Ticket(key: String, var source: String, var from: String) {
+internal class Ticket(key: String, var source: String, var from: String, media: MediaWindow? = null) {
     var key by mutableStateOf(key)
+    var media by mutableStateOf(media)
+    val isMedia get() = media != null
     val tabs = SheetTabs()
     val presence = Animatable(1f)
     var view = ""
@@ -72,7 +95,7 @@ internal class Ticket(key: String, var source: String, var from: String) {
 }
 
 internal class Taskbar(private val nav: Nav, saved: String = "", private val save: (String) -> Unit = {}) {
-    private val sources = listOf("floorTask", "deskTask", "terminalTask")
+    private val sources = listOf("floorTask", "deskTask", "terminalTask", "mediaTask")
     val tickets = mutableStateListOf<Ticket>()
     // One fractional split for the whole workspace, including newly opened tasks.
     var top by mutableFloatStateOf(0f)
@@ -85,7 +108,7 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
         persist()
     }
 
-    private fun add(key: String, source: String, from: String) = Ticket(key, source, from).also {
+    private fun add(key: String, source: String, from: String, media: MediaWindow? = null) = Ticket(key, source, from, media).also {
         if (top >= 0.4f) it.setCompact(true)
         tickets.add(it)
     }
@@ -101,21 +124,26 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
             val row = rows?.optJSONArray(i) ?: continue
             val key = row.opt(0) as? String ?: continue
             val part = row.opt(1) as? String ?: continue
-            if (key.isNotBlank() && part in sources && seen.add(key)) add(key, part, "reopen")
+            if (key.isNotBlank() && part in sources && part != "mediaTask" && seen.add(key)) add(key, part, "reopen")
         }
     }
 
     private fun persist() {
         val rows = JSONArray()
-        tickets.forEach { rows.put(JSONArray().put(it.key).put(it.source)) }
+        tickets.filterNot { it.isMedia }.forEach { rows.put(JSONArray().put(it.key).put(it.source)) }
         save(JSONObject().put("top", top).put("tasks", rows).toString())
     }
 
-    fun include(key: String, part: String, from: String): Ticket {
+    fun include(key: String, part: String, from: String, media: MediaWindow? = null): Ticket {
         val ticket = tickets.find { it.key == key }
-        if (ticket != null && ticket.source == part) return ticket
-        val result = ticket ?: add(key, part, from)
-        result.source = part
+        if (ticket != null) {
+            if (media != null) ticket.media = media
+            if (ticket.source == part) return ticket
+            ticket.source = part
+            persist()
+            return ticket
+        }
+        val result = add(key, part, from, media)
         persist()
         return result
     }
@@ -186,6 +214,28 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
         if (ticket.docs.isNotEmpty()) nav.parts[part + "Docs"] = ticket.docs
     }
 
+    fun openMedia(set: List<Previewing>, start: Int = 0): Ticket? {
+        if (set.isEmpty()) return null
+        val index = start.coerceIn(0, set.lastIndex)
+        val item = set[index]
+        val key = "media:" + item.path.ifEmpty { item.name }
+        val window = MediaWindow(set, index)
+        added = null
+        overview = false
+        returning = null
+        val existing = tickets.find { it.key == key }
+        if (existing != null) existing.media = window
+        if (key == active && current != null) return current
+        direction = current?.let {
+            val pos = tickets.indexOfFirst { row -> row.key == key }
+            if (pos < 0 || pos > tickets.indexOf(it)) 1 else -1
+        } ?: 0
+        detach()
+        val ticket = include(key, "mediaTask", "media", window)
+        nav.parts["mediaTask"] = key
+        return ticket
+    }
+
     var added by mutableStateOf<Ticket?>(null)
         private set
 
@@ -236,6 +286,7 @@ internal class Taskbar(private val nav: Nav, saved: String = "", private val sav
 }
 
 internal val LocalTaskbar = staticCompositionLocalOf<Taskbar> { error("Taskbar missing") }
+internal val LocalOpenMedia = staticCompositionLocalOf<((List<Previewing>, Int) -> Unit)?> { null }
 internal val TaskbarHeight = 56.dp
 
 // Observe the original touch. Leave gestures to the board.
@@ -255,9 +306,42 @@ internal fun TaskbarButton(label: String, glyph: String, action: () -> Unit) {
 }
 
 @Composable
-private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, vertical: Boolean, modifier: Modifier, dismiss: () -> Unit) {
+private fun MediaChipBadge(item: Previewing, attachments: Attachments?) {
     val p = LocalPalette.current
-    val task = link.task(ticket.key)
+    val thumb by produceState<ImageBitmap?>(null, item.path, item.kind, attachments) {
+        value = when {
+            attachments == null -> null
+            item.kind == "picture" -> attachments.bytes(item.path)?.let { sampled(it, 96) }
+            item.kind == "pdf" -> attachments.bytes("${item.path}/page/1")?.let { sampled(it, 96) }
+            else -> null
+        }
+    }
+    val shape = p.corner(4.dp)
+    Box(
+        Modifier.size(24.dp).clip(shape).background(Color(0xFF1B1E2B)).border(1.dp, p.rule, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (thumb != null) Image(thumb!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(
+            when (item.kind) {
+                "pdf" -> "P"
+                "video" -> "▶"
+                "audio" -> "♪"
+                "text" -> "≡"
+                else -> "▣"
+            },
+            color = Color(0xFFE4E8F2),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, attachments: Attachments?, vertical: Boolean, modifier: Modifier, dismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val media = ticket.media
+    val task = if (media == null) link.task(ticket.key) else null
     val state = task?.optString("state").orEmpty()
     val active = taskbar.current === ticket
     val edge by animateColorAsState(if (active) p.accent else p.rule, tween(100), label = "Task outline")
@@ -283,8 +367,13 @@ private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, vertical: 
             if (active && !vertical) taskbar.minimize() else taskbar.open(ticket.key, ticket.source)
         }.padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StateKey(state)
-            Text(task?.optString("title") ?: "Task unavailable", style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (media != null) {
+                MediaChipBadge(media.current, attachments)
+                Text(media.current.name, style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            } else {
+                StateKey(state)
+                Text(task?.optString("title") ?: "Task unavailable", style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         TaskbarButton("Dismiss", "×", dismiss)
     }
@@ -292,7 +381,7 @@ private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, vertical: 
 
 // Track the finger in list coordinates so moving a keyed row never resets the gesture.
 @Composable
-private fun TaskbarList(link: Link, taskbar: Taskbar, state: LazyListState, vertical: Boolean, modifier: Modifier, dismiss: (Ticket) -> Unit) {
+private fun TaskbarList(link: Link, taskbar: Taskbar, attachments: Attachments?, state: LazyListState, vertical: Boolean, modifier: Modifier, dismiss: (Ticket) -> Unit) {
     val haptic = LocalHapticFeedback.current
     var held by remember(vertical) { mutableStateOf<Ticket?>(null) }
     var center by remember { mutableFloatStateOf(0f) }
@@ -355,7 +444,7 @@ private fun TaskbarList(link: Link, taskbar: Taskbar, state: LazyListState, vert
                 if (vertical) translationY = delta else translationX = delta
                 alpha = 0.86f
             }
-            TaskbarItem(link, taskbar, item, vertical, placement) { dismiss(item) }
+            TaskbarItem(link, taskbar, item, attachments, vertical, placement) { dismiss(item) }
         }
     }
     if (vertical) LazyColumn(drag.heightIn(max = 440.dp), state, verticalArrangement = Arrangement.spacedBy(4.dp), content = rows)
@@ -364,11 +453,13 @@ private fun TaskbarList(link: Link, taskbar: Taskbar, state: LazyListState, vert
 
 // The start point decides which gesture owns the drag. Leave taps, vertical
 // scrolling and the bottom bar alone, even when the sheet is partially open.
-private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe) = pointerInput(taskbar, swipe) {
+private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Boolean = false) = pointerInput(taskbar, swipe, headerOnly) {
     val threshold = 52.dp.toPx()
+    val headerLimit = 56.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (down.position.y >= size.height / 2f || taskbar.tickets.size < 2) return@awaitEachGesture
+        val limit = if (headerOnly) headerLimit else size.height / 2f
+        if (down.position.y >= limit || taskbar.tickets.size < 2) return@awaitEachGesture
         var horizontal = false
         try {
             while (true) {
@@ -405,6 +496,10 @@ internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chi
 @Composable
 internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp) {
     val p = LocalPalette.current
+    val context = LocalContext.current
+    val attachments = remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.keepPictures) {
+        link.pictureStamp?.let { Attachments(context, mediaClient, it, link.attachedPath, link.keepPictures, media = link.mediaPath) }
+    }
     val saved = rememberSaveableStateHolder()
     val strip = rememberLazyListState()
     val swipe = rememberBarSwipe()
@@ -467,13 +562,13 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
     // A chip can jump past the prepared neighbors. Keep the old sheet until
     // the new detail is ready, so even that jump starts with two full sheets.
     var last by remember { mutableStateOf<Ticket?>(null) }
-    val displayed = if (ticket != null && ticket !in details && swipe.shift == 0f)
+    val displayed = if (ticket != null && !ticket.isMedia && ticket !in details && swipe.shift == 0f)
         last?.takeIf { it in taskbar.tickets } ?: requested else requested
     LaunchedEffect(nearby, displayed) {
         last = displayed
         details.keys.retainAll(nearby.toSet() + listOfNotNull(displayed))
     }
-    for (item in nearby) key(item) {
+    for (item in nearby) if (!item.isMedia) key(item) {
         LaunchedEffect(item.key, link.agents, link.agenda, link.pending) {
             val detail = taskDetail(link, decisions, item.key)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -540,7 +635,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                 }
                 // Measure gestures in the stationary viewport. Moving the pointer handler
                 // with the sheet would feed its own translation back into the drag.
-                val gesture = if (foreground && !returning) Modifier.taskSwipe(taskbar, swipe) else Modifier
+                val gesture = if (foreground && !returning) Modifier.taskSwipe(taskbar, swipe, headerOnly = ticket.isMedia) else Modifier
                 Column(Modifier.fillMaxSize().padding(top = offset).then(gesture).then(slide).graphicsLayer {
                     val enter = progress.value
                     translationX = 0f
@@ -565,8 +660,13 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                 }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
-                            TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
-                                home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)
+                            val mediaWindow = ticket.media
+                            if (mediaWindow != null) {
+                                MediaSheet(mediaWindow, attachments, taskbar) { dismiss(ticket) }
+                            } else {
+                                TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
+                                    home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)
+                            }
                         }
                     }
                 }
@@ -583,7 +683,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                     },
                     label = "Task overview",
                 ) { expanded ->
-                    TaskbarList(link, taskbar, if (expanded) overview else strip, expanded, Modifier.fillMaxWidth(), ::dismiss)
+                    TaskbarList(link, taskbar, attachments, if (expanded) overview else strip, expanded, Modifier.fillMaxWidth(), ::dismiss)
                 }
                 TaskbarButton(if (taskbar.overview) "Collapse tasks" else "All open tasks", "≡ ${taskbar.tickets.size}") { taskbar.overview = !taskbar.overview }
             }

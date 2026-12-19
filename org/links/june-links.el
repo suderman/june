@@ -162,6 +162,105 @@ That is her GUI frame, or the terminal frame her clients show."
 Her desktop and phone clients watch their terminal stream for it and go
 back to the task sheet; any other terminal ignores it.")
 
+(defconst june-preview-extensions
+  '("png" "jpg" "jpeg" "gif" "webp" "svg"
+    "mp4" "m4v" "webm" "mov" "mkv"
+    "mp3" "m4a" "ogg" "opus" "wav" "flac"
+    "pdf")
+  "File extensions June's media server and taskbar previewer handle.")
+
+(defun june-preview-media-p (path)
+  "Non-nil when PATH names a media file June can preview in her taskbar."
+  (and (stringp path)
+       (not (string-empty-p path))
+       (not (file-directory-p path))
+       (let ((ext (file-name-extension path)))
+         (and ext (member (downcase ext) june-preview-extensions) t))))
+
+(defun june-preview-sequence (path)
+  "Return the private OSC 6973 sequence that previews PATH in June's taskbar."
+  (require 'url-util)
+  (let* ((remote (file-remote-p path))
+         (host (and remote (file-remote-p path 'host)))
+         (local (if remote
+                    (file-remote-p path 'localname)
+                  (expand-file-name path)))
+         (encoded (url-hexify-string (encode-coding-string local 'utf-8))))
+    (format "\e]6973;preview;%s\a"
+            (if (and host (not (string-empty-p host)))
+                (concat "@" host ":" encoded)
+              encoded))))
+
+(defun june--path-at-point ()
+  "Return a file path at point in Dired, Org, or the current buffer, or nil."
+  (cond
+   ((derived-mode-p 'dired-mode 'dirvish-directory-view-mode)
+    (and (fboundp 'dired-get-file-for-visit) (dired-get-file-for-visit)))
+   ((derived-mode-p 'org-mode)
+    (let* ((ctx (and (fboundp 'org-element-context) (org-element-context)))
+           (type (and (eq (car-safe ctx) 'link)
+                      (org-element-property :type ctx)))
+           (raw (and type (org-element-property :path ctx))))
+      (cond
+       ((and (equal type "file") raw) (expand-file-name raw))
+       ((and (equal type "attachment") raw (fboundp 'org-attach-expand))
+        (org-attach-expand raw)))))
+   (t
+    (let ((candidate (and (fboundp 'thing-at-point) (thing-at-point 'filename t))))
+      (cond
+       ((and candidate (file-exists-p candidate)) (expand-file-name candidate))
+       (buffer-file-name buffer-file-name))))))
+
+(defun june-preview (&optional path)
+  "Preview PATH in June's upper taskbar from her terminal frame.
+Without PATH, use the file at point in Dired or Org, or prompt."
+  (interactive)
+  (let ((target (or path
+                    (june--path-at-point)
+                    (read-file-name "Preview media in June: " nil nil t))))
+    (unless (frame-parameter nil 'june-terminal)
+      (user-error "Not in June's terminal frame"))
+    (unless (june-preview-media-p target)
+      (user-error "Not a media file June previews: %s" target))
+    (send-string-to-terminal (june-preview-sequence target))
+    (message "Previewing %s in June" (file-name-nondirectory target))
+    t))
+
+(defun june--org-open-file-preview (orig-fn path &optional in-emacs line search)
+  "Route media file links in June's terminal frame to June's taskbar preview."
+  (if (and (frame-parameter nil 'june-terminal)
+           (not (memq in-emacs '(emacs system)))
+           (not (equal in-emacs '(4)))
+           (june-preview-media-p path))
+      (june-preview path)
+    (funcall orig-fn path in-emacs line search)))
+
+(defun june--dired-find-file-preview (orig-fn &rest args)
+  "Route media files opened from Dired in June's terminal frame to June."
+  (let ((file (and (frame-parameter nil 'june-terminal)
+                   (not current-prefix-arg)
+                   (fboundp 'dired-get-file-for-visit)
+                   (ignore-errors (dired-get-file-for-visit)))))
+    (if (and file (june-preview-media-p file))
+        (june-preview file)
+      (apply orig-fn args))))
+
+(defun june--find-file-preview (orig-fn filename &optional wildcards)
+  "Route interactive media `find-file' in June's terminal frame to June."
+  (if (and (called-interactively-p 'any)
+           (frame-parameter nil 'june-terminal)
+           (not current-prefix-arg)
+           (june-preview-media-p filename)
+           (file-exists-p filename))
+      (june-preview filename)
+    (funcall orig-fn filename wildcards)))
+
+(with-eval-after-load 'org
+  (advice-add 'org-open-file :around #'june--org-open-file-preview))
+(with-eval-after-load 'dired
+  (advice-add 'dired-find-file :around #'june--dired-find-file-preview))
+(advice-add 'find-file :around #'june--find-file-preview)
+
 (defun june-leave ()
   "Go back to June from her frame.
 On the desktop, hide the frame, uncovering June's window; her next link

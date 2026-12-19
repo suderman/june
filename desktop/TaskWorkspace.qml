@@ -17,8 +17,8 @@ Item {
   property var history: null
   property bool columnsVisible: wide
   readonly property bool followMouse: wide && columnsVisible && !commandPending && !overview && !peek &&
-    (columnFocused || (hasKeys && (current.page.keyboardFocused || current.page.replyFocused) && !current.page.changeShown &&
-      !current.page.statePick && !current.page.assignPick && current.page.helpSheet !== "preview")) === true
+    (columnFocused || (hasKeys && ((current?.page?.keyboardFocused ?? false) || (current?.page?.replyFocused ?? false)) && !(current?.page?.changeShown ?? false) &&
+      !(current?.page?.statePick ?? false) && !(current?.page?.assignPick ?? false) && (current?.page?.helpSheet ?? "") !== "preview")) === true
   // The visible stack wins over a column beneath it, including where two sheets overlap.
   function cardAt(scenePos) {
     const p = surface.mapFromItem(null, scenePos);
@@ -42,8 +42,9 @@ Item {
   readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
   property var taskbarFile: null
   // Keep the layout responsive until the user moves or resizes a sheet.
+  // Media windows hold session-scoped URLs and are not persisted across restarts.
   readonly property string savedTasks: JSON.stringify({
-    split, tasks: listed.map(c => [c.key, c.source, c.column, c.custom ? [c.posX, c.posY, c.span, c.tall] : null, c.dock, c.maximized])
+    split, tasks: listed.filter(c => !c.isMedia).map(c => [c.key, c.source, c.column, c.custom ? [c.posX, c.posY, c.span, c.tall] : null, c.dock, c.maximized])
   })
   // A drag can change multiple coordinates on every frame.
   onSavedTasksChanged: if (taskbarFile) saveSoon.restart()
@@ -108,9 +109,9 @@ Item {
     if (!wide && current && !current.lowered) minimize(current);
   }
   function forSource(source) { return current?.visible && current.source === source ? current : null; }
-  function createCard(key, source, preview, minimized, column) {
-    const home = ["desk", "floor", "chat"].includes(column) ? column : source === "terminal" ? "chat" : source;
-    const c = factory.createObject(surface, { key, source, minimized, column: home });
+  function createCard(key, source, preview, minimized, column, media = null) {
+    const home = ["desk", "floor", "chat"].includes(column) ? column : source === "terminal" || source === "media" ? "chat" : source;
+    const c = factory.createObject(surface, { key, source, minimized, column: home, media });
     if (!c) return null;
     if (preview) peek = c;
     cards = cards.concat([c]);
@@ -120,14 +121,14 @@ Item {
   function addMinimized(key, source) {
     const real = Board.findTask(tasks, key)?.key;
     if (!real) return false;
-    const existing = cards.find(item => item.key === real || item.page.detail?.key === real);
+    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
     if (existing && existing === peek) {
       peek = null;
       existing.minimized = true;
       chips.insert(cards.indexOf(existing), { ticket: existing });
     } else if (!existing && !createCard(real, source, false, true, source)) return false;
     Qt.callLater(() => {
-      const index = listed.findIndex(item => item.key === real || item.page.detail?.key === real);
+      const index = listed.findIndex(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
       if (index >= 0) list.positionViewAtIndex(index, ListView.Contain);
     });
     return true;
@@ -135,7 +136,7 @@ Item {
   function open(key, source, preview = false, column = source) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
-    const existing = cards.find(item => item.key === real || item.page.detail?.key === real);
+    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
     if (preview && existing) return null;
     const fresh = !existing;
     const c = existing ?? createCard(real, source, preview, false, column);
@@ -144,6 +145,20 @@ Item {
     c.source = source;
     raise(c, fresh);
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
+    return c;
+  }
+  function openMedia(item, column = "chat") {
+    if (!item) return null;
+    const key = "media:" + (item.url || item.name || ("m" + (++serial)));
+    const existing = cards.find(c => c.isMedia && c.key === key);
+    if (existing) {
+      existing.media = item;
+      raise(existing, false);
+      return existing;
+    }
+    const c = createCard(key, "media", false, false, column, item);
+    if (!c) return null;
+    raise(c, true);
     return c;
   }
   function raise(c, fresh = false, inPlace = false, step = 0) {
@@ -157,7 +172,7 @@ Item {
     c.minimized = false;
     c.z = ++serial;
     if (entering) c.enter(press, switching);
-    if (motion && switching && previous !== c)
+    if (motion && switching && previous !== c && c.page?.flipIn)
       c.page.flipIn(step || (listed.indexOf(c) > listed.indexOf(previous) ? 1 : -1));
     Qt.callLater(revealCurrent);
     if (!c.activeFocus) c.focusKeys();
@@ -202,7 +217,7 @@ Item {
     if (at < 0) return null;
     for (let i = 1; i < listed.length; ++i) {
       const c = listed[(at + delta * i + listed.length) % listed.length];
-      if (!wide || (c.minimized && c.page.detail)) return c;
+      if (!wide || (c.minimized && (c.isMedia || c.page?.detail))) return c;
     }
     return null;
   }
@@ -249,13 +264,18 @@ Item {
       required property string key
       required property string source
       required property string column
+      property var media: null
+      readonly property bool isMedia: media !== null
+      function openMedia(item) { return workspaceRoot.openMedia(item, column); }
       property bool custom: false
       readonly property real centerX: Math.round((workspaceRoot.width - workspaceRoot.centerWidth) / 2)
-      property real posX: column === "floor" ? centerX - Board.GAP - span
+      property real posX: isMedia ? Math.max(0, Math.round((workspaceRoot.width - span) / 2))
+                        : column === "floor" ? centerX - Board.GAP - span
                         : column === "desk" ? centerX + workspaceRoot.centerWidth + Board.GAP : centerX
-      property real posY: 0
-      property real span: column === "chat" ? workspaceRoot.centerWidth : workspaceRoot.sideWidth
-      property real tall: workspaceRoot.room
+      property real posY: isMedia ? Math.min(20, Math.max(0, workspaceRoot.room - tall)) : 0
+      property real span: isMedia ? Math.min(maxSpan, Math.max(workspaceRoot.centerWidth, 680))
+                        : column === "chat" ? workspaceRoot.centerWidth : workspaceRoot.sideWidth
+      property real tall: isMedia ? Math.min(workspaceRoot.room - 24, Math.max(460, Math.round(workspaceRoot.room * 0.85))) : workspaceRoot.room
       // Keep temporary placements out of the task's saved layout.
       property var borrowed: null
       readonly property var frame: borrowed ?? card
@@ -264,16 +284,18 @@ Item {
       function useFrame(from) {
         const f = from.frame;
         borrowed = { posX: f.posX, posY: f.posY, span: f.span, tall: f.tall,
-                     dock: f.dock, maximized: f.maximized, view: detail.view, trail: detail.trail };
+                     dock: f.dock, maximized: f.maximized, view: page?.view ?? "", trail: page?.trail ?? "" };
         // Keep the arrows under the pointer even when the task came from Floor.
-        detail.trail = "";
-        detail.view = "task";
+        if (page && !isMedia) {
+          page.trail = "";
+          page.view = "task";
+        }
       }
       function releaseFrame() {
         if (!borrowed) return;
-        if (detail.view === "task" && !detail.trail) {
-          detail.view = borrowed.view;
-          detail.trail = borrowed.trail;
+        if (page && !isMedia && page.view === "task" && !page.trail) {
+          page.view = borrowed.view;
+          page.trail = borrowed.trail;
         }
         borrowed = null;
       }
@@ -296,7 +318,7 @@ Item {
         tall = tall;
         custom = true;
       }
-      property alias page: detail
+      property alias page: bodyLoader.item
       property bool minimized: false
       readonly property real inset: workspaceRoot.split
       readonly property bool lowered: inset > 0
@@ -304,12 +326,13 @@ Item {
       property bool previousFold: false
       readonly property bool compact: inset >= 0.4 && !workspaceRoot.wide
       onCompactChanged: {
-        if (compact) previousFold = detail.folded;
-        detail.folded = compact || previousFold;
+        if (!page || isMedia) return;
+        if (compact) previousFold = page.folded;
+        page.folded = compact || previousFold;
       }
       property bool maximized: false
       property int dock: 0
-      readonly property real maxSpan: Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
+      readonly property real maxSpan: isMedia ? Math.min(workspaceRoot.width, 1280) : Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
       readonly property real narrowY: Math.min(limit, inset * workspaceRoot.room)
       readonly property bool floating: workspaceRoot.wide && !frame.maximized && !frame.dock
       readonly property bool full: !workspaceRoot.wide || frame.maximized
@@ -413,11 +436,11 @@ Item {
       function dismissed() { workspaceRoot.dismiss(card); }
       function flip(delta) {
         const next = delta < 0 ? previousTask : nextTask;
-        if (!next) { detail.bump(delta); return; }
+        if (!next) { if (page?.bump) page.bump(delta); return; }
         if (wide) next.useFrame(card);
         workspaceRoot.raise(next, false, wide, delta);
-        if (detail.doneFlash?.key === key) {
-          next.page.showDone(detail.doneFlash);
+        if (!isMedia && page?.doneFlash?.key === key) {
+          if (next.page?.showDone) next.page.showDone(page.doneFlash);
           workspaceRoot.dismiss(card);
         } else if (wide) workspaceRoot.minimize(card, false);
       }
@@ -498,48 +521,65 @@ Item {
         Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) workspaceRoot.endPeek(); }
         Keys.onPressed: event => {
           const ev = workspaceRoot.shell.keyEv(event);
-          if (!workspaceRoot.commandPending && detail.handleKey(ev)) event.accepted = true;
+          if (!workspaceRoot.commandPending && card.page?.handleKey(ev)) event.accepted = true;
           else workspaceRoot.unhandled(event);
         }
       }
-      TaskDetail {
-        id: detail
+      Loader {
+        id: bodyLoader
         y: 2
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 4
         height: Math.max(0, parent.height - y - 3)
-        sheet: card
-        backLabel: ""
-        home: card.source === "desk" ? "task" : "dialog"
-        keyboardFocused: catcher.activeFocus
-        threads: workspaceRoot.shell
-        attach: threads.replyAttach
-        keeper: threads.replyDrafts ?? null
-        dispatch: threads.agentsBoard?.dispatch ?? null
-        roster: threads.clankerCards ?? threads.agentsView?.roster ?? []
-        user: threads.agentsBoard?.user ?? ""
-        today: threads.agendaBoard?.today ?? ""
-        detail: Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? [])
-        heading: threads.headings[detail?.key ?? card.key] ?? null
-        readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === detail?.key
-        undo: noticed ? workspaceRoot.notice.undo ?? null : null
-        notice: noticed ? workspaceRoot.notice.text ?? "" : ""
-        hasNext: card.nextTask !== null
-        onFlip: delta => card.flip(delta)
-        // The next review or question in needs you opens over this one, which goes to the taskbar, kept for its undo.
-        onNextNeed: {
-          const next = Board.nextNeed(threads.agentsView, detail?.key ?? card.key);
-          if (next === "") return;
-          const opened = workspaceRoot.open(next, card.source);
-          if (opened && opened !== card) workspaceRoot.minimize(card);
+        sourceComponent: card.isMedia ? mediaBody : taskBody
+      }
+      Component {
+        id: taskBody
+        TaskDetail {
+          id: detail
+          sheet: card
+          backLabel: ""
+          home: card.source === "desk" ? "task" : "dialog"
+          keyboardFocused: catcher.activeFocus
+          threads: workspaceRoot.shell
+          attach: threads.replyAttach
+          keeper: threads.replyDrafts ?? null
+          dispatch: threads.agentsBoard?.dispatch ?? null
+          roster: threads.clankerCards ?? threads.agentsView?.roster ?? []
+          user: threads.agentsBoard?.user ?? ""
+          today: threads.agendaBoard?.today ?? ""
+          detail: Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? [])
+          heading: threads.headings[detail?.key ?? card.key] ?? null
+          readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === detail?.key
+          undo: noticed ? workspaceRoot.notice.undo ?? null : null
+          notice: noticed ? workspaceRoot.notice.text ?? "" : ""
+          hasNext: card.nextTask !== null
+          onFlip: delta => card.flip(delta)
+          // The next review or question in needs you opens over this one, which goes to the taskbar, kept for its undo.
+          onNextNeed: {
+            const next = Board.nextNeed(threads.agentsView, detail?.key ?? card.key);
+            if (next === "") return;
+            const opened = workspaceRoot.open(next, card.source);
+            if (opened && opened !== card) workspaceRoot.minimize(card);
+          }
+          onBack: card.dismissed()
+          onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
+          onCopyText: text => workspaceRoot.copyText(text)
+          onRestoreFocus: card.focusKeys()
+          onEdit: change => workspaceRoot.edited(threads.editTask(detail?.key ?? card.key, change))
+          onEditTask: (key, change) => workspaceRoot.edited(threads.editTask(key, change))
+          onWantHeading: key => threads.fetchHeading(key)
         }
-        onBack: card.dismissed()
-        onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
-        onCopyText: text => workspaceRoot.copyText(text)
-        onRestoreFocus: card.focusKeys()
-        onEdit: change => workspaceRoot.edited(threads.editTask(detail?.key ?? card.key, change))
-        onEditTask: (key, change) => workspaceRoot.edited(threads.editTask(key, change))
-        onWantHeading: key => threads.fetchHeading(key)
+      }
+      Component {
+        id: mediaBody
+        MediaSheet {
+          sheet: card
+          item: card.media
+          keyboardFocused: catcher.activeFocus
+          onExternal: url => Qt.openUrlExternally(url)
+          onCopyText: text => workspaceRoot.copyText(text)
+        }
       }
       Repeater {
         model: ["north", "south", "west", "east", "northwest", "northeast", "southwest", "southeast"]
@@ -648,11 +688,12 @@ Item {
         width: list.vertical ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
         readonly property bool selected: workspaceRoot.current === ticket && !workspaceRoot.hidden
         readonly property bool keyed: selected && workspaceRoot.hasKeys
-        readonly property string title: ticket?.page.detail?.title ?? ticket?.key ?? ""
+        readonly property bool isMedia: ticket?.isMedia ?? false
+        readonly property string title: isMedia ? (ticket?.page?.title ?? ticket?.media?.name ?? "") : (ticket?.page?.detail?.title ?? ticket?.key ?? "")
         // Tabs of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
         readonly property string day: {
-          if (title === "" || workspaceRoot.listed.filter(c => (c.page.detail?.title ?? c.key) === title).length < 2) return "";
-          const o = ticket?.page.org;
+          if (isMedia || title === "" || workspaceRoot.listed.filter(c => !c.isMedia && (c.page?.detail?.title ?? c.key) === title).length < 2) return "";
+          const o = ticket?.page?.org;
           const label = o?.when?.label || o?.planningLabels?.scheduled || o?.planningLabels?.deadline || "";
           return label.split(" · ")[0].replace(/ \d{1,2}:\d{2}(–\d{1,2}:\d{2})?$/, "");
         }
@@ -692,10 +733,37 @@ Item {
         Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
         border.width: held || keyed ? 2 : 1
         border.color: held || keyed ? Theme.accent : Theme.rule
-        StateKey { x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page.orgState ?? "" }
+        StateKey { visible: !chip.isMedia; x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page?.orgState ?? "" }
+        Rectangle {
+          visible: chip.isMedia
+          x: 7; anchors.verticalCenter: parent.verticalCenter
+          width: 22; height: 22; radius: 4
+          color: "#1b1e2b"
+          border.width: 1; border.color: Theme.rule
+          clip: true
+          Image {
+            id: chipThumb
+            anchors.fill: parent; anchors.margins: 1
+            visible: status === Image.Ready
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            sourceSize.width: 48; sourceSize.height: 48
+            source: chip.isMedia ? (chip.ticket?.page?.thumbUrl ?? "") : ""
+          }
+          Text {
+            visible: chipThumb.status !== Image.Ready
+            anchors.centerIn: parent
+            color: "#e4e8f2"
+            font.pixelSize: 11; font.bold: true
+            text: {
+              const k = chip.ticket?.page?.kind ?? chip.ticket?.media?.kind ?? "";
+              return k === "pdf" ? "P" : k === "video" ? "▶" : k === "audio" ? "♪" : k === "text" ? "≡" : "▣";
+            }
+          }
+        }
         Text {
           anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38
-          verticalAlignment: Text.AlignVCenter; elide: chip.day !== "" ? Text.ElideMiddle : Text.ElideRight; color: Theme.surfaceInk
+          verticalAlignment: Text.AlignVCenter; elide: chip.isMedia || chip.day !== "" ? Text.ElideMiddle : Text.ElideRight; color: Theme.surfaceInk
           textFormat: Text.PlainText
           text: chip.title + (chip.day !== "" ? " · " + chip.day : "")
         }

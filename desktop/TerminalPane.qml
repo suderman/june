@@ -306,6 +306,14 @@ Item {
     host: pane.host
     terminal: pane.terminal
     onLeave: pane.leave()
+    onPreview: (path, host) => {
+      if (pane.mediaBase === "") return;
+      const kind = Board.mediaKind(path);
+      if (kind === "") return;
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      const from = host || stream.attachedHost || pane.mediaHost;
+      pane.previewMedia(Board.mediaPreview({ path, kind, name }, Board.mediaUrl(pane.mediaBase, from, path)));
+    }
   }
 
   // The find bar (Super+G, or g in NORMAL): the match on show is the selection, scrolled into view; Enter goes older,

@@ -276,6 +276,14 @@ ShellRoot {
         if (!shown && !windowShown) show();
         return false;
       }
+      const mediaPath = url.replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
+      if (kind === "file" && root.media !== "" && (mediaPath.startsWith("/") || mediaPath.startsWith("~/")) && Board.mediaKind(mediaPath) !== "") {
+        const ref = { path: mediaPath, kind: Board.mediaKind(mediaPath), name: mediaPath.slice(mediaPath.lastIndexOf("/") + 1) };
+        const mediaItem = Board.mediaPreview(ref, Board.mediaUrl(root.media, "any", mediaPath));
+        if (inWindow === true) stripWindow.showMedia(mediaItem, column);
+        else { overlayTasks.openMedia(mediaItem, column); if (!shown && !windowShown) show(); }
+        return false;
+      }
       // Any other file opens in June's terminal Emacs too, on her host; GUI Emacs when that cannot (editInTerminal).
       return editInTerminal(url, inWindow);
     }
@@ -2512,7 +2520,10 @@ ShellRoot {
             taking: root.taking
             onTake: action => root.take(action)
             attached: root.attached
-            onPreview: item => preview.show(item)
+            onPreview: item => {
+              if (item && !item.note && ["picture", "pdf", "video", "audio", "file"].includes(item.kind)) overlayTasks.openMedia(item, "chat");
+              else preview.show(item);
+            }
         onCopyText: text => Quickshell.clipboardText = text
             onLink: url => { if (root.openLink(url)) root.hide(); }
             marked: root.markedPanel
@@ -2853,6 +2864,7 @@ ShellRoot {
       onEditorCommand: name => root.askBuffers("", false, name)
       url: root.url
       token: () => root.terminalToken()
+      shell: root
       open: root.editorOpen && root.shown
       live: root.shown
       onVisibleChanged: if (!visible) window.keysBack()
@@ -2878,7 +2890,7 @@ ShellRoot {
       hintTyped: window.hintTyped
       surface: "overlay"
       column: root.terminalOpen ? "terminal" : window.activeColumn
-      sheet: preview.open ? "preview" : overlayTasks.hasKeys ? overlayTasks.current.page.helpSheet : root.terminalOpen ? terminalOverlay.helpSheet : window.activeColumn === "agents" ? window.activeAgentsBoard().helpSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().helpSheet : ""
+      sheet: preview.open ? "preview" : overlayTasks.hasKeys ? (overlayTasks.current?.page?.helpSheet ?? "") : root.terminalOpen ? terminalOverlay.helpSheet : window.activeColumn === "agents" ? window.activeAgentsBoard().helpSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().helpSheet : ""
       onCloseHelp: root.overlayHelp = false
     }
   }

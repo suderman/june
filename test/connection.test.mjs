@@ -1818,6 +1818,35 @@ Item {
     compare(legacy.cards[1].x,15)
     legacy.destroy()
   }
+  function test_mediaWindows() {
+    root.stored=""
+    const mw=restart.createObject(root)
+    const task=mw.open("a","desk")
+    const m1=mw.openMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"})
+    verify(m1!==null && m1.isMedia)
+    compare(mw.cards.length,2)
+    compare(mw.current,m1)
+    compare(m1.page.title,"shot.png")
+    const m2=mw.openMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"})
+    compare(mw.cards.length,3)
+    compare(mw.current,m2)
+    // Reopening the same media raises the existing card without duplicating it.
+    compare(mw.openMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"}),m1)
+    compare(mw.cards.length,3)
+    compare(mw.current,m1)
+    // Escape minimizes a media window; savedTasks persists only task sheets.
+    keyClick(Qt.Key_Escape)
+    verify(m1.minimized)
+    const saved=JSON.parse(mw.savedTasks)
+    compare(saved.tasks.length,1)
+    compare(saved.tasks[0][0],"a")
+    mw.dismiss(m1)
+    mw.dismiss(m2)
+    mw.dismiss(task)
+    wait(180)
+    compare(mw.cards.length,0)
+    mw.destroy()
+  }
  }
 }
 `);
@@ -1828,7 +1857,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 4 passed, 0 failed/);
+	assert.match(output, /Totals: 5 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

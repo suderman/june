@@ -170,6 +170,48 @@ export function clipboardReader() {
 	};
 }
 
+// Private OSC 6973 commands from June's terminal Emacs (june-links.el):
+//   ESC ] 6973 ; leave BEL
+//   ESC ] 6973 ; preview ; [@host:]<percent-encoded-path> BEL
+// Accepts BEL or ST (ESC \), handles arbitrary chunk splits, and returns all commands in BYTES.
+export function juneOscReader() {
+	const prefix = "\x1b]6973;";
+	let matched = 0;
+	let body = [];
+	const decode = raw => {
+		try { return decodeURIComponent(raw); } catch (e) { return raw; }
+	};
+	return bytes => {
+		const events = [];
+		for (let i = 0; i < bytes.length; i++) {
+			const byte = bytes[i];
+			if (matched < prefix.length) {
+				matched = byte === prefix.charCodeAt(matched) ? matched + 1 : byte === 27 ? 1 : 0;
+				continue;
+			}
+			if (byte === 0x07 || (byte === 0x5c && body.length > 0 && body[body.length - 1] === 0x1b)) {
+				if (byte === 0x5c) body.pop();
+				const text = String.fromCharCode.apply(null, body);
+				matched = 0;
+				body = [];
+				if (text === "leave") {
+					events.push({ kind: "leave" });
+				} else if (text.startsWith("preview;")) {
+					const payload = text.slice("preview;".length);
+					const at = /^@([\w.-]{1,64}):(.+)$/.exec(payload);
+					const host = at ? at[1] : "";
+					const path = decode(at ? at[2] : payload);
+					if (path) events.push({ kind: "preview", host, path });
+				}
+				continue;
+			}
+			if (body.length >= 4096) { matched = 0; body = []; continue; }
+			body.push(byte);
+		}
+		return events;
+	};
+}
+
 /**
  * A message's Markdown as the plain words a terminal shows, on the agent's own lines: quote and heading marks, fences
  * and inline marks gone, bullets and numbers kept, code as it is. With URLS a link also keeps its address.

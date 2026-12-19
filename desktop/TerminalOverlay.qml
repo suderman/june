@@ -513,10 +513,13 @@ Item {
         }
         if (item.previewMedia) {
           item.said = Qt.binding(() => overlay.saidShown);
-          item.mediaBase = Qt.binding(() => overlay.editor ? "" : overlay.shell?.threads?.media ?? "");
+          item.mediaBase = Qt.binding(() => overlay.shell?.media ?? "");
           item.mediaHost = Qt.binding(() => overlay.target?.host ?? "");
           item.mediaDir = Qt.binding(() => overlay.worker?.cwd ?? "");
-          item.previewMedia.connect(shown => mediaPreview.show(shown));
+          item.previewMedia.connect(shown => {
+            if (overlay.workspace && typeof overlay.workspace.openMedia === "function") overlay.workspace.openMedia(shown, "chat");
+            else mediaPreview.show(shown);
+          });
           item.previewKey = ev => {
             if (!mediaPreview.open || ev.ctrl || ev.alt) return false;
             mediaPreview.run(KeyNav.dispatchNormalKey(ev, { previewOpen: true, previewZoomed: mediaPreview.zoom > 1 }));

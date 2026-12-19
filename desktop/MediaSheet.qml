@@ -1,0 +1,363 @@
+// A media preview window inside TaskWorkspace's upper taskbar (images, PDFs, video, audio, text, files).
+// Shares TaskDetail's band + grip window ergonomics (drag, float, dock, resize, maximize, minimize, dismiss)
+// and Preview.qml's zoom/pan/coast and PDF paging mechanics.
+import QtQuick
+import "Code.mjs" as Code
+import "keys.mjs" as KeyNav
+import "scroll.mjs" as Scroll
+
+Item {
+  id: page
+  property var sheet: null
+  property var item: null
+  property bool keyboardFocused: false
+  // Interface expected by TaskWorkspace alongside TaskDetail.
+  readonly property bool replyFocused: false
+  readonly property bool changeShown: false
+  readonly property bool statePick: false
+  readonly property bool assignPick: false
+  readonly property string helpSheet: "preview"
+  readonly property var detail: null
+  readonly property var org: null
+  readonly property string orgState: ""
+  property bool folded: false
+  property string view: ""
+  property string trail: ""
+
+  signal external(string url)
+  signal copyText(string text)
+
+  property var set: []
+  property int at: 0
+  property var what: null
+  readonly property bool stepping: set.length > 1
+  readonly property string kind: what ? (what.kind ?? "picture") : "picture"
+  readonly property string title: what?.name ?? "Media"
+  readonly property string thumbUrl: kind === "picture" ? (what?.url ?? "") : kind === "pdf" && pages > 0 ? (what?.url ?? "") + "/page/1" : ""
+  readonly property string kindLabel: kind === "picture" ? "image" : kind === "pdf" ? "pdf" : kind === "video" ? "video" : kind === "audio" ? "audio" : kind === "text" ? "text" : "file"
+
+  property int pages: -1
+  property int pageNo: 1
+  readonly property bool paging: kind === "pdf" && pages > 1
+  property string words: ""
+  property bool failed: false
+  property var lit: null
+  readonly property int maxChars: 200000
+
+  readonly property bool zoomable: kind === "picture" || kind === "pdf"
+  readonly property real mostZoom: 8
+  property real zoom: 1
+  property real panX: 0
+  property real panY: 0
+
+  function fit() { hand.still(); zoom = 1; panX = 0; panY = 0; }
+  onPageNoChanged: fit()
+
+  function zoomBy(by, x, y, dx, dy) {
+    if (!zoomable || picture.status !== Image.Ready) return;
+    const to = Math.max(1, Math.min(mostZoom, zoom * by));
+    const ratio = to / zoom;
+    const roomX = Math.max(0, (picture.paintedWidth * to - stage.width) / 2);
+    const roomY = Math.max(0, (picture.paintedHeight * to - stage.height) / 2);
+    zoom = to;
+    panX = Math.max(-roomX, Math.min(roomX, x + (panX - x) * ratio + dx));
+    panY = Math.max(-roomY, Math.min(roomY, y + (panY - y) * ratio + dy));
+  }
+
+  function loadItem(next) {
+    if (!next) return;
+    set = Array.isArray(next.set) && next.set.length > 0 ? next.set : [next];
+    at = Math.max(0, Math.min(set.length - 1, next.at ?? 0));
+    look(set[at] ?? next);
+  }
+  onItemChanged: if (item) loadItem(item)
+
+  function look(entry) {
+    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; fit();
+    if (!entry) return;
+    if (kind === "artifact") { words = entry.text ?? ""; lit = entry.lines ?? null; }
+    else if (kind === "text") {
+      ask(entry.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
+      ask(entry.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
+    } else if (kind === "pdf") {
+      ask(entry.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
+    }
+  }
+
+  function step(by) { if (!stepping) return; at = (at + by + set.length) % set.length; look(set[at]); }
+  function next() { if (paging && pageNo < pages) pageNo++; else step(1); }
+  function previous() { if (paging && pageNo > 1) pageNo--; else step(-1); }
+  function scrollBy(dy) {
+    const maxY = Math.max(0, wordsFlick.contentHeight - wordsFlick.height);
+    wordsFlick.contentY = Math.max(0, Math.min(maxY, wordsFlick.contentY + dy));
+  }
+  function scrollStep(delta) {
+    if (kind === "text" || kind === "artifact") scrollBy(delta * 84);
+    else if (delta > 0) next(); else previous();
+  }
+  function scrollPage(delta) {
+    if (kind === "text" || kind === "artifact") scrollBy(delta * Math.max(160, wordsFlick.height * 0.85));
+    else if (delta > 0) next(); else previous();
+  }
+  function toggleBottomTop() {
+    if (kind !== "text" && kind !== "artifact") return;
+    const maxY = Math.max(0, wordsFlick.contentHeight - wordsFlick.height);
+    wordsFlick.contentY = wordsFlick.contentY >= maxY - 8 ? 0 : maxY;
+  }
+
+  function flipIn(delta) {}
+  function bump(delta) {}
+
+  function handleKey(ev) {
+    if (!ev || ev.ctrl || ev.alt || ev.meta) return false;
+    const res = KeyNav.dispatchNormalKey(ev, { previewOpen: true, previewZoomed: zoom > 1 });
+    if (!res) return false;
+    switch (res.action) {
+    case "closePreview":
+      if (ev.key === "Escape" && sheet) sheet.minimize();
+      else if (sheet) sheet.dismissed();
+      return true;
+    case "previewPrev": if (paging || stepping) previous(); return true;
+    case "previewNext": if (paging || stepping) next(); return true;
+    case "previewScroll": scrollStep(res.delta); return true;
+    case "previewPage": scrollPage(res.delta); return true;
+    case "previewBottomTop": toggleBottomTop(); return true;
+    case "previewZoom": zoomBy(res.delta > 0 ? 1.4 : 1 / 1.4, 0, 0, 0, 0); return true;
+    case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
+    case "previewFit": fit(); return true;
+    case "previewCopy": if (what?.text) copyText(what.text); return true;
+    case "previewExternal": if (what?.url) external(what.url); return true;
+    }
+    return false;
+  }
+
+  function ask(url, done, fail) {
+    const shown = what;
+    const request = new XMLHttpRequest();
+    request.onreadystatechange = () => {
+      if (request.readyState !== XMLHttpRequest.DONE || what !== shown) return;
+      if (request.status === 200) done(request.responseText); else fail();
+    };
+    request.open("GET", url);
+    request.send();
+  }
+
+  readonly property real corner: sheet && !sheet.full && !Theme.consoleStyle ? 12.5 : 0
+
+  Column {
+    anchors.fill: parent
+    spacing: 0
+
+    // Window header band: drag to move/dock, single-click grip to minimize, double-click to maximize.
+    Item {
+      id: header
+      objectName: "mediaHandle"
+      width: parent.width
+      height: 36
+      Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: page.corner; topRightRadius: page.corner }
+      DragHandler {
+        target: null
+        enabled: page.sheet !== null
+        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition); else page.sheet.settle(centroid.velocity)
+        onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
+      }
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.OpenHandCursor
+        onDoubleClicked: if (page.sheet) page.sheet.toggleSize()
+      }
+      Band {
+        id: mediaBand
+        height: parent.height
+        middle: grip.width
+        radius: page.corner
+        label: page.kindLabel + " · " + page.title
+        number: page.paging ? page.pageNo + "/" + page.pages
+          : page.stepping ? (page.at + 1) + "/" + page.set.length
+          : page.zoom > 1.01 ? Math.round(page.zoom * 100) + "%" : ""
+        TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
+        TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
+        TaskTool { visible: page.zoom > 1.01; width: 32; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
+        TaskTool { visible: (page.what?.url ?? "") !== ""; width: 32; symbol: "↗"; label: "Open in browser"; onClicked: page.external(page.what.url) }
+        TaskTool { label: "Dismiss"; symbol: "×"; onClicked: if (page.sheet) page.sheet.dismissed() }
+      }
+      TaskTool {
+        id: grip
+        objectName: "mediaGrip"
+        x: mediaBand.middleX
+        anchors.verticalCenter: parent.verticalCenter
+        width: 56
+        label: "Minimize"
+        symbol: ""
+        Timer { id: single; interval: Qt.styleHints.mouseDoubleClickInterval; onTriggered: if (page.sheet) page.sheet.minimize() }
+        onClicked: mouse => { if (mouse && page.sheet?.wide) single.restart(); else if (page.sheet) page.sheet.minimize() }
+        onDoubleClicked: { single.stop(); if (page.sheet) page.sheet.toggleSize() }
+        onCanceled: single.stop()
+        Rectangle {
+          anchors.centerIn: parent
+          width: 36; height: 4; radius: 2
+          color: grip.containsMouse ? Theme.accent : Theme.surfaceMuted
+        }
+      }
+    }
+
+    // Media stage.
+    Rectangle {
+      id: backdrop
+      width: parent.width
+      height: Math.max(0, parent.height - header.height)
+      color: "#14151c"
+      bottomLeftRadius: page.corner
+      bottomRightRadius: page.corner
+      clip: true
+
+      Item {
+        id: stage
+        anchors.fill: parent
+        anchors.margins: 12
+
+        Rectangle {
+          anchors.centerIn: picture
+          width: picture.paintedWidth; height: picture.paintedHeight
+          scale: page.zoom
+          color: "#ffffff"
+          visible: page.kind === "pdf" && picture.status === Image.Ready
+        }
+
+        Image {
+          id: picture
+          objectName: "mediaPicture"
+          width: parent.width; height: parent.height
+          x: page.panX; y: page.panY
+          scale: page.zoom
+          mipmap: true
+          visible: page.kind === "picture" || page.kind === "pdf"
+          fillMode: Image.PreserveAspectFit
+          asynchronous: true
+          source: page.kind === "picture" ? (page.what?.url ?? "")
+            : page.kind === "pdf" && page.pages > 0 ? (page.what?.url ?? "") + "/page/" + page.pageNo : ""
+          sourceSize.width: 4096
+          sourceSize.height: 4096
+        }
+
+        Rectangle {
+          objectName: "mediaWords"
+          anchors.fill: parent
+          visible: (page.kind === "text" && page.words !== "") || page.kind === "artifact"
+          color: page.lit ? Theme.cardFill : "#fbf8f1"
+          radius: 6
+          Flickable {
+            id: wordsFlick
+            anchors.fill: parent; anchors.margins: 14
+            clip: true
+            contentWidth: width; contentHeight: wordsText.height
+            boundsBehavior: Flickable.StopAtBounds
+            Glide { view: wordsFlick }
+            TextEdit {
+              id: wordsText
+              width: parent.width
+              readOnly: true; selectByMouse: true
+              wrapMode: TextEdit.Wrap
+              textFormat: page.lit ? TextEdit.RichText : TextEdit.PlainText
+              text: page.lit ? Code.html(page.lit) : page.words
+              font.family: "monospace"; font.pixelSize: 13
+              color: page.lit ? Theme.cardInk : Theme.ink
+              selectionColor: Theme.highlight
+            }
+          }
+        }
+
+        Column {
+          anchors.centerIn: parent
+          readonly property bool plays: page.kind === "video" || page.kind === "audio"
+          visible: page.kind === "file" || plays
+          spacing: 14
+          Rectangle {
+            objectName: "mediaPlayCard"
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.plays ? 160 : 84; height: 108; color: "#fbf8f1"; border.color: "#ffffff"; border.width: 2; radius: 6
+            Text { anchors.centerIn: parent; visible: parent.parent.plays; text: page.kind === "audio" ? "♪" : "▶"; font.pixelSize: 44; color: "#3a3530" }
+            MouseArea { anchors.fill: parent; cursorShape: parent.parent.plays ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (parent.parent.plays && page.what?.url) page.external(page.what.url) }
+          }
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: parent.plays ? "It plays in the browser." : "No preview for this kind of file."
+            font.family: Theme.caption; font.pixelSize: 15; color: "#ffffff"
+          }
+        }
+      }
+
+      Text {
+        objectName: "mediaStatus"
+        anchors.centerIn: parent
+        readonly property bool loading: (page.kind === "picture" || (page.kind === "pdf" && page.pages > 0)) ? picture.status !== Image.Ready && picture.status !== Image.Error
+          : page.kind === "pdf" ? page.pages < 0 : page.kind === "text" && page.words === "" && !page.failed
+        readonly property bool broken: (page.kind === "picture" || (page.kind === "pdf" && page.pages > 0)) ? picture.status === Image.Error
+          : page.kind === "pdf" ? page.pages === 0 : page.kind === "text" && page.failed
+        visible: loading || broken
+        width: Math.min(implicitWidth, parent.width - 32)
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        text: loading ? "loading…"
+          : page.kind === "pdf" && page.pages === 0 ? "Its pages could not be read here. Open it in the browser instead."
+          : "It could not be loaded. The file may be gone or outside June's media folders."
+        font.family: Theme.caption; font.pixelSize: 15; color: "#d7dbe3"
+      }
+
+      // Zoom, pan, coast, and pinch over pictures and PDF pages.
+      MouseArea {
+        id: hand
+        objectName: "mediaHand"
+        anchors.fill: parent
+        visible: page.zoomable
+        cursorShape: page.zoom === 1 ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property point last
+        property bool dragged: false
+        function fromMiddle(x, y) { return Qt.point(x - stage.x - stage.width / 2, y - stage.y - stage.height / 2); }
+        property var goingX: Scroll.rest()
+        property var goingY: Scroll.rest()
+        function still() { coast.stop(); goingX = Scroll.rest(); goingY = Scroll.rest(); }
+        function pan(dx, dy, lifted) {
+          coast.stop();
+          if (!lifted) page.zoomBy(1, 0, 0, dx, dy);
+          goingX = Scroll.wheel(goingX, { pixelY: dx, phased: true, lifted: lifted, now: Date.now() }).state;
+          goingY = Scroll.wheel(goingY, { pixelY: dy, phased: true, lifted: lifted, now: Date.now() }).state;
+          if (lifted) coast.start();
+        }
+        FrameAnimation {
+          id: coast
+          onTriggered: {
+            const x = Scroll.step(hand.goingX, frameTime, Date.now()), y = Scroll.step(hand.goingY, frameTime, Date.now());
+            hand.goingX = x.state; hand.goingY = y.state;
+            const wasX = page.panX, wasY = page.panY;
+            page.zoomBy(1, 0, 0, -x.dy, -y.dy);
+            if ((x.done && y.done) || (page.panX === wasX && page.panY === wasY)) hand.still();
+          }
+        }
+        onPressed: mouse => { still(); last = Qt.point(mouse.x, mouse.y); dragged = false; }
+        onReleased: if (dragged) pan(0, 0, true)
+        onPositionChanged: mouse => {
+          if (!dragged && Math.hypot(mouse.x - last.x, mouse.y - last.y) < 6) return;
+          dragged = true;
+          pan(mouse.x - last.x, mouse.y - last.y, false);
+          last = Qt.point(mouse.x, mouse.y);
+        }
+        onDoubleClicked: mouse => {
+          const at = fromMiddle(mouse.x, mouse.y);
+          if (page.zoom > 1) page.fit(); else page.zoomBy(2.5, at.x, at.y, 0, 0);
+        }
+        onWheel: wheel => {
+          const at = fromMiddle(wheel.x, wheel.y);
+          const trackpad = wheel.phase !== Qt.NoScrollPhase || wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0;
+          if (trackpad && !(wheel.modifiers & Qt.ControlModifier)) { pan(wheel.pixelDelta.x, wheel.pixelDelta.y, wheel.phase === Qt.ScrollEnd); return; }
+          still();
+          page.zoomBy(Math.pow(1.2, wheel.angleDelta.y / 120), at.x, at.y, 0, 0);
+        }
+        PinchHandler {
+          target: null
+          onScaleChanged: delta => { hand.still(); const at = hand.fromMiddle(centroid.position.x, centroid.position.y); page.zoomBy(delta, at.x, at.y, 0, 0); }
+        }
+      }
+    }
+  }
+}

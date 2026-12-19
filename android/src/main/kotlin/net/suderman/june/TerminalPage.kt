@@ -211,6 +211,7 @@ internal fun TerminalPage(
     heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null, decisions: Decisions? = null,
 ) {
     val context = LocalContext.current
+    val openMedia = LocalOpenMedia.current
     val termColors = remember(palette.kind, palette.dark) { TerminalColors.of(palette) }
     var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting) }
     val view = remember(target) { TerminalView(context, Terminals.fontSize(context), termColors) }
@@ -340,14 +341,33 @@ internal fun TerminalPage(
     var viewing by remember(target) { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     val stamp = link.pictureStamp
     val mediaPath = link.mediaPath
-    val media = remember(stamp, mediaPath, target.host, editor) {
-        if (editor || stamp == null || mediaPath == null) null
-        else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), target.host) { set, at -> viewing = set to at }
+    val attachedHost = (state as? TerminalStream.State.Attached)?.host?.ifEmpty { null } ?: target.host
+    val showInTaskbar by androidx.compose.runtime.rememberUpdatedState(openMedia)
+    val media = remember(stamp, mediaPath, attachedHost) {
+        if (stamp == null || mediaPath == null) null
+        else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), attachedHost) { set, at ->
+            val opener = showInTaskbar
+            if (opener != null) opener(set, at) else viewing = set to at
+        }
+    }
+    LaunchedEffect(stream, media, attachedHost) {
+        stream.onPreview = { path, host ->
+            val kind = mediaKind(path)
+            if (kind.isNotEmpty()) {
+                val from = host.ifEmpty { attachedHost }.ifEmpty { "any" }
+                val name = path.substringAfterLast('/')
+                val item = Previewing(kind, "media/$from/${android.net.Uri.encode(path)}", name)
+                view.hideKeyboard()
+                val opener = showInTaskbar
+                if (opener != null) opener(listOf(item), 0)
+                else if (media != null) viewing = listOf(item) to 0
+            }
+        }
     }
     val folder by androidx.compose.runtime.rememberUpdatedState(here?.worker?.optString("cwd").orEmpty())
     val tapScope = androidx.compose.runtime.rememberCoroutineScope()
-    DisposableEffect(view, media, decisions) {
-        view.onTapText = if (media == null || decisions == null) null else { text, at ->
+    DisposableEffect(view, media, decisions, editor) {
+        view.onTapText = if (editor || media == null || decisions == null) null else { text, at ->
             tapScope.launch {
                 val ref = runCatching { decisions.call("board.mediaAt", text, at, folder) }.getOrNull()
                     ?.takeIf { it.startsWith("{") }?.let { JSONObject(it) }
@@ -356,13 +376,13 @@ internal fun TerminalPage(
         }
         onDispose { view.onTapText = null }
     }
-    val said = here?.worker?.optJSONObject("said")
+    val said = if (editor) null else here?.worker?.optJSONObject("said")
     val saidMedia by androidx.compose.runtime.produceState<JSONObject?>(null, decisions, said?.optString("text"), said?.opt("at"), folder) {
         value = if (decisions == null || said == null) null
         else runCatching { JSONObject(decisions.call("board.saidMedia", here?.worker)) }.getOrNull()
     }
     val saidKey = saidMedia?.optString("key").orEmpty()
-    val showSaid = media != null && saidKey.isNotEmpty() && putAwayMedia[target.key] != saidKey
+    val showSaid = !editor && media != null && saidKey.isNotEmpty() && putAwayMedia[target.key] != saidKey
     var saidPx by remember { mutableIntStateOf(0) }
     val saidDp = with(androidx.compose.ui.platform.LocalDensity.current) { (if (showSaid) saidPx else 0).toDp() }
     val pillBg = when {

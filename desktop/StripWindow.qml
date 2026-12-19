@@ -654,7 +654,10 @@ FloatingWindow {
       taking: win.shell.taking
       onTake: action => win.shell.take(action)
       attached: win.shell.attached
-      onPreview: item => preview.show(item)
+      onPreview: item => {
+        if (item && !item.note && ["picture", "pdf", "video", "audio", "file"].includes(item.kind)) windowTasks.openMedia(item, "chat");
+        else preview.show(item);
+      }
       onCopyText: text => Quickshell.clipboardText = text
       onLink: url => win.shell.openLink(url, true)
       marked: win.shell.markedPanel
@@ -995,6 +998,7 @@ FloatingWindow {
     docked: true
     url: win.shell.url
     token: () => win.shell.terminalToken()
+    shell: win.shell
     open: win.shell.windowEditorOpen && win.visible
     live: win.visible
     onVisibleChanged: if (!visible) win.keysBack()
@@ -1018,6 +1022,7 @@ FloatingWindow {
 
   // Something to look at over this window, as the shell opens it (Recall evidence from a link clicked here).
   function showPreview(item) { preview.show(item); }
+  function showMedia(item, column = "chat") { windowTasks.openMedia(item, column); }
   // A picture or file a note brought, over the whole window until closed.
   Preview {
     id: preview
@@ -1035,7 +1040,7 @@ FloatingWindow {
     hintTyped: win.hintTyped
     surface: "window"
     column: win.shell.windowTerminalOpen ? "terminal" : win.activeColumn
-    sheet: preview.open ? "preview" : windowTasks.hasKeys ? windowTasks.current.page.helpSheet : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
+    sheet: preview.open ? "preview" : windowTasks.hasKeys ? (windowTasks.current?.page?.helpSheet ?? "") : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
     onCloseHelp: win.helpOpen = false
   }
 }

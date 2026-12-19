@@ -114,4 +114,28 @@ class TaskbarTest {
         taskbar.open("c", "deskTask")
         assertSame(active, taskbar.tickets.first())
     }
+
+    @Test fun mediaWindowsLiveBesideTasksAndAreNotPersisted() {
+        var saved = ""
+        val taskbar = Taskbar(Nav()) { saved = it }
+        taskbar.open("a", "deskTask")
+        val pic = Previewing("picture", "media/bot/%2Ftmp%2Fshot.png", "shot.png")
+        val pdf = Previewing("pdf", "media/bot/%2Ftmp%2Fdoc.pdf", "doc.pdf")
+        val t1 = taskbar.openMedia(listOf(pic))!!
+        assertTrue(t1.isMedia)
+        assertEquals("media:media/bot/%2Ftmp%2Fshot.png", taskbar.active)
+        assertEquals("mediaTask", taskbar.source)
+        val t2 = taskbar.openMedia(listOf(pic, pdf), start = 1)!!
+        assertEquals(listOf("a", t1.key, t2.key), taskbar.tickets.map { it.key })
+        assertSame(t2, taskbar.current)
+        // Reopening the same media focuses its existing chip instead of duplicating.
+        assertSame(t1, taskbar.openMedia(listOf(pic)))
+        assertEquals(3, taskbar.tickets.size)
+        // Cycling visits both tasks and media windows.
+        assertTrue(taskbar.cycle(-1))
+        assertEquals("a", taskbar.active)
+        // Saved taskbar persists only task tickets.
+        val restored = Taskbar(Nav(), saved)
+        assertEquals(listOf("a"), restored.tickets.map { it.key })
+    }
 }

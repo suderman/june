@@ -27,13 +27,17 @@ Item {
   property string today: ""
   signal back()
   signal open(string link)
-  // A link from the sheet: a media file (board.mjs mediaRefs) opens over the window, an Org or Markdown document is read
+  function openMedia(item) {
+    if (page.sheet && typeof page.sheet.openMedia === "function") page.sheet.openMedia(item);
+    else mediaPreview.show(item);
+  }
+  // A link from the sheet: a media file (board.mjs mediaRefs) opens in the taskbar, an Org or Markdown document is read
   // on the desk (TRAIL), anything else goes out.
   function follow(link) {
     const path = String(link ?? "").replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
     if (page.mediaBase !== "" && (path.startsWith("/") || path.startsWith("~/")) && Board.mediaKind(path) !== "") {
       const ref = { path: path, kind: Board.mediaKind(path), name: path.slice(path.lastIndexOf("/") + 1) };
-      mediaPreview.show(Board.mediaPreview(ref, Board.mediaUrl(page.mediaBase, page.readHost, path)));
+      page.openMedia(Board.mediaPreview(ref, Board.mediaUrl(page.mediaBase, page.readHost, path)));
       return;
     }
     const doc = (threads?.documentSupported ?? false) ? Heading.documentLink(link) : "";
@@ -1079,7 +1083,7 @@ Item {
   function showMedia(refs, from) {
     if ((refs ?? []).length === 0 || page.mediaBase === "") return false;
     const set = refs.map(m => Board.mediaPreview(m, Board.mediaUrl(page.mediaBase, from, m.path)));
-    mediaPreview.show(Object.assign({}, set[0], { set: set, at: 0 }));
+    page.openMedia(Object.assign({}, set[0], { set: set, at: 0 }));
     return true;
   }
   function toggleWork(key) { const m = Object.assign({}, openWork); m[key] = !(m[key] ?? false); openWork = m; }
@@ -2123,7 +2127,7 @@ Item {
               refs: row.block?.media ?? []
               base: page.mediaBase
               host: page.readHost
-              onOpened: item => mediaPreview.show(item)
+              onOpened: item => page.openMedia(item)
             }
             Repeater {
               model: row.block !== null && row.block.kind === "list" ? row.block.items : []
@@ -2166,7 +2170,7 @@ Item {
                   refs: item.modelData.media ?? []
                   base: page.mediaBase
                   host: page.readHost
-                  onOpened: shown => mediaPreview.show(shown)
+                  onOpened: shown => page.openMedia(shown)
                 }
                 MouseArea {
                   anchors.fill: mark
@@ -2566,7 +2570,7 @@ Item {
             refs: row.split ? row.segs[0].media : (row.modelData.media ?? [])
             base: page.mediaBase
             host: page.host
-            onOpened: item => mediaPreview.show(item)
+            onOpened: item => page.openMedia(item)
           }
           // The rest of a split message, each part with its pictures under it.
           Repeater {
@@ -2592,7 +2596,7 @@ Item {
                 refs: modelData.media
                 base: page.mediaBase
                 host: page.host
-                onOpened: item => mediaPreview.show(item)
+                onOpened: item => page.openMedia(item)
               }
             }
           }

@@ -112,6 +112,7 @@ class TerminalStream(
         watchNetwork()
         if (socket != null || view.cols == 0) return
         val pairing = Pairing.load(context) ?: return onState(State.Closed("June is not paired"))
+        feeder.execute { oscScanner.reset() }
         view.reset()
         cols = view.cols
         rows = view.rows
@@ -173,9 +174,11 @@ class TerminalStream(
                 feeder.execute {
                     if (socket !== webSocket) return@execute
                     val out = data.copyOfRange(1, data.size)
-                    val (leaving, tail) = leaveIn(markTail, out)
-                    markTail = tail
-                    if (leaving) main.post { if (socket === webSocket) onLeave?.invoke() }
+                    val events = oscScanner.feed(out)
+                    for (ev in events) when (ev) {
+                        is OscEvent.Leave -> main.post { if (socket === webSocket) onLeave?.invoke() }
+                        is OscEvent.Preview -> main.post { if (socket === webSocket) onPreview?.invoke(ev.path, ev.host) }
+                    }
                     val replies = view.feed(out)
                     if (replies.isNotEmpty()) send(replies, true)
                     webSocket.send(JSONObject().put("op", "credit").put("bytes", out.size).toString())
@@ -308,8 +311,87 @@ class TerminalStream(
 
     /** q in June's terminal Emacs (june-leave in org/links/june-links.el): the Terminal page goes back to the board. */
     var onLeave: (() -> Unit)? = null
-    // The end of the last frame, in case the mark arrives split across two; the feeder thread's alone.
-    private var markTail = ByteArray(0)
+    /** Media opened in June's terminal Emacs (june-preview in org/links/june-links.el): open a media window in the taskbar. */
+    var onPreview: ((path: String, host: String) -> Unit)? = null
+    // Private OSC 6973 scanner; the feeder thread's alone.
+    private val oscScanner = OscScanner()
+
+    sealed interface OscEvent {
+        data object Leave : OscEvent
+        data class Preview(val path: String, val host: String) : OscEvent
+    }
+
+    /** Stateful scanner for ESC ] 6973 ; <cmd> (BEL | ESC \) across arbitrary frame splits. */
+    class OscScanner {
+        private val prefix = byteArrayOf(0x1b, 0x5d) + "6973;".toByteArray()
+        private var matched = 0
+        private var lastByte: Byte = 0
+        private val body = java.io.ByteArrayOutputStream()
+
+        fun reset() {
+            matched = 0
+            lastByte = 0
+            body.reset()
+        }
+
+        fun feed(out: ByteArray): List<OscEvent> {
+            val events = ArrayList<OscEvent>()
+            for (b in out) {
+                if (matched < prefix.size) {
+                    matched = if (b == prefix[matched]) matched + 1 else if (b == 0x1b.toByte()) 1 else 0
+                    lastByte = 0
+                    continue
+                }
+                val isBel = b == 0x07.toByte()
+                val isSt = b == 0x5c.toByte() && body.size() > 0 && lastByte == 0x1b.toByte()
+                if (isBel || isSt) {
+                    val arr = body.toByteArray()
+                    val len = if (isSt) arr.size - 1 else arr.size
+                    val text = String(arr, 0, len, Charsets.UTF_8)
+                    reset()
+                    parseCommand(text)?.let { events.add(it) }
+                    continue
+                }
+                if (body.size() >= 4096) {
+                    reset()
+                    continue
+                }
+                body.write(b.toInt() and 0xff)
+                lastByte = b
+            }
+            return events
+        }
+
+        private fun parseCommand(text: String): OscEvent? {
+            if (text == "leave") return OscEvent.Leave
+            if (!text.startsWith("preview;")) return null
+            val payload = text.removePrefix("preview;")
+            val hostMatch = Regex("^@([\\w.-]{1,64}):(.+)$").matchEntire(payload)
+            val host = hostMatch?.groupValues?.get(1).orEmpty()
+            val raw = hostMatch?.groupValues?.get(2) ?: payload
+            val path = decodePercent(raw)
+            return if (path.isNotEmpty()) OscEvent.Preview(path, host) else null
+        }
+
+        private fun decodePercent(s: String): String = runCatching {
+            val out = java.io.ByteArrayOutputStream(s.length)
+            var i = 0
+            while (i < s.length) {
+                if (s[i] == '%' && i + 2 < s.length) {
+                    val hi = Character.digit(s[i + 1], 16)
+                    val lo = Character.digit(s[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        out.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                out.write(s[i].toString().toByteArray(Charsets.UTF_8))
+                i++
+            }
+            out.toString(Charsets.UTF_8.name())
+        }.getOrDefault(s)
+    }
 
     companion object {
         private val client by lazy { OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build() }

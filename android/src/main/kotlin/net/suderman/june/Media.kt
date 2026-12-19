@@ -69,7 +69,37 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import org.json.JSONArray
 import org.json.JSONObject
+
+private val MEDIA_KINDS = mapOf(
+    "png" to "picture", "jpg" to "picture", "jpeg" to "picture", "gif" to "picture", "webp" to "picture", "svg" to "picture",
+    "mp4" to "video", "m4v" to "video", "webm" to "video", "mov" to "video", "mkv" to "video",
+    "mp3" to "audio", "m4a" to "audio", "ogg" to "audio", "opus" to "audio", "wav" to "audio", "flac" to "audio",
+    "pdf" to "pdf",
+)
+
+/** What a file path's extension says it is ("picture", "video", "audio", "pdf"), or "" for anything else. */
+internal fun mediaKind(path: String): String {
+    val dot = path.lastIndexOf('.')
+    if (dot < 0 || dot == path.lastIndex) return ""
+    return MEDIA_KINDS[path.substring(dot + 1).lowercase()].orEmpty()
+}
 
 /**
  * The media a task's page may show (board.mjs mediaRefs; Jon, 2026-12-14): where it is read from (the hello's `media`,
@@ -145,6 +175,204 @@ private fun Thumb(media: TaskMedia, m: Previewing, compact: Boolean = false, onC
 @Composable
 internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachments, close: () -> Unit) {
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Preview(set, at, attachments, Modifier.safeDrawingPadding(), close) }
+}
+
+/**
+ * A media preview managed inside the upper taskbar alongside task sheets: draggable header bar for split-height
+ * resizing and minimize/expand, zoomable pictures and PDF pages, native video/audio playback, and set stepping.
+ */
+@Composable
+internal fun MediaSheet(
+    window: MediaWindow,
+    attachments: Attachments?,
+    taskbar: Taskbar,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = p.type
+    val context = LocalContext.current
+    val leave = LocalLeave.current
+    val sheetPull = LocalSheetPull.current
+    val shown = window.current
+    val stepping = window.set.size > 1
+
+    val pages by produceState(-1, shown, attachments) {
+        value = if (shown.kind != "pdf") 0
+        else attachments?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
+    }
+    val got by produceState<List<ImageBitmap>?>(null, shown, window.page, pages, attachments) {
+        value = null
+        val bytes = when {
+            shown.kind == "picture" -> {
+                value = listOfNotNull(attachments?.image(shown.path))
+                return@produceState
+            }
+            shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/${window.page}")
+            else -> return@produceState
+        }
+        value = listOfNotNull(bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() })
+    }
+    val picture = got?.firstOrNull()
+    val lit by produceState<JSONArray?>(null, shown, attachments) {
+        value = if (shown.kind == "artifact") shown.lines
+        else if (shown.kind != "text") null
+        else attachments?.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() }
+    }
+    val words by produceState<String?>(null, shown, attachments) {
+        value = if (shown.kind == "artifact") shown.text
+        else if (shown.kind != "text") null
+        else attachments?.bytes(shown.path)?.let {
+            val s = String(it, Charsets.UTF_8)
+            if (s.length > 200_000) s.take(200_000) + "\n…" else s
+        } ?: ""
+    }
+
+    val headerPull = if (sheetPull == null) Modifier else Modifier.draggable(
+        rememberDraggableState { dy -> sheetPull.drag(dy) },
+        Orientation.Vertical,
+        onDragStopped = { v -> sheetPull.release(v) },
+    )
+    val expand: (() -> Unit)? = if (taskbar.top > 0f) ({ taskbar.resize(0f) }) else null
+    val headerTap = if (expand == null) Modifier else Modifier.pointerInput(taskbar) {
+        detectTapGestures(onDoubleTap = { expand() })
+    }
+    val kindLabel = when (shown.kind) {
+        "picture" -> "image"
+        "pdf" -> "pdf"
+        "video" -> "video"
+        "audio" -> "audio"
+        "text" -> "text"
+        else -> "file"
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // Window band: drag vertically to resize/minimize, swipe horizontally to switch taskbar items.
+        Column(Modifier.fillMaxWidth().background(p.surface).then(headerPull).then(headerTap)) {
+            Row(
+                Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val label = "$kindLabel · ${shown.name}"
+                    Text(
+                        if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(),
+                        style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)),
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                }
+                Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    if (shown.kind == "pdf" && pages > 1) {
+                        TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
+                        TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
+                    }
+                    if (shown.path.isNotEmpty()) {
+                        TaskbarButton("Open in browser", "↗") {
+                            val address = attachments?.url(shown.path)
+                            val opened = address != null && runCatching {
+                                context.startActivity(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(address))
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }.isSuccess
+                            if (opened) leave()
+                            else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    TaskbarButton("Dismiss", "×", onDismiss)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
+        }
+
+        // Media stage.
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C))) {
+            Box(
+                Modifier.fillMaxSize().padding(
+                    top = 8.dp,
+                    bottom = if (stepping || (shown.kind == "pdf" && pages > 0)) 44.dp else 8.dp,
+                    start = 8.dp,
+                    end = 8.dp,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    picture != null -> key(shown.path, window.page) {
+                        Box(Modifier.fillMaxSize().then(if (shown.kind == "pdf") Modifier.background(Color.White) else Modifier)) {
+                            ZoomPicture(picture, shown.name) {}
+                        }
+                    }
+                    shown.kind in setOf("text", "artifact") && lit != null -> Box(
+                        Modifier.fillMaxSize().background(Style.cardFill, RoundedCornerShape(6.dp)).padding(14.dp)
+                            .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
+                    ) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(codeText(lit!!), style = t.meta.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Style.cardInk), softWrap = false)
+                        }
+                    }
+                    (shown.kind == "text" && !words.isNullOrEmpty()) || shown.kind == "artifact" -> Box(
+                        Modifier.fillMaxSize().background(Color(0xFFFBF8F1), RoundedCornerShape(6.dp)).padding(14.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(words.orEmpty(), style = t.meta.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Style.ink))
+                        }
+                    }
+                    shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
+                        Player(address, Modifier.fillMaxWidth().then(if (shown.kind == "audio") Modifier.height(160.dp) else Modifier))
+                    }
+                    else -> Text(
+                        when {
+                            shown.path.startsWith("media/") && (got != null || (shown.kind == "pdf" && pages == 0)) -> "It could not be loaded. The file may be gone or outside June's media folders."
+                            shown.kind == "file" -> "No preview for this kind of file."
+                            shown.kind == "pdf" && pages == 0 -> "Its pages could not be read here. Open it in the browser instead."
+                            shown.kind == "text" && words == "" -> "It could not be loaded."
+                            (shown.kind == "picture" || (shown.kind == "pdf" && pages > 0)) && got != null -> "It could not be loaded."
+                            else -> "loading…"
+                        },
+                        color = Color(0xFFD7DBE3),
+                        style = t.meta.copy(color = Color(0xFFD7DBE3)),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+
+            if (stepping || (shown.kind == "pdf" && pages > 0)) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    if (stepping) {
+                        Box(
+                            Modifier.size(36.dp).clickable { window.step(-1) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("‹", color = Color.White, fontSize = 20.sp) }
+                    } else Spacer(Modifier.width(8.dp))
+                    Text(
+                        buildString {
+                            if (stepping) append("${window.at + 1} of ${window.set.size}  ·  ")
+                            append(shown.name)
+                            if (shown.kind == "pdf" && pages > 0) append("  ·  page ${window.page} of $pages")
+                        },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    )
+                    if (stepping) {
+                        Box(
+                            Modifier.size(36.dp).clickable { window.step(1) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("›", color = Color.White, fontSize = 20.sp) }
+                    } else Spacer(Modifier.width(8.dp))
+                }
+            }
+        }
+    }
 }
 
 /** The most a picture is enlarged, and how far a double tap goes. */

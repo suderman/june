@@ -21,4 +21,19 @@ class LeaveTest {
         assertEquals(TerminalStream.LEAVE.size - 1, tail.size)
         assertFalse(TerminalStream.leaveIn(ByteArray(0), ByteArray(0)).first)
     }
+
+    @Test fun `osc scanner parses leave and preview across split frames`() {
+        val scanner = TerminalStream.OscScanner()
+        assertEquals(listOf(TerminalStream.OscEvent.Leave), scanner.feed(bytes("ok\u001b]6973;leave\u0007")))
+        val seq = "\u001b]6973;preview;%2Ftmp%2Fmy%20shot.png\u0007"
+        assertTrue(scanner.feed(bytes(seq.substring(0, 14))).isEmpty())
+        assertEquals(
+            listOf(TerminalStream.OscEvent.Preview("/tmp/my shot.png", "")),
+            scanner.feed(bytes(seq.substring(14))),
+        )
+        assertEquals(
+            listOf(TerminalStream.OscEvent.Preview("/home/jon/Pictures/a.jpg", "kit")),
+            scanner.feed(bytes("\u001b]6973;preview;@kit:%2Fhome%2Fjon%2FPictures%2Fa.jpg\u001b\\")),
+        )
+    }
 }

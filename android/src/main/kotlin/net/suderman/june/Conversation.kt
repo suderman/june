@@ -280,12 +280,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val tasks = org.json.JSONObject()
                 for (board in listOf(link.agenda, link.agents)) board?.optJSONObject("tasks")?.let { t -> t.keys().forEach { k -> tasks.put(k, t.get(k)) } }
                 val key = decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("strip.taskKeyOfLink", url, tasks) + "]").optString(0) }.getOrNull() }.orEmpty()
+                val mediaPath = url.removePrefix("file://").removePrefix("file:").substringBefore("::")
+                val kind = if (url.startsWith("file:") && (mediaPath.startsWith("/") || mediaPath.startsWith("~/"))) mediaKind(mediaPath) else ""
                 when {
                     key.isNotEmpty() && boardsShown[0] -> link.openTask(key)
                     key.isNotEmpty() -> {
                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, AgendaWidget.taskUri(key)).setClass(context, ConversationActivity::class.java)
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP))
                         leave()
+                    }
+                    kind.isNotEmpty() && boardsShown[0] && link.mediaPath != null -> {
+                        val name = mediaPath.substringAfterLast('/')
+                        taskbar.openMedia(listOf(Previewing(kind, "media/any/${android.net.Uri.encode(mediaPath)}", name)), 0)
                     }
                     // The Editor page is the full screen's; the assistant sheet has no pages to show it on.
                     boardsShown[0] && link.editInTerminal(url) -> leave()
@@ -519,7 +525,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
     val actsScope = androidx.compose.runtime.rememberCoroutineScope()
     val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links, LocalActs provides acts, LocalTaskbar provides taskbar) {
+    val openMedia: ((List<Previewing>, Int) -> Unit)? = remember(boards, taskbar) {
+        if (boards) ({ set, at -> taskbar.openMedia(set, at); Unit }) else null
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalUriHandler provides links,
+        LocalActs provides acts,
+        LocalTaskbar provides taskbar,
+        LocalOpenMedia provides openMedia,
+    ) {
     Box(Modifier.fillMaxSize().sheetOrigin(taskbar).padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
         if (boards) {

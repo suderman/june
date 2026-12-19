@@ -545,13 +545,16 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     }
     val turnTab: (String) -> Unit = { to -> if (to == tabs.opening) nav?.parts?.remove(viewPart) else nav?.parts?.put(viewPart, to) }
     val taskHost = docReply?.optString("host")?.ifEmpty { null } ?: d?.optString("host") ?: ""
-    val media = remember(stamp, mediaPath, taskHost) {
+    val openMedia = LocalOpenMedia.current
+    val media = remember(stamp, mediaPath, taskHost, openMedia) {
         if (stamp == null || mediaPath == null) null
-        else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), taskHost) { set, at -> viewing = set to at }
+        else TaskMedia(Attachments(context, mediaClient, stamp, null, kept = false, media = mediaPath), taskHost) { set, at ->
+            if (openMedia != null) openMedia(set, at) else viewing = set to at
+        }
     }
     val scope = rememberCoroutineScope()
     val taskbar = LocalTaskbar.current
-    val open = remember(media, outside, nav, docsPart, taskHost) {
+    val open = remember(media, outside, nav, docsPart, taskHost, openMedia) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
                 if (!uri.startsWith("file:") && !uri.startsWith("id:")) return outside.openUri(uri)
@@ -566,7 +569,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
                         return@launch turnTab("task")
                     }
                     val ref = if (media == null) null else runCatching { JSONArray(decisions.call("board.mediaRefs", "[[$uri]]")).optJSONObject(0) }.getOrNull()
-                    if (ref != null && media != null) viewing = listOf(media.previewing(ref)) to 0 else outside.openUri(uri)
+                    if (ref != null && media != null) media.show(listOf(media.previewing(ref)), 0) else outside.openUri(uri)
                 }
             }
         }

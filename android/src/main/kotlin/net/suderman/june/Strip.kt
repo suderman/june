@@ -333,8 +333,13 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
         // its height, with no scrolling after it.
         // A picture or file the user sent, previewed over the strip while open.
         var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
+        val openMedia = LocalOpenMedia.current
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalPictures provides Pictures(attachments) { set, at -> viewing = set to at },
+            LocalPictures provides Pictures(attachments) { set, at ->
+                val item = set.getOrNull(at)
+                if (openMedia != null && item != null && item.note == null && item.kind in setOf("picture", "pdf", "video", "audio", "file")) openMedia(set, at)
+                else viewing = set to at
+            },
             LocalArtifactPreview provides { viewing = listOf(it) to 0 },
         ) {
             val list = followNewest(if (count > 0) shown.getJSONObject(count - 1).getString("id") else null)
@@ -607,7 +612,7 @@ private val CODE = mapOf(
     "meta" to 0xFF9AA3B8, "deletion" to 0xFFFF8F80,
 ).mapValues { Color(it.value) }
 
-private fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString {
+internal fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString {
     for (i in 0 until lines.length()) {
         if (i > 0) append('\n')
         val tokens = lines.getJSONArray(i)

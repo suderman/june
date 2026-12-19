@@ -2174,6 +2174,19 @@ test("the terminal switcher lists the board's agents as the phone does: working,
 	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5m", "2h", "2d"]);
 });
 
+test("juneOscReader parses leave and preview OSC 6973 commands across chunk splits", async () => {
+	const { juneOscReader } = await import("../desktop/terminal.mjs");
+	const enc = (s) => new TextEncoder().encode(s);
+	const read = juneOscReader();
+	assert.deepEqual(read(enc("hello\x1b]6973;leave\x07world")), [{ kind: "leave" }]);
+	const split = "\x1b]6973;preview;%2Ftmp%2Fmy%20shot.png\x07";
+	assert.deepEqual(read(enc(split.slice(0, 12))), []);
+	assert.deepEqual(read(enc(split.slice(12))), [{ kind: "preview", host: "", path: "/tmp/my shot.png" }]);
+	assert.deepEqual(read(enc("\x1b]6973;preview;@kit:%2Fhome%2Fjon%2FPictures%2Fa.jpg\x1b\\")), [
+		{ kind: "preview", host: "kit", path: "/home/jon/Pictures/a.jpg" },
+	]);
+});
+
 test("the terminal's heads follow the latest-first picker and keep the floor's marks", async () => {
 	const { terminalAgents, floorAgents, pickAgents } = await import("../desktop/terminal.mjs");
 	const board = {
