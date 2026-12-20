@@ -135,6 +135,16 @@ class Link(private val context: Context) {
     var clankerDone: Pair<Int, String> by mutableStateOf(0 to "")
         private set
     private var clankerPendingId = ""
+    /** Manual task creation state (`create` op): busy while in flight, notice on error, and (seq, key) on completion. */
+    var createSupported: Boolean by mutableStateOf(false)
+        private set
+    var createBusy: Boolean by mutableStateOf(false)
+        private set
+    var createNotice: String by mutableStateOf("")
+        private set
+    var createDone: Pair<Int, String> by mutableStateOf(0 to "")
+        private set
+    private var createPendingId = ""
     /** A start on its way (Boards.kt): busy while it is, and why the last one failed, or "". */
     var startBusy: Boolean by mutableStateOf(false)
     var startNotice: String by mutableStateOf("")
@@ -694,6 +704,28 @@ class Link(private val context: Context) {
         clankerNotice = ""
     }
 
+    /** Create a new task heading directly through the daemon's `create` op. */
+    fun createTask(spec: JSONObject) {
+        if (!createSupported || status !is LinkStatus.Linked) {
+            createBusy = false
+            createNotice = if (status !is LinkStatus.Linked) "not connected" else "creating tasks needs a newer June"
+            return
+        }
+        val id = requestId()
+        if (!send(JSONObject().put("op", "create").put("task", spec), id)) {
+            createBusy = false
+            createNotice = "not connected"
+            return
+        }
+        createPendingId = id
+        createBusy = true
+        createNotice = ""
+    }
+
+    fun clearCreateNotice() {
+        if (!createBusy) createNotice = ""
+    }
+
     private fun settlePending() {
         if (agentsFetching || editKeys().isEmpty()) return
         changePending { p ->
@@ -1088,6 +1120,7 @@ class Link(private val context: Context) {
                             buffersSupported = (0 until features.length()).any { features.optString(it) == "buffers" }
                             editorHostsSupported = (0 until features.length()).any { features.optString(it) == "editor-hosts" }
                             taskbarSupported = (0 until features.length()).any { features.optString(it) == "taskbar" }
+                            createSupported = (0 until features.length()).any { features.optString(it) == "create" }
                             threadSupported = (0 until features.length()).any { features.optString(it) == "thread" }
                             activitySupported = (0 until features.length()).any { features.optString(it) == "activity" }
                             // Reads the last link never answered go out again when their page asks; words it never
@@ -1264,6 +1297,21 @@ class Link(private val context: Context) {
                             }
                             fetchBoards(agenda = false, agents = true)
                         }
+                        "create" -> if (reply.optString("requestId") == createPendingId && createPendingId.isNotEmpty()) {
+                            createPendingId = ""
+                            createBusy = false
+                            createNotice = ""
+                            reply.optJSONObject("agenda")?.let { ag ->
+                                agenda = ag
+                                agendaRevision = reply.optString("revision")
+                                agendaFetchedAt = System.currentTimeMillis()
+                                val current = ticket
+                                if (current != null) AgendaStore.save(context, current, ag, agendaRevision)
+                            }
+                            val key = reply.optString("key")
+                            if (key.isNotEmpty()) createDone = (createDone.first + 1) to key
+                            if (reply.optString("state") == "AUTO") fetchBoards(agenda = false, agents = true)
+                        }
                         "june" -> junePage = reply.optJSONObject("page")
                         "buffers" -> buffersAsks.remove(reply.optString("requestId"))?.let { (_, askHost) ->
                             val curHost = editorTarget?.host?.ifEmpty { editorHost } ?: editorHost
@@ -1352,6 +1400,10 @@ class Link(private val context: Context) {
                                 clankerDeleting = false
                                 clankerBusy = false
                                 clankerNotice = reply.optString("message")
+                            } else if (reqId.isNotEmpty() && reqId == createPendingId) {
+                                createPendingId = ""
+                                createBusy = false
+                                createNotice = reply.optString("message").ifEmpty { "could not create task" }
                             } else if (reqId.isNotEmpty() && reqId in threadAsks) {
                                 threadAnswered(reqId, JSONObject().put("error", reply.optString("message").ifEmpty { "not read" }))
                             } else if (reqId.isNotEmpty() && reqId in sayAsks) {
@@ -1426,6 +1478,11 @@ class Link(private val context: Context) {
             clankerDeleting = false
             clankerBusy = false
             clankerNotice = "The connection dropped"
+        }
+        if (createPendingId.isNotEmpty()) {
+            createPendingId = ""
+            createBusy = false
+            createNotice = "The connection dropped"
         }
         if (startPendingId.isNotEmpty()) {
             startPendingId = ""

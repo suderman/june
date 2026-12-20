@@ -98,6 +98,9 @@ export type Task = {
 /** One line of Org's agenda on a day: `type` is Org's (scheduled, past-scheduled, deadline, upcoming-deadline, timestamp, block, sexp). */
 export type AgendaEntry = { task: string; type: string; time?: string; at?: number; extra?: string; date?: string };
 
+/** One agenda file under the Org root, whether or not it currently holds open tasks. */
+export type AgendaFile = { file: string; title: string; area: Area; changed?: number; protected?: true };
+
 export type Agenda = {
 	generatedAt: number;
 	today: string;
@@ -111,6 +114,8 @@ export type Agenda = {
 	reminders?: { dateOnly: string | null; zone?: string };
 	/** Each file holding open tasks, with its area (areaOf), its counts and when it last changed (epoch ms), most open first. */
 	projects: { file: string; title: string; area: Area; counts: Partial<Record<TaskState, number>>; changed?: number }[];
+	/** All agenda files (for picking a destination when creating a task or browsing dormant projects), most recently changed first. */
+	files?: AgendaFile[];
 };
 
 /** Where an Org file sits, for the desk's projects lens: a project under work/, a life or finance file, todo.org. */
@@ -205,7 +210,7 @@ export function parseLoad(text: string, prev?: CpuSample): { sample?: CpuSample;
 }
 
 /** The JSON june-agenda.el prints, before it is shaped for clients. */
-type Raw = { today: string; days: { date: string; entries: AgendaEntry[] }[]; tasks: Record<string, any> };
+type Raw = { today: string; days: { date: string; entries: AgendaEntry[] }[]; tasks: Record<string, any>; files?: { file: string; fileTitle?: string | null; category?: string | null }[] };
 
 /** Days the agenda covers from today: the boards show the week, the phone's widget and reminders all of them. */
 export const AGENDA_DAYS = 14;
@@ -278,7 +283,14 @@ export function shapeAgenda(raw: Raw, root: string, now = Date.now(), changed: (
 	}
 	const open = (p: Agenda["projects"][number]) => (states.open as TaskState[]).reduce((n, s) => n + (p.counts[s] ?? 0), 0);
 	const projects = [...files.values()].filter((p) => open(p) > 0).sort((a, b) => open(b) - open(a) || a.title.localeCompare(b.title));
-	return { generatedAt: now, today: raw.today, overdue, days, tasks, counts, projects };
+	const allFiles: AgendaFile[] | undefined = Array.isArray(raw.files)
+		? raw.files.map((f) => {
+			const rel = relative(root, f.file);
+			const when = files.get(rel)?.changed ?? changed(join(root, rel));
+			return compact({ file: rel, title: f.fileTitle ?? f.category ?? rel, area: areaOf(rel), changed: when });
+		}).sort((a, b) => (b.changed ?? 0) - (a.changed ?? 0) || a.title.localeCompare(b.title))
+		: undefined;
+	return { generatedAt: now, today: raw.today, overdue, days, tasks, counts, projects, ...(allFiles ? { files: allFiles } : {}) };
 }
 
 /** How the boards name a task without an ID: its file and outline path. */
@@ -1089,6 +1101,9 @@ export class Boards {
 					if (host) task.host = host;
 					if (protectedFiles.has(task.file)) task.protected = true;
 					if (task.scheduled && task.scheduledAt === undefined) task.scheduledAt = orgTime(task.scheduled, zone);
+				}
+				for (const f of value.files ?? []) {
+					if (protectedFiles.has(f.file)) f.protected = true;
 				}
 				value.reminders = {
 					dateOnly: this.#o.config.reminders ? this.#o.config.reminders.dateOnly : "09:00",

@@ -1027,6 +1027,26 @@ check "its report is still the heading's" grep -q 'LOOK LOOK Ready again' <<<"$(
 out=$(run todo "$alias_file" id:alias-1 DONE --expect EVAL)
 check "--expect EVAL closes it" has "$out" '^\* DONE Other word'
 
+# create-task: direct manual task creation with generated ID, state, dates, and optional AUTO assignment.
+create_file="$HOME/org/manual-create.org"
+printf '#+TITLE: Manual Create\n\n* TODO Existing task\n' >"$create_file"
+mkdir -p "$XDG_STATE_HOME/org-dispatch"
+printf '%s\n' "$create_file" >"$XDG_STATE_HOME/org-dispatch/agenda-files"
+mkdir -p "$HOME/org/june/clankers/pax"
+printf '* Pax\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:END:\n' >"$HOME/org/june/clankers/pax/CARD.org"
+out=$(run create-task "$create_file" '{"title":"Buy milk","state":"TODO","scheduled":"2026-12-22 09:00","deadline":"2026-12-24","request":"create-1"}')
+check "create-task writes a TODO with generated ID" bash -c "grep -q '\"written\":true' <<<'$out' && grep -q '\"id\":\"[0-9a-f-]*\"' <<<'$out'"
+check "create-task inserts newest first after preamble" bash -c "awk '/^\* /{print; exit}' '$create_file' | grep -q '^\* TODO Buy milk$'"
+check "create-task writes SCHEDULED and DEADLINE" bash -c "grep -q 'SCHEDULED: <2026-12-22 Tue 09:00>' '$create_file' && grep -q 'DEADLINE: <2026-12-24 Thu>' '$create_file'"
+out2=$(run create-task "$create_file" '{"title":"Buy milk","state":"TODO","scheduled":"2026-12-22 09:00","deadline":"2026-12-24","request":"create-1"}')
+check "create-task replay is idempotent" bash -c "grep -q '\"written\":false' <<<'$out2' && [[ \$(grep -c '^\* TODO Buy milk$' '$create_file') -eq 1 ]]"
+out_auto=$(run create-task "$create_file" '{"title":"Ship feature","state":"AUTO","agent":"pax","host":"kit","request":"create-2"}')
+check "create-task writes AUTO with clanker slug and host" bash -c "grep -q '\"state\":\"AUTO\"' <<<'$out_auto' && grep -q '^\* AUTO Ship feature$' '$create_file' && grep -q '^:AGENT:    pax$' '$create_file' && grep -q '^:HOST:     kit$' '$create_file'"
+out_bad=$(run create-task "$create_file" '{"title":"Missing agent","state":"AUTO","request":"create-3"}')
+check "create-task refuses AUTO without agent" has "$out_bad" "AUTO requires an agent"
+out_bad2=$(run create-task "$create_file" '{"title":"Assigned TODO","state":"TODO","agent":"pax","host":"kit","request":"create-4"}')
+check "create-task refuses agent with non-AUTO state" has "$out_bad2" "Assigning an agent requires state AUTO"
+
 if ((failures)); then
   echo "$failures failed"
   exit 1

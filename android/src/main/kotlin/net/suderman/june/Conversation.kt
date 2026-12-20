@@ -371,6 +371,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // words settle (board.mjs deskView shows "looking…" until it answers).
     var deskQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var deskEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var deskNew by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     // The floor's find, in the same capsule (Boards.kt FloorPage): it searches what the board holds, so no request.
     var floorQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var floorEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -985,7 +986,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             androidx.compose.runtime.key(link.presentation) {
                                 ProjectsBoard(
                                     link, ready, palette, deskLens, boardArea, swipe = deskSwipe, reset = projectsReset,
-                                    query = deskQuery, enter = deskEnter,
+                                    query = deskQuery, enter = deskEnter, create = deskNew,
                                     onLens = { i -> deskLens = ProjectsSections[i] },
                                     onCaptured = { deskQuery = "" },
                                 )
@@ -1119,7 +1120,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         translationX = (projectsStart - pos).coerceAtLeast(0f) * (size.width + 16.dp.toPx())
                                         alpha = kotlin.math.sqrt(projectsWeight)
                                     },
-                                ) { mod -> DeskField(deskQuery, { deskQuery = it }, palette, modifier = mod.lensSwipe(deskSwipe, deskQuery.isEmpty(), ProjectsSections, deskLens) { deskLens = it }) { if (projectsWeight > 0.5f) deskEnter++ } }
+                                ) { mod ->
+                                    DeskField(
+                                        deskQuery, { deskQuery = it }, palette,
+                                        modifier = mod.lensSwipe(deskSwipe, deskQuery.isEmpty(), ProjectsSections, deskLens) { deskLens = it },
+                                        onAdd = if (link.createSupported && link.status is LinkStatus.Linked) ({ if (projectsWeight > 0.5f) deskNew++ }) else null,
+                                    ) { if (projectsWeight > 0.5f) deskEnter++ }
+                                }
                             }
                             if (showStop) Box(
                                 Modifier

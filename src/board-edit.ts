@@ -16,6 +16,23 @@ import { TaskCommands } from "./task-commands.ts";
 import { findCard, impliedHost, readClankers } from "./clankers.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
+export type TaskCreate = {
+	/** Destination agenda Org file relative to the Org root (e.g. "todo.org", "work/suderman/june/june.org"). */
+	file: string;
+	/** One-line heading title without keyword or tags. */
+	title: string;
+	/** Initial task state: TODO (default), HOLD, PROG, or AUTO (implied when agent is set). */
+	state?: "TODO" | "HOLD" | "PROG" | "AUTO";
+	/** Optional SCHEDULED date/time, as org-edit takes it. */
+	scheduled?: string;
+	/** Optional DEADLINE date/time, as org-edit takes it. */
+	deadline?: string;
+	/** Optional clanker slug or launchable harness; setting this implies state AUTO. */
+	agent?: string;
+	/** Optional dispatcher host (resolved from the clanker card or dispatch default when omitted). */
+	host?: string;
+};
+
 export type TaskEdit =
 	/** STATE "" takes the keyword off: only between no state and the plain states (TODO, HOLD, DONE). */
 	| { action: "state"; state: (typeof SETTABLE)[number] | ""; /** Putting back a change, or making it again: its reverse is allowed. */ undo?: boolean; /** The state that change left ("NONE" for none); anything else has moved on since and is left alone. */ expect?: string }
@@ -212,6 +229,60 @@ export class TaskEdits {
 		return warning === undefined ? { text, key } : { text, key, warning };
 	}
 
+	/** The user's direct creation of a task heading in FILE, with a generated ID and optional dates or assignment. */
+	async create(spec: TaskCreate, request: string): Promise<{ key: string; id: string; file: string; title: string; state: string; written: boolean }> {
+		const file = typeof spec.file === "string" ? spec.file.trim() : "";
+		if (file === "" || file.startsWith("/") || file.split("/").includes("..") || !file.endsWith(".org"))
+			throw new Error("Pick a writable .org agenda file");
+		if (protectedOf(this.#config.org).includes(file))
+			throw new Error(`${file} is rebuilt by another program and cannot hold new tasks`);
+		const title = typeof spec.title === "string" ? spec.title.trim() : "";
+		if (title === "" || /[\n\r]/.test(title)) throw new Error("A title is one line of words");
+		const agent = typeof spec.agent === "string" ? spec.agent.trim() : "";
+		const rawState = typeof spec.state === "string" ? taskState(spec.state.trim().toUpperCase()) : "";
+		const state = agent !== "" ? "AUTO" : (rawState || "TODO");
+		if (!["TODO", "HOLD", "PROG", "AUTO"].includes(state))
+			throw new Error("State must be TODO, HOLD, PROG, or AUTO");
+		if (state === "AUTO" && agent === "")
+			throw new Error("Assign a clanker or harness for an AUTO task");
+		let host: string | undefined;
+		if (state === "AUTO") {
+			host = (typeof spec.host === "string" && spec.host.trim() !== "" ? spec.host.trim() : undefined)
+				?? this.#cardHost(agent)
+				?? this.#config.dispatch.host
+				?? this.#config.dispatch.hosts[0]
+				?? this.#config.herdr.host;
+			this.#checkAgentHost(agent, host);
+		}
+		const scheduled = typeof spec.scheduled === "string" ? spec.scheduled.trim() : "";
+		const deadline = typeof spec.deadline === "string" ? spec.deadline.trim() : "";
+		if (scheduled !== "") this.#when(scheduled);
+		if (deadline !== "") this.#when(deadline);
+		const payload: Record<string, string> = { title, state, request };
+		if (scheduled !== "") payload.scheduled = scheduled;
+		if (deadline !== "") payload.deadline = deadline;
+		if (state === "AUTO") {
+			payload.agent = agent;
+			payload.host = host!;
+		}
+		const out = await this.#edit("create-task", join(this.#config.org.root, file), JSON.stringify(payload));
+		let parsed: { id?: string; heading?: string; state?: string; written?: boolean };
+		try {
+			parsed = JSON.parse(out.trimEnd().split("\n").at(-1)!);
+		} catch (cause) {
+			throw new Error("org-edit create-task did not return a result", { cause });
+		}
+		if (!parsed.id) throw new Error("org-edit create-task returned no ID");
+		return {
+			key: `id:${parsed.id}`,
+			id: parsed.id,
+			file,
+			title: parsed.heading ?? title,
+			state: parsed.state ?? state,
+			written: parsed.written === true,
+		};
+	}
+
 	/** The user's restore of an archived or trashed task: HEADING from FILE, an archive.org, archive/YYYY-MM.org or
 	 * trash.org under the Org root, back to its file. */
 	async restore(file: string, heading: string): Promise<string> {
@@ -226,8 +297,7 @@ export class TaskEdits {
 		return when;
 	}
 
-	#assignable(task: Task, agent: string, host: string): void {
-		if (!states.resumable.includes(task.state ?? "")) throw new Error("Only a TODO, LOOK or HOLD task can be handed to a clanker; stop a running one first");
+	#checkAgentHost(agent: string, host: string): void {
 		const agents = this.#config.dispatch.agents ?? [this.#config.dispatch.agent ?? "pi"];
 		if (!agents.includes(agent)) {
 			const card = this.#dataDir ? findCard(readClankers(this.#dataDir), agent) : undefined;
@@ -235,6 +305,11 @@ export class TaskEdits {
 			if (card.problems.length) throw new Error(`${card.name} cannot be used: ${card.problems.join("; ")}`);
 		}
 		if (this.#config.dispatch.hosts.length > 0 && !this.#config.dispatch.hosts.includes(host)) throw new Error(`Host must be one of ${this.#config.dispatch.hosts.join(", ")}`);
+	}
+
+	#assignable(task: Task, agent: string, host: string): void {
+		if (!states.resumable.includes(task.state ?? "")) throw new Error("Only a TODO, LOOK or HOLD task can be handed to a clanker; stop a running one first");
+		this.#checkAgentHost(agent, host);
 	}
 
 	#assign(task: Task, file: string, heading: string, agent: string, host: string, request: string, note: string, user: string): Promise<string> {

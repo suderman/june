@@ -585,3 +585,39 @@ test("a task with no HOST runs on its clanker's host, and an unnamed harness's r
 	await edits.apply(task(), { action: "assign", agent: "pax" }, "r5");
 	assert.deepEqual(calls.filter((c) => c.includes("AUTO")).map((c) => c[c.indexOf("--host") + 1]), ["kit", "cog", "bot", "bot", "kit"]);
 });
+
+test("TaskEdits.create writes a direct task, implies AUTO when assigned, and refuses invalid inputs", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const data = join(tmp.dir, "data");
+	await mkdir(join(data, "clankers", "pax"), { recursive: true });
+	await writeFile(join(data, "clankers", "pax", "CARD.org"), "* Pax\n:PROPERTIES:\n:HOST: cog\n:HARNESS: claude\n:END:\n");
+	const calls: string[][] = [];
+	const config = testConfig(tmp.dir, {
+		org: { root: join(tmp.dir, "org"), agendaFiles: join(tmp.dir, "agenda-files"), people: join(tmp.dir, "org/people.org"), protected: ["asana.org"] },
+		dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] },
+	});
+	const edits = new TaskEdits(config, async (argv) => {
+		const args = argv.slice(5);
+		calls.push(args);
+		const spec = JSON.parse(args[2]!);
+		return JSON.stringify({ id: "new-uuid-1", heading: spec.title, state: spec.state, written: true }) + "\n";
+	}, undefined, data);
+
+	const res1 = await edits.create({ file: "todo.org", title: "Buy coffee", scheduled: "2026-12-22 09:00" }, "board:req-1");
+	assert.deepEqual(res1, { key: "id:new-uuid-1", id: "new-uuid-1", file: "todo.org", title: "Buy coffee", state: "TODO", written: true });
+	assert.equal(calls[0]![0], "create-task");
+	assert.deepEqual(JSON.parse(calls[0]![2]!), { title: "Buy coffee", state: "TODO", request: "board:req-1", scheduled: "2026-12-22 09:00" });
+
+	// Assigning a clanker implies AUTO and resolves its card's host automatically.
+	const res2 = await edits.create({ file: "work/suderman/june/june.org", title: "Fix scroll", state: "TODO", agent: "pax" }, "board:req-2");
+	assert.equal(res2.state, "AUTO");
+	assert.deepEqual(JSON.parse(calls[1]![2]!), { title: "Fix scroll", state: "AUTO", request: "board:req-2", agent: "pax", host: "cog" });
+
+	await assert.rejects(edits.create({ file: "asana.org", title: "Blocked" }, "r"), /rebuilt by another program/);
+	await assert.rejects(edits.create({ file: "../escape.org", title: "Bad" }, "r"), /writable \.org/);
+	await assert.rejects(edits.create({ file: "todo.org", title: "  " }, "r"), /one line/);
+	await assert.rejects(edits.create({ file: "todo.org", title: "No agent", state: "AUTO" }, "r"), /Assign a clanker or harness/);
+	await assert.rejects(edits.create({ file: "todo.org", title: "Bad host", state: "AUTO", agent: "pi", host: "mars" }, "r"), /Host must be one of/);
+	assert.equal(calls.length, 2);
+});

@@ -116,7 +116,7 @@ export async function openTestDaemon(options: {
 	subscriptionsClock?: { now: () => Date; tickMs: number };
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
 	boards?: Boards;
-	edits?: Pick<TaskEdits, "apply"> & Partial<Pick<TaskEdits, "restore">>;
+	edits?: Pick<TaskEdits, "apply"> & Partial<Pick<TaskEdits, "restore" | "create">>;
 	watcher?: Watcher;
 	/** Each log line the daemon writes, for a test that checks what it logs; none by default. */
 	logSink?: (level: string, line: string) => void;
@@ -147,8 +147,8 @@ export async function openTestDaemon(options: {
 		...(options.remoteTiming ? { remoteTiming: options.remoteTiming } : {}),
 		...(options.boards ? { boards: options.boards } : {}),
 		...(options.watcher ? { watcher: options.watcher } : {}),
-		// A test's edits; restoring from the archive is refused unless it brings its own.
-		...(options.edits ? { edits: { restore: async () => { throw new Error("this test restores nothing"); }, ...options.edits } } : {}),
+		// A test's edits; restoring and creating are refused unless it brings its own.
+		...(options.edits ? { edits: { restore: async () => { throw new Error("this test restores nothing"); }, create: async () => { throw new Error("this test creates nothing"); }, ...options.edits } } : {}),
 	});
 	opened.set(options.dir, [...(opened.get(options.dir) ?? []), daemon]);
 	return daemon;

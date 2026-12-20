@@ -618,6 +618,10 @@ FloatingWindow {
       onWantArchived: shelf => win.shell.fetchArchived(shelf)
       onRestore: (file, heading) => win.shell.restoreTask(file, heading)
       onCapture: (text, where) => win.shell.captureTask(text, where)
+      canCreate: win.shell.createSupported
+      createNotice: win.shell.createNotice
+      roster: win.shell.clankerCards
+      onCreateTask: spec => win.shell.createTask(spec)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "projects"; win.enterNormal(); }
     pending: win.shell.pendingEdits
@@ -865,6 +869,10 @@ FloatingWindow {
     onWantArchived: shelf => win.shell.fetchArchived(shelf)
     onRestore: (file, heading) => win.shell.restoreTask(file, heading)
     onCapture: (text, where) => win.shell.captureTask(text, where)
+    canCreate: win.shell.createSupported
+    createNotice: win.shell.createNotice
+    roster: win.shell.clankerCards
+    onCreateTask: spec => win.shell.createTask(spec)
     onFindLeft: win.findDone()
     onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "projects"; win.enterNormal(); }
     pending: win.shell.pendingEdits

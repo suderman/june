@@ -87,7 +87,7 @@ link_session() {
 }
 
 case ${1:-} in
-  update-task | reschedule-task | reassign-task | pause-task | queue-task | create-project | add-task | add-heading | add-note | plan)
+  update-task | reschedule-task | reassign-task | pause-task | queue-task | create-project | create-task | add-task | add-heading | add-note | plan)
     command=$1
     shift
     # Same lock as org-dispatch run. Close the FD in Emacs so config children cannot retain it.

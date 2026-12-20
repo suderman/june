@@ -177,11 +177,95 @@ const COUNT_WORDS = { PROG: "in progress", LOOK: "review", HOLD: "on hold", AUTO
  * Every row has a key, title, meta and lead; task rows a task key, state and showKey (the asterisk for none); a link
  * opens what has no task page in Emacs; `harness` marks a task a working session holds.
  */
+export const CREATE_STATES = ["TODO", "HOLD", "PROG", "AUTO"];
+
+/**
+ * Writable destination files for creating a task by hand (from agenda.files, falling back to agenda.projects):
+ * excludes protected files (asana.org), inbox.org, and archives. Pinned order: todo.org first, then active projects
+ * (those with open tasks) by last change, then other writable agenda files by last change. Filtered by QUERY tokens.
+ */
+export function createFiles(agenda, query) {
+	if (!agenda) return [];
+	const openByFile = {};
+	for (const p of agenda.projects ?? []) {
+		let n = 0;
+		for (const l of LISTS) n += p.counts?.[l[0]] ?? 0;
+		openByFile[p.file] = n;
+	}
+	const src = Array.isArray(agenda.files) && agenda.files.length > 0 ? agenda.files : (agenda.projects ?? []);
+	const seen = {};
+	const all = [];
+	for (const f of src) {
+		const file = String(f.file ?? "");
+		if (!file || seen[file] || f.protected === true) continue;
+		const base = file.indexOf("/") >= 0 ? file.slice(file.lastIndexOf("/") + 1) : file;
+		if (base === "asana.org" || base === "inbox.org" || base === "archive.org") continue;
+		if (file.indexOf("/archive/") >= 0 || file.indexOf(".sync-conflict-") >= 0) continue;
+		seen[file] = true;
+		const dir = file.indexOf("/") >= 0 ? file.slice(0, file.lastIndexOf("/")) : file;
+		all.push({
+			file,
+			title: f.title || base.replace(/\.org$/, ""),
+			area: f.area || "other",
+			dir,
+			changed: f.changed ?? 0,
+			open: openByFile[file] ?? 0,
+		});
+	}
+	const tokens = String(query ?? "").trim().toLowerCase().split(/\s+/).filter((t) => t !== "");
+	const matched = tokens.length === 0 ? all : all.filter((f) => {
+		const hay = (f.title + " " + f.file).toLowerCase();
+		for (let i = 0; i < tokens.length; i++) if (hay.indexOf(tokens[i]) < 0) return false;
+		return true;
+	});
+	const rank = (f) => {
+		if (tokens.length > 0) {
+			const tl = f.title.toLowerCase();
+			if (tl === tokens.join(" ")) return 0;
+			if (tl.indexOf(tokens[0]) === 0) return 1;
+		}
+		if (f.file === "todo.org") return 2;
+		if (f.open > 0) return 3;
+		return 4;
+	};
+	matched.sort((a, b) => rank(a) - rank(b) || (b.changed - a.changed) || a.title.localeCompare(b.title));
+	return matched.slice(0, 60);
+}
+
+/** Smart defaults for the New Task form based on the Desk's current view and last-used file. */
+export function createDefaults(view, agenda, lastFile) {
+	const files = createFiles(agenda, "");
+	const writable = {};
+	for (let i = 0; i < files.length; i++) writable[files[i].file] = true;
+	let file = "";
+	if (view?.project?.file && writable[view.project.file]) file = view.project.file;
+	else if (lastFile && writable[lastFile]) file = lastFile;
+	else if (writable["todo.org"]) file = "todo.org";
+	else if (files.length > 0) file = files[0].file;
+	let scheduled = "";
+	if (view?.lens === "agenda" && agenda) {
+		const on = (view.rail || []).filter((c) => c.on)[0];
+		if (on && on.kind === "day" && !on.today) {
+			const date = (agenda.days ?? [])[Number(on.id.slice(4))]?.date ?? "";
+			if (date) scheduled = date;
+		}
+	}
+	return {
+		file,
+		state: "TODO",
+		title: String(view?.query ?? "").trim(),
+		scheduled,
+		deadline: "",
+		agent: "",
+		host: "",
+	};
+}
+
 export function deskView(agenda, opts) {
 	const o = opts || {};
 	const lens = o.lens === "tasks" || o.lens === "projects" ? o.lens : "agenda";
 	const query = String(o.query ?? "").trim();
-	const empty = { lens, summary: { open: 0, overdue: 0 }, rail: [], sections: [], queued: 0, query, searching: query !== "", waiting: false, more: false };
+	const empty = { lens, summary: { open: 0, overdue: 0 }, rail: [], sections: [], queued: 0, query, searching: query !== "", waiting: false, more: false, project: null, canCreate: o.canCreate === true };
 	if (!agenda) return empty;
 	agenda = withPending(agenda, o.pending, o.user);
 	const working = {};
@@ -278,10 +362,53 @@ export function deskView(agenda, opts) {
 		}
 	} else {
 		const picked = AREAS.some((a) => a[0] === o.area) ? o.area : "";
+		const pickProject = typeof o.project === "string" ? o.project.trim() : "";
 		const projects = agenda.projects.slice().sort((a, b) => (b.changed ?? 0) - (a.changed ?? 0));
-		out.rail = AREAS.map(([area, word]) => ({ id: `area:${area}`, kind: "area", on: area === picked, top: word, big: String(projects.filter((p) => (p.area ?? "other") === area).length) }))
+		out.rail = AREAS.map(([area, word]) => ({ id: `area:${area}`, kind: "area", on: area === picked && pickProject === "", top: word, big: String(projects.filter((p) => (p.area ?? "other") === area).length) }))
 			.filter((a) => a.id !== "area:other" || a.big !== "0");
-		if (query === "") {
+		if (query === "" && pickProject !== "") {
+			const fileMeta = (agenda.files ?? []).filter((f) => f.file === pickProject)[0]
+				|| projects.filter((p) => p.file === pickProject)[0]
+				|| { file: pickProject, title: pickProject.slice(pickProject.lastIndexOf("/") + 1).replace(/\.org$/, ""), area: "other" };
+			const now = o.now ?? Date.now();
+			out.project = {
+				file: pickProject,
+				title: fileMeta.title || pickProject,
+				area: fileMeta.area || "other",
+				link: `file:~/org/${pickProject}`,
+				protected: fileMeta.protected === true,
+			};
+			const order = [["LOOK", "NEEDS REVIEW", "look"], ["PROG", "IN PROGRESS", "prog"], ["AUTO", "QUEUED", "auto"], ["TODO", "TO DO", "todo"], ["HOLD", "ON HOLD", "hold"], ["NONE", "NOTES", "note"], ["DONE", "DONE THIS WEEK", "done"]];
+			const sections = [];
+			for (let oi = 0; oi < order.length; oi++) {
+				const [state, title] = order[oi];
+				const keyword = state === "NONE" ? "" : state;
+				const inProject = Object.keys(agenda.tasks).map((k) => agenda.tasks[k])
+					.filter((t) => t.file === pickProject && (t.state ?? "") === keyword)
+					.sort((a, b) => state === "DONE" ? ((stampMs(b.closed) || 0) - (stampMs(a.closed) || 0)) : (a.line - b.line));
+				if (inProject.length === 0) continue;
+				const rows = inProject.map((t) => {
+					const when = [];
+					if (t.deadline) when.push(`due ${startOf(t.deadline, agenda.today)}`);
+					if (t.scheduled) when.push(`scheduled ${startOf(t.scheduled, agenda.today)}`);
+					let meta = (t.path ?? []).concat(when).join(" · ");
+					let lead = "";
+					if (state === "AUTO") {
+						const dep = t.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
+						meta = [`${t.agent ?? "?"} on ${t.host ?? "?"}`, dep].concat(t.path ?? []).filter((x) => x !== "").join(" · ");
+						lead = dep ? "" : startOf(t.scheduled, agenda.today) || "now";
+					} else if (state === "DONE") {
+						const at = stampMs(t.closed);
+						meta = (t.path ?? []).join(" · ");
+						lead = Number.isFinite(at) ? `${since(at, now)} ago` : "";
+					}
+					const overdue = state !== "DONE" && (t.deadline && pickerStart(t.deadline, agenda.today).date < agenda.today) === true;
+					return marked({ key: t.key, task: t.key, state: keyword, showKey: true, title: t.title, time: "", meta, lead, overdue, link: taskLink(t) });
+				});
+				sections.push({ id: `proj|${state}`, label: `${title} · ${rows.length}`, alert: state === "LOOK", more: "", rows });
+			}
+			out.sections = sections;
+		} else if (query === "") {
 			const shown = projects.filter((p) => picked === "" || (p.area ?? "other") === picked);
 			// Two projects with one title are told apart by where their files are.
 			const titled = {};
@@ -289,7 +416,7 @@ export function deskView(agenda, opts) {
 			const rows = shown.map((p) => {
 				const dir = p.file.indexOf("/") >= 0 ? p.file.slice(0, p.file.lastIndexOf("/")) : p.file;
 				const counts = COUNT_ORDER.filter((st) => (p.counts[st] ?? 0) > 0).map((st) => `${p.counts[st]} ${COUNT_WORDS[st]}`);
-				return { key: p.file, task: "", state: "", showKey: false, title: p.title, lead: p.changed ? since(p.changed, o.now ?? Date.now()) : "",
+				return { key: p.file, projectFile: p.file, task: "", state: "", showKey: false, title: p.title, lead: p.changed ? since(p.changed, o.now ?? Date.now()) : "",
 					meta: [titled[p.title] > 1 ? p.file : dir].concat(counts).join(" · "), link: `file:~/org/${p.file}` };
 			});
 			const label = picked === "" ? `BY LAST CHANGE · ${rows.length}` : `${AREAS.filter((a) => a[0] === picked)[0][1]} · BY LAST CHANGE · ${rows.length}`;
@@ -312,6 +439,7 @@ export function captureWhere(view, agenda) {
 		const date = (agenda?.days ?? [])[Number(on.id.slice(4))]?.date;
 		pick = date ? dayHeading(date).toLowerCase().replace(/(^| )(\w)/g, (m, s, c) => s + c.toUpperCase()) : "";
 	} else if (on && on.kind === "key") pick = on.state || "note";
+	else if (view.project && view.project.title) pick = view.project.title;
 	else if (on && on.kind === "area") pick = on.top.toLowerCase();
 	const parts = [`the desk, ${words[view.lens] ?? "agenda lens"}${pick ? `: ${pick}` : ""}`];
 	if (view.searching && !view.waiting) {

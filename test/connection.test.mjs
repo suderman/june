@@ -2142,3 +2142,128 @@ Item {
 	assert.equal(code, 0, output);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
+
+test("Qt's desk drills into a project, creates a new task via +, assigns a clanker as AUTO, and opens the new task sheet", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-create-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const qmlFiles = [
+		"ProjectsBoard.qml", "TaskCreate.qml", "WhenPicker.qml", "SnoozeList.qml", "FindField.qml", "BarSwipe.qml",
+		"SectionBar.qml", "SectionRule.qml", "Pad.qml", "PadRow.qml", "Words.qml", "StateKey.qml", "Badge.qml",
+		"Sheet.qml", "Grabber.qml", "Inked.qml", "Band.qml", "Perforation.qml", "RuledField.qml", "FieldRow.qml", "PressTab.qml",
+		"Stamp.qml", "Clanker.qml", "Glide.qml", "Screentone.qml", "TaskHit.qml",
+		"board.mjs", "keys.mjs", "clankers.mjs", "heading.mjs", "console.mjs", "scroll.mjs",
+	];
+	for (const file of qmlFiles) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "harnesses.json", "task-states.mjs", "task-states.json"]) {
+		await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	}
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_create.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 440; height: 760
+  property var createdSpec: null
+  property var openedTasks: []
+  property var openedLinks: []
+  property var mockWorkspace: QtObject {
+    function open(key, source) { root.openedTasks = root.openedTasks.concat([{ key: key, source: source }]); }
+    function forSource(s) { return null; }
+  }
+  ProjectsBoard {
+    id: desk
+    anchors.fill: parent
+    loaded: true
+    canCreate: true
+    workspace: root.mockWorkspace
+    mode: "projects"
+    agenda: ({
+      today: "2026-12-20",
+      overdue: [],
+      days: [{ date: "2026-12-20", entries: [] }],
+      tasks: {
+        "id:1": { key: "id:1", id: "1", file: "work/suderman/june/june.org", line: 10, level: 1, title: "Existing task", state: "TODO", tags: [], path: [], project: "June", sessions: [] }
+      },
+      counts: { TODO: 1 },
+      projects: [{ file: "work/suderman/june/june.org", title: "June", area: "work", counts: { TODO: 1 }, changed: 200 }],
+      files: [
+        { file: "work/suderman/june/june.org", title: "June", area: "work", changed: 200 },
+        { file: "todo.org", title: "Todo", area: "todo", changed: 100 }
+      ]
+    })
+    agents: ({ dispatch: { hosts: ["kit", "cog"], host: "kit", agents: ["pi", "claude"] }, workers: [] })
+    roster: [{ slug: "pax", name: "Pax", host: "cog", harness: "claude", clanker: "claude", problems: [] }]
+    onCreateTask: spec => {
+      root.createdSpec = spec;
+      desk.createNotice = { text: "", busy: false, seq: desk.createNotice.seq + 1, key: "id:new-1" };
+    }
+    onOpen: link => { root.openedLinks = root.openedLinks.concat([link]); }
+  }
+  TestCase {
+    name: "DeskCreate"
+    when: windowShown
+    function test_project_drilldown_and_create() {
+      // Drill into June project instead of jumping straight to Editor.
+      desk.show(desk.view.sections[0].rows[0]);
+      wait(20);
+      compare(desk.pickProject, "work/suderman/june/june.org");
+      compare(desk.view.project.title, "June");
+      compare(desk.view.sections[0].rows[0].title, "Existing task");
+      compare(root.openedLinks.length, 0);
+
+      // Click Editor button inside project header.
+      const editorBtn = findChild(desk, "deskProjectEditor");
+      verify(editorBtn !== null && editorBtn.visible);
+      mouseClick(editorBtn, editorBtn.width / 2, editorBtn.height / 2);
+      compare(root.openedLinks[0], "file:~/org/work/suderman/june/june.org");
+
+      // Click + button on the Desk's bottom bar: prefills current project.
+      const addBtn = findChild(desk, "deskNewTaskButton");
+      verify(addBtn !== null && addBtn.visible);
+      mouseClick(addBtn, addBtn.width / 2, addBtn.height / 2);
+      wait(260);
+      verify(desk.creatingTask);
+      const sheet = findChild(desk, "deskCreateSheet");
+      verify(sheet.open);
+
+      // Set title and assign Pax -> implies AUTO on cog.
+      const titleField = findChild(desk, "createTitleField");
+      titleField.text = "Manual task";
+      titleField.edited("Manual task");
+      const assignRow = findChild(desk, "createAssignRow");
+      mouseClick(assignRow, assignRow.width / 2, assignRow.height / 2);
+      wait(20);
+      const paxBtn = findChild(desk, "createAssign_pax");
+      verify(paxBtn !== null && paxBtn.visible);
+      mouseClick(paxBtn, paxBtn.width / 2, paxBtn.height / 2);
+      wait(20);
+
+      const submitBtn = findChild(desk, "createSubmit");
+      verify(submitBtn.enabled);
+      mouseClick(submitBtn, submitBtn.width / 2, submitBtn.height / 2);
+      compare(root.createdSpec.file, "work/suderman/june/june.org");
+      compare(root.createdSpec.title, "Manual task");
+      compare(root.createdSpec.state, "AUTO");
+      compare(root.createdSpec.agent, "pax");
+      compare(root.createdSpec.host, "cog");
+      verify(!desk.creatingTask, "sheet closes on create");
+      compare(root.openedTasks.length, 1);
+      compare(root.openedTasks[0].key, "id:new-1", "opens new task sheet immediately");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});

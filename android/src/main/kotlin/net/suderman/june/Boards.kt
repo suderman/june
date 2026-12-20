@@ -1202,13 +1202,13 @@ val ProjectsLabels = listOf("agenda", "tasks", "projects")
 @Composable
 internal fun ProjectsBoard(
     link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0,
-    query: String = "", enter: Int = 0, onLens: (Int) -> Unit = {}, onCaptured: () -> Unit = {},
+    query: String = "", enter: Int = 0, create: Int = 0, onLens: (Int) -> Unit = {}, onCaptured: () -> Unit = {},
 ) {
-    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, swipe, reset, query, enter, onLens, onCaptured) }
+    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, swipe, reset, query, enter, create, onLens, onCaptured) }
 }
 
 @Composable
-private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
+private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int, create: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
     val p = LocalPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { link.wantBoards() }
@@ -1218,6 +1218,12 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     var day by nav.int("deskDay")
     var pickState by nav.part("deskState")
     var pickArea by nav.part("deskArea")
+    var pickProject by nav.part("deskProject")
+    var creatingTask by nav.flag("deskNew")
+    var lastCreateFile by rememberSaveable { mutableStateOf("") }
+    var createSeed by remember { mutableStateOf(JSONObject()) }
+    var createSeq by remember { mutableStateOf(0) }
+    val canCreate = link.createSupported && link.status is LinkStatus.Linked
     // Whether the agenda's needs-you list shows all of it, not only the newest few (board.mjs deskView needsAll).
     var needsAll by remember { mutableStateOf(false) }
     val user = link.agents?.optString("user") ?: ""
@@ -1229,12 +1235,12 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     }
     @Composable
     fun viewFor(lens: String): JSONObject? {
-        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, q, now, needsAll) {
+        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, pickProject, q, now, needsAll, canCreate) {
             val agenda = link.agenda
-            val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("query", q)
+            val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("project", pickProject).put("query", q)
                 .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now).put("needsAll", needsAll)
                 .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
-                .put("trash", link.trashSupported).put("shelf", link.archivedShelf)
+                .put("trash", link.trashSupported).put("shelf", link.archivedShelf).put("canCreate", canCreate)
             value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
         }
         return view
@@ -1242,11 +1248,12 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val open = LocalUriHandler.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val taskbar = LocalTaskbar.current
+    val agentsView = rememberAgentsView(link, decisions)
     var seenReset by remember { mutableStateOf(reset) }
     LaunchedEffect(reset) {
         if (reset != seenReset) {
             seenReset = reset
-            day = 0; pickState = ""; pickArea = ""
+            day = 0; pickState = ""; pickArea = ""; pickProject = ""; creatingTask = false
             onLens(0)
         }
     }
@@ -1257,9 +1264,48 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             link.requested = null
         }
     }
-    val show: (JSONObject) -> Unit = { e -> val task = e.optString("task"); if (task.isNotEmpty() && link.task(task) != null) taskbar.open(task, "deskTask", if (LastViews[task] != null) "reopen" else "") else e.optString("link").takeIf { it.isNotEmpty() && it != "null" }?.let { open.openUri(it) } }
+    var seenCreated by remember { mutableStateOf(link.createDone.first) }
+    LaunchedEffect(link.createDone) {
+        val (seq, key) = link.createDone
+        if (seq != seenCreated) {
+            seenCreated = seq
+            if (creatingTask && key.isNotEmpty()) {
+                creatingTask = false
+                taskbar.open(key, "deskTask")
+            }
+        }
+    }
+    val show: (JSONObject) -> Unit = { e ->
+        val proj = e.optString("projectFile")
+        val task = e.optString("task")
+        when {
+            proj.isNotEmpty() -> pickProject = proj
+            task.isNotEmpty() && link.task(task) != null -> taskbar.open(task, "deskTask", if (LastViews[task] != null) "reopen" else "")
+            else -> e.optString("link").takeIf { it.isNotEmpty() && it != "null" }?.let { open.openUri(it) }
+        }
+    }
     var currentView by remember { mutableStateOf<JSONObject?>(null) }
     val v = currentView
+    val openCreate: () -> Unit = {
+        if (canCreate) {
+            val agenda = link.agenda
+            scope.launch {
+                val seed = runCatching { JSONObject(decisions.call("board.createDefaults", v ?: JSONObject.NULL, agenda ?: JSONObject.NULL, lastCreateFile)) }.getOrDefault(JSONObject())
+                createSeed = seed
+                createSeq++
+                link.clearCreateNotice()
+                if (q.isNotEmpty()) onCaptured()
+                creatingTask = true
+            }
+        }
+    }
+    var seenCreateTrigger by remember { mutableStateOf(create) }
+    LaunchedEffect(create) {
+        if (create != seenCreateTrigger) {
+            seenCreateTrigger = create
+            openCreate()
+        }
+    }
     // Kept for June with what the desk showed (board.mjs captureWhere); the field empties once it is kept.
     val capture: () -> Unit = capture@{
         val words = q
@@ -1286,11 +1332,12 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         when (kind) {
             "day" -> day = if (day == value.toInt()) 0 else value.toInt()
             "key" -> pickState = if (pickState == value) "" else value
-            "area" -> pickArea = if (pickArea == value) "" else value
+            "area" -> { pickProject = ""; pickArea = if (pickArea == value) "" else value }
             "needs" -> needsAll = !needsAll
         }
     }
-    Column(modifier.clipToBounds()) {
+    Box(modifier.clipToBounds()) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
@@ -1318,6 +1365,24 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 if (v != null && colours != null) {
                     val rail = v.optJSONArray("rail").objects()
                     if (rail.isNotEmpty()) item(key = "rail") { DeskRail(rail) { pickRail(it) } }
+                    val proj = v.optJSONObject("project")
+                    if (proj != null && !v.optBoolean("searching")) {
+                        item(key = "projectHeader") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    BackLink("projects", { pickProject = "" })
+                                    PressTab("Editor", { open.openUri(proj.optString("link")) }, small = true)
+                                }
+                                Column {
+                                    Text(proj.optString("title"), style = p.type.title.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(proj.optString("file"), style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        if (v.optJSONArray("sections").objects().isEmpty()) {
+                            item(key = "projectEmpty") { Text("No open tasks in this project.", style = p.type.lettering.copy(color = p.muted)) }
+                        }
+                    }
                     for (sec in v.optJSONArray("sections").objects()) {
                         val id = sec.optString("id")
                         val more = sec.optString("more")
@@ -1349,7 +1414,13 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                             }
                         }
                     }
-                    // While finding: capture the words, once the find has answered.
+                    // While finding: create by hand with the words as title, or capture for June.
+                    if (v.optBoolean("searching") && !v.optBoolean("waiting") && canCreate) item(key = "create") {
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { role = Role.Button }.clickable(onClick = openCreate)
+                                .border(1.5.dp, p.line, RoundedCornerShape(if (p.console) 0.dp else 10.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) { Text("+ new task “$q”", style = p.type.row.copy(color = p.pageInk), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
                     if (v.optBoolean("searching") && !v.optBoolean("waiting")) item(key = "capture") {
                         Box(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { role = Role.Button }.clickable(onClick = capture)
@@ -1360,6 +1431,249 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
+    }
+    if (colours != null) {
+        DetailSheet(creatingTask, { creatingTask = false }) {
+            TaskCreateSheet(
+                seed = createSeed,
+                seedKey = createSeq,
+                link = link,
+                decisions = decisions,
+                roster = agentsView?.optJSONArray("roster").objects(),
+                colours = colours,
+                onBack = { creatingTask = false },
+                onCreate = { spec ->
+                    lastCreateFile = spec.optString("file")
+                    link.createTask(spec)
+                },
+            )
+        }
+    }
+    }
+}
+
+/**
+ * New task form sheet over the desk (mirroring desktop/TaskCreate.qml): state key, title, searchable writable project
+ * file picker, optional clanker/harness assignment (implying AUTO), and optional Scheduled / Deadline via WhenDialogs.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskCreateSheet(
+    seed: JSONObject,
+    seedKey: Int,
+    link: Link,
+    decisions: Decisions,
+    roster: List<JSONObject>,
+    colours: Colours,
+    onBack: () -> Unit,
+    onCreate: (JSONObject) -> Unit,
+) {
+    val p = LocalPalette.current
+    var fFile by remember(seedKey) { mutableStateOf(seed.optString("file")) }
+    var fState by remember(seedKey) { mutableStateOf(seed.optString("state").ifEmpty { "TODO" }) }
+    var fTitle by remember(seedKey) { mutableStateOf(seed.optString("title")) }
+    var fScheduled by remember(seedKey) { mutableStateOf(seed.optString("scheduled")) }
+    var fDeadline by remember(seedKey) { mutableStateOf(seed.optString("deadline")) }
+    var fAgent by remember(seedKey) { mutableStateOf(seed.optString("agent")) }
+    var fHost by remember(seedKey) { mutableStateOf(seed.optString("host")) }
+    var stateOpen by remember(seedKey) { mutableStateOf(false) }
+    var fileOpen by remember(seedKey) { mutableStateOf(false) }
+    var assignOpen by remember(seedKey) { mutableStateOf(false) }
+    var picking by remember(seedKey) { mutableStateOf("") }
+    var fileQuery by remember(seedKey) { mutableStateOf("") }
+
+    val agenda = link.agenda
+    val today = agenda?.optString("today") ?: ""
+    val dispatch = link.agents?.optJSONObject("dispatch")
+    val dispatchHosts = dispatch?.optJSONArray("hosts").strings()
+    val defaultHost = dispatch?.optString("host").orEmpty().ifEmpty { dispatchHosts.firstOrNull().orEmpty() }
+    val bareAgents = dispatch?.optJSONArray("agents").strings().ifEmpty { listOf("pi", "claude") }
+    val validClankers = remember(roster, dispatchHosts) {
+        roster.filter { c ->
+            c.optJSONArray("problems").strings().isEmpty() &&
+                c.optString("host").isNotEmpty() &&
+                (dispatchHosts.isEmpty() || c.optString("host") in dispatchHosts)
+        }
+    }
+    data class Candidate(val agent: String, val name: String, val host: String, val fixed: Boolean, val harness: String)
+    val candidates = remember(validClankers, bareAgents, defaultHost) {
+        validClankers.map { c ->
+            Candidate(c.optString("slug"), c.optString("name"), c.optString("host"), true, c.optString("clanker").ifEmpty { c.optString("harness") })
+        } + bareAgents.map { a -> Candidate(a, a, defaultHost, false, a) }
+    }
+    val selectedCand = candidates.firstOrNull { it.agent == fAgent }
+    val fileChoices by produceState(emptyList<JSONObject>(), agenda, fileQuery) {
+        value = if (agenda == null) emptyList() else runCatching { JSONArray(decisions.call("board.createFiles", agenda, fileQuery)).objects() }.getOrDefault(emptyList())
+    }
+    val allFiles by produceState(emptyList<JSONObject>(), agenda) {
+        value = if (agenda == null) emptyList() else runCatching { JSONArray(decisions.call("board.createFiles", agenda, "")).objects() }.getOrDefault(emptyList())
+    }
+    val selectedFileMeta = allFiles.firstOrNull { it.optString("file") == fFile }
+    val canSubmit = fFile.isNotBlank() && fTitle.isNotBlank() && (fState != "AUTO" || (fAgent.isNotEmpty() && fHost.isNotEmpty()))
+
+    fun closePanels() { stateOpen = false; fileOpen = false; assignOpen = false; picking = "" }
+    fun submit() {
+        if (!canSubmit || link.createBusy) return
+        val spec = JSONObject().put("file", fFile.trim()).put("title", fTitle.trim()).put("state", fState)
+        if (fScheduled.isNotEmpty()) spec.put("scheduled", fScheduled)
+        if (fDeadline.isNotEmpty()) spec.put("deadline", fDeadline)
+        if (fState == "AUTO") spec.put("agent", fAgent).put("host", fHost)
+        onCreate(spec)
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().inked(lift = 4.dp)) {
+                Band("New task", "")
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.clickable { val w = stateOpen; closePanels(); stateOpen = !w }) {
+                        StateKey(fState, 36.dp, pressed = stateOpen)
+                    }
+                    RuledField(fTitle, { fTitle = it }, "Title", Modifier.weight(1f), placeholder = "What needs doing?", onDone = { submit() })
+                }
+                if (stateOpen) {
+                    FlowRow(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (st in listOf("TODO", "HOLD", "PROG", "AUTO")) {
+                            val on = fState == st
+                            Row(
+                                Modifier.clip(RoundedCornerShape(if (p.console) 0.dp else 8.dp))
+                                    .background(if (on) p.chipFill else Color.Transparent)
+                                    .border(if (on) 1.5.dp else 1.dp, if (on) p.tone(st) else p.rule, RoundedCornerShape(if (p.console) 0.dp else 8.dp))
+                                    .clickable {
+                                        fState = st
+                                        stateOpen = false
+                                        if (st == "AUTO") assignOpen = true else { fAgent = ""; fHost = ""; assignOpen = false }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                StateKey(st, 22.dp, pressed = on)
+                                Text(st, style = p.type.button.copy(color = p.surfaceInk))
+                            }
+                        }
+                    }
+                }
+                Perforation()
+                FieldRow("Project", onClick = { val w = fileOpen; closePanels(); fileOpen = !w }) {
+                    Column {
+                        Text(selectedFileMeta?.optString("title")?.ifEmpty { fFile } ?: fFile.ifEmpty { "Choose project…" }, style = p.type.value.copy(color = if (fFile.isNotEmpty()) p.surfaceInk else p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (fFile.isNotEmpty()) Text(fFile, style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (fileOpen) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RuledField(fileQuery, { fileQuery = it }, "Filter", placeholder = "project or file path…", onDone = {
+                            fileChoices.firstOrNull()?.let { fFile = it.optString("file"); fileOpen = false; fileQuery = "" }
+                        })
+                        if (fileChoices.isEmpty()) Text("No matching writable file.", style = p.type.meta.copy(color = p.surfaceMuted))
+                        else Pad {
+                            fileChoices.take(20).forEachIndexed { i, f ->
+                                val openCount = f.optInt("open", 0)
+                                val meta = f.optString("dir") + if (openCount > 0) " · $openCount open" else ""
+                                PadRow(f.optString("title"), meta, first = i == 0) {
+                                    fFile = f.optString("file")
+                                    fileOpen = false
+                                    fileQuery = ""
+                                }
+                            }
+                        }
+                    }
+                }
+                FieldRow("Assign", onClick = { val w = assignOpen; closePanels(); assignOpen = !w }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (selectedCand != null) Clanker(selectedCand.harness, colours, 20, claws = false)
+                        Text(
+                            if (selectedCand != null) selectedCand.name + (if (fHost.isNotEmpty()) " on $fHost" else "") + " · AUTO" else "unassigned",
+                            style = p.type.value.copy(color = if (selectedCand != null) p.surfaceInk else p.surfaceMuted),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (assignOpen) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (c in candidates) {
+                                val on = fAgent == c.agent
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(if (p.console) 0.dp else 15.dp))
+                                        .background(if (on) p.chipFill else Color.Transparent)
+                                        .border(if (on) 1.5.dp else 1.dp, if (on) p.tone("AUTO") else p.rule, RoundedCornerShape(if (p.console) 0.dp else 15.dp))
+                                        .clickable {
+                                            fAgent = c.agent
+                                            fHost = c.host.ifEmpty { defaultHost }
+                                            fState = "AUTO"
+                                            if (c.fixed) assignOpen = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Clanker(c.harness, colours, 18, claws = false)
+                                    Text(c.name + if (c.fixed) " · ${c.host}" else "", style = p.type.button.copy(color = p.surfaceInk))
+                                }
+                            }
+                            if (fAgent.isNotEmpty()) PressTab("Unassign", {
+                                fAgent = ""; fHost = ""; if (fState == "AUTO") fState = "TODO"; assignOpen = false
+                            }, kind = Press.Quiet, small = true)
+                        }
+                        if (selectedCand != null && !selectedCand.fixed && dispatchHosts.isNotEmpty()) {
+                            Text("HOST", style = p.type.label.copy(color = p.surfaceMuted))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (h in dispatchHosts) Stamp(h, p.line, on = fHost == h, tilt = 0f, onClick = { fHost = h; assignOpen = false })
+                            }
+                        }
+                    }
+                }
+                FieldRow("Scheduled", onClick = { closePanels(); picking = "schedule" }) {
+                    Text(fScheduled.ifEmpty { "none" }, style = p.type.value.copy(color = if (fScheduled.isNotEmpty()) p.surfaceInk else p.surfaceMuted))
+                }
+                FieldRow("Deadline", last = true, onClick = { closePanels(); picking = "deadline" }) {
+                    Text(fDeadline.ifEmpty { "none" }, style = p.type.value.copy(color = if (fDeadline.isNotEmpty()) p.surfaceInk else p.surfaceMuted))
+                }
+            }
+        }
+        if (link.createBusy || link.createNotice.isNotEmpty()) {
+            item {
+                Text(
+                    if (link.createBusy) "creating…" else link.createNotice,
+                    style = p.type.meta.copy(color = if (link.createBusy) p.muted else p.accent, fontWeight = FontWeight.Bold),
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PressTab(if (fState == "AUTO") "Create & queue" else "Create", ::submit, kind = Press.Primary, enabled = canSubmit && !link.createBusy)
+                PressTab("Cancel", onBack, kind = Press.Quiet, enabled = !link.createBusy)
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (picking == "schedule" || picking == "deadline") {
+        val current = if (picking == "deadline") fDeadline else fScheduled
+        val start = JSONObject()
+            .put("date", current.take(10).ifEmpty { today })
+            .put("time", if (current.length > 10) current.drop(11).trim() else "")
+        WhenDialogs(
+            title = if (picking == "deadline") "Deadline" else "Scheduled",
+            start = start,
+            canClear = current.isNotEmpty(),
+            onPicked = { whenStr ->
+                if (picking == "deadline") fDeadline = whenStr else fScheduled = whenStr
+                picking = ""
+            },
+            onClear = {
+                if (picking == "deadline") fDeadline = "" else fScheduled = ""
+                picking = ""
+            },
+            onDismiss = { picking = "" },
+        )
     }
 }
 
@@ -1434,9 +1748,9 @@ private fun toggleToken(csv: String, key: String): String {
  * turned up nothing; × clears them.
  */
 @Composable
-internal fun DeskField(text: String, onText: (String) -> Unit, palette: Style.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", fieldModifier: Modifier = Modifier, onEnter: () -> Unit) {
+internal fun DeskField(text: String, onText: (String) -> Unit, palette: Style.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", fieldModifier: Modifier = Modifier, onAdd: (() -> Unit)? = null, onEnter: () -> Unit) {
     val p = palette
-    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 14.dp, end = if (onAdd != null) 6.dp else 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Canvas(Modifier.size(16.dp)) {
             val w = 2.dp.toPx()
             drawCircle(p.muted, size.width * 0.32f, Offset(size.width * 0.44f, size.height * 0.44f), style = Stroke(w))
@@ -1453,8 +1767,19 @@ internal fun DeskField(text: String, onText: (String) -> Unit, palette: Style.Pa
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onEnter() }),
             )
         }
-        if (text.isNotEmpty()) Box(Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Clear" }.clickable { onText("") }, contentAlignment = Alignment.Center) {
+        if (text.isNotEmpty()) Box(Modifier.size(36.dp).semantics { role = Role.Button; contentDescription = "Clear" }.clickable { onText("") }, contentAlignment = Alignment.Center) {
             Text("×", style = p.type.row.copy(color = p.muted, fontSize = 18.sp))
+        }
+        if (onAdd != null) Box(
+            Modifier.size(36.dp)
+                .clip(RoundedCornerShape(if (p.console) 0.dp else 18.dp))
+                .background(p.chipFill)
+                .border(1.dp, p.rule, RoundedCornerShape(if (p.console) 0.dp else 18.dp))
+                .semantics { role = Role.Button; contentDescription = "New task" }
+                .clickable(onClick = onAdd),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("+", style = p.type.title.copy(color = p.pageInk, fontSize = 20.sp))
         }
     }
 }

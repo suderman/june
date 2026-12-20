@@ -750,7 +750,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     },
     {
@@ -779,7 +780,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": true,
    "outcome": {
@@ -837,7 +839,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     },
     {
@@ -866,7 +869,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": true,
    "outcome": {
@@ -902,7 +906,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     },
     {
@@ -936,7 +941,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": true,
    "outcome": {
@@ -989,7 +995,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     },
     {
@@ -1019,7 +1026,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": true,
    "outcome": {
@@ -1064,7 +1072,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     }
    ],
@@ -1089,7 +1098,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": true,
    "outcome": {
@@ -1144,7 +1154,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     }
    ],
@@ -1168,7 +1179,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": false,
    "outcome": {
@@ -1209,7 +1221,8 @@
       "settle",
       "snooze",
       "editor-hosts",
-      "taskbar"
+      "taskbar",
+      "create"
      ]
     },
     {
@@ -1238,7 +1251,8 @@
     "settle",
     "snooze",
     "editor-hosts",
-    "taskbar"
+    "taskbar",
+    "create"
    ],
    "sent": true,
    "outcome": {

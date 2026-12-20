@@ -378,6 +378,23 @@ ShellRoot {
     clankerDeleting = edit.action === "delete";
     clankerNotice = { text: "", busy: true, seq: clankerNotice.seq + 1, saved: "", deleted: false };
   }
+  // Manual task creation from the desk (daemon `create` op): busy while in flight, key once created.
+  readonly property bool createSupported: linked && (features ?? []).indexOf("create") >= 0
+  property var createNotice: ({ text: "", busy: false, seq: 0, key: "" })
+  property string createPendingId: ""
+  function createTask(spec) {
+    if (!createSupported) {
+      createNotice = { text: "creating tasks needs a connection to a newer June", busy: false, seq: createNotice.seq + 1, key: "" };
+      return;
+    }
+    const id = rid();
+    if (!send({ op: "create", requestId: id, task: spec })) {
+      createNotice = { text: "needs a connection", busy: false, seq: createNotice.seq + 1, key: "" };
+      return;
+    }
+    createPendingId = id;
+    createNotice = { text: "", busy: true, seq: createNotice.seq + 1, key: "" };
+  }
   // An agent started from the boards (src/start.ts) on its way, and why the last one failed; its session then shows in the
   // Herdr app here (Desktop.showStartedCommand).
   property var startNotice: ({ text: "", busy: false })
@@ -1610,6 +1627,10 @@ ShellRoot {
         clankerDeleting = false;
         clankerNotice = { text: "The connection dropped", busy: false, seq: clankerNotice.seq + 1, saved: "", deleted: false };
       }
+      if (createPendingId !== "") {
+        createPendingId = "";
+        createNotice = { text: "The connection dropped", busy: false, seq: createNotice.seq + 1, key: "" };
+      }
       if (startPendingId !== "") {
         startPendingId = "";
         startNotice = { text: "The connection dropped; look at the floor before starting it again", busy: false };
@@ -1730,6 +1751,22 @@ ShellRoot {
       clankerPendingId = "";
       clankerDeleting = false;
       clankerNotice = { text: reply.message, busy: false, seq: clankerNotice.seq + 1, saved: "", deleted: false };
+      return;
+    }
+    if (reply.type === "create" && reply.requestId === createPendingId) {
+      createPendingId = "";
+      if (reply.agenda) {
+        agendaBoard = reply.agenda;
+        readCache.keep("agenda", reply.agenda, reply.revision);
+        boardRevisions = Object.assign({}, boardRevisions, { agenda: reply.revision });
+      }
+      createNotice = { text: "", busy: false, seq: createNotice.seq + 1, key: reply.key ?? "" };
+      if (reply.state === "AUTO") fetchBoards(false, true);
+      return;
+    }
+    if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === createPendingId) {
+      createPendingId = "";
+      createNotice = { text: reply.message || "could not create task", busy: false, seq: createNotice.seq + 1, key: "" };
       return;
     }
     if (reply.type === "error" && reply.requestId !== undefined && pendingById(reply.requestId) !== "") {
@@ -2528,6 +2565,10 @@ ShellRoot {
             onWantArchived: shelf => root.fetchArchived(shelf)
             onRestore: (file, heading) => root.restoreTask(file, heading)
             onCapture: (text, where) => root.captureTask(text, where)
+            canCreate: root.createSupported
+            createNotice: root.createNotice
+            roster: root.clankerCards
+            onCreateTask: spec => root.createTask(spec)
             pending: root.pendingEdits
             user: root.agentsBoard?.user ?? ""
             agenda: root.agendaBoard
@@ -2798,6 +2839,10 @@ ShellRoot {
           onWantArchived: shelf => root.fetchArchived(shelf)
           onRestore: (file, heading) => root.restoreTask(file, heading)
           onCapture: (text, where) => root.captureTask(text, where)
+          canCreate: root.createSupported
+          createNotice: root.createNotice
+          roster: root.clankerCards
+          onCreateTask: spec => root.createTask(spec)
     pending: root.pendingEdits
     user: root.agentsBoard?.user ?? ""
           agenda: root.agendaBoard

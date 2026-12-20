@@ -21,6 +21,23 @@ Item {
   property int day: 0
   property string pickState: ""
   property string pickArea: ""
+  property string pickProject: ""
+  // Manual task creation (daemon `create` op): whether the daemon supports it, its status/result, and roster cards.
+  property bool canCreate: false
+  property var createNotice: ({ text: "", busy: false, seq: 0, key: "" })
+  property var roster: []
+  property bool creatingTask: false
+  property string lastCreateFile: ""
+  property int seenCreateSeq: 0
+  signal createTask(var spec)
+  onCreateNoticeChanged: {
+    if (!createNotice || createNotice.seq === seenCreateSeq) return;
+    seenCreateSeq = createNotice.seq;
+    if ((createNotice.key ?? "") !== "" && creatingTask) {
+      creatingTask = false;
+      if (board.workspace) board.workspace.open(createNotice.key, "desk");
+    }
+  }
   // What the find field holds, and the daemon's last answer to a find (shell.qml found).
   property alias findText: field.text
   readonly property bool findFocused: field.focused
@@ -57,15 +74,15 @@ Item {
   HoverHandler { id: hover }
 
   // Whether a sheet is open, so Esc has something to put away.
-  readonly property bool sheetOpen: false
-  readonly property string activeSheet: ""
+  readonly property bool sheetOpen: creatingTask
+  readonly property string activeSheet: creatingTask ? "create" : ""
   property bool keyboardFocused: false
   property int cursorIndex: 0
 
   readonly property var view: Board.deskView(board.agenda, {
-    lens: board.mode, day: board.day, state: board.pickState, area: board.pickArea,
+    lens: board.mode, day: board.day, state: board.pickState, area: board.pickArea, project: board.pickProject,
     query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now(), needsAll: board.needsAll,
-    archived: board.archived, archive: board.archive, trash: board.trash, shelf: board.shelf
+    archived: board.archived, archive: board.archive, trash: board.trash, shelf: board.shelf, canCreate: board.canCreate
   })
   readonly property var navItems: KeyNav.deskItems(board.view)
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
@@ -111,7 +128,7 @@ Item {
     if (kind === "needs") { needsAll = !needsAll; return; }
     if (kind === "day") { mode = "agenda"; day = day === Number(value) ? 0 : Number(value); }
     else if (kind === "key") { mode = "tasks"; pickState = pickState === value ? "" : value; }
-    else if (kind === "area") { mode = "projects"; pickArea = pickArea === value ? "" : value; }
+    else if (kind === "area") { mode = "projects"; pickProject = ""; pickArea = pickArea === value ? "" : value; }
     field.text = "";
     cursorIndex = 0;
     flick.contentY = 0;
@@ -151,6 +168,7 @@ Item {
   function activate(it) {
     if (!it) return;
     if (it.kind === "more") { pickRail(it.pick); return; }
+    if (it.kind === "create") { openCreate(); return; }
     if (it.kind === "capture") { captureNow(); return; }
     if (it.entry) board.show(it.entry);
   }
@@ -171,13 +189,23 @@ Item {
     board.capture(text, Board.captureWhere(board.view, board.agenda));
     field.text = "";
   }
+  function openCreate() {
+    if (!board.canCreate) return;
+    const defaults = Board.createDefaults(board.view, board.agenda, board.lastCreateFile);
+    field.text = "";
+    field.letGo();
+    creatingTask = true;
+    taskCreatePage.load(defaults);
+  }
   function handleSheetKey(ev) {
+    if (creatingTask) return taskCreatePage.handleKey(ev);
     return false;
   }
   // < and > step the rail's pick (the day, the state, the area), as they step June's day, and past either end lets go;
-  // . is the lens without one.
+  // . is the lens without one; C or + opens the new-task sheet.
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen || board.query.trim() !== "") return false;
+    if ((ev.text === "C" || ev.text === "+") && board.canCreate) { openCreate(); return true; }
     if (ev.text === ".") { resetLens(); return true; }
     if (ev.text !== "<" && ev.text !== ">") return false;
     const cells = board.view.rail, d = ev.text === "<" ? -1 : 1;
@@ -189,8 +217,10 @@ Item {
   }
   readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
 
-  // Put away the open task page, if there is one; whether there was.
+  // Put away the open sheet or project drill-down, if there is one; whether there was.
   function dismissSheet() {
+    if (creatingTask) { creatingTask = false; return true; }
+    if (mode === "projects" && pickProject !== "") { pickProject = ""; cursorIndex = 0; flick.contentY = 0; return true; }
     return false;
   }
 
@@ -199,13 +229,19 @@ Item {
   readonly property real headNatural: Math.max(lenses.height, names.implicitHeight)
   property real headBand: 0
   function resetHome() {
+    creatingTask = false;
     mode = "agenda";
     day = 0;
+    pickProject = "";
   }
 
-  // A row with a task opens its page; one without opens where it can.
+  // A row with a task opens its page; a project row drills into that project; anything else opens where it can.
   function show(entry) {
-    if ((entry.task ?? "") !== "" && Board.findTask(board.agenda?.tasks, entry.task) !== null) board.workspace.open(entry.task, "desk");
+    if ((entry.projectFile ?? "") !== "") {
+      pickProject = entry.projectFile;
+      cursorIndex = 0;
+      flick.contentY = 0;
+    } else if ((entry.task ?? "") !== "" && Board.findTask(board.agenda?.tasks, entry.task) !== null) board.workspace.open(entry.task, "desk");
     else if ((entry.link ?? "") !== "") board.open(entry.link);
   }
 
@@ -259,7 +295,7 @@ Item {
 
   // The lens showing again: its rail's pick goes, its sheet is put away and the list goes back to its top.
   function resetLens() {
-    day = 0; pickState = ""; pickArea = "";
+    day = 0; pickState = ""; pickArea = ""; pickProject = "";
     cursorIndex = 0;
     flick.contentY = 0;
   }
@@ -370,6 +406,46 @@ Item {
       width: parent.width - 4
       spacing: 10
 
+      // Project drill-down header: back to all projects, title/path, and 1-click jump to Editor.
+      Column {
+        id: projectHeader
+        visible: board.view.project !== null && !board.view.searching
+        width: parent.width
+        spacing: 6
+        Item {
+          width: parent.width
+          height: Math.max(projBack.height, projEditor.height)
+          PressTab {
+            id: projBack
+            objectName: "deskProjectBack"
+            text: (Theme.consoleStyle ? "< " : "‹  ") + "projects"
+            kind: "quiet"; small: true
+            onClicked: { board.pickProject = ""; board.cursorIndex = 0; flick.contentY = 0; }
+          }
+          PressTab {
+            id: projEditor
+            objectName: "deskProjectEditor"
+            anchors.right: parent.right
+            text: "Editor"
+            small: true
+            onClicked: if (board.view.project?.link) board.open(board.view.project.link)
+          }
+        }
+        Column {
+          width: parent.width
+          spacing: 1
+          Words { width: parent.width; role: "title"; elide: Text.ElideRight; text: board.view.project?.title ?? ""; color: Theme.pageInk }
+          Words { width: parent.width; role: "meta"; elide: Text.ElideRight; text: board.view.project?.file ?? ""; color: Theme.muted }
+        }
+      }
+      Words {
+        visible: board.view.project !== null && !board.view.searching && board.view.sections.length === 0
+        width: parent.width
+        role: "lettering"
+        text: "No open tasks in this project."
+        color: Theme.muted
+      }
+
       Repeater {
         model: board.view.sections
         delegate: Column {
@@ -427,6 +503,31 @@ Item {
         text: "No task matches."
         color: Theme.muted
       }
+      // While finding: create by hand with the words prefilled as the title.
+      Rectangle {
+        id: createRow
+        objectName: "deskSearchCreateRow"
+        visible: board.view.searching && board.canCreate
+        readonly property bool selected: board.keyboardFocused && !board.sheetOpen && board.activeItemKey === "create"
+        onSelectedChanged: if (selected) board.ensureVisible(createRow)
+        width: parent.width
+        height: createText.implicitHeight + 20
+        radius: Theme.consoleStyle ? 0 : 10
+        color: createHover.hovered || selected ? Qt.alpha(Theme.accent, 0.1) : "transparent"
+        border.color: selected ? Theme.accent : Theme.edge
+        border.width: 1.5
+        Words {
+          id: createText
+          anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 12; rightMargin: 12 }
+          role: "button"
+          elide: Text.ElideRight
+          text: "+ new task “" + board.query.trim() + "”"
+          color: Theme.pageInk
+        }
+        HoverHandler { id: createHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: board.openCreate() }
+        property var hintPress: () => board.openCreate()
+      }
       // While finding: the words as a new TODO instead, for June to file (she takes captures as the phone's widget
       // sends them).
       Rectangle {
@@ -466,11 +567,12 @@ Item {
 
   // Find or capture, at the bottom where the compose bar is in the chat: words find tasks in every lens, DONE too
   // (the daemon's find); Enter opens the first, or captures the words as a TODO when nothing was found; Ctrl+Enter
-  // captures them anyway; Escape clears and lets go.
+  // captures them anyway; Escape clears and lets go. Beside it sits `+` to create a task by hand.
   FindField {
     id: field
+    enabled: !board.sheetOpen
     // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it.
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: 4 }
+    anchors { left: parent.left; right: newTaskBtn.visible ? newTaskBtn.left : parent.right; rightMargin: newTaskBtn.visible ? 8 : 4; bottom: parent.bottom }
     placeholder: "find or capture…"
     onAccepted: ctrl => {
       // As the floor's find (Jon, 2026-12-11): one task found opens; several hand the keys to them, the first marked, to
@@ -485,6 +587,33 @@ Item {
     onEscaped: { field.text = ""; field.letGo(); board.findLeft(); }
     onDown: { field.letGo(); board.findLeft(); }
   }
+  Rectangle {
+    id: newTaskBtn
+    objectName: "deskNewTaskButton"
+    visible: board.canCreate
+    enabled: !board.sheetOpen
+    anchors { right: parent.right; rightMargin: 4; bottom: parent.bottom }
+    width: Theme.barHeight
+    height: Theme.barHeight
+    radius: Theme.consoleStyle ? 0 : height / 2
+    color: newTaskHover.hovered ? Theme.accent : Theme.surface
+    border.color: newTaskHover.hovered ? Theme.accent : Theme.rule
+    border.width: 1
+    Words {
+      anchors.centerIn: parent
+      role: "title"
+      text: "+"
+      color: newTaskHover.hovered ? Theme.paper : Theme.surfaceInk
+    }
+    HoverHandler { id: newTaskHover; cursorShape: Qt.PointingHandCursor }
+    TapHandler { onTapped: board.openCreate() }
+    property var hintPress: () => board.openCreate()
+    Accessible.role: Accessible.Button
+    Accessible.name: "New task"
+    ToolTip.visible: newTaskHover.hovered
+    ToolTip.delay: 400
+    ToolTip.text: board.query.trim() !== "" ? "New task “" + board.query.trim() + "” (C)" : "New task (C)"
+  }
   // A swipe on it goes between the lenses.
   BarSwipe {
     objectName: "deskBarSwipe"
@@ -494,5 +623,28 @@ Item {
     readonly property int at: KeyNav.PROJECT_SECTIONS.indexOf(board.mode)
     can: way => KeyNav.PROJECT_SECTIONS[at + way] !== undefined
     onStep: way => board.setSection(KeyNav.PROJECT_SECTIONS[at + way])
+  }
+
+  Sheet {
+    id: createSheet
+    objectName: "deskCreateSheet"
+    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
+    z: 2
+    open: board.creatingTask
+    onDismissed: board.creatingTask = false
+    TaskCreate {
+      id: taskCreatePage
+      anchors.fill: parent
+      agenda: board.agenda
+      dispatch: board.agents?.dispatch ?? null
+      roster: board.roster
+      notice: board.createNotice
+      onBack: board.creatingTask = false
+      onCreate: spec => {
+        board.lastCreateFile = spec.file ?? "";
+        board.createTask(spec);
+      }
+      onRestoreFocus: board.restoreFocus()
+    }
   }
 }

@@ -144,7 +144,7 @@ export type DaemonOptions = {
 	readonly boards?: Boards;
 	/** June's :live: tags with a test's timing and edits; without it they follow the daemon's own boards only. */
 	readonly liveClock?: { tickMs: number; settleMs: number; now: () => number; edits?: LiveEdits };
-	readonly edits?: Pick<TaskEdits, "apply" | "restore">;
+	readonly edits?: Pick<TaskEdits, "apply" | "restore" | "create">;
 	/** Tests catch the daemon's pushes to phones. */
 	readonly pushPost?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 	/** Tests answer notmuch themselves. */
@@ -569,7 +569,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore">; org: Pick<Org, "page" | "findTasks" | "grep">;
+type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create">; org: Pick<Org, "page" | "findTasks" | "grep">;
 	/** The runner hosts, which read their own documents, and this host's name among them. */
 	runners?: RunnerHub;
 	ownHost?: string;
@@ -796,6 +796,14 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				for (const k of keys) scope.edited.set(k, refreshed);
 				void refreshed.finally(() => { for (const k of keys) if (scope.edited.get(k) === refreshed) scope.edited.delete(k); });
 				return;
+			}
+			case "create": {
+				if (!request.task || typeof request.task !== "object") throw new Error("create needs a task");
+				scope.log.info("board_create", { file: String(request.task.file ?? ""), state: String(request.task.state ?? (request.task.agent ? "AUTO" : "TODO")), device: device ?? "socket" });
+				const created = await scope.edits.create(request.task, `board:${request.requestId}`);
+				await boards().refresh();
+				const { revision, value } = await boards().agenda();
+				return send({ type: "create", requestId: request.requestId, ...created, revision, agenda: value });
 			}
 			case "heading": {
 				if (typeof request.key !== "string") throw new Error("heading needs a task key");

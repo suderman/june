@@ -1166,3 +1166,66 @@ test("a session waiting on its limit's reset says when it resumes on the floor",
 	assert.deepEqual(Board.resumeLine({ agent: "claude", status: "done", limit: {} }, now), {}, "no reset time, nothing said");
 	assert.deepEqual(Board.resumeLine({ agent: "claude", status: "working", limit: { until: at(15, 10) } }, now), {});
 });
+
+test("createFiles pins todo.org and active projects, excludes protected/inbox, and filters by tokens", () => {
+	const agenda = {
+		today: "2026-12-20",
+		overdue: [],
+		days: [{ date: "2026-12-20", entries: [] }, { date: "2026-12-21", entries: [] }],
+		tasks: {},
+		counts: { TODO: 1 },
+		projects: [
+			{ file: "work/suderman/june/june.org", title: "June", area: "work", counts: { TODO: 2 }, changed: 200 },
+		],
+		files: [
+			{ file: "asana.org", title: "Asana", area: "other", changed: 500, protected: true },
+			{ file: "inbox.org", title: "Inbox", area: "other", changed: 400 },
+			{ file: "life/house.org", title: "House", area: "life", changed: 300 },
+			{ file: "work/suderman/june/june.org", title: "June", area: "work", changed: 200 },
+			{ file: "todo.org", title: "Todo", area: "todo", changed: 100 },
+		],
+	};
+	const all = Board.createFiles(agenda, "");
+	assert.deepEqual(all.map((f) => f.file), ["todo.org", "work/suderman/june/june.org", "life/house.org"]);
+	assert.deepEqual(Board.createFiles(agenda, "house").map((f) => f.file), ["life/house.org"]);
+	assert.deepEqual(Board.createFiles(agenda, "suderman june").map((f) => f.file), ["work/suderman/june/june.org"]);
+
+	const dayView = deskView(agenda, { lens: "agenda", day: 1, canCreate: true });
+	const defs = Board.createDefaults(dayView, agenda, "");
+	assert.equal(defs.file, "todo.org");
+	assert.equal(defs.scheduled, "2026-12-21", "viewing tomorrow prefills scheduled");
+	assert.equal(defs.state, "TODO");
+});
+
+test("projects lens drills into a project's tasks grouped by state and prefills createDefaults to that project", () => {
+	const agenda = {
+		today: "2026-12-20",
+		overdue: [],
+		days: [{ date: "2026-12-20", entries: [] }],
+		tasks: {
+			"id:1": { key: "id:1", id: "1", file: "work/suderman/june/june.org", line: 10, level: 1, title: "Review PR", state: "LOOK", tags: [], path: [], project: "June", sessions: [] },
+			"id:2": { key: "id:2", id: "2", file: "work/suderman/june/june.org", line: 20, level: 1, title: "Add create button", state: "TODO", tags: [], path: [], project: "June", sessions: [] },
+			"id:3": { key: "id:3", id: "3", file: "todo.org", line: 5, level: 1, title: "Other file task", state: "TODO", tags: [], path: [], project: "Todo", sessions: [] },
+		},
+		counts: { LOOK: 1, TODO: 2 },
+		projects: [
+			{ file: "work/suderman/june/june.org", title: "June", area: "work", counts: { LOOK: 1, TODO: 1 }, changed: 200 },
+			{ file: "todo.org", title: "Todo", area: "todo", counts: { TODO: 1 }, changed: 100 },
+		],
+		files: [
+			{ file: "work/suderman/june/june.org", title: "June", area: "work", changed: 200 },
+			{ file: "todo.org", title: "Todo", area: "todo", changed: 100 },
+		],
+	};
+	const list = deskView(agenda, { lens: "projects" });
+	assert.equal(list.project, null);
+	assert.equal(list.sections[0].rows[0].projectFile, "work/suderman/june/june.org");
+
+	const inside = deskView(agenda, { lens: "projects", project: "work/suderman/june/june.org", canCreate: true });
+	assert.deepEqual(inside.project, { file: "work/suderman/june/june.org", title: "June", area: "work", link: "file:~/org/work/suderman/june/june.org", protected: false });
+	assert.deepEqual(inside.sections.map((s) => [s.id, s.rows.map((r) => r.title)]), [
+		["proj|LOOK", ["Review PR"]],
+		["proj|TODO", ["Add create button"]],
+	]);
+	assert.equal(Board.createDefaults(inside, agenda, "todo.org").file, "work/suderman/june/june.org");
+});

@@ -241,11 +241,16 @@ Records the tasks they name in TASKS."
          (org-agenda-skip-scheduled-if-done t)
          (org-agenda-skip-deadline-if-done t)
          (inhibit-message t)
-         days)
+         days
+         file-list)
     (setq command-line-args-left nil)
     (org-agenda-prepare-buffers files)
     (dolist (file files)
       (with-current-buffer (org-get-agenda-file-buffer file)
+        (push `((file . ,file)
+                (fileTitle . ,(june-agenda--file-title))
+                (category . ,(org-get-category)))
+              file-list)
         (org-with-wide-buffer
          (org-map-entries
           (lambda ()
@@ -262,7 +267,8 @@ Records the tasks they name in TASKS."
     (let ((json-encoding-pretty-print nil))
       (princ (json-encode `((today . ,(june-agenda--date today))
                             (days . ,(vconcat (nreverse days)))
-                            (tasks . ,tasks))))
+                            (tasks . ,tasks)
+                            (files . ,(vconcat (nreverse file-list))))))
       (terpri))))
 
 (provide 'june-agenda)

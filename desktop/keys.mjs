@@ -350,6 +350,7 @@ export function deskItems(view) {
 		for (let ri = 0; ri < rows.length; ri++) out.push({ kind: "row", group: sec.id, key: sec.id + "#" + ri, entry: rows[ri] });
 		if (sec.pick) out.push({ kind: "more", group: sec.id, key: sec.id + "#more", pick: sec.pick });
 	}
+	if (view && view.searching && view.canCreate) out.push({ kind: "create", group: "create", key: "create" });
 	if (view && view.searching) out.push({ kind: "capture", group: "capture", key: "capture" });
 	return out;
 }
@@ -681,6 +682,9 @@ export function helpSections(surface, column, sheet) {
 	if (sheet === "preview") {
 		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ["e / o", "open it outside June"], ["c", "copy code or a note"], ["q / Esc / Bksp", "close"]] }];
 	}
+	if (sheet === "create") {
+		return [{ title: "New task", rows: [["RET / Ctrl+RET", "create task"], ["Esc / q", "close"]] }];
+	}
 	if (sheet === "starthost") {
 		return [{ title: "Start on an account", rows: [["j / k", "select host"], ["RET", "start there, then pick a folder"], ["q / Esc / Bksp", "back"]] }];
 	}
@@ -771,7 +775,8 @@ export function helpSections(surface, column, sheet) {
 					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
 					["N / P", "page down / up"],
-					["RET", "open task / all of a state"],
+					["RET", "open task / project / all of a state"],
+					["C / +", "new task"],
 					["< / > / .", "prev / next day, state or area / none"],
 					["i / a / /", "find or capture (Esc back)"],
 					["e / t", "editor / terminal"],

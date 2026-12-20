@@ -477,6 +477,80 @@ after it, so a rerun of a killed command can tell what happened."
   "Add a plain heading once."
   (org-author--add-entry nil))
 
+(defun org-edit-create-task ()
+  "Create a first-level task heading from the user's board, once per request.
+Always writes a generated ID. Accepts state (TODO, HOLD, PROG, or AUTO),
+optional scheduled and deadline dates, and for AUTO an agent (launchable
+harness or clanker slug) and dispatcher host."
+  (org-author--file
+   "create-task"
+   (lambda (spec path _root)
+     (let* ((fingerprint (org-author--fingerprint spec))
+            (recorded (org-author--recorded "create-task" spec fingerprint path))
+            (scheduled (alist-get 'scheduled spec))
+            (deadline (alist-get 'deadline spec))
+            id title state written)
+       (cond
+        (recorded
+         (setq id (plist-get recorded :id)
+               title (plist-get recorded :heading)
+               state (plist-get recorded :state)
+               written :false))
+        (t
+         (let* ((raw-title (org-author--title spec))
+                (agent (alist-get 'agent spec))
+                (host (alist-get 'host spec))
+                (raw-state (alist-get 'state spec))
+                (st (upcase (string-trim (or raw-state (if agent "AUTO" "TODO")))))
+                (request (org-author--request spec))
+                (dates (delq nil (list (org-author--date 'scheduled scheduled)
+                                       (org-author--date 'deadline deadline))))
+                (allowed '("TODO" "HOLD" "PROG" "AUTO")))
+           (unless (member st allowed)
+             (error "State must be one of %s" (string-join allowed ", ")))
+           (when (and agent (not (equal st "AUTO")))
+             (error "Assigning an agent requires state AUTO"))
+           (when (equal st "AUTO")
+             (unless (and (stringp agent) (not (string-empty-p agent)))
+               (error "AUTO requires an agent"))
+             (unless (and (stringp host) (not (string-empty-p host)))
+               (error "AUTO requires a host"))
+             (unless (member host org-dispatch-hosts)
+               (error "Unknown host %s" host))
+             (unless (or (member agent org-dispatch-launchable)
+                         (member agent (org-edit--clanker-slugs)))
+               (error "Unknown agent %s" agent)))
+           (unless (member st org-todo-keywords-1)
+             (error "STATE is one of %s" (string-join org-todo-keywords-1 " ")))
+           (setq id (org-id-new)
+                 title raw-title
+                 state st
+                 written t)
+           (goto-char (point-min))
+           (if (re-search-forward "^\\* " nil t)
+               (goto-char (match-beginning 0))
+             (goto-char (point-max)))
+           (unless (bolp) (insert "\n"))
+           (goto-char
+            (org-author--splice
+             (concat "* " state " " title
+                     "\n:PROPERTIES:"
+                     "\n:ID:       " id
+                     (when (equal state "AUTO")
+                       (concat "\n:AGENT:    " agent
+                               "\n:HOST:     " host
+                               "\n:JUNE_REQUEST: " request))
+                     "\n:END:")
+             (1- (point-min))))
+           (dolist (date dates)
+             (funcall (if (eq (car date) 'scheduled) #'org-schedule #'org-deadline) nil (cdr date)))
+           (org-back-to-heading t)
+           (org-author--record :id id :heading title :state state))))
+       `((id . ,id)
+         (heading . ,title)
+         (state . ,state)
+         (written . ,written))))))
+
 (defun org-edit-add-note ()
   "Add a note before the heading's children, once per request."
   (org-author--file

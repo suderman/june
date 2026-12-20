@@ -5,7 +5,7 @@ import type { DocumentRead } from "./document.ts";
 import type { Source } from "../shared/sources.ts";
 import type { Act } from "./tools/phone.ts";
 import type { Agenda, Agents } from "./board.ts";
-import type { TaskEdit } from "./board-edit.ts";
+import type { TaskCreate, TaskEdit } from "./board-edit.ts";
 import type { ClankerEdit } from "./clankers.ts";
 import type { JunePage } from "./june-page.ts";
 import type { TaskbarEdit, TaskbarState } from "./taskbar.ts";
@@ -101,6 +101,8 @@ export type Request =
 	| { op: "push"; requestId: string; endpoint: string; floor?: boolean }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
+	/** The user's direct creation of a task heading in an agenda file (see board-edit.ts); answered with its key and refreshed agenda. */
+	| { op: "create"; requestId: string; task: TaskCreate }
 	/** One task's whole heading by key, for its page (desktop/heading.mjs reads the text); read-only. */
 	| { op: "heading"; requestId: string; key: string }
 	/** The Org or Markdown document a sheet's LINK names (file:PATH::SEARCH or id:UUID; src/document.ts), read-only. HOST is
@@ -171,7 +173,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar"] as const;
+export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -219,6 +221,8 @@ export type Reply =
 	/** An edit made: what org-edit printed, and the task's key afterwards, with `from` when a rename or a new ID changed
 	 * it; `warning` when a reply was saved but did not go on to resume or close the task. */
 	| { type: "task"; requestId: string; key: string; from?: string; text: string; warning?: string }
+	/** A task created by hand: its new key and the refreshed agenda holding it. */
+	| { type: "create"; requestId: string; key: string; id: string; file: string; title: string; state: string; written: boolean; revision: string; agenda: Agenda }
 	/** The heading's text and revision; `stale` when it no longer matches the revision the boards last read. `dir` is
 	 * its Org file's folder, from ~ where it can be, which the heading's relative file: links start from. */
 	| { type: "heading"; requestId: string; key: string; line: number; revision: string; text: string; dir: string; stale?: true }
