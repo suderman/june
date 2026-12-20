@@ -77,6 +77,10 @@ test("the rhythm, reflection, heartbeat, and patter timing have defaults, take o
 	assert.deepEqual({ ...recall, root: "" }, { enabled: true, command: "recall", root: "", days: 1 });
 	const forever = await layer("forever", { recall: { days: 365 } });
 	assert.throws(() => loadConfig({ ...tmp.paths, config: forever }), /recall\.days/);
+	assert.equal(plain.signIns, undefined, "no sign-in news unless configured");
+	assert.deepEqual(loadConfig({ ...tmp.paths, config: await layer("signins", { signIns: { file: "/s/sign-ins.json" } }) }).signIns, { file: "/s/sign-ins.json" });
+	const nowhere = await layer("nowhere", { signIns: {} });
+	assert.throws(() => loadConfig({ ...tmp.paths, config: nowhere }), /signIns\.file/);
 	assert.equal(plain.patter.openAfterSeconds, 8);
 	const tuned = loadConfig({ ...tmp.paths, config: await layer("tuned", { herdr: { allowPrompt: false }, rhythm: { sleep: "00:30" }, heartbeat: { enabled: true, everyMinutes: 30 }, patter: { openAfterSeconds: 15 } }) });
 	assert.equal(tuned.herdr.allowPrompt, false, "an explicit opt-out is preserved");

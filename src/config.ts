@@ -144,6 +144,8 @@ export type Config = {
 	 * `--days`, on the host that holds the archive; off by default.
 	 */
 	readonly recall: { readonly enabled: boolean; readonly command: string; readonly root: string; readonly days: number };
+	/** The file where the agent browser's keep-alive writes sign-ins it lost, told once each in a heartbeat (src/sign-ins.ts); off without one. */
+	readonly signIns?: { readonly file: string };
 	/** Dispatched tasks June did not queue, on `dispatch.hosts`: news reaches her in waking hours, at most every `gapMinutes`. */
 	readonly watch: { readonly enabled: boolean; readonly gapMinutes: number };
 	/**
@@ -325,6 +327,7 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 		recall: recall({ ...DEFAULTS.recall, ...raw.recall }),
 		watch: watch({ ...DEFAULTS.watch, ...raw.watch }),
 		...(raw.subscriptions !== undefined ? { subscriptions: subscriptions(raw.subscriptions) } : {}),
+		...(raw.signIns !== undefined ? { signIns: signIns(raw.signIns) } : {}),
 		...(raw.ntfy !== undefined ? { ntfy: ntfy(raw.ntfy) } : {}),
 		patter: patterTiming({ ...DEFAULTS.patter, ...raw.patter }),
 		situation: situation(raw.situation ?? {}),
@@ -422,6 +425,12 @@ function dispatch(given: Partial<Config["dispatch"]> | undefined): Config["dispa
 		...(given?.settle !== undefined ? { settle: given.settle } : {}),
 		...(improve ? { improve } : {}),
 	};
+}
+
+function signIns(given: unknown): NonNullable<Config["signIns"]> {
+	const file = (given as { file?: unknown } | null)?.file;
+	if (typeof file !== "string" || file.trim() === "") throw new Error("signIns.file must be the path of the keep-alive's state file");
+	return { file: expandHome(file) };
 }
 
 function ntfy(given: unknown): NonNullable<Config["ntfy"]> {

@@ -28,6 +28,8 @@ export function createHeartbeat(options: {
 	mail?: { render(from: Date, to: Date): Promise<string> };
 	/** Conversations waiting on the user, from Recall; omitted, the heartbeat knows nothing of them. */
 	recall?: { render(at: Date): Promise<string> };
+	/** Sign-ins the agent browser lost, until she has been told of each; omitted, the heartbeat knows nothing of them. */
+	signIns?: { pending(): { text: string; told(): void } | undefined };
 	/** Her promises and what she closed since `since`, for the first check of the day; omitted, it has none. */
 	open?: { render(since: number, at: Date): string };
 	files: () => PromptFiles;
@@ -71,12 +73,15 @@ export function createHeartbeat(options: {
 				const recall = options.recall ? await options.recall.render(at) : "";
 				const first = before.at === 0 || new Date(before.at).toDateString() !== at.toDateString();
 				const open = first && options.open ? options.open.render(before.at || at.getTime() - 12 * 3_600_000, at) : "";
-				const content = prompt({ chatting, since: before, lines, mail, recall, open, instructions: instructions(options.files().heartbeatFile), at });
+				const signIns = options.signIns?.pending();
+				const content = prompt({ chatting, since: before, lines, mail, recall, signIns: signIns?.text, open, instructions: instructions(options.files().heartbeatFile), at });
 				// Routed like any notice, so a message that is not quiet alerts where the user last spoke.
 				const notice = { requestId: `heartbeat:${at.getTime()}`, content, source: "heartbeat", label: "heartbeat" };
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, notice), BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("heartbeat_unanswered", { status: settled.status });
+				// Only now: a check that never got an answer brings them again.
+				signIns?.told();
 				const answer = reply((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
 				if (isQuiet(answer) || answer.trim() === "") return log.info("heartbeat_quiet", {});
 				log.info("heartbeat_spoke", { chars: answer.length });
@@ -92,7 +97,7 @@ export function createHeartbeat(options: {
 	return { start, due };
 }
 
-function prompt({ chatting, since, lines, mail, recall = "", open = "", instructions, at }: { chatting: boolean; since: Receipt; lines: string[]; mail: string; recall?: string; open?: string; instructions: string; at: Date }): string {
+function prompt({ chatting, since, lines, mail, recall = "", signIns = "", open = "", instructions, at }: { chatting: boolean; since: Receipt; lines: string[]; mail: string; recall?: string; signIns?: string; open?: string; instructions: string; at: Date }): string {
 	const earlier = new Set(since.lines);
 	const changed = lines.filter((line) => !earlier.has(line));
 	const first = since.at === 0 || new Date(since.at).toDateString() !== at.toDateString();
@@ -104,6 +109,7 @@ function prompt({ chatting, since, lines, mail, recall = "", open = "", instruct
 		first ? "This is your first check today." : changed.length > 0 ? `Since your last check:\n${changed.map((l) => `- ${l}`).join("\n")}` : "Nothing in your now section changed since your last check.",
 		...(mail ? [mail] : []),
 		...(recall ? [recall] : []),
+		...(signIns ? [signIns] : []),
 		...(open
 			? [
 					`Your promises, as your first check today finds them:\n${open}\nIn this first check, tell ${user()} in one short morning note what you moved or closed overnight, and ask the questions on your items that are waiting for them and not asked yet, together; then mark each one asked with update_promise. Leave out what they already know, and leave the note out entirely when nothing moved and nothing waits for them.`,

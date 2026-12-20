@@ -30,6 +30,7 @@ import { acquireDataDirLock, createLogger, createSettings, type Logger } from ".
 import { diff, fold as foldEntries, type Folded, foldView, textOf, type ViewState } from "./transcript.ts";
 import { createPromptExtension } from "./prompt.ts";
 import { createHeartbeat } from "./heartbeat.ts";
+import { createSignIns } from "./sign-ins.ts";
 import { entryTimes } from "./history.ts";
 import { createSituation, type Situation } from "./situation.ts";
 import { setUser, user } from "./user.ts";
@@ -328,6 +329,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					situation,
 					...(config.mail.enabled ? { mail: createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) } : {}),
 					...(config.recall.enabled ? { recall: createRecall({ config: config.recall, log, state: paths.state, ...(options.recallRun ? { run: options.recallRun } : {}) }) } : {}),
+					...(config.signIns ? { signIns: createSignIns({ config: config.signIns, state: paths.state, log }) } : {}),
 					...(open ? { open } : {}),
 					files: prompt.files,
 					state: paths.state,
