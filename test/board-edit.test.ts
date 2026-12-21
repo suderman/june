@@ -372,7 +372,7 @@ test("the watch star starts June's follow of a task by its ID, and a task withou
 });
 
 test("a folder under the home folder is written from ~", () => {
-	assert.equal(fromHome("/home/a/org/work", "/home/a"), "~/org/work");
+	assert.equal(fromHome("/home/a/org/projects", "/home/a"), "~/org/projects");
 	assert.equal(fromHome("/home/a", "/home/a"), "~");
 	assert.equal(fromHome("/home/ab/org", "/home/a"), "/home/ab/org");
 	assert.equal(fromHome("/srv/org", "/home/a"), "/srv/org");

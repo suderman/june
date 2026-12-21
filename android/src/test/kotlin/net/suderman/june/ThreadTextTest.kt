@@ -45,7 +45,7 @@ class ThreadTextTest {
     // The phone screenshot of 2026-12-13: a dispatch prompt in Org kept its stars and = marks, and broke at each wrapped line.
     @Test fun `an Org dispatch prompt reads as Org with its lines joined`() {
         val prompt = "* Autonomous task\n\nYou are working unattended for Jon on the Org task below. Keep working until it\nis finished or you need Jon.\n\n" +
-            "- Task: Check Trinity school mail\n- Org file: ~/org/life/trinity.org\n\n\n\n** Rules\n\n" +
+            "- Task: Check Trinity school mail\n- Org file: ~/org/areas/trinity.org\n\n\n\n** Rules\n\n" +
             "- Load and follow =project-org-tasks= for the task record. These rules take\n  precedence where they differ.\n" +
             "- The dispatcher already set the heading to PROG and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n" +
             "  - [X] a /path/name/ and *bold* /it/ [[https://e.com][site]]\n\n" +
@@ -57,7 +57,7 @@ class ThreadTextTest {
                 "Autonomous task",
                 "You are working unattended for Jon on the Org task below. Keep working until it is finished or you need Jon.",
                 "• Task: Check Trinity school mail",
-                "• Org file: ~/org/life/trinity.org",
+                "• Org file: ~/org/areas/trinity.org",
                 "Rules",
                 "• Load and follow project-org-tasks for the task record. These rules take precedence where they differ.",
                 "• The dispatcher already set the heading to PROG and linked this session. Do not change the TODO state by editing the file; use the commands below.",
