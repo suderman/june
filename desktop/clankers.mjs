@@ -28,7 +28,7 @@ export const GENERIC = { name: "generic", colours: { eye: "#9aa3ad", band: "#7d8
 
 /** The state a worker's report shows, from the task's signal (the follow notice's), else idle. */
 export function clankerState(signal) {
-	return { DONE: "proud", LOOK: "reporting", asks: "asking", HOLD: "sheepish", blocked: "alarmed", PROG: "working", failed: "dizzy", missing: "dizzy" }[signal] ?? "idle";
+	return { DONE: "proud", LOOK: "reporting", asks: "asking", HOLD: "sheepish", blocked: "alarmed", WORK: "working", failed: "dizzy", missing: "dizzy" }[signal] ?? "idle";
 }
 
 /** A harness's canonical name from an agent's name in a Herdr link (`claude-code` is claude), or "" for none. */

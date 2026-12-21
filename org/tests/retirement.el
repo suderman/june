@@ -198,7 +198,7 @@
 
 (ert-deftest retirement-keeps-every-unaccepted-and-repeating-state ()
   (retirement-fixture
-   (dolist (todo '("LOOK" "HOLD" "AUTO" "TODO" "PROG"))
+   (dolist (todo '("LOOK" "HOLD" "AUTO" "TODO" "WORK"))
      (retirement-task (car retirement-agenda) todo)
      (should-not (plist-get (retirement-row) :eligible))
      (should (retirement-reason (concat "task is " todo))))

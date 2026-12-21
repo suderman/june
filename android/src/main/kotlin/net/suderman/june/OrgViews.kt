@@ -98,7 +98,7 @@ internal class Tick(val line: Int, val text: String, val checked: Boolean, val p
 @Composable
 internal fun OrgBlocks(blocks: List<JSONObject>, ink: Color, muted: Color, style: TextStyle, open: (String) -> Unit, onTick: ((Tick) -> Unit)?) {
     val p = LocalPalette.current
-    val linkInk = if (p.neon) p.accent else p.tone("PROG")
+    val linkInk = if (p.neon) p.accent else p.tone("WORK")
     val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else Color(0x14000000)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks) when (b.optString("kind")) {

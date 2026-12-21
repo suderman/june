@@ -23,7 +23,7 @@ async function tree(root: string) {
 	await put("areas/inside.org", "* TODO a\n- one\n\n* DONE b\n");
 	await put(`areas/inside${stamp}.org`, "* TODO a\n\n- one\n");
 	await put("areas/both.org", "* DONE a\n- [X] one\n- two\n");
-	await put(`areas/both${stamp}.org`, "* PROG a\n- [ ] one\n- three\n");
+	await put(`areas/both${stamp}.org`, "* WORK a\n- [ ] one\n- three\n");
 	await put(`areas/gone${stamp}.org`, "* TODO lost\n");
 	await put("areas/song.mp3", Buffer.from([0, 1]));
 	await put(`areas/song${stamp}.mp3`, Buffer.from([0, 2]));
@@ -56,7 +56,7 @@ test("org-conflict sorts copies, retires only those that add nothing, and leaves
 
 	const check = await tool("check", copies.both);
 	assert.match(check, /^status: diverged\n/);
-	assert.match(check, /\n1:\* PROG a\n2:- \[ \] one\n3:- three\n$/, "the lines only the copy has, numbered as in the copy");
+	assert.match(check, /\n1:\* WORK a\n2:- \[ \] one\n3:- three\n$/, "the lines only the copy has, numbered as in the copy");
 	await assert.rejects(tool("retire", join(root, "areas/both.org")), /not a conflict copy/, "never a live file");
 
 	const swept = parseSweep(await tool("sweep", root));

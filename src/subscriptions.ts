@@ -105,8 +105,8 @@ export function createSubscriptions(options: {
 		else if (signal === "LOOK" && underAgentReview(task)) signal = "reviewing";
 		if (event.kind === "status") {
 			// A status for a task Org no longer shows working is late; its finished event tells the rest.
-			if (signal !== "PROG") return { signal: tracked?.signal ?? signal, title, file: task.file };
-			signal = event.status === "blocked" ? "blocked" : "PROG";
+			if (signal !== "WORK") return { signal: tracked?.signal ?? signal, title, file: task.file };
+			signal = event.status === "blocked" ? "blocked" : "WORK";
 		}
 		const started = tracked?.started ?? event.started;
 		const worker = task.herdrSessions.filter((s) => s.host === host).at(-1);
@@ -164,7 +164,7 @@ export function createSubscriptions(options: {
 			if (older || (event.kind === "status" && (tracked === undefined || tracked.run !== event.run || tracked.ended !== undefined))) return undefined;
 			if (event.kind === "launched") {
 				if (tracked?.run === event.run) return undefined;
-				doc.runs[event.task] = { host, title: event.title ?? tracked?.title ?? event.task, ...(tracked?.file ? { file: tracked.file } : {}), run: event.run!, started: event.started ?? at, signal: "PROG", since: at, seq: event.seq, ...(tracked?.headlineAt ? { headlineAt: tracked.headlineAt } : {}) };
+				doc.runs[event.task] = { host, title: event.title ?? tracked?.title ?? event.task, ...(tracked?.file ? { file: tracked.file } : {}), run: event.run!, started: event.started ?? at, signal: "WORK", since: at, seq: event.seq, ...(tracked?.headlineAt ? { headlineAt: tracked.headlineAt } : {}) };
 				delete doc.pending[event.task];
 				return undefined;
 			}
@@ -302,7 +302,7 @@ export function createSubscriptions(options: {
 					const t = d.runs[task];
 					if (t === undefined || t.seq !== tracked.seq) return;
 					const { unsettled: _unsettled, ...rest } = t;
-					const signal = observed === undefined ? t.signal : observed.signal === "PROG" && t.signal === "blocked" ? "blocked" : observed.signal;
+					const signal = observed === undefined ? t.signal : observed.signal === "WORK" && t.signal === "blocked" ? "blocked" : observed.signal;
 					d.runs[task] = {
 						...rest, signal,
 						...(observed ? { title: observed.title } : {}), ...(observed?.file ? { file: observed.file } : {}),
@@ -411,8 +411,8 @@ function lastTaken(events: readonly RunEvent[], learnUntil: number, runs: Record
 function fromOutcome(event: RunEvent, tracked: Tracked): Observed {
 	const title = event.title ?? tracked.title;
 	const signal = event.kind === "status"
-		? (event.status === "blocked" ? "blocked" : "PROG")
-		: ({ look: "LOOK", eval: "LOOK", done: "DONE", hold: "HOLD", ask: "asks", parked: "asks", retry: "AUTO", handoff: "PROG", stopped: "stopped" } as Record<string, string>)[event.outcome ?? ""]
+		? (event.status === "blocked" ? "blocked" : "WORK")
+		: ({ look: "LOOK", eval: "LOOK", done: "DONE", hold: "HOLD", ask: "asks", parked: "asks", retry: "AUTO", handoff: "WORK", stopped: "stopped" } as Record<string, string>)[event.outcome ?? ""]
 			?? (event.state === "HOLD" ? "HOLD" : taskState(event.state) === "LOOK" ? "asks" : tracked.signal);
-	return { signal, title, ...(tracked.file ? { file: tracked.file } : {}), seen: { state: signal === "asks" ? "LOOK" : signal === "blocked" ? "PROG" : signal, missing: false, ...(signal === "asks" ? { asked: true } : {}), ...(signal === "blocked" ? { agent: "blocked" } : {}), ...(tracked.file ? { file: tracked.file } : {}) } };
+	return { signal, title, ...(tracked.file ? { file: tracked.file } : {}), seen: { state: signal === "asks" ? "LOOK" : signal === "blocked" ? "WORK" : signal, missing: false, ...(signal === "asks" ? { asked: true } : {}), ...(signal === "blocked" ? { agent: "blocked" } : {}), ...(tracked.file ? { file: tracked.file } : {}) } };
 }

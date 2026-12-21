@@ -32,7 +32,7 @@ test("the read cache keeps only what a simple client shows, idle", () => {
 		{ kind: "tool", id: "t1", name: "read", summary: "path=x", status: "done" },
 		{ kind: "patter", id: "pt", text: "hmm" },
 	]);
-	assert.deepEqual(Cache.idleState({ running: true, compacting: true, background: 3, queued: 2, following: 4, follows: [{ title: "x", signal: "PROG" }], expression: "smile", model: "m", hidden: "h1" }), { running: false, background: 0, queued: 0, model: "m", compacting: false, expression: "smile", following: 0 });
+	assert.deepEqual(Cache.idleState({ running: true, compacting: true, background: 3, queued: 2, following: 4, follows: [{ title: "x", signal: "WORK" }], expression: "smile", model: "m", hidden: "h1" }), { running: false, background: 0, queued: 0, model: "m", compacting: false, expression: "smile", following: 0 });
 	const agents = { harnesses: [{ name: "claude", battery: { level: 3 } }], roster: [{ slug: "cid", battery: 1, status: "idle" }], working: [], hosts: [{ host: "kit", harnesses: [{ harness: "agy", battery: { weekly: 15 } }] }, { host: "cog", ok: false }] };
 	assert.deepEqual(Cache.simpleAgents(agents), { harnesses: [{ name: "claude" }], roster: [{ slug: "cid", status: "idle" }], working: [], hosts: [{ host: "kit", harnesses: [{ harness: "agy" }] }, { host: "cog", ok: false }] });
 	assert.equal(agents.roster[0].battery, 1, "the board on show is not changed");

@@ -199,7 +199,7 @@ test("a queued cog task is reassigned, rescheduled and freed of a prerequisite b
 test("a stop for a running cog task interrupts exactly its labelled worker on cog, once, and parks it there", { skip: !hasEmacs }, async (t) => {
 	const f = await twoHosts();
 	t.after(f.cleanup);
-	await f.write(cogTask("PROG"));
+	await f.write(cogTask("WORK"));
 	const stateDir = join(f.cog.state, "org-dispatch");
 	await mkdir(stateDir, { recursive: true });
 	const stateFile = join(stateDir, "resume123.json");
@@ -230,7 +230,7 @@ esac
 	assert.deepEqual([result.state, result.stopped, result.replay, result.host], ["HOLD", true, false, "cog"]);
 	assert.equal((await readFile(callsFile, "utf8")).trim(), "interrupt --json t1", "one stop key, to exactly the run's terminal on cog");
 	assert.match(await readFile(f.cog.project, "utf8"), /^\* HOLD Existing thread$/m);
-	assert.match(await readFile(f.kit.project, "utf8"), /^\* PROG Existing thread$/m, "kit's copy waits for Syncthing");
+	assert.match(await readFile(f.kit.project, "utf8"), /^\* WORK Existing thread$/m, "kit's copy waits for Syncthing");
 	assert.equal(JSON.parse(await readFile(stateFile, "utf8")).status, "stopped");
 	// A replay of the same stop is recognised on cog and sends nothing.
 	const again = await f.kitDispatch.stop({ ...stop, revision: await f.kit.revision() });

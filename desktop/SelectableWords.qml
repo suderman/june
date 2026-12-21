@@ -10,7 +10,7 @@ TextEdit {
   property string role: "body"
   property bool markdown: false
   property string source: ""
-  text: markdown ? Board.threadHtml(source, String(Theme.muted), String(Theme.tone("PROG"))) : source
+  text: markdown ? Board.threadHtml(source, String(Theme.muted), String(Theme.tone("WORK"))) : source
   readonly property var spec: Theme.type[role] ?? Theme.type.body
   signal link(string url)
   readOnly: true

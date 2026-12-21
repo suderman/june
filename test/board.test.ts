@@ -47,7 +47,7 @@ test("the agenda splits today's overdue items from today, and shows a deadline t
 			] },
 			{ date: "2026-11-23", entries: [{ task: "/o/a.org::9", type: "deadline", date: "2026-11-23" }] },
 		],
-		tasks: Object.fromEntries([3, 5, 7, 9, 11, 13].map((line) => [`/o/a.org::${line}`, { file: "/o/a.org", line, level: 2, title: line === 11 ? "t9" : `t${line}`, state: line === 7 ? "PROG" : line === 13 ? null : "TODO", fileTitle: "A", tags: [], path: ["P"], sessions: [], id: null, dialog: null }])),
+		tasks: Object.fromEntries([3, 5, 7, 9, 11, 13].map((line) => [`/o/a.org::${line}`, { file: "/o/a.org", line, level: 2, title: line === 11 ? "t9" : `t${line}`, state: line === 7 ? "WORK" : line === 13 ? null : "TODO", fileTitle: "A", tags: [], path: ["P"], sessions: [], id: null, dialog: null }])),
 	};
 	const a = shapeAgenda(raw, "/o", 0, (file) => (file === "/o/a.org" ? 1234 : undefined));
 	assert.deepEqual(a.overdue.map((e) => e.task), ["a.org::*P/t3", "a.org::*P/t5"], "a past event without a state is not overdue");
@@ -55,8 +55,8 @@ test("the agenda splits today's overdue items from today, and shows a deadline t
 	assert.deepEqual(a.days[0]!.entries.map((e) => e.task), ["a.org::*P/t7", "a.org::*P/t9::11"], "the deadline on the 23rd waits for its day; timed items first; a repeated path adds its line");
 	assert.deepEqual(a.days[1]!.entries.map((e) => [e.task, e.type]), [["a.org::*P/t9", "deadline"]]);
 	assert.equal(a.tasks["a.org::*P/t7"]!.file, "a.org");
-	assert.deepEqual(a.counts, { TODO: 4, PROG: 1 });
-	assert.deepEqual(a.projects, [{ file: "a.org", title: "A", area: "other", counts: { TODO: 4, PROG: 1 }, changed: 1234 }]);
+	assert.deepEqual(a.counts, { TODO: 4, WORK: 1 });
+	assert.deepEqual(a.projects, [{ file: "a.org", title: "A", area: "other", counts: { TODO: 4, WORK: 1 }, changed: 1234 }]);
 	assert.deepEqual(["projects/june/june.org", "projects/canalta.org", "areas/house.org", "finance/finance.org", "todo.org", "calendar/family.org", "feeds/asana.org", "projects.org"].map(areaOf), ["projects", "projects", "areas", "finance", "todo", "other", "other", "other"]);
 });
 
@@ -64,8 +64,8 @@ test("a session linked from several tasks is the one in progress, else one still
 	const link = "herdr:kit/claude:040bd076-128e-42de-86a9-7e68de752c32@t2g";
 	const t = (key: string, state?: string) => ({ key, file: "w.org", line: 1, title: key, ...(state ? { state } : {}), tags: [], path: [], sessions: [link] }) as unknown as Task;
 	const pick = (...tasks: Task[]) => sessionTasks({ tasks: Object.fromEntries(tasks.map((x) => [x.key, x])) }).get("040bd076-128e-42de-86a9-7e68de752c32")?.key;
-	assert.equal(pick(t("design", "DONE"), t("floor", "LOOK"), t("crew", "PROG")), "crew");
-	assert.equal(pick(t("crew", "PROG"), t("design", "DONE")), "crew");
+	assert.equal(pick(t("design", "DONE"), t("floor", "LOOK"), t("crew", "WORK")), "crew");
+	assert.equal(pick(t("crew", "WORK"), t("design", "DONE")), "crew");
 	assert.equal(pick(t("design", "DONE"), t("floor", "LOOK")), "floor");
 	assert.equal(pick(t("design", "DONE")), "design", "a closed task is still its task when it has no other");
 });
@@ -73,7 +73,7 @@ test("a session linked from several tasks is the one in progress, else one still
 test("agents join their tasks and rank what needs the user: a blocked worker, then a new review; HOLD and agent reviews are not theirs", () => {
 	const now = Date.UTC(2026, 10, 20, 20);
 	const tasks = [
-		task("id:run", { id: "run", state: "PROG" }),
+		task("id:run", { id: "run", state: "WORK" }),
 		task("id:asks", { id: "asks", state: "HOLD", dialog: [{ who: "Agent", at: "[x]", text: "Which branch?" }], sessions: [`herdr:cog/claude:${SESSION}@t4`] }),
 		task("id:dev", { id: "dev", state: "LOOK", devReview: true }),
 		task("id:rev", { id: "rev", state: "AUTO", reviewParent: "dev" }),
@@ -282,7 +282,7 @@ test("a client asks for the boards, and its view state then carries their revisi
 		argv.includes("ls") ? JSON.stringify({ terminals: [{ address: "t7", agent: "pi", state: "live", status: "blocked" }] })
 		: argv.includes("read") ? `● Push to main or open a branch?\n Allow git push origin main?\n${"─".repeat(40)}\n❯ \n${"─".repeat(40)}\n`
 		: JSON.stringify({ address: "t7", state: "live", labels: { "org.task": "w" } }));
-	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({ "id:w": { ...evalTask("Worker task", 1_000_000), id: "w", state: "PROG" } })), agentsMs: 50 });
+	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({ "id:w": { ...evalTask("Worker task", 1_000_000), id: "w", state: "WORK" } })), agentsMs: 50 });
 	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards });
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
@@ -349,7 +349,7 @@ SCHEDULED: ${stamp(1, "23:30")}
 :END:
 :LOGBOOK:
 - Agent [2026-11-18 Wed 15:40]: Which branch? Main or release.
-- State "HOLD"       from "PROG"       [2026-11-18 Wed 15:40] \\\\
+- State "HOLD"       from "WORK"       [2026-11-18 Wed 15:40] \\\\
   Which branch should it use?
 :END:
 ** Sessions

@@ -137,15 +137,15 @@
             android:src="@drawable/agenda_key_auto" />
 
         <ImageView
-            android:id="@+id/agenda_chip_prog"
+            android:id="@+id/agenda_chip_work"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:contentDescription="PROG"
+            android:contentDescription="WORK"
             android:paddingTop="11dp"
             android:paddingBottom="11dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/agenda_key_prog" />
+            android:src="@drawable/agenda_key_work" />
 
         <ImageView
             android:id="@+id/agenda_chip_eval"

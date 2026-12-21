@@ -967,7 +967,7 @@ private val ToolEscape by lazy { strokeIcon("Escape", "M4 12a8 8 0 1 0 8-8M10.5 
 private fun statusColour(status: String, state: TerminalStream.State?, palette: Style.Palette): Color = when {
     state is TerminalStream.State.Closed -> palette.muted
     state is TerminalStream.State.Dropped || state is TerminalStream.State.Connecting -> palette.busy
-    status == "working" -> palette.tone("PROG")
+    status == "working" -> palette.tone("WORK")
     status == "blocked" -> palette.fail
     status == "done" -> palette.ok
     status == "idle" -> palette.muted

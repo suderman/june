@@ -266,7 +266,7 @@ States describe the task from Jon's point of view:
 
 - `TODO`: captured, not started. Jon's to do or to hand on.
 - `AUTO`: queued for an unattended agent; see "Autonomous tasks".
-- `PROG`: active investigation or implementation.
+- `WORK`: active investigation or implementation.
 - `LOOK`: ready for review or acceptance by Jon or an agent he delegates. With
   an `ASKED` stamp, it holds a question or a problem for Jon in its `LOGBOOK`.
 - `HOLD`: Jon cannot act on it now, for any reason: an external dependency,
@@ -276,7 +276,7 @@ States describe the task from Jon's point of view:
   `ASKED` (a dispatched agent finishes with `ASK`).
 - `DONE`: the requested work is complete and verified.
 
-- Verification, not a commit or push, is the threshold for `DONE`. Never leave a thread in `PROG` only because changes are uncommitted.
+- Verification, not a commit or push, is the threshold for `DONE`. Never leave a thread in `WORK` only because changes are uncommitted.
 - Use agent-run checks to verify what agents can test. LOOK is for required review, not a substitute for those checks. Jon or an authorized agent reviewer can accept the evidence and set DONE. Reserve review waiting on Jon for his judgment, human eyes, or physical checks agents cannot perform, and name the actual check. Follow explicit review requirements; tests do not waive them.
 - Write a new heading's keyword as text. Change an existing heading's state,
   `SCHEDULED`, or `DEADLINE` only through Org, which writes `CLOSED`, advances
@@ -301,10 +301,10 @@ States describe the task from Jon's point of view:
 
 1. Resolve the project and read its file.
 2. Find a matching first-level thread before creating one. Mark a new thread
-   `PROG` with a concise verb-led heading. For a fix or tweak to the same
+   `WORK` with a concise verb-led heading. For a fix or tweak to the same
    work, reuse the original heading, even after acceptance. Run
-   `org-edit todo FILE HEADING PROG` for a matching `TODO`, `LOOK`, `HOLD`
-   or `DONE`, and also for a temporary `PROG` with `LIVE_FROM` so it stays
+   `org-edit todo FILE HEADING WORK` for a matching `TODO`, `LOOK`, `HOLD`
+   or `DONE`, and also for a temporary `WORK` with `LIVE_FROM` so it stays
    open until you finish it. Match the requested work, not just the session.
    A question or acknowledgment alone does not reopen completed work.
 3. Add a short `Scope` stating the outcome and important constraints.
@@ -319,7 +319,7 @@ directly on its content, one physical line per paragraph or list item, and one
 blank line after each finished section.
 
 ```org
-* PROG Fix duplicate webhook delivery
+* WORK Fix duplicate webhook delivery
 :PROPERTIES:
 :ID:       5f0c2a9e-7d41-4b8e-9c3a-2e61d8f4b7a0
 :END:
@@ -427,7 +427,7 @@ so editing a file from another host while bot is writing it can leave a
 Syncthing conflict copy. Prefer editing on bot this way.
 
 ```org
-* PROG Fix duplicate webhook delivery
+* WORK Fix duplicate webhook delivery
 :PROPERTIES:
 :ID:       5f0c2a9e-7d41-4b8e-9c3a-2e61d8f4b7a0
 :END:
@@ -450,9 +450,9 @@ a `** Sessions` section: theirs moved into the drawer on 2026-12-14.
 
 Read [queueing.md](queueing.md), beside this file, before queueing a plan, setting or explaining a task's dispatch properties, `:DEPENDS:` or `:RETRY:`, or, as June, queueing, resuming, reassigning, pausing or stopping a task. A dispatched agent does not need it: its brief has its own permissions and any retry it may use.
 
-The dispatcher sets `PROG` and a `:live:` tag when it launches; the agent ends
+The dispatcher sets `WORK` and a `:live:` tag when it launches; the agent ends
 at `LOOK`, `ASK` (a question for Jon: LOOK with `ASKED`), `HOLD` (waiting on
-something outside), or `DONE`, and leaving `PROG` removes the tag. An agent the
+something outside), or `DONE`, and leaving `WORK` removes the tag. An agent the
 dispatcher has to give up on (failed launch, time limit, no longer running,
 nudges used up) also goes to Jon as LOOK with `ASKED`. Leaving LOOK clears
 `ASKED`. Never add or
@@ -504,7 +504,7 @@ completes that task in Asana, where clients see it.
   helps place the heading.
 - Scope, checklist, notes, sections, and task directories go under the project
   heading as for any thread. Work that needs a state goes in a child heading:
-  where "Start or resume work" says to mark a thread `PROG`, mark a child
+  where "Start or resume work" says to mark a thread `WORK`, mark a child
   instead. Jon may set `AUTO` on a child; a dispatched agent reads the parent
   heading and the linked entry for context.
 - When the child work is verified, set its state as usual and tell Jon the

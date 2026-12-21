@@ -51,7 +51,7 @@
     (should (= 2 (length (org-dispatch--words))))))
 
 (ert-deftest record-reads-logbook-oldest-first ()
-  (test-with-record "* LOOK Task\n:PROPERTIES:\n:ID: read\n:END:\n:LOGBOOK:\n- Jon [2026-12-02 Wed 10:00]: Use kit.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- State \"LOOK\"       from \"PROG\"       [2026-12-01 Tue 10:00] \\\\\n  Asked where.\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Not read any more.\n"
+  (test-with-record "* LOOK Task\n:PROPERTIES:\n:ID: read\n:END:\n:LOGBOOK:\n- Jon [2026-12-02 Wed 10:00]: Use kit.\n- Ada [2026-12-01 Tue 10:00]: Kit or cog?\n- State \"LOOK\"       from \"WORK\"       [2026-12-01 Tue 10:00] \\\\\n  Asked where.\n:END:\n\n** Dialog\n- Agent [2026-11-01 Sun 09:00]: Not read any more.\n"
     (should (equal (org-dispatch--words)
                    '(("Ada" "[2026-12-01 Tue 10:00]" "Kit or cog?")
                      ("Jon" "[2026-12-02 Wed 10:00]" "Use kit."))))

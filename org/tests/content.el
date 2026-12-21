@@ -66,7 +66,7 @@
 
 (ert-deftest content-refuses-dispatch-review-and-ambiguous-scope ()
   (test-with-content
-    (dolist (change '("* AUTO Old task\n" "* PROG Old task\n" "* DONE Old task\n"
+    (dolist (change '("* AUTO Old task\n" "* WORK Old task\n" "* DONE Old task\n"
                       "* TODO Old task\n:PROPERTIES:\n:DEV_REVIEW: contract\n:END:\n"
                       "* TODO Old task\n:PROPERTIES:\n:REVIEW_PARENT: parent\n:END:\n"
                       "* TODO Old task\n** Scope\nFirst\n** Scope\nSecond\n"

@@ -62,14 +62,14 @@
 
 (ert-deftest a-run-reparses-only-files-that-changed ()
   (lookup-fixture
-   (let ((live (lookup-task "projects/one/one.org" "a" "PROG"))
+   (let ((live (lookup-task "projects/one/one.org" "a" "WORK"))
          (archive (lookup-task "projects/one/archive.org" "b" "DONE" t)))
      (lookup-in-run
-      (should (equal (lookup-todo "a") "PROG"))
+      (should (equal (lookup-todo "a") "WORK"))
       (should (equal (lookup-todo "b") "DONE"))
       (should (= (length lookup-parses) 2))
       (setq lookup-parses nil)
-      (should (equal (lookup-todo "a") "PROG"))
+      (should (equal (lookup-todo "a") "WORK"))
       (should-not lookup-parses)
       ;; A save by the pass itself is read at once.
       (org-dispatch--edit live "a" (lambda () (org-todo "LOOK")))
@@ -85,7 +85,7 @@
 
 (ert-deftest a-run-keeps-missing-and-duplicate-ids-closed ()
   (lookup-fixture
-   (lookup-task "projects/one/one.org" "a" "PROG")
+   (lookup-task "projects/one/one.org" "a" "WORK")
    (lookup-task "projects/one/archive.org" "a" "DONE" t)
    (lookup-in-run
     (should (eq (lookup-todo "a") 'duplicate))
@@ -93,14 +93,14 @@
     (should-not (lookup-todo "gone"))
     ;; Dropping the archived copy leaves one record, read fresh.
     (delete-file (expand-file-name "projects/one/archive.org" org-dispatch-root))
-    (should (equal (lookup-todo "a") "PROG"))
+    (should (equal (lookup-todo "a") "WORK"))
     ;; A copy appearing in a new archive is a duplicate again.
     (lookup-task "projects/one/archive/2026.org" "a" "DONE" t)
     (should (eq (lookup-todo "a") 'duplicate)))))
 
 (ert-deftest a-task-state-parses-only-files-holding-its-id ()
   (lookup-fixture
-   (lookup-task "projects/one/one.org" "a" "PROG")
+   (lookup-task "projects/one/one.org" "a" "WORK")
    (let ((archive (lookup-task "projects/one/archive.org" "b" "DONE" t)))
      (lookup-task "projects/two/two.org" "c" "TODO")
      (should (equal (org-dispatch--todo-state '(:id "b")) "DONE"))
@@ -174,10 +174,10 @@
 
 (ert-deftest an-id-built-with-id-plus-is-found-and-kept-unique ()
   (lookup-fixture
-   (lookup-write "projects/one/one.org" "* PROG Built\n:PROPERTIES:\n:ID: part-one\n:ID+: part-two\n:END:\n")
+   (lookup-write "projects/one/one.org" "* WORK Built\n:PROPERTIES:\n:ID: part-one\n:ID+: part-two\n:END:\n")
    (lookup-task "projects/two/two.org" "other" "TODO")
    (lookup-in-run
-    (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "PROG"))
+    (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "WORK"))
     ;; A literal copy of the built ID elsewhere makes it a duplicate.
     (lookup-write "projects/two/two.org" "* DONE Copy\n:PROPERTIES:\n:ID: part-one part-two\n:END:\n")
     (should-not (org-dispatch--todo-state '(:id "part-one part-two")))
@@ -214,7 +214,7 @@
 
 (ert-deftest outside-a-run-every-lookup-reads-every-file ()
   (lookup-fixture
-   (lookup-task "projects/one/one.org" "a" "PROG")
+   (lookup-task "projects/one/one.org" "a" "WORK")
    (lookup-todo "a")
    (lookup-todo "a")
    (should (= (length lookup-parses) 2))))

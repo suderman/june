@@ -1569,7 +1569,7 @@ private fun TaskCreateSheet(
                 }
                 if (stateOpen) {
                     FlowRow(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (st in listOf("TODO", "HOLD", "PROG", "AUTO")) {
+                        for (st in listOf("TODO", "HOLD", "WORK", "AUTO")) {
                             val on = fState == st
                             Row(
                                 Modifier.clip(RoundedCornerShape(if (p.console) 0.dp else 8.dp))

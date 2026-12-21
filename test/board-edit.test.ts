@@ -35,7 +35,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await edits.apply(task({ state: "TODO" }), { action: "assign", agent: "pi", when: "sat 9:00" }, "r7");
 	await edits.apply(task({ file: "feeds/asana.org", protected: true, state: "TODO" }), { action: "state", state: "DONE" }, "r8");
 	await edits.apply(task({ state: "AUTO", revision: "c".repeat(64) }), { action: "schedule", when: "2026-11-30 09:00" }, "r9");
-	await edits.apply(task({ state: "DONE" }), { action: "state", state: "PROG", undo: true }, "r10");
+	await edits.apply(task({ state: "DONE" }), { action: "state", state: "WORK", undo: true }, "r10");
 	await edits.apply(task(), { action: "reply", text: "Biggs finished it.", close: true, expect: "LOOK" }, "r11");
 	await edits.apply(task({ state: undefined }), { action: "state", state: "TODO" }, "r12");
 	await edits.apply(task({ state: "HOLD" }), { action: "state", state: "" }, "r13");
@@ -60,7 +60,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["todo", file, "id:t1", "AUTO", "--expect", "TODO", "--request", "r7", "--host", "kit", "--agent", "pi", "--who", "Alex", "--note", "Handed to pi on kit from June's board."],
 		["todo", join(config.org.root, "feeds/asana.org"), "id:t1", "DONE", "--expect", "TODO", "--protected"],
 		["reschedule-task", file, "id:t1", "2026-11-30 09:00", JSON.stringify({ revision: "c".repeat(64), request: "r9", note: "Moved from June's board.", who: "Alex" })],
-		["todo", file, "id:t1", "PROG", "--expect", "DONE"],
+		["todo", file, "id:t1", "WORK", "--expect", "DONE"],
 		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Biggs finished it.", expect: "LOOK" })],
 		["todo", file, "id:t1", "DONE", "--expect", "LOOK"],
 		["todo", file, "id:t1", "TODO", "--expect", "NONE"],
@@ -77,9 +77,9 @@ test("each board edit is one org-edit call that names the task and expects the s
 	assert.equal(headingOf(task({ id: undefined, path: ["A", "B"] })), "A / B / Hand off");
 	const refused: [TaskEdit, Partial<Task>, RegExp][] = [
 		[{ action: "state", state: "AUTO" as never }, {}, /assign a clanker for AUTO/],
-		[{ action: "state", state: "PROG" }, { state: undefined }, /no state does not go to PROG; its next states are TODO, HOLD, DONE/],
-		[{ action: "state", state: "" }, { state: "PROG" }, /PROG does not go to no state/],
-		[{ action: "state", state: "LOOK", undo: true, expect: "DONE" }, { state: "PROG" }, /It is PROG now, so it is left as it is/],
+		[{ action: "state", state: "WORK" }, { state: undefined }, /no state does not go to WORK; its next states are TODO, HOLD, DONE/],
+		[{ action: "state", state: "" }, { state: "WORK" }, /WORK does not go to no state/],
+		[{ action: "state", state: "LOOK", undo: true, expect: "DONE" }, { state: "WORK" }, /It is WORK now, so it is left as it is/],
 		[{ action: "state", state: "DONE", undo: true, expect: "NONE" }, { state: "TODO" }, /It is TODO now, so it is left as it is/],
 		[{ action: "state", state: "" }, { state: "TODO", protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "checkbox", line: 0, text: "x", checked: true, revision: "d".repeat(64) }, {}, /A tick needs/],
@@ -87,7 +87,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "d".repeat(64) }, { protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "assign", agent: "codex" }, {}, /Agent must be one of/],
 		[{ action: "assign", agent: "pi", host: "lux" }, {}, /Host must be one of/],
-		[{ action: "assign", agent: "pi" }, { state: "PROG" }, /Only a TODO, LOOK or HOLD/],
+		[{ action: "assign", agent: "pi" }, { state: "WORK" }, /Only a TODO, LOOK or HOLD/],
 		[{ action: "reply", text: "  " }, {}, /needs words/],
 		[{ action: "reply", text: "x", files: [{ name: "a.png", mimeType: "image/png", data: "not base64!" }] }, {}, /not valid base64/],
 		[{ action: "reply", text: "x", files: Array.from({ length: 11 }, (_, i) => ({ name: `${i}.txt`, mimeType: "text/plain", data: "eA==" })) }, {}, /at most 10 files/],
@@ -98,7 +98,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "state", state: "HOLD" }, { protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "reply", text: "Hi" }, { protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "assign", agent: "pi", when: "x".repeat(61) }, {}, /Give a date/],
-		[{ action: "reply", text: "Back to you", resume: true, expect: "PROG" }, { state: "PROG" }, /Only a TODO, LOOK or HOLD/],
+		[{ action: "reply", text: "Back to you", resume: true, expect: "WORK" }, { state: "WORK" }, /Only a TODO, LOOK or HOLD/],
 		// Resume and close only from the state the page showed: none given, or not the state the board now has.
 		[{ action: "reply", text: "Back to you", resume: true }, {}, /Reply & resume needs the state the page showed/],
 		[{ action: "reply", text: "Done here", close: true, expect: "" }, {}, /Reply & close needs the state the page showed/],
@@ -107,9 +107,9 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "reply", text: "Back to you", resume: true, expect: "NONE" }, {}, /expected NONE, found LOOK/],
 		[{ action: "schedule", when: "fri 9:00" }, { state: "AUTO", revision: "c".repeat(64) }, /Pick a date and time/],
 		[{ action: "schedule", when: "2026-11-30" }, { state: "AUTO", id: undefined }, /once the board has its ID/],
-		[{ action: "state", state: "LOOK" }, { state: "TODO" }, /TODO does not go to LOOK; its next states are PROG, HOLD, DONE/],
-		[{ action: "state", state: "PROG" }, { state: "AUTO" }, /AUTO does not go to PROG/],
-		[{ action: "state", state: "PROG" }, { state: "DONE" }, /DONE does not go to PROG/, ],
+		[{ action: "state", state: "LOOK" }, { state: "TODO" }, /TODO does not go to LOOK; its next states are WORK, HOLD, DONE/],
+		[{ action: "state", state: "WORK" }, { state: "AUTO" }, /AUTO does not go to WORK/],
+		[{ action: "state", state: "WORK" }, { state: "DONE" }, /DONE does not go to WORK/, ],
 		[{ action: "reply", text: "x", close: true, resume: true }, {}, /resumes the task or closes it/],
 		[{ action: "reply", text: "x", close: true, expect: "DONE" }, { state: "DONE" }, /DONE does not go to DONE/],
 		[{ action: "archive" }, { state: "LOOK" }, /Only a DONE task is archived/],
@@ -120,16 +120,16 @@ test("each board edit is one org-edit call that names the task and expects the s
 	await assert.rejects(edits.restore("../elsewhere/archive.org", "id:t1"), /under the Org root/);
 	await assert.rejects(edits.restore("projects/demo/archive/notes.org", "id:t1"), /under the Org root/);
 	await assert.rejects(edits.restore("projects/demo/archive.org", "a\nb"), /needs the task's heading/);
-	assert.equal(calls.length, 24, "a refused edit runs nothing; undoing PROG to DONE goes back");
+	assert.equal(calls.length, 24, "a refused edit runs nothing; undoing WORK to DONE goes back");
 });
 
 test("a board edit may name a state by its old word", async () => {
 	const calls: string[][] = [];
 	const edits = new TaskEdits(testConfig("/tmp/none", { dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } }), async (argv) => { calls.push(argv.slice(7)); return "ok\n"; });
-	await edits.apply(task({ state: "PROG" }), { action: "state", state: "EVAL" as never }, "r1");
+	await edits.apply(task({ state: "WORK" }), { action: "state", state: "EVAL" as never }, "r1");
 	await edits.apply(task(), { action: "reply", text: "Good.", close: true, expect: "EVAL" }, "r2");
 	assert.deepEqual(calls, [
-		["id:t1", "LOOK", "--expect", "PROG"],
+		["id:t1", "LOOK", "--expect", "WORK"],
 		["id:t1", JSON.stringify({ who: "Alex", text: "Good.", expect: "LOOK" })],
 		["id:t1", "DONE", "--expect", "LOOK"],
 	]);
@@ -205,9 +205,9 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	await assert.rejects(edits.apply(handOff, { action: "state", state: "HOLD" }, "r2"), /expected LOOK, found AUTO/, "the board's stale state is refused");
 	const plain = task({ id: undefined, title: "Plain", state: "TODO", file: "projects/demo/demo.org" });
 	await edits.apply(plain, { action: "schedule", when: "2026-11-28 09:30" }, "r3");
-	await edits.apply(plain, { action: "state", state: "PROG" }, "r4");
+	await edits.apply(plain, { action: "state", state: "WORK" }, "r4");
 	text = await readFile(file, "utf8");
-	assert.match(text, /^\* PROG Plain\nSCHEDULED: <2026-11-28 Sat 09:30>$/m);
+	assert.match(text, /^\* WORK Plain\nSCHEDULED: <2026-11-28 Sat 09:30>$/m);
 	// The export's revision is the one update-task checks, so a rename from the board goes through.
 	const list = join(tmp.dir, "agenda-files");
 	await writeFile(list, `${file}\n`);
@@ -281,7 +281,7 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	assert.deepEqual(await readdir(join(data, "attach-staging")), [], "the staged copy is gone");
 	// Refused (a stale state for a resume here): no file, no entry, and nothing staged is left.
 	const before = await readFile(file, "utf8");
-	await assert.rejects(edits.apply({ ...handOff, state: "PROG" }, { action: "reply", text: "x", resume: true, expect: "PROG", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a2"), /Only a TODO, LOOK or HOLD/);
+	await assert.rejects(edits.apply({ ...handOff, state: "WORK" }, { action: "reply", text: "x", resume: true, expect: "WORK", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a2"), /Only a TODO, LOOK or HOLD/);
 	await assert.rejects(edits.apply({ ...handOff, file: "projects/demo/gone.org" }, { action: "reply", text: "x", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a3"));
 	assert.equal(await readFile(file, "utf8"), before);
 	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"]);
@@ -331,12 +331,12 @@ test("a client edits a task by key, and the boards refresh at once", async (t) =
 	let exports = 0;
 	const boards = new Boards({ config: { ...config, org: { ...config.org, root: join(tmp.dir, "org") } }, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: async () => { exports++; return JSON.stringify(raw); } });
 	const applied: unknown[] = [];
-	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards, edits: { apply: async (task, edit, request) => { applied.push([task.key, edit, request.startsWith("board:")]); return edit.action === "reply" ? { text: "* LOOK Hand off\nid:t9\n", key: "id:t9", warning: "Reply saved, but not resumed: expected LOOK, found HOLD" } : { text: "* PROG Hand off\n", key: task.key }; } } });
+	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards, edits: { apply: async (task, edit, request) => { applied.push([task.key, edit, request.startsWith("board:")]); return edit.action === "reply" ? { text: "* LOOK Hand off\nid:t9\n", key: "id:t9", warning: "Reply saved, but not resumed: expected LOOK, found HOLD" } : { text: "* WORK Hand off\n", key: task.key }; } } });
 	const client = await Client.open(tmp.paths.socket);
 	t.after(() => client.close());
-	const reply = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "state", state: "PROG" } });
-	assert.deepEqual(reply.type === "task" ? [reply.key, reply.text] : reply, ["id:t1", "* PROG Hand off"]);
-	assert.deepEqual(applied, [["id:t1", { action: "state", state: "PROG" }, true]]);
+	const reply = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "state", state: "WORK" } });
+	assert.deepEqual(reply.type === "task" ? [reply.key, reply.text] : reply, ["id:t1", "* WORK Hand off"]);
+	assert.deepEqual(applied, [["id:t1", { action: "state", state: "WORK" }, true]]);
 	await until(async () => exports >= 2, 10_000);
 	// A reply saved without its resume, to a heading that gained an ID: the answer says both.
 	const saved = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "reply", text: "x", resume: true, expect: "LOOK" } });
@@ -564,12 +564,12 @@ test("a task's next edit waits for the agenda to be read again, so it sees what 
 	t.after(() => client.close());
 	await client.request({ op: "agenda", requestId: randomUUID() });
 	const started = Date.now();
-	const first = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "state", state: "PROG" } });
+	const first = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "state", state: "WORK" } });
 	assert.equal(first.type, "task");
 	assert.ok(Date.now() - started < 250, "answered before the agenda is read again");
 	const second = await client.request({ op: "task", requestId: randomUUID(), key: "id:t1", edit: { action: "state", state: "DONE" } });
 	assert.equal(second.type, "task");
-	assert.deepEqual(saw, ["TODO", "PROG"], "the second edit saw the first one's state");
+	assert.deepEqual(saw, ["TODO", "WORK"], "the second edit saw the first one's state");
 });
 
 test("a task with no HOST runs on its clanker's host, and an unnamed harness's reply goes to its session's", async (t) => {

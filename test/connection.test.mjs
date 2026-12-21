@@ -42,7 +42,7 @@ Item {
     when: windowShown
     function cleanup() { modal.close(); root.copied = ""; card.maxWidth = 400; card.content = {text:root.raw, language:"text", lines:null}; }
     function test_shared_contracts() {
-      compare(Board.nextStates("PROG"), ["TODO", "LOOK", "HOLD", "DONE"]);
+      compare(Board.nextStates("WORK"), ["TODO", "LOOK", "HOLD", "DONE"]);
       compare(Board.colours().aliases.antigravity, "agy");
       compare(Board.startsAt({ scheduled: "<2026-11-07 Sat 09:30>", scheduledAt: 1000 }, "2026-11-07", 1000), "now");
     }
@@ -1340,7 +1340,7 @@ import "ui"
 Item {
  id: root
  width: 1450; height: 940
- property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"PROG",title:"Check the release",project:"June",file:"example.org",path:[]}}})
+ property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"WORK",title:"Check the release",project:"June",file:"example.org",path:[]}}})
  property var agentsBoard: null
  property var replyAttach: null
  property var agentsView: null
@@ -1892,7 +1892,7 @@ Item {
     root.syncedTaskbar=null
     root.agendaBoard={tasks:{
       a:{key:"a",state:"TODO",title:"Alpha task",project:"June",file:"example.org",path:[]},
-      b:{key:"b",state:"PROG",title:"Beta task",project:"June",file:"example.org",path:[]},
+      b:{key:"b",state:"WORK",title:"Beta task",project:"June",file:"example.org",path:[]},
       c:{key:"c",state:"LOOK",title:"Gamma task",project:"June",file:"example.org",path:[]},
       d:{key:"d",state:"HOLD",title:"Delta task",project:"June",file:"example.org",path:[]},
       e:{key:"e",state:"AUTO",title:"Epsilon task",project:"June",file:"example.org",path:[]}

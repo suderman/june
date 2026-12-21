@@ -51,14 +51,14 @@ SCHEDULED: <2026-10-01 Thu +1w>
 * HOLD Plan
 EOF
 
-out=$(run todo "$tasks" "Fix the thing" prog)
-check "todo sets a state by title" line "$tasks" '^\* PROG Fix the thing :kit:$'
-check "todo prints the heading" has "$out" 'PROG Fix the thing'
+out=$(run todo "$tasks" "Fix the thing" work)
+check "todo sets a state by title" line "$tasks" '^\* WORK Fix the thing :kit:$'
+check "todo prints the heading" has "$out" 'WORK Fix the thing'
 
-sed -i 's/^\* PROG Fix the thing :kit:$/* PROG Fix the thing :kit:live:/' "$tasks"
+sed -i 's/^\* WORK Fix the thing :kit:$/* WORK Fix the thing :kit:live:/' "$tasks"
 run todo "$tasks" "Fix the thing" DONE >/dev/null
 check "DONE writes CLOSED" line "$tasks" '^CLOSED: \[20'
-check "leaving PROG drops :live:" line "$tasks" '^\* DONE Fix the thing :kit:$'
+check "leaving WORK drops :live:" line "$tasks" '^\* DONE Fix the thing :kit:$'
 
 run todo "$tasks" "Water plants" DONE >/dev/null
 check "DONE on a repeater advances it" line "$tasks" 'SCHEDULED: <2026-10-08 Thu +1w>'
@@ -67,7 +67,7 @@ check "the repeat is logged" line "$tasks" '^- State "DONE"       from "TODO"'
 
 run todo "$tasks" "Plan" AUTO --expect HOLD >/dev/null
 check "AUTO is available to Jon and June" line "$tasks" '^\* AUTO Plan$'
-out=$(run todo "$tasks" "Plan" PROG --expect HOLD)
+out=$(run todo "$tasks" "Plan" WORK --expect HOLD)
 check "a stale expected state is refused" has "$out" 'expected HOLD, found AUTO'
 check "a stale request leaves state alone" line "$tasks" '^\* AUTO Plan$'
 run todo "$tasks" "Plan" HOLD --expect AUTO >/dev/null
@@ -77,7 +77,7 @@ check "refusals leave the file" line "$tasks" '^\* HOLD Plan$'
 
 headlines="$HOME/org/headlines.org"
 cat >"$headlines" <<'EOF'
-* PROG Manual work
+* WORK Manual work
 :PROPERTIES:
 :REVIEW: yes
 :DEPLOY: no
@@ -96,8 +96,8 @@ check "manual headlines leave review policy alone" line "$headlines" '^:REVIEW: 
 check "manual headlines leave deploy policy alone" line "$headlines" '^:DEPLOY: *no$'
 check "manual headlines need no dispatch metadata or ID" lacks_line "$headlines" '^:\(DISPATCH_[^:]*\|JUNE_REQUEST\|HOST\|ID\):'
 before=$(<"$headlines")
-out=$(run todo "$headlines" "Manual work" LOOK --expect PROG --headline "New line.")
-check "a stale finish refuses before replacing the headline" has "$out" 'expected PROG, found HOLD'
+out=$(run todo "$headlines" "Manual work" LOOK --expect WORK --headline "New line.")
+check "a stale finish refuses before replacing the headline" has "$out" 'expected WORK, found HOLD'
 check "a stale finish leaves the entire task alone" test "$before" = "$(<"$headlines")"
 for bad in '' ' padded' 'padded ' $'two\nlines' $'two\rlines'; do
   out=$(run todo "$headlines" "Manual work" LOOK --report "$bad")
@@ -113,7 +113,7 @@ run todo "$headlines" "Manual work" HOLD >/dev/null
 check "a same-state finish without a headline logs a plain entry that ends the report" bash -c "sed -n '/^:LOGBOOK:/{n;p;}' '$headlines' | grep -Eq '^- State \"HOLD\" +from \"HOLD\" +\\[[^]]+\\]$'"
 
 repeat_headline="$HOME/org/repeat-headline.org"
-printf '* PROG Recheck\nSCHEDULED: <2026-10-14 Wed +1d>\n:PROPERTIES:\n:REPEAT_TO_STATE: AUTO\n:END:\n' >"$repeat_headline"
+printf '* WORK Recheck\nSCHEDULED: <2026-10-14 Wed +1d>\n:PROPERTIES:\n:REPEAT_TO_STATE: AUTO\n:END:\n' >"$repeat_headline"
 run todo "$repeat_headline" Recheck DONE --headline "Checked again. Nothing changed!" >/dev/null
 check "manual repeat keeps Org's AUTO behavior" line "$repeat_headline" '^\* AUTO Recheck$'
 check "a manual repeat's run is Org's own entry, with no report" bash -c "[[ \$(grep -c '^- State' '$repeat_headline') -eq 1 ]] && ! grep -q 'HEADLINE\\|Checked again' '$repeat_headline'"
@@ -193,9 +193,9 @@ check "a new stale resume is refused" has "$out" 'expected HOLD, found LOOK'
 check "stale resume writes no metadata or note" test "$before" = "$(<"$resume")"
 run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect LOOK --request inst:2 --host kit --note 'Jon asked for another pass.' >/dev/null
 check "LOOK can resume again" line "$resume" '^\* AUTO Answer the question'
-run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' PROG >/dev/null
-out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect PROG --request inst:3 --host kit --note 'Jon asked.')
-check "June resume refuses PROG" has "$out" 'resuming needs'
+run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' WORK >/dev/null
+out=$(run todo "$resume" 'id:12345678-abcd-abcd-abcd-123456789abc' AUTO --expect WORK --request inst:3 --host kit --note 'Jon asked.')
+check "June resume refuses WORK" has "$out" 'resuming needs'
 run todo "$tasks" Plan TODO >/dev/null
 out=$(run todo "$tasks" Plan AUTO --expect TODO --request inst:4 --host kit --note 'Jon asked to start Plan.')
 check "TODO resume creates a missing ID" has "$out" '"id":"[0-9a-f-]*"'
@@ -302,10 +302,10 @@ check "a task without an ID gets one and its prerequisite" line "$deps" '^:DEPEN
 check "and reports its new ID" has "$out" '"id":"[0-9a-f-]\{36\}"'
 unset ORG_DISPATCH_ROOT
 
-out=$(run todo "$tasks" "Twin" PROG)
+out=$(run todo "$tasks" "Twin" WORK)
 check "a duplicate title is refused" has "$out" '2 headings'
-run todo "$tasks" "id:twin-two" PROG >/dev/null
-check "id: picks one" line "$tasks" '^\* PROG Twin$'
+run todo "$tasks" "id:twin-two" WORK >/dev/null
+check "id: picks one" line "$tasks" '^\* WORK Twin$'
 
 seasons="$HOME/org/seasons.org"
 cat >"$seasons" <<'EOF'
@@ -404,8 +404,8 @@ printf '* TODO Waiting\n' >"$waiting"
 flock "$XDG_RUNTIME_DIR/org-dispatch.lock" sleep 2 &
 holder=$!
 sleep 0.3
-check "a held lock refuses at once without ORG_EDIT_WAIT" has "$(run todo "$waiting" Waiting PROG)" 'busy'
-check "ORG_EDIT_WAIT waits for the lock instead" has "$(ORG_EDIT_WAIT=10 run todo "$waiting" Waiting PROG)" '^\* PROG Waiting'
+check "a held lock refuses at once without ORG_EDIT_WAIT" has "$(run todo "$waiting" Waiting WORK)" 'busy'
+check "ORG_EDIT_WAIT waits for the lock instead" has "$(ORG_EDIT_WAIT=10 run todo "$waiting" Waiting WORK)" '^\* WORK Waiting'
 wait "$holder"
 check "asana.org is refused" has "$(run todo "$HOME/org/feeds/asana.org" Plan DONE)" 'rebuilt by another program'
 check "asana.org takes the user's protected DONE" has "$(run todo "$HOME/org/feeds/asana.org" Plan DONE --protected)" '^\* DONE Plan'
@@ -607,7 +607,7 @@ SCHEDULED: <2026-12-09 Wed>
 :END:
 Body.
 * TODO Running :kit:
-* PROG Busy
+* WORK Busy
 EOF
 run todo "$plain_file" id:plain-1 TODO --expect NONE >/dev/null
 check "a plain heading takes a state with --expect NONE" line "$plain_file" '^\* TODO Winter reading list :books:$'
@@ -615,10 +615,10 @@ check "a stale --expect NONE is refused" has "$(run todo "$plain_file" id:plain-
 run todo "$plain_file" id:plain-1 NONE --expect TODO >/dev/null
 check "NONE removes the keyword and keeps tags, planning and body" bash -c "grep -q '^\* Winter reading list :books:$' '$plain_file' && grep -q '^SCHEDULED: <2026-12-09 Wed>$' '$plain_file' && grep -q '^Body\.$' '$plain_file'"
 check "a move to no state needs --expect" has "$(run todo "$plain_file" Running NONE)" "needs --expect"
-check "PROG does not go to no state" has "$(run todo "$plain_file" Busy NONE --expect PROG)" "only TODO, HOLD, DONE go to or from no state"
+check "WORK does not go to no state" has "$(run todo "$plain_file" Busy NONE --expect WORK)" "only TODO, HOLD, DONE go to or from no state"
 check "no state does not go to AUTO" has "$(run todo "$plain_file" id:plain-1 AUTO --expect NONE --request r --host kit --note x)" "takes only --expect"
-check "no state does not go to PROG" has "$(run todo "$plain_file" id:plain-1 PROG --expect NONE)" "only TODO, HOLD, DONE"
-check "refused moves leave the running heading" line "$plain_file" '^\* PROG Busy$'
+check "no state does not go to WORK" has "$(run todo "$plain_file" id:plain-1 WORK --expect NONE)" "only TODO, HOLD, DONE"
+check "refused moves leave the running heading" line "$plain_file" '^\* WORK Busy$'
 
 # Checkboxes: one item by its line in the subtree as read, refused when the heading changed since.
 box_file="$HOME/org/boxes.org"
@@ -658,30 +658,30 @@ check "checkbox refuses unknown fields" has "$(run checkbox "$box_file" id:boxes
 check "checkbox refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run checkbox "$box_file" id:boxes-1 "{\"revision\":\"$rev\",\"line\":5,\"text\":\"Skates\",\"checked\":true}")" "not a coding worker"
 check "checkbox keeps the next heading" line "$box_file" '^\* TODO Next$'
 check "checkbox releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
-# June's :live: tag: on a PROG task an agent session holds, off when it ends or the task leaves PROG.
+# June's :live: tag: on a WORK task an agent session holds, off when it ends or the task leaves WORK.
 live_file="$HOME/org/live.org"
 cat >"$live_file" <<'EOF'
-* PROG Build the floor :june:
+* WORK Build the floor :june:
 :PROPERTIES:
 :ID:       live-1
 :END:
 * TODO Buy gifts
 EOF
 run live "$live_file" id:live-1 on >/dev/null
-check "live tags a PROG task, one space before its tags" line "$live_file" '^\* PROG Build the floor :june:live:$'
+check "live tags a WORK task, one space before its tags" line "$live_file" '^\* WORK Build the floor :june:live:$'
 cp "$live_file" "$fixture/live-once"
 run live "$live_file" id:live-1 on >/dev/null
 check "a tag already on writes nothing" cmp -s "$live_file" "$fixture/live-once"
-check "live refuses a task not in PROG" has "$(run live "$live_file" "Buy gifts" on)" "only a PROG task is live"
+check "live refuses a task not in WORK" has "$(run live "$live_file" "Buy gifts" on)" "only a WORK task is live"
 check "live refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run live "$live_file" id:live-1 off)" "not a coding worker"
 check "live refuses another word" has "$(run live "$live_file" id:live-1 maybe)" "on or off"
 run live "$live_file" id:live-1 off >/dev/null
-check "live comes off and keeps the other tags" line "$live_file" '^\* PROG Build the floor :june:$'
+check "live comes off and keeps the other tags" line "$live_file" '^\* WORK Build the floor :june:$'
 run live "$live_file" id:live-1 on >/dev/null
-run todo "$live_file" id:live-1 LOOK --expect PROG >/dev/null
-check "leaving PROG takes live off" line "$live_file" '^\* LOOK Build the floor :june:$'
+run todo "$live_file" id:live-1 LOOK --expect WORK >/dev/null
+check "leaving WORK takes live off" line "$live_file" '^\* LOOK Build the floor :june:$'
 
-# PROG while an agent is at a task, and back as it was when its turn ends, with nothing logged.
+# WORK while an agent is at a task, and back as it was when its turn ends, with nothing logged.
 cat >"$live_file" <<'EOF'
 * LOOK Build the floor :june:
 :PROPERTIES:
@@ -689,7 +689,7 @@ cat >"$live_file" <<'EOF'
 :ASKED:    [2026-12-14 Mon 13:48]
 :END:
 :LOGBOOK:
-- State "LOOK"       from "PROG"       [2026-12-14 Mon 13:48] \\
+- State "LOOK"       from "WORK"       [2026-12-14 Mon 13:48] \\
   The floor is up.
 :END:
 * DONE Buy gifts
@@ -704,7 +704,7 @@ cp "$live_file" "$fixture/live-before"
 run live "$live_file" id:live-1 rest >/dev/null
 check "a task June did not move is left as it is" cmp -s "$live_file" "$fixture/live-before"
 run live "$live_file" id:live-1 working >/dev/null
-check "an agent at work puts its task in PROG" line "$live_file" '^\* PROG Build the floor :june:live:$'
+check "an agent at work puts its task in WORK" line "$live_file" '^\* WORK Build the floor :june:live:$'
 check "the state it had is kept, with its question" line "$live_file" '^:LIVE_FROM: *LOOK \[2026-12-14 Mon 13:48\]$'
 check "the move is not logged" [ "$(grep -c '^- State' "$live_file")" = 1 ]
 run live "$live_file" id:live-1 rest >/dev/null
@@ -712,19 +712,19 @@ check "its turn over, it is as it was" cmp -s "$live_file" "$fixture/live-before
 check "a DONE task is left to the user" has "$(run live "$live_file" "Buy gifts" working)" "only a TODO, LOOK or HOLD"
 check "a stale follow-up cannot claim an open task" has "$(run live "$live_file" id:live-1 reopen)" "only a DONE"
 run live "$live_file" "Buy gifts" reopen >/dev/null
-check "a follow-up temporarily reopens DONE" line "$live_file" '^\* PROG Buy gifts :live:$'
+check "a follow-up temporarily reopens DONE" line "$live_file" '^\* WORK Buy gifts :live:$'
 check "the old closure waits for the turn to finish" lacks_line "$live_file" '^CLOSED:'
 run live "$live_file" "Buy gifts" rest >/dev/null
 check "a reply alone preserves the original closure" cmp -s "$live_file" "$fixture/live-before"
 check "a task under review keeps its state" has "$(run live "$live_file" id:live-3 working)" "under review"
 check "working refuses a coding worker" has "$(HC_TERMINAL_ID=t9 CLAUDECODE=1 run live "$live_file" id:live-1 working)" "not a coding worker"
 run live "$live_file" id:live-1 working >/dev/null
-run todo "$live_file" id:live-1 HOLD --expect PROG --headline "Waits on the paint." >/dev/null
+run todo "$live_file" id:live-1 HOLD --expect WORK --headline "Waits on the paint." >/dev/null
 check "a state the agent set settles it" lacks_line "$live_file" "LIVE_FROM"
 run live "$live_file" id:live-1 working >/dev/null
-run todo "$live_file" id:live-1 PROG >/dev/null
+run todo "$live_file" id:live-1 WORK >/dev/null
 run live "$live_file" id:live-1 rest >/dev/null
-check "an agent's own PROG stays" line "$live_file" '^\* PROG Build the floor :june:live:$'
+check "an agent's own WORK stays" line "$live_file" '^\* WORK Build the floor :june:live:$'
 check "live releases its lock" flock -n "$XDG_RUNTIME_DIR/org-dispatch.lock" true
 
 # Null's round 1 cases: a multiline item, a description item, a parent over
@@ -825,12 +825,12 @@ cat >>"$live_file" <<'EOF'
 :ID:       trash-1
 :END:
 ** HOLD Its step
-* PROG Running work :live:
+* WORK Running work :live:
 :PROPERTIES:
 :ID:       trash-2
 :END:
 * Holder
-** PROG Running child :live:
+** WORK Running child :live:
 EOF
 cp "$live_file" "$fixture/trash-before"
 out=$(run trash "$live_file" id:trash-2)
@@ -881,8 +881,8 @@ cat >"$rot/archive.org" <<EOF
 :ARCHIVE_ID: rot-9
 :ARCHIVE_FILE: $rot/rot.org
 :END:
-- State "LOOK" from "PROG" [2026-11-03 Tue 10:00]
-- State "PROG" from "AUTO" [2026-10-02 Fri 10:00]
+- State "LOOK" from "WORK" [2026-11-03 Tue 10:00]
+- State "WORK" from "AUTO" [2026-10-02 Fri 10:00]
 * DONE November one
 :PROPERTIES:
 :ID:       rot-2
@@ -957,7 +957,7 @@ check "org-edit and org-author byte-compile without code warnings" test -z "$com
 
 # session: herdr-link stamps the calling agent's link; org-edit records it in the heading's :SESSIONS: drawer once.
 session_file="$HOME/org/session.org"
-printf '* PROG Linked work\n:PROPERTIES:\n:ID: linked-1\n:END:\nBody.\n** Notes\nKept.\n' >"$session_file"
+printf '* WORK Linked work\n:PROPERTIES:\n:ID: linked-1\n:END:\nBody.\n** Notes\nKept.\n' >"$session_file"
 mkdir -p "$fixture/stamp"
 printf '#!/bin/sh\n[ "$1" = stamp ] || exit 9\nprintf "[[herdr:kit/claude:cccccccc-cccc-cccc-cccc-cccccccccccc@t5][claude@kit/2026-12-14T1730%%s]]\\n" "${2:+#$2}"\n' >"$fixture/stamp/herdr-link"
 chmod +x "$fixture/stamp/herdr-link"
@@ -984,33 +984,33 @@ todo_link_file="$HOME/org/todo-link.org"
 printf '* TODO Forgot to link\n:PROPERTIES:\n:ID: forgot-1\n:END:\nBody.\n' >"$todo_link_file"
 printf '#!/bin/sh\n[ "$1" = stamp ] || exit 9\nprintf "[[herdr:kit/claude:dddddddd-dddd-dddd-dddd-dddddddddddd@t7][claude@kit/2026-12-18T1300]]\\n"\n' >"$fixture/stamp/herdr-link"
 chmod +x "$fixture/stamp/herdr-link"
-out=$(PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" "Forgot to link" PROG)
-check "todo outside an hc terminal changes the state" has "$out" "^\* PROG Forgot to link"
+out=$(PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" "Forgot to link" WORK)
+check "todo outside an hc terminal changes the state" has "$out" "^\* WORK Forgot to link"
 check "and links nothing" lacks_line "$todo_link_file" ":SESSIONS:"
 out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Done with it")
 check "todo from an agent's terminal prints only the heading" test "$(wc -l <<<"$out")" = 1
 check "and records the session in the drawer" grep -Pzq ':SESSIONS:\n- \[\[herdr:kit/claude:d{8}-d{4}-d{4}-d{4}-d{12}@t7\]\[claude@kit/2026-12-18T1300\]\]\n:END:' "$todo_link_file"
-HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG >/dev/null
+HC_TERMINAL_ID=t7 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 WORK >/dev/null
 check "a second change lists the session once" test "$(grep -c dddddddd "$todo_link_file")" = 1
 printf '#!/bin/sh\necho "herdr-link: no agent session in this terminal" >&2; exit 1\n' >"$fixture/stamp/herdr-link"
 out=$(HC_TERMINAL_ID=t8 CLAUDECODE=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Back")
 check "todo without an agent session still changes the state, quietly" test "$out" = "* LOOK Forgot to link"
-out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 ORG_EDIT_NO_SESSION=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
-check "ORG_EDIT_NO_SESSION skips the link" has "$out" "^\* PROG Forgot to link"
+out=$(HC_TERMINAL_ID=t7 CLAUDECODE=1 ORG_EDIT_NO_SESSION=1 PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 WORK)
+check "ORG_EDIT_NO_SESSION skips the link" has "$out" "^\* WORK Forgot to link"
 
 # Edited over ssh, the agent's terminal is on the other host: the link it stamped there comes in ORG_EDIT_SESSION.
 passed='[[herdr:kit/claude:eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee@t5s][claude@kit/2026-12-19T0700]]'
 out=$(SSH_CONNECTION="10.0.0.2 5 10.0.0.1 22" ORG_EDIT_SESSION="$passed" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Over ssh")
 check "todo over ssh with a passed link prints only the heading" test "$out" = "* LOOK Forgot to link"
 check "and records that link" grep -q '^- \[\[herdr:kit/claude:eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee@t5s\]' "$todo_link_file"
-out=$(SSH_CONNECTION="10.0.0.2 5 10.0.0.1 22" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 PROG)
-check "todo over ssh without one still changes the state" has "$out" "^\* PROG Forgot to link"
+out=$(SSH_CONNECTION="10.0.0.2 5 10.0.0.1 22" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 WORK)
+check "todo over ssh without one still changes the state" has "$out" "^\* WORK Forgot to link"
 check "and says the session went unlinked" has "$out" "no session linked: not in an hc terminal"
 out=$(ORG_EDIT_SESSION="claude@kit" PATH="$fixture/stamp:$PATH" run todo "$todo_link_file" id:forgot-1 LOOK --headline "Typo")
 check "a passed link that is no herdr link is refused" has "$out" "ORG_EDIT_SESSION is not a herdr link"
 check "and the state still changes" has "$out" "^\* LOOK Forgot to link"
 check "and nothing is recorded for it" lacks_line "$todo_link_file" "claude@kit\]"
-printf '* PROG Linked from afar\n:PROPERTIES:\n:ID: afar-1\n:END:\n' >"$HOME/org/afar.org"
+printf '* WORK Linked from afar\n:PROPERTIES:\n:ID: afar-1\n:END:\n' >"$HOME/org/afar.org"
 out=$(ORG_EDIT_SESSION="$passed" PATH="$fixture/nothing:$PATH" run session "$HOME/org/afar.org" id:afar-1)
 check "session records a passed link without stamping" has "$out" "^\[\[herdr:kit/claude:eeeeeeee"
 check "into the drawer" grep -q '^- \[\[herdr:kit/claude:eeeeeeee' "$HOME/org/afar.org"
@@ -1019,7 +1019,7 @@ check "session refuses a passed link that is no herdr link" has "$out" "ORG_EDIT
 
 # EVAL, the old word, is read as LOOK, in a heading, a report and an argument, and never written.
 alias_file="$HOME/org/alias.org"
-printf '* EVAL Other word\n:PROPERTIES:\n:ID: alias-1\n:ASKED: [2026-12-18 Fri 09:00]\n:END:\n:LOGBOOK:\n- State "EVAL"       from "PROG"       [2026-12-18 Fri 09:00] \\\\\n  Ready to read\n:END:\n* TODO Next one\n' >"$alias_file"
+printf '* EVAL Other word\n:PROPERTIES:\n:ID: alias-1\n:ASKED: [2026-12-18 Fri 09:00]\n:END:\n:LOGBOOK:\n- State "EVAL"       from "WORK"       [2026-12-18 Fri 09:00] \\\\\n  Ready to read\n:END:\n* TODO Next one\n' >"$alias_file"
 out=$(run todo "$alias_file" "Other word" HOLD --expect LOOK)
 check "an EVAL heading meets --expect LOOK" has "$out" '^\* HOLD Other word'
 check "leaving it clears ASKED" lacks_line "$alias_file" ":ASKED:"

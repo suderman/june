@@ -110,7 +110,7 @@ export function createWatch(options: {
 		let signal = task.state ?? "none";
 		if (task.asked && (signal === "LOOK" || signal === "HOLD")) signal = "asks";
 		else if (signal === "LOOK" && underAgentReview(task)) signal = "reviewing";
-		if (signal === "PROG" && run.status !== "finished" && run.terminal) {
+		if (signal === "WORK" && run.status !== "finished" && run.terminal) {
 			const status = await options.herdr.status(host, run.terminal).catch(() => undefined);
 			if (status === "blocked") signal = "blocked";
 		}
@@ -199,7 +199,7 @@ export function createWatch(options: {
 						if (NEWS.has(seen.signal)) ledger.pending[key] = seen;
 						else delete ledger.pending[key];
 					}
-					// org-dispatch drops a run's record once its task leaves PROG, often between two looks; a run whose
+					// org-dispatch drops a run's record once its task leaves WORK, often between two looks; a run whose
 					// record is gone gets one last look at its Org state before it is forgotten.
 					for (const [key, last] of Object.entries(ledger.runs)) {
 						if (first || live.has(key) || !key.startsWith(`${host}:`) || SETTLED.has(last.signal)) continue;

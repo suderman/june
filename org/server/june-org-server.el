@@ -4,7 +4,7 @@
 ;; spends most of its time starting Emacs, loading Org and reading every agenda file again. It reads one request a line
 ;; on stdin and answers one line on stdout, both base64 of UTF-8 JSON so no locale or newline can break the framing:
 ;;
-;;   {"id": 1, "op": "edit", "args": ["todo", FILE, HEADING, "PROG", "--expect", "TODO"]}
+;;   {"id": 1, "op": "edit", "args": ["todo", FILE, HEADING, "WORK", "--expect", "TODO"]}
 ;;   {"id": 2, "op": "agenda", "args": [LIST-FILE]}
 ;;   {"id": 3, "op": "ping"}
 ;;

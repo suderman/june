@@ -17,7 +17,7 @@ const PROJECT = `#+TITLE: Portal
 Repositories:
 - portal: [[file:~/src/studio/portal/][local]]
 
-* PROG Existing thread
+* WORK Existing thread
 Body.
 `;
 
@@ -73,7 +73,7 @@ test("a queued task is a new first heading with its agent and host in the drawer
 	assert.equal(text.match(/^\* AUTO /gm)?.length, 1);
 	assert.match(
 		text,
-		/Repositories:\n- portal: \[\[file:~\/src\/studio\/portal\/\]\[local\]\]\n\n\* AUTO Investigate the flaky login test\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\nJune queued this because Alex asked for it.\n\n\*\* Scope\nFind why login fails one run in ten.\n\n\* PROG Existing thread\n/,
+		/Repositories:\n- portal: \[\[file:~\/src\/studio\/portal\/\]\[local\]\]\n\n\* AUTO Investigate the flaky login test\n:PROPERTIES:\n:ID: [0-9a-f-]{36}\n:AGENT: pi\n:HOST: kit\n:JUNE_REQUEST: inst:7\n:END:\nJune queued this because Alex asked for it.\n\n\*\* Scope\nFind why login fails one run in ten.\n\n\* WORK Existing thread\n/,
 	);
 });
 
@@ -170,9 +170,9 @@ test("queue renders its scheduling and approval metadata in dispatcher layout", 
 	const f = await fixture();
 	t.after(f.cleanup);
 	const queued = await f.dispatch.queue({ ...request, body: "Body.", review: "agent", shareDir: true, agent: "claude", scheduled: "2036-01-01 06:00" });
-	assert.equal(await readFile(f.project, "utf8"), PROJECT.replace("* PROG", (
+	assert.equal(await readFile(f.project, "utf8"), PROJECT.replace("* WORK", (
 		`* AUTO ${request.title}\nSCHEDULED: <2036-01-01 Tue 06:00>\n:PROPERTIES:\n:ID: ${queued.id}\n:AGENT: claude\n` +
-		":HOST: kit\n:JUNE_REQUEST: inst:7\n:SHARE_DIR: yes\n:REVIEW: agent\n:END:\nBody.\n\n* PROG"
+		":HOST: kit\n:JUNE_REQUEST: inst:7\n:SHARE_DIR: yes\n:REVIEW: agent\n:END:\nBody.\n\n* WORK"
 	)));
 });
 test("queueing refuses files and requests the dispatcher should not get", async (t) => {
@@ -253,7 +253,7 @@ test("an undiscovered new record stays empty and can be retried after agenda ref
 test("resume uses the shared org-edit command with an expected state and request key", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await writeFile(f.project, PROJECT.replace("* PROG Existing thread", "* HOLD Existing thread"));
+	await writeFile(f.project, PROJECT.replace("* WORK Existing thread", "* HOLD Existing thread"));
 	const herdr = new Herdr(f.config.herdr, async () => "{}");
 	const result = await f.dispatch.resume({ file: request.file, heading: "Existing thread", expected: "HOLD", host: "kit", note: "Alex chose option A.", key: "inst:8" }, herdr);
 	assert.equal(result.id, "resume123");
@@ -329,7 +329,7 @@ test("completion closes only June-created LOOK tasks, refuses stale states, and 
 	assert.equal((await dispatch.complete(request.file, `id:${queued.id}`)).written, false);
 	assert.equal(calls.length, 1, "replay makes no second edit");
 	assert.equal(await readFile(f.project, "utf8"), done);
-	for (const state of ["PROG", "HOLD", "TODO"]) {
+	for (const state of ["WORK", "HOLD", "TODO"]) {
 		await writeFile(f.project, original.replace("* AUTO Investigate", `* ${state} Investigate`));
 		await assert.rejects(dispatch.complete(request.file, request.title), /Expected LOOK/);
 	}
@@ -442,7 +442,7 @@ test("completion through installed org-edit writes CLOSED and refuses a concurre
 	const done = await readFile(f.project, "utf8");
 	assert.match(done, /^\* DONE Investigate.+\nCLOSED: \[.+\]/m);
 	assert.match(done, /Queued by June: Alex asked\./);
-	assert.match(done, /\* PROG Existing thread\nBody\./);
+	assert.match(done, /\* WORK Existing thread\nBody\./);
 	assert.equal((await dispatch.complete(request.file, request.title)).written, false);
 	assert.equal(await readFile(f.project, "utf8"), done);
 	await writeFile(f.project, evalText);
@@ -489,7 +489,7 @@ test("org-dispatch itself sees the task June wrote", { skip: !hasDispatcher && "
 	assert.match(written, new RegExp(`^\\* AUTO Wait for the future\\nSCHEDULED: <${next} [A-Z][a-z]{2} 06:00>\\n:PROPERTIES:\\n:ID: [0-9a-f-]{36}\\n:AGENT: claude\\n`, "m"));
 	await assert.rejects(actual.queue({ ...request, title: "Nonexistent day", body, key: "inst:32", scheduled: "2027-02-30 06:00" }), /2027-02-30/);
 	assert.doesNotMatch(await readFile(f.project, "utf8"), /Nonexistent day/);
-	await writeFile(f.project, written.replace("* PROG Existing", "* AUTO Due already\nSCHEDULED: <2000-01-01 Sat 06:00>\n:PROPERTIES:\n:JUNE_REQUEST: inst:31\n:SHARE_DIR: yes\n:END:\n\n* PROG Existing"));
+	await writeFile(f.project, written.replace("* WORK Existing", "* AUTO Due already\nSCHEDULED: <2000-01-01 Sat 06:00>\n:PROPERTIES:\n:JUNE_REQUEST: inst:31\n:SHARE_DIR: yes\n:END:\n\n* WORK Existing"));
 	const held = execFileSync("org-dispatch", ["scan"], options);
 	assert.doesNotMatch(held, /^Wait for the future\t/m, "a future SCHEDULED holds June's task");
 	assert.match(held, /^Due already\t.*\tnew$/m, "once its time has passed, June's task launches without settling");
@@ -615,7 +615,7 @@ test("removal refuses active linked workers and malformed requests before org-ed
 		const busy = { agents: async () => [{ status, session: "01a1176c-3aa6-7717-a4c6-eaa0aa0a0833" }] } as unknown as Herdr;
 		await assert.rejects(f.dispatch.removeDependencies({ ...removal, revision }, busy), /active agent/);
 	}
-	for (const invalid of [{ remove: [] }, { remove: ["drop"] }, { heading: "Existing thread" }, { expected: "PROG" }, { note: "" }, { note: "a\nb" }])
+	for (const invalid of [{ remove: [] }, { remove: ["drop"] }, { heading: "Existing thread" }, { expected: "WORK" }, { note: "" }, { note: "a\nb" }])
 		await assert.rejects(f.dispatch.removeDependencies({ ...removal, revision, ...invalid } as Parameters<Dispatch["removeDependencies"]>[0], idleHerdr));
 	await assert.rejects(f.dispatch.removeDependencies({ ...removal, file: "feeds/asana.org", revision }, idleHerdr), /does not write feeds\/asana/);
 	assert.equal(f.runs.length, 0);
@@ -1017,7 +1017,7 @@ test("June-created TODO ownership survives real resume, repeated runs and comple
 	const before = await readFile(f.project, "utf8");
 	assert.equal((await writes.addTask({ file: task.file, title: "Existing thread" })).written, false);
 	assert.equal(await readFile(f.project, "utf8"), before, "a reused task is left as it was");
-	f.run(["org-edit", "todo", f.project, "Existing thread", "HOLD", "--expect", "PROG"]);
+	f.run(["org-edit", "todo", f.project, "Existing thread", "HOLD", "--expect", "WORK"]);
 	await f.dispatch.resume({ ...resume, heading: "Existing thread", expected: "HOLD", key: "inst:alex" }, idleHerdr);
 	f.run(["org-edit", "todo", f.project, "Existing thread", "LOOK", "--expect", "AUTO"]);
 	const mine = new Dispatch(org, f.config, async (argv) => f.run(argv), undefined, undefined, new CreatedTasks(database));
@@ -1116,7 +1116,7 @@ test("reschedule changes only the queued start and records the correction; repla
 	const delayed = await readFile(f.project, "utf8");
 	assert.equal((await f.dispatch.reschedule(input)).written, false, "an older request replays without undoing a newer one");
 	assert.equal(await readFile(f.project, "utf8"), delayed);
-	const progressed = delayed.replace("* AUTO ", "* PROG ");
+	const progressed = delayed.replace("* AUTO ", "* WORK ");
 	await writeFile(f.project, progressed);
 	assert.equal((await f.dispatch.reschedule({ ...input, key: "inst:reschedule2", scheduled: "2036-11-20 13:00" })).written, false);
 	assert.equal(await readFile(f.project, "utf8"), progressed);
@@ -1153,7 +1153,7 @@ test("reschedule refuses unsafe states and dates without writing, even when a cl
 	const original = scheduledTask();
 	const move = async (scheduled = reschedule.scheduled) => f.dispatch.reschedule({ ...reschedule, scheduled, revision: await f.revision() });
 	for (const [text, error] of [
-		[original.replace("* AUTO ", "* PROG "), /only an AUTO task/],
+		[original.replace("* AUTO ", "* WORK "), /only an AUTO task/],
 		[original.replace("* AUTO ", "* HOLD "), /only an AUTO task/],
 		[original.replace(":HOST: kit", ":HOST: cog"), /dispatcher host/],
 		[original.replace("23:38>", "23:38 +1w>"), /existing SCHEDULED/],
@@ -1195,7 +1195,7 @@ esac
 `, { mode: 0o755 });
 	await assert.rejects(move(), /worker t1 is working/);
 	assert.equal(await readFile(f.project, "utf8"), original);
-	const claimed = original.replace("* AUTO ", "* PROG ");
+	const claimed = original.replace("* AUTO ", "* WORK ");
 	const race = new Dispatch(new Org(f.root), f.config, async (argv) => { await writeFile(f.project, claimed); return f.run(argv); });
 	await assert.rejects(race.reschedule({ ...reschedule, revision }), /only an AUTO task|revision changed/);
 	assert.equal(await readFile(f.project, "utf8"), claimed);
@@ -1292,7 +1292,7 @@ test("reassign changes only who runs a queued task: a future one cannot launch e
 
 	await assert.rejects(f.move({ key: "inst:reassign2", revision: "0".repeat(64) }), /revision changed/);
 	assert.equal(await readFile(f.project, "utf8"), changed);
-	const progressed = changed.replace("* AUTO ", "* PROG ");
+	const progressed = changed.replace("* AUTO ", "* WORK ");
 	await writeFile(f.project, progressed);
 	assert.equal((await f.dispatch.reassign({ ...reassign, revision: "f".repeat(64) })).written, false, "a replay after the claim writes nothing");
 	assert.equal(await readFile(f.project, "utf8"), progressed);
@@ -1331,7 +1331,7 @@ test("reassign refuses claimed, active, remote, stale and unknown cases without 
 	t.after(f.cleanup);
 	const original = scheduledTask();
 	for (const [text, error, extra] of [
-		[original.replace("* AUTO ", "* PROG "), /only an AUTO task/, {}],
+		[original.replace("* AUTO ", "* WORK "), /only an AUTO task/, {}],
 		[original.replace("* AUTO ", "* HOLD "), /only an AUTO task/, {}],
 		[original.replace("* AUTO ", "* LOOK "), /only an AUTO task/, {}],
 		[original.replace(":ID: keep", ":ID: resume123"), /unique task ID/, {}],
@@ -1369,7 +1369,7 @@ esac
 `, { mode: 0o755 });
 	await assert.rejects(f.move(), /worker t1 is working/);
 	assert.equal(await readFile(f.project, "utf8"), original);
-	const claimed = original.replace("* AUTO ", "* PROG ");
+	const claimed = original.replace("* AUTO ", "* WORK ");
 	const race = new Dispatch(new Org(f.root), f.config, async (argv) => { await writeFile(f.project, claimed); return f.run(argv); });
 	await assert.rejects(race.reassign({ ...reassign, agents: ["pi"], revision }), /only an AUTO task|revision changed/);
 	assert.equal(await readFile(f.project, "utf8"), claimed);
@@ -1409,7 +1409,7 @@ test("real removal refuses stale or unsafe tasks and repairs only explicitly sel
 	const f = await removalFixture();
 	t.after(f.cleanup);
 	for (const [text, error] of [
-		[removableTask("PROG"), /expected AUTO, found PROG/],
+		[removableTask("WORK"), /expected AUTO, found WORK/],
 		[removableTask("DONE"), /expected AUTO, found DONE/],
 		[removableTask().replace(":HOST: kit", ":HOST: cog"), /dispatcher host/],
 		[removableTask(), /edge id:absent is absent/],
@@ -1477,7 +1477,7 @@ esac
 test("real stop parks first, interrupts only its own worker, blocks late todo writes, and reassigns", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
 	t.after(f.cleanup);
-	await writeFile(f.project, removableTask("PROG").replace(":AGENT: pi", ":AGENT: claude").replace("herdr:kit/pi:", "herdr:kit/claude:"));
+	await writeFile(f.project, removableTask("WORK").replace(":AGENT: pi", ":AGENT: claude").replace("herdr:kit/pi:", "herdr:kit/claude:"));
 	const stateDir = join(f.dir, "state/org-dispatch");
 	await mkdir(stateDir, { recursive: true });
 	const stateFile = join(stateDir, "resume123.json");
@@ -1517,7 +1517,7 @@ esac
 	assert.ok(parked.includes("Keep this scope. Wait for Drop before making art."));
 	assert.ok(parked.includes("- Jon [2026-11-07 Sat 22:00] Wait for Drop.\n- Agent [2026-11-07 Sat 22:01] Paused for Drop."));
 	assert.equal(JSON.parse(await readFile(stateFile, "utf8")).status, "stopped");
-	for (const state of ["LOOK", "HOLD", "DONE", "TODO", "PROG", "AUTO"]) {
+	for (const state of ["LOOK", "HOLD", "DONE", "TODO", "WORK", "AUTO"]) {
 		assert.throws(() => execFileSync("bash", [fileURLToPath(new URL("../org/edit/org-edit", import.meta.url)), "todo", f.project, stopping.heading, state], {
 			...f.options, env: { ...f.options.env, HC_TERMINAL_ID: "t1", CLAUDECODE: "1" },
 		}), /task stop is pending or completed/);
@@ -1566,7 +1566,7 @@ test("resume refuses a note that hands the task to another clanker without passi
 		f.runs.push([...argv]);
 		return JSON.stringify({ id: "resume123", title: "Existing thread", host: "kit", written: true });
 	});
-	await writeFile(f.project, PROJECT.replace("* PROG Existing thread", "* LOOK Existing thread\n:PROPERTIES:\n:AGENT: pax\n:END:"));
+	await writeFile(f.project, PROJECT.replace("* WORK Existing thread", "* LOOK Existing thread\n:PROPERTIES:\n:AGENT: pax\n:END:"));
 	const herdr = new Herdr(f.config.herdr, async () => "{}");
 	const resume = { file: request.file, heading: "Existing thread", expected: "LOOK" as const, host: "kit" };
 	const before = f.runs.length;

@@ -152,7 +152,7 @@ test("a place is titled by what it shows most closely", () => {
 	assert.deepEqual(t(at("agents", { floor: "crew", floorSheet: "clanker:pax" })), ["pax", "floor · clanker"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "host:kit" })), ["kit", "floor · host"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "task:id:a" }), { floorTask: "Fix the build" }), ["Fix the build", "floor · activity"]);
-	assert.deepEqual(t(at("projects", { desk: "tasks", deskState: "PROG" })), ["Desk", "tasks · PROG"]);
+	assert.deepEqual(t(at("projects", { desk: "tasks", deskState: "WORK" })), ["Desk", "tasks · WORK"]);
 	assert.deepEqual(t(at("projects", { deskDay: "2" })), ["Desk", "agenda · +2 days"]);
 	assert.deepEqual(t(at("projects", { desk: "tasks", deskSheet: "id:b" }), { deskTask: "Write docs" }), ["Write docs", "desk · tasks"]);
 	assert.deepEqual(t(at("terminal", { terminal: "{}" }), { terminal: "pax (kit)" }), ["pax (kit)", "terminal"]);

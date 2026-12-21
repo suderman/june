@@ -69,7 +69,7 @@
            (setenv "CLAUDECODE" nil)
            (setenv "PI_SESSION_ID" nil)
            (with-temp-file test-stop-file
-             (insert "* PROG Task :live:\n:PROPERTIES:\n:ID: " test-stop-id
+             (insert "* WORK Task :live:\n:PROPERTIES:\n:ID: " test-stop-id
                      "\n:HOST: kit\n:AGENT: claude\n:RETRY: 2\n:DEPENDS: id:keep\n:END:\n:SESSIONS:\n- [[herdr:kit/claude:"
                      test-stop-session "@t-exact][old worker]]\n:END:\nBody stays.\n\n** Notes\n- Jon [2026-11-09 Mon 09:39]: use pi\n"))
            (org-dispatch--save-state
@@ -222,7 +222,7 @@
     (setq test-stop-status "working")
     (should-error (test-stop))
     (should-not (seq-find (lambda (args) (member (car args) '("send" "keys" "interrupt" "kill"))) test-stop-calls))
-    (org-dispatch--edit test-stop-file test-stop-id (lambda () (should (equal (org-get-todo-state) "PROG"))))))
+    (org-dispatch--edit test-stop-file test-stop-id (lambda () (should (equal (org-get-todo-state) "WORK"))))))
 
 (ert-deftest stop-never-touches-another-runs-terminal ()
   ;; The run's address now carries another session or run: fail closed, touch nothing.
@@ -348,7 +348,7 @@
       (org-dispatch--edit test-stop-file test-stop-id
         (lambda ()
           (org-entry-put nil "AGENT" "pi")
-          (org-todo "PROG")
+          (org-todo "WORK")
           (org-dispatch--add-session (concat "- [[herdr:kit/pi:" second "@t-exact][second worker]]"))))
       (org-dispatch--save-state
         (list :id test-stop-id :file test-stop-file :agent "pi" :host "kit" :terminal "t-exact"
@@ -366,12 +366,12 @@
     (test-stop)
     (let ((process-environment (copy-sequence process-environment)))
       (setenv "HC_TERMINAL_ID" "t-exact")
-      (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
+      (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "WORK" "AUTO"))
         (should-error (test-stop-todo state)))
       ;; A new worker now owns the task. The old terminal cannot overwrite it.
       (let ((state (car (org-dispatch--states))))
         (org-dispatch--save-state (plist-put (plist-put state :status "running") :terminal "t-new")))
-      (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
+      (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "WORK" "AUTO"))
         (should-error (test-stop-todo state)))
       ;; The current worker can still report. Human hc shells and June's
       ;; daemon are not workers and retain state-edit authority too.
@@ -391,9 +391,9 @@
     (let ((state (car (org-dispatch--states))))
       (org-dispatch--save-state (plist-put (plist-put state :status "stopping") :stop-request "test:crashed")))
     (setenv "HC_TERMINAL_ID" "t-exact")
-    (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "PROG" "AUTO"))
+    (dolist (state '("LOOK" "HOLD" "DONE" "TODO" "WORK" "AUTO"))
       (should-error (test-stop-todo state)))
-    (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "PROG"))
+    (should (equal (org-dispatch--edit test-stop-file test-stop-id #'org-get-todo-state) "WORK"))
     (setenv "HC_TERMINAL_ID" nil)
     (test-stop nil "test:recover")
     (should (equal (plist-get (car (org-dispatch--states)) :status) "stopped"))))
@@ -448,8 +448,8 @@
               (should (string-suffix-p "--title Task --state HOLD --note stopped" (car lines)))))
         (delete-directory bin t)))))
 
-;; An interactive session leaves PROG with no dispatcher run behind it; June parks it so the task can be handed on.
-(ert-deftest stop-parks-a-prog-task-no-run-owns-without-touching-a-terminal ()
+;; An interactive session leaves WORK with no dispatcher run behind it; June parks it so the task can be handed on.
+(ert-deftest stop-parks-a-work-task-no-run-owns-without-touching-a-terminal ()
   (dolist (left '(none finished live))
     (test-with-stop
       (org-dispatch--edit test-stop-file test-stop-id (lambda () (org-set-tags (and (eq left 'live) '("live")))))
@@ -476,13 +476,13 @@
           (should (equal text (with-temp-buffer (insert-file-contents test-stop-file) (buffer-string)))))
         (should-not (seq-remove (lambda (args) (equal (car args) "ls")) test-stop-calls))))))
 
-(ert-deftest stop-refuses-a-prog-task-a-run-may-still-own ()
+(ert-deftest stop-refuses-a-work-task-a-run-may-still-own ()
   ;; A run in the state file means the dispatcher owns it: the normal checks apply.
   (test-with-stop
     (dolist (status '("starting" "launch-uncertain"))
       (org-dispatch--save-state (list :id test-stop-id :file test-stop-file :status status :run "run-x"))
       (should-error (test-stop)))
-    (org-dispatch--edit test-stop-file test-stop-id (lambda () (should (equal (org-get-todo-state) "PROG"))))
+    (org-dispatch--edit test-stop-file test-stop-id (lambda () (should (equal (org-get-todo-state) "WORK"))))
     (should-not test-stop-calls)))
 
 (ert-run-tests-batch-and-exit)

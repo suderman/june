@@ -160,7 +160,7 @@ internal fun rememberCapTop(style: androidx.compose.ui.text.TextStyle): CapTop {
 internal fun PadRow(
     title: String, meta: String = "", lead: String = "", leadWidth: Dp = 0.dp, stamp: String = "", quote: String = "", overdue: Boolean = false,
     first: Boolean = false, stateKey: Boolean = stamp in KEY_STATES, art: (@Composable () -> Unit)? = null,
-    /** An agent is at its task right now: a PROG key flashes. */
+    /** An agent is at its task right now: a WORK key flashes. */
     working: Boolean = false,
     /** A time at the row's right end, as the desk puts them, so the key keeps the left; empty takes no room. */
     trail: String = "",

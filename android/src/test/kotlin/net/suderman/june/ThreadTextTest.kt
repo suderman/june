@@ -47,7 +47,7 @@ class ThreadTextTest {
         val prompt = "* Autonomous task\n\nYou are working unattended for Jon on the Org task below. Keep working until it\nis finished or you need Jon.\n\n" +
             "- Task: Check Trinity school mail\n- Org file: ~/org/areas/trinity.org\n\n\n\n** Rules\n\n" +
             "- Load and follow =project-org-tasks= for the task record. These rules take\n  precedence where they differ.\n" +
-            "- The dispatcher already set the heading to PROG and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n" +
+            "- The dispatcher already set the heading to WORK and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n" +
             "  - [X] a /path/name/ and *bold* /it/ [[https://e.com][site]]\n\n" +
             "#+begin_src sh\n  org-dispatch finish ID LOOK\n#+end_src\n\n|---+---|\n| a | b |\n|---+---|\n| 1 | =2= |\n|---+---|\n| 3 | 4 |"
         assertTrue(looksOrg(prompt))
@@ -60,7 +60,7 @@ class ThreadTextTest {
                 "• Org file: ~/org/areas/trinity.org",
                 "Rules",
                 "• Load and follow project-org-tasks for the task record. These rules take precedence where they differ.",
-                "• The dispatcher already set the heading to PROG and linked this session. Do not change the TODO state by editing the file; use the commands below.",
+                "• The dispatcher already set the heading to WORK and linked this session. Do not change the TODO state by editing the file; use the commands below.",
                 "  • ☑ a /path/name/ and bold it site",
                 "org-dispatch finish ID LOOK",
                 "a | b\n1 | 2\n3 | 4",

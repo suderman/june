@@ -8,7 +8,7 @@ import QtQuick
 Column {
   id: crew
   // A host's cpu and memory meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
-  function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("PROG"); }
+  function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("WORK"); }
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
   property string selected: ""
@@ -115,7 +115,7 @@ Column {
         Row {
           id: hostHead
           spacing: 8
-          Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: hostCard.modelData.ok ? Theme.keyTone("PROG") : Theme.keyTone("HOLD") }
+          Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: hostCard.modelData.ok ? Theme.keyTone("WORK") : Theme.keyTone("HOLD") }
           Words { id: hostName; role: "row"; font.bold: true; text: hostCard.modelData.host }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: hostCard.modelData.state; color: Theme.surfaceMuted }
         }

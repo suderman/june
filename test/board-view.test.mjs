@@ -82,7 +82,7 @@ test("the desk's agenda reads as overdue, then a section for every day of the we
 			{ date: "2026-11-23", entries: [] },
 		],
 		tasks: { a: task("a", { state: "TODO" }), b: task("b", { state: "AUTO", agent: "pi", host: "kit" }), c: task("c"), d: task("d", { state: "TODO" }), e: task("e") },
-		counts: { TODO: 2, AUTO: 1, PROG: 0 }, projects: [{ file: "projects/demo/demo.org", title: "Demo", counts: { TODO: 2, AUTO: 1 } }],
+		counts: { TODO: 2, AUTO: 1, WORK: 0 }, projects: [{ file: "projects/demo/demo.org", title: "Demo", counts: { TODO: 2, AUTO: 1 } }],
 	};
 	const v = deskView(agenda);
 	assert.deepEqual(v.sections.map((s) => [s.id, s.label, s.rows.length, s.more]), [["overdue", "OVERDUE · 1", 1, ""], ["day|2026-11-21", "TODAY · SAT NOV 21", 2, ""], ["day|2026-11-22", "TOMORROW · SUN NOV 22", 2, ""], ["day|2026-11-23", "MON NOV 23", 0, "nothing scheduled"]]);
@@ -114,7 +114,7 @@ test("the desk's projects lens lists projects by last change, filtered by area, 
 		projects: [
 			{ file: "areas/finance.org", title: "Finance", area: "areas", counts: { TODO: 4 }, changed: 1000 },
 			{ file: "projects/finance/finance.org", title: "Finance", area: "projects", counts: {}, changed: 5000 },
-			{ file: "projects/demo/demo.org", title: "Demo", area: "projects", counts: { PROG: 3, LOOK: 2, TODO: 41 }, changed: 9000 },
+			{ file: "projects/demo/demo.org", title: "Demo", area: "projects", counts: { WORK: 3, LOOK: 2, TODO: 41 }, changed: 9000 },
 		] };
 	const now = 9000 + 2 * 3600000;
 	const v = deskView(agenda, { lens: "projects", now });
@@ -131,25 +131,25 @@ test("the desk's projects lens lists projects by last change, filtered by area, 
 });
 
 test("the desk's find overrides the lens: what the daemon found, DONE too, then the words to capture", () => {
-	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks: { "id:q": task("id:q", { state: "PROG", title: "Read quota" }) }, counts: {}, projects: [] };
+	const agenda = { generatedAt: 0, today: "2026-11-21", overdue: [], days: [{ date: "2026-11-21", entries: [] }], tasks: { "id:q": task("id:q", { state: "WORK", title: "Read quota" }) }, counts: {}, projects: [] };
 	const asked = deskView(agenda, { lens: "projects", query: " quota " });
 	assert.deepEqual([asked.searching, asked.waiting, asked.sections[0].label, asked.sections[0].more], [true, true, "TASKS", "looking…"], "until the answer for these words comes");
 	assert.deepEqual(asked.rail.map((c) => c.kind), ["area", "area", "area", "area"], "the rail stays the lens's");
 	const found = { query: "quota", more: true, results: [
-		{ key: "id:q", file: "projects/demo/demo.org", line: 7, state: "PROG", title: "Read quota", tags: [], outline: "", match: "Read quota", project: "Demo" },
+		{ key: "id:q", file: "projects/demo/demo.org", line: 7, state: "WORK", title: "Read quota", tags: [], outline: "", match: "Read quota", project: "Demo" },
 		{ file: "projects/demo/archive.org", line: 3, state: "DONE", title: "Old work", tags: [], outline: "", match: "the quota reset", project: "Demo" },
 	] };
 	const v = deskView(agenda, { query: "quota", found, agents: { workers: [{ taskKey: "id:q", status: "working", agent: "claude" }] } });
 	assert.deepEqual([v.waiting, v.sections.length, v.sections[0].label], [false, 1, "TASKS · 2+"]);
 	assert.deepEqual(v.sections[0].rows.map((r) => [r.task, r.state, r.meta, r.link, r.harness ?? ""]), [
-		["id:q", "PROG", "Demo", "file:~/org/projects/demo/demo.org::7", "claude"],
+		["id:q", "WORK", "Demo", "file:~/org/projects/demo/demo.org::7", "claude"],
 		["", "DONE", "Demo · “the quota reset”", "file:~/org/projects/demo/archive.org::3", ""],
 	], "a task the board holds opens its sheet, one it does not opens in Emacs; a session at work on it shows its clanker");
 	assert.equal(deskView(agenda, { query: "other", found }).waiting, true, "an answer for other words is not shown");
 	// What the desk showed goes with a capture, for June to place it.
 	assert.equal(captureWhere(v, agenda), "the desk, agenda lens, 2+ found");
 	assert.equal(captureWhere(deskView(agenda, { query: "zzz", found: { query: "zzz", results: [], more: false } }), agenda), "the desk, agenda lens, nothing found");
-	assert.equal(captureWhere(deskView(agenda, { lens: "tasks", state: "PROG", query: "zzz" }), agenda), "the desk, tasks lens: PROG", "still looking: nothing said about results");
+	assert.equal(captureWhere(deskView(agenda, { lens: "tasks", state: "WORK", query: "zzz" }), agenda), "the desk, tasks lens: WORK", "still looking: nothing said about results");
 	assert.equal(captureWhere(deskView(agenda, { lens: "projects", area: "projects" }), agenda), "the desk, projects lens: projects");
 	const week = { ...agenda, days: [{ date: "2026-11-21", entries: [] }, { date: "2026-11-22", entries: [] }] };
 	assert.equal(captureWhere(deskView(week, { day: 1 }), week), "the desk, agenda lens: Sun Nov 22");
@@ -229,8 +229,8 @@ test("the agents board puts what needs the user first, in its own words, and lin
 		],
 		queued: ["id:later"], reviewing: ["id:rev"], recent: ["id:old"],
 		tasks: {
-			"id:run": task("id:run", { title: "Validate stopping", state: "PROG" }),
-			"id:build": task("id:build", { title: "Build it", state: "PROG" }),
+			"id:run": task("id:run", { title: "Validate stopping", state: "WORK" }),
+			"id:build": task("id:build", { title: "Build it", state: "WORK" }),
 			"id:ask": task("id:ask", { title: "Hand off", state: "LOOK", host: "cog", sessions: ["herdr:cog/claude:abc@t2"], dialog: [{ who: "Agent", text: "Kit or cog?\nSecond line." }, { who: "Alex", text: "Thinking." }] }),
 			"id:done": task("id:done", { title: "Serve it", state: "LOOK", headline: { text: "Feeds are live.", state: "LOOK", at: now - 60_000 } }),
 			"id:later": task("id:later", { title: "Steady", state: "AUTO", agent: "pi", host: "kit", scheduled: "<2026-11-21 Sat 23:30>" }),
@@ -249,7 +249,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(v.queued.map((q) => [q.title, q.who, q.when]), [["Steady", "pi on kit", "today 23:30"]]);
 	assert.deepEqual(v.recent.map((r) => [r.title, r.when]), [["Report", "2 h"]]);
 	assert.equal(v.summary, "1 at work · 3 need you · cog out of reach");
-	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "PROG"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
+	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "WORK"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
 	assert.deepEqual(v.needs.map((n) => [n.tag, n.mark]), [["ALLOW?", "!"], ["ASKS", "?"], ["REVIEW", "?"]]);
 	assert.equal(v.needs[0].answer, undefined, "only Claude Code's permission prompt is answered from the floor");
 	// Claude Code's permission prompt, as hc reads it, is answered here and says what it asks to do.
@@ -387,7 +387,7 @@ test("the floor's composer answers the session: a live one directly, a question 
 	const live = [{ host: "kit", terminal: "t2", agent: "claude", session: S, taskKey: "id:t", status: "idle", changedAt: 1 }];
 	const plan = (extra, workers) => taskDetail(task("id:t", { agent: "pax", host: "kit", sessions: [`herdr:kit/claude:${S}@t2`], ...extra }), "Alex", "2026-11-21", 0, undefined, workers ?? []).answer;
 	assert.deepEqual(plan({ state: "LOOK" }, live), { how: "say", who: "", hint: "" });
-	assert.equal(plan({ state: "PROG" }, live).how, "say");
+	assert.equal(plan({ state: "WORK" }, live).how, "say");
 	// Typing at a worker that asked would leave the question standing, so the dispatcher types it and takes the task back.
 	assert.deepEqual(plan({ state: "LOOK", asked: "[2026-11-21 Sat 01:00]" }, live), { how: "resume", who: "pax", hint: "Sending hands the task back to pax on kit." });
 	for (const state of ["TODO", "LOOK", "HOLD"]) assert.equal(plan({ state }).how, "resume", state);
@@ -396,7 +396,7 @@ test("the floor's composer answers the session: a live one directly, a question 
 	assert.match(plan({ state: "LOOK", agent: undefined, host: undefined }).hint, /back to claude on kit\.$/);
 	// Nothing to answer, or a state that takes no handoff: kept, and nothing runs.
 	assert.equal(plan({ state: "TODO", sessions: [] }).how, "note");
-	for (const [state, says] of [["AUTO", /pax reads it when it starts/], ["PROG", /session has ended/], ["DONE", /done/]]) { const p = plan({ state }); assert.equal(p.how, "note"); assert.match(p.hint, says); }
+	for (const [state, says] of [["AUTO", /pax reads it when it starts/], ["WORK", /session has ended/], ["DONE", /done/]]) { const p = plan({ state }); assert.equal(p.how, "note"); assert.match(p.hint, says); }
 	assert.equal(plan({ state: "LOOK", protected: true }).how, "note");
 	// A resume on its way has settled the question.
 	const sent = taskDetail(task("id:t", { state: "LOOK", agent: "pax", host: "kit", asked: "[2026-11-21 Sat 01:00]", dialog: [{ who: "Pax", text: "A or B?" }] }), "Alex", "2026-11-21", 0, { change: { action: "reply", text: "B", resume: true } });
@@ -407,10 +407,10 @@ test("the user's unread words stand by the composer, and a dispatcher that gave 
 	const said = [{ who: "Alex", text: "Go." }, { who: "Pax", text: "Done." }, { who: "Alex", text: "One more." }, { who: "Alex", text: "Resumed with pax on kit from June's board." }];
 	const of = (state, dialog, extra) => taskDetail(task("id:t", { state, dialog, ...extra }), "Alex", "2026-11-21");
 	assert.deepEqual(of("AUTO", said).waiting, ["2"]);
-	assert.deepEqual(of("PROG", said).waiting, []);
+	assert.deepEqual(of("WORK", said).waiting, []);
 	assert.deepEqual(of("DONE", said).waiting, []);
 	assert.deepEqual(of("LOOK", said.slice(0, 2)).waiting, []);
-	assert.deepEqual(of("PROG", said.slice(0, 2).concat([{ who: "Alex", text: "Now", sending: true }])).waiting, ["2"]);
+	assert.deepEqual(of("WORK", said.slice(0, 2).concat([{ who: "Alex", text: "Now", sending: true }])).waiting, ["2"]);
 	assert.equal(of("LOOK", [{ who: "Pax", text: "Started." }, { who: "Dispatcher", text: "No longer running." }], { asked: "[2026-11-21 Sat 01:00]" }).ask, "1");
 });
 
@@ -499,7 +499,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	for (let i = 0; i < 7; i++) add(`old${i}`, { state: "TODO", file: "old.org", line: i, project: "Old" });
 	add("new", { state: "TODO", file: "new.org", line: 3, project: "Uptime" });
 	add("dated", { state: "TODO", file: "new.org", line: 9, project: "Uptime", deadline: "<2026-11-20 Fri>", scheduled: "<2026-11-23 Mon 09:00>" });
-	add("prog", { state: "PROG", file: "old.org", line: 20, project: "Old" });
+	add("work", { state: "WORK", file: "old.org", line: 20, project: "Old" });
 	add("queued", { state: "AUTO", file: "old.org", line: 30, project: "Old", agent: "pi", host: "bot", scheduled: "<2026-11-22 Sun 04:30>" });
 	add("waiting", { state: "AUTO", file: "old.org", line: 31, project: "Old", agent: "claude", host: "kit", dependency: { kind: "waiting", reason: "the floor" } });
 	add("done1", { state: "DONE", file: "old.org", line: 40, project: "Old", closed: "[2026-11-19 Thu 10:00]" });
@@ -508,7 +508,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 		projects: [{ file: "old.org", title: "Old", counts: {}, changed: 100 }, { file: "new.org", title: "Uptime", counts: {}, changed: 900 }] };
 	const v = deskView(agenda, { lens: "tasks", now: new Date(2026, 10, 21, 10, 0).getTime() });
 	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["IN PROGRESS · 1", 1, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out, the rest in Jon's order");
-	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:NONE", "", "note", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:PROG", "PROG", "prog", "1"], ["key:LOOK", "LOOK", "look", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
+	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:NONE", "", "note", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:WORK", "WORK", "work", "1"], ["key:LOOK", "LOOK", "look", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
 	assert.equal(v.queued, 2);
 	assert.deepEqual(v.sections[1].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
 	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 d ago"]], "done: the last first, with how long ago");
@@ -519,7 +519,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	const todo = deskView(agenda, { lens: "tasks", state: "TODO" });
 	assert.deepEqual(todo.sections.map((s) => [s.label, s.rows.length, s.more]), [["TO DO · 9", 9, ""]], "a state picked shows all of it alone");
 	assert.equal(todo.rail[1].on, true);
-	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "PROG" } } } }).sections.map((s) => s.label), ["TO DO · 8", "QUEUED · 2", "IN PROGRESS · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
+	assert.deepEqual(deskView(agenda, { lens: "tasks", pending: { new: { change: { action: "state", state: "WORK" } } } }).sections.map((s) => s.label), ["TO DO · 8", "QUEUED · 2", "IN PROGRESS · 2", "DONE THIS WEEK · 2"], "an edit on its way moves its row");
 	// Where the daemon archives, ARCHIVED ends the lens, a pick away; picked, the archived tasks the daemon sent.
 	const now = new Date(2026, 10, 21, 10, 0).getTime();
 	const shelf = deskView(agenda, { lens: "tasks", archive: true, now });
@@ -555,14 +555,14 @@ test("a task repeating every day has a row on each day, each with its own key", 
 test("taps while an edit is on its way queue behind it, the same kind settling on the last", async () => {
 	const { enqueue, nextQueued, applyEntry } = await import("../desktop/board.mjs");
 	let q = enqueue([], { action: "state", state: "TODO" });
-	q = enqueue(q, { action: "state", state: "PROG" });
+	q = enqueue(q, { action: "state", state: "WORK" });
 	q = enqueue(q, { action: "reply", text: "a" });
 	q = enqueue(q, { action: "reply", text: "b" });
-	assert.deepEqual(q.map((c) => c.state ?? c.text), ["PROG", "a", "b"]);
-	assert.deepEqual(nextQueued({ action: "state", state: "PROG" }, [{ action: "state", state: "PROG" }]), [], "back where it already is: nothing to send");
-	assert.deepEqual(nextQueued({ action: "state", state: "PROG" }, [{ action: "state", state: "DONE" }]).map((c) => c.state), ["DONE"]);
+	assert.deepEqual(q.map((c) => c.state ?? c.text), ["WORK", "a", "b"]);
+	assert.deepEqual(nextQueued({ action: "state", state: "WORK" }, [{ action: "state", state: "WORK" }]), [], "back where it already is: nothing to send");
+	assert.deepEqual(nextQueued({ action: "state", state: "WORK" }, [{ action: "state", state: "DONE" }]).map((c) => c.state), ["DONE"]);
 	const t = task("id:x", { state: "TODO", dialog: [] });
-	const shown = applyEntry(t, { applied: [{ action: "state", state: "PROG" }], change: { action: "title", title: "New" }, queue: [{ action: "state", state: "DONE" }] }, "Alex");
+	const shown = applyEntry(t, { applied: [{ action: "state", state: "WORK" }], change: { action: "title", title: "New" }, queue: [{ action: "state", state: "DONE" }] }, "Alex");
 	assert.deepEqual([shown.state, shown.title, shown.pending], ["DONE", "New", true]);
 	assert.equal(applyEntry(t, { change: { action: "state", state: "LOOK" }, done: true }).pending, false);
 });
@@ -579,14 +579,14 @@ test("the boards show the week of an agenda that carries a fortnight, for the ph
 test("a task's page offers the states its state flows to, and a protected file's only TODO and DONE", async () => {
 	const { nextStates } = await import("../desktop/board.mjs");
 	// "" is no state: TODO, HOLD and DONE go back to none, and a plain heading takes them.
-	assert.deepEqual(nextStates("TODO"), ["", "AUTO", "PROG", "HOLD", "DONE"]);
-	assert.deepEqual(nextStates("PROG"), ["TODO", "LOOK", "HOLD", "DONE"]);
-	assert.deepEqual(nextStates("LOOK"), ["TODO", "AUTO", "PROG", "HOLD", "DONE"]);
+	assert.deepEqual(nextStates("TODO"), ["", "AUTO", "WORK", "HOLD", "DONE"]);
+	assert.deepEqual(nextStates("WORK"), ["TODO", "LOOK", "HOLD", "DONE"]);
+	assert.deepEqual(nextStates("LOOK"), ["TODO", "AUTO", "WORK", "HOLD", "DONE"]);
 	assert.deepEqual(nextStates("AUTO"), ["TODO", "HOLD", "DONE"]);
-	assert.deepEqual(nextStates("HOLD"), ["", "TODO", "AUTO", "PROG", "DONE"]);
+	assert.deepEqual(nextStates("HOLD"), ["", "TODO", "AUTO", "WORK", "DONE"]);
 	assert.deepEqual(nextStates("DONE"), ["", "TODO"]);
 	assert.deepEqual([nextStates("TODO", true), nextStates("DONE", true), nextStates("", true), nextStates("")], [["DONE"], ["TODO"], [], ["TODO", "HOLD", "DONE"]]);
-	assert.deepEqual(taskDetail(task("id:x", { state: "HOLD" }), "Alex", "2026-11-21").next, ["", "TODO", "AUTO", "PROG", "DONE"]);
+	assert.deepEqual(taskDetail(task("id:x", { state: "HOLD" }), "Alex", "2026-11-21").next, ["", "TODO", "AUTO", "WORK", "DONE"]);
 	assert.equal(taskDetail(task("id:4f2a9c00-1111", { id: "4f2a9c00-1111" }), "Alex", "2026-11-21").id, "4f2a9c00-1111", "the page has the full ID the short number copies");
 });
 
@@ -623,7 +623,7 @@ test("a task's page leads with the agent's latest entry when it asks", () => {
 });
 
 test("an edit's undo returns the task to how the board showed it, a queued task to its clanker", () => {
-	assert.deepEqual(undoOf({ action: "state", state: "DONE" }, task("x", { state: "PROG" })), { action: "state", state: "PROG", undo: true, expect: "DONE" });
+	assert.deepEqual(undoOf({ action: "state", state: "DONE" }, task("x", { state: "WORK" })), { action: "state", state: "WORK", undo: true, expect: "DONE" });
 	assert.deepEqual(undoOf({ action: "state", state: "TODO" }, task("x", { state: "AUTO", agent: "pi", host: "kit" })), { action: "assign", agent: "pi", host: "kit", undo: true });
 	assert.equal(undoOf({ action: "state", state: "DONE" }, task("x", { state: "AUTO", agent: "pi", host: "kit" })), null, "done is not put back to the queue");
 	assert.equal(undoOf({ action: "state", state: "TODO" }, task("x", { state: "AUTO" })), null, "a queued task with no clanker named has none to return to");
@@ -639,19 +639,19 @@ test("a change is kept with what puts it back and what makes it again, unless th
 	assert.deepEqual([done.id, done.key, done.title, done.did, done.was, done.now], [7, "id:x", "Fix it", "DONE", "LOOK", "DONE"]);
 	assert.deepEqual(revertEdit(done, false), { action: "state", state: "LOOK", undo: true, expect: "DONE" });
 	assert.deepEqual(revertEdit(done, true), { action: "state", state: "DONE", expect: "LOOK", again: true, undo: true });
-	assert.deepEqual(["DONE", "LOOK", "PROG"].map((state) => canRevert(done, { state }, false)), ["go", "there", "moved"]);
-	assert.deepEqual(["DONE", "LOOK", "PROG"].map((state) => canRevert(done, { state }, true)), ["there", "go", "moved"]);
+	assert.deepEqual(["DONE", "LOOK", "WORK"].map((state) => canRevert(done, { state }, false)), ["go", "there", "moved"]);
+	assert.deepEqual(["DONE", "LOOK", "WORK"].map((state) => canRevert(done, { state }, true)), ["there", "go", "moved"]);
 	assert.equal(canRevert(done, null, false), "moved");
-	// Closed while June had it in PROG for its agent's turn: back is to the state it had.
-	assert.deepEqual([undoOf({ action: "state", state: "DONE" }, { state: "PROG", liveFrom: "LOOK [2026-12-14 Mon]" }).state, actOf({ action: "state", state: "DONE" }, { title: "T", state: "PROG", liveFrom: "LOOK" }, "k", 6).was], ["LOOK", "LOOK"]);
+	// Closed while June had it in WORK for its agent's turn: back is to the state it had.
+	assert.deepEqual([undoOf({ action: "state", state: "DONE" }, { state: "WORK", liveFrom: "LOOK [2026-12-14 Mon]" }).state, actOf({ action: "state", state: "DONE" }, { title: "T", state: "WORK", liveFrom: "LOOK" }, "k", 6).was], ["LOOK", "LOOK"]);
 	// The phone asks for both at once, with what is on its way drawn in (Acts.kt).
 	const sent = { applied: [], change: { action: "state", state: "DONE" }, queue: [], done: false };
 	const shown = { key: "k", title: "T", state: "LOOK" };
 	assert.deepEqual(Board.revertNow(Board.actNow(sent.change, shown, null, "k", 4), shown, sent, false), { can: "go", edit: { action: "state", state: "LOOK", undo: true, expect: "DONE" } });
-	assert.equal(Board.actNow({ action: "state", state: "PROG" }, shown, sent, "k", 5).was, "DONE");
+	assert.equal(Board.actNow({ action: "state", state: "WORK" }, shown, sent, "k", 5).was, "DONE");
 	// A handoff until a worker takes it.
 	const hand = of({ action: "assign", agent: "pax", host: "kit" });
-	assert.deepEqual([hand.did, canRevert(hand, { state: "AUTO" }, false), canRevert(hand, { state: "PROG" }, false)], ["handed to pax", "go", "moved"]);
+	assert.deepEqual([hand.did, canRevert(hand, { state: "AUTO" }, false), canRevert(hand, { state: "WORK" }, false)], ["handed to pax", "go", "moved"]);
 	// Dates go back whole, their time, range and repeater with them, whatever the weekday is called.
 	const due = of({ action: "deadline", when: "2026-12-18" }, { deadline: "<2026-12-14 Mon 09:00-10:30 +1w -2d>" });
 	assert.equal(due.did, "due 2026-12-18");
@@ -806,11 +806,11 @@ test("the boards may read a reply's new ID before its answer comes; the page mov
 	// A heading that had its ID all along: its reply on its way shows as sending, as before.
 	const own = { "id:new": { change: { action: "reply", text: "y" }, queue: [], done: false } };
 	assert.deepEqual(taskPage(tasks, "id:new", own, "Jon", "2026-12-06", Date.now()).dialog.map((e) => e.at), ["Dec 6 13:00", "sending…"]);
-	const queued = { [outline]: { change: { action: "state", state: "PROG" }, queue: [{ action: "reply", text: "x" }], done: false } };
+	const queued = { [outline]: { change: { action: "state", state: "WORK" }, queue: [{ action: "reply", text: "x" }], done: false } };
 	assert.equal(taskPage(tasks, outline, queued, "Jon", "2026-12-06", Date.now()).movedFrom, outline, "a reply queued behind another edit counts");
 	// Without a reply on its way (a dispatcher's claim gave the ID), it opens afresh, as before.
 	assert.equal(taskPage(tasks, outline, {}, "Jon", "2026-12-06", Date.now()).movedFrom, undefined);
-	assert.equal(taskPage(tasks, outline, { [outline]: { change: { action: "state", state: "PROG" }, done: false } }, "Jon", "2026-12-06", Date.now()).movedFrom, undefined);
+	assert.equal(taskPage(tasks, outline, { [outline]: { change: { action: "state", state: "WORK" }, done: false } }, "Jon", "2026-12-06", Date.now()).movedFrom, undefined);
 	assert.equal(taskPage(tasks, "id:new", sending, "Jon", "2026-12-06", Date.now()).movedFrom, undefined, "asked by its own key: no move");
 	assert.equal(replying({ change: { action: "reply" }, done: true }), false, "an answered reply moved with its answer");
 });
@@ -865,7 +865,7 @@ test("the crew rail fans its sides together when crowded so walkers keep a lane,
 test("a task's last reply is the newest its live sessions gave, by the boards' join or its Sessions links", () => {
 	const S1 = "0a1b2c3d-0000-4000-8000-000000000001";
 	const S2 = "0a1b2c3d-0000-4000-8000-000000000002";
-	const task = { key: "id:t", title: "Fix it", state: "PROG", sessions: [`herdr:kit/codex:${S2}@t9`], dialog: [] };
+	const task = { key: "id:t", title: "Fix it", state: "WORK", sessions: [`herdr:kit/codex:${S2}@t9`], dialog: [] };
 	const now = Date.parse("2026-12-13T12:00:00Z");
 	const workers = [
 		{ host: "kit", terminal: "t1", agent: "claude", status: "done", taskKey: "id:t", session: S1, rosterAgent: "bolt", herdrLink: `herdr:kit/claude:${S1}@t1`, said: { text: "Older.", at: now - 3_600_000 } },
@@ -984,7 +984,7 @@ test("an Org dispatch prompt reads as Org: headings, joined lines and items, ver
 	const prompt = "* Autonomous task\n\nYou are working unattended for Jon on the Org task below. Keep working until it\nis finished or you need Jon.\n\n"
 		+ "- Task: Check Trinity school mail\n- Org file: ~/org/areas/trinity.org\n\n\n\n** Rules\n\n"
 		+ "- Load and follow =project-org-tasks= for the task record. These rules take\n  precedence where they differ.\n"
-		+ "- The dispatcher already set the heading to PROG and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n"
+		+ "- The dispatcher already set the heading to WORK and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n"
 		+ "  - [X] a /path/name/ and *bold* /it/ [[https://e.com][site]] [[notmuch:id:x][mail]] [[ftp://e.com][raw]] <b>\n\n"
 		+ "#+begin_src sh\n  org-dispatch finish ID LOOK \"a <b>\"\n#+end_src\n\n|---+---|\n| a | b |\n|---+---|\n| 1 | =2= |\n|---+---|\n| 3 | 4 |";
 	assert.equal(looksOrg(prompt), true);

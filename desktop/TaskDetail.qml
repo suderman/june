@@ -1451,7 +1451,7 @@ Item {
                 text: page.locked ? (page.detail?.file ?? "") + " is rebuilt by another program, so only TODO and DONE are set here."
                   : page.orgState === "" ? "A note is a heading with no state."
                   : page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first."
-                  : page.orgState === "PROG" ? "Running. Moving it does not stop the agent."
+                  : page.orgState === "WORK" ? "Running. Moving it does not stop the agent."
                   : "Choose AUTO to pick an agent in Assigned."
               }
               PressTab { id: keysCancel; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "cancel"; kind: "quiet"; small: true; onClicked: page.stateKeys = false }
@@ -1581,7 +1581,7 @@ Item {
                   topPadding: 3
                   Item {
                     width: 26; height: 26
-                    Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 26; claws: false; harness: page.assigneeHarness; mood: page.orgState === "PROG" ? "work" : "rest" }
+                    Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 26; claws: false; harness: page.assigneeHarness; mood: page.orgState === "WORK" ? "work" : "rest" }
                     Rectangle { visible: page.agent === ""; anchors.fill: parent; anchors.margins: 2; radius: width / 2; color: "transparent"; border.color: Theme.surfaceMuted; border.width: 1.5; opacity: 0.7 }
                   }
                   Column {
@@ -1701,7 +1701,7 @@ Item {
               id: assignArt
               width: 34; height: 34
               anchors.verticalCenter: parent.verticalCenter
-              Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 34; claws: false; harness: page.assigneeHarness; mood: page.orgState === "PROG" ? "work" : "rest" }
+              Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 34; claws: false; harness: page.assigneeHarness; mood: page.orgState === "WORK" ? "work" : "rest" }
               Rectangle { visible: page.agent === ""; anchors.fill: parent; anchors.margins: 3; radius: width / 2; color: "transparent"; border.color: Theme.surfaceMuted; border.width: 1.5 }
             }
             Column {
@@ -1714,7 +1714,7 @@ Item {
                 width: parent.width; role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted
                 text: page.agent === "" ? "June or the dispatcher picks when it is queued."
                   : [page.assignee?.harness ?? page.assigneeHarness, "on " + (page.host !== "" ? page.host : "any host"),
-                     page.orgState === "PROG" ? "working" : page.orgState === "AUTO" ? "queued" : ""].filter(x => x !== "").join(" · ")
+                     page.orgState === "WORK" ? "working" : page.orgState === "AUTO" ? "queued" : ""].filter(x => x !== "").join(" · ")
               }
             }
             PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
@@ -1760,7 +1760,7 @@ Item {
           Words {
             visible: !page.assignable && page.agent !== ""
             width: parent.width; role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted
-            text: page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first." : page.orgState === "PROG" ? "Running. It is handed on once it stops." : "It can be handed on from TODO."
+            text: page.orgState === "AUTO" ? "Queued. To change who runs it, move it to TODO first." : page.orgState === "WORK" ? "Running. It is handed on once it stops." : "It can be handed on from TODO."
           }
         }
       }
@@ -2019,7 +2019,7 @@ Item {
           readonly property string file: Heading.runsHtml([{ kind: "text", text: page.doc?.path ?? "" }])
           text: page.docReply?.line !== undefined ? "in <a href=\"whole\">" + file + "</a>" : file
           color: Theme.muted
-          linkColor: Theme.tone("PROG")
+          linkColor: Theme.tone("WORK")
           onLinkActivated: page.read("file:" + page.doc.path)
         }
         Words {
@@ -2110,7 +2110,7 @@ Item {
               textFormat: Text.StyledText
               text: visible ? page.runsHtml(row.block.runs) : ""
               color: Theme.pageInk
-              linkColor: Theme.tone("PROG")
+              linkColor: Theme.tone("WORK")
               onLinkActivated: link => page.follow(link)
               Rectangle { visible: words.quoted; width: 3; height: parent.height; color: Qt.alpha(Theme.pageInk, 0.3) }
             }
@@ -2123,9 +2123,9 @@ Item {
               lineHeight: 1
               wrapMode: Text.Wrap
               textFormat: Text.RichText
-              text: visible ? Heading.tableHtml(row.block.cells, String(Theme.muted), String(Theme.tone("PROG"))) : ""
+              text: visible ? Heading.tableHtml(row.block.cells, String(Theme.muted), String(Theme.tone("WORK"))) : ""
               color: Theme.pageInk
-              linkColor: Theme.tone("PROG")
+              linkColor: Theme.tone("WORK")
               onLinkActivated: link => page.follow(link)
             }
             Rectangle { visible: row.block !== null && row.block.kind === "rule"; width: parent.width; height: 1; color: Qt.alpha(Theme.pageInk, 0.25) }
@@ -2167,7 +2167,7 @@ Item {
                   text: page.runsHtml(item.modelData.runs)
                   font.strikeout: item.modelData.check === true
                   color: item.modelData.check === true ? Theme.muted : Theme.pageInk
-                  linkColor: Theme.tone("PROG")
+                  linkColor: Theme.tone("WORK")
                   onLinkActivated: link => page.follow(link)
                 }
                 MediaThumbs {
@@ -3209,7 +3209,7 @@ Item {
           textFormat: Text.StyledText
           text: page.entryHtml((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? ""))
           color: e.noteInk
-          linkColor: Theme.tone("PROG")
+          linkColor: Theme.tone("WORK")
           onLinkActivated: link => page.follow(link)
           HoverHandler { enabled: folded.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
         }
@@ -3223,7 +3223,7 @@ Item {
             height: words.implicitHeight + 3
             Words { visible: modelData.kind === "item"; role: e.role; font.weight: Font.Bold; text: modelData.mark; color: e.noteInk }
             Words {
-              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("PROG"); onLinkActivated: link => page.follow(link)
+              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("WORK"); onLinkActivated: link => page.follow(link)
               HoverHandler { enabled: words.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
             }
           }

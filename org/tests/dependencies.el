@@ -45,7 +45,7 @@
   (dep-fixture
    (dep-task "child" "AUTO" '("id:root" "id:other"))
    (dep-task "other" "DONE")
-   (dolist (state '("TODO" "AUTO" "PROG" "LOOK" "HOLD" "DONE"))
+   (dolist (state '("TODO" "AUTO" "WORK" "LOOK" "HOLD" "DONE"))
      (dep-task "root" state)
      (should (eq (plist-get (dep-result "child") :kind)
                  (pcase state ("DONE" 'ready) ("HOLD" 'blocked) (_ 'waiting)))))
@@ -56,7 +56,7 @@
 (ert-deftest dependencies-report-root-blockers-and-cycles ()
   (dep-fixture
    (dep-task "child" "AUTO" '("id:waiting" "id:middle"))
-   (dep-task "waiting" "PROG")
+   (dep-task "waiting" "WORK")
    (dep-task "middle" "AUTO" '("id:root"))
    (dep-task "root" "HOLD")
    (should (equal (plist-get (dep-result "child") :reason) "root (HOLD)"))
@@ -129,7 +129,7 @@
 
 (ert-deftest dependencies-handoff-keeps-finish-note-and-outcome ()
   (dep-fixture
-   (let ((file (dep-task "root" "PROG")))
+   (let ((file (dep-task "root" "WORK")))
      (org-dispatch--edit file "root"
                          (lambda ()
                            (org-entry-put nil "REVIEW" "no")

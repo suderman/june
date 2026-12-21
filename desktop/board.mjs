@@ -47,7 +47,7 @@ export function overlayBoards(avail) {
 /** Each state's chip: fill and ink, ink also the outline; both pass 4.5:1. */
 export const CHIPS = {
 	TODO: { fill: "#ffd6cf", ink: "#8a1f12" },
-	PROG: { fill: "#d7e4f2", ink: "#1c3a66" },
+	WORK: { fill: "#d7e4f2", ink: "#1c3a66" },
 	LOOK: { fill: "#ebe5ff", ink: "#3d3466" },
 	HOLD: { fill: "#fff3c4", ink: "#6b4e00" },
 	AUTO: { fill: "#d4efe9", ink: "#0f5148" },
@@ -55,7 +55,7 @@ export const CHIPS = {
 };
 
 /** The order the state counts come in: work in hand first. */
-export const COUNT_ORDER = ["PROG", "LOOK", "HOLD", "AUTO", "TODO"];
+export const COUNT_ORDER = ["WORK", "LOOK", "HOLD", "AUTO", "TODO"];
 
 /** A placeholder clanker's colours by harness, until the art lands. */
 export const HARNESS = (() => {
@@ -145,7 +145,7 @@ function row(entry, agenda, extra) {
 }
 
 /** The open lens's states, in the order they want attention, and the words its rail and sections give them. */
-export const LISTS = [["PROG", "IN PROGRESS", "prog"], ["LOOK", "IN REVIEW", "look"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
+export const LISTS = [["WORK", "IN PROGRESS", "work"], ["LOOK", "IN REVIEW", "look"], ["HOLD", "ON HOLD", "hold"], ["TODO", "TO DO", "todo"]];
 /**
  * The open lens's rail and sections, in the order Jon reads them (2026-12-10): what is to do, what is queued for agents
  * (moved here from the floor), the open states, then what was done this week (the agenda's DONE tasks closed in the
@@ -159,7 +159,7 @@ const PREVIEW = 3;
 const NEEDS_PREVIEW = 5;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
 const AREAS = [["projects", "PROJECTS"], ["areas", "AREAS"], ["finance", "FINANCE"], ["todo", "TODO.ORG"], ["other", "OTHER"]];
-const COUNT_WORDS = { PROG: "in progress", LOOK: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
+const COUNT_WORDS = { WORK: "in progress", LOOK: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
 
 /**
  * The desk (the projects tab, Jon's redesign of 2026-12-09): one of three lenses, each with a rail of the same height
@@ -177,7 +177,7 @@ const COUNT_WORDS = { PROG: "in progress", LOOK: "review", HOLD: "on hold", AUTO
  * Every row has a key, title, meta and lead; task rows a task key, state and showKey (the asterisk for none); a link
  * opens what has no task page in Emacs; `harness` marks a task a working session holds.
  */
-export const CREATE_STATES = ["TODO", "HOLD", "PROG", "AUTO"];
+export const CREATE_STATES = ["TODO", "HOLD", "WORK", "AUTO"];
 
 /**
  * Writable destination files for creating a task by hand (from agenda.files, falling back to agenda.projects):
@@ -378,7 +378,7 @@ export function deskView(agenda, opts) {
 				link: `file:~/org/${pickProject}`,
 				protected: fileMeta.protected === true,
 			};
-			const order = [["LOOK", "NEEDS REVIEW", "look"], ["PROG", "IN PROGRESS", "prog"], ["AUTO", "QUEUED", "auto"], ["TODO", "TO DO", "todo"], ["HOLD", "ON HOLD", "hold"], ["NONE", "NOTES", "note"], ["DONE", "DONE THIS WEEK", "done"]];
+			const order = [["LOOK", "NEEDS REVIEW", "look"], ["WORK", "IN PROGRESS", "work"], ["AUTO", "QUEUED", "auto"], ["TODO", "TO DO", "todo"], ["HOLD", "ON HOLD", "hold"], ["NONE", "NOTES", "note"], ["DONE", "DONE THIS WEEK", "done"]];
 			const sections = [];
 			for (let oi = 0; oi < order.length; oi++) {
 				const [state, title] = order[oi];
@@ -1968,7 +1968,7 @@ export function startsAt(task, today, now) {
 	return at > localStamp(now) ? startOf(task.scheduled, today) : "now";
 }
 
-// TASK's state apart from its agent being at it: a PROG June set for the turn (src/live.ts) is the one she puts back.
+// TASK's state apart from its agent being at it: a WORK June set for the turn (src/live.ts) is the one she puts back.
 function settledState(task) {
 	return String(task?.liveFrom ?? task?.state ?? "").split(" ")[0];
 }
@@ -2095,7 +2095,7 @@ function waitingEntries(dialog, user, state) {
 	const out = [];
 	for (let i = dialog.length - 1; i >= 0; i--) {
 		if (dialogKind(dialog[i].who, user) !== "user" && !dialog[i].sending) break;
-		if (!dialog[i].sending && (state === "PROG" || state === "DONE")) break;
+		if (!dialog[i].sending && (state === "WORK" || state === "DONE")) break;
 		if (!BOARD_EVENT.test(String(dialog[i].text ?? "").trim())) out.unshift(String(i));
 	}
 	return out;
@@ -2122,7 +2122,7 @@ function answerPlan(task, threads, agent) {
 	if (live) return { how: "say", who: "", hint: "" };
 	const hint = state === "AUTO" ? `Kept with the task; ${who || "its agent"} reads it when it starts.`
 		: state === "DONE" ? "This task is done. What you write is kept with it, and nothing runs."
-		: state === "PROG" ? "Its session has ended. What you write is kept with the task until it is handed on."
+		: state === "WORK" ? "Its session has ended. What you write is kept with the task until it is handed on."
 		: "Kept with the task for whoever starts it; nothing runs.";
 	return { how: "note", who: "", hint };
 }

@@ -10,17 +10,17 @@ const worker = (taskKey: string, status = "working") => ({ host: "kit", terminal
 const tasks = (...list: Task[]) => Object.fromEntries(list.map((t) => [t.key, t]));
 const kit = [{ host: "kit", ok: true }, { host: "cog", ok: false }] as Agents["hosts"];
 
-test("a PROG task a session holds is live; one whose session ended, or that left PROG, is not", () => {
+test("a WORK task a session holds is live; one whose session ended, or that left WORK, is not", () => {
 	const changes = liveChanges(
 		{ tasks: tasks(
-			task("held", "PROG"),
-			task("idle", "PROG"),
-			task("ended", "PROG", { tags: ["live"] }),
+			task("held", "WORK"),
+			task("idle", "WORK"),
+			task("ended", "WORK", { tags: ["live"] }),
 			task("closed", "DONE", { tags: ["june", "live"] }),
-			task("mine", "PROG"),
+			task("mine", "WORK"),
 			task("waiting", "TODO"),
-			task("asleep", "PROG", { tags: ["live"], sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] }),
-			task("mirror", "PROG", { protected: true }),
+			task("asleep", "WORK", { tags: ["live"], sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] }),
+			task("mirror", "WORK", { protected: true }),
 		) },
 		{ workers: [worker("held"), worker("idle", "idle"), worker("waiting"), worker("mirror")], hosts: kit },
 	);
@@ -30,7 +30,7 @@ test("a PROG task a session holds is live; one whose session ended, or that left
 
 test("a tag changes once its change has held for a minute, once, and a refusal is not tried again", async () => {
 	let now = 0;
-	let agenda = { tasks: tasks(task("held", "PROG"), task("gone", "PROG", { tags: ["live"] }), task("bad", "PROG")) } as Agenda;
+	let agenda = { tasks: tasks(task("held", "WORK"), task("gone", "WORK", { tags: ["live"] }), task("bad", "WORK")) } as Agenda;
 	let workers = [worker("held"), worker("bad")];
 	const made: string[] = [];
 	const boards = {
@@ -60,7 +60,7 @@ test("a tag changes once its change has held for a minute, once, and a refusal i
 	await live.tick();
 	assert.deepEqual(made.length, 2, "a change made is not made again before the agenda shows it, and a refused one is not retried");
 	// The agenda catches up; then the session closes and comes back within the minute: the tag stays.
-	agenda = { tasks: tasks(task("held", "PROG", { tags: ["live"] }), task("gone", "PROG"), task("bad", "PROG")) } as Agenda;
+	agenda = { tasks: tasks(task("held", "WORK", { tags: ["live"] }), task("gone", "WORK"), task("bad", "WORK")) } as Agenda;
 	workers = [worker("bad")];
 	now = 130_000;
 	await live.tick();
@@ -93,7 +93,7 @@ test("only a delivered reply on the completed heading reopens it for that sessio
 	await tick(1);
 	await tick(22);
 	assert.deepEqual(edits, ["answered:true"]);
-	target.state = "PROG";
+	target.state = "WORK";
 	target.liveFrom = "DONE [2026-12-15 Tue 07:00]";
 	await tick(25);
 	await tick(50);
@@ -118,7 +118,7 @@ test("only a delivered reply on the completed heading reopens it for that sessio
 	assert.equal(edits.length, 2, "unrelated headings and replacement sessions cannot reopen the task");
 });
 
-test("a task an agent is at is PROG until its turn ends, then what it was, unless the agent said otherwise", async () => {
+test("a task an agent is at is WORK until its turn ends, then what it was, unless the agent said otherwise", async () => {
 	let now = 0;
 	let list: Task[] = [];
 	let workers: Agents["workers"] = [];
@@ -145,7 +145,7 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	await at(40);
 	assert.equal(made.length, 1, "asked once, until the agenda shows it");
 	// Its own dialog is still its turn; then it stops, with nothing said about the task.
-	list = [task("eval", "PROG", { liveFrom: "LOOK" })];
+	list = [task("eval", "WORK", { liveFrom: "LOOK" })];
 	workers = [worker("eval", "blocked")];
 	await at(100);
 	workers = [worker("eval", "idle")];
@@ -156,7 +156,7 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	assert.deepEqual(made.slice(1), ["eval:rest"]);
 	// The agent's own LOOK, and its last words after it: left alone, unless it goes on for minutes.
 	made.length = 0;
-	list = [task("eval", "PROG")];
+	list = [task("eval", "WORK")];
 	workers = [worker("eval")];
 	await at(300);
 	list = [task("eval", "LOOK")];
@@ -181,7 +181,7 @@ test("a task an agent is at is PROG until its turn ends, then what it was, unles
 	assert.deepEqual(made, ["eval:rest"]);
 	// A session on a host out of reach cannot be seen to stop.
 	made.length = 0;
-	list = [task("far", "PROG", { liveFrom: "LOOK", sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] })];
+	list = [task("far", "WORK", { liveFrom: "LOOK", sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] })];
 	workers = [];
 	await at(700);
 	await at(800);

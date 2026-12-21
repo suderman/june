@@ -1,11 +1,11 @@
 // June's :live: tag (see "Agents and projects" in docs/interfaces.org): Jon's agenda mixes tasks he hands to agents
-// with his own, so a PROG task an agent session holds now carries :live:, dispatched or started by hand, and loses it
+// with his own, so a WORK task an agent session holds now carries :live:, dispatched or started by hand, and loses it
 // when the session ends. The dispatcher puts it on at launch; for the rest the daemon writes it, through org-edit's `live` command under the dispatcher's lock;
-// leaving PROG takes it off at once in Org itself (org-dispatch--leave-prog), and this catches the rest: a session
+// leaving WORK takes it off at once in Org itself (org-dispatch--leave-work), and this catches the rest: a session
 // that closed, a state changed in Jon's Emacs. A change waits a minute, so a restarting session does not flap the tag.
 //
-// It also keeps a task in PROG while an agent is at it (Jon, 2026-12-14: "all tasks with an active working agent should
-// always be PROG until it finishes its turn"): words typed to the session of a task in LOOK start a turn that nothing
+// It also keeps a task in WORK while an agent is at it (Jon, 2026-12-14: "all tasks with an active working agent should
+// always be WORK until it finishes its turn"): words typed to the session of a task in LOOK start a turn that nothing
 // else moves the task for. When the turn ends with the task still as June set it, it goes back to the state it had; an
 // agent that set a state of its own has settled that. Org logs neither (org-edit live working|rest).
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
@@ -23,7 +23,7 @@ export type LiveBoards = {
 export type LiveEdits = { live(task: Task, on: boolean): Promise<string>; turn(task: Task, working: boolean): Promise<string> };
 
 /**
- * The tags to change: on for a PROG task a session holds (working, blocked, or idle at its prompt), off for any other
+ * The tags to change: on for a WORK task a session holds (working, blocked, or idle at its prompt), off for any other
  * task that carries it. A task with a session on a host out of reach keeps its tag, since that session cannot be seen;
  * a file another program rebuilds is left alone.
  */
@@ -34,10 +34,10 @@ export function liveChanges(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, 
 	for (const task of Object.values(agenda.tasks)) {
 		if (task.protected) continue;
 		const has = task.tags.includes("live");
-		const want = task.state === "PROG" && held.has(task.key);
+		const want = task.state === "WORK" && held.has(task.key);
 		if (has === want) continue;
 		const unseen = task.sessions.some((link) => down.has(/^herdr:([^/]+)\//.exec(link)?.[1] ?? ""));
-		if (!want && task.state === "PROG" && unseen) continue;
+		if (!want && task.state === "WORK" && unseen) continue;
 		out.push({ task, on: want });
 	}
 	return out;
@@ -71,7 +71,7 @@ export class LiveTags {
 	readonly #refused = new Set<string>();
 	#running?: Promise<void>;
 
-	constructor(options: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs?: number; tickMs?: number; /** How long a turn runs before its task goes to PROG, and is over before it goes back. */ turnMs?: number; /** The same for a state set while the turn ran. */ lateMs?: number; now?: () => number }) {
+	constructor(options: { boards: LiveBoards; edits: LiveEdits; log: Logger; settleMs?: number; tickMs?: number; /** How long a turn runs before its task goes to WORK, and is over before it goes back. */ turnMs?: number; /** The same for a state set while the turn ran. */ lateMs?: number; now?: () => number }) {
 		this.#o = { settleMs: 60_000, tickMs: 60_000, turnMs: 20_000, lateMs: 180_000, now: Date.now, ...options };
 	}
 
@@ -130,7 +130,7 @@ export class LiveTags {
 				this.#replies.delete(address);
 				continue;
 			}
-			if (task.state === "PROG" && !waiting) reply.phase = "reopened";
+			if (task.state === "WORK" && !waiting) reply.phase = "reopened";
 			else if (task.state !== "DONE" || reply.phase === "reopened") {
 				this.#replies.delete(address);
 				continue;
@@ -143,7 +143,7 @@ export class LiveTags {
 		return { workers, replies };
 	}
 
-	/** PROG for the tasks agents are at, and back once their turns are over. */
+	/** WORK for the tasks agents are at, and back once their turns are over. */
 	async #turn(agenda: Pick<Agenda, "tasks">, agents: Pick<Agents, "workers" | "hosts">, replies: Set<string>): Promise<void> {
 		const now = this.#o.now();
 		const name = (w: Worker) => `${w.host}|${w.terminal}`;
@@ -185,9 +185,9 @@ export class LiveTags {
 			if ((!FROM.has(state) && !replies.has(key)) || task.protected || task.devReview || task.reviewPhase !== undefined || task.reviewParent !== undefined) continue;
 			if (due(turn.since, turn.seen || replies.has(key) ? this.#o.turnMs : this.#o.lateMs)) await edit(task, true, turn);
 		}
-		const over = Object.values(agenda.tasks).filter((t) => t.liveFrom !== undefined && !t.protected && (t.state !== "PROG" || !busy.has(t.key)) &&
+		const over = Object.values(agenda.tasks).filter((t) => t.liveFrom !== undefined && !t.protected && (t.state !== "WORK" || !busy.has(t.key)) &&
 			// Its session is on a host out of reach, so whether its turn is over cannot be seen.
-			(t.state !== "PROG" || !t.sessions.some((link) => down.has(/^herdr:([^/]+)\//.exec(link)?.[1] ?? ""))));
+			(t.state !== "WORK" || !t.sessions.some((link) => down.has(/^herdr:([^/]+)\//.exec(link)?.[1] ?? ""))));
 		const keys = new Set(over.map((t) => t.key));
 		for (const key of [...this.#rests.keys()]) if (!keys.has(key)) this.#rests.delete(key);
 		for (const task of over) {

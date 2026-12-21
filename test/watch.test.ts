@@ -32,11 +32,11 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	await mkdir(org, { recursive: true });
 	await mkdir(records, { recursive: true });
 	const tasks = join(org, "work.org");
-	let mine = "PROG";
-	let tidy = "PROG";
+	let mine = "WORK";
+	let tidy = "WORK";
 	const text = (a: string, c: string) => [task(a, "Ship the site", "task-ship-0001"), task("DONE", "Old audit", "task-old-0002"), task(c, "Fix the build", "task-build-0003"), task(mine, "June's own", "task-mine-0004"), task(tidy, "Tidy notes", "task-tidy-0005")].join("\n");
 	const write = async (a: string, c: string) => replace(tasks, text(a, c));
-	await write("PROG", "PROG");
+	await write("WORK", "WORK");
 	await writeFile(join(records, "task-mine-0004.json"), JSON.stringify({ id: "task-mine-0004", heading: "June's own", status: "running", started: 100 }));
 	await writeFile(join(records, "task-ship-0001.json"), JSON.stringify({ id: "task-ship-0001", heading: "Ship the site", status: "running", started: 100, terminal: "t1" }));
 	await writeFile(join(records, "task-old-0002.json"), JSON.stringify({ id: "task-old-0002", heading: "Old audit", status: "finished", started: 50 }));
@@ -94,7 +94,7 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	clock = new Date(2026, 9, 28, 4, 0).getTime();
 	await settled();
 	mine = "LOOK";
-	await write("LOOK", "PROG");
+	await write("LOOK", "WORK");
 	cog = [{ id: "task-build-0003", heading: "Fix the build", status: "running", started: 200, terminal: "t9" }];
 	blocked = true;
 	await until(async () => (await pending()) === 2);
@@ -121,7 +121,7 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	clock = new Date(2026, 9, 28, 23, 0).getTime();
 	cog = [{ id: "task-build-0003", heading: "Fix the build", status: "running", started: 300, terminal: "t9" }];
 	blocked = false;
-	await write("LOOK", "PROG");
+	await write("LOOK", "WORK");
 	await until(async () => (await readFile(ledger, "utf8")).includes(":300"));
 	await write("LOOK", "DONE");
 	await until(async () => (await pending()) === 1);
@@ -143,7 +143,7 @@ test("the watch learns what is there, then gathers dispatched news into one noti
 	assert.equal(notices.length, 3, "nothing is news after cog wakes or lux is first reached");
 	assert.ok((await readFile(ledger, "utf8")).includes("cog:task-build-0003:300"), "cog's run was kept while it slept");
 
-	// org-dispatch drops a run's record as soon as its task leaves PROG; the watch still hears how it ended.
+	// org-dispatch drops a run's record as soon as its task leaves WORK; the watch still hears how it ended.
 	await writeFile(join(records, "task-tidy-0005.json"), JSON.stringify({ id: "task-tidy-0005", heading: "Tidy notes", status: "running", started: 600 }));
 	await until(async () => (await readFile(ledger, "utf8")).includes("kit:task-tidy-0005:600"));
 	tidy = "LOOK";
@@ -169,7 +169,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	const unbound = { line: "No freshness data, do not quote me." };
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
 	const text = (state: string, first = fresh) => [task(state, "Fresh", ids[0]!, first), `** Sessions\n- [[herdr:kit/pi:${session}][worker]]\n`, task(state, "Legacy", ids[1]!), task(state, "Old run", ids[2]!, stale), task(state === "LOOK" ? "DONE" : state, "Old state", ids[3]!, wrongState), task(state, "Unbound", ids[4]!, unbound)].join("\n");
-	await writeFile(file, text("PROG", { ...fresh, at: 5400 }));
+	await writeFile(file, text("WORK", { ...fresh, at: 5400 }));
 	for (const id of ids) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
 	let clock = new Date(2026, 10, 5, 23).getTime();
 	const heard: string[] = [];
@@ -191,15 +191,15 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	assert.deepEqual((await reports())[0]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui", watch: [{ title: "Fresh", signal: "LOOK", headline: fresh.line, agent: "pi", session }] });
 
 	// Clearing and restoring an old line does not make it new on the next state change.
-	replace(file, text("PROG").replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/gm, ""));
-	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:6000`]?.signal === "PROG");
+	replace(file, text("WORK").replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/gm, ""));
+	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:6000`]?.signal === "WORK");
 	replace(file, text("LOOK"));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 2 && !(await daemon.status()).busy);
 	assert.ok(!heard[1]!.includes(fresh.line));
 	assert.deepEqual((await reports())[1]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui" });
 
-	// A new run is not allowed to inherit the old line, even if PROG was missed.
+	// A new run is not allowed to inherit the old line, even if WORK was missed.
 	for (const id of ids) writeFileSync(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 12000 }));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 3 && !(await daemon.status()).busy);
@@ -207,8 +207,8 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	assert.deepEqual((await reports())[2]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui" });
 
 	// The worker may freshly author the same words on a later run.
-	replace(file, text("PROG"));
-	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:12000`]?.signal === "PROG");
+	replace(file, text("WORK"));
+	await until(async () => JSON.parse(await readFile(ledger, "utf8")).runs[`kit:${ids[0]}:12000`]?.signal === "WORK");
 	replace(file, text("LOOK", { ...fresh, at: 12060 }));
 	clock += 2 * 60_000;
 	await until(async () => heard.length === 4 && !(await daemon.status()).busy);
@@ -217,7 +217,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 });
 
 test("a delayed watch report keeps its old state news but drops a headline after resume or repeat", async (t) => {
-	for (const state of ["PROG", "AUTO", "LOOK"]) await t.test(state, async (t) => {
+	for (const state of ["WORK", "AUTO", "LOOK"]) await t.test(state, async (t) => {
 		const tmp = await tempDir();
 		const org = join(tmp.dir, "org");
 		const home = join(tmp.dir, "home");
@@ -229,7 +229,7 @@ test("a delayed watch report keeps its old state news but drops a headline after
 		const record = join(records, `${id}.json`);
 		const line = "This was the previous round's headline.";
 		const text = (state: string, at: number) => task(state, "Delayed", id, { line, state: "LOOK", at });
-		await writeFile(file, text("PROG", 5400));
+		await writeFile(file, text("WORK", 5400));
 		await writeFile(record, JSON.stringify({ id, status: "running", started: 6000 }));
 		let clock = new Date(2026, 10, 5, 23).getTime();
 		const heard: string[] = [];
@@ -368,7 +368,7 @@ test("a task missing for one look keeps its news; only a second miss in a row ma
 	faux.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("noted")));
 	const daemon = await openTestDaemon({ ...tmp, faux });
 	// What each look finds: undefined is a moment when the file is being saved, or the task is really gone.
-	const looks: (string | undefined)[] = ["PROG", "LOOK", undefined, "LOOK", undefined, undefined, "LOOK"];
+	const looks: (string | undefined)[] = ["WORK", "LOOK", undefined, "LOOK", undefined, undefined, "LOOK"];
 	let reads = 0;
 	// A minute a poll: notices are keyed by their poll's time.
 	let minute = 0;
@@ -440,7 +440,7 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 		task(s1, "Followed task", id1, s1 === "LOOK" ? { line: "Done by wrench.", state: "LOOK", at: Math.floor(nowSec) + 1 } : undefined),
 		task(s2, "Fast task", id2, s2 === "LOOK" ? { line: "Quick fix.", state: "LOOK", at: Math.floor(nowSec) + 1 } : undefined),
 	].join("\n");
-	await writeFile(file, render("PROG", "LOOK"));
+	await writeFile(file, render("WORK", "LOOK"));
 	await writeFile(join(records, `${id1}.json`), JSON.stringify({ id: id1, heading: "Followed task", status: "running", started: nowSec }));
 	let polls = 0;
 	const followTask = createFollowTask(new Org(orgDir), new Herdr(testConfig(tmp.dir).herdr, async () => "{}"), { intervalMs: 30, launchMs: 60_000, maxMs: 3_600_000 });
@@ -458,7 +458,7 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 	const entriesBySource = async (source: string) =>
 		(await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input" && (e.data as { source?: string })?.source === source);
 
-	// Register follow for id1 while it is PROG and let watch learn the run.
+	// Register follow for id1 while it is WORK and let watch learn the run.
 	await daemon.harness.commit((tx) => follow(tx, followTask, { id: id1, title: "Followed task", host: "kit", queuedAt: Date.now() }, Number(daemon.root.id)), BG);
 	await until(async () => (await readFile(ledger, "utf8").catch(() => "")).includes(`"hosts":["kit"]`));
 	const waitPolls = async (n = 3) => {
@@ -484,7 +484,7 @@ test("watch stays quiet when a followed task finishes and its follow ends, but s
 
 	// 3. Later manual resume on id1 (started after the follow ended): watch DOES report it.
 	const manualStart = Date.now() / 1000 + 60;
-	replace(file, render("PROG", "LOOK"));
+	replace(file, render("WORK", "LOOK"));
 	await writeFile(join(records, `${id1}.json`), JSON.stringify({ id: id1, heading: "Followed task", status: "running", started: manualStart }));
 	await until(async () => (await readFile(ledger, "utf8")).includes(`kit:${id1}:${manualStart}`));
 	replace(file, render("DONE", "LOOK"));
@@ -503,7 +503,7 @@ test("with June's promises on, news reaches her at night, held so her answer ale
 	await mkdir(org, { recursive: true });
 	await mkdir(records, { recursive: true });
 	const tasks = join(org, "work.org");
-	replace(tasks, task("PROG", "Ship the site", "task-ship-0001"));
+	replace(tasks, task("WORK", "Ship the site", "task-ship-0001"));
 	await writeFile(join(records, "task-ship-0001.json"), JSON.stringify({ id: "task-ship-0001", heading: "Ship the site", status: "running", started: 100, terminal: "t1" }));
 	const run = async (argv: readonly string[]) => {
 		if (argv[0] === "hc" && argv[1] === "machine") return JSON.stringify({ machines: [] });
@@ -553,7 +553,7 @@ test("a ledger from when LOOK was EVAL brings no news of a task still in review"
 	for (const id of ["task-same-0001", "task-news-0002"]) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
 	const ledger = join(tmp.paths.state, "watch.json");
 	const seen = (signal: string, title: string) => ({ signal, title, host: "kit", file: "work.org" });
-	await writeFile(ledger, JSON.stringify({ runs: { "kit:task-same-0001:6000": seen("EVAL", "Still in review"), "kit:task-news-0002:6000": seen("PROG", "Just in") }, pending: {}, notified: 0, hosts: ["kit"] }));
+	await writeFile(ledger, JSON.stringify({ runs: { "kit:task-same-0001:6000": seen("EVAL", "Still in review"), "kit:task-news-0002:6000": seen("WORK", "Just in") }, pending: {}, notified: 0, hosts: ["kit"] }));
 	const clock = new Date(2026, 10, 5, 23).getTime();
 	const daemon = await openTestDaemon({ ...tmp, faux: fauxProvider(), config: { dispatch: { hosts: ["kit"] }, watch: { enabled: true, gapMinutes: 1 } }, watchClock: { now: () => new Date(clock), tickMs: 20, home, run: async () => "" } });
 	t.after(async () => { await daemon.close(); await tmp.cleanup(); });

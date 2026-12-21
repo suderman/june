@@ -340,8 +340,8 @@ test("late messages and widget captures reach June framed with their written tim
 	assert.equal((await send({ requestId: "out-late", text: "Book lunch with Dad at noon", writtenAt: fast - 2 * H - 35 * M, sendingAt: fast, writtenZone: "America/Edmonton" })).type, "accepted");
 	// A capture from the widget, written a minute ago by its monotonic age.
 	// It says where it was made, in one line without brackets that would end the tag.
-	assert.equal((await send({ requestId: "out-cap", kind: "capture", text: "Buy milk", where: "the desk, open lens: [PROG]\nnothing found", age: M, writtenAt: Date.now() - M, sendingAt: Date.now() })).type, "accepted");
-	assert.match(seen[1]!, /^\[app, TODO capture app:out-cap from the desk, open lens: PROG nothing found, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
+	assert.equal((await send({ requestId: "out-cap", kind: "capture", text: "Buy milk", where: "the desk, open lens: [WORK]\nnothing found", age: M, writtenAt: Date.now() - M, sendingAt: Date.now() })).type, "accepted");
+	assert.match(seen[1]!, /^\[app, TODO capture app:out-cap from the desk, open lens: WORK nothing found, written \d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] Buy milk$/);
 	// Written after it was sent, by its own clock: kept, and its written time is unknown.
 	assert.equal((await send({ requestId: "out-odd", text: "odd clock", writtenAt: Date.now() + 10 * M, sendingAt: Date.now() })).type, "accepted");
 	assert.match(seen[2]!, /^\[app, written time unknown \(device clock was wrong\), received \d\d:\d\d\] odd clock$/);
@@ -368,7 +368,7 @@ test("late messages and widget captures reach June framed with their written tim
 	await until(() => view.items().filter((i) => i.kind === "user").length === 4);
 	const users = view.items().filter((i) => i.kind === "user");
 	assert.deepEqual(users.map((u) => u.kind === "user" && [u.ref, u.written?.uncertain === true, u.written !== undefined]), [["out-late", false, true], ["out-cap", false, true], ["out-odd", true, true], ["out-now", false, true]]);
-	assert.deepEqual(users.map((u) => u.kind === "user" && (u.captureLabel ?? "")), ["", "TODO capture · the desk, open lens: PROG nothing found", "", ""], "the capture says where, as its tag did");
+	assert.deepEqual(users.map((u) => u.kind === "user" && (u.captureLabel ?? "")), ["", "TODO capture · the desk, open lens: WORK nothing found", "", ""], "the capture says where, as its tag did");
 	// The timeline, search, and the transcript text.
 	const timeline = (await request(tmp.paths.socket, { op: "timeline", kinds: ["user"], oldest: true })) as Extract<Reply, { type: "timeline" }>;
 	assert.deepEqual(timeline.items.map((i) => i.ref), ["out-late", "out-cap", "out-odd", "out-now"]);

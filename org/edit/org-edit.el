@@ -15,8 +15,8 @@
 ;;   org-edit-pause-task FILE id:UUID JSON (revision, request, note): queued AUTO to HOLD
 ;;   org-edit-reply     FILE HEADING JSON (who, text): the user's LOGBOOK reply
 ;;   org-edit-checkbox  FILE HEADING JSON (revision, line, text, checked): tick one checklist item
-;;   org-edit-live      FILE HEADING on|off: June's :live: tag on a PROG task an agent session holds
-;;   org-edit-live      FILE HEADING working|reopen|rest: PROG while an agent works, then back
+;;   org-edit-live      FILE HEADING on|off: June's :live: tag on a WORK task an agent session holds
+;;   org-edit-live      FILE HEADING working|reopen|rest: WORK while an agent works, then back
 ;;
 ;; Task content updates use a read revision and preserve old wording in LOGBOOK.
 ;; States and dates go through Org, so CLOSED,
@@ -485,8 +485,8 @@ Coding workers must not set AUTO; that permission lives in instructions."
            (if (equal state "NONE")
                (org-todo 'none)
              (org-dispatch--todo state headline)
-             ;; PROG by decision, not only while June sees an agent at it (org-edit-live).
-             (when (and (equal state "PROG") (org-entry-get nil "LIVE_FROM"))
+             ;; WORK by decision, not only while June sees an agent at it (org-edit-live).
+             (when (and (equal state "WORK") (org-entry-get nil "LIVE_FROM"))
                (org-entry-delete nil "LIVE_FROM"))))
          (when request
            (setq result `((id . ,(org-entry-get nil "ID"))
@@ -501,7 +501,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
 (defun org-edit-stop-task ()
   "Park a dispatcher task, then stop its exact worker and record the result.
 The wrapper holds the launch lock. A failed stop stays parked and cannot resume.
-A PROG task no dispatcher run owns, such as one an interactive session left,
+A WORK task no dispatcher run owns, such as one an interactive session left,
 is parked at HOLD with the same receipt and touches no terminal."
   (let* ((args command-line-args-left)
          (file (pop args)) (heading (pop args))
@@ -550,7 +550,7 @@ is parked at HOLD with the same receipt and touches no terminal."
                confirmed (and replay (equal request (org-entry-get nil "JUNE_STOPPED"))))
          ;; No dispatcher run owns the task: none starting, running, stopping or uncertain in its state file, or,
          ;; with that file gone, no busy terminal still labelled as the dispatcher's for the task.
-         (setq unowned (and (not confirmed) (not replay) (equal (org-dispatch-heading-state) "PROG")
+         (setq unowned (and (not confirmed) (not replay) (equal (org-dispatch-heading-state) "WORK")
                             (if state (member (plist-get state :status) '("finished" "stopped"))
                               (not (org-dispatch--busy-workers id)))))
          (when unowned
@@ -561,7 +561,7 @@ is parked at HOLD with the same receipt and touches no terminal."
            (org-entry-put nil "JUNE_STOPPED" request)
            (org-todo "HOLD")
            (org-dispatch--say
-             "June" (concat "Stop requested for a PROG task no dispatcher run owns; parked at HOLD without touching any terminal. An interactive session still on it has to stop by itself. " note)))
+             "June" (concat "Stop requested for a WORK task no dispatcher run owns; parked at HOLD without touching any terminal. An interactive session still on it has to stop by itself. " note)))
          (unless (or confirmed unowned)
            (unless (and state (equal (plist-get state :id) id)
                         (equal (plist-get state :file) (plist-get task :file))
@@ -578,7 +578,7 @@ is parked at HOLD with the same receipt and touches no terminal."
                                  (equal (plist-get state :stop-request) request))))
              (error "no matching dispatcher run to stop; inspect the task and worker"))
            (unless replay
-             (unless (equal (org-dispatch-heading-state) "PROG") (error "only a PROG dispatcher task can stop"))
+             (unless (equal (org-dispatch-heading-state) "WORK") (error "only a WORK dispatcher task can stop"))
              (unless (equal revision (secure-hash 'sha256 (encode-coding-string
                                       (replace-regexp-in-string "\n+\\'" "" (org-dispatch--subtree-text)) 'utf-8)))
                (error "task revision changed; read the task again"))
@@ -885,18 +885,18 @@ statistics cookies above it, as a C-c C-c on the box does."
                     line (or (match-string 3) "it was")))))) t)
     (princ "ok\n")))
 
-;; :live: marks a PROG task an agent session holds now, dispatched or started by
+;; :live: marks a WORK task an agent session holds now, dispatched or started by
 ;; hand, so Jon's agenda tells agents' work from his own. The dispatcher sets it
 ;; at launch; June's daemon sets it from the sessions herdr reports and takes it
 ;; off when the session ends;
-;; leaving PROG takes it off at once (org-dispatch--leave-prog).
+;; leaving WORK takes it off at once (org-dispatch--leave-work).
 ;;
-;; A task an agent is at is PROG until its turn ends (Jon, 2026-12-14), though
+;; A task an agent is at is WORK until its turn ends (Jon, 2026-12-14), though
 ;; the agent itself left it at LOOK, TODO or HOLD. June sets it (working) and,
 ;; when the turn ends with the task still as she left it, puts it back (rest):
 ;; LIVE_FROM holds the prior state and its ASKED or CLOSED stamp. Neither is
 ;; logged, since nobody decided anything, so the last report in LOGBOOK stands.
-;; Any other state change, or an agent's own PROG, settles it and drops
+;; Any other state change, or an agent's own WORK, settles it and drops
 ;; LIVE_FROM.
 (defun org-edit--quiet-todo (state)
   "Set the heading at point to STATE without a LOGBOOK entry, Org's or the
@@ -913,16 +913,16 @@ dispatcher's, which would end the report a return to its state brings back."
     (if reopen
         (unless (equal state "DONE") (error "only a DONE task can reopen"))
       (unless (member state '("TODO" "LOOK" "HOLD"))
-        (error "only a TODO, LOOK or HOLD task goes to PROG with its agent")))
+        (error "only a TODO, LOOK or HOLD task goes to WORK with its agent")))
     (when (org-dispatch--in-loop-p) (error "a task under review changes state only with its review"))
-    (org-edit--quiet-todo "PROG")
+    (org-edit--quiet-todo "WORK")
     (when (and reopen stamp) (org-add-planning-info nil nil 'closed))
     (org-entry-put nil "LIVE_FROM" (string-join (delq nil (list state stamp)) " "))
     (org-toggle-tag "live" 'on)))
 
 (defun org-edit--live-rest ()
   (when-let* ((from (org-entry-get nil "LIVE_FROM")))
-    (when (and (equal (org-dispatch-heading-state) "PROG")
+    (when (and (equal (org-dispatch-heading-state) "WORK")
                (string-match "\\`\\(TODO\\|LOOK\\|EVAL\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
       (let ((state (org-dispatch-state (match-string 1 from))) (stamp (match-string 2 from)))
         (org-edit--quiet-todo state)
@@ -932,8 +932,8 @@ dispatcher's, which would end the report a return to its state brings back."
     (org-entry-delete nil "LIVE_FROM")))
 
 (defun org-edit-live ()
-  "Put June's :live: tag on FILE HEADING (on), which must be in PROG, or take it off (off).
-Or set it to PROG while an agent works on it (working), and back (rest).
+  "Put June's :live: tag on FILE HEADING (on), which must be in WORK, or take it off (off).
+Or set it to WORK while an agent works on it (working), and back (rest).
 One already as asked writes nothing."
   (pcase-let ((`(,file ,heading ,turn) (org-edit--args 3 "live FILE HEADING on|off|working|reopen|rest")))
     (unless (member turn '("on" "off" "working" "reopen" "rest")) (error "live takes on or off, working, reopen or rest"))
@@ -947,7 +947,7 @@ One already as asked writes nothing."
           ((member turn '("working" "reopen")) (org-edit--live-working (equal turn "reopen")))
           ((equal turn "rest") (org-edit--live-rest))
           ((and (equal turn "on") (not has))
-           (unless (equal (org-dispatch-heading-state) "PROG") (error "only a PROG task is live"))
+           (unless (equal (org-dispatch-heading-state) "WORK") (error "only a WORK task is live"))
            (org-toggle-tag "live" 'on))
           ((and (equal turn "off") has) (org-toggle-tag "live" 'off)))))
      t)
@@ -1554,7 +1554,7 @@ one under it, that an agent is still on (:live:). Prints the heading."
        (let ((end (save-excursion (org-end-of-subtree t t))))
          (save-excursion
            (while (progn
-                    (when (and (equal (org-dispatch-heading-state) "PROG") (member "live" (org-get-tags nil t)))
+                    (when (and (equal (org-dispatch-heading-state) "WORK") (member "live" (org-get-tags nil t)))
                       (error "%s has an agent on it; stop it first" (org-get-heading t t t t)))
                     (and (outline-next-heading) (< (point) end))))))))))
 

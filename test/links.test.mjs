@@ -85,7 +85,7 @@ test("a file link to an Org heading the boards know names that task, so it opens
 		"areas/home.org::*Garage/Fix the door": { file: "areas/home.org", title: "Fix the door", path: ["Garage"] },
 	};
 	assert.equal(taskKeyOfLink("file:~/org/projects/june/june.org::*Finish the desktop's embedded terminal", tasks), "id:aaaa");
-	assert.equal(taskKeyOfLink("file:/home/jon/org/projects/june/june.org::*PROG Finish the desktop's embedded terminal :kit:", tasks), "id:aaaa", "keyword and tags ignored");
+	assert.equal(taskKeyOfLink("file:/home/jon/org/projects/june/june.org::*WORK Finish the desktop's embedded terminal :kit:", tasks), "id:aaaa", "keyword and tags ignored");
 	assert.equal(taskKeyOfLink("file:~/org/areas/home.org::*Garage/Fix the door", tasks), "areas/home.org::*Garage/Fix the door");
 	assert.equal(taskKeyOfLink("file:~/org/areas/home.org::*Fix the door", tasks), "areas/home.org::*Garage/Fix the door");
 	assert.equal(taskKeyOfLink("file:~/org/areas/home.org::*Paint the fence", tasks), "", "not a task the boards know");

@@ -257,7 +257,7 @@ test("the view says what June is doing, following tasks included, and updates wh
 	assert.equal(activityOf({ running: false, compacting: false, background: 0, following: 1 }), "watching");
 	assert.equal(activityOf({ running: false, compacting: false, background: 0 }), undefined);
 
-	let followed = [{ id: "a", title: "Generate the art", signal: "PROG" }, { id: "d", title: "Tidy the docs", signal: "AUTO" }];
+	let followed = [{ id: "a", title: "Generate the art", signal: "WORK" }, { id: "d", title: "Tidy the docs", signal: "AUTO" }];
 	const log = { info() {}, warn() {}, error() {} } as never;
 	const follows = pollFollowing(async () => followed, 20, log);
 	await until(() => follows.following() === 2);

@@ -238,7 +238,7 @@ internal fun AccountBars(accounts: List<JSONObject>, onPick: ((JSONObject) -> Un
         for (a in accounts) {
             val level = a.optInt("level", -1)
             val cooling = a.optString("cooling")
-            val tone = when (a.optString("tone")) { "high" -> p.keyTone("PROG"); "mid" -> p.keyTone("HOLD"); "low" -> p.keyTone("TODO"); else -> p.muted }
+            val tone = when (a.optString("tone")) { "high" -> p.keyTone("WORK"); "mid" -> p.keyTone("HOLD"); "low" -> p.keyTone("TODO"); else -> p.muted }
             Column(Modifier.weight(1f).then(if (onPick != null) Modifier.semantics { role = Role.Button }.clickable { onPick(a) } else Modifier), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(
                     Modifier.fillMaxWidth().height(8.dp).clip(shape).background(p.surfaceInk.copy(alpha = 0.12f))
@@ -296,7 +296,7 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).background(if (h.optBoolean("ok")) p.keyTone("PROG") else p.keyTone("HOLD"), CircleShape))
+            Box(Modifier.size(8.dp).background(if (h.optBoolean("ok")) p.keyTone("WORK") else p.keyTone("HOLD"), CircleShape))
             Text(h.optString("host"), style = p.type.row.copy(color = p.surfaceInk))
             Text(h.optString("state"), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1)
             Text(h.optString("sessions"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
@@ -324,7 +324,7 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
 private fun Meter(label: String, level: Int, text: String, tone: String) {
     val p = LocalPalette.current
     // By how full it is (board.mjs loadTone): green, then yellow, red near full.
-    val fill = p.keyTone(when (tone) { "full" -> "TODO"; "busy" -> "HOLD"; else -> "PROG" })
+    val fill = p.keyTone(when (tone) { "full" -> "TODO"; "busy" -> "HOLD"; else -> "WORK" })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.width(30.dp), style = p.type.number.copy(color = p.surfaceMuted))
         Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 3.dp)).background(p.surfaceInk.copy(alpha = 0.12f))) {

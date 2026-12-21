@@ -1,9 +1,9 @@
 // A task's Org state as a square transport key, like a deck's buttons: an asterisk for no state, a hollow record
-// square for TODO, play-from-start for AUTO (queued to run), play for PROG, play-to-end for LOOK (run to its end,
+// square for TODO, play-from-start for AUTO (queued to run), play for WORK, play-to-end for LOOK (run to its end,
 // waiting for review), pause for HOLD and a stop square for DONE. `pressed` sets it in, for the task's own state;
 // `selected` lights its own edge with a soft halo, for the keyboard's place (a ring outside the key's edge read as
 // a double border, Jon 2026-12-10); `labelled` names it underneath. With `clickable` it is a button.
-// `working` while an agent is at the task right now: a PROG key then flashes until it stops (Jon, 2026-12-14), its
+// `working` while an agent is at the task right now: a WORK key then flashes until it stops (Jon, 2026-12-14), its
 // triangle and face trading its colour; with motion reduced it stays lit instead.
 // The paper look gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
 import QtQuick
@@ -19,7 +19,7 @@ Item {
   property bool clickable: false
   property bool working: false
   signal clicked()
-  readonly property bool lit: working && orgState === "PROG"
+  readonly property bool lit: working && orgState === "WORK"
   readonly property bool moving: lit && visible && Window.visibility !== Window.Hidden && Qt.styleHints.accessibility.motionPreference !== 1
   // How far the colour has gone from the triangle to the face, 0 to 1.
   property real glow: 0
@@ -46,10 +46,10 @@ Item {
   readonly property real inset: Math.max(0, (width - size) / 2)
   readonly property bool hovered: clickable && press.containsMouse
   // Where play's triangle sits: alone, after AUTO's bar, or before LOOK's.
-  readonly property bool plays: orgState === "PROG" || orgState === "AUTO" || orgState === "LOOK"
-  readonly property real playLeft: orgState === "PROG" ? 7 : orgState === "AUTO" ? 9 : 3.5
-  readonly property real playRight: orgState === "PROG" ? 20 : orgState === "AUTO" ? 20.5 : 15
-  readonly property real playTop: orgState === "PROG" ? 4.5 : 5
+  readonly property bool plays: orgState === "WORK" || orgState === "AUTO" || orgState === "LOOK"
+  readonly property real playLeft: orgState === "WORK" ? 7 : orgState === "AUTO" ? 9 : 3.5
+  readonly property real playRight: orgState === "WORK" ? 20 : orgState === "AUTO" ? 20.5 : 15
+  readonly property real playTop: orgState === "WORK" ? 4.5 : 5
 
   implicitWidth: labelled ? Math.max(size, caption.implicitWidth) : size
   implicitHeight: size + (labelled ? caption.implicitHeight + Math.round(size * 0.12) : 0)
@@ -119,7 +119,7 @@ Item {
           strokeWidth: 2.4; fillColor: "transparent"; joinStyle: ShapePath.MiterJoin
           PathRectangle { x: 5.5; y: 5.5; width: 13; height: 13; radius: 1 }
         }
-        // Play, alone (PROG), after a bar (AUTO) or before one (LOOK).
+        // Play, alone (WORK), after a bar (AUTO) or before one (LOOK).
         ShapePath {
           strokeColor: "transparent"
           fillColor: !key.plays ? "transparent" : key.lit ? Qt.tint(key.tone, Qt.alpha(Theme.surface, key.glow)) : key.tone

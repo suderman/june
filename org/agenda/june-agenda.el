@@ -12,7 +12,7 @@
 ;;   days   [{date, entries: [{task, type, time, extra, date}]}], from today
 ;;          for DAYS days (7), collected by `org-agenda-get-day-entries', so
 ;;          overdue items, warning periods and repeaters follow Org's agenda.
-;;   tasks  {KEY: task}: every open heading (TODO AUTO PROG LOOK HOLD), every
+;;   tasks  {KEY: task}: every open heading (TODO AUTO WORK LOOK HOLD), every
 ;;          DONE heading closed in the last 7 days, and any heading an agenda
 ;;          entry names.  KEY is id:UUID, else FILE::LINE.
 ;;

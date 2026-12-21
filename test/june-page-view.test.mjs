@@ -11,7 +11,7 @@ const page = {
 		{ id: "a", title: "Book the furnace service", waiting: "june", next: "Call Monday", opened: now - 3 * 3600000, updated: now, tried: 0, lookAt: now + 90 * 60000 },
 		{ id: "b", title: "Find the warranty", waiting: "user", next: "Look up the serial", question: "Which fridge?", asked: now - 2 * 3600000, opened: now - 86400000, updated: now, tried: 0 },
 	],
-	following: [{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "PROG", queuedAt: now - 3600000, since: now - 30 * 60000 }],
+	following: [{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "WORK", queuedAt: now - 3600000, since: now - 30 * 60000 }],
 	schedule: [{ name: "heartbeat", at: now + 30 * 60000, note: "a private check" }],
 	files: [{ name: "soul", label: "SOUL", note: "who she is", editable: true, size: 10, changed: now - 86400000 }, { name: "mood", label: "MOOD", note: "how she feels", editable: false }],
 };
@@ -46,7 +46,7 @@ test("the tabs list her work, promises, follows, schedule and files", () => {
 test("the header's rail counts her promises, shows the tasks she watches by state and her next look", () => {
 	const watched = Object.assign({}, page, {
 		following: [
-			{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "PROG", queuedAt: now },
+			{ id: "ID-1", title: "Fix the bridge", host: "kit", signal: "WORK", queuedAt: now },
 			{ id: "ID-2", title: "Answer the dialog", host: "bot", signal: "asks", queuedAt: now },
 			{ id: "ID-3", title: "Wait on upstream", host: "bot", signal: "HOLD", queuedAt: now },
 		],
@@ -56,13 +56,13 @@ test("the header's rail counts her promises, shows the tasks she watches by stat
 	const floor = { move: [], walk: [{ key: "w1", task: "id:ID-1", harness: "claude", mood: "work", mark: "" }], rest: [] };
 	const r = rail(watched, floor, now);
 	assert.deepEqual([r.promised, r.you, r.following, r.more], [2, 1, 3, 0]);
-	assert.deepEqual(r.watching.map((h) => [h.task, h.state, h.harness, h.mood, h.mark]), [["id:ID-2", "LOOK", "other", "alert", "?"], ["id:ID-1", "PROG", "claude", "work", ""], ["id:ID-3", "HOLD", "other", "rest", ""]]);
+	assert.deepEqual(r.watching.map((h) => [h.task, h.state, h.harness, h.mood, h.mark]), [["id:ID-2", "LOOK", "other", "alert", "?"], ["id:ID-1", "WORK", "claude", "work", ""], ["id:ID-3", "HOLD", "other", "rest", ""]]);
 	assert.equal(r.nextCheck, "14:30", "the heartbeat or her pass over promises, not reflection");
 	assert.deepEqual(rail(null, null, now), { promised: 0, you: 0, watching: [], following: 0, more: 0, nextCheck: "" });
-	const many = Object.assign({}, page, { following: Array.from({ length: 9 }, (_, i) => ({ id: "M" + i, title: "t", host: "kit", signal: "PROG", queuedAt: now })) });
+	const many = Object.assign({}, page, { following: Array.from({ length: 9 }, (_, i) => ({ id: "M" + i, title: "t", host: "kit", signal: "WORK", queuedAt: now })) });
 	assert.deepEqual([rail(many, null, now).watching.length, rail(many, null, now).more], [6, 3]);
 	// The sheet's watching rows carry the task's state for its key.
-	assert.deepEqual(tabs([], {}, watched, now)[2].rows.map((row) => row.state), ["PROG", "LOOK", "HOLD"]);
+	assert.deepEqual(tabs([], {}, watched, now)[2].rows.map((row) => row.state), ["WORK", "LOOK", "HOLD"]);
 });
 
 test("times read as a person says them", () => {

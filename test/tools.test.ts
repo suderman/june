@@ -11,7 +11,7 @@ import { ask, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
 const PROJECT = `#+TITLE: Portal
 #+CATEGORY: portal
 
-* PROG Fix duplicate webhook delivery :kit:
+* WORK Fix duplicate webhook delivery :kit:
 :PROPERTIES:
 :ID: 1111-aaaa
 :END:
@@ -54,14 +54,14 @@ test("org search groups matches by heading and skips archives", async (t) => {
 	assert.deepEqual(
 		results.map((r) => [r.file, r.heading, r.state]),
 		[
-			["projects/portal/portal.org", "Fix duplicate webhook delivery", "PROG"],
+			["projects/portal/portal.org", "Fix duplicate webhook delivery", "WORK"],
 			["projects/portal/portal.org", "Review the selector change", "LOOK"],
 			["projects/portal/portal.org", "Fix duplicate webhook delivery", "TODO"],
 		],
 	);
 	assert.deepEqual(await org.search("no such words", "all", 10), []);
-	const active = await org.tasks(["PROG", "LOOK"], "projects", 10);
-	assert.deepEqual(active.map((t) => t.state), ["PROG", "LOOK"]);
+	const active = await org.tasks(["WORK", "LOOK"], "projects", 10);
+	assert.deepEqual(active.map((t) => t.state), ["WORK", "LOOK"]);
 });
 
 test("task search lifts each hit to its task, once, with open tasks and title matches first, and skips archives", async (t) => {
@@ -69,10 +69,10 @@ test("task search lifts each hit to its task, once, with open tasks and title ma
 	t.after(cleanup);
 	await mkdir(join(root, "areas"), { recursive: true });
 	await writeFile(join(root, "areas/home.org"), "* DONE Fix the webhook relay\nCLOSED: [2026-12-01 Tue 10:00]\n* Webhook notes\nplain\n");
-	const open = ["TODO", "AUTO", "PROG", "LOOK", "HOLD"];
+	const open = ["TODO", "AUTO", "WORK", "LOOK", "HOLD"];
 	const { results, more } = await org.findTasks("webhook", open, 10);
 	assert.deepEqual(results.map((r) => [r.file, r.state ?? "", r.title, r.match]), [
-		["projects/portal/portal.org", "PROG", "Fix duplicate webhook delivery", ""],
+		["projects/portal/portal.org", "WORK", "Fix duplicate webhook delivery", ""],
 		["projects/portal/portal.org", "TODO", "Fix duplicate webhook delivery", ""],
 		["projects/portal/portal.org", "LOOK", "Review the selector change", "Webhook docs need a look."],
 		["areas/home.org", "DONE", "Fix the webhook relay", ""],
@@ -98,7 +98,7 @@ test("a find whose matches overflow ripgrep's output keeps the ones read before 
 	const at = lines.findIndex((l) => /webhook/i.test(l)) + 1;
 	const stdout = `${match(at, lines[at - 1]!)}\n${match(at, lines[at - 1]!).slice(0, 40)}`;
 	const overflowing = new Org(root, async () => { throw Object.assign(new Error("rg --json --ignore-case --max-count: stdout maxBuffer length exceeded"), { truncated: true, stdout }); });
-	const { results } = await overflowing.findTasks("webhook", ["TODO", "PROG"], 10);
+	const { results } = await overflowing.findTasks("webhook", ["TODO", "WORK"], 10);
 	assert.equal(results.length, 1, "the whole match is found; the line cut short is skipped");
 	const failing = new Org(root, async () => { throw Object.assign(new Error("rg: broken"), { exitCode: 2, stdout: "" }); });
 	await assert.rejects(failing.findTasks("webhook", ["TODO"], 10), /rg: broken/);
@@ -149,7 +149,7 @@ test("org read returns the subtree and its Herdr sessions without touching the f
 	const before = await readFile(join(root, file), "utf8");
 	const task = await org.read(file, "id:1111-aaaa");
 	assert.equal(task.line, 4);
-	assert.match(task.text, /^\* PROG Fix duplicate webhook delivery :kit:\n/);
+	assert.match(task.text, /^\* WORK Fix duplicate webhook delivery :kit:\n/);
 	assert.doesNotMatch(task.text, /Review the selector/);
 	assert.deepEqual(task.herdrSessions, [
 		{ link: "herdr:kit/pi:01a1176c-3aa6-7717-a4c6-eaa0aa0a0833@w9:p1", host: "kit", agent: "pi", session: "01a1176c-3aa6-7717-a4c6-eaa0aa0a0833", pane: "w9:p1" },
@@ -157,7 +157,7 @@ test("org read returns the subtree and its Herdr sessions without touching the f
 	await assert.rejects(org.read(file, "Fix duplicate webhook delivery"), /matches 2 headings/);
 	assert.equal((await org.read(file, "review the selector change")).line, 14);
 	assert.deepEqual(await org.sessionTasks("01a1176c-3aa6-7717-a4c6-eaa0aa0a0833"), [
-		{ file, line: 12, task: "Fix duplicate webhook delivery", state: "PROG" },
+		{ file, line: 12, task: "Fix duplicate webhook delivery", state: "WORK" },
 	]);
 	assert.equal(await readFile(join(root, file), "utf8"), before);
 });

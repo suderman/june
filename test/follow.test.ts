@@ -28,19 +28,19 @@ test("follow reports each transition once and stays quiet otherwise", () => {
 	assert.equal(at("AUTO", "AUTO").say, undefined, "settling is silent");
 	assert.match(at("AUTO", "AUTO", 8 * min).say ?? "", /has not launched 8 minutes/);
 	assert.equal(at("AUTO", "stalled", 9 * min).say, undefined, "a stall is reported once");
-	assert.equal(at("PROG", "AUTO").say, undefined, "working is silent");
-	assert.match(at("PROG", "PROG", 3 * min, "blocked").say ?? "", /blocked, waiting for a person/);
-	assert.equal(at("PROG", "blocked", 3 * min, "blocked").signal, "blocked", "still blocked is the same signal");
-	assert.equal(at("HOLD", "PROG").done, false);
-	assert.deepEqual([at("LOOK", "PROG").done, at("LOOK", "PROG").signal], [true, "LOOK"]);
-	assert.deepEqual([at("TODO", "PROG").done, at("TODO", "PROG").say], [true, undefined], "taken back is silent");
-	const gone = decide(input, { state: undefined, missing: true }, "PROG", min, FOLLOW_DEFAULTS);
+	assert.equal(at("WORK", "AUTO").say, undefined, "working is silent");
+	assert.match(at("WORK", "WORK", 3 * min, "blocked").say ?? "", /blocked, waiting for a person/);
+	assert.equal(at("WORK", "blocked", 3 * min, "blocked").signal, "blocked", "still blocked is the same signal");
+	assert.equal(at("HOLD", "WORK").done, false);
+	assert.deepEqual([at("LOOK", "WORK").done, at("LOOK", "WORK").signal], [true, "LOOK"]);
+	assert.deepEqual([at("TODO", "WORK").done, at("TODO", "WORK").say], [true, undefined], "taken back is silent");
+	const gone = decide(input, { state: undefined, missing: true }, "WORK", min, FOLLOW_DEFAULTS);
 	assert.equal(gone.done, true);
-	assert.equal(decide(input, { state: "PROG", missing: false }, "PROG", 8 * 24 * 60 * min, FOLLOW_DEFAULTS).done, true, "follows expire");
+	assert.equal(decide(input, { state: "WORK", missing: false }, "WORK", 8 * 24 * 60 * min, FOLLOW_DEFAULTS).done, true, "follows expire");
 });
 
 test("a question at LOOK needs the user, an agent review stays quiet, and HOLD only waits outside", () => {
-	const at = (seen: { asked?: boolean; reviewing?: boolean }, state = "LOOK", last = "PROG") =>
+	const at = (seen: { asked?: boolean; reviewing?: boolean }, state = "LOOK", last = "WORK") =>
 		decide(input, { state, missing: false, file: "todo.org", ...seen }, last, 3 * min, FOLLOW_DEFAULTS);
 	const asks = at({ asked: true });
 	assert.deepEqual([asks.signal, asks.done], ["asks", false], "the follow goes on until the user answers and it runs again");
@@ -178,7 +178,7 @@ test("follow carries only the worker's own headline, verbatim in the model input
 		["HOLD", "I'm stuck. Which copy do I keep?", "claude", false],
 		["DONE", "Fixed it, checks pass. Your turn!", undefined, true],
 		["LOOK", undefined, "pi", false],
-		["PROG", "Old line, not a blocked-agent report.", "pi", false],
+		["WORK", "Old line, not a blocked-agent report.", "pi", false],
 	] as const) {
 		await t.test(`${state}, ${headline ? "headline" : "legacy"}${byHeading ? ", by heading" : ""}`, async (t) => {
 			const tmp = await tempDir();
@@ -186,11 +186,11 @@ test("follow carries only the worker's own headline, verbatim in the model input
 			const root = join(tmp.dir, "org");
 			await mkdir(root);
 			const links = agent ? `** Sessions\n- [[herdr:kit/pi:${session}@p1][old pane]]\n- [[herdr:kit/${agent}:${session}][current, no pane]]\n- [[herdr:cog/pi:${session}@p2][other host]]\n` : "";
-			await writeFile(join(root, "todo.org"), `* ${state} Check docs\nCLOSED: [2026-11-05 Thu 14:00]\n:PROPERTIES:\n${byHeading ? "" : `:ID: ${input.id}\n`}:END:\n${orgReport(state, 101, headline).replace(/:END:\n$/, "")}- State "${state}"       from "PROG"       [1970-01-01 Thu 00:00] \\\\\n  Not this old line.\n:END:\n\n${links}** Outcome\nThe report's evidence.\n*** ${state} Child task\n${orgReport(state, 101, "Not this child's line.")}`);
+			await writeFile(join(root, "todo.org"), `* ${state} Check docs\nCLOSED: [2026-11-05 Thu 14:00]\n:PROPERTIES:\n${byHeading ? "" : `:ID: ${input.id}\n`}:END:\n${orgReport(state, 101, headline).replace(/:END:\n$/, "")}- State "${state}"       from "WORK"       [1970-01-01 Thu 00:00] \\\\\n  Not this old line.\n:END:\n\n${links}** Outcome\nThe report's evidence.\n*** ${state} Child task\n${orgReport(state, 101, "Not this child's line.")}`);
 			const task = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked")), { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
 			const adopted = { ...input, queuedAt: Date.now(), ...(byHeading ? { file: "todo.org" } : {}) };
-			const signal = state === "PROG" ? "blocked" : state;
-			const news = headline && state !== "PROG" ? { title: input.title, signal, headline, ...(agent ? { agent, session } : {}) } : undefined;
+			const signal = state === "WORK" ? "blocked" : state;
+			const news = headline && state !== "WORK" ? { title: input.title, signal, headline, ...(agent ? { agent, session } : {}) } : undefined;
 			let heard: string | undefined;
 			const faux = fauxProvider();
 			faux.setResponses([(ctx) => {
@@ -220,7 +220,7 @@ test("a manually started worker finishes through org-edit and June hears its exa
 	const id = "manual-task-0001";
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
 	const headline = "I checked it.  Docs match!";
-	await writeFile(file, `* PROG Manual check\n:PROPERTIES:\n:ID: ${id}\n:REVIEW: yes\n:DEPLOY: no\n:END:\n\n** Outcome\nChecked the docs against the source. They match.\n\n** Sessions\n- [[herdr:kit/claude:${session}][worker Jon started]]\n`);
+	await writeFile(file, `* WORK Manual check\n:PROPERTIES:\n:ID: ${id}\n:REVIEW: yes\n:DEPLOY: no\n:END:\n\n** Outcome\nChecked the docs against the source. They match.\n\n** Sessions\n- [[herdr:kit/claude:${session}][worker Jon started]]\n`);
 	const org = new Org(root);
 	const task = createFollowTask(org, new Herdr(testConfig(tmp.dir).herdr, async () => { throw new Error("No pane needed to report a completed worker"); }), { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
 	let heard = "";
@@ -231,7 +231,7 @@ test("a manually started worker finishes through org-edit and June hears its exa
 	await daemon.harness.commit((tx) => follow(tx, task, { id, title: "Manual check", host: "kit", queuedAt: Date.now() }, Number(daemon.root.id)), BG);
 	const at = Date.now() / 1000;
 	const script = join(import.meta.dirname, "../org/edit/org-edit");
-	const output = execFileSync("bash", [script, "todo", file, `id:${id}`, "LOOK", "--expect", "PROG", "--headline", headline], {
+	const output = execFileSync("bash", [script, "todo", file, `id:${id}`, "LOOK", "--expect", "WORK", "--headline", headline], {
 		encoding: "utf8",
 		// Its own lock and state, never the live dispatcher's, which the timer holds every minute.
 		env: { ...process.env, HC_TERMINAL_ID: undefined, XDG_RUNTIME_DIR: tmp.dir, XDG_STATE_HOME: join(tmp.dir, "state"), ORG_EDIT_EL: join(import.meta.dirname, "../org/edit/org-edit.el"), ORG_DISPATCH_EL: join(import.meta.dirname, "../org/dispatch/org-dispatch.el") },
@@ -322,16 +322,16 @@ test("June queues a plan, follows every task, and closing the first after review
 	assert.equal((await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").length, 2, "every task is followed");
 
 	// The first task runs and reaches LOOK while the second waits, well past the launch clock, without a stall report.
-	await setState("Build the scores API", "AUTO", "PROG");
+	await setState("Build the scores API", "AUTO", "WORK");
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal((await reports()).length, 0, "waiting on a prerequisite is silent");
-	await setState("Build the scores API", "PROG", "LOOK");
+	await setState("Build the scores API", "WORK", "LOOK");
 	await until(async () => /^\* DONE Build the scores API/m.test(await readFile(file, "utf8")));
 	assert.ok(runs.some((args) => args[0] === "org-edit" && args.includes(`id:${ids.api}`)), "June closed her reviewed plan task");
 
 	// Now ready; the second task launches and finishes, and June closes it too.
-	await setState("Show scores on the site", "AUTO", "PROG");
-	await setState("Show scores on the site", "PROG", "LOOK");
+	await setState("Show scores on the site", "AUTO", "WORK");
+	await setState("Show scores on the site", "WORK", "LOOK");
 	await until(async () => /^\* DONE Show scores on the site/m.test(await readFile(file, "utf8")));
 	await until(async () => (await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").length === 0);
 	const said = await reports();
@@ -345,7 +345,7 @@ test("following a waiting task by hand reads its prerequisites", async (t) => {
 	const root = join(tmp.dir, "org");
 	const file = join(root, "work.org");
 	await mkdir(root, { recursive: true });
-	await writeFile(file, "#+TITLE: Work\n\n* PROG Build the API\n:PROPERTIES:\n:ID: bbbbbbbb-0000-5000-a000-000000000001\n:END:\n\n* AUTO Show scores\n:PROPERTIES:\n:ID: bbbbbbbb-0000-5000-a000-000000000002\n:DEPENDS: id:bbbbbbbb-0000-5000-a000-000000000001\n:END:\n");
+	await writeFile(file, "#+TITLE: Work\n\n* WORK Build the API\n:PROPERTIES:\n:ID: bbbbbbbb-0000-5000-a000-000000000001\n:END:\n\n* AUTO Show scores\n:PROPERTIES:\n:ID: bbbbbbbb-0000-5000-a000-000000000002\n:DEPENDS: id:bbbbbbbb-0000-5000-a000-000000000001\n:END:\n");
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
 	const extension = createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => "{}"), "inst", async () => "", { intervalMs: 40, launchMs: 200, maxMs: 3_600_000 });
 	const faux = fauxProvider();
@@ -360,7 +360,7 @@ test("following a waiting task by hand reads its prerequisites", async (t) => {
 	await ask(tmp.paths.socket, "follow the scores task");
 	await new Promise((r) => setTimeout(r, 400));
 	assert.equal((await reports()).length, 0, "waiting is not a stall");
-	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Build the API", "* DONE Build the API"));
+	await replaceFile(file, (await readFile(file, "utf8")).replace("* WORK Build the API", "* DONE Build the API"));
 	await until(async () => (await reports()).length === 1);
 	assert.match((await reports())[0]!, /has not launched \d+ minutes after its prerequisites finished/);
 });
@@ -374,7 +374,7 @@ test("resuming with prerequisites passes them to org-edit and follows the task s
 	const pre = "cccccccc-0000-5000-a000-000000000001";
 	const own = "cccccccc-0000-5000-a000-000000000002";
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
-	await writeFile(file, `#+TITLE: Work\n\n* PROG Align panels\n:PROPERTIES:\n:ID: ${pre}\n:END:\n\n* TODO Settled poses\n:PROPERTIES:\n:ID: ${own}\n:END:\n`);
+	await writeFile(file, `#+TITLE: Work\n\n* WORK Align panels\n:PROPERTIES:\n:ID: ${pre}\n:END:\n\n* TODO Settled poses\n:PROPERTIES:\n:ID: ${own}\n:END:\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"], agents: ["pi", "claude"] } };
 	const edits: string[][] = [];
 	// Stands in for org-edit, writing the state and DEPENDS in one save as it does.
@@ -401,20 +401,20 @@ test("resuming with prerequisites passes them to org-edit and follows the task s
 	assert.deepEqual(edits[0]!.slice(-6), ["--agent", "claude", "--depends", `id:${pre}`, "--note", "Alex asked for it to wait on the alignment."]);
 	await new Promise((r) => setTimeout(r, 400));
 	assert.equal((await reports()).length, 0, "waiting on the prerequisite is not a stall");
-	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Align panels", "* DONE Align panels"));
+	await replaceFile(file, (await readFile(file, "utf8")).replace("* WORK Align panels", "* DONE Align panels"));
 	await until(async () => (await reports()).length === 1);
 	assert.match((await reports())[0]!, /has not launched \d+ minutes after its prerequisites finished/);
 	assert.equal((await readFile(file, "utf8")).match(/^\* /gm)?.length, 2, "no task was created");
 });
 
-test("timed updates come only while a task is in PROG, on time, and until their end", () => {
+test("timed updates come only while a task is in WORK, on time, and until their end", () => {
 	const timed = { ...input, everyMs: 5 * min, updatesUntil: 60 * min };
-	assert.equal(progressDue(input, "PROG", 0, 30 * min), false, "no updates unless asked for");
-	assert.equal(progressDue(timed, "PROG", 0, 4 * min), false);
-	assert.equal(progressDue(timed, "PROG", 0, 5 * min), true);
+	assert.equal(progressDue(input, "WORK", 0, 30 * min), false, "no updates unless asked for");
+	assert.equal(progressDue(timed, "WORK", 0, 4 * min), false);
+	assert.equal(progressDue(timed, "WORK", 0, 5 * min), true);
 	assert.equal(progressDue(timed, "HOLD", 0, 5 * min), false, "only while working");
 	assert.equal(progressDue(timed, "blocked", 0, 5 * min), false, "a blocked agent is reported as such");
-	assert.equal(progressDue(timed, "PROG", 58 * min, 63 * min), false, "updates end");
+	assert.equal(progressDue(timed, "WORK", 58 * min, 63 * min), false, "updates end");
 });
 
 test("June follows a task she did not queue with timed updates until told to stop", async (t) => {
@@ -424,7 +424,7 @@ test("June follows a task she did not queue with timed updates until told to sto
 	const file = join(root, "work.org");
 	await mkdir(root, { recursive: true });
 	const session = "01a1875e-87d4-7096-b45c-2f3b924ffc06";
-	await writeFile(file, `#+TITLE: Work\n\n* PROG Refresh content\n** Sessions\n- [[herdr:kit/pi:${session}@w5A:p1][pi@kit]]\n`);
+	await writeFile(file, `#+TITLE: Work\n\n* WORK Refresh content\n** Sessions\n- [[herdr:kit/pi:${session}@w5A:p1][pi@kit]]\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
 	const calls: string[][] = [];
 	const herdr = new Herdr(config.herdr, hcStatus("working", calls));
@@ -458,7 +458,7 @@ test("June follows a task she did not queue with timed updates until told to sto
 	await new Promise((r) => setTimeout(r, 400));
 	assert.equal((await reports()).length, stopped, "no updates after stopping");
 
-	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Refresh content", "* LOOK Refresh content"));
+	await replaceFile(file, (await readFile(file, "utf8")).replace("* WORK Refresh content", "* LOOK Refresh content"));
 	await until(async () => (await reports()).length === stopped + 1, 5000);
 	assert.match((await reports()).at(-1)!, /«Refresh content» \(work.org\) you are following is now LOOK/);
 	await until(async () => (await daemon.harness.inspect(BG)).tasks.filter((task) => task.record.kind === "june.follow").length === 0);
@@ -585,11 +585,11 @@ test("June reads and closes her own reviewed LOOK task before reporting through 
 
 	// The dispatcher launches it, then the agent finishes at LOOK.
 	const text = await readFile(file, "utf8");
-	await replaceFile(file, text.replace("* AUTO Check docs", "* PROG Check docs"));
+	await replaceFile(file, text.replace("* AUTO Check docs", "* WORK Check docs"));
 	await new Promise((r) => setTimeout(r, 200));
 	assert.equal((await follows()).length, 0, "launch and work are silent");
 	assert.doesNotMatch(text, /^:REVIEW: no$/m, "review remains enabled by default");
-	await replaceFile(file, (await readFile(file, "utf8")).replace("* PROG Check docs", "* LOOK Check docs") + "\n** Outcome\nDocs match the code. Verified by comparing the documented commands with their implementations.\n");
+	await replaceFile(file, (await readFile(file, "utf8")).replace("* WORK Check docs", "* LOOK Check docs") + "\n** Outcome\nDocs match the code. Verified by comparing the documented commands with their implementations.\n");
 	await until(async () => (await follows()).length === 1);
 	assert.match(JSON.stringify((await follows())[0]!.data), /is now LOOK/);
 	await until(async () => !(await daemon.status()).busy && faux.state.callCount === 5);
@@ -723,7 +723,7 @@ test("following ignores isolated missing reads, resets after recovery or errors,
 	await mkdir(root, { recursive: true });
 	const org = new Org(root);
 	const byId = org.byId.bind(org);
-	const states = ["", "PROG", "", "HOLD", "", "HOLD", "", new Error("read failed"), "", "DONE"];
+	const states = ["", "WORK", "", "HOLD", "", "HOLD", "", new Error("read failed"), "", "DONE"];
 	let reads = 0;
 	t.mock.method(org, "byId", async (id: string) => {
 		const state = states[reads++];
@@ -790,7 +790,7 @@ test("org_following lists persisted subscriptions without replacing or polling t
 	const root = join(tmp.dir, "org");
 	await mkdir(root);
 	const file = join(root, "todo.org");
-	const contents = `* PROG Check docs\n:PROPERTIES:\n:ID: ${input.id}\n:END:\n`;
+	const contents = `* WORK Check docs\n:PROPERTIES:\n:ID: ${input.id}\n:END:\n`;
 	await writeFile(file, contents);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
 	const extension = () => createDispatchExtension(config, new Org(root), new Herdr(config.herdr, async () => { throw new Error("listing must not read the agent"); }), "inst", async () => "", { ...FOLLOW_DEFAULTS, intervalMs: 60_000 });
@@ -836,7 +836,7 @@ test("restart keeps reported HOLD and blocked signals, then reports an offline c
 		const file = join(root, "todo.org");
 		await mkdir(root);
 		const session = "01234567-89ab-cdef-0123-456789abcdef";
-		await writeFile(file, `* ${state === "blocked" ? "PROG" : state} Check docs\n:PROPERTIES:\n:ID: ${input.id}\n:END:\n** Sessions\n- [[herdr:kit/pi:${session}@w1:p1][worker]]\n`);
+		await writeFile(file, `* ${state === "blocked" ? "WORK" : state} Check docs\n:PROPERTIES:\n:ID: ${input.id}\n:END:\n** Sessions\n- [[herdr:kit/pi:${session}@w1:p1][worker]]\n`);
 		const task = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked")), { ...FOLLOW_DEFAULTS, intervalMs: 150 });
 		const extensions = [defineExtension({ name: "follow-restart-test", tasks: [task] })];
 		const faux = fauxProvider();
@@ -854,7 +854,7 @@ test("restart keeps reported HOLD and blocked signals, then reports an offline c
 		});
 		assert.equal((await reports()).length, 1, "same signal after restart stays silent");
 		await daemon.close();
-		await replaceFile(file, (await readFile(file, "utf8")).replace(/^\* (HOLD|PROG)/, "* LOOK"));
+		await replaceFile(file, (await readFile(file, "utf8")).replace(/^\* (HOLD|WORK)/, "* LOOK"));
 		daemon = await openTestDaemon({ ...tmp, faux, extensions });
 		await until(async () => (await reports()).length === 2 && !(await daemon.status()).busy);
 		assert.match(JSON.stringify((await reports()).at(-1)!.data), /is now LOOK/);
@@ -872,7 +872,7 @@ test("overdue progress resumes once after restart and keeps its original expiry"
 		t.after(tmp.cleanup);
 		const root = join(tmp.dir, "org");
 		await mkdir(root);
-		await writeFile(join(root, "todo.org"), `* PROG Check docs\n:PROPERTIES:\n:ID: ${input.id}\n:END:\n`);
+		await writeFile(join(root, "todo.org"), `* WORK Check docs\n:PROPERTIES:\n:ID: ${input.id}\n:END:\n`);
 		const task = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, async () => "{}"), { ...FOLLOW_DEFAULTS, intervalMs: 50 });
 		const extensions = [defineExtension({ name: "follow-timing-restart-test", tasks: [task] })];
 		const faux = fauxProvider();
@@ -909,7 +909,7 @@ test("each timed update names the terminal the agent is in then, through an acco
 	const session = "01a28f6c-d7d1-7ec2-8759-2d5b2720b1d4";
 	await mkdir(root);
 	// The dispatcher adds no new link when it continues a session, so the link keeps the old address.
-	await writeFile(join(root, "todo.org"), `* PROG Check docs\n:PROPERTIES:\n:ID: ${id}\n:END:\n:SESSIONS:\n- [[herdr:kit/codex:${session}@t62][codex@kit]]\n:END:\n`);
+	await writeFile(join(root, "todo.org"), `* WORK Check docs\n:PROPERTIES:\n:ID: ${id}\n:END:\n:SESSIONS:\n- [[herdr:kit/codex:${session}@t62][codex@kit]]\n:END:\n`);
 	let live: { address: string; status: string } | undefined = { address: "t62", status: "working" };
 	const herdr = new Herdr(testConfig(tmp.dir).herdr, async (argv) => {
 		if (argv.includes("ls")) return JSON.stringify({ terminals: live ? [{ address: live.address, state: "live" }] : [] });

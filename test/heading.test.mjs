@@ -20,9 +20,9 @@ SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
 :LOGBOOK:
 - Pax [2026-12-04 Fri 22:03]: And one more.
 - Pax [2026-12-04 Fri 22:02]: Three things before a real trial: 1. Where should it live?
-- State "LOOK"       from "PROG"       [2026-12-04 Fri 22:02]
+- State "LOOK"       from "WORK"       [2026-12-04 Fri 22:02]
 - June [2026-12-04 Fri 21:48]: Pax has it on kit.
-- State "PROG"       from "AUTO"       [2026-12-04 Fri 21:48]
+- State "WORK"       from "AUTO"       [2026-12-04 Fri 21:48]
 - Jon [2026-12-04 Fri 21:47]: Handed to pax on kit from June's board.
 - Agent [2026-12-03 Thu 11:58]: Read the SDK and its terms.
 - Dispatcher [2026-12-03 Thu 10:40]: pi ran out of quota (5 hour at 0%); the session continues on another account.
@@ -90,7 +90,7 @@ test("a delegated heading reads into planning, drawer, LOGBOOK, body, sections a
 	]);
 	assert.equal(h.properties.find((p) => p.name === "MY_OWN").value, "");
 	assert.equal(h.properties.find((p) => p.name === "RESTIC_PASSWORD_FILE").secret, true);
-	assert.deepEqual(h.logbook, [{ to: "LOOK", from: "PROG", at: "[2026-12-04 Fri 22:02]" }, { to: "PROG", from: "AUTO", at: "[2026-12-04 Fri 21:48]" }]);
+	assert.deepEqual(h.logbook, [{ to: "LOOK", from: "WORK", at: "[2026-12-04 Fri 22:02]" }, { to: "WORK", from: "AUTO", at: "[2026-12-04 Fri 21:48]" }]);
 	assert.deepEqual(h.body.map((b) => b.kind), ["para"]);
 	assert.equal(h.body[0].text, "Jon's idea: hand bounded research to an outside helper.\nSee the [[https://example.com/sdk][SDK guide]].");
 	// The drawer and LOGBOOK never show as body text.
@@ -217,15 +217,15 @@ test("the thread: day separators, notices, LOGBOOK changes at their times, and m
 		"day 2026-12-03", "user:Jon first last", "event handoff", "event dispatcher", "agent:Agent first last",
 		"day 2026-12-04", "event handoff", "event state", "june:June first last", "event state", "agent:Pax first", "agent:Pax last",
 	]);
-	// The logged change sits at its time: PROG at 21:48 comes before June's 21:48 note, LOOK at 22:02 before Pax's 22:02.
-	assert.deepEqual(thread.filter((x) => x.event === "state").map((x) => x.to), ["PROG", "LOOK"]);
+	// The logged change sits at its time: WORK at 21:48 comes before June's 21:48 note, LOOK at 22:02 before Pax's 22:02.
+	assert.deepEqual(thread.filter((x) => x.event === "state").map((x) => x.to), ["WORK", "LOOK"]);
 	assert.deepEqual(dialogThread([], [], "Jon", ROSTER), []);
 	// Without timestamps, entries keep their order and no day separator is invented.
 	assert.deepEqual(dialogThread([{ who: "", at: "", text: "a" }, { who: "", at: "", text: "b" }], [], "Jon", []).map((x) => x.kind), ["message", "message"]);
 });
 
 test("every thread item has its own key, even the same change twice in a minute or a day come back to", () => {
-	const logbook = [{ from: "TODO", to: "PROG", at: "[2026-12-05 Sat 09:00]" }, { from: "PROG", to: "TODO", at: "[2026-12-05 Sat 09:00]" }, { from: "TODO", to: "PROG", at: "[2026-12-05 Sat 09:00]" }];
+	const logbook = [{ from: "TODO", to: "WORK", at: "[2026-12-05 Sat 09:00]" }, { from: "WORK", to: "TODO", at: "[2026-12-05 Sat 09:00]" }, { from: "TODO", to: "WORK", at: "[2026-12-05 Sat 09:00]" }];
 	const entries = [{ who: "Jon", at: "[2026-12-05 Sat 10:00]", text: "a" }, { who: "Pax", at: "[2026-12-04 Fri 10:00]", text: "b" }, { who: "Jon", at: "[2026-12-05 Sat 11:00]", text: "c" }];
 	const keys = dialogThread(entries, logbook, "Jon", ROSTER).map((x) => x.kind + "|" + x.key);
 	assert.equal(new Set(keys).size, keys.length, keys.join(" "));
@@ -289,7 +289,7 @@ test("planning stamps read as words, keeping times, ranges, repeats and warnings
 	assert.deepEqual(kept.sections.map((s) => s.title), ["Sessions", "Notes"]);
 	assert.equal(kept.sessionDrawer, undefined, "the page carries the section, not the raw drawer");
 	// Org puts a new LOGBOOK before an existing :SESSIONS:, but either order reads, and neither shows in the body.
-	const swapped = taskPage("* LOOK A\n:SESSIONS:\n- [[herdr:kit/pi:z][pi@kit/2026-12-07T1200]]\n:END:\n:LOGBOOK:\n- State \"LOOK\"       from \"PROG\"       [2026-12-07 Mon 12:30]\n:END:\nBody.\n", "Jon", ROSTER);
+	const swapped = taskPage("* LOOK A\n:SESSIONS:\n- [[herdr:kit/pi:z][pi@kit/2026-12-07T1200]]\n:END:\n:LOGBOOK:\n- State \"LOOK\"       from \"WORK\"       [2026-12-07 Mon 12:30]\n:END:\nBody.\n", "Jon", ROSTER);
 	assert.deepEqual(swapped.sessionLinks.map((l) => l.text), ["pi@kit/2026-12-07T1200"]);
 	assert.deepEqual(swapped.logbook.map((e) => e.to), ["LOOK"]);
 	assert.deepEqual(swapped.body.map((b) => b.kind), ["para"]);
@@ -395,7 +395,7 @@ test("media a message or a desk paragraph names: Org and Markdown links, bare pa
 	assert.equal(Board.mediaUrl("https://june.bot/media/K/", "", "/a.png"), "https://june.bot/media/K/any/%2Fa.png", "no host: wherever it is");
 	assert.equal(Board.mediaUrl("", "cog", "/a.png"), "", "no base yet");
 	assert.equal(Heading.fromHeadingFile("file:x.png", "~/org/w"), "file:~/org/w/x.png", "still read from heading.mjs");
-	const page = Heading.taskPage("* PROG Task\nThe result: [[file:out/r.png]]\n- the clip /tmp/c.mp4\n", "Jon", [], "2026-12-14", "~/org/projects/p");
+	const page = Heading.taskPage("* WORK Task\nThe result: [[file:out/r.png]]\n- the clip /tmp/c.mp4\n", "Jon", [], "2026-12-14", "~/org/projects/p");
 	assert.deepEqual(page.body[0].media.map((r) => r.path), ["~/org/projects/p/out/r.png"]);
 	assert.deepEqual(page.body[1].items[0].media.map((r) => r.kind), ["video"]);
 	const rows = Board.threadRows({ items: [{ kind: "you", text: "show me", at: 1 }, { kind: "said", text: "Here: /home/jon/org/x.png", final: true, at: 2 }] }, 3, 40).rows;
@@ -463,7 +463,7 @@ test("what LOGBOOK records as said is the thread, and a quoted change is not a c
 :LOGBOOK:
 - Jon [2026-12-14 Mon 11:00]: No, keep "- State "DONE" from "LOOK" [2026-12-14 Mon 10:00]" out of it.
 - Pax [2026-12-14 Mon 10:30]: Done? See State "DONE" from "LOOK" [2026-12-14 Mon 10:00] in the log.
-- State "LOOK"       from "PROG"       [2026-12-14 Mon 10:30] \\\\
+- State "LOOK"       from "WORK"       [2026-12-14 Mon 10:30] \\\\
   Asked whether it is done.
 - Note taken on [2026-12-14 Mon 09:00] \\\\
   An Org note, not words.
@@ -474,7 +474,7 @@ Body.
 - Agent [2026-12-13 Sun 09:00]: Not read any more.
 `;
 	const h = readHeading(text);
-	assert.deepEqual(h.logbook, [{ to: "LOOK", from: "PROG", at: "[2026-12-14 Mon 10:30]" }]);
+	assert.deepEqual(h.logbook, [{ to: "LOOK", from: "WORK", at: "[2026-12-14 Mon 10:30]" }]);
 	assert.deepEqual(h.dialog.map((e) => `${e.who} ${e.at}`), ["Pax [2026-12-14 Mon 10:30]", "Jon [2026-12-14 Mon 11:00]"]);
 	assert.equal(h.dialog[0].text, 'Done? See State "DONE" from "LOOK" [2026-12-14 Mon 10:00] in the log.');
 	// An old Dialog section is only a section now, and the body reads as before.
@@ -483,7 +483,7 @@ Body.
 	const thread = taskPage(text, "Jon", ROSTER, "2026-12-14", "").thread;
 	assert.deepEqual(thread.filter((x) => x.kind !== "day").map((x) => x.kind === "event" ? `state ${x.to}` : x.who.name), ["state LOOK", "Pax", "Jon"]);
 	// Nothing said: null.
-	assert.equal(readHeading("* TODO Plain\n:LOGBOOK:\n- State \"TODO\"       from \"PROG\"       [2026-12-14 Mon 10:30]\n:END:\n").dialog, null);
+	assert.equal(readHeading("* TODO Plain\n:LOGBOOK:\n- State \"TODO\"       from \"WORK\"       [2026-12-14 Mon 10:30]\n:END:\n").dialog, null);
 	// A linked document is read whole, with no dialog taken out of it.
 	assert.equal(readHeading(text, true).dialog, null);
 });

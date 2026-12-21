@@ -942,7 +942,7 @@ internal fun TaskSheet(
                                 if (state == "DONE" && !locked) PressTab(if (p.console) "[archive]" else "Archive", { editor = ""; edit(JSONObject().put("action", "archive"), null) }, small = true)
                                 // Any task the user discards goes to the trash.org beside its file for 30 days; the desk's TRASH list restores it.
                                 // A task an agent is on waits for it to stop (org-edit trash).
-                                val running = state == "PROG" && d.optJSONArray("tags")?.let { t -> (0 until t.length()).any { t.optString(it) == "live" } } == true
+                                val running = state == "WORK" && d.optJSONArray("tags")?.let { t -> (0 until t.length()).any { t.optString(it) == "live" } } == true
                                 if (!locked && !running) PressTab(if (p.console) "[delete]" else "Delete", { editor = ""; edit(JSONObject().put("action", "trash"), null) }, small = true)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -951,7 +951,7 @@ internal fun TaskSheet(
                                         locked -> "${d.optString("file")} is rebuilt by another program, so only TODO and DONE are set here."
                                         state.isEmpty() -> "A note is a heading with no state."
                                         state == "AUTO" -> "Queued. To change who runs it, move it to TODO first."
-                                        state == "PROG" -> "Running. Moving it does not stop the agent."
+                                        state == "WORK" -> "Running. Moving it does not stop the agent."
                                         else -> "Choose AUTO to pick an agent in Assigned."
                                     },
                                     Modifier.weight(1f), style = t.meta.copy(color = p.surfaceMuted),
@@ -997,12 +997,12 @@ internal fun TaskSheet(
                         // Assigned, opened, takes the fields' place (Jon, 2026-12-14): who has it, and who to hand it to.
                         if (editor == "assign") Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                AssigneeArt(agent.isNotEmpty(), assigneeHarness, colours, 36, state == "PROG")
+                                AssigneeArt(agent.isNotEmpty(), assigneeHarness, colours, 36, state == "WORK")
                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(agentName.ifEmpty { "nobody" }, style = t.row.copy(color = if (agentName.isEmpty()) p.surfaceMuted else p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         if (agent.isEmpty()) "June or the dispatcher picks when it is queued."
-                                        else listOf(assigneeHarness, "on " + host.ifEmpty { "any host" }, when (state) { "PROG" -> "working"; "AUTO" -> "queued"; else -> "" }).filter { it.isNotEmpty() }.joinToString(" · "),
+                                        else listOf(assigneeHarness, "on " + host.ifEmpty { "any host" }, when (state) { "WORK" -> "working"; "AUTO" -> "queued"; else -> "" }).filter { it.isNotEmpty() }.joinToString(" · "),
                                         style = t.meta.copy(color = p.surfaceMuted),
                                     )
                                 }
@@ -1023,7 +1023,7 @@ internal fun TaskSheet(
                             )
                         } else Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val snoozable = actions.snooze != null && datable && (state == "LOOK" || (state == "HOLD" && d.optString("ask").isNotEmpty()))
-                            AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "PROG", Modifier.weight(1.2f)) { editor = "assign" }
+                            AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "WORK", Modifier.weight(1.2f)) { editor = "assign" }
                             // While it needs the user, Scheduled is where it is snoozed (Jon, 2026-12-19: not a row of its own).
                             TicketField(
                                 "Scheduled", if (snoozable && snoozed) "snoozed · " + d.optString("scheduledLabel").ifEmpty { "later" } else d.optString("scheduledLabel"),
@@ -1180,7 +1180,7 @@ private fun AssignSheet(
         Text(
             when (d.optString("state")) {
                 "AUTO" -> "Queued for its agent. To assign another, move it to TODO first; its schedule stays."
-                "PROG" -> "Running now. It changes hands once it stops: wait for LOOK, or move it to HOLD."
+                "WORK" -> "Running now. It changes hands once it stops: wait for LOOK, or move it to HOLD."
                 "DONE" -> "Done. Move it back to TODO to assign it."
                 "" -> "A note. Give it a state first: TODO, then an agent."
                 else -> "This task can't be assigned from here."
@@ -1792,7 +1792,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
     val kind = row.optString("kind")
     val text = row.optString("text")
     val ago = row.optString("ago")
-    val linkInk = if (p.neon) p.accent else p.tone("PROG")
+    val linkInk = if (p.neon) p.accent else p.tone("WORK")
     val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0x14000000)
     val mono = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill)
     if (kind == "work") {

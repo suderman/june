@@ -98,7 +98,7 @@ export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, k
 		submissionId: 0,
 		doneAt: 0,
 	};
-	// A capture's hint at what the desk showed, for June to place it ("the desk, open lens: PROG").
+	// A capture's hint at what the desk showed, for June to place it ("the desk, open lens: WORK").
 	if (kind === "capture" && where) e.where = String(where).slice(0, WHERE_MAX);
 	return e;
 }

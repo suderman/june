@@ -33,7 +33,7 @@ function fakeEngine(): OrgEngine & { calls: string[][]; stopped: boolean } {
 		async edit(args: readonly string[]) {
 			calls.push(["edit", ...args]);
 			if (args[0] === "busy") throw new OrgEditError("dispatcher or task edit busy; read the task again before retrying", 75);
-			if (args[0] === "refuse") throw new OrgEditError("only an AUTO task can take reassign-task; found PROG");
+			if (args[0] === "refuse") throw new OrgEditError("only an AUTO task can take reassign-task; found WORK");
 			if (args[0] === "down") throw new OrgWorkerDown("June's Org worker exited (9)");
 			return `edited ${args.join(" ")}\n`;
 		},
@@ -82,10 +82,10 @@ test("the daemon's engine uses the runner when it answers with the same settings
 	assert.equal(preferred.using, "local");
 	const host = await startHost({ socket: s.socket, lockFile: s.lock, dispatchLockFile: s.dispatchLock, engine: remote, expect, log: quiet });
 	t.after(() => host.close());
-	assert.equal(await preferred.edit(["todo", "f.org", "Task", "PROG"], 3), "edited todo f.org Task PROG\n");
+	assert.equal(await preferred.edit(["todo", "f.org", "Task", "WORK"], 3), "edited todo f.org Task WORK\n");
 	assert.equal(await preferred.agenda("/list", 14), '{"days":14}\n');
 	assert.equal(preferred.using, "host");
-	assert.deepEqual(remote.calls, [["edit", "todo", "f.org", "Task", "PROG"], ["agenda", "/list", "14"]]);
+	assert.deepEqual(remote.calls, [["edit", "todo", "f.org", "Task", "WORK"], ["agenda", "/list", "14"]]);
 	// The engine's refusals keep their exit codes, so callers read busy (75) as before.
 	await assert.rejects(preferred.edit(["busy"], 0), (error: unknown) => error instanceof OrgEditError && error.exitCode === 75);
 	await assert.rejects(preferred.edit(["refuse"], 0), (error: unknown) => error instanceof OrgEditError && error.exitCode === 1 && /only an AUTO task/.test(error.message));
@@ -290,12 +290,12 @@ test("the runner's resident Emacs answers reads during a slow pass, refuses slow
 	assert.ok(Date.now() - started < 2_000, `a read answered during the pass (${Date.now() - started} ms)`);
 	assert.equal(agenda.tasks["id:7d2e8f90-1111-4222-8333-444455556666"]?.state, "TODO");
 	started = Date.now();
-	await assert.rejects(daemon.edit(["todo", f.file, "Plan the party", "PROG"], 0), (error: unknown) => error instanceof OrgEditError && error.exitCode === 75);
+	await assert.rejects(daemon.edit(["todo", f.file, "Plan the party", "WORK"], 0), (error: unknown) => error instanceof OrgEditError && error.exitCode === 75);
 	assert.ok(Date.now() - started < 2_000, "an edit that does not wait refuses at once while the pass holds the lock");
 	assert.match(await readFile(f.file, "utf8"), /^\* TODO Plan the party/);
 	await running;
-	await daemon.edit(["todo", f.file, "Plan the party", "PROG", "--expect", "TODO"], 0);
-	assert.match(await readFile(f.file, "utf8"), /^\* PROG Plan the party/);
+	await daemon.edit(["todo", f.file, "Plan the party", "WORK", "--expect", "TODO"], 0);
+	assert.match(await readFile(f.file, "utf8"), /^\* WORK Plan the party/);
 
 	// Slow commands never run in the resident engine; they stay batch org-edit commands.
 	for (const args of [["stop-task", f.file, "id:7d2e8f90-1111-4222-8333-444455556666", "--revision", "x", "--request", "k", "--note", "n"], ["review", "start", f.file, "id:x", "{}"]])
@@ -304,7 +304,7 @@ test("the runner's resident Emacs answers reads during a slow pass, refuses slow
 	// The desk's Delete runs in the resident engine too (Jon, 2026-12-18: the phone answered "not a resident Org command: trash").
 	await daemon.edit(["trash", f.file, "Plan the party"], 0);
 	assert.doesNotMatch(await readFile(f.file, "utf8"), /Plan the party/);
-	assert.match(await readFile(join(dirname(f.file), "trash.org"), "utf8"), /^\* PROG Plan the party/m);
+	assert.match(await readFile(join(dirname(f.file), "trash.org"), "utf8"), /^\* WORK Plan the party/m);
 
 	// Queued tasks on another runner host keep refusing reassign; this host's own still take it.
 	await writeFile(f.file, queued("cog"));

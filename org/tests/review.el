@@ -103,7 +103,7 @@
          (agent (plist-get loop :agent))
          (session (or session test-review-reviewer)))
     (test-review-at id (lambda ()
-      (org-todo "PROG")
+      (org-todo "WORK")
       (org-dispatch--add-session (format "- [[herdr:kit/%s:%s@t-review][reviewer]]" agent session))))
     (org-dispatch--save-state (list :id id :file test-review-file :status "running" :agent agent :host "kit"
                                    :session session :terminal "t-review" :run "review-run"
@@ -478,7 +478,7 @@
 (ert-deftest review-generic-worker-finish-cannot-waive-contract ()
   (test-with-review
     (test-review-start '("Human required"))
-    (test-review-at test-review-id (lambda () (org-entry-put nil "REVIEW" "no") (org-todo "PROG")))
+    (test-review-at test-review-id (lambda () (org-entry-put nil "REVIEW" "no") (org-todo "WORK")))
     (let ((command-line-args-left (list test-review-id "DONE" "generic worker finish")))
       (org-dispatch-finish))
     (should (equal (test-review-state) "LOOK"))))

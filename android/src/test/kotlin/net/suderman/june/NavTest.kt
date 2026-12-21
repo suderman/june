@@ -100,7 +100,7 @@ class NavTest {
         assertEquals("Floor" to "crew", t(at("agents", "floor" to "crew")))
         assertEquals("pax" to "floor · clanker", t(at("agents", "floorClanker" to "pax")))
         assertEquals("Fix the build" to "floor · activity", t(at("agents", "floorTask" to "id:a"), floorTask = "Fix the build"))
-        assertEquals("Desk" to "tasks · PROG", t(at("projects", "desk" to "tasks", "deskState" to "PROG")))
+        assertEquals("Desk" to "tasks · WORK", t(at("projects", "desk" to "tasks", "deskState" to "WORK")))
         assertEquals("Desk" to "agenda · +2 days", t(at("projects", "deskDay" to "2")))
         assertEquals("Write docs" to "desk · tasks", t(at("projects", "desk" to "tasks", "deskTask" to "id:b"), deskTask = "Write docs"))
         assertEquals("pax (kit)" to "terminal", t(at("terminal"), terminal = "pax (kit)"))

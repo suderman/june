@@ -480,7 +480,7 @@ after it, so a rerun of a killed command can tell what happened."
 
 (defun org-edit-create-task ()
   "Create a first-level task heading from the user's board, once per request.
-Always writes a generated ID. Accepts state (TODO, HOLD, PROG, or AUTO),
+Always writes a generated ID. Accepts state (TODO, HOLD, WORK, or AUTO),
 optional scheduled and deadline dates, and for AUTO an agent (launchable
 harness or clanker slug) and dispatcher host."
   (org-author--file
@@ -506,7 +506,7 @@ harness or clanker slug) and dispatcher host."
                 (request (org-author--request spec))
                 (dates (delq nil (list (org-author--date 'scheduled scheduled)
                                        (org-author--date 'deadline deadline))))
-                (allowed '("TODO" "HOLD" "PROG" "AUTO")))
+                (allowed '("TODO" "HOLD" "WORK" "AUTO")))
            (unless (member st allowed)
              (error "State must be one of %s" (string-join allowed ", ")))
            (when (and agent (not (equal st "AUTO")))

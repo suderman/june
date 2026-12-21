@@ -43,14 +43,14 @@ import androidx.compose.ui.unit.dp
 internal val LocalMotionActive = compositionLocalOf { true }
 
 /** The task states that have a key of their own; anything else is drawn as the asterisk of no state. */
-internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "LOOK", "HOLD", "DONE")
+internal val KEY_STATES = listOf("TODO", "AUTO", "WORK", "LOOK", "HOLD", "DONE")
 
 /**
  * A task's Org state as a square transport key, as desktop/StateKey.qml draws it: an asterisk for no state, a hollow
- * record square for TODO, play-from-start for AUTO, play for PROG, play-to-end for LOOK, pause for HOLD and a stop
+ * record square for TODO, play-from-start for AUTO, play for WORK, play-to-end for LOOK, pause for HOLD and a stop
  * square for DONE. PRESSED sets it in, for the task's own state while its moves are open; LABEL, when given, names it
  * underneath ("" names it by its state, NOTE for no state).
- * WORKING while an agent is at the task right now: a PROG key then flashes until it stops, its triangle and face trading
+ * WORKING while an agent is at the task right now: a WORK key then flashes until it stops, its triangle and face trading
  * the state's colour (Jon, 2026-12-14); with the system's animations off it stays lit.
  * Paper gives it an ink edge and a hard shadow, neon a raised dark face, the console a flat outline.
  */
@@ -58,7 +58,7 @@ internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "LOOK", "HOLD", "DONE")
 internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modifier, pressed: Boolean = false, label: String? = null, working: Boolean = false, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val word = label?.ifEmpty { null } ?: state.ifEmpty { "NOTE" }
-    val lit = working && state == "PROG"
+    val lit = working && state == "WORK"
     // How far the colour has gone from the triangle to the face, read only as it draws.
     val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() } && LocalMotionActive.current
     val glow = if (!lit) null else if (!moving) remember { mutableFloatStateOf(1f) } else rememberInfiniteTransition(label = "working")
@@ -106,7 +106,7 @@ private fun DrawScope.glyph(state: String, tone: Color) {
     when (state) {
         "TODO" -> drawRoundRect(tone, Offset(5.5f, 5.5f), Size(13f, 13f), CornerRadius(1f), style = Stroke(2.4f, join = StrokeJoin.Miter))
         "AUTO" -> { bar(3.5f, 3f); play(9f, 20.5f, 5f) }
-        "PROG" -> play(7f, 20f, 4.5f)
+        "WORK" -> play(7f, 20f, 4.5f)
         "LOOK" -> { play(3.5f, 15f, 5f); bar(16.5f, 3f) }
         "HOLD" -> { bar(6f, 4f); bar(14f, 4f) }
         "DONE" -> drawRoundRect(tone, Offset(5f, 5f), Size(14f, 14f), CornerRadius(1.2f))

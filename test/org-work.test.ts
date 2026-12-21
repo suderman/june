@@ -20,7 +20,7 @@ test("a runtime folder goes once every thread naming it is DONE or archived and 
 	writeFileSync(join(org, "projects", "p", "p.org"), [
 		"* DONE Old work", "CLOSED: [2026-10-02 Fri 10:00]", "Files: [[file:~/.local/state/org-work/p/2026-10-01-old-done/][kit: old]]", "",
 		"* DONE Fresh work", "CLOSED: [2026-11-20 Fri 10:00]", "=kit:~/.local/state/org-work/p/2026-11-20-recent-done/out.txt=", "",
-		"* PROG Ongoing", "Uses =~/.local/state/org-work/p/2026-10-02-open=.", "",
+		"* WORK Ongoing", "Uses =~/.local/state/org-work/p/2026-10-02-open=.", "",
 		"* DONE Art", "CLOSED: [2026-10-04 Sun 10:00]", "=~/.local/state/org-work/p/2026-10-03-art=", "",
 		"* DONE Kept git", "CLOSED: [2026-10-07 Wed 10:00]", "=~/.local/state/org-work/p/2026-10-06-unsaved=", "",
 		"* DONE Reviewed", "CLOSED: [2026-10-08 Thu 10:00]", ":PROPERTIES:", ":ID:       rl-1", ":END:", "",

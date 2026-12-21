@@ -68,7 +68,7 @@
      (let ((state (relaunch-state)))
        (org-dispatch--save-state state)
        (org-dispatch--watch state))
-     (should (string-match-p "^\\* PROG Probe" (relaunch-heading)))
+     (should (string-match-p "^\\* WORK Probe" (relaunch-heading)))
      (should (equal (mapcar (lambda (s) (plist-get s :status)) (org-dispatch--states)) '("running")))
      (should-not (seq-some (lambda (args) (member (car args) '("kill" "interrupt" "send" "run"))) relaunch-calls)))))
 

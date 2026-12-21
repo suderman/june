@@ -20,7 +20,7 @@ data class QueuedFile(val key: String, val name: String, val mimeType: String, v
  * or Add; [boot] and [elapsed] are the phone's boot count and monotonic clock then, so a later attempt in the same boot
  * can say how long ago that was without trusting the wall clock. [state] is queued, sending, accepted (delivered, words
  * kept until the conversation shows them), failed (refused, with [error]) or done (a tombstone without words). A
- * capture from the desk carries [where], what the desk showed ("the desk, open lens: PROG"), for June to place it.
+ * capture from the desk carries [where], what the desk showed ("the desk, open lens: WORK"), for June to place it.
  */
 data class QueuedEntry(
     val id: String,

@@ -435,7 +435,7 @@ export class Org {
 			...(phase ? { reviewPhase: phase } : {}),
 			// The current round's review task, by ID.
 			...(reviewId ? { reviewId } : {}),
-			// Keep the stamp even in PROG/AUTO so a later transition cannot reuse it.
+			// Keep the stamp even in WORK/AUTO so a later transition cannot reuse it.
 			...(headlineAt !== undefined ? { headlineAt } : {}),
 			// The dispatcher holds an AUTO task until then.
 			...(scheduledAt !== undefined ? { scheduledAt } : {}),
@@ -490,7 +490,7 @@ export function createOrgExtension(config: Config, org = new Org(config.org.root
 			}),
 			defineTool({
 				name: "org_tasks",
-				description: "List Org headings in the given TODO states, such as active work (PROG, LOOK, HOLD) or queued AUTO tasks.",
+				description: "List Org headings in the given TODO states, such as active work (WORK, LOOK, HOLD) or queued AUTO tasks.",
 				parameters: obj({
 					states: arr(union(STATES.map((s) => lit(s))), { minItems: 1 }),
 					scope,

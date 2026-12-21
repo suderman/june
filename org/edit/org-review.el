@@ -286,7 +286,7 @@ which means waiting on something outside."
         (let ((live (org-dispatch--stop-terminal state)))
           (unless (and live (equal (alist-get 'address live) (plist-get state :terminal)))
             (error "reviewer session exited or moved; inspect before recording a verdict"))))
-      (unless (equal (org-dispatch-heading-state) "PROG") (error "only the running reviewer may record a verdict"))
+      (unless (equal (org-dispatch-heading-state) "WORK") (error "only the running reviewer may record a verdict"))
       (org-review--clean (plist-get (org-dispatch--task) :dir) commit)
       (let ((sessions (org-dispatch--sessions-bounds))
             (review-id (org-entry-get nil "ID"))

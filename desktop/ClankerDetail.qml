@@ -112,7 +112,7 @@ Item {
       editing = false;
     }
   }
-  readonly property string stampTone: card?.stamp === "WORKING" ? Theme.tone("PROG") : card?.stamp === "INVALID" ? Theme.tone("TODO") : Theme.muted
+  readonly property string stampTone: card?.stamp === "WORKING" ? Theme.tone("WORK") : card?.stamp === "INVALID" ? Theme.tone("TODO") : Theme.muted
 
   Flickable {
     id: flick
@@ -314,7 +314,7 @@ Item {
                   textFormat: Text.StyledText
                   text: visible ? Heading.runsHtml(Heading.inlineRuns(orderRow.block.text.replace(/\n/g, " "))) : ""
                   color: Theme.surfaceInk
-                  linkColor: Theme.tone("PROG")
+                  linkColor: Theme.tone("WORK")
                   onLinkActivated: link => Qt.openUrlExternally(link)
                 }
                 Repeater {
@@ -333,7 +333,7 @@ Item {
                       textFormat: Text.StyledText
                       text: Heading.runsHtml(Heading.inlineRuns(modelData.text.replace(/\n/g, " ")))
                       color: Theme.surfaceInk
-                      linkColor: Theme.tone("PROG")
+                      linkColor: Theme.tone("WORK")
                       onLinkActivated: link => Qt.openUrlExternally(link)
                     }
                   }
@@ -380,7 +380,7 @@ Item {
                 width: record.width
                 height: 28
                 readonly property color tone: modelData.outcome === "done" ? Theme.tone("DONE") : modelData.outcome === "look" ? Theme.tone("LOOK")
-                  : modelData.outcome === "handoff" || modelData.outcome === "parked" ? Theme.tone("TODO") : modelData.outcome === "running" ? Theme.tone("PROG") : Theme.surfaceMuted
+                  : modelData.outcome === "handoff" || modelData.outcome === "parked" ? Theme.tone("TODO") : modelData.outcome === "running" ? Theme.tone("WORK") : Theme.surfaceMuted
                 Stamp { id: outcome; width: 66; anchors.verticalCenter: parent.verticalCenter; text: modelData.outcome !== "" ? modelData.outcome : "run"; tone: parent.tone; tilt: 0 }
                 Words { anchors.left: outcome.right; anchors.leftMargin: 8; anchors.right: duration.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; role: "meta"; elide: Text.ElideRight; text: modelData.taskTitle }
                 Words { id: duration; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "number"; text: modelData.duration; color: Theme.surfaceMuted }

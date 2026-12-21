@@ -112,7 +112,7 @@ Hey Jon, any chance we can push Saturday to 1pm? Let me know by Friday.
 - Quote short messages in full. For long ones, summarize the request and
   quote the passages that define it. When Jon wants the whole email kept,
   archive it with `notmuch-org-mail` and link the result.
-- Use the state `TODO` only. Never use `AUTO`, `PROG`, or a host tag; Jon
+- Use the state `TODO` only. Never use `AUTO`, `WORK`, or a host tag; Jon
   decides which tasks an agent works on.
 - Use only tags the destination file already uses.
 

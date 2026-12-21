@@ -7,7 +7,7 @@ import { SIGNALS, NEEDS_YOU } from "./strip.mjs";
 
 const MINUTE = 60000;
 // The Org state behind each follow signal (strip.mjs SIGNALS), for its transport key.
-const STATE_OF = { AUTO: "AUTO", waiting: "AUTO", scheduled: "AUTO", stalled: "AUTO", PROG: "PROG", blocked: "PROG", asks: "LOOK", reviewing: "LOOK", HOLD: "HOLD" };
+const STATE_OF = { AUTO: "AUTO", waiting: "AUTO", scheduled: "AUTO", stalled: "AUTO", WORK: "WORK", blocked: "WORK", asks: "LOOK", reviewing: "LOOK", HOLD: "HOLD" };
 
 const clip = (text, max) => {
 	const line = String(text || "").replace(/\s+/g, " ").trim();
@@ -103,7 +103,7 @@ export function rail(page, floor, now) {
 		const state = STATE_OF[f.signal] || "";
 		if (seen) return { key: task, title: f.title, state, harness: seen.harness || "other", mood: seen.mood, mark: seen.mark || "", task };
 		const asks = NEEDS_YOU.indexOf(f.signal) >= 0;
-		return { key: task, title: f.title, state, harness: "other", mood: asks ? "alert" : f.signal === "PROG" ? "work" : "rest", mark: asks ? "?" : "", task };
+		return { key: task, title: f.title, state, harness: "other", mood: asks ? "alert" : f.signal === "WORK" ? "work" : "rest", mark: asks ? "?" : "", task };
 	});
 	// Those wanting the user first, then those at work, then the rest, as the floor's rail orders them.
 	const rank = { alert: 0, work: 1, rest: 2 };
@@ -174,7 +174,7 @@ export function tabs(items, state, page, now) {
 			title: f.title,
 			detail: f.adopted ? "you asked her to follow it" : "she queued it " + ago(f.queuedAt, now),
 			meta: metas.join(" · "),
-			tone: NEEDS_YOU.indexOf(f.signal) >= 0 ? "you" : f.signal === "PROG" ? "work" : "",
+			tone: NEEDS_YOU.indexOf(f.signal) >= 0 ? "you" : f.signal === "WORK" ? "work" : "",
 			// Its Org state, for its transport key on the sheet.
 			state: STATE_OF[f.signal] || "",
 			// The boards key a task with an Org ID as id:ID.

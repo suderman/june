@@ -408,7 +408,7 @@ export function readInput(text) {
 }
 
 /** A followed task's last signal (the daemon's state.follows) in plain words. */
-export const SIGNALS = { AUTO: "queued", waiting: "waiting on another task", scheduled: "scheduled", stalled: "not launched yet", PROG: "in progress", blocked: "its agent needs you", asks: "asks you", reviewing: "in agent review", HOLD: "on hold, waiting outside" };
+export const SIGNALS = { AUTO: "queued", waiting: "waiting on another task", scheduled: "scheduled", stalled: "not launched yet", WORK: "in progress", blocked: "its agent needs you", asks: "asks you", reviewing: "in agent review", HOLD: "on hold, waiting outside" };
 /** Signals that wait on the user (june-page.mjs). HOLD waits on something outside, not on them. */
 export const NEEDS_YOU = ["blocked", "asks"];
 

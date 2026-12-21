@@ -1341,7 +1341,7 @@ class Link(private val context: Context) {
                             toast(if (reply.optBoolean("on")) "June is watching this task." else "June stopped watching this task.")
                         }
                         "unarchive" -> if (restoreAsks.remove(reply.optString("requestId"))) {
-                            notice = "Restored: " + reply.optString("text").replace(Regex("^\\*+\\s+(?:(?:TODO|AUTO|PROG|LOOK|EVAL|HOLD|DONE)\\s+)?"), "").ifEmpty { "the task" }
+                            notice = "Restored: " + reply.optString("text").replace(Regex("^\\*+\\s+(?:(?:TODO|AUTO|WORK|LOOK|EVAL|HOLD|DONE)\\s+)?"), "").ifEmpty { "the task" }
                             fetchArchived()
                         }
                         "find" -> if (reply.optString("requestId") == findPendingId && findPendingId.isNotEmpty()) {

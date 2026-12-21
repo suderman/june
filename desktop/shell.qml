@@ -1808,7 +1808,7 @@ ShellRoot {
     if ((reply.type === "unarchive" || reply.type === "error") && reply.requestId !== undefined && restoreAsks[reply.requestId]) {
       const a = Object.assign({}, restoreAsks); delete a[reply.requestId]; restoreAsks = a;
       if (reply.type === "error") say(reply.message || "restore failed");
-      else { say("restored: " + String(reply.text ?? "").replace(/^\*+\s+(?:(?:TODO|AUTO|PROG|LOOK|EVAL|HOLD|DONE)\s+)?/, "")); fetchArchived(archivedShelf); }
+      else { say("restored: " + String(reply.text ?? "").replace(/^\*+\s+(?:(?:TODO|AUTO|WORK|LOOK|EVAL|HOLD|DONE)\s+)?/, "")); fetchArchived(archivedShelf); }
       return;
     }
     if (reply.type === "find" && reply.requestId === findPendingId) { findPendingId = ""; found = { query: reply.query, results: reply.results ?? [], more: reply.more === true }; return; }

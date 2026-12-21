@@ -42,9 +42,9 @@ test("the long-running Emacs reads the agenda as the one-off export does, and se
 	assert.deepEqual(warm.days, once.days);
 	assert.deepEqual(Object.keys(warm.tasks).sort(), Object.keys(once.tasks).sort());
 	// Another writer changes the file; the next read has it, and Emacs never stops to ask.
-	await writeFile(f.file, (await readFile(f.file, "utf8")).replace("* TODO Plan the party", "* PROG Plan the party"));
+	await writeFile(f.file, (await readFile(f.file, "utf8")).replace("* TODO Plan the party", "* WORK Plan the party"));
 	const after = await loadAgenda(f.list, f.root, f.run, undefined, Date.now(), f.worker);
-	assert.equal(after.tasks["id:7d2e8f90-1111-4222-8333-444455556666"]?.state, "PROG");
+	assert.equal(after.tasks["id:7d2e8f90-1111-4222-8333-444455556666"]?.state, "WORK");
 	assert.ok(Object.values(after.tasks).some((task) => task.title === "Davy’s cake"), "UTF-8 survives the round trip");
 });
 
@@ -117,21 +117,21 @@ test("one Org worker follows changes to fleet hosts and explicit dispatch defaul
 test("the long-running Emacs edits under the dispatcher's lock, waits for it, and says when it was held too long", { skip: !hasEmacs }, async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	assert.match(await f.worker.edit(["todo", f.file, "Davy’s cake", "PROG", "--expect", "TODO"], 5), /^\* PROG Davy’s cake/);
-	await assert.rejects(f.worker.edit(["todo", f.file, "Davy’s cake", "DONE", "--expect", "TODO"], 5), (e: Error) => e instanceof OrgEditError && /expected TODO, found PROG/.test(e.message));
+	assert.match(await f.worker.edit(["todo", f.file, "Davy’s cake", "WORK", "--expect", "TODO"], 5), /^\* WORK Davy’s cake/);
+	await assert.rejects(f.worker.edit(["todo", f.file, "Davy’s cake", "DONE", "--expect", "TODO"], 5), (e: Error) => e instanceof OrgEditError && /expected TODO, found WORK/.test(e.message));
 	assert.match(await f.worker.edit(["date", "mon 9am"], 5), /^<\d{4}-\d{2}-\d{2} Mon 09:00>/);
 	// The dispatcher holds the lock for a moment: the edit waits its turn.
 	const lock = join(f.tmp.dir, "run", "org-dispatch.lock");
 	const holder = spawn("flock", [lock, "sleep", "1.5"]);
 	await new Promise((r) => setTimeout(r, 200));
 	const started = Date.now();
-	assert.match(await f.worker.edit(["todo", f.file, "Davy’s cake", "TODO", "--expect", "PROG"], 10), /^\* TODO Davy’s cake/);
+	assert.match(await f.worker.edit(["todo", f.file, "Davy’s cake", "TODO", "--expect", "WORK"], 10), /^\* TODO Davy’s cake/);
 	assert.ok(Date.now() - started > 900, "it waited for the lock");
 	if (holder.exitCode === null) await new Promise((r) => holder.on("exit", r));
 	// Held past the wait: refused as busy, with the wrapper's exit code.
 	const long = spawn("flock", [lock, "sleep", "3"]);
 	await new Promise((r) => setTimeout(r, 200));
-	await assert.rejects(f.worker.edit(["todo", f.file, "Davy’s cake", "PROG"], 1), (e: Error) => e instanceof OrgEditError && e.exitCode === 75);
+	await assert.rejects(f.worker.edit(["todo", f.file, "Davy’s cake", "WORK"], 1), (e: Error) => e instanceof OrgEditError && e.exitCode === 75);
 	long.kill();
 	assert.match(await readFile(f.file, "utf8"), /^\* TODO Davy’s cake$/m);
 });
@@ -331,7 +331,7 @@ test("an unfingerprinted queue key refuses every retry without writing", { skip:
 		[record("AUTO [#B] Check priority"), { title: "[#A] Check priority", body }, { title: "[#B] Check priority", body }],
 		[record("AUTO Inspect fixture", body.replace("[ ]", "[X]")), { title: "Inspect fixture", body }, { title: "Inspect fixture", body: body.replace("[ ]", "[X]") }],
 		[record("AUTO Inspect date", body, { planning: "SCHEDULED: <2030-01-08 Tue 09:30>\n" }), { title: "Inspect date", body, scheduled: "2030-01-07 09:30" }, { title: "Inspect date", body, scheduled: "2030-01-08 09:30" }],
-		[record("PROG Inspect fixture :live:", body + "\n\n" + sessions, { agents: ":AGENTS: pi codex\n:AGENT:    codex" }), { title: "Inspect fixture", body, agents: ["pi", "codex"] }, { title: "Inspect fixture", body: body + "\n\n" + sessions, agents: ["pi", "codex"] }],
+		[record("WORK Inspect fixture :live:", body + "\n\n" + sessions, { agents: ":AGENTS: pi codex\n:AGENT:    codex" }), { title: "Inspect fixture", body, agents: ["pi", "codex"] }, { title: "Inspect fixture", body: body + "\n\n" + sessions, agents: ["pi", "codex"] }],
 		[record("AUTO VERIFY Check literal title", body, { preamble: "#+TODO: AUTO VERIFY | DONE\n" }), { title: "VERIFY Check literal title", body }, { title: "Check literal title", body }],
 		[record("Check cleared state"), { title: "Check cleared state", body }, { title: "Changed state", body }],
 	];
@@ -362,13 +362,13 @@ test("a fingerprinted queue request replays after a claim and ordinary Org edits
 	const spec = { request: "current:claimed", title, host: "kit", agents: ["pi", "codex"], body, scheduled: "2030-01-07 09:30" };
 	const created = JSON.parse(await warm("queue-task", f.file, JSON.stringify(spec)));
 	assert.equal(created.written, true);
-	const edited = (await readFile(f.file, "utf8")).replace(`* AUTO ${title}`, "* PROG [#B] Inspect fixture :live:")
+	const edited = (await readFile(f.file, "utf8")).replace(`* AUTO ${title}`, "* WORK [#B] Inspect fixture :live:")
 		.replace("<2030-01-07 Mon 09:30>", "<2030-01-08 Tue 09:30>").replace("- [ ] Inspect.", "- [X] Inspect.")
 		.replace(":END:", ":AGENT:    codex\n:END:") + "\n" + sessions + "\n";
 	await writeFile(f.file, edited);
 	for (const run of [warm, cli]) {
 		const replay = JSON.parse(await run("queue-task", f.file, JSON.stringify(spec)));
-		assert.deepEqual(replay, { id: created.id, written: false, heading: "PROG [#B] Inspect fixture :live:", scheduled: "<2030-01-08 Tue 09:30>" });
+		assert.deepEqual(replay, { id: created.id, written: false, heading: "WORK [#B] Inspect fixture :live:", scheduled: "<2030-01-08 Tue 09:30>" });
 		for (const change of [{ title: "[#B] Inspect fixture" }, { body: body.replace("[ ]", "[X]") }, { scheduled: "2030-01-08 09:30" }, { body: body + "\n\n" + sessions }])
 			await assert.rejects(run("queue-task", f.file, JSON.stringify({ ...spec, ...change })), /request key reused with different content/);
 		assert.equal(await readFile(f.file, "utf8"), edited);

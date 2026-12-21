@@ -20,7 +20,7 @@ export type FollowInput = {
 	file?: string;
 	/** Asked for by the user rather than queued by June. */
 	adopted?: boolean;
-	/** Ask June for a progress update this often while the task is in PROG, until `updatesUntil`. */
+	/** Ask June for a progress update this often while the task is in WORK, until `updatesUntil`. */
 	everyMs?: number;
 	updatesUntil?: number;
 	/** Org IDs of the prerequisites from `:DEPENDS:`; the dispatcher holds the task in AUTO until each is DONE. */
@@ -29,7 +29,7 @@ export type FollowInput = {
 /**
  * `reported` is when June was last asked for a progress update; `waited` is when the task was last seen waiting on a
  * prerequisite; `since` is when the follow first saw `last` (absent in checkpoints from before it was kept).
- * `launched` says the follow has seen the task at PROG, LOOK or DONE, so its news has a dispatcher run behind it. `deferred` is a
+ * `launched` says the follow has seen the task at WORK, LOOK or DONE, so its news has a dispatcher run behind it. `deferred` is a
  * run-state change left to the subscriptions, and when the follow first saw it.
  */
 type FollowState = { phase: "watch"; due: number; checks: number; last: string; reported?: number; missing?: boolean; waited?: number; since?: number; launched?: true; deferred?: { signal: string; at: number } };
@@ -65,7 +65,7 @@ export type Followed = { id: string; title: string; signal: string };
 
 /**
  * The tasks June follows that are still going: the "watching" activity clients show, and what they name. `signal` is
- * the follow's last: AUTO, waiting (on a prerequisite), scheduled (held until its SCHEDULED start), stalled (not launched), PROG, blocked (its agent waits for a
+ * the follow's last: AUTO, waiting (on a prerequisite), scheduled (held until its SCHEDULED start), stalled (not launched), WORK, blocked (its agent waits for a
  * person), HOLD, or another Org state.
  */
 export async function listFollowing(tx: Tx): Promise<Followed[]> {
@@ -158,10 +158,10 @@ export function decide(input: FollowInput, seen: Observation, last: string, now:
 				return { signal: "stalled", done: false, say: `${Name} has not launched ${Math.round((now - since) / 60_000)} minutes after ${after}. Check org_dispatch_scan and tell the user what is holding it.` };
 			return { signal: last === "stalled" ? "stalled" : "AUTO", done: false, say: undefined };
 		}
-		case "PROG":
+		case "WORK":
 			if (seen.agent === "blocked")
 				return { signal: "blocked", done: false, say: `The agent working on ${name} is blocked, waiting for a person. Read its output with herdr_read_agent and tell the user what it is asking.` };
-			return { signal: "PROG", done: false, say: undefined };
+			return { signal: "WORK", done: false, say: undefined };
 		default:
 			return { signal: seen.state ?? "none", done: false, say: undefined };
 	}
@@ -169,7 +169,7 @@ export function decide(input: FollowInput, seen: Observation, last: string, now:
 
 /** Whether a check with nothing else to say, `signal` being the task's, is due the progress update the user asked for. */
 export function progressDue(input: FollowInput, signal: string, reported: number, now: number): boolean {
-	if (!input.everyMs || signal !== "PROG") return false;
+	if (!input.everyMs || signal !== "WORK") return false;
 	return now - reported >= input.everyMs && now <= (input.updatesUntil ?? Number.POSITIVE_INFINITY);
 }
 
@@ -208,8 +208,8 @@ export async function observeFollowed(org: Org, herdr: Herdr, input: FollowInput
 	if (task === undefined) return { state: undefined, missing: true };
 	const session = task.herdrSessions.filter((s) => s.host === input.host).at(-1);
 	let agent: string | undefined;
-	if (task.state === "PROG" && agentKnown !== undefined) agent = agentKnown;
-	else if (task.state === "PROG" && session) {
+	if (task.state === "WORK" && agentKnown !== undefined) agent = agentKnown;
+	else if (task.state === "WORK" && session) {
 		// The session's label finds its terminal. An unreachable host only means no signal this time.
 		const terminal = await herdr.session(input.host, session.session).catch(() => undefined);
 		if (terminal?.state === "live") agent = terminal.status?.state ?? "unknown";
@@ -287,8 +287,8 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 						: undefined;
 				// A run-state change is told once, by whichever of the follow, watch and subscriptions comes first.
 				const runNews = changed && RUN_SIGNALS.has(next!.signal) ? next!.signal : undefined;
-				// A dispatcher run passes through PROG and ends at LOOK or DONE; HOLD straight from AUTO is a person pausing it.
-				const launched = task.state.checkpoint.launched === true || (seen !== undefined && !seen.missing && ["PROG", "LOOK", "DONE"].includes(seen.state ?? ""));
+				// A dispatcher run passes through WORK and ends at LOOK or DONE; HOLD straight from AUTO is a person pausing it.
+				const launched = task.state.checkpoint.launched === true || (seen !== undefined && !seen.missing && ["WORK", "LOOK", "DONE"].includes(seen.state ?? ""));
 				const deferred = task.state.checkpoint.deferred;
 				const lastSince = task.state.checkpoint.since ?? task.input.queuedAt;
 				const since = next !== undefined && next.signal !== last ? looked : lastSince;

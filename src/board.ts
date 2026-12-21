@@ -77,7 +77,7 @@ export type Task = {
 	reviewPhase?: string;
 	/** When it was put to the user: a LOOK with a question or a problem for them (ASKED). */
 	asked?: string;
-	/** In PROG only while an agent is at it: the state it had, and will again (LIVE_FROM, src/live.ts). */
+	/** In WORK only while an agent is at it: the state it had, and will again (LIVE_FROM, src/live.ts). */
 	liveFrom?: string;
 	/** The subtree's SHA256 when the board was made, which a title edit must still match. */
 	revision?: string;
@@ -394,7 +394,7 @@ export function narration(screen: string, tailLines = 4): { line?: string; tail:
  * last, which is the one it was last at.
  */
 export function sessionTasks(agenda: Pick<Agenda, "tasks">): Map<string, Task> {
-	const rank = (t: Task) => (t.state === "PROG" ? 0 : t.state !== undefined && (states.open as string[]).includes(t.state) ? 1 : 2);
+	const rank = (t: Task) => (t.state === "WORK" ? 0 : t.state !== undefined && (states.open as string[]).includes(t.state) ? 1 : 2);
 	const later = (a: Task, b: Task) => rank(a) < rank(b) || (rank(a) === rank(b) && (a.headline?.at ?? 0) > (b.headline?.at ?? 0));
 	const bySession = new Map<string, Task>();
 	for (const task of Object.values(agenda.tasks)) {
@@ -1273,8 +1273,8 @@ export class Boards {
 		}
 		const active = (id: string, host?: string, status?: string) => {
 			const task = byId.get(id);
-			if (host === this.#o.here) return dispatchActive(id) || task?.state === "PROG";
-			return task ? task.state === "PROG" : status === "working";
+			if (host === this.#o.here) return dispatchActive(id) || task?.state === "WORK";
+			return task ? task.state === "WORK" : status === "working";
 		};
 		const entries = computeStanding(cards, byHost, this.#roster?.logins ?? [], quotas, this.#o.here, active);
 		if (!this.#o.stateDir) return { roster: entries, workers };

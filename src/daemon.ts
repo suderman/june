@@ -460,7 +460,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
 		const edits = options.edits ?? taskEdits;
-		// June's :live: tag on the PROG tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
+		// June's :live: tag on the WORK tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
 		const liveTags = options.boards === undefined || options.liveClock
 			? new LiveTags({ boards, edits: options.liveClock?.edits ?? taskEdits, log, ...(options.liveClock ? { tickMs: options.liveClock.tickMs, settleMs: options.liveClock.settleMs, now: options.liveClock.now } : {}) })
 			: undefined;
@@ -1083,7 +1083,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// A message queued offline says when it was written; a widget's capture says so and gives its id.
 				const written = estimate(clock, received);
 				const note = writtenNote(written, kind === "capture");
-				// Where a capture was made, as its client says ("the desk, open lens: PROG"): one line, short.
+				// Where a capture was made, as its client says ("the desk, open lens: WORK"): one line, short.
 				const where = kind === "capture" && typeof request.where === "string" ? request.where.replace(/[\s\[\]]+/g, " ").trim().slice(0, 120) : "";
 				const tag = [`${source}${device ? `@${device}` : ""}`, ...(kind === "capture" ? [`TODO capture ${requestId}${where ? ` from ${where}` : ""}`] : []), ...(note ? [note] : [])].join(", ");
 				const inputText = `[${tag}] ${framed}`;

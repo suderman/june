@@ -33,8 +33,8 @@ set -euo pipefail
 #   org-edit restore ARCHIVE HEADING            the user's: an archived or trashed task back to the file it came from
 #   org-edit rotate [--dry-run] [ROOT]          nightly: archive.org entries from past months to archive/YYYY-MM.org
 #   org-edit purge DAYS [--dry-run] [ROOT]      nightly: trash.org entries trashed more than DAYS days ago
-#   org-edit live FILE HEADING on|off           June's :live: tag on a PROG task an agent session holds
-#   org-edit live FILE HEADING working|reopen|rest  PROG during work or a follow-up on DONE, then back
+#   org-edit live FILE HEADING on|off           June's :live: tag on a WORK task an agent session holds
+#   org-edit live FILE HEADING working|reopen|rest  WORK during work or a follow-up on DONE, then back
 #   org-edit queue-task FILE JSON               queue with a request key and optional SCHEDULED
 #   org-edit add-task|add-heading|add-note FILE JSON   capture with a request key
 #   org-edit create-project JSON                 create a project keyed by its destination

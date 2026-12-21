@@ -66,7 +66,7 @@ class TaskSheetTest {
 
     @Test fun onlyAReplyOnItsWayMovesThePageWhenTheBoardsReadItsNewIdFirst() {
         val reply = JSONObject().put("action", "reply").put("text", "x")
-        val state = JSONObject().put("action", "state").put("state", "PROG")
+        val state = JSONObject().put("action", "state").put("state", "WORK")
         assertTrue(replying(JSONObject().put("change", reply).put("queue", JSONArray()).put("done", false)))
         assertTrue(replying(JSONObject().put("change", state).put("queue", JSONArray().put(reply)).put("done", false)))
         // Answered (it moved with its answer), another edit, or none (a dispatcher's claim): the page opens afresh.

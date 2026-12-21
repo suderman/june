@@ -21,8 +21,8 @@ export type TaskCreate = {
 	file: string;
 	/** One-line heading title without keyword or tags. */
 	title: string;
-	/** Initial task state: TODO (default), HOLD, PROG, or AUTO (implied when agent is set). */
-	state?: "TODO" | "HOLD" | "PROG" | "AUTO";
+	/** Initial task state: TODO (default), HOLD, WORK, or AUTO (implied when agent is set). */
+	state?: "TODO" | "HOLD" | "WORK" | "AUTO";
 	/** Optional SCHEDULED date/time, as org-edit takes it. */
 	scheduled?: string;
 	/** Optional DEADLINE date/time, as org-edit takes it. */
@@ -241,8 +241,8 @@ export class TaskEdits {
 		const agent = typeof spec.agent === "string" ? spec.agent.trim() : "";
 		const rawState = typeof spec.state === "string" ? taskState(spec.state.trim().toUpperCase()) : "";
 		const state = agent !== "" ? "AUTO" : (rawState || "TODO");
-		if (!["TODO", "HOLD", "PROG", "AUTO"].includes(state))
-			throw new Error("State must be TODO, HOLD, PROG, or AUTO");
+		if (!["TODO", "HOLD", "WORK", "AUTO"].includes(state))
+			throw new Error("State must be TODO, HOLD, WORK, or AUTO");
 		if (state === "AUTO" && agent === "")
 			throw new Error("Assign a clanker or harness for an AUTO task");
 		let host: string | undefined;
@@ -343,7 +343,7 @@ export class TaskEdits {
 		return this.#edit("live", join(this.#config.org.root, task.file), headingOf(task), on ? "on" : "off");
 	}
 
-	/** TASK to PROG while an agent is at it, or back to the state it had once its turn is over (src/live.ts). */
+	/** TASK to WORK while an agent is at it, or back to the state it had once its turn is over (src/live.ts). */
 	async turn(task: Task, working: boolean): Promise<string> {
 		const action = task.state === "DONE" ? "reopen" : "working";
 		return this.#edit("live", join(this.#config.org.root, task.file), headingOf(task), working ? action : "rest");

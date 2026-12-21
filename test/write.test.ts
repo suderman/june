@@ -27,7 +27,7 @@ Doors open at 15:30.
 const PROJECT = `#+TITLE: Garden
 #+CATEGORY: garden
 
-* PROG Build the raised beds
+* WORK Build the raised beds
 Cedar, not pine.
 `;
 
@@ -91,7 +91,7 @@ test("without a parent, a TODO is a first heading after the preamble, newest fir
 	await f.writes.addTask({ file: "projects/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
 	assert.equal(
 		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, ""),
-		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
+		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* WORK Build the raised beds\nCedar, not pine.\n",
 	);
 	assert.deepEqual(f.runs.map((argv) => argv.slice(0, 3)), [["org-edit", "add-task", f.garden]]);
 });
@@ -104,7 +104,7 @@ test("a plain heading has no keyword, sits where a TODO would, and is written on
 	assert.equal((await f.writes.addTask(meeting)).written, false);
 	assert.equal(
 		await readFile(f.garden, "utf8"),
-		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* Garden planning meeting\n- [[file:2026-10-30-planning/notes.txt][Transcript]]\n\n* PROG Build the raised beds\nCedar, not pine.\n",
+		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* Garden planning meeting\n- [[file:2026-10-30-planning/notes.txt][Transcript]]\n\n* WORK Build the raised beds\nCedar, not pine.\n",
 	);
 });
 
@@ -145,18 +145,18 @@ test("a note joins the end of a heading's own text, once, and keeps the Org layo
 test("states change through Org with the state just read; AUTO is not June's to set or take", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "TODO"), /Expected TODO, found PROG/);
+	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "TODO"), /Expected TODO, found WORK/);
 	assert.equal(f.runs.length, 0);
-	await f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "PROG");
-	assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.garden, "Build the raised beds", "DONE", "--expect", "PROG"]);
+	await f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "WORK");
+	assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.garden, "Build the raised beds", "DONE", "--expect", "WORK"]);
 	await f.writes.setState("areas/school.org", "Pickup", "TODO", "");
 	assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.school, "Pickup", "TODO"], "a heading with no state is expected as empty");
-	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "AUTO" as never, "PROG"), /AUTO has its own tools/);
-	await writeFile(f.garden, PROJECT.replace("PROG", "AUTO"));
+	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "AUTO" as never, "WORK"), /AUTO has its own tools/);
+	await writeFile(f.garden, PROJECT.replace("WORK", "AUTO"));
 	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "AUTO"), /belongs to the dispatcher/);
-	await writeFile(f.garden, PROJECT.replace("PROG", "DONE"));
+	await writeFile(f.garden, PROJECT.replace("WORK", "DONE"));
 	const runs = f.runs.length;
-	assert.equal((await f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "PROG")).written, false, "already there is a replay");
+	assert.equal((await f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "WORK")).written, false, "already there is a replay");
 	assert.equal(f.runs.length, runs);
 	await f.writes.setDate("areas/school.org", "School / Pickup".replace("School / ", ""), "scheduled", "none");
 	assert.deepEqual(f.runs.at(-1), ["org-edit", "schedule", f.school, "Pickup", "none"]);
@@ -199,9 +199,9 @@ test("task content edits round-trip org_read_task revisions through the real pri
 	], 60_000));
 	await writeFile(f.garden, PROJECT.replace("Cedar, not pine.", "The estimate is approved. 🌲\n\n** Scope\nOld scope.\n\n** Checklist\n- [X] Approve estimate.\n\n** Dialog\n- Alex: Keep earlier evidence."));
 	const before = await org.read("projects/garden/garden.org", "Build the raised beds");
-	// This is a manual PROG task, still deliberately refused until it is paused.
+	// This is a manual WORK task, still deliberately refused until it is paused.
 	await assert.rejects(writes.updateTask({ file: before.file, heading: "Build the raised beds", revision: before.revision, title: "Verify access", note: "Alex asked.", key: "fixture:blocked" }), /only plain, TODO, HOLD or LOOK/);
-	await writeFile(f.garden, (await readFile(f.garden, "utf8")).replace("* PROG", "* HOLD"));
+	await writeFile(f.garden, (await readFile(f.garden, "utf8")).replace("* WORK", "* HOLD"));
 	const paused = await org.read("projects/garden/garden.org", "Build the raised beds");
 	const request = { file: paused.file, heading: "Build the raised beds", revision: paused.revision, title: "Verify access 🌲", scope: "Check access.\n- Do not deploy.", note: "Alex approved the estimate; access is next.", key: "fixture:edit" };
 	const result = await writes.updateTask(request);

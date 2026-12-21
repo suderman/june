@@ -17,7 +17,7 @@ Row {
 
   // A level's fill: plenty, some, little; none drawn when unread.
   function levelTone(tone) {
-    return tone === "high" ? Theme.keyTone("PROG") : tone === "mid" ? Theme.keyTone("HOLD") : tone === "low" ? Theme.keyTone("TODO") : Theme.muted;
+    return tone === "high" ? Theme.keyTone("WORK") : tone === "mid" ? Theme.keyTone("HOLD") : tone === "low" ? Theme.keyTone("TODO") : Theme.muted;
   }
 
   function heatColor(tone) {

@@ -23,7 +23,7 @@
 ;; task waits on something outside, and nothing is for Jon to do, except an
 ;; uncertain review-loop launch, which stays HOLD with ASKED.
 ;; DEPENDS lists id:UUID prerequisites; every one must be DONE before launch.
-;; While an agent works on it, a PROG task carries the :live: tag.
+;; While an agent works on it, a WORK task carries the :live: tag.
 
 (require 'org)
 (require 'org-id)
@@ -213,7 +213,7 @@ Applies its prefix or `org-dispatch-model' when configured."
 Nil takes dispatch.settle from June's config.json, else 120.")
 (defvar org-dispatch-nudge-after
   (string-to-number (org-dispatch--env "ORG_DISPATCH_NUDGE_AFTER" "300"))
-  "Seconds an agent must stay idle in PROG before each nudge.")
+  "Seconds an agent must stay idle in WORK before each nudge.")
 (defvar org-dispatch-time-limit
   (string-to-number (org-dispatch--env "ORG_DISPATCH_TIME_LIMIT" "14400")))
 (defvar org-dispatch-word-max 2000
@@ -321,7 +321,7 @@ not influence the result. See orgTime in src/tools/org.ts."
 
 (defvar org-state)
 (defvar org-last-state)
-;; :live: marks a PROG task an agent is at. Claiming adds it; June's daemon adds
+;; :live: marks a WORK task an agent is at. Claiming adds it; June's daemon adds
 ;; it for an agent started by hand and takes it off when the session ends
 ;; (org-edit live). Which runs are the dispatcher's own is in its state files.
 (defun org-dispatch--untag-live ()
@@ -329,13 +329,13 @@ not influence the result. See orgTime in src/tools/org.ts."
   (dolist (tag '("live" "auto"))
     (when (member tag (org-get-tags nil t)) (org-toggle-tag tag 'off))))
 
-(defun org-dispatch--leave-prog ()
-  "Out of PROG, a task is no agent's now: take off :live:,
+(defun org-dispatch--leave-work ()
+  "Out of WORK, a task is no agent's now: take off :live:,
 and the state she had taken it from for an agent at work (org-edit-live)."
-  (unless (equal org-state "PROG")
+  (unless (equal org-state "WORK")
     (when (org-entry-get nil "LIVE_FROM") (org-entry-delete nil "LIVE_FROM"))
     (org-dispatch--untag-live)))
-(add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-prog)
+(add-hook 'org-after-todo-state-change-hook #'org-dispatch--leave-work)
 
 ;; ASKED marks a LOOK that holds a question or a problem for Jon. Leaving LOOK,
 ;; by a resume, a claim, or a close, answers it.
@@ -2423,7 +2423,7 @@ start, nothing is linked."
        (when (plist-get task :repeat)
          (org-entry-put nil "REPEAT_TO_STATE" "AUTO")
          (org-dispatch--trim-log (plist-get task :id)))
-       (org-todo "PROG")
+       (org-todo "WORK")
        (org-toggle-tag "live" 'on)
        (unless (or (null terminal) (null session)
                    (string-search (concat link "@" terminal) (or (org-dispatch--sessions-text) "")))
@@ -2858,7 +2858,7 @@ missing or duplicate ID still reads as nil."
                       (plist-get state :terminal) (org-dispatch--agent-status state)))
          (nudges (plist-get state :nudges)))
     ;; A running worker becoming blocked, or no longer blocked, is news for June's run-log subscriptions.
-    (when (and status (equal todo "PROG") (equal (plist-get state :status) "running")
+    (when (and status (equal todo "WORK") (equal (plist-get state :status) "running")
                (not (eq (equal status "blocked") (eq (plist-get state :blocked) 1))))
       (org-dispatch--log-event "status" state "--status" status)
       (setq state (plist-put state :blocked (if (equal status "blocked") 1 0)))
@@ -2897,7 +2897,7 @@ missing or duplicate ID still reads as nil."
                            (plist-get state :terminal) (org-dispatch--known-session state))
       (org-dispatch--log "reclaimed %s: back at AUTO while its worker in %s is %s"
                          id (plist-get state :terminal) status))
-     ((not (equal todo "PROG"))
+     ((not (equal todo "WORK"))
       ;; A state change made elsewhere is not permission to interrupt the worker.
       (ignore-errors (org-dispatch--edit (plist-get state :file) id #'org-dispatch--untag-live))
       (org-dispatch--drop-state id)
@@ -3651,7 +3651,7 @@ LOOK)."
      (lambda ()
        (org-dispatch--check-stopped-task t)
        (let ((task (org-dispatch--task)))
-         (unless (equal (plist-get task :todo) "PROG")
+         (unless (equal (plist-get task :todo) "WORK")
            (error "only a running task can retry; this one is %s" (plist-get task :todo)))
          (when (plist-get task :repeat)
            (error "a repeating task recurs on its own; finish it with DONE"))
@@ -3661,7 +3661,7 @@ LOOK)."
          (org-entry-put nil "RETRY" (number-to-string left))
          ;; A string keeps the time; a time value loses it when nothing was scheduled.
          (org-entry-put nil "SCHEDULED" (format "<%s>" stamp))
-         (org-dispatch--log-run id "AUTO" "PROG" (format "Retry <%s>: %s" stamp note))
+         (org-dispatch--log-run id "AUTO" "WORK" (format "Retry <%s>: %s" stamp note))
          (org-todo "AUTO"))))
     (when state
       (org-dispatch--save-state (plist-put state :status "finished"))
