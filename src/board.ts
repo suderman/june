@@ -916,17 +916,19 @@ export class Boards {
 			for (const worker of agents.workers) {
 				const task = worker.taskKey ? tasks[worker.taskKey] : undefined;
 				const at = worker.said?.at;
-				if (!wantsSuggestion(worker, task) || at === undefined || Date.now() - at > SUGGEST_FRESH_MS) continue;
+				const model = worker.said?.model;
+				// Only the model that did the turn guesses; a session whose model is not known gets none.
+				if (!wantsSuggestion(worker, task) || at === undefined || model === undefined || Date.now() - at > SUGGEST_FRESH_MS) continue;
 				const slot = `${worker.host}/${worker.terminal}`;
 				const key = suggestionKey(worker);
 				if (this.#suggestions.get(slot)?.key === key) continue;
 				this.#suggestions.set(slot, { key });
 				try {
 					const thread = await this.#o.herdr.thread(worker.host, worker.agent, worker.session, worker.pid).catch(() => undefined);
-					const text = await suggest({ user, ...(task ? { task: task.title } : {}), items: thread?.items ?? [], said: worker.said!.text });
+					const text = await suggest({ user, ...(task ? { task: task.title } : {}), items: thread?.items ?? [], said: worker.said!.text, model });
 					if (this.#suggestions.get(slot)?.key !== key) continue;
 					this.#suggestions.set(slot, { key, ...(text ? { text } : {}) });
-					this.#o.log.info("suggestion_made", { host: worker.host, terminal: worker.terminal, agent: worker.agent, offered: text !== undefined, ...(text ? { chars: text.length } : {}) });
+					this.#o.log.info("suggestion_made", { host: worker.host, terminal: worker.terminal, agent: worker.agent, model, offered: text !== undefined, ...(text ? { chars: text.length } : {}) });
 					if (text) this.#recompute();
 				} catch (error) {
 					this.#o.log.warn("suggestion_failed", { host: worker.host, terminal: worker.terminal, error: (error as Error).message.slice(0, 200) });

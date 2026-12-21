@@ -5,8 +5,11 @@
 
 import { readFileSync } from "node:fs";
 
-/** What a session said at the end of its latest finished turn, and when. */
-export type Said = { text: string; at?: number };
+/**
+ * What a session said at the end of its latest finished turn, and when; MODEL is the one that did the turn, as its
+ * harness names it (Claude's "claude-opus-5-5", Codex's "gpt-6.3-astra", pi's "openai-codex/gpt-6.1-terra").
+ */
+export type Said = { text: string; at?: number; model?: string };
 
 /**
  * A session's latest turn that ended on its account's usage limit rather than a reply: when (AT), what the harness said
@@ -50,11 +53,12 @@ export const SAID_SCRIPT = [
 	"l=",
 	"case $a in",
 	"claude) m=\"\\\"stop_reason\\\":\\\"end_turn\\\"\"; l=\"\\\"error\\\":\\\"rate_limit\\\"\";;",
-	"codex) m=\"\\\"type\\\":\\\"task_complete\\\"\";;",
+	"codex) m=\"\\\"type\\\":\\\"task_complete\\\"\"; l=\"\\\"type\\\":\\\"turn_context\\\"\";;",
 	"agy|opencode) m=\"\\\"final\\\":true\";;",
 	"*) m=\"\\\"stopReason\\\":\\\"stop\\\"\";;",
 	"esac",
 	// Claude's usage limit ends a turn without end_turn: its lines come too, so the last turn's end says which it was.
+	// Codex's turn context comes with its turn ends, for the model that did the turn.
 	"[ -n \"$l\" ] || l=$m",
 	"if [ -z \"$f\" ]; then :; elif [ \"$a\" = agy ]; then june agy-steps \"$f\" --said 2>/dev/null | grep -F \"$m\" | tail -n 6; elif [ \"$a\" = opencode ]; then june opencode-steps \"$f\" \"$s\" --said 2>/dev/null | grep -F \"$m\" | tail -n 6; else grep -F -e \"$m\" -e \"$l\" \"$f\" | tail -n 6; fi",
 	"done",
@@ -115,7 +119,10 @@ export function lastSaid(agent: string, lines: readonly string[]): Said | undefi
 		for (let i = entries.length - 1; i >= 0; i--) {
 			const e = entries[i];
 			const text = e.payload?.type === "task_complete" ? e.payload.last_agent_message : undefined;
-			if (typeof text === "string" && text.trim() !== "") return { text: cut(text.trim()), ...withAt(time(e.timestamp)) };
+			if (typeof text === "string" && text.trim() !== "") {
+				const model = entries.slice(0, i).findLast((c) => c.type === "turn_context")?.payload?.model;
+				return { text: cut(text.trim()), ...withAt(time(e.timestamp)), ...withModel(model) };
+			}
 		}
 		return undefined;
 	}
@@ -127,7 +134,7 @@ export function lastSaid(agent: string, lines: readonly string[]): Said | undefi
 		const id = last.message.id;
 		const parts = id === undefined ? texts(last.message.content) : ends.filter((e) => e.message.id === id).flatMap((e) => texts(e.message.content));
 		const text = parts.join("\n\n").trim();
-		return text === "" ? undefined : { text: cut(text), ...withAt(time(last.timestamp)) };
+		return text === "" ? undefined : { text: cut(text), ...withAt(time(last.timestamp)), ...withModel(last.message.model) };
 	}
 	if (agent === "agy" || agent === "opencode") {
 		const last = entries.findLast((e) => e.type === agent && e.kind === "said" && e.final === true && typeof e.text === "string" && e.text.trim() !== "");
@@ -138,13 +145,15 @@ export function lastSaid(agent: string, lines: readonly string[]): Said | undefi
 			const e = entries[i];
 			if (e.type !== "message" || e.message?.role !== "assistant" || e.message.stopReason !== "stop") continue;
 			const text = texts(e.message.content).join("\n\n").trim();
-			if (text !== "") return { text: cut(text), ...withAt(time(e.timestamp) ?? time(e.message.timestamp)) };
+			const model = typeof e.message.provider === "string" && typeof e.message.model === "string" ? `${e.message.provider}/${e.message.model}` : undefined;
+			if (text !== "") return { text: cut(text), ...withAt(time(e.timestamp) ?? time(e.message.timestamp)), ...withModel(model) };
 		}
 	}
 	return undefined;
 }
 
 const withAt = (at: number | undefined) => (at !== undefined ? { at } : {});
+const withModel = (model: unknown) => (typeof model === "string" && /^[A-Za-z0-9._:/@-]{1,100}$/.test(model) ? { model } : {});
 
 /** AGENT's latest turn among LINES, oldest first, when it ended on the account's usage limit; undefined otherwise. */
 export function lastLimit(agent: string, lines: readonly string[]): Limit | undefined {

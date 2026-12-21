@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { offerable, suggestionKey, suggestionOutcome, suggestRequest, wantsSuggestion } from "../src/suggest.ts";
+import { createSuggest, offerable, suggestionKey, suggestionOutcome, suggestRequest, suggestRoute, wantsSuggestion } from "../src/suggest.ts";
 
 test("a suggestion is offered only when the model wrote a message", () => {
 	assert.equal(offerable("  go ahead and push it  "), "go ahead and push it");
@@ -53,10 +53,28 @@ test("the model reads the session's turns in order, ending on the agent's last r
 		{ kind: "tools" as const, count: 3, names: ["Bash"] },
 		{ kind: "said" as const, text: "Fixed. Push?" },
 	];
-	const request = suggestRequest({ user: "Jon", task: "Fix flaky tests", items, said: "Fixed. Push?" }, 0);
+	const request = suggestRequest({ user: "Jon", task: "Fix flaky tests", items, said: "Fixed. Push?", model: "gpt-6.3-astra" }, 0);
 	const [system, user] = request.messages as { content: string }[];
 	assert.match(system!.content, /next message Jon will type/);
 	assert.equal(user!.content, 'The session works on the task "Fix flaky tests".\n\nJon: fix the flaky test\n\nAgent: Fixed. Push?\n\nWhat will Jon type next?');
-	const behind = suggestRequest({ user: "Jon", items: items.slice(0, 1), said: "Fixed. Push?" }, 0);
+	const behind = suggestRequest({ user: "Jon", items: items.slice(0, 1), said: "Fixed. Push?", model: "gpt-6.3-astra" }, 0);
 	assert.match((behind.messages[1] as { content: string }).content, /Jon: fix the flaky test\n\nAgent: Fixed\. Push\?/, "the boards' newer reply when the thread is behind");
+});
+
+test("the model that did the turn guesses: Claude's through Claude Code, any other through June's own models", async () => {
+	assert.deepEqual(suggestRoute("claude-opus-5-5"), { via: "claude", model: "claude-opus-5-5" });
+	assert.deepEqual(suggestRoute("gpt-6.3-astra"), { via: "models", provider: "openai-codex", model: "gpt-6.3-astra" }, "Codex names its model bare: ChatGPT's");
+	assert.deepEqual(suggestRoute("minimax/m3"), { via: "models", provider: "minimax", model: "m3" }, "pi names its provider");
+	const asked: unknown[] = [];
+	const models = {
+		getModel: (provider: string, id: string) => (provider === "openai-codex" && id === "gpt-6.3-astra" ? { provider, id } : undefined),
+		completeSimple: async (model: unknown, _request: unknown, options: { reasoning?: string }) => { asked.push(["models", model, options.reasoning]); return { stopReason: "stop", content: [{ type: "text", text: " ship it " }] }; },
+	};
+	const claude = async (model: string, system: string, prompt: string) => { asked.push(["claude", model, system.includes("next message Jon"), prompt.endsWith("What will Jon type next?")]); return "yes, push it\n"; };
+	const suggest = createSuggest({ models: models as never, claude });
+	const input = { user: "Jon", items: [], said: "Done. Push?" };
+	assert.equal(await suggest({ ...input, model: "claude-opus-5-5" }), "yes, push it");
+	assert.equal(await suggest({ ...input, model: "gpt-6.3-astra" }), "ship it");
+	await assert.rejects(suggest({ ...input, model: "gemini-4-neon" }), /cannot reach gemini-4-neon/, "a model June cannot reach makes none");
+	assert.deepEqual(asked, [["claude", "claude-opus-5-5", true, true], ["models", { provider: "openai-codex", id: "gpt-6.3-astra" }, "low"]]);
 });

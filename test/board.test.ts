@@ -231,7 +231,7 @@ test("a resting session gets a suggestion for its latest turn, once; one at work
 	t.after(tmp.cleanup);
 	const config = testConfig(tmp.dir);
 	const at = Date.now() - 60_000;
-	const reply = (text: string, when: number) => JSON.stringify({ type: "assistant", timestamp: new Date(when).toISOString(), message: { id: `m${when}`, stop_reason: "end_turn", content: [{ type: "text", text }] } });
+	const reply = (text: string, when: number) => JSON.stringify({ type: "assistant", timestamp: new Date(when).toISOString(), message: { id: `m${when}`, model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text }] } });
 	let said = reply("Tests pass. Push to main?", at);
 	let changed = at;
 	const live: Record<string, { status: string; labels: Record<string, string> }> = {
@@ -246,7 +246,7 @@ test("a resting session gets a suggestion for its latest turn, once; one at work
 		return "";
 	});
 	const asked: string[] = [];
-	const suggest = async (input: { said: string; user: string }) => { asked.push(input.said); return `yes, push it (${asked.length})`; };
+	const suggest = async (input: { said: string; user: string; model: string }) => { assert.equal(input.model, "claude-opus-5-5", "the model that did the turn"); asked.push(input.said); return `yes, push it (${asked.length})`; };
 	const boards = new Boards({ config: { ...config, user: { name: "Jon" }, org: { ...config.org, root: "/o" } }, herdr, suggest, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({ "id:run": { ...evalTask("A dispatched run", 1_000), id: "run", state: "WORK" } })) });
 	t.after(() => boards.stop());
 	await boards.agents(0);

@@ -26,8 +26,6 @@ export type Config = {
 		readonly patter?: ModelChoice;
 		/** The model that picks June's face for each reply (expression.ts); without one, no faces are picked. The 2026-11 trial favoured chat's. */
 		readonly expression?: ModelChoice;
-		/** The cheap model that guesses what the user will say next to a resting session (suggest.ts); patter's, at low effort, without one. */
-		readonly suggest?: ModelChoice;
 	};
 	/** Pi's models.json, read for the configured provider so codex-lb is defined in one place. */
 	readonly providersFile: string;
@@ -339,16 +337,14 @@ export function loadConfig(p: Paths = paths(), env: NodeJS.ProcessEnv = process.
 	};
 }
 
-function withModes({ chat: given, focus, patter, expression, suggest }: Record<string, any>): Config["model"] {
-	for (const [name, mode] of Object.entries({ focus, patter, expression, suggest })) if (mode !== undefined && !mode.modelId) throw new Error(`model.${name} needs a modelId`);
+function withModes({ chat: given, focus, patter, expression }: Record<string, any>): Config["model"] {
+	for (const [name, mode] of Object.entries({ focus, patter, expression })) if (mode !== undefined && !mode.modelId) throw new Error(`model.${name} needs a modelId`);
 	const chat = { thinkingLevel: "medium", ...given };
 	return {
 		chat,
 		...(focus ? { focus: { provider: chat.provider, thinkingLevel: chat.thinkingLevel, ...focus } } : {}),
 		...(patter ? { patter: { provider: chat.provider, thinkingLevel: "medium", ...patter } } : {}),
 		...(expression ? { expression: { provider: chat.provider, thinkingLevel: chat.thinkingLevel, ...expression } } : {}),
-		// Without its own, suggestions take patter's model, at low effort.
-		...(suggest ?? patter ? { suggest: { provider: chat.provider, thinkingLevel: "low", ...(suggest ?? { modelId: patter.modelId, ...(patter.provider ? { provider: patter.provider } : {}) }) } } : {}),
 	} as Config["model"];
 }
 

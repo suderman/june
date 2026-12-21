@@ -14,8 +14,8 @@ const CODEX = "0a1b2c3d-0000-4000-8000-00000000c0de";
 const PI = "0a1b2c3d-0000-4000-8000-0000000000b1";
 
 const j = (value: unknown) => JSON.stringify(value);
-const claudeLine = (id: string, stop: string, content: unknown[], extra: object = {}) =>
-	j({ type: "assistant", timestamp: "2026-12-13T18:00:00.000Z", message: { id, stop_reason: stop, content }, ...extra });
+const claudeLine = (id: string, stop: string, content: unknown[], extra: object = {}, model?: string) =>
+	j({ type: "assistant", timestamp: "2026-12-13T18:00:00.000Z", message: { id, stop_reason: stop, content, ...(model ? { model } : {}) }, ...extra });
 
 test("a Claude session's last reply is its last finished message's words, without thinking, tools or subagents", () => {
 	const lines = [
@@ -28,12 +28,16 @@ test("a Claude session's last reply is its last finished message's words, withou
 	];
 	assert.deepEqual(lastSaid("claude", lines), { text: "First paragraph.\n\nSecond paragraph.", at: Date.parse("2026-12-13T18:00:00.000Z") });
 	assert.equal(lastSaid("claude", [claudeLine("m4", "end_turn", [{ type: "tool_use" }])]), undefined);
+	assert.equal(lastSaid("claude", [claudeLine("m5", "end_turn", [{ type: "text", text: "Hi." }], {}, "claude-sonnet-5-5")])?.model, "claude-sonnet-5-5", "the model that did the turn");
+	assert.equal(lastSaid("claude", [claudeLine("m6", "end_turn", [{ type: "text", text: "Hi." }], {}, "$(rm -rf /)")])?.model, undefined, "never a strange name");
 });
 
 test("a Codex session's last reply is its last completed turn's message, skipping a turn that ended without one", () => {
 	const done = (message: string | null, at: string) => j({ timestamp: at, type: "event_msg", payload: { type: "task_complete", last_agent_message: message } });
 	assert.deepEqual(lastSaid("codex", [done("Fixed and **deployed**.", "2026-12-13T15:00:00Z"), done(null, "2026-12-13T16:00:00Z")]),
 		{ text: "Fixed and **deployed**.", at: Date.parse("2026-12-13T15:00:00Z") });
+	const context = (model: string) => j({ type: "turn_context", payload: { model } });
+	assert.equal(lastSaid("codex", [context("gpt-6.1-terra"), done("One.", "2026-12-13T15:00:00Z"), context("gpt-6.3-astra"), done("Two.", "2026-12-13T16:00:00Z"), context("gpt-6-luna")])?.model, "gpt-6.3-astra", "the turn's own context, not a later one");
 });
 
 test("a pi session's last reply is its last assistant message that stopped, not one that called a tool", () => {
@@ -54,11 +58,11 @@ test("the script finds each session's file, a Claude session by its process, and
 	await mkdir(join(accounts, "claude2/sessions"), { recursive: true });
 	await mkdir(join(accounts, "claude2/projects/-work"), { recursive: true });
 	await writeFile(join(accounts, "claude2/sessions/4242.json"), j({ pid: 4242, sessionId: CLAUDE }));
-	await writeFile(join(accounts, `claude2/projects/-work/${CLAUDE}.jsonl`), [j({ type: "user", message: { content: "hi" } }), claudeLine("m1", "end_turn", [{ type: "text", text: "Hello from Claude's file." }])].join("\n") + "\n");
+	await writeFile(join(accounts, `claude2/projects/-work/${CLAUDE}.jsonl`), [j({ type: "user", message: { content: "hi" } }), claudeLine("m1", "end_turn", [{ type: "text", text: "Hello from Claude's file." }], {}, "claude-opus-5-5")].join("\n") + "\n");
 	await mkdir(join(home, ".codex/sessions/2026/12/13"), { recursive: true });
-	await writeFile(join(home, `.codex/sessions/2026/12/13/rollout-2026-12-13T10-00-00-${CODEX}.jsonl`), j({ timestamp: "2026-12-13T10:00:00Z", type: "event_msg", payload: { type: "task_complete", last_agent_message: "Codex's reply, with 'quotes'." } }) + "\n");
+	await writeFile(join(home, `.codex/sessions/2026/12/13/rollout-2026-12-13T10-00-00-${CODEX}.jsonl`), [j({ timestamp: "2026-12-13T09:59:00Z", type: "turn_context", payload: { model: "gpt-6.3-astra", effort: "medium" } }), j({ timestamp: "2026-12-13T10:00:00Z", type: "event_msg", payload: { type: "task_complete", last_agent_message: "Codex's reply, with 'quotes'." } })].join("\n") + "\n");
 	await mkdir(join(home, ".pi/agent/sessions/--work--"), { recursive: true });
-	await writeFile(join(home, `.pi/agent/sessions/--work--/2026-12-13T10-00-00-000Z_${PI}.jsonl`), j({ type: "message", timestamp: "2026-12-13T10:00:00Z", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Pi's reply." }] } }) + "\n");
+	await writeFile(join(home, `.pi/agent/sessions/--work--/2026-12-13T10-00-00-000Z_${PI}.jsonl`), j({ type: "message", timestamp: "2026-12-13T10:00:00Z", message: { role: "assistant", provider: "openai-codex", model: "gpt-6.1-terra", stopReason: "stop", content: [{ type: "text", text: "Pi's reply." }] } }) + "\n");
 	assert.ok(!SAID_SCRIPT.includes("'"), "no single quote, for SSH's shell");
 	const asks = [
 		{ key: "t1", agent: "claude", session: "0a1b2c3d-0000-4000-8000-000000000000", pid: 4242 },
@@ -73,13 +77,13 @@ test("the script finds each session's file, a Claude session by its process, and
 	assert.deepEqual(args, ["t1", "claude", asks[0]!.session, "4242", "t2", "codex", CODEX, "0", "t3", "pi", PI, "0", "t4", "claude", "-", "0", "t7", "pi", "-", "0"]);
 	const out = execFileSync("sh", ["-c", SAID_SCRIPT, "sh", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
 	const read = parseSaid(out, new Map(asks.map((a) => [a.key, a.agent])));
-	assert.deepEqual([...read].map(([k, v]) => [k, v?.text]), [
-		["t1", "Hello from Claude's file."],
-		["t2", "Codex's reply, with 'quotes'."],
-		["t3", "Pi's reply."],
-		["t4", undefined],
-		["t7", undefined],
-	]);
+	assert.deepEqual([...read].map(([k, v]) => [k, v?.text, v?.model]), [
+		["t1", "Hello from Claude's file.", "claude-opus-5-5"],
+		["t2", "Codex's reply, with 'quotes'.", "gpt-6.3-astra"],
+		["t3", "Pi's reply.", "openai-codex/gpt-6.1-terra"],
+		["t4", undefined, undefined],
+		["t7", undefined, undefined],
+	], "each with the model that did the turn");
 });
 
 test("the agents board gives each live session its last reply, read again only when its status changes", async (t) => {

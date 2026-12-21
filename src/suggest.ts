@@ -1,14 +1,22 @@
-// Suggestions: when an agent's turn ends, a cheap model guesses what the user will most likely say to it next, from
-// the agent's last reply and the user's own earlier words in the session. The boards carry the guess on the resting
+// Suggestions: when an agent's turn ends, the model that did the turn guesses what the user will most likely say to it
+// next, from the agent's last reply and the user's own earlier words in the session (Jon, 2026-12-21: the same model
+// that did the work, not a cheap one). The boards carry the guess on the resting
 // worker; the task sheet and the terminal page offer it above their reply box, to send as is, edit, or ignore (Jon,
 // 2026-12-21, from T3 Code's prompt suggestions). The box itself is never filled, so starting blank costs nothing.
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { Context as ModelContext, Message, Models } from "@earendil-works/pi-ai";
-import type { ModelChoice } from "./config.ts";
+import { DIRECT_PROVIDER } from "./models.ts";
 import type { AgentSummary } from "./tools/herdr.ts";
 import type { ThreadItem } from "./thread.ts";
 
-/** What the model reads: the task the session works on, if any, and the session's recent turns, oldest first. */
-export type SuggestInput = { user: string; task?: string; items: readonly ThreadItem[]; said: string };
+/**
+ * What the model reads: the task the session works on, if any, and the session's recent turns, oldest first. MODEL is
+ * the one that did the turn, as the session's harness names it (said.ts).
+ */
+export type SuggestInput = { user: string; task?: string; items: readonly ThreadItem[]; said: string; model: string };
 
 /** Guesses the user's next message for INPUT; undefined when there is no clear one. */
 export type Suggest = (input: SuggestInput, signal?: AbortSignal) => Promise<string | undefined>;
@@ -90,15 +98,45 @@ export function suggestionOutcome(suggestion: string, words: string): "sent" | "
 	return sa.size > 0 && shared / sa.size >= 0.6 ? "edited" : "other";
 }
 
-/** The model call, with the cheap model chosen for suggestions. */
-export function createSuggest(options: { models: Models; model: ModelChoice; timeoutMs?: number }): Suggest {
+/** A Claude model's answer to SYSTEM and PROMPT, as headless Claude Code gives it. */
+export type AskClaude = (model: string, system: string, prompt: string, signal: AbortSignal) => Promise<string>;
+
+/** How a session's MODEL is reached: Claude's through Claude Code; any other through June's own models, a bare one (Codex's) as ChatGPT's. */
+export function suggestRoute(model: string): { via: "claude"; model: string } | { via: "models"; provider: string; model: string } {
+	if (/^claude-/.test(model)) return { via: "claude", model };
+	const slash = model.indexOf("/");
+	return slash > 0 ? { via: "models", provider: model.slice(0, slash), model: model.slice(slash + 1) } : { via: "models", provider: DIRECT_PROVIDER, model };
+}
+
+/**
+ * Headless Claude Code on this host through June's wrapper, which picks the Claude account by quota: the model asked
+ * for at low effort, no tools, MCP servers, hooks or settings, nothing saved, run from a folder of its own so the
+ * wrapper trusts one folder. The prompt goes in on stdin.
+ */
+export function claudeCode(dir: string): AskClaude {
+	const wrapper = join(homedir(), ".local/state/june/bin/claude");
+	const program = existsSync(wrapper) ? wrapper : "claude";
+	return (model, system, prompt, signal) => new Promise((resolve, reject) => {
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		const child = execFile(program, ["--print", "--model", model, "--effort", "low", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--system-prompt", system],
+			{ cwd: dir, signal, timeout: 90_000, maxBuffer: 1 << 20 }, (error, stdout) => (error ? reject(new Error(`claude: ${error.message.split("\n")[0]!.slice(0, 160)}`)) : resolve(stdout)));
+		child.stdin?.end(prompt);
+	});
+}
+
+/** The model call: the session's own model, at low effort. Throws when June has no way to reach it. */
+export function createSuggest(options: { models: Models; claude: AskClaude; timeoutMs?: number }): Suggest {
 	const { models } = options;
 	return async (input, signal) => {
-		const model = models.getModel(options.model.provider, options.model.modelId);
-		if (model === undefined) throw new Error(`Unknown suggestion model ${options.model.provider}/${options.model.modelId}`);
-		const thinking = options.model.thinkingLevel === "off" ? {} : { reasoning: options.model.thinkingLevel as never };
-		const timeout = AbortSignal.timeout(options.timeoutMs ?? 30_000);
-		const answer = await models.completeSimple(model, suggestRequest(input), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cacheRetention: "none", maxTokens: 2000, ...thinking });
+		const timeout = AbortSignal.timeout(options.timeoutMs ?? 90_000);
+		const both = signal ? AbortSignal.any([signal, timeout]) : timeout;
+		const request = suggestRequest(input);
+		const [system, ask] = request.messages.map((m) => String((m as { content: unknown }).content));
+		const route = suggestRoute(input.model);
+		if (route.via === "claude") return offerable(await options.claude(route.model, system!, ask!, both));
+		const model = models.getModel(route.provider, route.model);
+		if (model === undefined) throw new Error(`June cannot reach ${input.model}`);
+		const answer = await models.completeSimple(model, request, { signal: both, cacheRetention: "none", maxTokens: 2000, reasoning: "low" as never });
 		if (answer.stopReason === "error" || answer.stopReason === "aborted") throw new Error(answer.errorMessage ?? answer.stopReason);
 		const text = answer.content.find((block) => block.type === "text")?.text ?? "";
 		return offerable(text);

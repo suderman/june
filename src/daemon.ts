@@ -43,7 +43,7 @@ import { createPayloadsExtension } from "./payloads.ts";
 import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote, visualIndex, watchImmich } from "./immich.ts";
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
-import { createSuggest, suggestionOutcome } from "./suggest.ts";
+import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
@@ -458,8 +458,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const relax = () => root.configure({ model, thinkingLevel: agent.thinkingLevel }, BG);
 		const follows = pollFollowing(() => harness.commit((tx) => listFollowing(tx), BG), options.followingMs ?? 15_000, log);
 
-		const suggest = config.model.suggest ? createSuggest({ models: options.models, model: config.model.suggest }) : undefined;
-		boards = options.boards ?? new Boards({ config, herdr, ...(suggest ? { suggest } : {}), env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
+		// Suggestions come from the model that did each session's turn: Claude's through headless Claude Code here.
+		const suggest = createSuggest({ models: options.models, claude: claudeCode(join(paths.state, "suggest")) });
+		boards = options.boards ?? new Boards({ config, herdr, suggest, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
 		const edits = options.edits ?? taskEdits;
 		// June's :live: tag on the WORK tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
