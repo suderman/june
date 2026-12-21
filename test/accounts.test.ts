@@ -241,14 +241,25 @@ test("a Claude account's one-year token stands in for its ended sign-in, and is 
 	writeFileSync(join(p.root, "claude1/.claude.json"), JSON.stringify({ oauthAccount: { emailAddress: "A@X" } }));
 	writeFileSync(join(p.root, "claude1/.oauth-token"), "sk-ant-oat-one-year\n");
 	const people = parseAccountsOrg("| Number | Label | Anthropic |\n| 1 | personal | a@x |\n");
-	const calls: { url: string; auth: string }[] = [];
-	const fetcher = async (url: string, init: { headers: Record<string, string> }) => {
-		calls.push({ url, auth: init.headers.Authorization! });
-		return { status: 200, json: async () => ({ five_hour: { utilization: 25 } }) };
+	// oauth/usage refuses such a token, so the quota comes from Claude Code's own rate_limit_event.
+	const fetcher = async () => assert.fail("a one-year token cannot read oauth/usage");
+	const runs: string[][] = [];
+	const run: Run = async (argv) => {
+		runs.push([...argv]);
+		return [
+			JSON.stringify({ type: "system", subtype: "init" }),
+			JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: 1797876000 }, seven_day: { utilization: 0.63, resetsAt: 1797901200 } } } }),
+			JSON.stringify({ type: "result", subtype: "success", result: "OK" }),
+		].join("\n");
 	};
-	const rows = await quotas(config, people, { places: p, fetcher, now: Date.parse("2026-12-21T20:00:00Z") });
-	assert.deepEqual(rows.map((r) => [r.source, r.error, r.windows.map((w) => w.remaining)]), [["claude1", undefined, [75]]]);
-	assert.deepEqual(calls, [{ url: "https://api.anthropic.com/api/oauth/usage", auth: "Bearer sk-ant-oat-one-year" }]);
+	const now = Date.parse("2026-12-21T20:00:00Z");
+	const rows = await quotas(config, people, { places: p, fetcher, run, now });
+	assert.deepEqual(rows.map((r) => [r.source, r.error, r.probe, r.windows.map((w) => [w.name, w.remaining, w.resetAt])]), [["claude1", undefined, true, [["5 hour", 75, 1797876000], ["Weekly", 37, 1797901200]]]]);
+	assert.deepEqual(runs.map((argv) => argv.slice(0, 4)), [["env", "JUNE_TRUSTED=1", join(p.bin, "claude1"), "-p"]]);
+	assert.ok(runs[0]!.includes("--no-session-persistence"));
+	// A probe spends quota, so it waits PROBE_S where an endpoint read waits MIN_READ_S.
+	assert.equal(due({ ...rows[0]!, fetched: now / 1000 - 300 }, now), false);
+	assert.equal(due({ ...rows[0]!, fetched: now / 1000 - 900 }, now), true);
 	const [row] = await status(config, people, p);
 	assert.deepEqual([row!.loggedIn, row!.email, row!.problems], [true, "a@x", []]);
 });

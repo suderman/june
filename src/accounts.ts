@@ -582,6 +582,8 @@ export type Quota = {
 	plan?: string;
 	/** Epoch seconds of the last successful read. */
 	fetched?: number;
+	/** Read by running the harness, which spends a little quota, so read at most every PROBE_S. */
+	probe?: boolean;
 	error?: string;
 	/** The windows are the last good read's, kept because the newest read failed (`error` says why). */
 	stale?: boolean;
@@ -624,6 +626,30 @@ const titleCase = (slug: string) =>
 		.filter(Boolean)
 		.map((part) => (part.toLowerCase() === "oauth" ? "OAuth" : part[0]!.toUpperCase() + part.slice(1).toLowerCase()))
 		.join(" ");
+
+/**
+ * A one-year token may only run models: oauth/usage answers 403 for want of user:profile. A one-word Haiku request
+ * through the account's own wrapper reports the same windows in Claude Code's rate_limit_event, for a sliver of quota.
+ */
+async function anthropicProbe(l: Login, run: Run, p: Places): Promise<{ windows: Window[]; probe: true }> {
+	// JUNE_TRUSTED skips the wrapper's trust step; nothing is saved, and no settings, hooks or MCP servers load.
+	const out = await run(
+		["env", "JUNE_TRUSTED=1", join(p.bin, l.source), "-p", "Reply with OK", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1", "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""],
+		120_000,
+	);
+	let info: any;
+	for (const line of out.split("\n")) {
+		try {
+			const event = JSON.parse(line);
+			if (event?.type === "rate_limit_event" && event.rate_limit_info?.unifiedWindows) info = event.rate_limit_info.unifiedWindows;
+		} catch {}
+	}
+	const windows = [window("5 hour", percent(info?.five_hour?.utilization), info?.five_hour?.resetsAt, 18000), window("Weekly", percent(info?.seven_day?.utilization), info?.seven_day?.resetsAt, 604800)].filter((w): w is Window => !!w);
+	if (!windows.length) throw new Error("claude reported no rate limit windows");
+	return { windows, probe: true };
+}
+
+const percent = (fraction: unknown) => (typeof fraction === "number" ? fraction * 100 : undefined);
 
 /** Anthropic's oauth/usage: account-wide five_hour/seven_day plus any active scoped or promotional buckets. */
 export function anthropicWindows(payload: any): { windows: Window[] } {
@@ -725,7 +751,8 @@ export async function readQuota(
 	l: Login,
 	fetcher: Fetch = fetch as unknown as Fetch,
 	options: { run?: Run; places?: Places } = {},
-): Promise<{ windows: Window[]; groups?: QuotaGroup[]; plan?: string }> {
+): Promise<{ windows: Window[]; groups?: QuotaGroup[]; plan?: string; probe?: boolean }> {
+	if (provider === "anthropic" && l.longLived) return anthropicProbe(l, options.run ?? runProcess, options.places ?? places());
 	const auth = { Authorization: `Bearer ${l.token}`, "Content-Type": "application/json" };
 	switch (provider) {
 		case "openai":
@@ -841,6 +868,7 @@ export function mergeQuotas(local: readonly Quota[], remote: readonly Quota[], h
 /** How long an account waits after its provider rate limits a read, and the least time between reads of it. */
 export const BACKOFF_S = 600;
 export const MIN_READ_S = 60;
+export const PROBE_S = 900;
 
 /**
  * NEXT's rows over PREVIOUS's: a failed read keeps the account's last good windows, marked stale with why the read
@@ -863,12 +891,12 @@ export function keepGood(previous: readonly Quota[], next: readonly Quota[], now
 	return out.sort((a, b) => a.provider.localeCompare(b.provider) || a.number - b.number);
 }
 
-/** Whether an account may be read now: past any rate limit wait, and not read in the last MIN_READ_S. */
+/** Whether an account may be read now: past any rate limit wait, and not read in the last MIN_READ_S (PROBE_S for a probe). */
 export function due(row: Quota | undefined, now = Date.now()): boolean {
 	const at = now / 1000;
 	if (!row) return true;
 	if (row.retryAt && row.retryAt > at) return false;
-	return !(row.fetched && !row.stale && !row.error && at - row.fetched < MIN_READ_S);
+	return !(row.fetched && !row.stale && !row.error && at - row.fetched < (row.probe ? PROBE_S : MIN_READ_S));
 }
 
 /** The saved quota file's rows and when they were saved, whatever their age; undefined when there is none. */
