@@ -33,4 +33,12 @@ class OrgTextTest {
         val shown = orgText("* Heading\nSome =code= and /italic/.", code = Color.Red)
         assertEquals("Heading\nSome code and italic.", shown.text)
     }
+
+    @Test fun `notmuch links are recognized as openable`() {
+        assertTrue(Links.opens("notmuch:id:abc@mail.gmail.com"))
+        assertTrue(Links.opens("""notmuch-search:subject:"Viking Sale""""))
+        assertFalse(Links.opens("notmuch:"))
+        assertFalse(Links.opens("notmuch:   "))
+        assertFalse(Links.opens("notmuch:id:<bad>"))
+    }
 }

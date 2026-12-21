@@ -985,7 +985,7 @@ test("an Org dispatch prompt reads as Org: headings, joined lines and items, ver
 		+ "- Task: Check Trinity school mail\n- Org file: ~/org/life/trinity.org\n\n\n\n** Rules\n\n"
 		+ "- Load and follow =project-org-tasks= for the task record. These rules take\n  precedence where they differ.\n"
 		+ "- The dispatcher already set the heading to PROG and linked this session. Do\n  not change the TODO state by editing the file; use the commands below.\n"
-		+ "  - [X] a /path/name/ and *bold* /it/ [[https://e.com][site]] [[notmuch:id:x][mail]] <b>\n\n"
+		+ "  - [X] a /path/name/ and *bold* /it/ [[https://e.com][site]] [[notmuch:id:x][mail]] [[ftp://e.com][raw]] <b>\n\n"
 		+ "#+begin_src sh\n  org-dispatch finish ID LOOK \"a <b>\"\n#+end_src\n\n|---+---|\n| a | b |\n|---+---|\n| 1 | =2= |\n|---+---|\n| 3 | 4 |";
 	assert.equal(looksOrg(prompt), true);
 	assert.deepEqual(threadBlocks(prompt, true).map((b) => b.kind), ["heading", "para", "list", "heading", "list", "code", "table"]);
@@ -996,7 +996,7 @@ test("an Org dispatch prompt reads as Org: headings, joined lines and items, ver
 	assert.match(html, /^<p [^>]*><b>Autonomous task<\/b><\/p><p [^>]*>You are working unattended for Jon on the Org task below\. Keep working until it is finished or you need Jon\.<\/p>/);
 	assert.match(html, /<p [^>]*><b>Rules<\/b><\/p>/);
 	assert.match(html, /<li [^>]*>Load and follow <code [^>]*>project-org-tasks<\/code> for the task record\. These rules take precedence where they differ\.<\/li>/);
-	assert.match(html, /<li [^>]*>☑ a \/path\/name\/ and <b>bold<\/b> <i>it<\/i> <a href="https:\/\/e\.com">site<\/a> mail &lt;b&gt;<\/li>/);
+	assert.match(html, /<li [^>]*>☑ a \/path\/name\/ and <b>bold<\/b> <i>it<\/i> <a href="https:\/\/e\.com">site<\/a> <a href="notmuch:id:x">mail<\/a> raw &lt;b&gt;<\/li>/);
 	assert.match(html, /<pre [^>]*>org-dispatch finish ID LOOK &quot;a &lt;b&gt;&quot;<\/pre>/);
 	assert.match(html, /<table [^>]*><tr><th [^>]*>a<\/th><th [^>]*>b<\/th><\/tr><tr><td [^>]*>1<\/td><td [^>]*><code [^>]*>2<\/code><\/td><\/tr><tr><td [^>]*>3<\/td><td [^>]*>4<\/td><\/tr><\/table>$/);
 	assert.doesNotMatch(html, /\*|=project|\|/);

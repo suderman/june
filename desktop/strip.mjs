@@ -177,6 +177,8 @@ const HERDR = /^herdr:[a-z0-9-]+\/[a-z]+:(?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}
  */
 /** id:UUID, an Org heading by its ID, as src/editor.ts idLink reads it. */
 const ID_LINK = /^id:[0-9A-Za-z][0-9A-Za-z-]{7,63}$/;
+/** notmuch:QUERY or notmuch-search:QUERY, as src/editor.ts notmuchLink reads it. */
+const NOTMUCH_LINK = /^notmuch(-search)?:(\S[^\u0000-\u001f<>]*)$/;
 
 export function linkKind(url) {
 	if (/^https?:\/\/[^\s<>"]+$/.test(url)) return "web";
@@ -184,6 +186,7 @@ export function linkKind(url) {
 	if (/^file:(~\/|\/)[^\n<>"]*$/.test(url)) return "file";
 	// An Org heading by its ID: a task's sheet when the boards know it, else Emacs.
 	if (ID_LINK.test(url)) return "id";
+	if (NOTMUCH_LINK.test(url)) return "notmuch";
 	if (momentOf(url) !== undefined) return "moment";
 	return null;
 }
@@ -250,7 +253,12 @@ export function momentOf(url) {
  */
 export function emacsCall(url) {
 	const [path, ...rest] = url.slice("file:".length).split("::");
-	const open = ID_LINK.test(url) ? `(june-open-id ${JSON.stringify(url.slice(3))})` : `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`;
+	const nm = NOTMUCH_LINK.exec(url);
+	const open = nm
+		? `(june-open-notmuch ${JSON.stringify(nm[2].trim())} ${nm[1] === "-search" ? "t" : "nil"})`
+		: ID_LINK.test(url)
+			? `(june-open-id ${JSON.stringify(url.slice(3))})`
+			: `(june-open ${JSON.stringify(path)} ${JSON.stringify(rest.join("::"))})`;
 	const script = [
 		`command -v hyprctl >/dev/null && hyprctl eval '${HYPR_PLACE_EMACS[0]}'"$PPID"'${HYPR_PLACE_EMACS[1]}' >/dev/null 2>&1`,
 		'emacsclient -r -n --eval "$1" >/dev/null || exit',

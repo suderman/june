@@ -26,6 +26,8 @@
 (defvar org-protocol-protocol-alist)
 (declare-function android-browse-url "term/android-win" (url &optional send))
 (declare-function json-encode "json" (object))
+(declare-function notmuch-show "notmuch" (thread-id &optional elide-toggle parent-buffer query-context buffer-name))
+(declare-function notmuch-search "notmuch" (&optional query oldest-first hide-excluded target-thread target-line no-display))
 
 (defgroup june-links nil "Open file links from June." :group 'org-link)
 
@@ -399,6 +401,15 @@ one the link brought forward, so the frame is made after that."
   :type 'number
   :group 'june-links)
 
+(defun june--visit-file (path)
+  "Visit PATH without interactive prompts that would block `emacsclient'.
+Passing NOWARN lets Emacs match `buffer-read-only' to disk and skip
+supersession/auto-save confirmation; symlinks and large files open
+without waiting for a `y-or-n-p' answer in a hidden terminal."
+  (let ((vc-follow-symlinks t)
+        (large-file-warning-threshold nil))
+    (find-file-noselect (june--file path) t)))
+
 (defun june-open (path &optional search)
   "Open PATH from a link June wrote, then find SEARCH as an Org file link does.
 A file that is here at that path opens here; any other is a file on
@@ -408,7 +419,7 @@ line number, or text; nothing in it is evaluated.
 The file opens in June's frame (see `june-frame-name') in a tab of its
 own.  A search that lands on an Org heading narrows to that heading in
 an indirect buffer, so the file shown in other frames is not narrowed."
-  (let* ((base (find-file-noselect (june--file path)))
+  (let* ((base (june--visit-file path))
          (buffer (june--prepare base search))
          (name (june--tab-name base)))
     (if (and (featurep 'android) june-frame-name)
@@ -485,7 +496,7 @@ yet, so June's daemon can wait for the one it started."
       (set-frame-parameter frame 'june-terminal t))
     (june--terminal-keys frame)
     (when path
-      (let* ((base (find-file-noselect (june--file path)))
+      (let* ((base (june--visit-file path))
              (buffer (june--prepare base search)))
         (with-selected-frame frame
           (june--show buffer))
@@ -575,6 +586,40 @@ Only those names run; anything else is refused."
   "Open the Org heading with ID in June's frame, as `june-open' opens a file link."
   (let ((place (june--id-place id)))
     (june-open (car place) (cdr place))))
+
+(defun june--open-notmuch (query &optional search)
+  "Open notmuch QUERY in the selected window.
+Uses `notmuch-search' when SEARCH is non-nil, else `notmuch-show'."
+  (unless (or (fboundp (if search 'notmuch-search 'notmuch-show))
+              (require 'notmuch nil t))
+    (user-error "Notmuch is not available in this Emacs"))
+  (if search
+      (notmuch-search query)
+    (notmuch-show query)))
+
+(defun june-open-terminal-notmuch (query &optional search)
+  "Open a notmuch: or notmuch-search: link in June's terminal frame."
+  (let ((frame (or (june--terminal-frame)
+                   (user-error "No terminal frame for June's links yet"))))
+    (unless (frame-parameter frame 'june-terminal)
+      (set-frame-parameter frame 'june-terminal t))
+    (june--terminal-keys frame)
+    (with-selected-frame frame
+      (with-selected-window (frame-selected-window frame)
+        (june--open-notmuch query search)))
+    (redisplay t)
+    nil))
+
+(defun june-open-notmuch (query &optional search)
+  "Open a notmuch: or notmuch-search: link in June's frame."
+  (let ((frame (june--frame)))
+    (unless (frame-visible-p frame)
+      (make-frame-visible frame))
+    (select-frame frame)
+    (with-selected-window (frame-selected-window frame)
+      (june--open-notmuch query search))
+    (select-frame-set-input-focus frame))
+  nil)
 
 (defun june--android-show (name)
   "Show June's tabs in a new frame on Android, with the tab NAME selected.

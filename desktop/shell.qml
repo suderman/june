@@ -269,22 +269,24 @@ ShellRoot {
       visitSession("", "", url, inWindow === true);
       return false;
     }
-    if (!outside && (kind === "file" || kind === "id")) {
-      const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
-      if (key !== "") {
-        openAgents(key, inWindow, column);
-        if (!shown && !windowShown) show();
-        return false;
+    if (!outside && (kind === "file" || kind === "id" || kind === "notmuch")) {
+      if (kind !== "notmuch") {
+        const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
+        if (key !== "") {
+          openAgents(key, inWindow, column);
+          if (!shown && !windowShown) show();
+          return false;
+        }
+        const mediaPath = url.replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
+        if (kind === "file" && root.media !== "" && (mediaPath.startsWith("/") || mediaPath.startsWith("~/")) && Board.mediaKind(mediaPath) !== "") {
+          const ref = { path: mediaPath, kind: Board.mediaKind(mediaPath), name: mediaPath.slice(mediaPath.lastIndexOf("/") + 1) };
+          const mediaItem = Board.mediaPreview(ref, Board.mediaUrl(root.media, "any", mediaPath));
+          if (inWindow === true) stripWindow.showMedia(mediaItem, column);
+          else { overlayTasks.openMedia(mediaItem, column); if (!shown && !windowShown) show(); }
+          return false;
+        }
       }
-      const mediaPath = url.replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
-      if (kind === "file" && root.media !== "" && (mediaPath.startsWith("/") || mediaPath.startsWith("~/")) && Board.mediaKind(mediaPath) !== "") {
-        const ref = { path: mediaPath, kind: Board.mediaKind(mediaPath), name: mediaPath.slice(mediaPath.lastIndexOf("/") + 1) };
-        const mediaItem = Board.mediaPreview(ref, Board.mediaUrl(root.media, "any", mediaPath));
-        if (inWindow === true) stripWindow.showMedia(mediaItem, column);
-        else { overlayTasks.openMedia(mediaItem, column); if (!shown && !windowShown) show(); }
-        return false;
-      }
-      // Any other file opens in June's terminal Emacs too, on her host; GUI Emacs when that cannot (editInTerminal).
+      // Any other file, Org ID, or notmuch mail opens in June's terminal Emacs too, on her host; GUI Emacs when that cannot (editInTerminal).
       return editInTerminal(url, inWindow);
     }
     // A moment in June's history opens here, in the strip, which stays.

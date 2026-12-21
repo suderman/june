@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buffers, edit, editForm, editors, fileLink, idLink } from "../src/editor.ts";
+import { buffers, edit, editForm, editors, fileLink, idLink, notmuchLink } from "../src/editor.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 
 test("a file: link gives its path and search, and nothing else is one", () => {
@@ -27,8 +27,25 @@ test("an id: link opens its heading by Org ID", () => {
 	assert.equal(editForm(undefined, "", "/june/june-links.el", "8b1a82ab-1ca7"), String.raw`(progn (unless (fboundp 'june--terminal-keys) (load "/june/june-links.el" nil t t)) (june-open-terminal-id "8b1a82ab-1ca7"))`);
 });
 
+test("a notmuch: or notmuch-search: link opens its message or query in Emacs", () => {
+	assert.deepEqual(notmuchLink("notmuch:id:abc@mail.gmail.com"), { query: "id:abc@mail.gmail.com", search: false });
+	assert.deepEqual(notmuchLink('notmuch-search:subject:"Viking Sale"'), { query: 'subject:"Viking Sale"', search: true });
+	assert.equal(notmuchLink("notmuch:"), undefined);
+	assert.equal(notmuchLink("notmuch:   "), undefined);
+	assert.equal(notmuchLink("notmuch:id:a\n(kill-emacs)"), undefined);
+	assert.equal(notmuchLink("notmuch:id:<bad>"), undefined);
+	assert.equal(
+		editForm(undefined, "", "/june/june-links.el", undefined, notmuchLink("notmuch:id:abc@mail.gmail.com")),
+		String.raw`(progn (unless (fboundp 'june-open-terminal-notmuch) (load "/june/june-links.el" nil t t)) (june-open-terminal-notmuch "id:abc@mail.gmail.com" nil))`,
+	);
+	assert.equal(
+		editForm(undefined, "", "/june/june-links.el", undefined, notmuchLink('notmuch-search:subject:"x") (kill-emacs')),
+		String.raw`(progn (unless (fboundp 'june-open-terminal-notmuch) (load "/june/june-links.el" nil t t)) (june-open-terminal-notmuch "subject:\"x\") (kill-emacs" t))`,
+	);
+});
+
 /** A fake hc on kit, and a fake emacsclient that fails until FRAMEAFTER calls. */
-function fake(options: { live?: any[]; frameAfter?: number; ends?: boolean } = {}) {
+function fake(options: { live?: any[]; frameAfter?: number; ends?: boolean; read?: string } = {}) {
 	const live = options.live ?? [];
 	const runs: string[][] = [];
 	const clients: string[][] = [];
@@ -45,7 +62,7 @@ function fake(options: { live?: any[]; frameAfter?: number; ends?: boolean } = {
 			return JSON.stringify({ terminals: label ? live.filter((t) => t.state === "live" && t.labels?.[label[0]!] === label[1]) : live });
 		}
 		if (argv[1] === "get") return JSON.stringify(live.find((t) => t.address === argv[2]) ?? {});
-		if (argv[1] === "read") return "emacsclient: could not start the daemon\n";
+		if (argv[1] === "read") return options.read ?? "emacsclient: could not start the daemon\n";
 		return "";
 	});
 	const run = async (argv: readonly string[]) => {
@@ -76,7 +93,10 @@ test("an editor that ends at once, or never shows a frame, says so", async () =>
 	await assert.rejects(edit(ended.herdr, "kit", "file:~/org/a.org", { run: ended.run, waitMs: 5_000 }), /Emacs ended at once: emacsclient: could not start the daemon/);
 	const slow = fake({ frameAfter: 99 });
 	await assert.rejects(edit(slow.herdr, "kit", "file:~/org/a.org", { run: slow.run, waitMs: 0 }), /Emacs did not open it: \*ERROR\*: No terminal frame/);
-	await assert.rejects(edit(slow.herdr, "kit", "https://example.com", { run: slow.run }), /Only a file: or id: link/);
+	await assert.rejects(edit(slow.herdr, "kit", "https://example.com", { run: slow.run }), /Only a file:, id:, or notmuch: link/);
+	const nm = fake({ live: [{ address: "t1m", state: "live", agent: "emacsclient", labels: { "june.editor": "emacs" } }] });
+	assert.deepEqual(await edit(nm.herdr, "kit", "notmuch:id:abc@mail.gmail.com", { run: nm.run, lisp: "/l.el" }), { host: "kit", terminal: "t1m" });
+	assert.equal(nm.clients.at(-1)![4], String.raw`(progn (unless (fboundp 'june-open-terminal-notmuch) (load "/l.el" nil t t)) (june-open-terminal-notmuch "id:abc@mail.gmail.com" nil))`);
 });
 
 test("the editor's buffers come from one Lisp call whose buffer name is only a string, parsed from emacsclient's print", async () => {
@@ -102,4 +122,30 @@ test("buffers and edit run emacsclient over SSH for remote editor hosts", async 
 	assert.ok(calls[0]!.includes("kit"));
 	assert.match(calls[0]!.at(-1)!, /^emacsclient -s june -e /);
 	assert.match(calls[0]!.at(-1)!, /require '\\''june-links nil t/);
+});
+
+test("a live editor blocked on a minibuffer prompt fails fast on links, opens on the Editor tab, and explains timeouts in buffers", async () => {
+	const promptScreen = "some buffer line\nFile /tmp/a.org is read-only on disk.  Make buffer read-only, too? (y or n)\n[hc] 2 lines\n";
+	const f = fake({
+		live: [{ address: "t1m", state: "live", agent: "emacsclient", labels: { "june.editor": "emacs" } }],
+		read: promptScreen,
+	});
+	let attempts = 0;
+	const timeoutRun = async () => {
+		attempts++;
+		throw Object.assign(new Error("Command failed: emacsclient -s june -e ..."), { timedOut: true });
+	};
+	await assert.rejects(
+		edit(f.herdr, "kit", "file:~/org/a.org", { run: timeoutRun, lisp: "/l.el", waitMs: 45_000 }),
+		/Emacs is waiting on a prompt \(open Editor to answer or press C-g\): File \/tmp\/a\.org is read-only on disk\.  Make buffer read-only, too\? \(y or n\)/,
+	);
+	assert.equal(attempts, 1, "fails fast on first timeout instead of retrying for 45s");
+	assert.deepEqual(
+		await edit(f.herdr, "kit", "", { run: timeoutRun, lisp: "/l.el", waitMs: 45_000 }),
+		{ host: "kit", terminal: "t1m" },
+	);
+	await assert.rejects(
+		buffers({ run: timeoutRun, lisp: "/l.el" }),
+		/Emacs did not answer \(may be waiting on a minibuffer prompt\)/,
+	);
 });

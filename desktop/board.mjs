@@ -908,8 +908,8 @@ export function threadFold(rows) {
 
 const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]);
-// Links a thread may open: the web, files, and June's own herdr: and id: links; anything else shows its words only.
-const OPENABLE = /^(https?:|file:|herdr:|id:|mailto:)/;
+// Links a thread may open: the web, files, and June's own herdr:, id:, and notmuch: links; anything else shows its words only.
+const OPENABLE = /^(https?:|file:|herdr:|id:|notmuch:|notmuch-search:|mailto:)/;
 
 /**
  * Whether a thread message reads as Org rather than Markdown (Jon, 2026-12-13: dispatch prompts and much of what June

@@ -16,6 +16,12 @@ test("only web pages and stamped herdr sessions are links a click opens", () => 
 	assert.equal(linkKind("june:at/38039"), "moment");
 	assert.equal(linkKind("id:8b1a82ab-1ca7-5d45-a170-d77c27035337"), "id", "an Org heading by its ID");
 	assert.equal(linkKind('id:8b1a82ab")(x'), null);
+	assert.equal(linkKind("notmuch:id:abc@mail.gmail.com"), "notmuch");
+	assert.equal(linkKind('notmuch-search:subject:"Viking Sale"'), "notmuch");
+	assert.equal(linkKind("notmuch:"), null);
+	assert.equal(linkKind("notmuch:   "), null);
+	assert.equal(linkKind("notmuch:id:a\nb"), null);
+	assert.equal(linkKind("notmuch:id:<bad>"), null);
 	assert.equal(momentOf("june:at/38039"), 38039);
 	assert.equal(momentOf("https://example.com/"), undefined);
 	for (const bad of ["june:at/0", "june:at/12x", "june:at/-3", "june:at/38039/../x", "june:conversation", "javascript:alert(1)", "file:relative.org", "file:~/org/a\nb.org", "herdr:kit/claude:not-a-session", "herdr:kit/claude:af748c8e-1d51-43b5-89c9-20cf5b7adb73;rm -rf ~", "herdr:Kit$(id)/claude:af748c8e-1d51-43b5-89c9-20cf5b7adb73", "https://a b"])
@@ -28,6 +34,7 @@ test("June's links become anchors, in Markdown or Org form, and anything else ke
 	assert.equal(markup(`[pane](${herdr})`), `<a href="${herdr}">pane</a>`);
 	assert.equal(markup("[[june:at/38039][Tuesday, about the boat]]"), '<a href="june:at/38039">Tuesday, about the boat</a>', "a moment in June's history");
 	assert.equal(markup("[[file:~/org/todo.org::*Call the dentist][the dentist]]"), '<a href="file:~/org/todo.org::*Call the dentist">the dentist</a>', "Org's form lets a heading have spaces");
+	assert.equal(markup("[[notmuch:id:abc@mail.gmail.com][December 11 reply]]"), '<a href="notmuch:id:abc@mail.gmail.com">December 11 reply</a>', "notmuch links become anchors");
 	assert.equal(markup("here's the [clipboard task](file:~/org/work/suderman/june/june.org::*Prefer Jon's approved June clipboard art)."), `here's the <a href="file:~/org/work/suderman/june/june.org::*Prefer Jon's approved June clipboard art">clipboard task</a>.`, "June writes file links in Markdown's form too, spaces and all");
 	assert.equal(markup("[secrets](ftp://example.com/x)"), "secrets");
 	assert.equal(markup('[x](https://a.b/"onclick=)'), "x", "a quote cannot break out of the attribute");
@@ -95,4 +102,9 @@ test("a file link to an Org heading the boards know names that task, so it opens
 
 test("an id: link becomes an emacsclient call that finds the heading by its ID", () => {
 	assert.equal(emacsCall("id:8b1a82ab-1ca7-5d45-a170-d77c27035337").at(-1), '(june-open-id "8b1a82ab-1ca7-5d45-a170-d77c27035337")');
+});
+
+test("a notmuch: or notmuch-search: link becomes an emacsclient call with quoted query", () => {
+	assert.equal(emacsCall("notmuch:id:abc@mail.gmail.com").at(-1), '(june-open-notmuch "id:abc@mail.gmail.com" nil)');
+	assert.equal(emacsCall('notmuch-search:subject:"Viking Sale"').at(-1), '(june-open-notmuch "subject:\\"Viking Sale\\"" t)');
 });
