@@ -82,12 +82,12 @@ class AgendaWidget : AppWidgetProvider() {
         )
         private val viewsById = (menuViews + listOf(
             View_("empty", "Notes", "Headings without a task state", from = "empty") { true },
-            View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
-            View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
-            View_("work", "In progress", "WORK") { it.optString("state") == "WORK" },
-            View_("look", "In review", "LOOK") { it.optString("state") == "LOOK" },
-            View_("hold", "On hold", "HOLD") { it.optString("state") == "HOLD" },
-            View_("done", "Done this week", "DONE in the last seven days, the last first", from = "done") { true },
+            View_("todo", "TODO", "To do") { it.optString("state") == "TODO" },
+            View_("auto", "AUTO", "Queued for an agent") { it.optString("state") == "AUTO" },
+            View_("work", "WORK", "In progress") { it.optString("state") == "WORK" },
+            View_("look", "LOOK", "In review") { it.optString("state") == "LOOK" },
+            View_("hold", "HOLD", "On hold") { it.optString("state") == "HOLD" },
+            View_("done", "DONE", "Done in the last seven days, the last first", from = "done") { true },
         )).associateBy { it.id }
 
         private fun views(context: Context) = context.getSharedPreferences("widget_views", Context.MODE_PRIVATE)
