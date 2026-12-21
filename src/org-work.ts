@@ -1,6 +1,6 @@
 // The weekly tidy of a host's org-work runtime folders, run there by its own timer (programs.june.orgWork in
 // nix/home/org.nix, `june org-work --clean`), as each host runs its own dispatcher (project-org-tasks keeps a task's generated files under
-// ORG_WORK/DOMAIN/PROJECT/YYYY-MM-DD-SLUG, outside the synced Org tree): a folder goes once every Org thread that names
+// ORG_WORK/PROJECT/YYYY-MM-DD-SLUG, outside the synced Org tree, where PROJECT is a project's name or a loose Org file's base name): a folder goes once every Org thread that names
 // it is DONE or archived and closed at least `afterDays` ago. It stays while any thread naming it is open, while it
 // closed more recently, while no thread names it at all, while a file in `keep` names it (such as the art's
 // provenance notes), and while it holds a git copy with changes or commits no remote has. What went, and what waits
@@ -109,21 +109,21 @@ export async function clean(options: OrgWorkOptions & { record?: string; log: Lo
 	return { deleted, failed, waiting };
 }
 
-/** DOMAIN/PROJECT/FOLDER under ROOT, and each task's REVIEW-LOOP/TASK-ID. */
+/** PROJECT/FOLDER under ROOT, and each task's PROJECT/REVIEW-LOOP/TASK-ID. */
 function listFolders(root: string): string[] {
 	const out: string[] = [];
 	const dirs = (p: string) => (existsSync(p) ? readdirSync(p, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
-	for (const domain of dirs(root)) for (const project of dirs(join(root, domain))) for (const folder of dirs(join(root, domain, project))) {
-		if (folder === "review-loop") for (const id of dirs(join(root, domain, project, folder))) out.push(`${domain}/${project}/${folder}/${id}`);
-		else out.push(`${domain}/${project}/${folder}`);
+	for (const project of dirs(root)) for (const folder of dirs(join(root, project))) {
+		if (folder === "review-loop") for (const id of dirs(join(root, project, folder))) out.push(`${project}/${folder}/${id}`);
+		else out.push(`${project}/${folder}`);
 	}
 	return out.sort();
 }
 
-/** A mention's folder: org-work/DOMAIN/PROJECT/FOLDER, or REVIEW-LOOP/ID under it. */
+/** A mention's folder: org-work/PROJECT/FOLDER, or PROJECT/REVIEW-LOOP/ID. */
 function prefix(text: string): string {
 	const parts = text.replace(/^org-work\//, "").split("/");
-	return parts.slice(0, parts[2] === "review-loop" ? 4 : 3).join("/");
+	return parts.slice(0, parts[1] === "review-loop" ? 3 : 2).join("/");
 }
 
 /** Each match of PATTERN under PLACE: file, line and text. Org files only unless ANY. */
