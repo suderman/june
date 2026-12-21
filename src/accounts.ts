@@ -632,9 +632,10 @@ const titleCase = (slug: string) =>
  * through the account's own wrapper reports the same windows in Claude Code's rate_limit_event, for a sliver of quota.
  */
 async function anthropicProbe(l: Login, run: Run, p: Places): Promise<{ windows: Window[]; probe: true }> {
-	// JUNE_TRUSTED skips the wrapper's trust step; nothing is saved, and no settings, hooks or MCP servers load.
+	// JUNE_TRUSTED skips the wrapper's trust step; nothing is saved, and no settings, hooks or MCP servers load. The
+	// one-line system prompt in place of Claude Code's (about 3,900 tokens) makes a probe about a fifth the cost.
 	const out = await run(
-		["env", "JUNE_TRUSTED=1", join(p.bin, l.source), "-p", "Reply with OK", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1", "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""],
+		["env", "JUNE_TRUSTED=1", join(p.bin, l.source), "-p", "Reply with OK", "--system-prompt", "Reply with OK.", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1", "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""],
 		120_000,
 	);
 	let info: any;
