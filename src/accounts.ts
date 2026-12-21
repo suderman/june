@@ -462,6 +462,17 @@ export function claims(token: unknown): Record<string, any> | undefined {
 const emailOf = (c: Record<string, any> | undefined): string | undefined =>
 	(c?.email ?? c?.["https://api.openai.com/profile"]?.email)?.toLowerCase?.();
 
+/** Where a Claude account folder holds its one-year `claude setup-token` token, placed there by the host's configuration. */
+export const CLAUDE_TOKEN = ".oauth-token";
+
+const readText = (file: string): string | undefined => {
+	try {
+		return readFileSync(file, "utf8").trim() || undefined;
+	} catch {
+		return undefined;
+	}
+};
+
 const readJson = (file: string): any => {
 	try {
 		return JSON.parse(readFileSync(file, "utf8"));
@@ -471,7 +482,7 @@ const readJson = (file: string): any => {
 };
 
 /** A login's bearer token, expiry (epoch ms), account address and provider-specific extras. Never logged. */
-export type Login = { email?: string; token?: string; expires?: number; accountId?: string; source: string };
+export type Login = { email?: string; token?: string; expires?: number; accountId?: string; longLived?: boolean; source: string };
 
 /** The login in `slot` on this host, if any. */
 export async function login(slot: Slot, run: Run = runProcess): Promise<Login | undefined> {
@@ -479,6 +490,10 @@ export async function login(slot: Slot, run: Run = runProcess): Promise<Login | 
 	switch (slot.harness) {
 		case "claude": {
 			const state = readJson(join(dir!, ".claude.json"));
+			// A one-year `claude setup-token` token, which the launcher exports in place of the /login sign-in. It has no
+			// refresh token and needs none; the address is the last /login's, kept in .claude.json.
+			const token = readText(join(dir!, CLAUDE_TOKEN));
+			if (token) return { email: state?.oauthAccount?.emailAddress?.toLowerCase(), token, longLived: true, source: slot.name };
 			const oauth = readJson(join(dir!, ".credentials.json"))?.claudeAiOauth;
 			if (!oauth?.accessToken) return undefined;
 			return { email: state?.oauthAccount?.emailAddress?.toLowerCase(), token: oauth.accessToken, expires: oauth.expiresAt, source: slot.name };

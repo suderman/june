@@ -229,6 +229,30 @@ test("quota reads each provider account once, through a live login that is the r
 	assert.deepEqual(st.find((s) => s.name === "pi2")?.loggedIn, false);
 });
 
+test("a Claude account's one-year token stands in for its ended sign-in, and is never refreshed", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const p = places(tmp.dir);
+	mkdirSync(join(tmp.dir, ".claude"), { recursive: true });
+	const config = accountsConfig({ claude: 1 });
+	apply(config, p);
+	// The /login sign-in reached its time limit: no access token left, as Claude Code leaves it.
+	writeFileSync(join(p.root, "claude1/.credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "", refreshToken: "", expiresAt: 0, loginEnded: "time_limit" } }));
+	writeFileSync(join(p.root, "claude1/.claude.json"), JSON.stringify({ oauthAccount: { emailAddress: "A@X" } }));
+	writeFileSync(join(p.root, "claude1/.oauth-token"), "sk-ant-oat-one-year\n");
+	const people = parseAccountsOrg("| Number | Label | Anthropic |\n| 1 | personal | a@x |\n");
+	const calls: { url: string; auth: string }[] = [];
+	const fetcher = async (url: string, init: { headers: Record<string, string> }) => {
+		calls.push({ url, auth: init.headers.Authorization! });
+		return { status: 200, json: async () => ({ five_hour: { utilization: 25 } }) };
+	};
+	const rows = await quotas(config, people, { places: p, fetcher, now: Date.parse("2026-12-21T20:00:00Z") });
+	assert.deepEqual(rows.map((r) => [r.source, r.error, r.windows.map((w) => w.remaining)]), [["claude1", undefined, [75]]]);
+	assert.deepEqual(calls, [{ url: "https://api.anthropic.com/api/oauth/usage", auth: "Bearer sk-ant-oat-one-year" }]);
+	const [row] = await status(config, people, p);
+	assert.deepEqual([row!.loggedIn, row!.email, row!.problems], [true, "a@x", []]);
+});
+
 test("each harness signs in through its own wrapper, by device code where it can", () => {
 	const [claude2, codex3, pi1, opencode2, agy1] = slots(accountsConfig({ claude: 2, codex: 3, pi: 1, opencode: 2, agy: 1 }), places("/h")).filter((s) =>
 		["claude2", "codex3", "pi1", "opencode2", "agy1"].includes(s.name),
