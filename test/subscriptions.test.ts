@@ -34,12 +34,12 @@ test("the run log numbers every event once, keeps its ID, refuses what is not an
 	assert.equal(readRunLog(file, 0), undefined, "no log until the first event");
 	const base: RunEventDraft = { kind: "launched", host: "kit", task: "task-aaaa-0001", run: "run-1", started: 1_000, title: "One", at: 10_000 };
 	const first = appendRunEvent(file, base);
-	const second = appendRunEvent(file, { ...base, kind: "finished", outcome: "eval", note: "done", at: 11_000 });
+	const second = appendRunEvent(file, { ...base, kind: "finished", outcome: "look", note: "done", at: 11_000 });
 	assert.equal(second.log, first.log);
 	assert.equal(second.seq, first.seq + 1);
 	const page = readRunLog(file, 0)!;
 	assert.equal(page.log, first.log);
-	assert.deepEqual(page.events.map((e) => [e.seq, e.kind, e.outcome, e.started, e.title]), [[1, "launched", undefined, 1_000, "One"], [2, "finished", "eval", 1_000, "One"]]);
+	assert.deepEqual(page.events.map((e) => [e.seq, e.kind, e.outcome, e.started, e.title]), [[1, "launched", undefined, 1_000, "One"], [2, "finished", "look", 1_000, "One"]]);
 	assert.deepEqual(readRunLog(file, 1)!.events.map((e) => e.seq), [2], "after a cursor only what follows it");
 	assert.throws(() => appendRunEvent(file, { ...base, kind: "bogus" as never }), /not a run event/);
 	assert.throws(() => appendRunEvent(file, { ...base, task: "../x" }), /not a task ID/);
@@ -57,14 +57,14 @@ test("june agents record writes this host's run log once, the forwarded copy doe
 	const june = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { env, encoding: "utf8" });
 	const common = ["--run", "run-1", "--task", "task-bbbb-0001", "--agent", "pi", "--title", "Two", "--harness", "pi", "--host", "kit", "--model", "", "--started", "1700000000.250"];
 	assert.equal(june("agents", "record", "start", ...common).status, 0);
-	assert.equal(june("agents", "record", "end", ...common, "--outcome", "eval", "--switches", "0", "--note", "ok", "--forwarded").status, 0, "the copy a remote host forwards");
-	assert.equal(june("agents", "record", "end", ...common, "--outcome", "eval", "--switches", "0", "--note", "ok").status, 0);
+	assert.equal(june("agents", "record", "end", ...common, "--outcome", "look", "--switches", "0", "--note", "ok", "--forwarded").status, 0, "the copy a remote host forwards");
+	assert.equal(june("agents", "record", "end", ...common, "--outcome", "look", "--switches", "0", "--note", "ok").status, 0);
 	const status = june("run-log", "append", "status", "--task", "task-bbbb-0001", "--host", "kit", "--run", "run-1", "--started", "1700000000.250", "--status", "blocked", "--json");
 	assert.equal(status.status, 0, status.stderr);
 	assert.deepEqual(JSON.parse(status.stdout), { seq: 3 });
 	assert.equal(june("run-log", "append", "nonsense", "--task", "task-bbbb-0001").status, 2);
 	const listed = JSON.parse(june("run-log", "--json").stdout) as { events: { kind: string; outcome?: string; status?: string; started?: number }[] };
-	assert.deepEqual(listed.events.map((e) => [e.kind, e.outcome ?? e.status, e.started]), [["launched", undefined, 1_700_000_000_250], ["finished", "eval", 1_700_000_000_250], ["status", "blocked", 1_700_000_000_250]]);
+	assert.deepEqual(listed.events.map((e) => [e.kind, e.outcome ?? e.status, e.started]), [["launched", undefined, 1_700_000_000_250], ["finished", "look", 1_700_000_000_250], ["status", "blocked", 1_700_000_000_250]]);
 	// The run history is still written as before, once per call that reached it.
 	const leaderboard = JSON.parse(june("agents", "leaderboard", "--json").stdout) as { agent: string; runs: number; look: number }[];
 	assert.deepEqual(leaderboard.map((a) => [a.agent, a.runs, a.look]), [["pi", 1, 1]]);
@@ -185,7 +185,7 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	const id = "task-dddd-0001";
 	replace(s.file, heading("AUTO", "Ship the site", id));
 	// Events before the subscriptions first look are not news.
-	s.append({ kind: "finished", task: "task-old0-0001", run: "old", outcome: "eval" });
+	s.append({ kind: "finished", task: "task-old0-0001", run: "old", outcome: "look" });
 	await caughtUp(s, 1);
 	await s.followIt(id, "Ship the site");
 	const started = Date.now();
@@ -206,9 +206,9 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	assert.match(s.heard.at(-1)!, /^\[follow\] The agent working on the task «Ship the site» \(work\.org\) you queued is blocked/);
 	s.append({ kind: "status", task: id, run: "run-a", started, status: "working" });
 	replace(s.file, heading("LOOK", "Ship the site", id, "", orgReport("LOOK", Date.now() / 1000, "Shipped it.")));
-	const finished = s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval", note: "Shipped it." });
+	const finished = s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "look", note: "Shipped it." });
 	// The same finish twice, and a late worker state after it.
-	s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "eval" });
+	s.append({ kind: "finished", task: id, run: "run-a", started, outcome: "look" });
 	const late = s.append({ kind: "status", task: id, run: "run-a", started, status: "blocked" });
 	await caughtUp(s, late.seq);
 	// Under load this once never settled at two: say what June was told.
@@ -276,7 +276,7 @@ test("an event of an older run, a finish before its start, and a review's verdic
 	assert.equal((await s.doc()).runs[id]!.ended, undefined);
 	// LOOK under the standing agent review is not news; the verdict is.
 	replace(s.file, heading("LOOK", "Review me", id, ":REVIEW: agent\n:REVIEW_PHASE: review\n"));
-	const reviewing = s.append({ kind: "finished", task: id, run: "new", started, outcome: "eval" });
+	const reviewing = s.append({ kind: "finished", task: id, run: "new", started, outcome: "look" });
 	await caughtUp(s, reviewing.seq);
 	await new Promise((r) => setTimeout(r, 200));
 	assert.equal((await s.inputs()).length, 0);
@@ -288,7 +288,7 @@ test("an event of an older run, a finish before its start, and a review's verdic
 	// A finish logged before its start: the start that comes after does not reopen the run.
 	const other = "task-ffff-0002";
 	replace(s.file, heading("DONE", "Review me", id, ":REVIEW: agent\n") + heading("LOOK", "Quick one", other));
-	s.append({ kind: "finished", task: other, run: "quick", started, outcome: "eval", title: "Quick one" });
+	s.append({ kind: "finished", task: other, run: "quick", started, outcome: "look", title: "Quick one" });
 	const start = s.append({ kind: "launched", task: other, run: "quick", started, title: "Quick one" });
 	await caughtUp(s, start.seq);
 	assert.ok((await s.doc()).runs[other]!.ended !== undefined, "still ended");
@@ -310,7 +310,7 @@ test("shadow mode tells nothing more, and its parity record pairs the follow's n
 	const blocked = s.append({ kind: "status", task: id, run: "s1", started, status: "blocked" });
 	await caughtUp(s, blocked.seq);
 	replace(s.file, heading("LOOK", "Shadow me", id));
-	const done = s.append({ kind: "finished", task: id, run: "s1", started, outcome: "eval" });
+	const done = s.append({ kind: "finished", task: id, run: "s1", started, outcome: "look" });
 	await caughtUp(s, done.seq);
 	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
 	await new Promise((r) => setTimeout(r, 300));
@@ -348,7 +348,7 @@ test("switched on from shadow, a finish the shadow already read is still told by
 	const relaunch = s.append({ kind: "launched", task: id, run: "w2", started: second, title: "Switch me" });
 	await caughtUp(s, relaunch.seq);
 	replace(s.file, heading("LOOK", "Switch me", id));
-	const finished = s.append({ kind: "finished", task: id, run: "w2", started: second, outcome: "eval" });
+	const finished = s.append({ kind: "finished", task: id, run: "w2", started: second, outcome: "look" });
 	await until(async () => (await s.inputs("follow")).length === 2 && (await s.quiet()), 8000);
 	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:LOOK`]!;
 	assert.deepEqual([told.via, told.requestId], ["subscription", `run:kit:${(await s.doc()).log}:${finished.seq}`]);
@@ -405,7 +405,7 @@ test("with the subscriptions on, the watch takes one last look at this host and 
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(reads.length, looked, "after its last look the watch reads nothing on this host");
 	replace(s.file, heading("LOOK", "Not followed", id));
-	const finished = s.append({ kind: "finished", task: id, run: "nf", started: startedS * 1000, outcome: "eval" });
+	const finished = s.append({ kind: "finished", task: id, run: "nf", started: startedS * 1000, outcome: "look" });
 	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /«Not followed» \(work\.org\) on kit is now LOOK/);
 	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:LOOK`]!.requestId, `runs:kit:${(await s.doc()).log}:${finished.seq}`);
@@ -455,7 +455,7 @@ test("shadow watch news waits for the batch like the watch's, and a worker back 
 	s.append({ kind: "status", task: unblocked, run: "u1", started, status: "blocked" });
 	s.append({ kind: "status", task: unblocked, run: "u1", started, status: "working" });
 	replace(s.file, heading("LOOK", "Done one", done) + heading("WORK", "Blocked one", unblocked));
-	const finished = s.append({ kind: "finished", task: done, run: "d1", started, outcome: "eval" });
+	const finished = s.append({ kind: "finished", task: done, run: "d1", started, outcome: "look" });
 	await caughtUp(s, finished.seq);
 	await new Promise((r) => setTimeout(r, 200));
 	assert.deepEqual(readParity(s.parity).filter((l) => l.path === "subscription"), [], "nothing before the batch is due");
@@ -471,14 +471,14 @@ test("with the watch disabled, the subscriptions keep no watch news, on or in sh
 	const [one, two] = ["task-mmmm-0001", "task-mmmm-0002"];
 	replace(s.file, heading("LOOK", "One", one) + heading("LOOK", "Two", two));
 	s.append({ kind: "launched", task: one, run: "o1" });
-	const a = s.append({ kind: "finished", task: one, run: "o1", outcome: "eval" });
+	const a = s.append({ kind: "finished", task: one, run: "o1", outcome: "look" });
 	await caughtUp(s, a.seq);
 	await new Promise((r) => setTimeout(r, 200));
 	assert.deepEqual([(await s.inputs()).length, Object.keys((await s.doc()).pending).length], [0, 0]);
 	await s.restart("shadow");
 	await until(async () => (await s.doc()).mode === "shadow", 8000);
 	s.append({ kind: "launched", task: two, run: "t1" });
-	const b = s.append({ kind: "finished", task: two, run: "t1", outcome: "eval" });
+	const b = s.append({ kind: "finished", task: two, run: "t1", outcome: "look" });
 	await caughtUp(s, b.seq);
 	await new Promise((r) => setTimeout(r, 200));
 	assert.deepEqual(readParity(s.parity), []);
@@ -491,7 +491,7 @@ test("a run log made after the daemon started is read from its start", async (t)
 	assert.equal((await s.doc())?.log, undefined, "no log yet");
 	replace(s.file, heading("LOOK", "First ever", id));
 	s.append({ kind: "launched", task: id, run: "f1", title: "First ever" });
-	s.append({ kind: "finished", task: id, run: "f1", outcome: "eval" });
+	s.append({ kind: "finished", task: id, run: "f1", outcome: "look" });
 	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /«First ever» \(work\.org\) on kit is now LOOK/);
 });
@@ -519,14 +519,14 @@ test("a backlog longer than one page stays learned past its first page", async (
 		const at = Date.now() - 60_000;
 		for (let i = 0; i < 203; i++) appendRunEvent(log, { kind: "launched", host: "kit", task: `task-fill-${String(i).padStart(4, "0")}`, run: `f${i}`, at });
 		appendRunEvent(log, { kind: "launched", host: "kit", task: old, run: "o1", at });
-		appendRunEvent(log, { kind: "finished", host: "kit", task: old, run: "o1", outcome: "eval", at });
+		appendRunEvent(log, { kind: "finished", host: "kit", task: old, run: "o1", outcome: "look", at });
 	} });
 	await caughtUp(s, 205);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal((await s.inputs()).length, 0, "the backlog's last page is learned too");
 	s.append({ kind: "launched", task: fresh, run: "n1" });
 	replace(s.file, heading("LOOK", "Old news", old) + heading("LOOK", "New news", fresh));
-	s.append({ kind: "finished", task: fresh, run: "n1", outcome: "eval" });
+	s.append({ kind: "finished", task: fresh, run: "n1", outcome: "look" });
 	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /«New news»/);
 	assert.ok(!s.heard.at(-1)!.includes("Old news"));
@@ -574,7 +574,7 @@ test("a change the follow left to the subscriptions is still told after a rollba
 	assert.match(s.heard.at(-1)!, /is now LOOK/);
 	// Back on, the finish that comes late is already told.
 	await s.restart("on");
-	const finished = s.append({ kind: "finished", task: id, run: "r1", started, outcome: "eval" });
+	const finished = s.append({ kind: "finished", task: id, run: "r1", started, outcome: "look" });
 	await caughtUp(s, finished.seq);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal((await s.inputs()).length, 1);
@@ -596,7 +596,7 @@ test("a change the log never brings is told by the follow once its deferral runs
 	await until(async () => (await s.inputs("follow")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /is now LOOK/);
 	assert.equal((await s.daemon.harness.snapshot(RunNews, BG))!.told[`${id}:LOOK`]!.via, "follow");
-	const finished = s.append({ kind: "finished", task: id, run: "n1", started, outcome: "eval" });
+	const finished = s.append({ kind: "finished", task: id, run: "n1", started, outcome: "look" });
 	await caughtUp(s, finished.seq);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal((await s.inputs()).length, 1, "the late finish is not told again");
@@ -610,12 +610,12 @@ test("news waiting while the run log is replaced goes out under each log's own I
 	await caughtUp(s, 1);
 	await notifiedAt(s, Date.now());
 	s.append({ kind: "launched", task: a, run: "a1" });
-	const first = s.append({ kind: "finished", task: a, run: "a1", outcome: "eval" });
+	const first = s.append({ kind: "finished", task: a, run: "a1", outcome: "look" });
 	await caughtUp(s, first.seq);
 	for (const suffix of ["", "-wal", "-shm"]) rmSync(`${s.log}${suffix}`, { force: true });
 	s.append({ kind: "launched", task: "task-old0-0002", run: "warm2" });
 	s.append({ kind: "launched", task: b, run: "b1" });
-	const second = s.append({ kind: "finished", task: b, run: "b1", outcome: "eval" });
+	const second = s.append({ kind: "finished", task: b, run: "b1", outcome: "look" });
 	assert.equal(second.seq, first.seq, "the new log reuses the old one's numbers");
 	await until(async () => (await s.doc()).log === second.log && (await s.doc()).pending[b] !== undefined, 8000);
 	await notifiedAt(s, 0);
@@ -636,14 +636,14 @@ test("an empty run log file is no log yet, and a batch another path already told
 	await caughtUp(s, 1);
 	await notifiedAt(s, Date.now());
 	s.append({ kind: "launched", task: a, run: "a1" });
-	const done = s.append({ kind: "finished", task: a, run: "a1", outcome: "eval" });
+	const done = s.append({ kind: "finished", task: a, run: "a1", outcome: "look" });
 	await caughtUp(s, done.seq);
 	await s.daemon.harness.commit((tx) => tell(tx, a, "LOOK", { seenAt: Date.now(), via: "watch", requestId: "watch:test" }), BG);
 	await notifiedAt(s, 0);
 	await until(async () => Object.keys((await s.doc()).pending).length === 0, 8000);
 	assert.equal((await s.doc()).notified, 0, "no notice, so no gap");
 	s.append({ kind: "launched", task: b, run: "b1" });
-	s.append({ kind: "finished", task: b, run: "b1", outcome: "eval" });
+	s.append({ kind: "finished", task: b, run: "b1", outcome: "look" });
 	await until(async () => (await s.inputs("watch")).length === 1 && (await s.quiet()), 8000);
 	assert.match(s.heard.at(-1)!, /«Next»/);
 	assert.ok(!s.heard.at(-1)!.includes("«Told»"));
@@ -719,7 +719,7 @@ test("learned runs take their state from Org, not from an ignored late event, so
 		writeFileSync(file, heading("LOOK", "Reviewed", id, ":REVIEW: agent\n:REVIEW_PHASE: review\n"));
 		const at = started;
 		appendRunEvent(log, { kind: "launched", host: "kit", task: id, run: "r1", started, at });
-		appendRunEvent(log, { kind: "finished", host: "kit", task: id, run: "r1", started, outcome: "eval", at: at + 1 });
+		appendRunEvent(log, { kind: "finished", host: "kit", task: id, run: "r1", started, outcome: "look", at: at + 1 });
 		// A late worker state after the finish, and another host's record: both ignored.
 		appendRunEvent(log, { kind: "status", host: "kit", task: id, run: "r1", started, status: "working", at: at + 2 });
 		appendRunEvent(log, { kind: "status", host: "cog", task: id, run: "r9", started, status: "blocked", at: at + 3 });

@@ -319,7 +319,7 @@ test("run history records starts and endings in june.sqlite and ranks agents on 
 	recordRunStart(db, { run: "r2", taskId: "id:2", taskTitle: "Write docs", agent: "bolt", harness: "claude", host: "kit", startedAt: t0 + 200_000 });
 	recordRunEnd(db, { run: "r2", outcome: "handoff", endedAt: t0 + 260_000, switches: 1, note: "out of quota" });
 	recordRunStart(db, { run: "r3", taskId: "id:2", taskTitle: "Write docs", agent: "rivet", harness: "codex", host: "kit", startedAt: t0 + 270_000 });
-	recordRunEnd(db, { run: "r3", outcome: "eval", endedAt: t0 + 390_000 });
+	recordRunEnd(db, { run: "r3", outcome: "look", endedAt: t0 + 390_000 });
 	// An end without a prior start still records when taskId and agent are given.
 	recordRunEnd(db, { run: "r4", taskId: "id:3", taskTitle: "Legacy finish", agent: "rivet", outcome: "done", startedAt: t0 + 400_000, endedAt: t0 + 460_000 });
 

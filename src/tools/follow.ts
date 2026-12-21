@@ -6,7 +6,6 @@ import { admitNotice, clankerNote, clankerSaid, type Notice } from "../notify.ts
 import { appendParity, RUN_SIGNALS, runGoingOn, type SubscriptionMode, tell, toldSince } from "../run-news.ts";
 import type { Herdr } from "./herdr.ts";
 import { type Org, underAgentReview } from "./org.ts";
-import { taskState } from "../task-states.ts";
 import { User, user } from "../user.ts";
 
 export type FollowInput = {
@@ -72,7 +71,7 @@ export async function listFollowing(tx: Tx): Promise<Followed[]> {
 	const out: Followed[] = [];
 	for (const task of Object.values((await tx.doc(Follows)).ids)) {
 		const record = (await tx.task(task as never)) as { input: FollowInput; state: { status: string; checkpoint?: FollowState } } | undefined;
-		if (record !== undefined && record.state.status !== "terminal") out.push({ id: record.input.id, title: record.input.title, signal: taskState(record.state.checkpoint?.last ?? "AUTO") });
+		if (record !== undefined && record.state.status !== "terminal") out.push({ id: record.input.id, title: record.input.title, signal: record.state.checkpoint?.last ?? "AUTO" });
 	}
 	return out;
 }
@@ -248,7 +247,7 @@ export function createFollowTask(org: Org, herdr: Herdr, options: FollowOptions 
 		phases: {
 			watch: async (task, runtime, context) => {
 				const { due, checks } = task.state.checkpoint;
-				const last = taskState(task.state.checkpoint.last);
+				const last = task.state.checkpoint.last;
 				// The due time is in the checkpoint, so a restart keeps the schedule instead of starting it over.
 				if (runtime.now() < due) return runtime.sleepUntil(due, task.state.checkpoint, context);
 				let superseded = false;

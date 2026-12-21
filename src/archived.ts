@@ -4,7 +4,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
-import { STATE_PATTERN, taskState } from "./task-states.ts";
+import { STATE_PATTERN } from "./task-states.ts";
 
 export type ArchivedTask = {
 	/** The archive.org, from the Org root, and the task's line in it. */
@@ -51,7 +51,7 @@ export function parseArchive(text: string, file: string, root: string): Archived
 			file,
 			line: i + 1,
 			heading: props.ID ? `id:${props.ID}` : title,
-			...(m[2] ? { state: taskState(m[2]) } : {}),
+			...(m[2] ? { state: m[2] } : {}),
 			title,
 			from,
 			category: props.ARCHIVE_CATEGORY ?? (from ? basename(from, ".org") : ""),

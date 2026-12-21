@@ -2,7 +2,6 @@
 export const TASK_STATES = {
   "open": ["TODO", "AUTO", "WORK", "LOOK", "HOLD"],
   "closed": ["DONE"],
-  "aliases": {"EVAL": "LOOK"},
   "queued": "AUTO",
   "reportable": ["LOOK", "DONE", "HOLD"],
   "resumable": ["TODO", "LOOK", "HOLD"],

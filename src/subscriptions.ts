@@ -30,7 +30,6 @@ import { appendParity, type ParityRecord, type Pending, RUN_SIGNALS, type Subscr
 import { defineDoc } from "@earendil-works/pi-durable";
 import { type RunEvent, readRunLog } from "./runlog.ts";
 import type { Logger } from "./runtime.ts";
-import { taskState } from "./task-states.ts";
 import { decide, FOLLOW_DEFAULTS, type FollowInput, followNotice, type FollowResult, Follows, type Observation } from "./tools/follow.ts";
 import { minute, type Org, underAgentReview } from "./tools/org.ts";
 import { message } from "./watch.ts";
@@ -157,7 +156,7 @@ export function createSubscriptions(options: {
 		const apply = async (tx: Tx, doc: SubscriptionState, event: RunEvent, observed: Observed | undefined, learnOnly: boolean, logId: string): Promise<ParityRecord | undefined> => {
 			const at = event.at;
 			// A plain copy, written back whole: a draft's nested object stops taking changes once assigned again.
-			let tracked: Tracked | undefined = doc.runs[event.task] ? { ...doc.runs[event.task]!, signal: taskState(doc.runs[event.task]!.signal) } : undefined;
+			let tracked: Tracked | undefined = doc.runs[event.task] ? { ...doc.runs[event.task]! } : undefined;
 			const older = tracked?.run !== undefined && event.run !== undefined && event.run !== tracked.run
 				&& (event.started ?? 0) < (tracked.started ?? 0);
 			// An event of an older run, or a worker state after its run ended, changes nothing.
@@ -412,7 +411,7 @@ function fromOutcome(event: RunEvent, tracked: Tracked): Observed {
 	const title = event.title ?? tracked.title;
 	const signal = event.kind === "status"
 		? (event.status === "blocked" ? "blocked" : "WORK")
-		: ({ look: "LOOK", eval: "LOOK", done: "DONE", hold: "HOLD", ask: "asks", parked: "asks", retry: "AUTO", handoff: "WORK", stopped: "stopped" } as Record<string, string>)[event.outcome ?? ""]
-			?? (event.state === "HOLD" ? "HOLD" : taskState(event.state) === "LOOK" ? "asks" : tracked.signal);
+		: ({ look: "LOOK", done: "DONE", hold: "HOLD", ask: "asks", parked: "asks", retry: "AUTO", handoff: "WORK", stopped: "stopped" } as Record<string, string>)[event.outcome ?? ""]
+			?? (event.state === "HOLD" ? "HOLD" : event.state === "LOOK" ? "asks" : tracked.signal);
 	return { signal, title, ...(tracked.file ? { file: tracked.file } : {}), seen: { state: signal === "asks" ? "LOOK" : signal === "blocked" ? "WORK" : signal, missing: false, ...(signal === "asks" ? { asked: true } : {}), ...(signal === "blocked" ? { agent: "blocked" } : {}), ...(tracked.file ? { file: tracked.file } : {}) } };
 }

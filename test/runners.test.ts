@@ -384,7 +384,7 @@ test("cog's run log is carried to kit's mirror under its own ID and numbers, onc
 	t.after(f.cleanup);
 	const file = runLogFile(f.cog.state);
 	const first = appendRunEvent(file, { kind: "launched", host: "cog", task: "task-aaaa-0001", run: "r1", started: 1_000, title: "One" });
-	appendRunEvent(file, { kind: "finished", host: "cog", task: "task-aaaa-0001", run: "r1", started: 1_000, outcome: "eval" });
+	appendRunEvent(file, { kind: "finished", host: "cog", task: "task-aaaa-0001", run: "r1", started: 1_000, outcome: "look" });
 	// A forwarded record of another host's, as an older runner might have left, is not carried.
 	appendRunEvent(file, { kind: "finished", host: "kit", task: "task-aaaa-0002", run: "r2", outcome: "done" });
 	const mirror = mirrorFile(f.kit.state, "cog");

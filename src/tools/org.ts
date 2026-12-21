@@ -1,6 +1,6 @@
 // Read-only Org tools. Search runs ripgrep; context comes from heading lines alone. These tools never parse or write
 // Org structure themselves: changes go through org-edit and org-dispatch, which run Org in Emacs.
-import { STATE_PATTERN, STATES, taskState, written } from "../task-states.ts";
+import { STATE_PATTERN, STATES } from "../task-states.ts";
 import { createHash } from "node:crypto";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -57,7 +57,7 @@ export function parseHeading(text: string, line: number): Heading | undefined {
 	return {
 		line,
 		level: match[1]!.length,
-		...(match[2] ? { state: taskState(match[2]) } : {}),
+		...(match[2] ? { state: match[2] } : {}),
 		title: match[3]!,
 		tags: match[4] ? match[4].split(":").filter(Boolean) : [],
 	};
@@ -323,7 +323,7 @@ export class Org {
 
 	async tasks(states: readonly string[], scope: string, limit: number) {
 		const dir = scope === "all" ? this.#root : join(this.#root, scope);
-		const pattern = `^\\*+ (${written(states).join("|")}) `;
+		const pattern = `^\\*+ (${states.join("|")}) `;
 		const hits = await this.grep(pattern, { fixed: false, dir, limit: 2000 });
 		return hits.slice(0, limit).map((hit) => {
 			const heading = parseHeading(hit.text, hit.line)!;
@@ -412,7 +412,7 @@ export class Org {
 				// A repeat's run starts with its session links.
 				const text = note?.replace(/^(?:[ \t]*\[\[[^\]]+\]\[[^\]]+\]\])+/, "").trim() || undefined;
 				const time = orgTime(entry[2]!, this.#zone);
-				logged = { state: taskState(entry[1]!), ...(time !== undefined ? { at: time / 1000 } : {}), ...(text !== undefined ? { text } : {}) };
+				logged = { state: entry[1]!, ...(time !== undefined ? { at: time / 1000 } : {}), ...(text !== undefined ? { text } : {}) };
 			}
 		}
 		// REVIEW may also come from the file's #+PROPERTY, as the dispatcher reads it.

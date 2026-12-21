@@ -317,7 +317,6 @@ run finish 00000000-0000-0000-0000-000000000006 ASK "Again?" >/dev/null
 run finish 00000000-0000-0000-0000-000000000006 LOOK "Done after all." >/dev/null
 check "a plain LOOK finish is ready for review, not a question" bash -c "! grep -q '^:ASKED:' '$repeat_file'"
 check "a plain LOOK after a headlined one logs an entry that ends the old report" has "$(report 00000000-0000-0000-0000-000000000006)" '^LOOK LOOK -$'
-check "finish EVAL is LOOK by its old word" has "$(run finish 00000000-0000-0000-0000-000000000006 EVAL "Read it.")" "is now LOOK"
 # A resumed task the dispatcher gives up on comes back to LOOK with no headline: the last round's must not return.
 run finish 00000000-0000-0000-0000-000000000006 LOOK "Round one." --headline "Round one is ready." >/dev/null
 emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "

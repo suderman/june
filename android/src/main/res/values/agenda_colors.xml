@@ -15,7 +15,7 @@
     <color name="agenda_key_tone_todo">#B3311F</color>
     <color name="agenda_key_tone_auto">#1C4F8F</color>
     <color name="agenda_key_tone_work">#2F6B22</color>
-    <color name="agenda_key_tone_eval">#5A3FA0</color>
+    <color name="agenda_key_tone_look">#5A3FA0</color>
     <color name="agenda_key_tone_hold">#8A6500</color>
     <color name="agenda_key_tone_done">#5F5C66</color>
 </resources>

@@ -123,18 +123,6 @@ test("each board edit is one org-edit call that names the task and expects the s
 	assert.equal(calls.length, 24, "a refused edit runs nothing; undoing WORK to DONE goes back");
 });
 
-test("a board edit may name a state by its old word", async () => {
-	const calls: string[][] = [];
-	const edits = new TaskEdits(testConfig("/tmp/none", { dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } }), async (argv) => { calls.push(argv.slice(7)); return "ok\n"; });
-	await edits.apply(task({ state: "WORK" }), { action: "state", state: "EVAL" as never }, "r1");
-	await edits.apply(task(), { action: "reply", text: "Good.", close: true, expect: "EVAL" }, "r2");
-	assert.deepEqual(calls, [
-		["id:t1", "LOOK", "--expect", "WORK"],
-		["id:t1", JSON.stringify({ who: "Alex", text: "Good.", expect: "LOOK" })],
-		["id:t1", "DONE", "--expect", "LOOK"],
-	]);
-});
-
 test("a board edit reports org-edit's own words, and says when the dispatcher held the file too long", async () => {
 	const tmp = await tempDir();
 	const config = testConfig(tmp.dir, { dispatch: { hosts: ["kit"], host: "kit" } });
@@ -159,7 +147,7 @@ test("a reply that saved but could not resume or close says so, and a heading's 
 		return "* LOOK Hand off\n";
 	});
 	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Back to you", resume: true, expect: "LOOK" }, "r1"), { text: "* LOOK Hand off\n", key: "id:t1", warning: "Reply saved, but not resumed: expected LOOK, found HOLD; read the task again" });
-	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Done here", close: true, expect: "EVAL" }, "r2"), { text: "* LOOK Hand off\n", key: "id:t1", warning: "Reply saved, but not closed: expected LOOK, found HOLD; read the task again" });
+	assert.deepEqual(await edits.apply(task(), { action: "reply", text: "Done here", close: true, expect: "LOOK" }, "r2"), { text: "* LOOK Hand off\n", key: "id:t1", warning: "Reply saved, but not closed: expected LOOK, found HOLD; read the task again" });
 	assert.equal(calls.length, 4, "each reply is written once, its state change tried once");
 	// Refused before the reply is written: an error, as any refusal, with nothing saved.
 	const refused = new TaskEdits(config, async () => { throw Object.assign(new Error("env ...: Command failed"), { exitCode: 255, stderr: "expected LOOK, found HOLD; read the task again\n" }); });

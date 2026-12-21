@@ -148,7 +148,7 @@
             android:src="@drawable/agenda_key_work" />
 
         <ImageView
-            android:id="@+id/agenda_chip_eval"
+            android:id="@+id/agenda_chip_look"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -156,7 +156,7 @@
             android:paddingTop="11dp"
             android:paddingBottom="11dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/agenda_key_eval" />
+            android:src="@drawable/agenda_key_look" />
 
         <ImageView
             android:id="@+id/agenda_chip_hold"

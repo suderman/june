@@ -290,7 +290,7 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours, directives: List
             Text(parts.joinToString(" · "), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = p.type.meta.copy(color = p.surfaceInk, fontWeight = FontWeight.Bold))
             for (r in card.optJSONArray("recentRuns").objects()) {
                 val outcome = r.optString("outcome")
-                val tone = when (outcome) { "done" -> p.tone("DONE"); "look", "eval" -> p.tone("LOOK"); "handoff", "parked" -> p.tone("TODO"); "running" -> p.tone("WORK"); else -> p.surfaceMuted }
+                val tone = when (outcome) { "done" -> p.tone("DONE"); "look" -> p.tone("LOOK"); "handoff", "parked" -> p.tone("TODO"); "running" -> p.tone("WORK"); else -> p.surfaceMuted }
                 Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Stamp(outcome.ifEmpty { "run" }, tone, Modifier.width(70.dp), tilt = 0f)
                     Text(r.optString("taskTitle"), Modifier.weight(1f), style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)

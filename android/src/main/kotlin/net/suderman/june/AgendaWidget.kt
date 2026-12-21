@@ -85,7 +85,7 @@ class AgendaWidget : AppWidgetProvider() {
             View_("todo", "To do", "TODO") { it.optString("state") == "TODO" },
             View_("auto", "Agents", "AUTO: queued for an agent") { it.optString("state") == "AUTO" },
             View_("work", "In progress", "WORK") { it.optString("state") == "WORK" },
-            View_("eval", "In review", "LOOK") { it.optString("state") == "LOOK" },
+            View_("look", "In review", "LOOK") { it.optString("state") == "LOOK" },
             View_("hold", "On hold", "HOLD") { it.optString("state") == "HOLD" },
             View_("done", "Done this week", "DONE in the last seven days, the last first", from = "done") { true },
         )).associateBy { it.id }
@@ -105,7 +105,7 @@ class AgendaWidget : AppWidgetProvider() {
             "TODO" to R.drawable.agenda_key_todo,
             "AUTO" to R.drawable.agenda_key_auto,
             "WORK" to R.drawable.agenda_key_work,
-            "LOOK" to R.drawable.agenda_key_eval,
+            "LOOK" to R.drawable.agenda_key_look,
             "HOLD" to R.drawable.agenda_key_hold,
             "DONE" to R.drawable.agenda_key_done,
         )
@@ -115,7 +115,7 @@ class AgendaWidget : AppWidgetProvider() {
             "TODO" to R.drawable.agenda_key_todo_on,
             "AUTO" to R.drawable.agenda_key_auto_on,
             "WORK" to R.drawable.agenda_key_work_on,
-            "LOOK" to R.drawable.agenda_key_eval_on,
+            "LOOK" to R.drawable.agenda_key_look_on,
             "HOLD" to R.drawable.agenda_key_hold_on,
             "DONE" to R.drawable.agenda_key_done_on,
         )
@@ -160,7 +160,7 @@ class AgendaWidget : AppWidgetProvider() {
                 Triple(R.id.agenda_chip_todo, "todo", "TODO"),
                 Triple(R.id.agenda_chip_auto, "auto", "AUTO"),
                 Triple(R.id.agenda_chip_work, "work", "WORK"),
-                Triple(R.id.agenda_chip_eval, "eval", "LOOK"),
+                Triple(R.id.agenda_chip_look, "look", "LOOK"),
                 Triple(R.id.agenda_chip_hold, "hold", "HOLD"),
                 Triple(R.id.agenda_chip_done, "done", "DONE"),
             )

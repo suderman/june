@@ -11,8 +11,6 @@ import { BOARD_EVENT, fromHeadingFile, mediaRefs, stampLabel, stampWords, thread
 export { fromHeadingFile };
 
 const KEYWORDS = TASK_STATES.open.concat(TASK_STATES.closed);
-/** The state WORD names: itself, or the one it is another word for, as in old headings and log lines. */
-const taskState = (word) => TASK_STATES.aliases[word] ?? word;
 const HEAD = /^(\*+)[ \t]+(.*?)[ \t]*$/;
 const TAGS = /^(.*?)[ \t]+(:[^ \t]+:)$/;
 const PLANNING = /^[ \t]*(?:SCHEDULED|DEADLINE|CLOSED):/;
@@ -56,7 +54,7 @@ export function headingLine(line) {
 	if (t) { rest = t[1]; tags = t[2].split(":").filter(Boolean); }
 	let state = "";
 	const k = /^([A-Z]+)(?:[ \t]+(.*))?$/.exec(rest);
-	if (k && KEYWORDS.indexOf(taskState(k[1])) >= 0) { state = taskState(k[1]); rest = k[2] ?? ""; }
+	if (k && KEYWORDS.indexOf(k[1]) >= 0) { state = k[1]; rest = k[2] ?? ""; }
 	let priority = "";
 	const p = /^\[#([A-Z0-9])\](?:[ \t]+(.*))?$/.exec(rest);
 	if (p) { priority = p[1]; rest = p[2] ?? ""; }
@@ -232,7 +230,7 @@ export function readHeading(text, whole) {
 			for (let k = i + 1; k < j; k++) {
 				const s = LOG_STATE.exec(lines[k]);
 				const w = s ? null : LOG_WORD.exec(lines[k]);
-				if (s) log.push({ to: taskState(s[1]), from: taskState(s[2]), at: s[3] });
+				if (s) log.push({ to: s[1], from: s[2], at: s[3] });
 				else if (w) said.unshift({ who: w[1], at: w[2], text: w[3] });
 			}
 			result.logbook = log;

@@ -290,24 +290,16 @@ not influence the result. See orgTime in src/tools/org.ts."
   (org-dispatch--json-file (expand-file-name "task-states.json" org-dispatch--shared)))
 (defun org-dispatch-task-states (key)
   (gethash key org-dispatch--task-states))
-(defconst org-dispatch--state-aliases (hash-table-keys (org-dispatch-task-states "aliases"))
-  "Other words for a state, read as it and never written.")
 (defconst org-dispatch--state-pattern
-  (regexp-opt (append (org-dispatch-task-states "open") (org-dispatch-task-states "closed")
-                      org-dispatch--state-aliases)))
-(defun org-dispatch-state (word)
-  "The state WORD names: itself, or the one it is an alias of."
-  (and word (gethash word (org-dispatch-task-states "aliases") word)))
+  (regexp-opt (append (org-dispatch-task-states "open") (org-dispatch-task-states "closed"))))
 (defun org-dispatch-heading-state ()
   "The state of the heading at point, or nil."
-  (org-dispatch-state (org-get-todo-state)))
+  (org-get-todo-state))
 
 (setq org-todo-keywords
       (let ((queued (org-dispatch-task-states "queued")))
         (list (append '(sequence) (remove queued (org-dispatch-task-states "open"))
                       '("|") (org-dispatch-task-states "closed"))
-              ;; Known, so a heading with one is not read as a plain heading.
-              (append '(sequence) org-dispatch--state-aliases '("|"))
               (list 'sequence queued "|")))
       org-log-into-drawer t
       org-log-done 'time
@@ -2389,7 +2381,7 @@ without leading links. TEXT is nil for a change logged without a note."
           (when (and end (re-search-forward
                           "^[ \t]*- State \"\\([^\"\n]+\\)\"[ \t]+from.*?\\(\\[[^]\n]+\\]\\)[ \t]*\\(\\\\\\\\\\)?[ \t]*$"
                           end t))
-            (let ((state (org-dispatch-state (match-string 1)))
+            (let ((state (match-string 1))
                   (at (org-dispatch--stamp-time (match-string 2)))
                   (note (and (match-beginning 3)
                              (progn (forward-line 1)
@@ -3092,7 +3084,7 @@ kept in DEV_REVIEW."
         (files (seq-filter (lambda (file)
                              (with-temp-buffer
                                (insert-file-contents file)
-                               (re-search-forward "^\\*+ \\(?:LOOK\\|EVAL\\) " nil t)))
+                               (re-search-forward "^\\*+ LOOK " nil t)))
                            (or agenda (org-dispatch--agenda-files)))))
     (dolist (file files)
       (dolist (item (org-dispatch--review-work file))
@@ -3554,7 +3546,7 @@ STATE is LOOK, DONE, HOLD (waiting on something outside, NOTE says what), or
 ASK (a question for Jon in NOTE, recorded in its LOGBOOK with the task at
 LOOK)."
   (let* ((id (pop command-line-args-left))
-         (todo (org-dispatch-state (upcase (or (pop command-line-args-left) ""))))
+         (todo (upcase (or (pop command-line-args-left) "")))
          (flag (or (member "--report" command-line-args-left) (member "--headline" command-line-args-left)))
          (headline (when flag
                      (unless (= (length flag) 2)

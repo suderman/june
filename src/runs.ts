@@ -8,11 +8,9 @@ import { useWal } from "./runlog.ts";
 
 export const RUN_OUTCOMES = ["running", "done", "look", "ask", "hold", "retry", "handoff", "parked", "stopped"] as const;
 export type RunOutcome = (typeof RUN_OUTCOMES)[number];
-/** A recorded outcome; runs before 2026-12-18 say eval for look. */
-const outcomeOf = (word: string): RunOutcome | undefined => {
-	const outcome = word === "eval" ? "look" : word;
-	return (RUN_OUTCOMES as readonly string[]).includes(outcome) ? (outcome as RunOutcome) : undefined;
-};
+/** A recorded outcome, or undefined for a word that is none. */
+const outcomeOf = (word: string): RunOutcome | undefined =>
+	(RUN_OUTCOMES as readonly string[]).includes(word) ? (word as RunOutcome) : undefined;
 
 export const RUN_RATINGS = ["good", "mixed", "poor"] as const;
 export type RunRating = (typeof RUN_RATINGS)[number];

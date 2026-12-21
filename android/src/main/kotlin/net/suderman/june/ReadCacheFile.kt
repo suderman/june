@@ -13,7 +13,7 @@ internal class ReadCacheFile(private val file: File) {
     fun load(): JSONObject = runCatching {
         tmp.delete()
         if (file.length() !in 1..MAX_BYTES.toLong()) JSONObject()
-        else JSONObject(stateWords(file.readText())).takeIf { it.optInt("version") == 1 } ?: JSONObject()
+        else JSONObject(file.readText()).takeIf { it.optInt("version") == 1 } ?: JSONObject()
     }.getOrDefault(JSONObject())
 
     fun save(record: JSONObject) {
@@ -102,13 +102,6 @@ internal class ReadCacheFile(private val file: File) {
         }
     }
 }
-
-/**
- * LOOK was EVAL until 2026-12-18. A daemon not yet switched, and what the phone cached from one, still say EVAL; the
- * daemon reads either word from us.
- */
-internal fun stateWords(json: String): String =
-    json.replace("\"EVAL\"", "\"LOOK\"").replace("\"liveFrom\":\"EVAL", "\"liveFrom\":\"LOOK")
 
 /** The simple client never asks for detail. Strip fields that can keep stale activity or full tool output. */
 private val simpleKinds = setOf("user", "assistant", "tool", "shown", "note", "patter", "worker")

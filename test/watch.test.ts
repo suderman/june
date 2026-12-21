@@ -540,24 +540,3 @@ test("with June's promises on, news reaches her at night, held so her answer ale
 	assert.equal(input?.data?.held, true);
 	assert.equal(input?.data?.surface, undefined, "no surface, so her answer alerts nothing");
 });
-
-test("a ledger from when LOOK was EVAL brings no news of a task still in review", async (t) => {
-	const tmp = await tempDir();
-	const org = join(tmp.dir, "org");
-	const home = join(tmp.dir, "home");
-	const records = join(home, ".local/state/org-dispatch");
-	await mkdir(org);
-	await mkdir(records, { recursive: true });
-	await mkdir(tmp.paths.state, { recursive: true });
-	await writeFile(join(org, "work.org"), [task("LOOK", "Still in review", "task-same-0001"), task("LOOK", "Just in", "task-news-0002")].join("\n"));
-	for (const id of ["task-same-0001", "task-news-0002"]) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
-	const ledger = join(tmp.paths.state, "watch.json");
-	const seen = (signal: string, title: string) => ({ signal, title, host: "kit", file: "work.org" });
-	await writeFile(ledger, JSON.stringify({ runs: { "kit:task-same-0001:6000": seen("EVAL", "Still in review"), "kit:task-news-0002:6000": seen("WORK", "Just in") }, pending: {}, notified: 0, hosts: ["kit"] }));
-	const clock = new Date(2026, 10, 5, 23).getTime();
-	const daemon = await openTestDaemon({ ...tmp, faux: fauxProvider(), config: { dispatch: { hosts: ["kit"] }, watch: { enabled: true, gapMinutes: 1 } }, watchClock: { now: () => new Date(clock), tickMs: 20, home, run: async () => "" } });
-	t.after(async () => { await daemon.close(); await tmp.cleanup(); });
-	const pending = async () => Object.keys(JSON.parse(await readFile(ledger, "utf8")).pending);
-	await until(async () => (await pending()).length > 0);
-	assert.deepEqual(await pending(), ["kit:task-news-0002:6000"]);
-});

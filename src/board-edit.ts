@@ -4,7 +4,7 @@
 // tools make them, with the state or revision the board showed, so a task changed since is refused rather than
 // overwritten. These are the user's acts, sent by their client and written in their name; June is not asked. In a
 // protected file (org.protected), which another program rebuilds, the boards only set TODO or DONE.
-import { SETTABLE, states, taskState } from "./task-states.ts";
+import { SETTABLE, states } from "./task-states.ts";
 import { join } from "node:path";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -119,9 +119,6 @@ export class TaskEdits {
 	 * grant replayable. `warning` says what a reply that was saved did not go on to do (resume or close the task), so
 	 * the reply is not sent again. */
 	async apply(task: Task, edit: TaskEdit, request: string): Promise<{ text: string; key: string; warning?: string }> {
-		// A phone or desktop on another version may still name a state by its other word.
-		if (edit.action === "state") edit = { ...edit, state: taskState(edit.state) };
-		if ("expect" in edit && edit.expect !== undefined) edit = { ...edit, expect: taskState(edit.expect) };
 		const file = join(this.#config.org.root, task.file);
 		const heading = headingOf(task);
 		const user = this.#config.user.name ?? "User";
@@ -239,7 +236,7 @@ export class TaskEdits {
 		const title = typeof spec.title === "string" ? spec.title.trim() : "";
 		if (title === "" || /[\n\r]/.test(title)) throw new Error("A title is one line of words");
 		const agent = typeof spec.agent === "string" ? spec.agent.trim() : "";
-		const rawState = typeof spec.state === "string" ? taskState(spec.state.trim().toUpperCase()) : "";
+		const rawState = typeof spec.state === "string" ? spec.state.trim().toUpperCase() : "";
 		const state = agent !== "" ? "AUTO" : (rawState || "TODO");
 		if (!["TODO", "HOLD", "WORK", "AUTO"].includes(state))
 			throw new Error("State must be TODO, HOLD, WORK, or AUTO");

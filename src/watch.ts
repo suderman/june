@@ -16,7 +16,6 @@ import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news
 import { Follows } from "./tools/follow.ts";
 import type { Herdr, Run } from "./tools/herdr.ts";
 import { minute, type Org, underAgentReview } from "./tools/org.ts";
-import { taskState } from "./task-states.ts";
 import { user } from "./user.ts";
 
 /** One run as org-dispatch records it in ~/.local/state/org-dispatch/<id>.json. */
@@ -67,7 +66,7 @@ export function createWatch(options: {
 	const file = join(options.state, "watch.json");
 	const load = (): Ledger | undefined => {
 		try {
-			return JSON.parse(readFileSync(file, "utf8"), (key, value) => (key === "signal" ? taskState(value) : value)) as Ledger;
+			return JSON.parse(readFileSync(file, "utf8")) as Ledger;
 		} catch {
 			return undefined;
 		}

@@ -334,7 +334,7 @@ approval for unchanged scope. --deployment JSON authorizes one dispatch only.
 Both leave the general DEPLOY flag off.
 Coding workers must not set AUTO; that permission lives in instructions."
   (let* ((args command-line-args-left)
-         (file (pop args)) (heading (pop args)) (state (org-dispatch-state (upcase (or (pop args) ""))))
+         (file (pop args)) (heading (pop args)) (state (upcase (or (pop args) "")))
          expected request host agent note depends headline revision live-content grant deployment deployment-grant
          result protected who)
     (setq command-line-args-left nil)
@@ -347,7 +347,7 @@ Coding workers must not set AUTO; that permission lives in instructions."
         (unless (and value (not (string-empty-p value))) (error "missing value for %s" flag))
         (pcase flag
           ("--who" (setq who value))
-          ("--expect" (setq expected (org-dispatch-state (upcase value))))
+          ("--expect" (setq expected (upcase value)))
           ("--request" (setq request value))
           ("--host" (setq host value))
           ("--agent" (setq agent value))
@@ -652,7 +652,7 @@ keep what was said append-only, and never change prose or launch a worker here."
       (let ((flag (pop args)) (value (pop args)))
         (unless (and value (not (string-empty-p value))) (error "missing value for %s" flag))
         (pcase flag
-          ("--expect" (setq expected (org-dispatch-state value)))
+          ("--expect" (setq expected value))
           ("--revision" (setq revision value))
           ("--remove" (setq refs (delete-dups (split-string value))))
           ("--request" (setq request value))
@@ -772,7 +772,7 @@ heading, then id:UUID when it has an ID."
   (pcase-let* ((`(,file ,heading ,json) (org-edit--args 3 "reply FILE HEADING JSON"))
                (spec (json-parse-string json :object-type 'plist :array-type 'list :null-object nil :false-object :false))
                (who (plist-get spec :who)) (text (plist-get spec :text)) (files (plist-get spec :files))
-               (expect (org-dispatch-state (plist-get spec :expect)))
+               (expect (plist-get spec :expect))
                (create-lockfiles t) (file-precious-flag t) (id nil))
     (cl-loop for (key _value) on spec by #'cddr do
              (unless (memq key '(:who :text :files :expect)) (error "unknown reply field %s" key)))
@@ -923,8 +923,8 @@ dispatcher's, which would end the report a return to its state brings back."
 (defun org-edit--live-rest ()
   (when-let* ((from (org-entry-get nil "LIVE_FROM")))
     (when (and (equal (org-dispatch-heading-state) "WORK")
-               (string-match "\\`\\(TODO\\|LOOK\\|EVAL\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
-      (let ((state (org-dispatch-state (match-string 1 from))) (stamp (match-string 2 from)))
+               (string-match "\\`\\(TODO\\|LOOK\\|HOLD\\|DONE\\)\\(?: \\(.+\\)\\)?\\'" from))
+      (let ((state (match-string 1 from)) (stamp (match-string 2 from)))
         (org-edit--quiet-todo state)
         (when stamp
           (if (equal state "DONE") (org-add-planning-info 'closed stamp)

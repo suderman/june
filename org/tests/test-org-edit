@@ -1017,19 +1017,12 @@ check "into the drawer" grep -q '^- \[\[herdr:kit/claude:eeeeeeee' "$HOME/org/af
 out=$(ORG_EDIT_SESSION="nope" run session "$HOME/org/afar.org" id:afar-1)
 check "session refuses a passed link that is no herdr link" has "$out" "ORG_EDIT_SESSION is not a herdr link"
 
-# EVAL, the old word, is read as LOOK, in a heading, a report and an argument, and never written.
+# EVAL, LOOK's old word, is no longer a state.
 alias_file="$HOME/org/alias.org"
-printf '* EVAL Other word\n:PROPERTIES:\n:ID: alias-1\n:ASKED: [2026-12-18 Fri 09:00]\n:END:\n:LOGBOOK:\n- State "EVAL"       from "WORK"       [2026-12-18 Fri 09:00] \\\\\n  Ready to read\n:END:\n* TODO Next one\n' >"$alias_file"
-out=$(run todo "$alias_file" "Other word" HOLD --expect LOOK)
-check "an EVAL heading meets --expect LOOK" has "$out" '^\* HOLD Other word'
-check "leaving it clears ASKED" lacks_line "$alias_file" ":ASKED:"
-out=$(run todo "$alias_file" id:alias-1 EVAL --headline "Ready again")
-check "setting EVAL writes LOOK" has "$out" '^\* LOOK Other word'
-check "and logs LOOK with the report" grep -Pzq 'State "LOOK" +from "HOLD" .*\n  Ready again' "$alias_file"
-sed -i 's/^\* LOOK Other word/* EVAL Other word/; s/State "LOOK"/State "EVAL"/' "$alias_file"
-check "its report is still the heading's" grep -q 'LOOK LOOK Ready again' <<<"$(emacs -Q --batch -l "$org/dispatch/org-dispatch.el" --eval "(with-temp-buffer (insert-file-contents \"$alias_file\") (org-mode) (goto-char (point-min)) (let ((r (org-dispatch--report))) (princ (format \"%s %s %s\" (org-dispatch-heading-state) (plist-get r :state) (plist-get r :text)))))" 2>/dev/null)"
-out=$(run todo "$alias_file" id:alias-1 DONE --expect EVAL)
-check "--expect EVAL closes it" has "$out" '^\* DONE Other word'
+printf '* LOOK Other word\n:PROPERTIES:\n:ID: alias-1\n:END:\n' >"$alias_file"
+out=$(run todo "$alias_file" id:alias-1 EVAL)
+check "EVAL is refused" has "$out" "STATE is one of"
+check "and the heading keeps LOOK" line "$alias_file" '^\* LOOK Other word'
 
 # create-task: direct manual task creation with generated ID, state, dates, and optional AUTO assignment.
 create_file="$HOME/org/manual-create.org"
