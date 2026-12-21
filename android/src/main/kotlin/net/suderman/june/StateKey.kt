@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,6 +39,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** Whether ambient infinite animations should run for the current pager page. */
+internal val LocalMotionActive = compositionLocalOf { true }
+
 /** The task states that have a key of their own; anything else is drawn as the asterisk of no state. */
 internal val KEY_STATES = listOf("TODO", "AUTO", "PROG", "LOOK", "HOLD", "DONE")
 
@@ -56,7 +60,7 @@ internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modi
     val word = label?.ifEmpty { null } ?: state.ifEmpty { "NOTE" }
     val lit = working && state == "PROG"
     // How far the colour has gone from the triangle to the face, read only as it draws.
-    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() } && LocalMotionActive.current
     val glow = if (!lit) null else if (!moving) remember { mutableFloatStateOf(1f) } else rememberInfiniteTransition(label = "working")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
     val click = if (onClick != null) Modifier.semantics { role = Role.Button; if (pressed) selected = true }.clickable(onClick = onClick) else Modifier

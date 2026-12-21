@@ -141,13 +141,13 @@ private fun agentsOf(link: Link): List<Agent> {
  * its target, name, mood and mark, and its task's key, state, title and project.
  */
 @Composable
-internal fun rememberTerminalHeads(link: Link, decisions: Decisions): List<JSONObject> {
-    val view = rememberAgentsView(link, decisions)
+internal fun rememberTerminalHeads(link: Link, decisions: Decisions, sharedView: JSONObject? = null): List<JSONObject> {
+    val view = sharedView ?: rememberAgentsView(link, decisions)
     val heads by androidx.compose.runtime.produceState(emptyList<JSONObject>(), link.agents, view) {
         val agents = link.agents
         value = if (agents == null) emptyList() else runCatching {
-            val list = org.json.JSONArray(decisions.call("terminal.terminalAgents", agents))
-            org.json.JSONArray(decisions.call("terminal.floorAgents", list, view ?: JSONObject.NULL)).objects()
+            val list = decisions.terminalAgents(agents)
+            decisions.callArray("terminal.floorAgents", list, view ?: JSONObject.NULL).objects()
         }.getOrDefault(value)
     }
     return heads

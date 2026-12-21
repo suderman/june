@@ -56,8 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /**
@@ -77,12 +79,12 @@ internal val FloorLenses = listOf("crew", "activity")
  * on the right with their eyes shut. Each opens what it is for (PICK). With animations off, the walkers stand still.
  */
 @Composable
-internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject) -> Unit) {
+internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject) -> Unit, active: Boolean = true) {
     val p = LocalPalette.current
     val move = rail?.optJSONArray("move").objects()
     val walk = rail?.optJSONArray("walk").objects()
     val rest = rail?.optJSONArray("rest").objects()
-    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() } && active
     val head = 46.dp
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth().height(RailHeight - 2.dp)) {
@@ -92,12 +94,16 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
             move.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomStart).offset(x = (fit.step * i).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
             rest.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomEnd).offset(x = -(fit.step * (rest.size - 1 - i)).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
             if (walk.isNotEmpty()) {
-                val pace = rememberInfiniteTransition(label = "pace")
+                val pace = if (moving && fit.pace) rememberInfiniteTransition(label = "pace") else null
                 walk.forEachIndexed { i, h ->
-                    val t by pace.animateFloat(0f, 1f, infiniteRepeatable(tween(5200 + i * 900), RepeatMode.Reverse), label = "walker$i")
-                    val x = if (fit.pace) fit.laneStart + fit.lane * i + (fit.lane - head.value).coerceAtLeast(0f) * (if (moving) t else 0.5f)
-                        else fit.walkStart + fit.walkStep * i
-                    Box(Modifier.align(Alignment.BottomStart).offset(x = x.dp)) { RailHead(h, colours, head, onPick, fit.walkNamed) }
+                    val tState = pace?.animateFloat(0f, 1f, infiniteRepeatable(tween(5200 + i * 900), RepeatMode.Reverse), label = "walker$i")
+                    val travel = (fit.lane - head.value).coerceAtLeast(0f)
+                    val base = if (fit.pace) fit.laneStart + fit.lane * i else fit.walkStart + fit.walkStep * i
+                    // Read animated progress inside the offset lambda so pacing updates layout without recomposing.
+                    Box(Modifier.align(Alignment.BottomStart).offset {
+                        val xDp = if (fit.pace) base + travel * (tState?.value ?: 0.5f) else base
+                        IntOffset(xDp.dp.toPx().roundToInt(), 0)
+                    }) { RailHead(h, colours, head, onPick, fit.walkNamed) }
                 }
             }
         }

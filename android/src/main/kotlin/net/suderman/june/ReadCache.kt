@@ -162,6 +162,12 @@ internal object ReadCache {
         return true
     }
 
+    /** Build the cached snapshot off the UI thread on the cache's single worker, then store and schedule persistence. */
+    fun keepAsync(context: Context, ticket: Stamp, name: String, revision: String, day: String? = null, build: () -> Any) {
+        val app = context.applicationContext
+        writer.execute { keep(app, ticket, name, build(), revision, day) }
+    }
+
     /** Serialize and trim on the worker. One write per burst of stream changes. */
     private fun persist(context: Context) {
         dirty = true

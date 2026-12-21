@@ -515,8 +515,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (was != now && was in projectPages && now in projectPages) projectsReset++
     }
     val ready = decisions
+    val sharedAgentsView = ready?.let { computeAgentsView(link, it) }
     // The terminal page's heads and task strip (TerminalPage), in the floor's order, and the task its sheet shows.
-    val terminalHeads = ready?.let { rememberTerminalHeads(link, it) } ?: emptyList()
+    val terminalHeads = ready?.let { rememberTerminalHeads(link, it, sharedAgentsView) } ?: emptyList()
     val terminalColours = ready?.let { rememberColours(it) }
     // Keep the pager mounted through an ordinary disconnect, even while a board is still loading.
     val boardsAvailable = link.status is LinkStatus.Linked || link.agenda != null || link.agents != null
@@ -541,6 +542,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         LocalActs provides acts,
         LocalTaskbar provides taskbar,
         LocalOpenMedia provides openMedia,
+        LocalAgentsView provides SharedAgentsView(sharedAgentsView),
     ) {
     Box(Modifier.fillMaxSize().sheetOrigin(taskbar).padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
@@ -979,10 +981,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
                             }
                         } }
-                        in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
-                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, reset = agentsReset, query = floorQuery, enter = floorEnter) }
+                        in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalMotionActive provides (pager.currentPage == page || pager.targetPage == page)) {
+                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, reset = agentsReset, query = floorQuery, enter = floorEnter, active = pager.currentPage == page || pager.targetPage == page) }
                         }
-                        in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
+                        in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalMotionActive provides (pager.currentPage == page || pager.targetPage == page)) {
                             androidx.compose.runtime.key(link.presentation) {
                                 ProjectsBoard(
                                     link, ready, palette, deskLens, boardArea, swipe = deskSwipe, reset = projectsReset,

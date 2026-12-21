@@ -1084,6 +1084,7 @@ class Link(private val context: Context) {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val reply = try { JSONObject(stateWords(text)) } catch (e: Exception) { return }
+                val cachedAgentsSnapshot = if (reply.optString("type") == "agents") reply.optJSONObject("agents")?.let(::cachedAgents) else null
                 main.post {
                     if (webSocket !== socket) return@post
                     val type = reply.optString("type")
@@ -1192,9 +1193,12 @@ class Link(private val context: Context) {
                             Delivery.seen(context, items.mapNotNull { i -> i.raw.optString("ref").takeIf { i.kind == "user" && it.isNotEmpty() } }.toSet())
                             chatFetchedAt = System.currentTimeMillis()
                             if (hidden.isNotEmpty()) ticket?.let {
-                                val value = JSONObject().put("items", cachedItems(items)).put("state", cachedState(state))
-                                    .put("activity", state.activity.takeIf { !state.raw.optBoolean("looking") } ?: "")
-                                ReadCache.keep(context, it, "chat", value, hidden)
+                                val snapItems = items
+                                val snapState = state
+                                ReadCache.keepAsync(context, it, "chat", hidden) {
+                                    JSONObject().put("items", cachedItems(snapItems)).put("state", cachedState(snapState))
+                                        .put("activity", snapState.activity.takeIf { !snapState.raw.optBoolean("looking") } ?: "")
+                                }
                             }
                             if (!first) boardsMoved(rawState)
                             if (reset) listDays()
@@ -1218,7 +1222,8 @@ class Link(private val context: Context) {
                                 val at = if (refresh) past?.at.orEmpty() else reply.optString("at")
                                 showDay(date, rows, at, System.currentTimeMillis(), land = !refresh)
                                 if (!reply.optBoolean("today") && hidden.isNotEmpty()) ticket?.let {
-                                    ReadCache.keep(context, it, "opened", cachedItems(past!!.items), hidden, day = date)
+                                    val snapPast = past!!.items
+                                    ReadCache.keepAsync(context, it, "opened", hidden, day = date) { cachedItems(snapPast) }
                                 }
                             }
                         }
@@ -1356,7 +1361,7 @@ class Link(private val context: Context) {
                             agentsRevision = reply.optString("revision")
                             agentsFetchedAt = System.currentTimeMillis()
                             val current = ticket
-                            if (current != null) agents?.let { ReadCache.keep(context, current, "agents", cachedAgents(it), agentsRevision) }
+                            if (current != null) cachedAgentsSnapshot?.let { ReadCache.keep(context, current, "agents", it, agentsRevision) }
                             agentsFetching = false
                             if (pending.has("seen")) changePending { it.remove("seen") }
                             settlePending()

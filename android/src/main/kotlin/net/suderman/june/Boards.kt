@@ -497,7 +497,7 @@ internal suspend fun taskDetail(link: Link, decisions: Decisions, key: String): 
     val task = link.task(key)
     val held = landedEntry(task, key, task?.let { link.pending.optJSONObject(it.optString("key")) } ?: link.pending.optJSONObject(key))
     return if (task == null) null else runCatching {
-        JSONObject(decisions.call("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held, link.agents?.optJSONArray("workers")))
+        decisions.callObject("board.taskDetail", task, link.agents?.optString("user") ?: "", link.agenda?.optString("today") ?: "", System.currentTimeMillis(), held, link.agents?.optJSONArray("workers"))
     }.getOrNull()
 }
 
@@ -600,7 +600,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         pageSlot[0] = readSlot
         value = if (fetched == null || fetched.has("error") || text.isEmpty()) null else runCatching {
             // Its relative file: links start from its Org file's folder, which the read names (heading.mjs fromHeadingFile).
-            JSONObject(decisions.call("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "", fetched.optString("dir"))).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
+            decisions.callObject("heading.taskPage", text, user, JSONArray(roster), link.agenda?.optString("today") ?: "", fetched.optString("dir")).also { if (fetched.optBoolean("stale")) it.put("stale", true) }
         }.getOrNull()
     }
     androidx.compose.runtime.SideEffect { tabs.page = page }
@@ -657,8 +657,8 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
                 val agents = link.agents
                 if (agents != null) scope.launch {
                     val next = runCatching {
-                        val view = decisions.call("board.agentsView", agents, System.currentTimeMillis(), link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending)
-                        org.json.JSONTokener(decisions.call("board.nextNeed", JSONObject(view), k)).nextValue() as? String
+                        val view = decisions.agentsView(agents, System.currentTimeMillis(), link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending)
+                        org.json.JSONTokener(decisions.call("board.nextNeed", view, k)).nextValue() as? String
                     }.getOrNull().orEmpty()
                     if (next.isNotEmpty() && link.task(next) != null) {
                         taskbar.open(next, "floorTask", "needs")
@@ -702,21 +702,50 @@ val BoardMargin = 16.dp
 val AgentsSections = listOf("floor")
 
 @Composable
-internal fun AgentsBoard(link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0, query: String = "", enter: Int = 0) {
+internal fun AgentsBoard(link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0, query: String = "", enter: Int = 0, active: Boolean = true) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        FloorPage(link, decisions, modifier, swipe, reset, query, enter)
+        FloorPage(link, decisions, modifier, swipe, reset, query, enter, active)
     }
+}
+
+/** Shared agentsView provided once per pager so Floor, Desk, and Terminal do not compute 3 duplicate views. */
+internal class SharedAgentsView(val view: JSONObject?)
+internal val LocalAgentsView = androidx.compose.runtime.compositionLocalOf<SharedAgentsView?> { null }
+
+/** Only the fields deskView reads from `agents` so unrelated 15s worker/host churn does not rebuild Desk. */
+internal fun deskAgentsOf(agents: JSONObject?): JSONObject? {
+    if (agents == null) return null
+    val workers = JSONArray()
+    val raw = agents.optJSONArray("workers")
+    if (raw != null) for (i in 0 until raw.length()) {
+        val w = raw.optJSONObject(i) ?: continue
+        val taskKey = w.optString("taskKey")
+        if (taskKey.isNotEmpty() && w.optString("status") == "working") {
+            workers.put(JSONObject().put("taskKey", taskKey).put("agent", w.optString("agent")).put("status", "working"))
+        }
+    }
+    return JSONObject()
+        .put("workers", workers)
+        .put("snoozed", agents.optJSONArray("snoozed") ?: JSONArray())
+        .put("reviewing", agents.optJSONArray("reviewing") ?: JSONArray())
 }
 
 /** The agents board as board.mjs agentsView shapes it, moving with the minute. */
 @Composable
 internal fun rememberAgentsView(link: Link, decisions: Decisions): JSONObject? {
+    val shared = LocalAgentsView.current
+    if (shared != null) return shared.view
+    return computeAgentsView(link, decisions)
+}
+
+@Composable
+internal fun computeAgentsView(link: Link, decisions: Decisions): JSONObject? {
     LaunchedEffect(Unit) { link.wantBoards() }
     val now = minute()
-    val view by produceState<JSONObject?>(null, link.agents, link.agenda, now, link.pending, link.status is LinkStatus.Linked) {
+    val view by produceState<JSONObject?>(null, link.agents, link.agenda?.optString("today"), now, link.pending, link.status is LinkStatus.Linked) {
         val agents = link.agents
         value = if (agents == null) null else runCatching {
-            JSONObject(decisions.call("board.agentsView", agents, if (link.status is LinkStatus.Linked) now else link.agentsFetchedAt, link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending))
+            decisions.agentsView(agents, if (link.status is LinkStatus.Linked) now else link.agentsFetchedAt, link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending)
         }.getOrNull()
     }
     return view
@@ -757,7 +786,7 @@ internal fun keptWhileClosing(key: String): String {
  * accounts, and the hosts). A task, a clanker or a host opens in a sheet over it.
  */
 @Composable
-private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int) {
+private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int, active: Boolean) {
     val p = LocalPalette.current
     val v = rememberAgentsView(link, decisions)
     val colours = rememberColours(decisions)
@@ -880,7 +909,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 }
             }
             AgentsWaiting(link, v)
-            if (v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead) }
+            if (v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active) }
             LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
             LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
@@ -1233,15 +1262,18 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     LaunchedEffect(pickState, lens, link.status is LinkStatus.Linked) {
         if ((pickState == "ARCHIVED" || pickState == "TRASH") && lens == "tasks") link.fetchArchived(if (pickState == "TRASH") "trash" else "archive")
     }
+    val deskAgentsKey = remember(link.agents) { deskAgentsOf(link.agents)?.toString().orEmpty() }
+    val deskAgents = remember(deskAgentsKey) { deskAgentsKey.takeIf { it.isNotEmpty() }?.let(::JSONObject) }
     @Composable
     fun viewFor(lens: String): JSONObject? {
-        val view by produceState<JSONObject?>(null, link.agenda, link.pending, link.agents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, pickProject, q, now, needsAll, canCreate) {
+        val viewNow = if (lens == "agenda") 0L else now
+        val view by produceState<JSONObject?>(null, link.agenda, link.pending, deskAgents, link.found, link.archived, link.archivedShelf, lens, day, pickState, pickArea, pickProject, q, viewNow, needsAll, canCreate) {
             val agenda = link.agenda
             val opts = JSONObject().put("lens", lens).put("day", day).put("state", pickState).put("area", pickArea).put("project", pickProject).put("query", q)
-                .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", link.agents ?: JSONObject.NULL).put("now", now).put("needsAll", needsAll)
+                .put("found", link.found ?: JSONObject.NULL).put("pending", link.pending).put("user", user).put("agents", deskAgents ?: JSONObject.NULL).put("now", if (viewNow == 0L) System.currentTimeMillis() else viewNow).put("needsAll", needsAll)
                 .put("archived", link.archived ?: JSONObject.NULL).put("archive", link.archiveSupported)
                 .put("trash", link.trashSupported).put("shelf", link.archivedShelf).put("canCreate", canCreate)
-            value = if (agenda == null) null else runCatching { JSONObject(decisions.call("board.deskView", agenda, opts)) }.getOrNull()
+            value = if (agenda == null) null else runCatching { decisions.deskView(agenda, opts) }.getOrNull()
         }
         return view
     }
@@ -1290,7 +1322,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         if (canCreate) {
             val agenda = link.agenda
             scope.launch {
-                val seed = runCatching { JSONObject(decisions.call("board.createDefaults", v ?: JSONObject.NULL, agenda ?: JSONObject.NULL, lastCreateFile)) }.getOrDefault(JSONObject())
+                val seed = runCatching { decisions.createDefaults(v, agenda, lastCreateFile) }.getOrDefault(JSONObject())
                 createSeed = seed
                 createSeq++
                 link.clearCreateNotice()
@@ -1312,7 +1344,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         if (words.isEmpty()) return@capture
         val agenda = link.agenda
         scope.launch {
-            val where = runCatching { org.json.JSONTokener(decisions.call("board.captureWhere", v ?: JSONObject.NULL, agenda ?: JSONObject.NULL)).nextValue() as? String }.getOrNull() ?: "the desk"
+            val where = runCatching { decisions.captureWhere(v, agenda) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "the desk"
             Delivery.send(context, "capture", words, emptyList(), where = where) { error ->
                 android.widget.Toast.makeText(context, if (error == null) "Captured for June to file" else "Not saved on this phone: ${error.message}", android.widget.Toast.LENGTH_SHORT).show()
                 if (error == null) onCaptured()
