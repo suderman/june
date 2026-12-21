@@ -293,6 +293,19 @@ test("the plain name runs the picked account, or the only one, and refuses sign-
 	assert.match(autoWrapper("agy", one, p), /exec "\$HOME\/\.local\/state\/june\/bin\/agy1" "\$@"/);
 });
 
+test("quota a probe read stays fresh for the probe's interval as well as the usual ten minutes", () => {
+	const now = Date.parse("2026-12-21T20:00:00Z");
+	const [c1] = slots(accountsConfig({ claude: 1 }), places("/h"));
+	const windows = [
+		{ name: "5 hour", remaining: 70, seconds: 18000, resetAt: now / 1000 + 3600 },
+		{ name: "Weekly", remaining: 40, seconds: 604800, resetAt: now / 1000 + 86400 },
+	];
+	const row = (age: number, probe?: boolean) => ({ provider: "anthropic" as const, number: 1, windows, fetched: now / 1000 - age, ...(probe ? { probe } : {}) });
+	assert.equal(rank([{ slot: c1!, quota: row(1200) }], now)[0]!.reason, "no fresh quota");
+	assert.equal(rank([{ slot: c1!, quota: row(1200, true) }], now)[0]!.usable, true);
+	assert.equal(rank([{ slot: c1!, quota: row(1600, true) }], now)[0]!.reason, "no fresh quota");
+});
+
 test("ranking spends first what would otherwise be lost: weekly quota left over hours to its reset", () => {
 	const now = Date.parse("2026-11-22T20:00:00Z");
 	const at = (h: number) => now / 1000 + h * 3600;

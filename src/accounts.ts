@@ -1233,7 +1233,8 @@ export type Ranked = { slot: string; usable: boolean; score: number; reason: str
 export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = Date.now(), target?: BudgetTarget): Ranked[] {
 	const out = accounts.map(({ slot, quota }): Ranked & { number: number } => {
 		const base = { slot: slot.name, number: slot.number, usable: false, score: 0 };
-		if (!quota || quota.error || !quota.fetched || now / 1000 - quota.fetched > 600) return { ...base, reason: quota?.error ?? "no fresh quota" };
+		// A probe is read at most every PROBE_S, and only when the daemon next asks, so it stays fresh that much longer.
+		if (!quota || quota.error || !quota.fetched || now / 1000 - quota.fetched > (quota.probe ? PROBE_S : 0) + 600) return { ...base, reason: quota?.error ?? "no fresh quota" };
 		const b = budget(quota, now, target);
 		if (b.missingGroup) return { ...base, reason: typeof target === "string" ? `no quota group for ${target}` : "no matching quota group", budget: b };
 		if (b.weekly === undefined) return { ...base, reason: "no quota windows", budget: b };
