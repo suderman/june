@@ -18,7 +18,6 @@
 
 ;;; Code:
 
-(require 'org)
 (require 'seq)
 (require 'subr-x)
 (require 'tab-bar)
@@ -28,6 +27,16 @@
 (declare-function json-encode "json" (object))
 (declare-function notmuch-show "notmuch" (thread-id &optional elide-toggle parent-buffer query-context buffer-name))
 (declare-function notmuch-search "notmuch" (&optional query oldest-first hide-excluded target-thread target-line no-display))
+(declare-function org-at-heading-p "org" (&optional ignored))
+(declare-function org-element-context "org-element" (&optional element))
+(declare-function org-element-property "org-element-ast" (property node))
+(declare-function org-entry-get "org" (pom property &optional inherit literal-nil))
+(declare-function org-fold-hide-subtree "org-fold" ())
+(declare-function org-fold-show-children "org-fold" (&optional level))
+(declare-function org-fold-show-entry "org-fold" (&optional hide-drawers))
+(declare-function org-id-find "org-id" (id &optional markerp))
+(declare-function org-link-search "ol" (s &optional avoid-pos stealth))
+(declare-function org-narrow-to-subtree "org" (&optional element))
 
 (defgroup june-links nil "Open file links from June." :group 'org-link)
 
@@ -64,6 +73,7 @@ A number is a line; anything else goes to `org-link-search'."
     (if (string-match-p "\\`[0-9]+\\'" search)
         (progn (goto-char (point-min))
                (forward-line (1- (string-to-number search))))
+      (require 'org)
       (org-link-search search))))
 
 (defun june--frame (&optional new)
@@ -155,6 +165,7 @@ else is BUFFER itself, at SEARCH."
   "The tab for BUFFER's file: notes.org<june> is the tab notes<june>."
   (replace-regexp-in-string "\\.org\\(<\\|\\'\\)" "\\1" (buffer-name buffer)))
 
+;;;###autoload
 (defun june-frame-p (&optional frame)
   "Non-nil when FRAME, or the selected frame, is June's.
 That is her GUI frame, or the terminal frame her clients show."
@@ -172,6 +183,7 @@ back to the task sheet; any other terminal ignores it.")
     "pdf")
   "File extensions June's media server and taskbar previewer handle.")
 
+;;;###autoload
 (defun june-preview-media-p (path)
   "Non-nil when PATH names a media file June can preview in her taskbar."
   (and (stringp path)
@@ -214,6 +226,7 @@ back to the task sheet; any other terminal ignores it.")
        ((and candidate (file-exists-p candidate)) (expand-file-name candidate))
        (buffer-file-name buffer-file-name))))))
 
+;;;###autoload
 (defun june-preview (&optional path)
   "Preview PATH in June's upper taskbar from her terminal frame.
 Without PATH, use the file at point in Dired or Org, or prompt."
@@ -362,6 +375,7 @@ are tried first."
   (advice-add 'dired-find-file :around #'june--dired-find-file-preview))
 (advice-add 'find-file :around #'june--find-file-preview)
 
+;;;###autoload
 (defun june-leave ()
   "Go back to June from her frame.
 On the desktop, hide the frame, uncovering June's window; her next link
@@ -410,6 +424,7 @@ without waiting for a `y-or-n-p' answer in a hidden terminal."
         (large-file-warning-threshold nil))
     (find-file-noselect (june--file path) t)))
 
+;;;###autoload
 (defun june-open (path &optional search)
   "Open PATH from a link June wrote, then find SEARCH as an Org file link does.
 A file that is here at that path opens here; any other is a file on
@@ -483,6 +498,7 @@ isearch when it is there, else `isearch-forward'."
     (dolist (key june--terminal-tool-keys)
       (define-key input-decode-map (car key) (vector (cdr key))))))
 
+;;;###autoload
 (defun june-open-terminal (path &optional search)
   "Open PATH at SEARCH as `june-open' does, in June's terminal frame.
 A heading shows narrowed in an indirect buffer.  The frame makes no tabs:
@@ -525,6 +541,7 @@ An id: link names a heading rather than a file; Org finds it."
           (cons 'modified (if (and file (buffer-modified-p (or (buffer-base-buffer buffer) buffer))) t :json-false))
           (cons 'current (if (eq buffer current) t :json-false)))))
 
+;;;###autoload
 (defun june-terminal-buffers (&optional switch save)
   "The buffers of June's terminal frame as JSON, for her clients' buffer list.
 Each has its name, file, whether it has unsaved changes, and whether it is
@@ -563,6 +580,7 @@ buffer on show is saved first."
 Each name runs the first of its commands that is defined, so a config's own
 IBuffer toggle or Dirvish comes first and Emacs's own stands in without it.")
 
+;;;###autoload
 (defun june-terminal-command (name)
   "Run the toolbar command NAME (see `june-terminal-commands') in June's
 terminal frame, then return its buffers as `june-terminal-buffers' does.
@@ -577,11 +595,13 @@ Only those names run; anything else is refused."
     (redisplay t)
     (june-terminal-buffers)))
 
+;;;###autoload
 (defun june-open-terminal-id (id)
   "Open the Org heading with ID in June's terminal frame, as a file link opens."
   (let ((place (june--id-place id)))
     (june-open-terminal (car place) (cdr place))))
 
+;;;###autoload
 (defun june-open-id (id)
   "Open the Org heading with ID in June's frame, as `june-open' opens a file link."
   (let ((place (june--id-place id)))
@@ -597,6 +617,7 @@ Uses `notmuch-search' when SEARCH is non-nil, else `notmuch-show'."
       (notmuch-search query)
     (notmuch-show query)))
 
+;;;###autoload
 (defun june-open-terminal-notmuch (query &optional search)
   "Open a notmuch: or notmuch-search: link in June's terminal frame."
   (let ((frame (or (june--terminal-frame)
@@ -610,6 +631,7 @@ Uses `notmuch-search' when SEARCH is non-nil, else `notmuch-show'."
     (redisplay t)
     nil))
 
+;;;###autoload
 (defun june-open-notmuch (query &optional search)
   "Open a notmuch: or notmuch-search: link in June's frame."
   (let ((frame (june--frame)))
@@ -654,6 +676,7 @@ Their text is the file's, so nothing is lost."
 
 (add-hook 'delete-frame-functions #'june--forget-frame)
 
+;;;###autoload
 (defun june-org-protocol (info)
   "Open the file in org-protocol INFO, from June's Android app.
 INFO has :path and an optional :search, as `june-open' takes them."
