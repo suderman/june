@@ -339,6 +339,8 @@ export type AgentSummary = {
 	limit?: Limit;
 	/** The dispatcher started it (its org.dispatch label): the dispatcher, not the board, carries it past a limit. */
 	dispatched?: boolean;
+	/** What the user will likely say next to it, while it rests after a turn (src/suggest.ts); the board adds it. */
+	suggestion?: string;
 };
 
 function sameHost(address: string, prefix: string): boolean {

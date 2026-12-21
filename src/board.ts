@@ -14,6 +14,7 @@ import { accountBatteries, type AccountBattery, agyLaunchModel, assignClankers, 
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { SAID_AGENTS, type Limit, type Said } from "./said.ts";
+import { type Suggest, suggestionKey, wantsSuggestion } from "./suggest.ts";
 import { orgTime } from "./tools/org.ts";
 import { HARNESS_ALIASES, HARNESSES } from "../shared/harnesses.mjs";
 
@@ -87,6 +88,8 @@ export type Task = {
 	reviewParent?: string;
 	/** The task has an independent development and review loop under way (REVIEW_PHASE). */
 	devReview?: true;
+	/** Its sessions get no suggestions: SUGGEST is no, or it repeats without SUGGEST: yes (src/suggest.ts). */
+	noSuggestion?: true;
 	/** For AUTO with DEPENDS, the dispatcher's verdict: ready, waiting, or blocked, with the task it waits on. */
 	dependency?: { kind: string; reason?: string };
 	/** The worker's last one-line report, the state it was written for, and when (epoch ms). */
@@ -328,6 +331,7 @@ function shapeTask(key: string, t: any, root: string): Task {
 		revision: t.revision ?? undefined,
 		reviewParent: t.reviewParent ?? undefined,
 		devReview: t.devReview === true ? true : undefined,
+		noSuggestion: t.noSuggestion === true ? true : undefined,
 		dependency: t.dependency ? compact({ kind: t.dependency.kind, reason: t.dependency.reason ?? undefined }) : undefined,
 		headline: t.headline ? compact({ text: t.headline, state: t.headlineState ?? undefined, at: Number.isFinite(at) && at > 0 ? Math.round(at * 1000) : undefined }) : undefined,
 		sessions: t.sessions ?? [],
@@ -476,6 +480,9 @@ export function reviewKey(task: Task): string {
 export function snoozable(task: Task): boolean {
 	return task.state === "LOOK" || (task.state === "HOLD" && task.asked !== undefined);
 }
+
+/** A turn that ended longer ago than this gets no suggestion. */
+export const SUGGEST_FRESH_MS = 12 * 60 * 60 * 1000;
 
 /** June settles a session left resting this long on her own. */
 export const SETTLE_RESTED_MS = 3 * DAY;
@@ -648,6 +655,8 @@ export type BoardsOptions = {
 	env?: Record<string, string>;
 	/** June's long-running Emacs, which reads the agenda when it is up. */
 	org?: OrgEngine;
+	/** Guesses what the user will say next to a session whose turn ended (src/suggest.ts); without it, no suggestions. */
+	suggest?: Suggest;
 	/** How often the agents are checked while a client subscribes. */
 	agentsMs?: number;
 	/** How often the agenda is recomputed while a client subscribes, beside file changes. */
@@ -667,7 +676,7 @@ type Held<T> = { value: T; revision: string; at: number };
  * agenda files and the agents are checked every `agentsMs`, and listeners hear of a new revision.
  */
 export class Boards {
-	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume" | "clearSchedule">> & {
+	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume" | "clearSchedule" | "suggest">> & {
 		env?: Record<string, string>;
 		herdr: Herdr;
 		org?: OrgEngine;
@@ -676,6 +685,7 @@ export class Boards {
 		configFile?: string;
 		here: string;
 		clearSchedule?: (task: Task) => Promise<unknown>;
+		suggest?: Suggest;
 	};
 	readonly #seen: Seen;
 	readonly #snoozed: Seen;
@@ -700,6 +710,9 @@ export class Boards {
 	#agy = new Map<string, { at: number; settings?: Record<string, string | null> }>();
 	/** Each live session's last reply by host/terminal, and the status change it was read at (src/said.ts). */
 	#said = new Map<string, { stamp: string; said?: Said; limit?: Limit }>();
+	/** Each resting session's suggestion by host/terminal, for the turn KEY it answers (suggestionKey); no TEXT when none came. */
+	#suggestions = new Map<string, { key: string; text?: string }>();
+	#suggesting = false;
 	#roster?: { logins: SlotStatus[]; quotas: Quota[] };
 	#agendaRun?: Promise<Held<Agenda>>;
 	#workersRun?: Promise<void>;
@@ -882,6 +895,45 @@ export class Boards {
 			}
 		} finally {
 			this.#resuming = false;
+		}
+	}
+
+	/**
+	 * Guess the next message for each resting session that wants one and has none for its latest turn, one at a time,
+	 * from its last reply and its recent thread. Turns older than SUGGEST_FRESH_MS get none, so a restart wakes no backlog.
+	 */
+	async #suggestDue(): Promise<void> {
+		const suggest = this.#o.suggest;
+		if (!suggest || this.#suggesting || !this.#agents) return;
+		this.#suggesting = true;
+		try {
+			await Promise.resolve();
+			const agents = this.#agents.value;
+			const live = new Set(agents.workers.map((w) => `${w.host}/${w.terminal}`));
+			for (const key of this.#suggestions.keys()) if (!live.has(key)) this.#suggestions.delete(key);
+			const tasks = this.#agenda?.value.tasks ?? agents.tasks;
+			const user = this.#o.config.user.name ?? "the user";
+			for (const worker of agents.workers) {
+				const task = worker.taskKey ? tasks[worker.taskKey] : undefined;
+				const at = worker.said?.at;
+				if (!wantsSuggestion(worker, task) || at === undefined || Date.now() - at > SUGGEST_FRESH_MS) continue;
+				const slot = `${worker.host}/${worker.terminal}`;
+				const key = suggestionKey(worker);
+				if (this.#suggestions.get(slot)?.key === key) continue;
+				this.#suggestions.set(slot, { key });
+				try {
+					const thread = await this.#o.herdr.thread(worker.host, worker.agent, worker.session, worker.pid).catch(() => undefined);
+					const text = await suggest({ user, ...(task ? { task: task.title } : {}), items: thread?.items ?? [], said: worker.said!.text });
+					if (this.#suggestions.get(slot)?.key !== key) continue;
+					this.#suggestions.set(slot, { key, ...(text ? { text } : {}) });
+					this.#o.log.info("suggestion_made", { host: worker.host, terminal: worker.terminal, agent: worker.agent, offered: text !== undefined, ...(text ? { chars: text.length } : {}) });
+					if (text) this.#recompute();
+				} catch (error) {
+					this.#o.log.warn("suggestion_failed", { host: worker.host, terminal: worker.terminal, error: (error as Error).message.slice(0, 200) });
+				}
+			}
+		} finally {
+			this.#suggesting = false;
 		}
 	}
 
@@ -1161,6 +1213,7 @@ export class Boards {
 			}
 			void this.#settleDue();
 			void this.#resumeDue();
+			void this.#suggestDue();
 		})());
 	}
 
@@ -1338,7 +1391,13 @@ export class Boards {
 				return { ...h, harnesses: harnessBatteries(r.logins, quotas, Date.now(), model ? { agy: model } : {}) };
 			});
 			const places = startPlaces(workers);
-			const value = { ...shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), snoozed: this.#snoozed.marks(), user: this.#o.config.user.name ?? "" }), dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
+			const shaped = shapeAgents({ workers, hosts: hostRows, agenda, seen: this.#seen.marks(), snoozed: this.#snoozed.marks(), user: this.#o.config.user.name ?? "" });
+			shaped.workers = shaped.workers.map((w) => {
+				const held = this.#suggestions.get(`${w.host}/${w.terminal}`);
+				const task = w.taskKey ? agenda.tasks[w.taskKey] : undefined;
+				return held?.text && held.key === suggestionKey(w) && wantsSuggestion(w, task) ? { ...w, suggestion: held.text } : w;
+			});
+			const value = { ...shaped, dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}
 		const after = this.revisions();

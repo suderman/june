@@ -734,8 +734,8 @@ internal fun TaskSheet(
     val toSession = listener != null && threads != null && answer.optString("how") == "say"
     val resumes = answer.optString("how") == "resume"
     val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads, if (sentKey == session.optString("key")) sentAt else 0L) else null
-    val sayToSession: () -> Unit = {
-        val words = reply.trim()
+    val sayToSession: (String) -> Unit = { text ->
+        val words = text.trim()
         // Files go beside its terminal, their paths after the words (src/daemon.ts say).
         val files = pending.toList()
         if (listener != null && threads != null && (words.isNotEmpty() || files.isNotEmpty()) && !saying && files.size <= ReplyFiles) {
@@ -842,11 +842,14 @@ internal fun TaskSheet(
                     placeholder = if (toSession) "${if (listener!!.optBoolean("working")) "queue a reply to" else "reply to"} ${listener.optString("who")}..."
                         else if (resumes) (if (d.optBoolean("asked")) "answer " else "reply to ") + answer.optString("who").lowercase() + "..." else "write a note...",
                     send = {
-                        if (toSession) sayToSession() else if (reply.isNotBlank() || pending.isNotEmpty()) {
+                        if (toSession) sayToSession(reply) else if (reply.isNotBlank() || pending.isNotEmpty()) {
                             if (resumes) threadPick = 0
                             sendReply(replyChange(resumes))
                         }
                     },
+                    // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
+                    suggestion = if (toSession && !listener!!.optBoolean("working")) listener.optString("suggestion") else "",
+                    sendSuggestion = if (toSession) { text -> sayToSession(text) } else null,
                 )
                 if (at > 0.001f && reading != null) DocTools(
                     Modifier.graphicsLayer { translationX = (1f - at) * size.width; alpha = at }, reading,
@@ -2011,6 +2014,7 @@ private fun ReplyBar(
     modifier: Modifier, text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
     picks: ReplyPicks, photos: (() -> Unit)?, documents: (() -> Unit)?,
     busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, send: () -> Unit,
+    suggestion: String = "", sendSuggestion: ((String) -> Unit)? = null,
 ) {
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
     LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
@@ -2029,6 +2033,9 @@ private fun ReplyBar(
         framed = false,
         onFocusChange = onFocus,
         attach = photos != null,
+        // Not over attached files, as the desktop's: they would go with it.
+        suggestion = if (pending.isEmpty()) suggestion else "",
+        onSendSuggestion = sendSuggestion?.let { say -> { text: String -> if (!busy) say(text) } },
     ) { dismiss ->
         androidx.compose.material3.DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = { dismiss(); photos?.invoke() })
         androidx.compose.material3.DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); documents?.invoke() })

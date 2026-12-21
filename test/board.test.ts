@@ -226,6 +226,48 @@ test("a resting session whose latest turn hit its limit is told to go on once it
 	assert.equal(sent.length, 1, "once per limit");
 });
 
+test("a resting session gets a suggestion for its latest turn, once; one at work or a dispatched run not waiting on the user does not", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const at = Date.now() - 60_000;
+	const reply = (text: string, when: number) => JSON.stringify({ type: "assistant", timestamp: new Date(when).toISOString(), message: { id: `m${when}`, stop_reason: "end_turn", content: [{ type: "text", text }] } });
+	let said = reply("Tests pass. Push to main?", at);
+	let changed = at;
+	const live: Record<string, { status: string; labels: Record<string, string> }> = {
+		t1: { status: "done", labels: { "org.session": SESSION } },
+		t2: { status: "working", labels: {} },
+		t3: { status: "done", labels: { "org.dispatch": "1", "org.task": "run" } },
+	};
+	const herdr = new Herdr(config.herdr, async (argv) => {
+		if (argv[0] === "sh") return Object.keys(live).map((k) => `== ${k}\n${said}\n`).join("");
+		if (argv.includes("ls")) return JSON.stringify({ terminals: Object.entries(live).map(([address, l]) => ({ address, agent: "claude-code", state: "live", status: l.status })) });
+		if (argv.includes("get")) { const address = argv[argv.indexOf("get") + 1]!; return JSON.stringify({ address, state: "live", status: { state: live[address]!.status }, status_ms: changed, labels: live[address]!.labels }); }
+		return "";
+	});
+	const asked: string[] = [];
+	const suggest = async (input: { said: string; user: string }) => { asked.push(input.said); return `yes, push it (${asked.length})`; };
+	const boards = new Boards({ config: { ...config, user: { name: "Jon" }, org: { ...config.org, root: "/o" } }, herdr, suggest, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({ "id:run": { ...evalTask("A dispatched run", 1_000), id: "run", state: "WORK" } })) });
+	t.after(() => boards.stop());
+	await boards.agents(0);
+	await until(async () => (await boards.agents()).value.workers.some((w) => w.suggestion));
+	const workers = (await boards.agents()).value.workers;
+	assert.deepEqual(workers.map((w) => [w.terminal, w.suggestion]), [["t1", "yes, push it (1)"], ["t2", undefined], ["t3", undefined]]);
+	assert.deepEqual(asked, ["Tests pass. Push to main?"], "asked once, for the resting session only");
+	await boards.agents(0);
+	await new Promise((r) => setTimeout(r, 50));
+	assert.equal(asked.length, 1, "once per turn");
+	// It works again: the suggestion goes; its next reply gets a new one.
+	live.t1!.status = "working";
+	assert.equal((await boards.agents(0)).value.workers.find((w) => w.terminal === "t1")!.suggestion, undefined, "none while it works");
+	live.t1!.status = "done";
+	changed = at + 30_000;
+	said = reply("Pushed. Anything else?", at + 30_000);
+	await boards.agents(0);
+	await until(async () => (await boards.agents()).value.workers.find((w) => w.terminal === "t1")?.suggestion === "yes, push it (2)");
+	assert.deepEqual(asked, ["Tests pass. Push to main?", "Pushed. Anything else?"]);
+});
+
 /** A fake export: the tasks given, as june-agenda.el prints them, on its last line after a log line. */
 function exportRun(tasks: () => Record<string, object>) {
 	return async (argv: readonly string[]) => {
@@ -333,15 +375,25 @@ DEADLINE: ${stamp(-2)}
 
 * TODO Today thing
 SCHEDULED: ${stamp(0, "09:30")}
+:PROPERTIES:
+:SUGGEST: no
+:END:
 
 * Weekly planning
 ${stamp(0, "14:00")}
 
 * TODO [#A] Due soon :work:
 DEADLINE: ${stamp(3)}
+:PROPERTIES:
+:REPEAT_TO_STATE: TODO
+:SUGGEST: yes
+:END:
 
 * AUTO Queued work
 SCHEDULED: ${stamp(1, "23:30")}
+:PROPERTIES:
+:REPEAT_TO_STATE: AUTO
+:END:
 
 * HOLD Waiting for Alex
 :PROPERTIES:
@@ -383,6 +435,8 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.deepEqual([byTitle["Review of the waiting task"]!.review, byTitle["Review of the waiting task"]!.reviewParent], ["jon", "5b0c6c4e-1111-4222-8333-444455556666"]);
 	assert.deepEqual([byTitle["Due soon"]!.priority, byTitle["Due soon"]!.tags], ["A", ["work"]]);
 	assert.deepEqual([byTitle["Queued work"]!.host, byTitle["Queued work"]!.agent], ["cog", "claude"]);
+	// Suggestions: off by SUGGEST: no, or for a repeating task unless SUGGEST says yes.
+	assert.deepEqual(["Today thing", "Queued work", "Due soon", "Waiting for Alex"].map((t) => byTitle[t]!.noSuggestion), [true, true, undefined, undefined]);
 	const hold = byTitle["Waiting for Alex"]!;
 	assert.equal(hold.key, "id:5b0c6c4e-1111-4222-8333-444455556666");
 	assert.deepEqual(hold.dialog, [{ who: "Agent", at: "[2026-11-18 Wed 15:40]", text: "Which branch? Main or release." }]);

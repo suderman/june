@@ -44,6 +44,21 @@ Rectangle {
   property var history: []
   property int recallAt: -1
   onHistoryChanged: recallAt = recallAt >= 0 ? history.indexOf(input.text) : -1
+  // What the session will likely hear next, while it rests (SuggestionStrip.qml, as the chat's composer has it): its words
+  // or Right edit it in the box, its arrow or Ctrl+Enter send it, ✕ puts it away for this turn, and typing ignores it.
+  property string suggestion: ""
+  property string putAway: ""
+  readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && canSend
+  readonly property real suggestTray: suggestionShown ? 40 : 0
+  function sendSuggestion() {
+    putAway = suggestion;
+    if (send(suggestion)) clear();
+  }
+  function editSuggestion() {
+    input.text = suggestion;
+    input.cursorPosition = input.length;
+    input.forceActiveFocus();
+  }
   function clear() { input.clear(); taken = ({}); recallAt = -1; }
   function focusInput() { input.forceActiveFocus(); }
 
@@ -93,7 +108,7 @@ Rectangle {
     onAccepted: bar.attach(Array.from(selectedFiles))
   }
 
-  height: Math.min(Math.max(oneLine, input.contentHeight + 26), 6 * 20 + 26)
+  height: Math.min(Math.max(oneLine, input.contentHeight + 26), 6 * 20 + 26) + suggestTray
   // Shaped as the chat's composer is (Composer.qml).
   radius: Theme.consoleStyle ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   color: Qt.rgba(1, 1, 1, 0.06)
@@ -127,6 +142,20 @@ Rectangle {
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked() }
   }
 
+  SuggestionStrip {
+    visible: bar.suggestionShown
+    x: 12; y: 6
+    width: bar.width - 24
+    text: bar.suggestion
+    ink: bar.colors.fg
+    muted: Qt.alpha(bar.colors.fg, 0.55)
+    accent: bar.colors.cursor
+    onAccent: bar.colors.bg
+    onSend: bar.sendSuggestion()
+    onEdit: bar.editSuggestion()
+    onDismiss: bar.putAway = bar.suggestion
+  }
+
   Press {
     id: plus
     objectName: "terminalAttach"
@@ -149,7 +178,7 @@ Rectangle {
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     anchors.left: recent.right; anchors.leftMargin: 6
     anchors.right: sendButton.left; anchors.rightMargin: 6
-    anchors.top: parent.top; anchors.bottom: parent.bottom
+    anchors.top: parent.top; anchors.topMargin: bar.suggestTray; anchors.bottom: parent.bottom
     TextArea {
       id: input
       objectName: "terminalComposeField"
@@ -171,6 +200,13 @@ Rectangle {
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
         if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
         if (event.key === Qt.Key_Tab && mods === 0) { bar.toProgram(); event.accepted = true; return; }
+        // A suggestion over the empty box: Ctrl+Enter sends it, Right puts it in the box (keys.mjs suggestionStep).
+        if (bar.suggestionShown && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right)) {
+          const step = KeyNav.suggestionStep(input.text, bar.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
+            { ctrl: (mods & Qt.ControlModifier) !== 0, shift: (mods & Qt.ShiftModifier) !== 0, alt: (mods & Qt.AltModifier) !== 0, meta: (mods & Qt.MetaModifier) !== 0 });
+          if (step === "send") { bar.sendSuggestion(); event.accepted = true; return; }
+          if (step === "edit") { bar.editSuggestion(); event.accepted = true; return; }
+        }
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && mods === 0 && bar.history.length > 0) {
           const r = KeyNav.recallStep(input.text, input.cursorPosition, bar.history, bar.recallAt, event.key === Qt.Key_Up);
           bar.recallAt = r.at;
@@ -178,7 +214,7 @@ Rectangle {
         }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
           if (mods === Qt.ShiftModifier || mods === Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
-          if (mods === 0) { if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }
+          if (mods === 0) { if (input.text.trim() !== "") bar.putAway = bar.suggestion; if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }
         }
         // A screenshot or copied files on the clipboard go to the terminal; words paste here as usual.
         const pasting = (event.key === Qt.Key_V && (mods === Qt.ControlModifier || mods === Qt.MetaModifier)) || (event.key === Qt.Key_Insert && mods === Qt.ShiftModifier);
@@ -204,7 +240,7 @@ Rectangle {
     MouseArea {
       anchors.fill: parent
       cursorShape: sendButton.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onClicked: if (sendButton.ready && bar.send(input.text)) bar.clear()
+      onClicked: if (sendButton.ready) { bar.putAway = bar.suggestion; if (bar.send(input.text)) bar.clear(); }
     }
   }
 }

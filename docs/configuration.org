@@ -26,7 +26,8 @@ Keys of =config.json=, with their defaults:
   "model": {
     "chat": { "provider": "(required)", "modelId": "(required)", "thinkingLevel": "medium" },
     "focus": null,
-    "patter": null
+    "patter": null,
+    "suggest": null
   },
   "providersFile": "~/.pi/agent/models.json",
   "envFiles": [],
@@ -55,6 +56,7 @@ Keys of =config.json=, with their defaults:
 - =model.chat= is June's everyday model. Its =provider= names a provider in =providersFile=, Pi's =models.json=, whose =apiKey= must be a =$VARIABLE=.
 - =model.focus= is the model for careful work, such as ={"modelId": "gpt-6.1-sol"}=; =provider= and =thinkingLevel= default to chat's. Without it there is no =focus= tool.
 - =model.patter= is a cheap model for company during long waits; =provider= comes from chat. Without it there is no patter.
+- =model.suggest= is the cheap model that guesses what the user will say next to an agent whose turn ended (=src/suggest.ts=); =provider= comes from chat and =thinkingLevel= defaults to =low=. Without it, suggestions use patter's model at low effort, and without either there are none.
 - =envFiles= are dotenv files read for keys at startup, for development. A service should get keys from its environment.
 - =skillDirs= are read in place; =skill_read= only reads inside a listed skill's directory.
 - =org.agendaFiles= is the list of agenda files the dispatcher maintains, which June reads to find tasks.

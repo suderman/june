@@ -929,3 +929,17 @@ export function recallStep(text, cursor, history, at, up) {
 	}
 	return { at, text: null };
 }
+
+/**
+ * A key in a compose bar that offers SUGGESTION (what the agent will likely hear next, src/suggest.ts) over the empty
+ * box TEXT: Ctrl+Enter sends it as it is ("send"), Right puts it in the box to edit ("edit"). KEY is "enter" or "right",
+ * MODS the modifiers held as { ctrl, shift, alt, meta }. Anything else, or words already in the box, is null: typing
+ * starts a new message and the suggestion steps aside.
+ */
+export function suggestionStep(text, suggestion, key, mods) {
+	if (text !== "" || !suggestion) return null;
+	const m = mods || {};
+	if (key === "enter" && m.ctrl && !m.shift && !m.alt && !m.meta) return "send";
+	if (key === "right" && !m.ctrl && !m.shift && !m.alt && !m.meta) return "edit";
+	return null;
+}

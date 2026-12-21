@@ -2134,7 +2134,7 @@ test("Qt recalls earlier replies with Up in an empty reply box and Down back to 
 	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "TerminalCompose.qml", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "TerminalCompose.qml", "SuggestionStrip.qml", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -2188,6 +2188,106 @@ Item {
       compare(term.text, "", "sent and cleared");
       keyClick(Qt.Key_Up);
       compare(term.text, "to the agent", "after a send, Up starts from the newest again");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
+test("Qt offers a suggestion over an empty reply box: its arrow or Ctrl+Enter sends it, its words or Right edit it, typing or ✕ sets it aside", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-suggest-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	for (const file of ["Composer.qml", "TerminalCompose.qml", "SuggestionStrip.qml", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_suggest.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 500; height: 300
+  property var sent: []
+  Composer { id: bar; width: 480; canAttach: false; send: (text) => { root.sent = root.sent.concat([text]); return true; } }
+  TerminalCompose { id: term; y: 150; width: 480; canSend: true; send: words => { root.sent = root.sent.concat(["term:" + words]); return true; } }
+  function find(item, name) {
+    if (item.objectName === name && item.visible) return item;
+    for (let i = 0; i < item.children.length; i++) { const f = root.find(item.children[i], name); if (f) return f; }
+    return null;
+  }
+  TestCase {
+    name: "Suggest"
+    when: windowShown
+    function init() { root.sent = []; bar.clear(); bar.putAway = ""; bar.suggestion = ""; term.clear(); term.putAway = ""; term.suggestion = ""; }
+    function test_none() {
+      verify(root.find(bar, "suggestionStrip") === null, "no suggestion, no strip");
+      const plain = bar.height;
+      bar.suggestion = "yes, push it";
+      tryVerify(() => root.find(bar, "suggestionStrip") !== null);
+      verify(bar.height > plain, "the bar grows to hold it above the words");
+      compare(bar.text, "", "the box stays empty");
+    }
+    function test_send_button() {
+      bar.suggestion = "yes, push it";
+      mouseClick(root.find(bar, "suggestionSend"));
+      compare(root.sent, ["yes, push it"]);
+      verify(root.find(bar, "suggestionStrip") === null, "sent: put away until the next turn");
+    }
+    function test_ctrl_enter() {
+      bar.suggestion = "run the tests first";
+      bar.focusInput();
+      keyClick(Qt.Key_Return);
+      compare(root.sent.filter(t => t !== "").length, 0, "plain Enter in the empty box never sends the suggestion");
+      keyClick(Qt.Key_Return, Qt.ControlModifier);
+      compare(root.sent.filter(t => t !== ""), ["run the tests first"]);
+    }
+    function test_edit() {
+      bar.suggestion = "push it to main";
+      mouseClick(root.find(bar, "suggestionEdit"));
+      compare(bar.text, "push it to main", "its words put it in the box");
+      verify(root.find(bar, "suggestionStrip") === null);
+      keyClick(Qt.Key_Backspace);
+      compare(bar.text, "push it to mai", "the cursor is at its end");
+      bar.clear();
+      bar.focusInput();
+      keyClick(Qt.Key_Right);
+      compare(bar.text, "push it to main", "Right in the empty box edits it too");
+      compare(root.sent, []);
+    }
+    function test_ignore() {
+      bar.suggestion = "push it";
+      bar.focusInput();
+      keyClick(Qt.Key_W);
+      verify(root.find(bar, "suggestionStrip") === null, "typing sets it aside");
+      keyClick(Qt.Key_Backspace);
+      tryVerify(() => root.find(bar, "suggestionStrip") !== null, 2000, "emptied again, it comes back");
+      mouseClick(root.find(bar, "suggestionDismiss"));
+      verify(root.find(bar, "suggestionStrip") === null, "put away");
+      bar.suggestion = "a new turn's";
+      tryVerify(() => root.find(bar, "suggestionStrip") !== null, 2000, "the next turn's comes back");
+      compare(root.sent, []);
+    }
+    function test_terminal() {
+      term.suggestion = "looks good, ship it";
+      tryVerify(() => root.find(term, "suggestionStrip") !== null);
+      term.focusInput();
+      keyClick(Qt.Key_Right);
+      compare(term.text, "looks good, ship it");
+      term.clear();
+      keyClick(Qt.Key_Return, Qt.ControlModifier);
+      compare(root.sent, ["term:looks good, ship it"]);
+      verify(root.find(term, "suggestionStrip") === null);
     }
   }
 }

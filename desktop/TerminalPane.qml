@@ -70,6 +70,8 @@ Item {
   // What the user said to this session, newest first (its thread's "you" items), for Up in the compose bar. The thread
   // is read again when the bar takes the keys, and shortly after a send.
   property var sentHistory: []
+  // What the session will likely hear next, while it rests (src/suggest.ts), offered over the compose bar's empty box.
+  property string suggestion: ""
   // The media the session's last reply names (board.mjs saidMedia), as thumbnails over the compose bar until put away;
   // a later reply naming other media brings them back (Jon, 2026-12-19). Where media is read from and on which host,
   // and the terminal's folder, for a relative path Ctrl+clicked on the grid.
@@ -223,7 +225,7 @@ Item {
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
-    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + 8 + (pane.showingSaid ? saidStrip.height + 6 : 0) : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
+    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + compose.suggestTray + 8 + (pane.showingSaid ? saidStrip.height + 6 : 0) : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
     // Where it is in the window, and the window's physical pixels to one of these.
     readonly property point at: { let x = 0, y = 0; for (let i = room; i; i = i.parent) { x += i.x; y += i.y; } return Qt.point(x, y); }
     readonly property real ratio: pane.Window.window?.devicePixelRatio ?? 1
@@ -433,7 +435,7 @@ Item {
     height: saidThumbs.implicitHeight
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: pane.composeBottom + compose.oneLine + 6
+    anchors.bottomMargin: pane.composeBottom + compose.oneLine + compose.suggestTray + 6
     MediaThumbs {
       id: saidThumbs
       compact: true
@@ -469,6 +471,7 @@ Item {
     imageDirs: pane.imageDirs
     send: words => pane.sendWords(words)
     history: pane.sentHistory
+    suggestion: pane.suggestion
     onFieldFocusedChanged: if (fieldFocused) pane.wantMessages()
     appKey: event => pane.appKey(event)
     pasteFiles: () => {

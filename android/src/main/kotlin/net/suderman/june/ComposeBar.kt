@@ -13,7 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,12 +33,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -74,6 +83,10 @@ object RecentGallery {
  * Shared Muse-style rounded compose bar used on both June's chat page and the embedded Terminal page:
  * plus button + one-tap recent-image button on the left, multi-line text field (onscreen Return inserts a newline)
  * in the middle, and a circular up-arrow send button on the right, all enclosed in one rounded bar.
+ *
+ * SUGGESTION is what the agent will likely hear next (src/suggest.ts), offered on a line above the words while the box is
+ * empty and ON_SEND_SUGGESTION is given (Jon, 2026-12-21): its arrow sends it as it is, a tap on its words puts it in the
+ * box to edit with the keyboard up, ✕ puts it away for this turn, and typing ignores it. The box is never filled.
  */
 @Composable
 fun ComposeBar(
@@ -89,9 +102,16 @@ fun ComposeBar(
     framed: Boolean = true,
     onFocusChange: ((Boolean) -> Unit)? = null,
     attach: Boolean = true,
+    suggestion: String = "",
+    onSendSuggestion: ((String) -> Unit)? = null,
     attachMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
+    // This turn's suggestion once sent, answered or put away; the next turn's comes back.
+    var putAway by remember { mutableStateOf("") }
+    val offered = onSendSuggestion != null && suggestion.isNotEmpty() && suggestion != putAway && value.text.isEmpty()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
     var menuOpen by remember { mutableStateOf(false) }
     // The assistant sheet (JuneSession) is a VoiceInteractionSession, not a ComponentActivity, so it has no
@@ -117,7 +137,7 @@ fun ComposeBar(
     val actionInk = if (palette.dark) palette.page else Color.White
     val fieldStyle = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 20.sp)
 
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .then(
@@ -127,6 +147,35 @@ fun ComposeBar(
                 else Modifier,
             )
             .padding(horizontal = 6.dp, vertical = 5.dp),
+    ) {
+    if (offered) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .weight(1f)
+                .background(action.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .border(1.dp, action.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                .clickable(onClickLabel = "Edit the suggestion", role = Role.Button) {
+                    onValueChange(TextFieldValue(suggestion, TextRange(suggestion.length)))
+                    runCatching { focus.requestFocus() }
+                    keyboard?.show()
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) { BasicText(suggestion, style = fieldStyle.copy(fontStyle = FontStyle.Italic), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Box(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(36.dp)
+                .background(action, CircleShape)
+                .clickable(onClickLabel = "Send the suggestion", role = Role.Button) { putAway = suggestion; onSendSuggestion?.invoke(suggestion) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(UpArrowIcon, "Send the suggestion", Modifier.size(20.dp), tint = actionInk) }
+        Box(
+            Modifier.size(36.dp).clickable(onClickLabel = "Put the suggestion away", role = Role.Button) { putAway = suggestion },
+            contentAlignment = Alignment.Center,
+        ) { BasicText("✕", style = TextStyle(color = muted, fontSize = 14.sp)) }
+    }
+    Row(
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
     ) {
         // ATTACH false: words only, without the attach and recent-image buttons.
@@ -156,6 +205,7 @@ fun ComposeBar(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier
+                .focusRequester(focus)
                 .weight(1f)
                 .padding(horizontal = 6.dp, vertical = 8.dp)
                 .let { m -> if (onFocusChange != null) m.onFocusChanged { onFocusChange(it.isFocused) } else m },
@@ -177,11 +227,12 @@ fun ComposeBar(
             Modifier
                 .size(36.dp)
                 .background(if (canSend) action else pillBg, CircleShape)
-                .clickable(enabled = canSend, onClick = onSend),
+                .clickable(enabled = canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() },
             contentAlignment = Alignment.Center,
         ) {
             Icon(UpArrowIcon, "Send", Modifier.size(20.dp), tint = if (canSend) actionInk else muted)
         }
+    }
     }
 }
 

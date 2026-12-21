@@ -116,11 +116,28 @@ Rectangle {
     yScale: 1 + 0.06 * composer.flashStrength
   }
 
+  // What the one answered will likely hear next (SuggestionStrip.qml), over the empty box: its words edit it, its arrow or
+  // Ctrl+Enter send it, Right puts it in the box, ✕ puts it away for this turn (PUTAWAY), and typing ignores it.
+  property string suggestion: ""
+  property string putAway: ""
+  readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && attachments.length === 0 && enabled
+  function sendSuggestion() {
+    putAway = suggestion;
+    input.text = suggestion;
+    recallAt = -1;
+    if (send(input.text, false)) input.clear();
+  }
+  function editSuggestion() {
+    input.text = suggestion;
+    input.cursorPosition = input.length;
+    input.forceActiveFocus();
+  }
+  readonly property real suggestTray: suggestionShown ? 42 : 0
   readonly property real tray: attachments.length > 0 ? 54 : 0
   // The phone's compose bar: Theme.barHeight for a line, as tall as the boards' section bars beside it, growing with
   // more; the section bars' fill and line, a pill.
   readonly property real words: Math.min(Math.max(Theme.barHeight, input.contentHeight + 24), 220)
-  height: words + tray
+  height: words + tray + suggestTray
   radius: Theme.consoleStyle ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   color: Theme.surface
   // Its text field has the keys; a reply's page keeps the composer in view while it grows.
@@ -128,6 +145,16 @@ Rectangle {
   border.color: selected || (!normalMode && input.activeFocus) ? Theme.accent : Theme.rule
   border.width: selected ? 2.5 : !normalMode && input.activeFocus ? 1.5 : 1
   clip: true
+
+  SuggestionStrip {
+    visible: composer.suggestionShown
+    x: 14; y: 8
+    width: composer.width - 28
+    text: composer.suggestion
+    onSend: composer.sendSuggestion()
+    onEdit: composer.editSuggestion()
+    onDismiss: composer.putAway = composer.suggestion
+  }
 
   // Attached pictures as thumbnails and files by name, above the words.
   ListView {
@@ -231,7 +258,7 @@ Rectangle {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
     anchors.rightMargin: 18
-    anchors.topMargin: composer.tray
+    anchors.topMargin: composer.tray + composer.suggestTray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {
       id: input
@@ -273,6 +300,13 @@ Rectangle {
           event.accepted = true;
           return;
         }
+        // A suggestion over the empty box: Ctrl+Enter sends it, Right puts it in the box (keys.mjs suggestionStep).
+        if (composer.suggestionShown && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right)) {
+          const step = KeyNav.suggestionStep(input.text, composer.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
+            { ctrl: (event.modifiers & Qt.ControlModifier) !== 0, shift: (event.modifiers & Qt.ShiftModifier) !== 0, alt: (event.modifiers & Qt.AltModifier) !== 0, meta: (event.modifiers & Qt.MetaModifier) !== 0 });
+          if (step === "send") { composer.sendSuggestion(); event.accepted = true; return; }
+          if (step === "edit") { composer.editSuggestion(); event.accepted = true; return; }
+        }
         // Up in the empty box, or on the first line of one recalled and unchanged; Down on its last line.
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) && composer.history.length > 0) {
           const r = KeyNav.recallStep(input.text, input.cursorPosition, composer.history, composer.recallAt, event.key === Qt.Key_Up);
@@ -282,6 +316,8 @@ Rectangle {
         if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return;
         if (event.modifiers & Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
         composer.recallAt = -1;
+        // Once something is sent, this turn's suggestion has had its answer, until the next turn brings another.
+        if (input.text.trim() !== "") composer.putAway = composer.suggestion;
         if (composer.send(input.text, Boolean(event.modifiers & Qt.ShiftModifier))) input.clear();
         event.accepted = true;
       }

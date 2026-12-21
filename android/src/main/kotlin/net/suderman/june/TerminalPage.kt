@@ -683,6 +683,14 @@ internal fun TerminalPage(
                 },
                 framed = framed,
                 onFocusChange = { composing = it },
+                // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
+                suggestion = if (editor || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
+                onSendSuggestion = if (attached) { text ->
+                    view.send(text)
+                    draft = androidx.compose.ui.text.input.TextFieldValue("")
+                    Terminals.drafts.remove(target.key)
+                    recentAttached.clear()
+                } else null,
             ) { dismiss ->
                 DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
                     dismiss()

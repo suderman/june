@@ -146,6 +146,7 @@ from its LOGBOOK (`org-dispatch--log-words'), or nil."
       (devReview . ,(and (org-dispatch--loop) t))
       (reviewPhase . ,(plist-get (org-dispatch--loop) :phase))
       (asked . ,(org-entry-get nil "ASKED"))
+      (noSuggestion . ,(june-agenda--no-suggestion))
       ;; The state June took it from while an agent is at it (org-edit-live).
       (liveFrom . ,(org-entry-get nil "LIVE_FROM"))
       ;; The read revision org-edit's update-task checks, as June's org_read_task gives it.
@@ -156,6 +157,16 @@ from its LOGBOOK (`org-dispatch--log-words'), or nil."
       (headlineAt . ,(and (plist-get report :text) (plist-get report :at)))
       (sessions . ,(june-agenda--sessions))
       (dialog . ,dialog))))
+
+(defun june-agenda--no-suggestion ()
+  "Non-nil when this task's sessions get no suggestions of what to say next.
+SUGGEST, here or inherited, says yes or no; without it a repeating task,
+which the dispatcher marks with REPEAT_TO_STATE, gets none, since its runs
+are seldom read."
+  (let ((given (org-entry-get nil "SUGGEST" t)))
+    (cond ((and given (member (downcase given) '("no" "nil" "off" "false"))) t)
+          ((and given (member (downcase given) '("yes" "t" "on" "true"))) nil)
+          (t (and (org-entry-get nil "REPEAT_TO_STATE") t)))))
 
 (defun june-agenda--date (absolute)
   (pcase-let ((`(,month ,day ,year) (calendar-gregorian-from-absolute absolute)))

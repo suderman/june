@@ -887,8 +887,8 @@ test("a task's sessions are its live ones, newest change first, then the ones it
 	const s3 = "0a1b2c3d-0000-4000-8000-000000000003";
 	const task = { key: "id:t", sessions: [`herdr:bot/pi:${s3}@t3`, `herdr:kit/claude:${s1}@t47`, "file:~/notes.org"] };
 	const workers = [
-		{ host: "kit", terminal: "t47", agent: "claude", status: "done", changedAt: 1, session: s1, said: { at: 9 } },
-		{ host: "cog", terminal: "t2", agent: "codex", rosterAgent: "biggs", status: "working", changedAt: 5, line: "Reading", taskKey: "id:t", session: s2 },
+		{ host: "kit", terminal: "t47", agent: "claude", status: "done", changedAt: 1, session: s1, said: { at: 9 }, suggestion: "push it" },
+		{ host: "cog", terminal: "t2", agent: "codex", rosterAgent: "biggs", status: "working", changedAt: 5, line: "Reading", taskKey: "id:t", session: s2, suggestion: "stale" },
 		{ host: "kit", terminal: "t9", agent: "claude", status: "done", taskKey: "id:other" },
 	];
 	const threads = taskThreads(workers, task);
@@ -898,6 +898,7 @@ test("a task's sessions are its live ones, newest change first, then the ones it
 		[`bot/pi:${s3}`, "pi@bot · ended", false, false, true],
 	]);
 	assert.equal(threads[1].stamp, `done:1::9:${s1}`);
+	assert.deepEqual(threads.map((t) => t.suggestion), ["", "push it", ""], "a resting session's suggestion; none at work or ended");
 	assert.equal(threads[1].followUp, "");
 	assert.equal(taskThreads(workers, { ...task, state: "DONE" })[1].followUp, task.key);
 	assert.equal(threads[2].link, `herdr:bot/pi:${s3}@t3`);

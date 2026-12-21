@@ -47,6 +47,10 @@ test("config.json and AGENTS.md come from the config directory, SOUL.org and her
 	const modes = loadConfig(dirs, {}).model;
 	assert.deepEqual(modes.focus, { provider: "p", thinkingLevel: "medium", modelId: "careful" }, "focus inherits what it leaves out");
 	assert.deepEqual(modes.patter, { provider: "p", thinkingLevel: "medium", modelId: "chatty" }, "patter thinks a little unless told");
+	assert.deepEqual(modes.suggest, { provider: "p", thinkingLevel: "low", modelId: "chatty" }, "suggestions take patter's model at low effort");
+	await writeFile(join(config, "config.json"), JSON.stringify({ model: { chat: { provider: "p", modelId: "m" }, patter: { modelId: "chatty" }, suggest: { modelId: "guess", thinkingLevel: "off" } } }));
+	assert.deepEqual(loadConfig(dirs, {}).model.suggest, { provider: "p", thinkingLevel: "off", modelId: "guess" }, "or their own");
+	assert.equal(loaded.model.suggest, undefined, "no suggestions without either");
 	assert.equal(loaded.model.focus, undefined, "no focus unless configured");
 });
 

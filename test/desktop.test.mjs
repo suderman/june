@@ -13,7 +13,7 @@ import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src
 import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
 import { FACES, LOOKS, face, liveFace, lines as consoleLines } from "../desktop/console.mjs";
 import { LIVE_STATES as LIVE, RECENT_MS, REACTION_MS, cycleAction, excerpt, idleState, liveState, newFace, newReply, nextPatrolStep, patrolSeed, patrolStartX, reactionArt, readChibi, readLive, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
-import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, recallStep, stepColumn } from "../desktop/keys.mjs";
+import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, recallStep, stepColumn, suggestionStep } from "../desktop/keys.mjs";
 
 import { replyParts } from "../src/artifact.ts";
 import { fold } from "../src/transcript.ts";
@@ -2621,6 +2621,16 @@ test("Up in June's compose bar recalls what the user said to her, newest first, 
 	assert.deepEqual(youSaid(items), ["first", "second"]);
 	assert.deepEqual(youSaid(items, 1), ["first"]);
 	assert.deepEqual(youSaid(undefined), []);
+});
+
+test("over an empty box a suggestion is sent by Ctrl+Enter and edited by Right; typed words or other keys leave it", () => {
+	assert.equal(suggestionStep("", "push it", "enter", { ctrl: true }), "send");
+	assert.equal(suggestionStep("", "push it", "right", {}), "edit");
+	assert.equal(suggestionStep("", "push it", "enter", {}), null, "plain Enter never sends it");
+	assert.equal(suggestionStep("", "push it", "enter", { ctrl: true, shift: true }), null);
+	assert.equal(suggestionStep("", "push it", "right", { ctrl: true }), null, "Ctrl+Right is the cursor's");
+	assert.equal(suggestionStep("w", "push it", "enter", { ctrl: true }), null, "words in the box are a new message");
+	assert.equal(suggestionStep("", "", "enter", { ctrl: true }), null, "no suggestion");
 });
 
 test("Up and Down step through what was said: from the empty box, at a recalled one's first or last line, and back to empty", () => {

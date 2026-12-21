@@ -43,6 +43,7 @@ import { createPayloadsExtension } from "./payloads.ts";
 import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote, visualIndex, watchImmich } from "./immich.ts";
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
+import { createSuggest, suggestionOutcome } from "./suggest.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
@@ -457,7 +458,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const relax = () => root.configure({ model, thinkingLevel: agent.thinkingLevel }, BG);
 		const follows = pollFollowing(() => harness.commit((tx) => listFollowing(tx), BG), options.followingMs ?? 15_000, log);
 
-		boards = options.boards ?? new Boards({ config, herdr, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
+		const suggest = config.model.suggest ? createSuggest({ models: options.models, model: config.model.suggest }) : undefined;
+		boards = options.boards ?? new Boards({ config, herdr, ...(suggest ? { suggest } : {}), env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands);
 		const edits = options.edits ?? taskEdits;
 		// June's :live: tag on the WORK tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
@@ -906,6 +908,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				const followUp = request.followUp;
 				if (followUp && (typeof followUp.key !== "string" || followUp.session !== (worker.session ?? ""))) throw new Error("That session has changed; open the task again");
 				scope.log.info("board_say", { host: request.host, terminal: request.terminal, agent: request.agent, chars: words.length, files: files.length, device: device ?? "socket" });
+				// How often the suggestion is taken, as is or edited, and how often something else is said (src/suggest.ts).
+				if (worker.suggestion && words !== "") scope.log.info("suggestion_outcome", { host: request.host, terminal: request.terminal, outcome: suggestionOutcome(worker.suggestion, words) });
 				// Files go beside the terminal first (hc put), and their paths after the words, as a picture pasted
 				// into the terminal arrives: Claude Code attaches an image by its path, and other agents can read one.
 				const paths: string[] = [];
