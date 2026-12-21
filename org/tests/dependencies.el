@@ -214,7 +214,7 @@
 (ert-deftest plan-rejects-bad-input-before-any-task-is-published ()
   (dep-fixture
    (dep-plan-files)
-   (dolist (change '(missing cycle injection whitespace host readonly conflict))
+   (dolist (change '(missing cycle injection whitespace host readonly feed conflict))
      (let* ((spec (dep-spec)) (tasks (alist-get 'tasks spec)))
        (pcase change
          ('missing (setf (alist-get 'depends (car tasks)) '("id:absent")))
@@ -223,6 +223,9 @@
          ('whitespace (setf (alist-get 'title (car tasks)) "  AUTO Injected  "))
          ('host (setf (alist-get 'host (car tasks)) "mars"))
          ('readonly (set-file-modes (car dep-files) #o444))
+         ;; A generated feed on the agenda is still no place for a task.
+         ('feed (dep-write "../feeds/fresha.org" "* Appointment\n")
+                (setf (alist-get 'file (cadr tasks)) "feeds/fresha.org"))
          ('conflict (dep-write "a/a.sync-conflict-test.org" "Conflict" t)))
        (let ((message (condition-case err (org-dispatch--queue-plan spec)
                         (error (error-message-string err)))))
@@ -232,6 +235,7 @@
                     ('missing "Missing dependency ID") ('cycle "Dependency cycle")
                     ('injection "Task body") ('whitespace "Title must not carry")
                     ('host "Unknown host") ('readonly "Not a writable agenda file")
+                    ('feed "Not a writable agenda file")
                     ('conflict "Resolve Syncthing conflict")) message)))
        (when (eq change 'readonly) (set-file-modes (car dep-files) #o644))
        (dolist (file dep-files)

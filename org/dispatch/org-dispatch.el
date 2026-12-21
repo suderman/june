@@ -1867,7 +1867,8 @@ an ordinary wait. A completed node need not have completed ancestors again."
   value)
 
 (defun org-dispatch--plan-target (file agenda &optional root)
-  "A live, conflict-free agenda FILE inside ROOT, the Org root by default."
+  "A live, conflict-free agenda FILE inside ROOT, the Org root by default,
+and outside its generated feeds/."
   (let* ((root (or root (org-dispatch--org-root)))
          (path (file-truename (expand-file-name file root)))
          (name (file-name-nondirectory path)))
@@ -1876,6 +1877,7 @@ an ordinary wait. A completed node need not have completed ancestors again."
                  (file-writable-p path)
                  (string-suffix-p ".org" path)
                  (not (member name '("asana.org" "inbox.org" "archive.org")))
+                 (not (file-in-directory-p path (expand-file-name "feeds" root)))
                  (not (string-match-p "/archive/\\|/\\.stversions/\\|\\.sync-conflict-" path)))
       (error "Not a writable agenda file: %s" file))
     (when (file-expand-wildcards
