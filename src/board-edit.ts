@@ -17,7 +17,7 @@ import { findCard, impliedHost, readClankers } from "./clankers.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskCreate = {
-	/** Destination agenda Org file relative to the Org root (e.g. "todo.org", "work/suderman/june/june.org"). */
+	/** Destination agenda Org file relative to the Org root (e.g. "todo.org", "projects/june/june.org"). */
 	file: string;
 	/** One-line heading title without keyword or tags. */
 	title: string;

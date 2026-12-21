@@ -34,18 +34,20 @@ Cedar, not pine.
 async function fixture(run?: (argv: readonly string[]) => Promise<string>) {
 	const tmp = await tempDir();
 	const root = join(tmp.dir, "org");
-	await mkdir(join(root, "life"), { recursive: true });
-	await mkdir(join(root, "work/home/garden"), { recursive: true });
-	const school = join(root, "life/school.org");
-	const garden = join(root, "work/home/garden/garden.org");
+	await mkdir(join(root, "areas"), { recursive: true });
+	await mkdir(join(root, "projects/garden"), { recursive: true });
+	const school = join(root, "areas/school.org");
+	const garden = join(root, "projects/garden/garden.org");
 	await writeFile(school, SCHOOL);
 	await writeFile(garden, PROJECT);
-	await writeFile(join(root, "asana.org"), "* TODO mirrored\n");
+	await mkdir(join(root, "feeds"), { recursive: true });
+	await writeFile(join(root, "feeds/asana.org"), "* TODO mirrored\n");
+	await writeFile(join(root, "feeds/fresha.org"), "* Appointment\n");
 	await writeFile(join(root, "inbox.org"), "* captured\n");
 	await writeFile(join(root, "elsewhere.org"), "* TODO off the agenda\n");
 	const agenda = join(tmp.dir, "agenda");
-	await writeFile(agenda, [school, garden, join(root, "asana.org"), join(root, "inbox.org")].join("\n"));
-	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: agenda, people: join(root, "people.org") } };
+	await writeFile(agenda, [school, garden, join(root, "feeds/asana.org"), join(root, "feeds/fresha.org"), join(root, "inbox.org")].join("\n"));
+	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: agenda, people: join(root, "areas/people.org") } };
 	const edit = await orgFixture(config, tmp.dir);
 	const runs: string[][] = [];
 	const writes = new OrgWrites(new Org(root), config, async (argv) => {
@@ -60,7 +62,7 @@ async function fixture(run?: (argv: readonly string[]) => Promise<string>) {
 test("a TODO goes last under the heading it concerns, written once, with dates set by Org", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const task = { file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", scheduled: "2026-10-30 15:00", deadline: "2026-10-30 15:25" };
+	const task = { file: "areas/school.org", under: "Pickup", title: "Leave to pick up the kids", scheduled: "2026-10-30 15:00", deadline: "2026-10-30 15:25" };
 	const first = await f.writes.addTask(task, "same-request");
 	assert.deepEqual([first.heading, first.written], ["Pickup / Leave to pick up the kids", true]);
 	const written = await readFile(f.school, "utf8");
@@ -86,7 +88,7 @@ test("a TODO goes last under the heading it concerns, written once, with dates s
 test("without a parent, a TODO is a first heading after the preamble, newest first", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await f.writes.addTask({ file: "work/home/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
+	await f.writes.addTask({ file: "projects/garden/garden.org", title: "Order soil", body: "Twelve bags.\n- topsoil\n- compost" });
 	assert.equal(
 		(await readFile(f.garden, "utf8")).replace(/^:ID: {7}[0-9a-f-]{36}\n/m, ""),
 		"#+TITLE: Garden\n#+CATEGORY: garden\n\n* TODO Order soil\n:PROPERTIES:\n:END:\nTwelve bags.\n- topsoil\n- compost\n\n* PROG Build the raised beds\nCedar, not pine.\n",
@@ -97,7 +99,7 @@ test("without a parent, a TODO is a first heading after the preamble, newest fir
 test("a plain heading has no keyword, sits where a TODO would, and is written once", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const meeting = { file: "work/home/garden/garden.org", title: "Garden planning meeting", body: "- [[file:2026-10-30-planning/notes.txt][Transcript]]", todo: false };
+	const meeting = { file: "projects/garden/garden.org", title: "Garden planning meeting", body: "- [[file:2026-10-30-planning/notes.txt][Transcript]]", todo: false };
 	assert.equal((await f.writes.addTask(meeting)).written, true);
 	assert.equal((await f.writes.addTask(meeting)).written, false);
 	assert.equal(
@@ -109,15 +111,16 @@ test("a plain heading has no keyword, sits where a TODO would, and is written on
 test("June writes only agenda files that are hers to write, and only text that keeps their shape", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const add = (over: object) => f.writes.addTask({ file: "life/school.org", title: "Pack lunches", ...over });
-	await assert.rejects(add({ file: "asana.org" }), /does not write asana.org/);
+	const add = (over: object) => f.writes.addTask({ file: "areas/school.org", title: "Pack lunches", ...over });
+	await assert.rejects(add({ file: "feeds/asana.org" }), /does not write feeds\/asana.org/);
+	await assert.rejects(add({ file: "feeds/fresha.org" }), /does not write feeds\/fresha.org/, "a generated feed on the agenda is still not June's to write");
 	await assert.rejects(add({ file: "inbox.org" }), /does not write inbox.org/);
 	await assert.rejects(add({ file: "elsewhere.org" }), /not an agenda file/);
 	await writeFile(f.school.replace(".org", ".sync-conflict-x.org"), "");
 	await assert.rejects(add({}), /conflict copy/);
 	const g = await fixture();
 	t.after(g.cleanup);
-	const add2 = (over: object) => g.writes.addTask({ file: "life/school.org", title: "Pack lunches", ...over });
+	const add2 = (over: object) => g.writes.addTask({ file: "areas/school.org", title: "Pack lunches", ...over });
 	await assert.rejects(add2({ title: "TODO Pack lunches" }), /state or tags/);
 	await assert.rejects(add2({ title: "Pack lunches :kit:" }), /state or tags/);
 	await assert.rejects(add2({ under: "Pickup", body: "** Sneaky sibling" }), /heading of level 2/);
@@ -129,9 +132,9 @@ test("June writes only agenda files that are hers to write, and only text that k
 test("a note joins the end of a heading's own text, once, and keeps the Org layout", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await f.writes.addNote("life/school.org", "Pickup", "From Monday, doors open at 15:20.");
-	await f.writes.addNote("life/school.org", "Pickup", "From Monday, doors open at 15:20.");
-	await f.writes.addNote("life/school.org", "id:trip-1", "Permission slip due Friday.");
+	await f.writes.addNote("areas/school.org", "Pickup", "From Monday, doors open at 15:20.");
+	await f.writes.addNote("areas/school.org", "Pickup", "From Monday, doors open at 15:20.");
+	await f.writes.addNote("areas/school.org", "id:trip-1", "Permission slip due Friday.");
 	assert.equal(
 		await readFile(f.school, "utf8"),
 		SCHOOL.replace("Doors open at 15:30.\n", "Doors open at 15:30.\n\nFrom Monday, doors open at 15:20.\n").replace(":END:\n", ":END:\nPermission slip due Friday.\n"),
@@ -142,31 +145,31 @@ test("a note joins the end of a heading's own text, once, and keeps the Org layo
 test("states change through Org with the state just read; AUTO is not June's to set or take", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await assert.rejects(f.writes.setState("work/home/garden/garden.org", "Build the raised beds", "DONE", "TODO"), /Expected TODO, found PROG/);
+	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "TODO"), /Expected TODO, found PROG/);
 	assert.equal(f.runs.length, 0);
-	await f.writes.setState("work/home/garden/garden.org", "Build the raised beds", "DONE", "PROG");
+	await f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "PROG");
 	assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.garden, "Build the raised beds", "DONE", "--expect", "PROG"]);
-	await f.writes.setState("life/school.org", "Pickup", "TODO", "");
+	await f.writes.setState("areas/school.org", "Pickup", "TODO", "");
 	assert.deepEqual(f.runs.at(-1), ["org-edit", "todo", f.school, "Pickup", "TODO"], "a heading with no state is expected as empty");
-	await assert.rejects(f.writes.setState("work/home/garden/garden.org", "Build the raised beds", "AUTO" as never, "PROG"), /AUTO has its own tools/);
+	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "AUTO" as never, "PROG"), /AUTO has its own tools/);
 	await writeFile(f.garden, PROJECT.replace("PROG", "AUTO"));
-	await assert.rejects(f.writes.setState("work/home/garden/garden.org", "Build the raised beds", "DONE", "AUTO"), /belongs to the dispatcher/);
+	await assert.rejects(f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "AUTO"), /belongs to the dispatcher/);
 	await writeFile(f.garden, PROJECT.replace("PROG", "DONE"));
 	const runs = f.runs.length;
-	assert.equal((await f.writes.setState("work/home/garden/garden.org", "Build the raised beds", "DONE", "PROG")).written, false, "already there is a replay");
+	assert.equal((await f.writes.setState("projects/garden/garden.org", "Build the raised beds", "DONE", "PROG")).written, false, "already there is a replay");
 	assert.equal(f.runs.length, runs);
-	await f.writes.setDate("life/school.org", "School / Pickup".replace("School / ", ""), "scheduled", "none");
+	await f.writes.setDate("areas/school.org", "School / Pickup".replace("School / ", ""), "scheduled", "none");
 	assert.deepEqual(f.runs.at(-1), ["org-edit", "schedule", f.school, "Pickup", "none"]);
 });
 
 test("task content updates use the guarded backend, never direct writes or a dispatcher kick", async (t) => {
 	const f = await fixture(async () => 'loading agenda\n{"id":"trip-1","title":"Verify access","state":"TODO","written":true}\n');
 	t.after(f.cleanup);
-	const request = { file: "life/school.org", heading: "id:trip-1", revision: "a".repeat(64), title: "Verify access", scope: "Check access.\n- Keep permissions.", note: "Alex approved the new wording.", key: "fixture:1" };
+	const request = { file: "areas/school.org", heading: "id:trip-1", revision: "a".repeat(64), title: "Verify access", scope: "Check access.\n- Keep permissions.", note: "Alex approved the new wording.", key: "fixture:1" };
 	assert.deepEqual(await f.writes.updateTask(request), { file: request.file, id: "trip-1", title: request.title, state: "TODO", written: true });
 	assert.deepEqual(f.runs, [["org-edit", "update-task", f.school, request.heading, JSON.stringify({ revision: request.revision, title: request.title, scope: request.scope, note: request.note, request: request.key })]]);
 	assert.equal(await readFile(f.school, "utf8"), SCHOOL, "only the backend writes");
-	await assert.rejects(f.writes.updateTask({ ...request, file: "asana.org" }), /does not write asana.org/);
+	await assert.rejects(f.writes.updateTask({ ...request, file: "feeds/asana.org" }), /does not write feeds\/asana.org/);
 	await assert.rejects(f.writes.updateTask({ ...request, file: "elsewhere.org" }), /not an agenda file/);
 	assert.equal(f.runs.length, 1);
 	const old = await fixture(async () => { throw new Error("usage: org-edit todo|schedule|deadline FILE HEADING ARG, org-edit date WHEN"); });
@@ -195,11 +198,11 @@ test("task content edits round-trip org_read_task revisions through the real pri
 		"bash", script, ...argv.slice(1),
 	], 60_000));
 	await writeFile(f.garden, PROJECT.replace("Cedar, not pine.", "The estimate is approved. 🌲\n\n** Scope\nOld scope.\n\n** Checklist\n- [X] Approve estimate.\n\n** Dialog\n- Alex: Keep earlier evidence."));
-	const before = await org.read("work/home/garden/garden.org", "Build the raised beds");
+	const before = await org.read("projects/garden/garden.org", "Build the raised beds");
 	// This is a manual PROG task, still deliberately refused until it is paused.
 	await assert.rejects(writes.updateTask({ file: before.file, heading: "Build the raised beds", revision: before.revision, title: "Verify access", note: "Alex asked.", key: "fixture:blocked" }), /only plain, TODO, HOLD or LOOK/);
 	await writeFile(f.garden, (await readFile(f.garden, "utf8")).replace("* PROG", "* HOLD"));
-	const paused = await org.read("work/home/garden/garden.org", "Build the raised beds");
+	const paused = await org.read("projects/garden/garden.org", "Build the raised beds");
 	const request = { file: paused.file, heading: "Build the raised beds", revision: paused.revision, title: "Verify access 🌲", scope: "Check access.\n- Do not deploy.", note: "Alex approved the estimate; access is next.", key: "fixture:edit" };
 	const result = await writes.updateTask(request);
 	assert.equal(result.written, true);
@@ -228,9 +231,9 @@ test("through this checkout's org-edit, a TODO gets its deadline and later close
 	const f = await fixture();
 	t.after(f.cleanup);
 	const writes = new OrgWrites(new Org(f.root), f.config, f.edit);
-	const added = await writes.addTask({ file: "life/school.org", under: "Pickup", title: "Leave to pick up the kids", deadline: "2026-10-28 15:25" });
+	const added = await writes.addTask({ file: "areas/school.org", under: "Pickup", title: "Leave to pick up the kids", deadline: "2026-10-28 15:25" });
 	assert.match(added.planning ?? "", /DEADLINE: <2026-10-28 Wed 15:25>/);
-	await writes.setState("life/school.org", "Pickup / Leave to pick up the kids", "DONE", "TODO");
+	await writes.setState("areas/school.org", "Pickup / Leave to pick up the kids", "DONE", "TODO");
 	const text = await readFile(f.school, "utf8");
 	assert.match(text, /\n\*\* DONE Leave to pick up the kids\nCLOSED: \[[^\]]+\] DEADLINE: <2026-10-28 Wed 15:25>\n/);
 	assert.match(text, /\n\* Field trip\n/, "the rest of the file is untouched");

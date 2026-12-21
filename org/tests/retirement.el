@@ -56,7 +56,7 @@
           (org-dispatch-root (expand-file-name "org" root))
           (org-dispatch-state-dir (expand-file-name "state" root))
           (org-dispatch-host "kit")
-          (retirement-agenda (list (expand-file-name "work/probe/probe.org" org-dispatch-root)))
+          (retirement-agenda (list (expand-file-name "projects/probe/probe.org" org-dispatch-root)))
           (retirement-workers (list (retirement-worker)))
           (retirement-calls nil) (retirement-next nil) (retirement-final nil)
           (retirement-reopenable t))

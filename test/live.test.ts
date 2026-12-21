@@ -5,7 +5,7 @@ import { liveChanges, LiveTags } from "../src/live.ts";
 import { createLogger } from "../src/runtime.ts";
 
 const task = (key: string, state: string | undefined, extra: Partial<Task> = {}): Task =>
-	({ key, file: "work/demo/demo.org", line: 1, level: 1, title: key, ...(state ? { state } : {}), tags: [], path: [], project: "Demo", sessions: [], ...extra }) as Task;
+	({ key, file: "projects/demo/demo.org", line: 1, level: 1, title: key, ...(state ? { state } : {}), tags: [], path: [], project: "Demo", sessions: [], ...extra }) as Task;
 const worker = (taskKey: string, status = "working") => ({ host: "kit", terminal: "t1", agent: "claude", status, taskKey }) as unknown as Agents["workers"][number];
 const tasks = (...list: Task[]) => Object.fromEntries(list.map((t) => [t.key, t]));
 const kit = [{ host: "kit", ok: true }, { host: "cog", ok: false }] as Agents["hosts"];

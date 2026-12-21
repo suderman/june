@@ -21,7 +21,7 @@ const hasFlock = spawnSync("flock", ["--version"], { stdio: "ignore" }).status =
 const quiet = createLogger({ sink: () => {} });
 /** PROMISE, or a failure after MS, so a broken step fails the test instead of hanging the whole suite. */
 const within = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> => Promise.race([promise, sleep(ms).then((): never => assert.fail(`timed out: ${what}`))]);
-const expect = { configDir: "/cfg", protected: "asana.org" };
+const expect = { configDir: "/cfg", protected: "feeds/asana.org" };
 const DISPATCHER = join(import.meta.dirname, "../org/dispatch/org-dispatch");
 
 /** A scripted engine that records what reached it. */
@@ -93,7 +93,7 @@ test("the daemon's engine uses the runner when it answers with the same settings
 	await assert.rejects(preferred.edit(["down"], 0), OrgWorkerDown);
 	assert.equal(local.calls.length, 1, "nothing the runner took also ran locally");
 	// A runner with another config or protected list is never used for edits.
-	const other = new PreferredEngine({ socket: s.socket, local, expect: { ...expect, protected: "asana.org:mirror.org" }, log: quiet });
+	const other = new PreferredEngine({ socket: s.socket, local, expect: { ...expect, protected: "feeds/asana.org:feeds/mirror.org" }, log: quiet });
 	await other.edit(["todo", "g.org", "Other", "DONE"], 0);
 	assert.equal(other.using, "local");
 	assert.equal(remote.calls.length, 5, "the mismatched runner ran nothing");
@@ -253,17 +253,17 @@ test("a killed runner frees the host: its lock goes, and the next runner replace
 async function orgFixture() {
 	const s = await scratch();
 	const root = join(s.dir, "org");
-	await mkdir(join(root, "work", "demo"), { recursive: true });
+	await mkdir(join(root, "projects", "demo"), { recursive: true });
 	const config = join(s.dir, "june");
 	await mkdir(config);
 	await writeFile(join(config, "config.json"), JSON.stringify({ topology: { hosts: { kit: {}, cog: {} } } }));
-	const file = join(root, "work", "demo", "demo.org");
+	const file = join(root, "projects", "demo", "demo.org");
 	const list = join(s.dir, "agenda-files");
 	await writeFile(list, `${file}\n`);
-	const env: NodeJS.ProcessEnv = { ...process.env, HOME: s.dir, XDG_RUNTIME_DIR: s.run, XDG_STATE_HOME: join(s.dir, "state"), ORG_DISPATCH_ROOT: join(root, "work"), ORG_DISPATCH_EMACS_INIT: join(s.dir, "none"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_SETTLE: "0", JUNE_CONFIG_DIR: config };
+	const env: NodeJS.ProcessEnv = { ...process.env, HOME: s.dir, XDG_RUNTIME_DIR: s.run, XDG_STATE_HOME: join(s.dir, "state"), ORG_DISPATCH_ROOT: root, ORG_DISPATCH_EMACS_INIT: join(s.dir, "none"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_SETTLE: "0", JUNE_CONFIG_DIR: config };
 	for (const key of ["HC_TERMINAL_ID", "CLAUDECODE", "PI_SESSION_ID", "JUNE_SOURCE"]) delete env[key];
-	const worker = new OrgWorker({ log: quiet, env: { ...env, ORG_EDIT_PROTECTED: "asana.org" }, timeoutMs: 20_000 });
-	const engineExpect = { configDir: config, protected: "asana.org" };
+	const worker = new OrgWorker({ log: quiet, env: { ...env, ORG_EDIT_PROTECTED: "feeds/asana.org" }, timeoutMs: 20_000 });
+	const engineExpect = { configDir: config, protected: "feeds/asana.org" };
 	return { ...s, root, file, list, env, worker, engineExpect };
 }
 
@@ -474,9 +474,9 @@ test("a runner started with a loose umask still writes private project files and
 	await within(once(child.stdout!, "data"), 15_000, "the runner started");
 	assert.equal((await stat(f.socket)).mode & 0o777, 0o600);
 	const daemon = new PreferredEngine({ socket: f.socket, local: fakeEngine(), expect: f.engineExpect, log: quiet });
-	await daemon.edit(["create-project", JSON.stringify({ domain: "demo", project: "private", title: "Private" })], 0);
+	await daemon.edit(["create-project", JSON.stringify({ project: "private", title: "Private" })], 0);
 	assert.equal(daemon.using, "host");
-	const project = join(f.root, "work", "demo", "private");
+	const project = join(f.root, "projects", "private");
 	assert.equal((await stat(join(project, "private.org"))).mode & 0o077, 0, "no group or other bits on the new file");
 	assert.equal((await stat(project)).mode & 0o077, 0, "nor on its new directory");
 	child.kill("SIGTERM");

@@ -31,7 +31,7 @@ const hasEmacs = (() => {
 	}
 })();
 const ORG_EDIT = fileURLToPath(new URL("../org/edit/org-edit", import.meta.url));
-const FILE = "work/studio/portal/portal.org";
+const FILE = "projects/portal/portal.org";
 const SESSION = "01a1176c-3aa6-7717-a4c6-eaa0aa0a0833";
 const idleHerdr = { agents: async () => [] } as unknown as Herdr;
 
@@ -74,7 +74,7 @@ const logger = (lines: Line[] = []): Logger & { lines: Line[] } => {
 async function host(dir: string, name: string) {
 	const root = join(dir, name, "org");
 	const project = join(root, FILE);
-	await mkdir(join(root, "work/studio/portal"), { recursive: true });
+	await mkdir(join(root, "projects/portal"), { recursive: true });
 	const bin = join(dir, name, "bin");
 	await mkdir(bin, { recursive: true });
 	await writeFile(join(bin, "hc"), '#!/bin/sh\nprintf \'%s\\n\' \'{"terminals":[]}\'\n', { mode: 0o755 });
@@ -352,7 +352,7 @@ test("kit's own tasks keep the local path unchanged with the runner channel pres
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
-	await mkdir(join(root, "work/studio/portal"), { recursive: true });
+	await mkdir(join(root, "projects/portal"), { recursive: true });
 	await writeFile(join(root, FILE), cogTask("AUTO", "kit"));
 	await writeFile(join(tmp.dir, "agenda"), `${join(root, FILE)}\n`);
 	const base0 = testConfig(tmp.dir);

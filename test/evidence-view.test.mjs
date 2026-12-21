@@ -7,7 +7,7 @@ test("the preview's rows: days, runs of one sender, the user as You, and each so
 		path: "~/.local/share/recall/replays/telegram/data/normalized/2026/2026-12-18.jsonl",
 		line: 33,
 	});
-	assert.equal(Evidence.evidenceOf("file:~/org/work/x.org::33"), null);
+	assert.equal(Evidence.evidenceOf("file:~/org/projects/x.org::33"), null);
 	assert.equal(Evidence.evidenceOf("file:~/.local/share/recall/replays/telegram/data/normalized/2026/2026-12-18.jsonl"), null, "a line is needed");
 	assert.equal(Evidence.evidenceUrl("https://june/evidence/k/", { path: "~/a b.jsonl", line: 3 }), "https://june/evidence/k/3/~%2Fa%20b.jsonl");
 	const rows = Evidence.evidenceRows(

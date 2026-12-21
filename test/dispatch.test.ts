@@ -24,16 +24,17 @@ Body.
 async function fixture() {
 	const tmp = await tempDir();
 	const root = join(tmp.dir, "org");
-	const project = join(root, "work/studio/portal/portal.org");
-	await mkdir(join(root, "work/studio/portal"), { recursive: true });
+	const project = join(root, "projects/portal/portal.org");
+	await mkdir(join(root, "projects/portal"), { recursive: true });
 	await writeFile(project, PROJECT);
-	await writeFile(join(root, "asana.org"), "* TODO mirrored\n");
+	await mkdir(join(root, "feeds"), { recursive: true });
+	await writeFile(join(root, "feeds/asana.org"), "* TODO mirrored\n");
 	await writeFile(join(root, "other.org"), "* TODO not on the agenda\n");
 	const agenda = join(tmp.dir, "agenda");
-	await writeFile(agenda, `${project}\n${join(root, "asana.org")}\n`);
-	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: agenda, people: join(root, "people.org") }, dispatch: { hosts: ["kit", "cog"], agents: ["pi", "claude"] } };
+	await writeFile(agenda, `${project}\n${join(root, "feeds/asana.org")}\n`);
+	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: agenda, people: join(root, "areas/people.org") }, dispatch: { hosts: ["kit", "cog"], agents: ["pi", "claude"] } };
 	const init = join(tmp.dir, "init.el");
-	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(root, "work"))} "\\\\.org\\\\'"))\n`);
+	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(root, "projects"))} "\\\\.org\\\\'"))\n`);
 	const edit = await orgFixture(config, tmp.dir, [`ORG_DISPATCH_EMACS_INIT=${init}`]);
 	const runs: string[][] = [];
 	const dispatch = new Dispatch(new Org(root), config, async (argv, ms) => {
@@ -57,7 +58,7 @@ async function fixture() {
 	return { ...tmp, root, project, dispatch, runs, config, edit };
 }
 
-const request = { file: "work/studio/portal/portal.org", title: "Investigate the flaky login test", host: "kit", review: true, key: "inst:7" };
+const request = { file: "projects/portal/portal.org", title: "Investigate the flaky login test", host: "kit", review: true, key: "inst:7" };
 const body = "June queued this because Alex asked for it.\n\n** Scope\nFind why login fails one run in ten.";
 
 test("a queued task is a new first heading with its agent and host in the drawer, written once per key", async (t) => {
@@ -113,7 +114,7 @@ test("a queued task naming no agent goes to the clankers that own its file", asy
 	const f = await fixture();
 	t.after(f.cleanup);
 	const soulFile = join(f.root, "june-data", "SOUL.org");
-	for (const [slug, owns] of [["ledger", join(f.root, "work/studio")], ["other", join(f.root, "elsewhere")]]) {
+	for (const [slug, owns] of [["ledger", join(f.root, "projects/portal")], ["other", join(f.root, "elsewhere")]]) {
 		await mkdir(join(f.root, "june-data", "clankers", slug!), { recursive: true });
 		await writeFile(join(f.root, "june-data", "clankers", slug!, "CARD.org"), `* ${slug}\n:PROPERTIES:\n:HOST: kit\n:HARNESS: claude\n:OWNS: ${owns}\n:END:\n`);
 	}
@@ -177,12 +178,14 @@ test("queue renders its scheduling and approval metadata in dispatcher layout", 
 test("queueing refuses files and requests the dispatcher should not get", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	await assert.rejects(f.dispatch.queue({ ...request, body, file: "asana.org" }), /does not write asana.org/);
+	await assert.rejects(f.dispatch.queue({ ...request, body, file: "feeds/asana.org" }), /does not write feeds\/asana.org/);
+	await writeFile(join(f.root, "feeds/fresha.org"), "* Appointment\n");
+	await assert.rejects(f.dispatch.queue({ ...request, body, file: "feeds/fresha.org" }), /does not write feeds\/fresha.org/, "nothing in feeds/ is June's to write");
 	await assert.rejects(f.dispatch.queue({ ...request, body, file: "other.org" }), /not an agenda file/);
 	await assert.rejects(f.dispatch.queue({ ...request, body, host: "lux" }), /only for kit, cog/);
 	await assert.rejects(f.dispatch.queue({ ...request, body: "* Sneaky\nsplit" }), /first-level heading/);
 	await assert.rejects(f.dispatch.queue({ ...request, body, title: "Fix it :cog:" }), /keyword or tags/);
-	await writeFile(join(f.root, "work/studio/portal/portal.sync-conflict-20261025-ABC.org"), "");
+	await writeFile(join(f.root, "projects/portal/portal.sync-conflict-20261025-ABC.org"), "");
 	await assert.rejects(f.dispatch.queue({ ...request, body }), /conflict copy/);
 	assert.equal(await readFile(f.project, "utf8"), PROJECT);
 });
@@ -190,9 +193,9 @@ test("queueing refuses files and requests the dispatcher should not get", async 
 test("new GitHub projects and one-offs get discoverable records without overwriting metadata", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const project = { domain: "studio", project: "new-repo", title: "New repo", github: "https://github.com/studio/new-repo", dir: f.dir };
+	const project = { project: "new-repo", title: "New repo", github: "https://github.com/studio/new-repo", dir: f.dir };
 	const created = await f.dispatch.createProject(project);
-	assert.equal(created.file, "work/studio/new-repo/new-repo.org");
+	assert.equal(created.file, "projects/new-repo/new-repo.org");
 	assert.equal(created.created, true);
 	const path = join(f.root, created.file);
 	const before = await readFile(path, "utf8");
@@ -202,7 +205,7 @@ test("new GitHub projects and one-offs get discoverable records without overwrit
 	const queued = await f.dispatch.queue({ ...request, body, file: created.file });
 	assert.equal(queued.written, true);
 	assert.equal((await f.dispatch.queue({ ...request, body, file: created.file })).id, queued.id);
-	const oneoff = await f.dispatch.createProject({ domain: "june", project: "check-disk-space", title: "Check disk space", github: "", dir: "" });
+	const oneoff = await f.dispatch.createProject({ project: "check-disk-space", title: "Check disk space", github: "", dir: "" });
 	assert.equal(await readFile(join(f.root, oneoff.file), "utf8"), "#+TITLE: Check disk space\n#+CATEGORY: check-disk\n");
 	await f.dispatch.queue({ ...request, body, file: oneoff.file });
 	const text = await readFile(join(f.root, oneoff.file), "utf8");
@@ -213,17 +216,20 @@ test("new GitHub projects and one-offs get discoverable records without overwrit
 test("project creation refuses bad paths, metadata, conflicts, and symlink escapes", async (t) => {
 	const f = await fixture();
 	t.after(f.cleanup);
-	const project = { domain: "june", project: "check-disk", title: "Disk check" };
+	const project = { project: "check-disk", title: "Disk check" };
 	for (const bad of ["../outside", "archive", ".hidden", "disk.sync-conflict-ABC", "a/b"])
-		await assert.rejects(f.dispatch.createProject({ ...project, project: bad }), /plain directory names/);
+		await assert.rejects(f.dispatch.createProject({ ...project, project: bad }), /plain directory name/);
 	await assert.rejects(f.dispatch.createProject({ ...project, title: "title\n* AUTO Surprise" }), /one nonempty line/);
 	await assert.rejects(f.dispatch.createProject({ ...project, github: "https://example.com/a/b" }), /github must/);
 	await assert.rejects(f.dispatch.createProject({ ...project, dir: join(f.dir, "absent") }), /not (an existing absolute or ~\/|a) directory/);
-	await mkdir(join(f.root, "work/june/check-disk"), { recursive: true });
-	await writeFile(join(f.root, "work/june/check-disk/check-disk.sync-conflict-ABC.org"), "conflict");
+	await mkdir(join(f.root, "projects/check-disk"), { recursive: true });
+	await writeFile(join(f.root, "projects/check-disk/check-disk.sync-conflict-ABC.org"), "conflict");
 	await assert.rejects(f.dispatch.createProject(project), /conflict copy/);
-	await symlink(f.dir, join(f.root, "work/escape"));
-	await assert.rejects(f.dispatch.createProject({ ...project, domain: "escape" }), /leaves the Org root/);
+	await writeFile(join(f.root, "projects/canalta.org"), "#+TITLE: Canalta\n");
+	await assert.rejects(f.dispatch.createProject({ ...project, project: "canalta" }), /owner file/);
+	await assert.rejects(readFile(join(f.root, "projects/canalta/canalta.org")), /ENOENT/);
+	await symlink(f.dir, join(f.root, "projects/escape"));
+	await assert.rejects(f.dispatch.createProject({ ...project, project: "escape" }), /leaves the Org root/);
 	await assert.rejects(readFile(join(f.dir, "check-disk/check-disk.org")), /ENOENT/);
 	assert.equal(await readFile(f.project, "utf8"), PROJECT);
 });
@@ -235,9 +241,9 @@ test("an undiscovered new record stays empty and can be retried after agenda ref
 		`ORG_DISPATCH_EMACS_INIT=${join(f.dir, "stale.el")}`,
 	]));
 	await writeFile(join(f.dir, "stale.el"), `(require 'org)\n(setq org-agenda-files (list ${JSON.stringify(f.project)}))\n`);
-	const project = { domain: "june", project: "check-disk", title: "Disk check" };
+	const project = { project: "check-disk", title: "Disk check" };
 	await assert.rejects(stale.createProject(project), /not a writable agenda file/i);
-	const file = "work/june/check-disk/check-disk.org";
+	const file = "projects/check-disk/check-disk.org";
 	assert.doesNotMatch(await readFile(join(f.root, file), "utf8"), /^\* /m);
 	await assert.rejects(stale.queue({ ...request, body, file }), /not an agenda file/);
 	assert.equal((await f.dispatch.createProject(project)).created, false);
@@ -257,7 +263,7 @@ test("resume uses the shared org-edit command with an expected state and request
 	await f.dispatch.resume({ file: request.file, heading: "Existing thread", expected: "HOLD", host: "cog", agent: "claude", note: "Alex asked for Claude.", key: "inst:10" }, herdr);
 	assert.deepEqual(f.runs.at(-1)!.slice(-6), ["--host", "cog", "--agent", "claude", "--note", "Alex asked for Claude."]);
 	await assert.rejects(f.dispatch.resume({ file: request.file, heading: "Existing thread", expected: "HOLD", host: "kit", agent: "cobol", note: "Alex asked.", key: "inst:11" }, herdr), /agent is one of/);
-	await assert.rejects(f.dispatch.resume({ file: "asana.org", heading: "mirrored", expected: "TODO", host: "kit", note: "Alex asked.", key: "inst:9" }, herdr), /does not write/);
+	await assert.rejects(f.dispatch.resume({ file: "feeds/asana.org", heading: "mirrored", expected: "TODO", host: "kit", note: "Alex asked.", key: "inst:9" }, herdr), /does not write/);
 	const waits = await f.dispatch.resume({ file: request.file, heading: "Existing thread", expected: "HOLD", host: "kit", agent: "claude", depends: ["id:pre-1", "id:pre-2"], note: "Alex asked it to wait.", key: "inst:12" }, herdr);
 	assert.deepEqual(f.runs.at(-1)!.slice(-8), ["--host", "kit", "--agent", "claude", "--depends", "id:pre-1 id:pre-2", "--note", "Alex asked it to wait."]);
 	assert.deepEqual(waits.depends, [], "an org-edit result without depends reads as none");
@@ -330,7 +336,7 @@ test("completion closes only June-created LOOK tasks, refuses stale states, and 
 	// A resume adds JUNE_REQUEST to Alex's task. That alone does not transfer ownership.
 	await writeFile(f.project, evalText.replace(/^Queued by June: .+\n/m, ""));
 	await assert.rejects(dispatch.complete(request.file, request.title), /only tasks she created/);
-	await assert.rejects(dispatch.complete("asana.org", "mirrored"), /does not write/);
+	await assert.rejects(dispatch.complete("feeds/asana.org", "mirrored"), /does not write/);
 });
 
 test("completion recognizes Org property spacing but still requires creation evidence on the task", async (t) => {
@@ -450,13 +456,13 @@ test("org-dispatch itself sees the task June wrote", { skip: !hasDispatcher && "
 	t.after(f.cleanup);
 	await f.dispatch.queue({ ...request, body });
 	const init = join(f.dir, "init.el");
-	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(f.root, "work"))} "\\\\.org\\\\'"))\n`);
+	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(f.root, "projects"))} "\\\\.org\\\\'"))\n`);
 	const options = {
 		encoding: "utf8" as const,
 		env: {
 			...process.env,
 			ORG_DISPATCH_HOST: "kit",
-			ORG_DISPATCH_ROOT: join(f.root, "work"),
+			ORG_DISPATCH_ROOT: f.root,
 			ORG_DISPATCH_EMACS_INIT: init,
 			XDG_STATE_HOME: join(f.dir, "state"),
 			XDG_CONFIG_HOME: join(f.dir, "config"),
@@ -469,10 +475,10 @@ test("org-dispatch itself sees the task June wrote", { skip: !hasDispatcher && "
 	assert.match(out, /^Investigate the flaky login test\t.*\tnew$/m, "June's complete request skips settling");
 	const actual = new Dispatch(new Org(f.root), { ...f.config, org: { ...f.config.org, root: f.root, agendaFiles: join(f.dir, "state/org-dispatch/agenda-files") } },
 		async (argv) => execFileSync("bash", [join(import.meta.dirname, "../org/edit/org-edit"), ...argv.slice(1)], { ...options, env: { ...options.env, ORG_EDIT_EL: undefined, ORG_DISPATCH_EL: undefined } }));
-	const project = await actual.createProject({ domain: "june", project: "new-oneoff", title: "New one-off" });
+	const project = await actual.createProject({ project: "new-oneoff", title: "New one-off" });
 	await actual.queue({ ...request, file: project.file, title: "Check free disk space", body, key: "inst:9" });
 	const scan = execFileSync("org-dispatch", ["scan"], options);
-	assert.match(scan, new RegExp(`^Check free disk space\\t${join(f.root, "work/june/new-oneoff")}\\tnew$`, "m"), "a one-off uses its own project directory, without a DIR override");
+	assert.match(scan, new RegExp(`^Check free disk space\\t${join(f.root, "projects/new-oneoff")}\\tnew$`, "m"), "a one-off uses its own project directory, without a DIR override");
 
 	// Through the installed org-edit: a task scheduled ahead is held, and June's heading whose time has come launches
 	// at once, without settling. A Claude task is selected by its drawer alone.
@@ -498,7 +504,7 @@ test("a plan is checked before org-dispatch plan sees it, and its tasks are June
 	await assert.rejects(f.dispatch.plan({ ...plan, tasks: [planTask("a"), planTask("a")] }), /unique plain name/);
 	await assert.rejects(f.dispatch.plan({ ...plan, tasks: [planTask("a", { depends: ["nope"] })] }), /neither a task key in this plan nor id:UUID/);
 	await assert.rejects(f.dispatch.plan({ ...plan, tasks: [planTask("a", { host: "lux" })] }), /only for kit, cog/);
-	await assert.rejects(f.dispatch.plan({ ...plan, tasks: [planTask("a", { file: "asana.org" })] }), /does not write asana.org/);
+	await assert.rejects(f.dispatch.plan({ ...plan, tasks: [planTask("a", { file: "feeds/asana.org" })] }), /does not write feeds\/asana.org/);
 	assert.equal(f.runs.length, 0, "nothing reached the dispatcher");
 
 	const ids = ["11111111-0000-5000-a000-000000000001", "11111111-0000-5000-a000-000000000002"];
@@ -528,7 +534,7 @@ test("org-dispatch writes June's plan and holds the later task until the first i
 	const f = await fixture();
 	t.after(f.cleanup);
 	const init = join(f.dir, "init.el");
-	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(f.root, "work"))} "\\\\.org\\\\'"))\n`);
+	await writeFile(init, `(require 'org)\n(setq org-agenda-files (directory-files-recursively ${JSON.stringify(join(f.root, "projects"))} "\\\\.org\\\\'"))\n`);
 	const options = {
 		encoding: "utf8" as const,
 		env: {
@@ -611,7 +617,7 @@ test("removal refuses active linked workers and malformed requests before org-ed
 	}
 	for (const invalid of [{ remove: [] }, { remove: ["drop"] }, { heading: "Existing thread" }, { expected: "PROG" }, { note: "" }, { note: "a\nb" }])
 		await assert.rejects(f.dispatch.removeDependencies({ ...removal, revision, ...invalid } as Parameters<Dispatch["removeDependencies"]>[0], idleHerdr));
-	await assert.rejects(f.dispatch.removeDependencies({ ...removal, file: "asana.org", revision }, idleHerdr), /does not write asana/);
+	await assert.rejects(f.dispatch.removeDependencies({ ...removal, file: "feeds/asana.org", revision }, idleHerdr), /does not write feeds\/asana/);
 	assert.equal(f.runs.length, 0);
 });
 
@@ -625,7 +631,7 @@ test("stop uses the narrow supported operation with no kick or follow", async (t
 	assert.deepEqual(f.runs, [["org-edit", "stop-task", f.project, stopping.heading, "--revision", stopping.revision, "--request", stopping.key, "--note", stopping.note]]);
 	for (const invalid of [{ revision: "wrong" }, { heading: "title" }, { note: "" }, { note: "a\nb" }])
 		await assert.rejects(f.dispatch.stop({ ...stopping, ...invalid }));
-	await assert.rejects(f.dispatch.stop({ ...stopping, file: "asana.org" }), /does not write asana/);
+	await assert.rejects(f.dispatch.stop({ ...stopping, file: "feeds/asana.org" }), /does not write feeds\/asana/);
 	await assert.rejects(f.dispatch.stop({ ...stopping, file: "other.org" }), /not an agenda file/);
 	assert.equal(f.runs.length, 1);
 	for (const [out, error] of [["{}", /did not confirm/], ["partial", /did not confirm/]] as const) {
@@ -644,7 +650,7 @@ test("review tool forwards exact revision and scopes, maps human checks and refu
 	const calls: string[][] = [];
 	const result = { id: "resume123", state: "LOOK", review: { phase: "human", review: "review123", commit: "a".repeat(40), round: 1, host: "kit", agent: "pi" } };
 	const dispatch = new Dispatch(new Org(f.root), f.config, async (argv) => { calls.push([...argv]); return `Org log\n${JSON.stringify(result)}\n`; });
-	const request = { file: "work/studio/portal/portal.org", heading: "id:resume123", revision: "b".repeat(64), commit: "a".repeat(40) };
+	const request = { file: "projects/portal/portal.org", heading: "id:resume123", revision: "b".repeat(64), commit: "a".repeat(40) };
 	assert.deepEqual(await dispatch.review({ ...request, action: "start", authorization: "Alex delegated fixes.", permissions: "Local tests; no deployment.", checks: "Agent tests.", human: ["Phone"], agent: "pi" }), result);
 	assert.deepEqual(calls[0]!.slice(0, 5), ["org-edit", "review", "start", f.project, request.heading]);
 	const spec = JSON.parse(calls[0]![5]!);

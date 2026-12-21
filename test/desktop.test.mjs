@@ -206,7 +206,7 @@ test("a long exchange continues in the next panel at a beat, and its ids stay st
 test("a failed tool keeps its first line in the caption, and summaries read as narration", () => {
 	assert.equal(caption({ name: "bash", summary: "khal new", status: "error", error: "no such calendar" }), "bash · khal new · failed: no such calendar");
 	assert.equal(caption({ name: "read", summary: "path=/home/jon/.local/share/june/MEMORY.org offset=1 limit=100", status: "done" }), "read · MEMORY.org");
-	assert.equal(caption({ name: "org_read_task", summary: "file=work/nonfiction/nterchange/nterchange.org heading=Remove old migration servers", status: "done" }), "org_read_task · nterchange.org Remove old migration servers");
+	assert.equal(caption({ name: "org_read_task", summary: "file=projects/nterchange/nterchange.org heading=Remove old migration servers", status: "done" }), "org_read_task · nterchange.org Remove old migration servers");
 });
 
 test("markup draws June's Org, escapes everything, and still reads the Markdown a model slips into", () => {
@@ -786,7 +786,7 @@ test("a panel is lit by when its words were written, and a live one by the clock
 
 test("behind her: a cutaway while tools run, a calm ground or a rare face's effect when settled, the room otherwise", () => {
 	const tool = (id, name, summary, status = "running") => ({ kind: "tool", id, name, summary, status });
-	const digging = panels([user("u1", "anything new?"), tool("t1", "notmuch_search", "query=tag:inbox"), tool("t2", "read", "path=/home/jon/org/work/june.org")]);
+	const digging = panels([user("u1", "anything new?"), tool("t1", "notmuch_search", "query=tag:inbox"), tool("t2", "read", "path=/home/jon/org/projects/june/june.org")]);
 	const dig = backdrop(digging[0], { live: true });
 	assert.equal(dig.kind, "cutaway");
 	assert.equal(dig.scene, "digging");
@@ -2243,7 +2243,7 @@ test("Ctrl+click finds the link in what it clicked", async () => {
 	assert.equal(linkIn("herdr:kit/claude:01a1b773-ab2d-7241-b463-6da5ad4d8827@t2q,"), "herdr:kit/claude:01a1b773-ab2d-7241-b463-6da5ad4d8827@t2q");
 	assert.equal(linkIn("june:at/42"), "june:at/42");
 	assert.equal(linkIn("/home/jon/src/suderman/june/desktop/shell.qml:232:5"), "file:/home/jon/src/suderman/june/desktop/shell.qml");
-	assert.equal(linkIn("~/org/work/suderman/june/june.org."), "file:~/org/work/suderman/june/june.org");
+	assert.equal(linkIn("~/org/projects/june/june.org."), "file:~/org/projects/june/june.org");
 	assert.equal(linkIn("`~/src/x.ts`"), "file:~/src/x.ts");
 	// A run of text ends at a space; a heading with spaces arrives whole only as an OSC 8 hyperlink.
 	assert.equal(linkIn("file:~/org/todo.org::*Call"), "file:~/org/todo.org::*Call");

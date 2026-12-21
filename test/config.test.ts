@@ -109,8 +109,8 @@ test("the rhythm, reflection, heartbeat, and patter timing have defaults, take o
 	assert.throws(() => loadConfig({ ...tmp.paths, config: outside }), /dispatch\.agent must be one of dispatch\.agents/);
 	const empty = await layer("empty", { dispatch: { hosts: ["kit"], agents: [] } });
 	assert.throws(() => loadConfig({ ...tmp.paths, config: empty }), /dispatch\.agents must be a list of plain names/);
-	const improve = loadConfig({ ...tmp.paths, config: await layer("improve", { dispatch: { hosts: ["kit"], agents: ["pi", "claude"], improve: { file: "work/june/june.org", agent: "claude" } } }) });
-	assert.deepEqual(improve.dispatch.improve, { file: "work/june/june.org", agent: "claude" });
+	const improve = loadConfig({ ...tmp.paths, config: await layer("improve", { dispatch: { hosts: ["kit"], agents: ["pi", "claude"], improve: { file: "projects/june/june.org", agent: "claude" } } }) });
+	assert.deepEqual(improve.dispatch.improve, { file: "projects/june/june.org", agent: "claude" });
 	for (const [name, bad, message] of [
 		["improve-file", { file: "june.txt" }, /dispatch\.improve\.file must be an Org file/],
 		["improve-agent", { file: "june.org", agent: "claude" }, /dispatch\.improve\.agent must be one of dispatch\.agents/],
@@ -222,7 +222,7 @@ test("june init names the Org root an existing config.json sets in the starter A
 	await writeFile(join(dirs.config, "config.json"), JSON.stringify({ user: { name: "Robin" }, org: { root: "~/notes/org/" } }));
 	init(dirs, "Robin");
 	const agents = readFileSync(join(dirs.config, "AGENTS.md"), "utf8");
-	assert.match(agents, /`~\/notes\/org\/work\/<domain>\/<project>\/<project>\.org`/);
+	assert.match(agents, /`~\/notes\/org\/projects\/<project>\/<project>\.org`/);
 	assert.doesNotMatch(agents, /~\/org\b/);
 });
 

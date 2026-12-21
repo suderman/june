@@ -152,7 +152,7 @@ const holdsSameNamedOrg = (dir: string) => existsSync(join(dir, `${basename(dir)
 
 /**
  * The project a task file belongs to: its own folder when that folder holds a same-named Org file, as a project folder
- * holds <project>.org beside its feature files, and no folder in it is a project too, as a domain's projects are. Its
+ * holds <project>.org beside its feature files, and no folder in it is a project too, as one holding projects would be. Its
  * notes.org is what anyone working on the project has learned.
  */
 export function projectOf(file: string): { dir: string; slug: string; notes: string } | undefined {

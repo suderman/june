@@ -15,24 +15,24 @@ const stamp = ".sync-conflict-20261107-075724-U3OH2WI";
 
 /** An Org tree with one copy of each kind; returns the copies by name. */
 async function tree(root: string) {
-	await mkdir(join(root, "work", ".stversions"), { recursive: true });
+	await mkdir(join(root, "areas", ".stversions"), { recursive: true });
 	await mkdir(join(root, ".Trash-1000"), { recursive: true });
 	const put = (rel: string, text: string | Buffer) => writeFile(join(root, rel), text);
-	await put("work/same.org", "* TODO a\n- one\n");
-	await put(`work/same${stamp}.org`, "* TODO a\n- one\n");
-	await put("work/inside.org", "* TODO a\n- one\n\n* DONE b\n");
-	await put(`work/inside${stamp}.org`, "* TODO a\n\n- one\n");
-	await put("work/both.org", "* DONE a\n- [X] one\n- two\n");
-	await put(`work/both${stamp}.org`, "* PROG a\n- [ ] one\n- three\n");
-	await put(`work/gone${stamp}.org`, "* TODO lost\n");
-	await put("work/song.mp3", Buffer.from([0, 1]));
-	await put(`work/song${stamp}.mp3`, Buffer.from([0, 2]));
-	await put("work/page.html", "<p>new</p>\n");
-	await put(`work/page${stamp}.html`, "<p>old</p>\n");
-	await put(`work/.~lock.book${stamp}.odt#`, "lock");
-	await put(`work/.stversions/kept${stamp}.org`, "");
+	await put("areas/same.org", "* TODO a\n- one\n");
+	await put(`areas/same${stamp}.org`, "* TODO a\n- one\n");
+	await put("areas/inside.org", "* TODO a\n- one\n\n* DONE b\n");
+	await put(`areas/inside${stamp}.org`, "* TODO a\n\n- one\n");
+	await put("areas/both.org", "* DONE a\n- [X] one\n- two\n");
+	await put(`areas/both${stamp}.org`, "* PROG a\n- [ ] one\n- three\n");
+	await put(`areas/gone${stamp}.org`, "* TODO lost\n");
+	await put("areas/song.mp3", Buffer.from([0, 1]));
+	await put(`areas/song${stamp}.mp3`, Buffer.from([0, 2]));
+	await put("areas/page.html", "<p>new</p>\n");
+	await put(`areas/page${stamp}.html`, "<p>old</p>\n");
+	await put(`areas/.~lock.book${stamp}.odt#`, "lock");
+	await put(`areas/.stversions/kept${stamp}.org`, "");
 	await put(`.Trash-1000/trashed${stamp}.org`, "");
-	return { same: join(root, `work/same${stamp}.org`), both: join(root, `work/both${stamp}.org`), gone: join(root, `work/gone${stamp}.org`) };
+	return { same: join(root, `areas/same${stamp}.org`), both: join(root, `areas/both${stamp}.org`), gone: join(root, `areas/gone${stamp}.org`) };
 }
 
 test("org-conflict sorts copies, retires only those that add nothing, and leaves non-Org files alone", async (t) => {
@@ -45,29 +45,29 @@ test("org-conflict sorts copies, retires only those that add nothing, and leaves
 		.split("\n")
 		.map((line) => line.split("\t").slice(0, 2).join(" ").replace(`${root}/`, ""));
 	assert.deepEqual(listed, [
-		`junk work/.~lock.book${stamp}.odt#`,
-		`diverged work/both${stamp}.org`,
-		`orphan work/gone${stamp}.org`,
-		`contained work/inside${stamp}.org`,
-		`other work/page${stamp}.html`,
-		`identical work/same${stamp}.org`,
-		`other work/song${stamp}.mp3`,
+		`junk areas/.~lock.book${stamp}.odt#`,
+		`diverged areas/both${stamp}.org`,
+		`orphan areas/gone${stamp}.org`,
+		`contained areas/inside${stamp}.org`,
+		`other areas/page${stamp}.html`,
+		`identical areas/same${stamp}.org`,
+		`other areas/song${stamp}.mp3`,
 	], "Syncthing's own folders and the trash are skipped");
 
 	const check = await tool("check", copies.both);
 	assert.match(check, /^status: diverged\n/);
 	assert.match(check, /\n1:\* PROG a\n2:- \[ \] one\n3:- three\n$/, "the lines only the copy has, numbered as in the copy");
-	await assert.rejects(tool("retire", join(root, "work/both.org")), /not a conflict copy/, "never a live file");
+	await assert.rejects(tool("retire", join(root, "areas/both.org")), /not a conflict copy/, "never a live file");
 
 	const swept = parseSweep(await tool("sweep", root));
 	assert.equal(swept.retired, 3);
 	assert.deepEqual(
 		swept.left.map((each) => `${each.status} ${each.copy.replace(`${root}/`, "")}`),
-		[`diverged work/both${stamp}.org`, `orphan work/gone${stamp}.org`, `other work/page${stamp}.html`, `other work/song${stamp}.mp3`],
+		[`diverged areas/both${stamp}.org`, `orphan areas/gone${stamp}.org`, `other areas/page${stamp}.html`, `other areas/song${stamp}.mp3`],
 	);
 	assert.equal(existsSync(copies.same), false);
-	assert.equal(readFileSync(join(root, "work/same.org"), "utf8"), "* TODO a\n- one\n", "the live file is untouched");
-	assert.equal(existsSync(join(root, `work/.stversions/kept${stamp}.org`)), true);
+	assert.equal(readFileSync(join(root, "areas/same.org"), "utf8"), "* TODO a\n- one\n", "the live file is untouched");
+	assert.equal(existsSync(join(root, `areas/.stversions/kept${stamp}.org`)), true);
 });
 
 test("the nightly look lists the Org copies to judge and asks for the skill, privately", () => {

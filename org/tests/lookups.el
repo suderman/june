@@ -7,7 +7,7 @@
 
 (defmacro lookup-fixture (&rest body)
   `(let* ((tree (make-temp-file "org-dispatch-lookups-" t))
-          (org-dispatch-root (expand-file-name "org/work" tree))
+          (org-dispatch-root (expand-file-name "org" tree))
           (org-dispatch-state-dir (expand-file-name "state" tree))
           (lookup-files nil) (lookup-parses nil)
           (map-entries (symbol-function 'org-map-entries)))
@@ -62,8 +62,8 @@
 
 (ert-deftest a-run-reparses-only-files-that-changed ()
   (lookup-fixture
-   (let ((live (lookup-task "one/one.org" "a" "PROG"))
-         (archive (lookup-task "one/archive.org" "b" "DONE" t)))
+   (let ((live (lookup-task "projects/one/one.org" "a" "PROG"))
+         (archive (lookup-task "projects/one/archive.org" "b" "DONE" t)))
      (lookup-in-run
       (should (equal (lookup-todo "a") "PROG"))
       (should (equal (lookup-todo "b") "DONE"))
@@ -78,53 +78,53 @@
       ;; A replacement keeping size and modification time, as Syncthing can write, is read too.
       (setq lookup-parses nil)
       (let ((mtime (file-attribute-modification-time (file-attributes archive))))
-        (lookup-task "one/archive.org" "b" "HOLD" t)
+        (lookup-task "projects/one/archive.org" "b" "HOLD" t)
         (set-file-times archive mtime))
       (should (equal (lookup-todo "b") "HOLD"))
       (should (equal lookup-parses (list archive)))))))
 
 (ert-deftest a-run-keeps-missing-and-duplicate-ids-closed ()
   (lookup-fixture
-   (lookup-task "one/one.org" "a" "PROG")
-   (lookup-task "one/archive.org" "a" "DONE" t)
+   (lookup-task "projects/one/one.org" "a" "PROG")
+   (lookup-task "projects/one/archive.org" "a" "DONE" t)
    (lookup-in-run
     (should (eq (lookup-todo "a") 'duplicate))
     (should (eq (lookup-todo "a") 'duplicate))
     (should-not (lookup-todo "gone"))
     ;; Dropping the archived copy leaves one record, read fresh.
-    (delete-file (expand-file-name "one/archive.org" org-dispatch-root))
+    (delete-file (expand-file-name "projects/one/archive.org" org-dispatch-root))
     (should (equal (lookup-todo "a") "PROG"))
     ;; A copy appearing in a new archive is a duplicate again.
-    (lookup-task "one/archive/2026.org" "a" "DONE" t)
+    (lookup-task "projects/one/archive/2026.org" "a" "DONE" t)
     (should (eq (lookup-todo "a") 'duplicate)))))
 
 (ert-deftest a-task-state-parses-only-files-holding-its-id ()
   (lookup-fixture
-   (lookup-task "one/one.org" "a" "PROG")
-   (let ((archive (lookup-task "one/archive.org" "b" "DONE" t)))
-     (lookup-task "two/two.org" "c" "TODO")
+   (lookup-task "projects/one/one.org" "a" "PROG")
+   (let ((archive (lookup-task "projects/one/archive.org" "b" "DONE" t)))
+     (lookup-task "projects/two/two.org" "c" "TODO")
      (should (equal (org-dispatch--todo-state '(:id "b")) "DONE"))
      (should (equal lookup-parses (list archive)))
      (should-not (org-dispatch--todo-state '(:id "gone")))
      (should-not (org-dispatch--todo-state '(:id "B")))
      (should-not (org-dispatch--todo-state '(:status "running")))
-     (lookup-task "two/two.org" "café-1" "HOLD")
+     (lookup-task "projects/two/two.org" "café-1" "HOLD")
      (should (equal (org-dispatch--todo-state '(:id "café-1")) "HOLD"))
      ;; A copy in another file, live or archived, is a duplicate: no state.
-     (lookup-task "two/archive.org" "b" "DONE" t)
+     (lookup-task "projects/two/archive.org" "b" "DONE" t)
      (should-not (org-dispatch--todo-state '(:id "b")))
      ;; Mentioning the ID elsewhere costs a parse, never a wrong answer.
-     (lookup-write "three/three.org" "* TODO Mentions b\n")
-     (delete-file (expand-file-name "two/archive.org" org-dispatch-root))
+     (lookup-write "projects/three/three.org" "* TODO Mentions b\n")
+     (delete-file (expand-file-name "projects/two/archive.org" org-dispatch-root))
      (should (equal (org-dispatch--todo-state '(:id "b")) "DONE")))))
 
 (ert-deftest archive-lookup-walks-each-directory-once-and-keeps-its-order ()
   (lookup-fixture
-   (let ((org-root (file-name-directory (directory-file-name org-dispatch-root))))
-     (lookup-task "a/x/x.org" "x" "TODO")
-     (lookup-task "a/y/y.org" "y" "TODO")
-     (lookup-task "b/b.org" "b" "TODO")
-     (dolist (name '("a/x/archive.org" "a/archive.org" "archive.org" "b/archive/2025/old.org"))
+   (let ((org-root org-dispatch-root))
+     (lookup-task "projects/x/x.org" "x" "TODO")
+     (lookup-task "projects/y/y.org" "y" "TODO")
+     (lookup-task "areas/b.org" "b" "TODO")
+     (dolist (name '("projects/x/archive.org" "projects/archive.org" "archive.org" "areas/archive/2025/old.org"))
        (lookup-write name "* DONE Old\n" t))
      (make-directory (expand-file-name "archive" org-root) t)
      (with-temp-file (expand-file-name "archive/2026.org" org-root) (insert "* DONE Older\n"))
@@ -133,17 +133,17 @@
                   (lambda (&rest args) (cl-incf walked) (apply in-dir args))))
          (should (equal (mapcar (lambda (file) (file-relative-name file org-root))
                                 (org-dispatch--lookup-files (reverse lookup-files)))
-                        '("work/a/x/x.org" "work/a/y/y.org" "work/b/b.org" "work/a/x/archive.org"
-                          "work/a/archive.org" "work/archive.org" "archive/2026.org" "work/b/archive/2025/old.org"))))
-       ;; Six directories, each checked once: x, a, work, the Org root, y and b.
-       (should (= walked 6))))))
+                        '("projects/x/x.org" "projects/y/y.org" "areas/b.org" "projects/x/archive.org"
+                          "projects/archive.org" "archive.org" "archive/2026.org" "areas/archive/2025/old.org"))))
+       ;; Five directories, each checked once: x, projects, the Org root, y and areas.
+       (should (= walked 5))))))
 
 (ert-deftest a-run-sees-a-symlinked-archive-whose-target-was-replaced ()
   (lookup-fixture
-   (let* ((target (expand-file-name "elsewhere/kept.org" (file-name-directory (directory-file-name org-dispatch-root))))
-          (link (expand-file-name "one/archive.org" org-dispatch-root))
+   (let* ((target (expand-file-name "elsewhere/kept.org" org-dispatch-root))
+          (link (expand-file-name "projects/one/archive.org" org-dispatch-root))
           (next (concat target ".new")))
-     (lookup-task "one/one.org" "a" "AUTO")
+     (lookup-task "projects/one/one.org" "a" "AUTO")
      (make-directory (file-name-directory target) t)
      (with-temp-file target (insert "* DONE Task b\n:PROPERTIES:\n:ID: b\n:END:\n"))
      (make-symbolic-link target link)
@@ -160,8 +160,8 @@
 
 (ert-deftest a-duplicate-written-during-a-lookup-is-seen-in-a-file-read-later ()
   (lookup-fixture
-   (let ((live (lookup-task "one/one.org" "dup-41f3" "DONE"))
-         (archive (lookup-task "one/archive.org" "other" "DONE" t))
+   (let ((live (lookup-task "projects/one/one.org" "dup-41f3" "DONE"))
+         (archive (lookup-task "projects/one/archive.org" "other" "DONE" t))
          (org (symbol-function 'org-mode)))
      ;; Once the live copy has been read, a synced archive gains a second copy.
      (cl-letf (((symbol-function 'org-mode)
@@ -174,22 +174,22 @@
 
 (ert-deftest an-id-built-with-id-plus-is-found-and-kept-unique ()
   (lookup-fixture
-   (lookup-write "one/one.org" "* PROG Built\n:PROPERTIES:\n:ID: part-one\n:ID+: part-two\n:END:\n")
-   (lookup-task "two/two.org" "other" "TODO")
+   (lookup-write "projects/one/one.org" "* PROG Built\n:PROPERTIES:\n:ID: part-one\n:ID+: part-two\n:END:\n")
+   (lookup-task "projects/two/two.org" "other" "TODO")
    (lookup-in-run
     (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "PROG"))
     ;; A literal copy of the built ID elsewhere makes it a duplicate.
-    (lookup-write "two/two.org" "* DONE Copy\n:PROPERTIES:\n:ID: part-one part-two\n:END:\n")
+    (lookup-write "projects/two/two.org" "* DONE Copy\n:PROPERTIES:\n:ID: part-one part-two\n:END:\n")
     (should-not (org-dispatch--todo-state '(:id "part-one part-two")))
     ;; Property names ignore case.
-    (lookup-write "two/two.org" "* TODO Other\n")
-    (lookup-write "one/one.org" "* LOOK Built\n:PROPERTIES:\n:id: part-one\n:id+: part-two\n:END:\n")
+    (lookup-write "projects/two/two.org" "* TODO Other\n")
+    (lookup-write "projects/one/one.org" "* LOOK Built\n:PROPERTIES:\n:id: part-one\n:id+: part-two\n:END:\n")
     (should (equal (org-dispatch--todo-state '(:id "part-one part-two")) "LOOK")))))
 
 (ert-deftest a-launch-rechecks-dependencies-from-fresh-reads ()
   (lookup-fixture
-   (let ((live (lookup-write "one/one.org" "* AUTO Task\n:PROPERTIES:\n:ID: t\n:HOST: kit\n:DEPENDS: id:p\n:END:\n"))
-         (prereq (lookup-task "one/archive.org" "p" "DONE" t))
+   (let ((live (lookup-write "projects/one/one.org" "* AUTO Task\n:PROPERTIES:\n:ID: t\n:HOST: kit\n:DEPENDS: id:p\n:END:\n"))
+         (prereq (lookup-task "projects/one/archive.org" "p" "DONE" t))
          reached)
      ;; Even if every file's stamp missed a change, the launch reads the files again.
      (cl-letf (((symbol-function 'org-dispatch--busy-workers)
@@ -214,7 +214,7 @@
 
 (ert-deftest outside-a-run-every-lookup-reads-every-file ()
   (lookup-fixture
-   (lookup-task "one/one.org" "a" "PROG")
+   (lookup-task "projects/one/one.org" "a" "PROG")
    (lookup-todo "a")
    (lookup-todo "a")
    (should (= (length lookup-parses) 2))))

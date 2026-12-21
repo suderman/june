@@ -13,7 +13,7 @@ import { createLogger } from "../src/runtime.ts";
 import { Herdr, runProcess } from "../src/tools/herdr.ts";
 import { openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
 
-const task = (extra: Partial<Task> = {}): Task => ({ key: "id:t1", id: "t1", file: "work/demo/demo.org", line: 3, level: 1, title: "Hand off", state: "LOOK", tags: [], path: [], project: "Demo", sessions: [], ...extra });
+const task = (extra: Partial<Task> = {}): Task => ({ key: "id:t1", id: "t1", file: "projects/demo/demo.org", line: 3, level: 1, title: "Hand off", state: "LOOK", tags: [], path: [], project: "Demo", sessions: [], ...extra });
 
 test("each board edit is one org-edit call that names the task and expects the state the board showed", async (t) => {
 	const tmp = await tempDir();
@@ -21,19 +21,19 @@ test("each board edit is one org-edit call that names the task and expects the s
 	const config = testConfig(tmp.dir, { dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] } });
 	const calls: string[][] = [];
 	const edits = new TaskEdits(config, async (argv) => {
-		assert.deepEqual(argv.slice(0, 4), ["env", "ORG_EDIT_PROTECTED=asana.org", "ORG_EDIT_WAIT=25", "bash"], "it waits its turn behind a dispatcher pass");
+		assert.deepEqual(argv.slice(0, 4), ["env", "ORG_EDIT_PROTECTED=feeds/asana.org", "ORG_EDIT_WAIT=25", "bash"], "it waits its turn behind a dispatcher pass");
 		calls.push(argv.slice(5));
 		return "ok\n";
 	});
-	const file = join(config.org.root, "work/demo/demo.org");
+	const file = join(config.org.root, "projects/demo/demo.org");
 	await edits.apply(task(), { action: "state", state: "DONE" }, "r1");
 	await edits.apply(task(), { action: "assign", agent: "claude", host: "cog" }, "r2");
 	await edits.apply(task({ sessions: ["herdr:kit/claude:abc@t1"] }), { action: "reply", text: " Always kit. ", resume: true, expect: "LOOK" }, "r3");
 	await edits.apply(task({ id: undefined, path: ["Parent"] }), { action: "schedule", when: "fri 9:00" }, "r4");
 	assert.deepEqual(await edits.apply(task({ revision: "a".repeat(64) }), { action: "title", title: " Hand it off " }, "r5"), { text: "ok\n", key: "id:t1" });
-	assert.deepEqual(await edits.apply(task({ id: undefined, path: ["P"], revision: "b".repeat(64) }), { action: "title", title: "New" }, "r6"), { text: "ok\n", key: "work/demo/demo.org::*P/New" }, "a rename moves an outline key");
+	assert.deepEqual(await edits.apply(task({ id: undefined, path: ["P"], revision: "b".repeat(64) }), { action: "title", title: "New" }, "r6"), { text: "ok\n", key: "projects/demo/demo.org::*P/New" }, "a rename moves an outline key");
 	await edits.apply(task({ state: "TODO" }), { action: "assign", agent: "pi", when: "sat 9:00" }, "r7");
-	await edits.apply(task({ file: "asana.org", protected: true, state: "TODO" }), { action: "state", state: "DONE" }, "r8");
+	await edits.apply(task({ file: "feeds/asana.org", protected: true, state: "TODO" }), { action: "state", state: "DONE" }, "r8");
 	await edits.apply(task({ state: "AUTO", revision: "c".repeat(64) }), { action: "schedule", when: "2026-11-30 09:00" }, "r9");
 	await edits.apply(task({ state: "DONE" }), { action: "state", state: "PROG", undo: true }, "r10");
 	await edits.apply(task(), { action: "reply", text: "Biggs finished it.", close: true, expect: "LOOK" }, "r11");
@@ -44,10 +44,10 @@ test("each board edit is one org-edit call that names the task and expects the s
 	// Back and forward: the state the change left, and the task's revision as it is now for a tick put back.
 	await edits.apply(task({ state: "DONE" }), { action: "state", state: "LOOK", undo: true, expect: "DONE" }, "r16");
 	await edits.apply(task({ revision: "e".repeat(64) }), { action: "checkbox", line: 6, text: "Sticks", checked: false, revision: "d".repeat(64), undo: true }, "r17");
-	await edits.restore("work/demo/archive.org", "id:t1");
+	await edits.restore("projects/demo/archive.org", "id:t1");
 	await edits.apply(task({ state: "TODO" }), { action: "trash" }, "r18");
-	await edits.restore("work/demo/trash.org", "id:t1");
-	await edits.restore("work/demo/archive/2026-11.org", "id:t1");
+	await edits.restore("projects/demo/trash.org", "id:t1");
+	await edits.restore("projects/demo/archive/2026-11.org", "id:t1");
 	assert.deepEqual(calls, [
 		["todo", file, "id:t1", "DONE", "--expect", "LOOK"],
 		["todo", file, "id:t1", "AUTO", "--expect", "LOOK", "--request", "r2", "--host", "cog", "--agent", "claude", "--who", "Alex", "--note", "Handed to claude on cog from June's board."],
@@ -58,7 +58,7 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["update-task", file, "P / Hand off", JSON.stringify({ revision: "b".repeat(64), request: "r6", note: "Alex renamed it from June's board.", title: "New" })],
 		["schedule", file, "id:t1", "sat 9:00"],
 		["todo", file, "id:t1", "AUTO", "--expect", "TODO", "--request", "r7", "--host", "kit", "--agent", "pi", "--who", "Alex", "--note", "Handed to pi on kit from June's board."],
-		["todo", join(config.org.root, "asana.org"), "id:t1", "DONE", "--expect", "TODO", "--protected"],
+		["todo", join(config.org.root, "feeds/asana.org"), "id:t1", "DONE", "--expect", "TODO", "--protected"],
 		["reschedule-task", file, "id:t1", "2026-11-30 09:00", JSON.stringify({ revision: "c".repeat(64), request: "r9", note: "Moved from June's board.", who: "Alex" })],
 		["todo", file, "id:t1", "PROG", "--expect", "DONE"],
 		["reply", file, "id:t1", JSON.stringify({ who: "Alex", text: "Biggs finished it.", expect: "LOOK" })],
@@ -69,10 +69,10 @@ test("each board edit is one org-edit call that names the task and expects the s
 		["archive", file, "id:t1"],
 		["todo", file, "id:t1", "LOOK", "--expect", "DONE"],
 		["checkbox", file, "id:t1", JSON.stringify({ revision: "e".repeat(64), line: 6, text: "Sticks", checked: false })],
-		["restore", join(config.org.root, "work/demo/archive.org"), "id:t1"],
+		["restore", join(config.org.root, "projects/demo/archive.org"), "id:t1"],
 		["trash", file, "id:t1"],
-		["restore", join(config.org.root, "work/demo/trash.org"), "id:t1"],
-		["restore", join(config.org.root, "work/demo/archive/2026-11.org"), "id:t1"],
+		["restore", join(config.org.root, "projects/demo/trash.org"), "id:t1"],
+		["restore", join(config.org.root, "projects/demo/archive/2026-11.org"), "id:t1"],
 	]);
 	assert.equal(headingOf(task({ id: undefined, path: ["A", "B"] })), "A / B / Hand off");
 	const refused: [TaskEdit, Partial<Task>, RegExp][] = [
@@ -81,10 +81,10 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "state", state: "" }, { state: "PROG" }, /PROG does not go to no state/],
 		[{ action: "state", state: "LOOK", undo: true, expect: "DONE" }, { state: "PROG" }, /It is PROG now, so it is left as it is/],
 		[{ action: "state", state: "DONE", undo: true, expect: "NONE" }, { state: "TODO" }, /It is TODO now, so it is left as it is/],
-		[{ action: "state", state: "" }, { state: "TODO", protected: true, file: "asana.org" }, /only TODO or DONE/],
+		[{ action: "state", state: "" }, { state: "TODO", protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "checkbox", line: 0, text: "x", checked: true, revision: "d".repeat(64) }, {}, /A tick needs/],
 		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "stale" }, {}, /A tick needs/],
-		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "d".repeat(64) }, { protected: true, file: "asana.org" }, /only TODO or DONE/],
+		[{ action: "checkbox", line: 3, text: "x", checked: true, revision: "d".repeat(64) }, { protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "assign", agent: "codex" }, {}, /Agent must be one of/],
 		[{ action: "assign", agent: "pi", host: "lux" }, {}, /Host must be one of/],
 		[{ action: "assign", agent: "pi" }, { state: "PROG" }, /Only a TODO, LOOK or HOLD/],
@@ -95,8 +95,8 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "nope" } as never, {}, /Unknown edit/],
 		[{ action: "title", title: "two\nlines" }, { revision: "a".repeat(64) }, /one line/],
 		[{ action: "title", title: "Fine" }, {}, /no revision/],
-		[{ action: "state", state: "HOLD" }, { protected: true, file: "asana.org" }, /only TODO or DONE/],
-		[{ action: "reply", text: "Hi" }, { protected: true, file: "asana.org" }, /only TODO or DONE/],
+		[{ action: "state", state: "HOLD" }, { protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
+		[{ action: "reply", text: "Hi" }, { protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 		[{ action: "assign", agent: "pi", when: "x".repeat(61) }, {}, /Give a date/],
 		[{ action: "reply", text: "Back to you", resume: true, expect: "PROG" }, { state: "PROG" }, /Only a TODO, LOOK or HOLD/],
 		// Resume and close only from the state the page showed: none given, or not the state the board now has.
@@ -113,13 +113,13 @@ test("each board edit is one org-edit call that names the task and expects the s
 		[{ action: "reply", text: "x", close: true, resume: true }, {}, /resumes the task or closes it/],
 		[{ action: "reply", text: "x", close: true, expect: "DONE" }, { state: "DONE" }, /DONE does not go to DONE/],
 		[{ action: "archive" }, { state: "LOOK" }, /Only a DONE task is archived/],
-		[{ action: "archive" }, { state: "DONE", protected: true, file: "asana.org" }, /only TODO or DONE/],
+		[{ action: "archive" }, { state: "DONE", protected: true, file: "feeds/asana.org" }, /only TODO or DONE/],
 	];
 	for (const [edit, extra, error] of refused) await assert.rejects(edits.apply(task(extra), edit, "r"), error);
-	await assert.rejects(edits.restore("work/demo/demo.org", "id:t1"), /an archive.org, archive\/YYYY-MM.org or trash.org under the Org root/);
+	await assert.rejects(edits.restore("projects/demo/demo.org", "id:t1"), /an archive.org, archive\/YYYY-MM.org or trash.org under the Org root/);
 	await assert.rejects(edits.restore("../elsewhere/archive.org", "id:t1"), /under the Org root/);
-	await assert.rejects(edits.restore("work/demo/archive/notes.org", "id:t1"), /under the Org root/);
-	await assert.rejects(edits.restore("work/demo/archive.org", "a\nb"), /needs the task's heading/);
+	await assert.rejects(edits.restore("projects/demo/archive/notes.org", "id:t1"), /under the Org root/);
+	await assert.rejects(edits.restore("projects/demo/archive.org", "a\nb"), /needs the task's heading/);
 	assert.equal(calls.length, 24, "a refused edit runs nothing; undoing PROG to DONE goes back");
 });
 
@@ -167,7 +167,7 @@ test("a reply that saved but could not resume or close says so, and a heading's 
 	// A heading without an ID gains one from its files (org-edit prints it), or from a resume (its JSON).
 	const printed: string[] = [];
 	const ids = new TaskEdits(config, async (argv) => { const args = argv.slice(5); printed.push(args[2]!); return args[0] === "reply" ? "* LOOK Hand off\nid:9f0e-new\n" : `{"id":"9f0e-new","title":"Hand off","host":"kit","depends":[],"written":true}\n`; });
-	const bare = task({ id: undefined, key: "work/demo/demo.org::*Hand off" });
+	const bare = task({ id: undefined, key: "projects/demo/demo.org::*Hand off" });
 	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }] }, "r4")).key, "id:9f0e-new");
 	assert.equal((await ids.apply(bare, { action: "reply", text: "x", files: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }], resume: true, expect: "LOOK" }, "r5")).key, "id:9f0e-new");
 	assert.deepEqual(printed.slice(1), ["Hand off", "id:9f0e-new"], "the resume after it names the heading by its new ID");
@@ -184,16 +184,16 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
-	await mkdir(join(root, "work", "demo"), { recursive: true });
+	await mkdir(join(root, "projects", "demo"), { recursive: true });
 	await mkdir(join(tmp.dir, "run"));
-	const file = join(root, "work", "demo", "demo.org");
+	const file = join(root, "projects", "demo", "demo.org");
 	await writeFile(file, "#+TITLE: Demo\n\n* LOOK Hand off\n:PROPERTIES:\n:ID: 5b0c6c4e-1111-4222-8333-444455556666\n:HOST: kit\n:AGENT: pi\n:REVIEW: agent\n:ASKED: [2026-11-21 Sat 01:00]\n:END:\nBody.\n\n** Dialog\n- Agent [2026-11-18 Wed 15:40]: Kit or cog?\n\n* TODO Plain\n\n* TODO Rename me\n:PROPERTIES:\n:ID: 6c1d7d5f-2222-4333-8444-555566667777\n:END:\n");
 	// Its own lock, state and Org root, never the live dispatcher's.
-	const env = { ...process.env, HC_TERMINAL_ID: undefined, HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_ROOT: join(root, "work"), ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" };
+	const env = { ...process.env, HC_TERMINAL_ID: undefined, HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_ROOT: root, ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" };
 	const run = (argv: readonly string[], timeoutMs: number) => runProcess(["env", "-u", "HC_TERMINAL_ID", "-u", "CLAUDECODE", "-u", "PI_SESSION_ID", ...Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`), ...argv], timeoutMs);
-	const config = testConfig(tmp.dir, { org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] } });
+	const config = testConfig(tmp.dir, { org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "areas/people.org") }, dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] } });
 	const edits = new TaskEdits(config, run);
-	const handOff = task({ id: "5b0c6c4e-1111-4222-8333-444455556666", file: "work/demo/demo.org", host: "kit", agent: "pi" });
+	const handOff = task({ id: "5b0c6c4e-1111-4222-8333-444455556666", file: "projects/demo/demo.org", host: "kit", agent: "pi" });
 	await edits.apply(handOff, { action: "reply", text: "Always kit.\nCog only launches what kit hands it.", resume: true, expect: "LOOK" }, "board:r1");
 	let text = await readFile(file, "utf8");
 	assert.match(text, /^\* AUTO Hand off/m, "reply and resume sets AUTO");
@@ -203,7 +203,7 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	assert.doesNotMatch(text, /:DEPLOY:|June \[/);
 	assert.doesNotMatch(text, /:ASKED:/, "leaving LOOK answers the question");
 	await assert.rejects(edits.apply(handOff, { action: "state", state: "HOLD" }, "r2"), /expected LOOK, found AUTO/, "the board's stale state is refused");
-	const plain = task({ id: undefined, title: "Plain", state: "TODO", file: "work/demo/demo.org" });
+	const plain = task({ id: undefined, title: "Plain", state: "TODO", file: "projects/demo/demo.org" });
 	await edits.apply(plain, { action: "schedule", when: "2026-11-28 09:30" }, "r3");
 	await edits.apply(plain, { action: "state", state: "PROG" }, "r4");
 	text = await readFile(file, "utf8");
@@ -223,9 +223,9 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	await assert.rejects(edits.apply(running, { action: "title", title: "No" }, "board:r8"), /never running work/);
 	await assert.rejects(edits.apply(exported, { action: "title", title: "Again" }, "board:r6"), /revision changed/, "a stale revision is refused");
 	// A plain heading and back, and a tick at the revision the page read (Org.page), through the real org-edit.
-	const boxed = join(root, "work", "demo", "boxes.org");
+	const boxed = join(root, "projects", "demo", "boxes.org");
 	await writeFile(boxed, "* Reading list\nSCHEDULED: <2026-12-09 Wed>\n:PROPERTIES:\n:ID: 7d2e8e60-3333-4444-8555-666677778888\n:END:\n** Checklist [0/2]\n- [ ] One\n- [ ] Two\n* TODO After\n");
-	const reading = task({ id: "7d2e8e60-3333-4444-8555-666677778888", file: "work/demo/boxes.org", state: undefined, title: "Reading list" });
+	const reading = task({ id: "7d2e8e60-3333-4444-8555-666677778888", file: "projects/demo/boxes.org", state: undefined, title: "Reading list" });
 	await edits.apply(reading, { action: "state", state: "TODO" }, "r9");
 	assert.match(await readFile(boxed, "utf8"), /^\* TODO Reading list\nSCHEDULED: <2026-12-09 Wed>$/m);
 	await edits.apply({ ...reading, state: "TODO" }, { action: "state", state: "" }, "r10");
@@ -234,19 +234,23 @@ test("through this checkout's org-edit, a board edits a task, refuses a stale st
 	// A plain JavaScript module without types, shared with QML and the phone.
 	const heading = "../desktop/heading.mjs";
 	const { readHeading } = await import(heading);
-	const read = await new Org(root).page("work/demo/boxes.org", "id:7d2e8e60-3333-4444-8555-666677778888");
+	const read = await new Org(root).page("projects/demo/boxes.org", "id:7d2e8e60-3333-4444-8555-666677778888");
 	const item = readHeading(read.text).sections[0].blocks[0].items[1];
 	await edits.apply(reading, { action: "checkbox", line: item.line, text: item.text, checked: true, revision: read.revision }, "r11");
 	assert.match(await readFile(boxed, "utf8"), /^\*\* Checklist \[1\/2\]\n- \[ \] One\n- \[X\] Two$/m, "the item the page drew is ticked and its cookie counts it");
 	await assert.rejects(edits.apply(reading, { action: "checkbox", line: item.line, text: item.text, checked: false, revision: read.revision }, "r12"), /revision changed/, "a page read before the tick is refused");
 	// A protected file takes the user's TODO or DONE and nothing else; org-edit refuses any other write to it.
-	const asana = join(root, "asana.org");
+	const asana = join(root, "feeds/asana.org");
+	await mkdir(join(root, "feeds"), { recursive: true });
 	await writeFile(asana, "* TODO Mirrored task\n:PROPERTIES:\n:ID: asana-1\n:ASANA_COMPLETED: false\n:END:\n");
-	const mirrored = task({ id: "asana-1", key: "id:asana-1", file: "asana.org", title: "Mirrored task", state: "TODO", protected: true });
+	const mirrored = task({ id: "asana-1", key: "id:asana-1", file: "feeds/asana.org", title: "Mirrored task", state: "TODO", protected: true });
 	await edits.apply(mirrored, { action: "state", state: "DONE" }, "board:r8");
 	assert.match(await readFile(asana, "utf8"), /^\* DONE Mirrored task\nCLOSED: \[/m);
 	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", asana, "id:asana-1", "TODO"], 60_000), /rebuilt by another program/, "without --protected, org-edit refuses");
 	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", asana, "id:asana-1", "HOLD", "--protected"], 60_000), /only TODO or DONE/);
+	const fresha = join(root, "feeds/fresha.org");
+	await writeFile(fresha, "* TODO Appointment\n");
+	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", fresha, "Appointment", "DONE"], 60_000), /generated by another program/, "nothing else in feeds/ is edited");
 	await assert.rejects(run(["bash", join(import.meta.dirname, "../org/edit/org-edit"), "todo", file, "id:6c1d7d5f-2222-4333-8444-555566667777", "DONE", "--protected"], 60_000), /not a protected file/);
 });
 
@@ -255,20 +259,20 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
 	const repo = join(tmp.dir, "repo");
-	await mkdir(join(root, "work", "demo"), { recursive: true });
+	await mkdir(join(root, "projects", "demo"), { recursive: true });
 	await mkdir(join(tmp.dir, "run"));
 	await mkdir(repo);
-	const file = join(root, "work", "demo", "demo.org");
+	const file = join(root, "projects", "demo", "demo.org");
 	await writeFile(file, `* LOOK Hand off\n:PROPERTIES:\n:ID: 5b0c6c4e-1111-4222-8333-444455556666\n:HOST: kit\n:AGENT: pi\n:DIR: ${repo}\n:END:\n** Dialog\n- Agent [2026-11-18 Wed 15:40]: Look?\n`);
-	const env = { ...process.env, HC_TERMINAL_ID: undefined, HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_ROOT: join(root, "work"), ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" };
+	const env = { ...process.env, HC_TERMINAL_ID: undefined, HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_HOST: "kit", ORG_DISPATCH_ROOT: root, ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), TZDIR: process.env.TZDIR ?? "/etc/zoneinfo" };
 	const run = (argv: readonly string[], timeoutMs: number) => runProcess(["env", "-u", "HC_TERMINAL_ID", "-u", "CLAUDECODE", "-u", "PI_SESSION_ID", ...Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`), ...argv], timeoutMs);
-	const config = testConfig(tmp.dir, { org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } });
+	const config = testConfig(tmp.dir, { org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "areas/people.org") }, dispatch: { hosts: ["kit"], host: "kit", agent: "pi", agents: ["pi"] } });
 	const data = join(tmp.dir, "data");
 	const edits = new TaskEdits(config, run, undefined, data);
-	const handOff = task({ id: "5b0c6c4e-1111-4222-8333-444455556666", file: "work/demo/demo.org", host: "kit", agent: "pi" });
+	const handOff = task({ id: "5b0c6c4e-1111-4222-8333-444455556666", file: "projects/demo/demo.org", host: "kit", agent: "pi" });
 	const shot = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 	await edits.apply(handOff, { action: "reply", text: "This one.", files: [{ name: "../screen shot.png", mimeType: "image/png", data: shot.toString("base64") }] }, "board:a1");
-	const folder = join(root, "work", "demo", "data", "5b", "0c6c4e-1111-4222-8333-444455556666");
+	const folder = join(root, "projects", "demo", "data", "5b", "0c6c4e-1111-4222-8333-444455556666");
 	assert.deepEqual(await readFile(join(folder, "screen shot.png")), shot, "the file's bytes, under its safe name, in the heading's folder");
 	const text = await readFile(file, "utf8");
 	assert.match(text, /^- Alex \[.+\]: This one\. Attached: \[\[file:data\/5b\/0c6c4e-1111-4222-8333-444455556666\/screen shot\.png\]\[screen shot\.png\]\]$/m);
@@ -278,7 +282,7 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	// Refused (a stale state for a resume here): no file, no entry, and nothing staged is left.
 	const before = await readFile(file, "utf8");
 	await assert.rejects(edits.apply({ ...handOff, state: "PROG" }, { action: "reply", text: "x", resume: true, expect: "PROG", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a2"), /Only a TODO, LOOK or HOLD/);
-	await assert.rejects(edits.apply({ ...handOff, file: "work/demo/gone.org" }, { action: "reply", text: "x", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a3"));
+	await assert.rejects(edits.apply({ ...handOff, file: "projects/demo/gone.org" }, { action: "reply", text: "x", files: [{ name: "late.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a3"));
 	assert.equal(await readFile(file, "utf8"), before);
 	assert.deepEqual((await readdir(folder)).sort(), ["screen shot.png"]);
 	assert.deepEqual(await readdir(join(data, "attach-staging")), []);
@@ -312,7 +316,7 @@ test("through this checkout's org-edit, a reply's files go to the heading's fold
 	assert.deepEqual(await readdir(join(data, "attach-staging")), []);
 	// A heading without an ID gets one for its files, and the answer's key is that ID's.
 	await writeFile(file, `${after}* TODO Loose end\n`);
-	const loose = task({ id: undefined, key: "work/demo/demo.org::*Loose end", title: "Loose end", state: "TODO", file: "work/demo/demo.org" });
+	const loose = task({ id: undefined, key: "projects/demo/demo.org::*Loose end", title: "Loose end", state: "TODO", file: "projects/demo/demo.org" });
 	const done = await edits.apply(loose, { action: "reply", text: "", files: [{ name: "note.txt", mimeType: "text/plain", data: "eA==" }] }, "board:a6");
 	const id = /^\* TODO Loose end\n:PROPERTIES:\n:ID: +(\S+)$/m.exec(await readFile(file, "utf8"))?.[1];
 	assert.ok(id, "it has an ID now");
@@ -594,7 +598,7 @@ test("TaskEdits.create writes a direct task, implies AUTO when assigned, and ref
 	await writeFile(join(data, "clankers", "pax", "CARD.org"), "* Pax\n:PROPERTIES:\n:HOST: cog\n:HARNESS: claude\n:END:\n");
 	const calls: string[][] = [];
 	const config = testConfig(tmp.dir, {
-		org: { root: join(tmp.dir, "org"), agendaFiles: join(tmp.dir, "agenda-files"), people: join(tmp.dir, "org/people.org"), protected: ["asana.org"] },
+		org: { root: join(tmp.dir, "org"), agendaFiles: join(tmp.dir, "agenda-files"), people: join(tmp.dir, "org/areas/people.org"), protected: ["feeds/asana.org"] },
 		dispatch: { hosts: ["kit", "cog"], host: "kit", agent: "pi", agents: ["pi", "claude"] },
 	});
 	const edits = new TaskEdits(config, async (argv) => {
@@ -610,11 +614,11 @@ test("TaskEdits.create writes a direct task, implies AUTO when assigned, and ref
 	assert.deepEqual(JSON.parse(calls[0]![2]!), { title: "Buy coffee", state: "TODO", request: "board:req-1", scheduled: "2026-12-22 09:00" });
 
 	// Assigning a clanker implies AUTO and resolves its card's host automatically.
-	const res2 = await edits.create({ file: "work/suderman/june/june.org", title: "Fix scroll", state: "TODO", agent: "pax" }, "board:req-2");
+	const res2 = await edits.create({ file: "projects/june/june.org", title: "Fix scroll", state: "TODO", agent: "pax" }, "board:req-2");
 	assert.equal(res2.state, "AUTO");
 	assert.deepEqual(JSON.parse(calls[1]![2]!), { title: "Fix scroll", state: "AUTO", request: "board:req-2", agent: "pax", host: "cog" });
 
-	await assert.rejects(edits.create({ file: "asana.org", title: "Blocked" }, "r"), /rebuilt by another program/);
+	await assert.rejects(edits.create({ file: "feeds/asana.org", title: "Blocked" }, "r"), /rebuilt by another program/);
 	await assert.rejects(edits.create({ file: "../escape.org", title: "Bad" }, "r"), /writable \.org/);
 	await assert.rejects(edits.create({ file: "todo.org", title: "  " }, "r"), /one line/);
 	await assert.rejects(edits.create({ file: "todo.org", title: "No agent", state: "AUTO" }, "r"), /Assign a clanker or harness/);

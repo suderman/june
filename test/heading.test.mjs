@@ -334,17 +334,17 @@ test("a picked day keeps the stamp's range, repeater and cookies while the edit 
 });
 
 test("a relative file: link starts from its heading's Org file folder, so a reply's attachment opens on both clients", () => {
-	const dir = "~/org/work/demo";
-	assert.equal(fromHeadingFile("file:data/11/1/a b.png", dir), "file:~/org/work/demo/data/11/1/a b.png");
-	assert.equal(fromHeadingFile("file:./notes.txt", dir), "file:~/org/work/demo/notes.txt");
-	assert.equal(fromHeadingFile("file:../b.org", dir), "file:~/org/work/b.org");
+	const dir = "~/org/projects/demo";
+	assert.equal(fromHeadingFile("file:data/11/1/a b.png", dir), "file:~/org/projects/demo/data/11/1/a b.png");
+	assert.equal(fromHeadingFile("file:./notes.txt", dir), "file:~/org/projects/demo/notes.txt");
+	assert.equal(fromHeadingFile("file:../b.org", dir), "file:~/org/projects/b.org");
 	assert.equal(fromHeadingFile("file:../../../../x", "~/a"), "file:~/../../../x", "never above ~ by popping it; the rest stays for the opener to refuse");
 	for (const kept of ["file:/etc/hosts", "file:~/org/x.org", "https://x.y/data/a", "id:abc", "file:"]) assert.equal(fromHeadingFile(kept, dir), kept);
 	assert.equal(fromHeadingFile("file:data/a", ""), "file:data/a", "with no folder it is left as written");
 	const text = "* LOOK Hand off\nSee [[file:notes/a.txt][a]].\n** Scope\nAlso [[file:../b.org][b]].\n** Notes\nNone.\n";
 	const said = text.replace("* LOOK Hand off\n", "* LOOK Hand off\n:LOGBOOK:\n- Jon [2026-12-06 Sun 10:00]: Here. Attached: [[file:data/11/1/a b.png][a b.png]]\n:END:\n");
 	const targets = (page) => JSON.stringify(page).match(/"target":"[^"]*"/g);
-	assert.deepEqual(targets(taskPage(said, "Jon", [], "2026-12-06", dir)), ['"target":"file:~/org/work/demo/notes/a.txt"', '"target":"file:~/org/work/b.org"', '"target":"file:~/org/work/demo/data/11/1/a b.png"', '"target":"file:~/org/work/demo/data/11/1/a b.png"']);
+	assert.deepEqual(targets(taskPage(said, "Jon", [], "2026-12-06", dir)), ['"target":"file:~/org/projects/demo/notes/a.txt"', '"target":"file:~/org/projects/b.org"', '"target":"file:~/org/projects/demo/data/11/1/a b.png"', '"target":"file:~/org/projects/demo/data/11/1/a b.png"']);
 	assert.deepEqual(targets(taskPage(said, "Jon", [], "2026-12-06")), ['"target":"file:notes/a.txt"', '"target":"file:../b.org"', '"target":"file:data/11/1/a b.png"', '"target":"file:data/11/1/a b.png"'], "the Org text itself is unchanged");
 });
 
@@ -381,11 +381,11 @@ test("media a message or a desk paragraph names: Org and Markdown links, bare pa
 	const Board = await import("../desktop/board.mjs");
 	const Heading = await import("../desktop/heading.mjs");
 	const text = "see [[file:shots/a.png][the shot]], /home/jon/clip.mp4, ~/org/b.pdf. [c](/tmp/c.ogg) and ![](rel.png), https://x.com/y.png, [[file:notes.org]] and [[file:a.png::2]]";
-	assert.deepEqual(Board.mediaRefs(text, "~/org/work/p").map((r) => [r.path, r.kind]), [
-		["~/org/work/p/shots/a.png", "picture"],
-		["~/org/work/p/a.png", "picture"],
+	assert.deepEqual(Board.mediaRefs(text, "~/org/projects/p").map((r) => [r.path, r.kind]), [
+		["~/org/projects/p/shots/a.png", "picture"],
+		["~/org/projects/p/a.png", "picture"],
 		["/tmp/c.ogg", "audio"],
-		["~/org/work/p/rel.png", "picture"],
+		["~/org/projects/p/rel.png", "picture"],
 		["/home/jon/clip.mp4", "video"],
 		["~/org/b.pdf", "pdf"],
 	]);
@@ -395,8 +395,8 @@ test("media a message or a desk paragraph names: Org and Markdown links, bare pa
 	assert.equal(Board.mediaUrl("https://june.bot/media/K/", "", "/a.png"), "https://june.bot/media/K/any/%2Fa.png", "no host: wherever it is");
 	assert.equal(Board.mediaUrl("", "cog", "/a.png"), "", "no base yet");
 	assert.equal(Heading.fromHeadingFile("file:x.png", "~/org/w"), "file:~/org/w/x.png", "still read from heading.mjs");
-	const page = Heading.taskPage("* PROG Task\nThe result: [[file:out/r.png]]\n- the clip /tmp/c.mp4\n", "Jon", [], "2026-12-14", "~/org/work/p");
-	assert.deepEqual(page.body[0].media.map((r) => r.path), ["~/org/work/p/out/r.png"]);
+	const page = Heading.taskPage("* PROG Task\nThe result: [[file:out/r.png]]\n- the clip /tmp/c.mp4\n", "Jon", [], "2026-12-14", "~/org/projects/p");
+	assert.deepEqual(page.body[0].media.map((r) => r.path), ["~/org/projects/p/out/r.png"]);
 	assert.deepEqual(page.body[1].items[0].media.map((r) => r.kind), ["video"]);
 	const rows = Board.threadRows({ items: [{ kind: "you", text: "show me", at: 1 }, { kind: "said", text: "Here: /home/jon/org/x.png", final: true, at: 2 }] }, 3, 40).rows;
 	assert.deepEqual(rows.map((r) => r.media.map((m) => m.path)), [[], ["/home/jon/org/x.png"]]);

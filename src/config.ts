@@ -58,7 +58,7 @@ export type Config = {
 		readonly people: string;
 		/** Files under the root that another program rebuilds, such as the Asana mirror: June's boards may set a heading
 		 * there to TODO or DONE (which the mirror may sync back) and edit nothing else, and agents may not edit them.
-		 * asana.org without it; see protectedFiles. */
+		 * feeds/asana.org without it; see protectedFiles. */
 		readonly protected?: readonly string[];
 	};
 	/**
@@ -212,7 +212,7 @@ const DEFAULTS = {
 	envFiles: [] as string[],
 	contextCap: 200_000,
 	skillDirs: [] as string[],
-	org: { root: "~/org", agendaFiles: "~/.local/state/org-dispatch/agenda-files", people: "~/org/people.org", protected: ["asana.org"] as string[] },
+	org: { root: "~/org", agendaFiles: "~/.local/state/org-dispatch/agenda-files", people: "~/org/areas/people.org", protected: ["feeds/asana.org"] as string[] },
 	herdr: { hosts: {}, allowPrompt: true },
 	rhythm: { wake: "05:00", quiet: "22:00", sleep: "01:00" },
 	reminders: { dateOnly: "09:00" as string | null },
@@ -268,14 +268,14 @@ export function topologyOf(raw: unknown): Topology {
 /** The Home Manager value or shell override keeps its existing precedence. */
 export const daemonHost = (env: NodeJS.ProcessEnv = process.env, topology?: Topology) => env.JUNE_DAEMON_HOST?.trim() || topology?.daemonHost;
 
-/** A config's protected files, asana.org when it names none. */
-export const PROTECTED_DEFAULT: readonly string[] = ["asana.org"];
+/** A config's protected files, feeds/asana.org when it names none. */
+export const PROTECTED_DEFAULT: readonly string[] = ["feeds/asana.org"];
 export const protectedOf = (org: Config["org"]): readonly string[] => org.protected ?? PROTECTED_DEFAULT;
 
 /** org.protected: paths relative to the Org root, one line each. */
 function protectedFiles(value: unknown): string[] {
 	if (!Array.isArray(value) || value.some((f) => typeof f !== "string" || f.trim() === "" || f.startsWith("/") || f.includes("..") || /[\n:]/.test(f))) {
-		throw new Error("org.protected must list files relative to org.root, such as \"asana.org\"");
+		throw new Error("org.protected must list files relative to org.root, such as \"feeds/asana.org\"");
 	}
 	return value.map((f: string) => f.trim());
 }

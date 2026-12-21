@@ -11,7 +11,7 @@ test("only web pages and stamped herdr sessions are links a click opens", () => 
 	assert.equal(linkKind("http://kit:8080/"), "web");
 	assert.equal(linkKind(herdr), "herdr");
 	assert.equal(linkKind("herdr:kit/pi:01a1b773-ab2d-7241-b463-6da5ad4d8827"), "herdr", "the pane is optional");
-	assert.equal(linkKind("file:~/org/work/x/x.org::*A heading"), "file");
+	assert.equal(linkKind("file:~/org/projects/x/x.org::*A heading"), "file");
 	assert.equal(linkKind("file:/home/jon/src/suderman/june/README.org"), "file");
 	assert.equal(linkKind("june:at/38039"), "moment");
 	assert.equal(linkKind("id:8b1a82ab-1ca7-5d45-a170-d77c27035337"), "id", "an Org heading by its ID");
@@ -35,7 +35,7 @@ test("June's links become anchors, in Markdown or Org form, and anything else ke
 	assert.equal(markup("[[june:at/38039][Tuesday, about the boat]]"), '<a href="june:at/38039">Tuesday, about the boat</a>', "a moment in June's history");
 	assert.equal(markup("[[file:~/org/todo.org::*Call the dentist][the dentist]]"), '<a href="file:~/org/todo.org::*Call the dentist">the dentist</a>', "Org's form lets a heading have spaces");
 	assert.equal(markup("[[notmuch:id:abc@mail.gmail.com][December 11 reply]]"), '<a href="notmuch:id:abc@mail.gmail.com">December 11 reply</a>', "notmuch links become anchors");
-	assert.equal(markup("here's the [clipboard task](file:~/org/work/suderman/june/june.org::*Prefer Jon's approved June clipboard art)."), `here's the <a href="file:~/org/work/suderman/june/june.org::*Prefer Jon's approved June clipboard art">clipboard task</a>.`, "June writes file links in Markdown's form too, spaces and all");
+	assert.equal(markup("here's the [clipboard task](file:~/org/projects/june/june.org::*Prefer Jon's approved June clipboard art)."), `here's the <a href="file:~/org/projects/june/june.org::*Prefer Jon's approved June clipboard art">clipboard task</a>.`, "June writes file links in Markdown's form too, spaces and all");
 	assert.equal(markup("[secrets](ftp://example.com/x)"), "secrets");
 	assert.equal(markup('[x](https://a.b/"onclick=)'), "x", "a quote cannot break out of the attribute");
 	assert.equal(markup("**bold** and [it](https://a.b/**c**)"), '<span style="font-weight:800">bold</span> and <a href="https://a.b/**c**">it</a>');
@@ -81,11 +81,11 @@ test("markup of no words is nothing, not an error", () => {
 test("a file link to an Org heading the boards know names that task, so it opens as a sheet", async () => {
 	const { taskKeyOfLink } = await import("../desktop/strip.mjs");
 	const tasks = {
-		"id:aaaa": { file: "work/suderman/june/june.org", title: "Finish the desktop's embedded terminal", path: [] },
+		"id:aaaa": { file: "projects/june/june.org", title: "Finish the desktop's embedded terminal", path: [] },
 		"life/home.org::*Garage/Fix the door": { file: "life/home.org", title: "Fix the door", path: ["Garage"] },
 	};
-	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::*Finish the desktop's embedded terminal", tasks), "id:aaaa");
-	assert.equal(taskKeyOfLink("file:/home/jon/org/work/suderman/june/june.org::*PROG Finish the desktop's embedded terminal :kit:", tasks), "id:aaaa", "keyword and tags ignored");
+	assert.equal(taskKeyOfLink("file:~/org/projects/june/june.org::*Finish the desktop's embedded terminal", tasks), "id:aaaa");
+	assert.equal(taskKeyOfLink("file:/home/jon/org/projects/june/june.org::*PROG Finish the desktop's embedded terminal :kit:", tasks), "id:aaaa", "keyword and tags ignored");
 	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Garage/Fix the door", tasks), "life/home.org::*Garage/Fix the door");
 	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Fix the door", tasks), "life/home.org::*Garage/Fix the door");
 	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Paint the fence", tasks), "", "not a task the boards know");
@@ -93,9 +93,9 @@ test("a file link to an Org heading the boards know names that task, so it opens
 	assert.equal(taskKeyOfLink("file:~/src/suderman/june/README.org::*Install", tasks), "", "outside ~/org");
 	assert.equal(taskKeyOfLink("file:~/org/life/home.org::*Fix the door", null), "");
 	tasks["id:aaaa"].line = 42;
-	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::42", tasks), "id:aaaa", "a line, as taskLink writes it");
-	assert.equal(taskKeyOfLink("file:~/org/work/suderman/june/june.org::43", tasks), "");
-	tasks["id:8b1a82ab-1ca7-5d45-a170-d77c27035337"] = { file: "work/suderman/june/june.org", title: "Review round 2", id: "8b1a82ab-1ca7-5d45-a170-d77c27035337" };
+	assert.equal(taskKeyOfLink("file:~/org/projects/june/june.org::42", tasks), "id:aaaa", "a line, as taskLink writes it");
+	assert.equal(taskKeyOfLink("file:~/org/projects/june/june.org::43", tasks), "");
+	tasks["id:8b1a82ab-1ca7-5d45-a170-d77c27035337"] = { file: "projects/june/june.org", title: "Review round 2", id: "8b1a82ab-1ca7-5d45-a170-d77c27035337" };
 	assert.equal(taskKeyOfLink("id:8b1a82ab-1ca7-5d45-a170-d77c27035337", tasks), "id:8b1a82ab-1ca7-5d45-a170-d77c27035337", "an id: link names the task with that ID");
 	assert.equal(taskKeyOfLink("id:00000000-1ca7-5d45-a170-d77c27035337", tasks), "", "an ID the boards do not know");
 });

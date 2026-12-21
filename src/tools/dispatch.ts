@@ -197,14 +197,14 @@ export function improveBody(complaint: string, gap: string, since: Date, host: s
 }
 
 /**
- * An agenda Org file June may write: never asana.org (rebuilt from Asana), the inbox, archives, the trash, or a file with a
- * Syncthing conflict copy beside it, and only files on the agenda, where the dispatcher and the user's phone see them.
+ * An agenda Org file June may write: never asana.org (rebuilt from Asana) or anything else in feeds/, the inbox, archives,
+ * the trash, or a file with a Syncthing conflict copy beside it, and only files on the agenda, where the dispatcher and the user's phone see them.
  */
 export async function writable(org: Org, config: Config, file: string): Promise<string> {
 	const path = await org.file(file);
 	const name = basename(path);
 	const rel = org.rel(path);
-	if (name === "asana.org" || name === "inbox.org" || name === "archive.org" || name === "trash.org" || /(^|\/)archive\//.test(rel) || name.includes(".sync-conflict-"))
+	if (name === "asana.org" || name === "inbox.org" || name === "archive.org" || name === "trash.org" || rel.startsWith("feeds/") || /(^|\/)archive\//.test(rel) || name.includes(".sync-conflict-"))
 		throw new Error(`June does not write ${rel}`);
 	const siblings = await readdir(dirname(path));
 	if (siblings.some((f) => f.startsWith(name.replace(/\.org$/, ".sync-conflict-"))))
@@ -217,7 +217,6 @@ export async function writable(org: Org, config: Config, file: string): Promise<
 }
 
 export type ProjectRequest = {
-	domain: string;
 	project: string;
 	title: string;
 	github?: string;
@@ -848,9 +847,8 @@ export function createDispatchExtension(
 		tools: [
 			defineTool({
 				name: "org_create_project",
-				description: "Create ~/org/work/<domain>/<project>/<project>.org with a title, category, and optional repository links, then confirm dispatcher agenda discovery. First use org_projects and search for an existing project. Honor a destination the user names. Otherwise GitHub owner/repo guides domain/project for a new repo project; unmatched work and clear one-offs go under domain june with a short descriptive project name. Never overwrite an existing record. This tool queues no work; use org_queue_task afterward. If it cannot confirm agenda discovery, tell the user why and ask how to proceed rather than filing the task elsewhere.",
+				description: "Create ~/org/projects/<project>/<project>.org with a title, category, and optional repository links, then confirm dispatcher agenda discovery. Create a project only for work that spans sessions; file a small one-off as a task in ~/org/todo.org or the matching ~/org/areas file instead. First use org_projects and search for an existing project. Honor a destination the user names. Otherwise the GitHub repository name guides the project name for a new repo project. The name must not be archive or match an owner file directly under ~/org/projects. Never overwrite an existing record. This tool queues no work; use org_queue_task afterward. If it cannot confirm agenda discovery, tell the user why and ask how to proceed rather than filing the task elsewhere.",
 				parameters: obj({
-					domain: str({ description: "Existing logical domain, GitHub owner for a new repo project, or june for unmatched work and one-offs" }),
 					project: str({ description: "Short directory name; GitHub repository name when it fits" }),
 					title: str({ description: "Human-readable project title, one line" }),
 					github: opt(str({ description: "Repository this project actually concerns, as https://github.com/owner/repo without .git; omit or leave empty for unrelated one-offs" })),

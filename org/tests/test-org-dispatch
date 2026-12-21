@@ -423,11 +423,11 @@ check "herdr-link attaches to the labelled terminal" has "$calls" "^attach t-liv
 check "herdr-link starts nothing for a live session" lacks "$calls" "^run "
 
 # A closed dispatched session reopens in the space of the Org file that links it.
-mkdir -p "$HOME/.pi/agent/sessions/x" "$HOME/org/work/suderman/june"
+mkdir -p "$HOME/.pi/agent/sessions/x" "$HOME/org/projects/june"
 printf '{"type":"session","cwd":"/tmp"}\n{"type":"session_info","name":"auto · Fix the thing"}\n' \
   >"$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl"
 printf '* LOOK Fix the thing\n:SESSIONS:\n- [[herdr:kit/pi:%s@w1:p1][pi@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
-  >"$HOME/org/work/suderman/june/june.org"
+  >"$HOME/org/projects/june/june.org"
 calls=$(FAKE_TERMINALS=$june_space link pi)
 check "herdr-link reopens pi in its project's space, labelled and parentless" has "$calls" \
   "^run --json --bg --no-parent --cwd /tmp --label org.agent=pi --label org.session=$FAKE_SESSION --label herdr.space=sp-june -- sh -c exec pi --session .*2026_$FAKE_SESSION.jsonl$"
@@ -438,7 +438,7 @@ check "herdr-link reopens without a space when the project has none" has "$calls
 calls=$(FAKE_TERMINALS='[{"address":"t-main","state":"live","where":"main / 1"}]' link pi)
 check "herdr-link reopens in main when the project has no space" has "$calls" "^get --json t-main$"
 check "herdr-link labels the reopened session with main's space" has "$calls" "^run .*--label herdr.space=sp-june -- "
-rm "$HOME/org/work/suderman/june/june.org"
+rm "$HOME/org/projects/june/june.org"
 calls=$(FAKE_TERMINALS=$june_space link pi)
 check "herdr-link without a linking file opens without a space" lacks "$calls" "herdr.space="
 
@@ -449,7 +449,7 @@ mkdir -p "$HOME/.claude/projects/x"
 printf '{"type":"user","cwd":"/tmp"}\n{"type":"custom-title","customTitle":"auto · Fix the thing"}\n' \
   >"$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
 printf '* LOOK Fix the thing\n:SESSIONS:\n- [[herdr:kit/claude:%s@t7][claude@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
-  >"$HOME/org/work/suderman/june/june.org"
+  >"$HOME/org/projects/june/june.org"
 printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/claude-direct"
 chmod +x "$fixture/bin/claude-direct"
 calls=$(FAKE_TERMINALS=$june_space link claude)
@@ -459,13 +459,13 @@ check "herdr-link resumes Claude by ID in its config directory" has "$calls" \
 check "herdr-link turns on Claude's status reporting" has "$calls" 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE":""'
 # Historical links still route to native resume after immediate archive. hc
 # and agent startup are mocked; no real historical session is reopened here.
-mv "$HOME/org/work/suderman/june/june.org" "$HOME/org/work/suderman/june/archive.org"
-before=$(sha256sum "$HOME/org/work/suderman/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")
+mv "$HOME/org/projects/june/june.org" "$HOME/org/projects/june/archive.org"
+before=$(sha256sum "$HOME/org/projects/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")
 calls=$(link claude)
 check "archived Claude link still routes to native resume" has "$calls" "^run .* claude-direct --resume $FAKE_SESSION "
 calls=$(link pi)
 check "archived pi link still routes to its saved session file" has "$calls" "^run .* pi --session .*2026_$FAKE_SESSION.jsonl$"
-check "historical resume routing preserves Org and both saved sessions" test "$before" = "$(sha256sum "$HOME/org/work/suderman/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")"
+check "historical resume routing preserves Org and both saved sessions" test "$before" = "$(sha256sum "$HOME/org/projects/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")"
 # A deleted session says so instead of starting an empty agent.
 rm -f "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
 out=$("$org/bin/herdr-link" attach "herdr:$host/claude:$FAKE_SESSION@t7" 2>&1 || true)
@@ -1248,11 +1248,11 @@ cat >"$fixture/launch-tests.el" <<'EOF'
             (insert "#!/bin/sh\nprintf '%s\\n' \"$@\" >" (shell-quote-argument args) "\necho '{\"why\":\"none\"}'\n"))
           (set-file-modes june #o755)
           (let ((org-dispatch-june june))
-            (org-dispatch--pick '("pax") nil "/org/work/studio/portal/portal.org")
-            (should (equal (funcall after "--file") "/org/work/studio/portal/portal.org"))
+            (org-dispatch--pick '("pax") nil "/org/projects/portal/portal.org")
+            (should (equal (funcall after "--file") "/org/projects/portal/portal.org"))
             (should (equal (funcall after "--host") org-dispatch-host))
-            (org-dispatch--pick-handoff '("nit") '("pax") "/org/work/studio/portal/checkout.org")
-            (should (equal (funcall after "--file") "/org/work/studio/portal/checkout.org"))
+            (org-dispatch--pick-handoff '("nit") '("pax") "/org/projects/portal/checkout.org")
+            (should (equal (funcall after "--file") "/org/projects/portal/checkout.org"))
             (should (equal (funcall after "--except") "pax"))))
       (delete-directory bin t))))
 
@@ -1998,11 +1998,11 @@ check "a task's sessions are its own :SESSIONS: drawer, after its other drawers"
 
 # A run lists Jon's agenda files once, before it takes the lock, and skips its pass when the lock stays taken.
 lockroot="$fixture/lockrun"
-mkdir -p "$lockroot/work/one"
-printf '* AUTO Locked task :kit:\n' >"$lockroot/work/one/one.org"
+mkdir -p "$lockroot/projects/one"
+printf '* AUTO Locked task :kit:\n' >"$lockroot/projects/one/one.org"
 counter="$fixture/init-loads"
-printf '(with-temp-buffer (insert "load\\n") (append-to-file (point-min) (point-max) "%s"))\n(setq org-agenda-files (list "%s"))\n' "$counter" "$lockroot/work/one/one.org" >"$fixture/counting-init.el"
-lockrun() { ORG_DISPATCH_ROOT="$lockroot/work" ORG_DISPATCH_EMACS_INIT="$fixture/counting-init.el" XDG_STATE_HOME="$fixture/lockstate" "$dispatch" run >/dev/null 2>&1 || true; }
+printf '(with-temp-buffer (insert "load\\n") (append-to-file (point-min) (point-max) "%s"))\n(setq org-agenda-files (list "%s"))\n' "$counter" "$lockroot/projects/one/one.org" >"$fixture/counting-init.el"
+lockrun() { ORG_DISPATCH_ROOT="$lockroot" ORG_DISPATCH_EMACS_INIT="$fixture/counting-init.el" XDG_STATE_HOME="$fixture/lockstate" "$dispatch" run >/dev/null 2>&1 || true; }
 pending="$fixture/lockstate/org-dispatch/pending.json"
 flock "$XDG_RUNTIME_DIR/org-dispatch.lock" sleep 8 &
 holder=$!
@@ -2019,18 +2019,18 @@ check "a run with the lock free makes its pass" test -e "$pending"
 check "a run loads Jon's Emacs config once, however many steps want the agenda files" test "$(wc -l <"$counter")" -eq 1
 # June's boards export the whole agenda whenever the cached list changes, so an unchanged list stays untouched.
 cache="$fixture/lockstate/org-dispatch/agenda-files"
-mkdir -p "$lockroot/work/two"
-printf '* TODO Second file\n' >"$lockroot/work/two/two.org"
-printf '(require (quote org))\n(setq org-agenda-files (list "%s"))\n' "$lockroot/work/one/one.org" >"$fixture/counting-init.el"
+mkdir -p "$lockroot/projects/two"
+printf '* TODO Second file\n' >"$lockroot/projects/two/two.org"
+printf '(require (quote org))\n(setq org-agenda-files (list "%s"))\n' "$lockroot/projects/one/one.org" >"$fixture/counting-init.el"
 lockrun
-check "a run publishes the agenda list it read" test "$(cat "$cache")" = "$lockroot/work/one/one.org"
+check "a run publishes the agenda list it read" test "$(cat "$cache")" = "$lockroot/projects/one/one.org"
 before=$(stat -c '%i %.9Y %.9Z' "$cache")
 lockrun
 check "a run leaves an unchanged agenda cache untouched" test "$(stat -c '%i %.9Y %.9Z' "$cache")" = "$before"
-printf '(require (quote org))\n(setq org-agenda-files (list "%s" "%s"))\n' "$lockroot/work/one/one.org" "$lockroot/work/two/two.org" >"$fixture/counting-init.el"
+printf '(require (quote org))\n(setq org-agenda-files (list "%s" "%s"))\n' "$lockroot/projects/one/one.org" "$lockroot/projects/two/two.org" >"$fixture/counting-init.el"
 lockrun
-check "a run publishes a changed agenda list" test "$(cat "$cache")" = "$lockroot/work/one/one.org
-$lockroot/work/two/two.org"
+check "a run publishes a changed agenda list" test "$(cat "$cache")" = "$lockroot/projects/one/one.org
+$lockroot/projects/two/two.org"
 
 # The source byte-compiles without warnings.
 cp "$org/dispatch/org-dispatch.el" "$fixture/org-dispatch.el"

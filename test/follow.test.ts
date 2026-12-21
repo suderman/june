@@ -263,8 +263,8 @@ test("June queues a plan, follows every task, and closing the first after review
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
-	const file = join(root, "work/studio/portal/portal.org");
-	await mkdir(join(root, "work/studio/portal"), { recursive: true });
+	const file = join(root, "projects/portal/portal.org");
+	await mkdir(join(root, "projects/portal"), { recursive: true });
 	await writeFile(file, "#+TITLE: Portal\n");
 	await writeFile(join(tmp.dir, "agenda"), `${file}\n`);
 	const config = { ...testConfig(tmp.dir), org: { root, agendaFiles: join(tmp.dir, "agenda"), people: join(root, "people.org") }, dispatch: { hosts: ["kit"] } };
@@ -293,10 +293,10 @@ test("June queues a plan, follows every task, and closing the first after review
 	}, { intervalMs: 40, launchMs: 300, maxMs: 3_600_000 });
 	const faux = fauxProvider();
 	const plan = {
-		title: "Portal launch", file: "work/studio/portal/portal.org", reason: "Alex asked for the portal launch plan.",
+		title: "Portal launch", file: "projects/portal/portal.org", reason: "Alex asked for the portal launch plan.",
 		tasks: [
-			{ key: "api", file: "work/studio/portal/portal.org", title: "Build the scores API", scope: "Serve scores.", checklist: ["Add the endpoint"], depends: [] as string[] },
-			{ key: "site", file: "work/studio/portal/portal.org", title: "Show scores on the site", scope: "Use the API.", checklist: ["Call the endpoint"], depends: ["api"] },
+			{ key: "api", file: "projects/portal/portal.org", title: "Build the scores API", scope: "Serve scores.", checklist: ["Add the endpoint"], depends: [] as string[] },
+			{ key: "site", file: "projects/portal/portal.org", title: "Show scores on the site", scope: "Use the API.", checklist: ["Call the endpoint"], depends: ["api"] },
 		],
 	};
 	faux.setResponses(Array.from({ length: 20 }, () => (context: { messages: { role: string; content: unknown }[] }) => {
@@ -305,7 +305,7 @@ test("June queues a plan, follows every task, and closing the first after review
 		if (last.role === "toolResult") return fauxAssistantMessage("Done.");
 		if (text.includes("launch plan")) return fauxAssistantMessage([fauxToolCall("org_queue_plan", plan)], { stopReason: "toolUse" });
 		const finished = /«(Build the scores API|Show scores on the site)».* is now LOOK/.exec(text);
-		if (finished) return fauxAssistantMessage([fauxToolCall("org_complete_task", { file: "work/studio/portal/portal.org", heading: finished[1] })], { stopReason: "toolUse" });
+		if (finished) return fauxAssistantMessage([fauxToolCall("org_complete_task", { file: "projects/portal/portal.org", heading: finished[1] })], { stopReason: "toolUse" });
 		return fauxAssistantMessage("Noted.");
 	}));
 	const daemon = await openTestDaemon({ ...tmp, faux, config, extensions: [extension, createOrgExtension(config)] });

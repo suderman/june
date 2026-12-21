@@ -56,7 +56,7 @@ in {
       record = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        example = "%h/org/work/suderman/june/org-work-cleanup/%H.org";
+        example = "%h/org/projects/june/org-work-cleanup/%H.org";
         description = "An Org file each run adds what it removed to; give each host its own, such as with %H, so synced copies never conflict. Null keeps no record.";
       };
       afterDays = lib.mkOption {

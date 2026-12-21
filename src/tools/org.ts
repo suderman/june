@@ -212,43 +212,39 @@ export class Org {
 		return (await readFile(path, "utf8")).split("\n");
 	}
 
-	/** Project records only, not client files, task material, or archives. Preambles include repository mappings. */
+	/** Project records only, not owner files, task material, or archives. Preambles include repository mappings. */
 	/**
 	 * Projects whose name, preamble, or task headings (archived ones included) hold a word of `query`, best match first.
 	 * A topic such as "Hyprland" finds the project that has worked on it before, even when its name says otherwise.
+	 * A project is a directory directly under projects/ holding its same-named Org file.
 	 */
 	async projects(query = "", limit = 100) {
-		const work = join(this.#root, "work");
 		const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 		const results: { file: string; preamble: string; headings?: string[]; named: number; hits: number[] }[] = [];
-		const domains = await readdir(work, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+		const entries = await readdir(join(this.#root, "projects"), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
 			if (error.code === "ENOENT") return [];
 			throw error;
 		});
-		for (const domain of domains) {
-			if (!domain.isDirectory() || domain.name.startsWith(".") || domain.name === "archive") continue;
-			for (const project of await readdir(join(work, domain.name), { withFileTypes: true })) {
-				if (!project.isDirectory() || project.name.startsWith(".") || project.name === "archive") continue;
-				const file = join("work", domain.name, project.name, `${project.name}.org`);
-				if (file.includes(".sync-conflict-")) continue;
-				const path = await this.file(file).catch(() => undefined);
-				if (path === undefined) continue;
-				const content = await readFile(path, "utf8");
-				const preamble = content.split(/^\* /m, 1)[0]!.trim();
-				if (words.length === 0) {
-					results.push({ file, preamble, named: 0, hits: [] });
-					continue;
-				}
-				const preambleText = preamble.toLowerCase();
-				const archive = await readFile(join(dirname(path), "archive.org"), "utf8").catch(() => "");
-				const all = [...new Set([...headingTitles(content), ...headingTitles(archive).map((title) => `${title} (archived)`)])];
-				// The project's own name ranks first; a preamble match, such as a repository link, counts as ten headings.
-				const named = words.filter((word) => file.toLowerCase().includes(word)).length;
-				const hits = words.map((word) => (preambleText.includes(word) ? 10 : 0) + all.filter((title) => title.toLowerCase().includes(word)).length);
-				if (named === 0 && hits.every((n) => n === 0)) continue;
-				const titles = all.filter((title) => words.some((word) => title.toLowerCase().includes(word)));
-				results.push({ file, preamble, ...(titles.length > 0 ? { headings: titles.slice(0, 3) } : {}), named, hits });
+		for (const project of entries) {
+			if (!project.isDirectory() || project.name.startsWith(".") || project.name === "archive" || project.name.includes(".sync-conflict-")) continue;
+			const file = join("projects", project.name, `${project.name}.org`);
+			const path = await this.file(file).catch(() => undefined);
+			if (path === undefined) continue;
+			const content = await readFile(path, "utf8");
+			const preamble = content.split(/^\* /m, 1)[0]!.trim();
+			if (words.length === 0) {
+				results.push({ file, preamble, named: 0, hits: [] });
+				continue;
 			}
+			const preambleText = preamble.toLowerCase();
+			const archive = await readFile(join(dirname(path), "archive.org"), "utf8").catch(() => "");
+			const all = [...new Set([...headingTitles(content), ...headingTitles(archive).map((title) => `${title} (archived)`)])];
+			// The project's own name ranks first; a preamble match, such as a repository link, counts as ten headings.
+			const named = words.filter((word) => project.name.toLowerCase().includes(word)).length;
+			const hits = words.map((word) => (preambleText.includes(word) ? 10 : 0) + all.filter((title) => title.toLowerCase().includes(word)).length);
+			if (named === 0 && hits.every((n) => n === 0)) continue;
+			const titles = all.filter((title) => words.some((word) => title.toLowerCase().includes(word)));
+			results.push({ file, preamble, ...(titles.length > 0 ? { headings: titles.slice(0, 3) } : {}), named, hits });
 		}
 		// A word few projects share says more than a common one, so each word's hits weigh by its rarity.
 		const spread = words.map((_, i) => Math.max(1, results.filter((r) => r.hits[i]! > 0).length));
@@ -465,14 +461,14 @@ function json(value: unknown) {
 
 export function createOrgExtension(config: Config, org = new Org(config.org.root, undefined, config.topology?.zone), run: Run = runProcess): Extension {
 	const scope = opt(
-		str({ description: 'Directory or file under ~/org, such as "work", "life", or "work/acme/site"; default "all"' }),
+		str({ description: 'Directory or file under ~/org, such as "projects", "areas", or "projects/site"; default "all"' }),
 	);
 	return defineExtension({
 		name: "org",
 		tools: [
 			defineTool({
 				name: "org_projects",
-				description: "Find existing projects under ~/org/work before choosing where to file a task. Returns project paths and preambles, including local and GitHub repository links, best match first. Each word of query is matched against project names, repository links, and task headings, archived ones included, so a topic finds the project that worked on it before; matching headings are listed. Omit query to list projects. Does not scan task bodies or material.",
+				description: "Find existing projects under ~/org/projects before choosing where to file a task. Returns project paths and preambles, including local and GitHub repository links, best match first. Each word of query is matched against project names, repository links, and task headings, archived ones included, so a topic finds the project that worked on it before; matching headings are listed. Omit query to list projects. Does not scan task bodies or material.",
 				parameters: obj({
 					query: opt(str()),
 					limit: opt(int({ minimum: 1, maximum: 300, description: "Default 100; total reports whether more match" })),

@@ -200,7 +200,7 @@ test("run evidence stays out of repositories and synced notes, and an existing r
 	t.after(() => rmSync(parent, { recursive: true, force: true }));
 	mkdirSync(join(parent, "repo", ".git"), { recursive: true });
 	assert.throws(() => assertRunLocation(join(parent, "repo", "deep", "run")), /inside the Git repository/);
-	assert.throws(() => assertRunLocation(join(parent, "org", "work", "run"), parent), /syncs/);
+	assert.throws(() => assertRunLocation(join(parent, "org", "projects", "run"), parent), /syncs/);
 	assert.doesNotThrow(() => assertRunLocation(join(parent, "state", "run"), parent));
 	assert.throws(() => initRun(join(parent, "state", "r"), {}), /needs --budget/);
 	initRun(join(parent, "state", "r"), { budget: 1 });

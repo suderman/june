@@ -30,10 +30,10 @@ Webhook docs need a look.
 async function orgFixture() {
 	const tmp = await tempDir();
 	const root = join(tmp.dir, "org");
-	await mkdir(join(root, "work/studio/portal"), { recursive: true });
-	await mkdir(join(root, "work/studio/archive"), { recursive: true });
-	await writeFile(join(root, "work/studio/portal/portal.org"), PROJECT);
-	await writeFile(join(root, "work/studio/archive.org"), "* DONE Old webhook work\n");
+	await mkdir(join(root, "projects/portal"), { recursive: true });
+	await mkdir(join(root, "projects/archive"), { recursive: true });
+	await writeFile(join(root, "projects/portal/portal.org"), PROJECT);
+	await writeFile(join(root, "projects/archive.org"), "* DONE Old webhook work\n");
 	await writeFile(join(tmp.dir, "secret.org"), "* TODO outside\n");
 	return { ...tmp, root, org: new Org(root) };
 }
@@ -54,29 +54,29 @@ test("org search groups matches by heading and skips archives", async (t) => {
 	assert.deepEqual(
 		results.map((r) => [r.file, r.heading, r.state]),
 		[
-			["work/studio/portal/portal.org", "Fix duplicate webhook delivery", "PROG"],
-			["work/studio/portal/portal.org", "Review the selector change", "LOOK"],
-			["work/studio/portal/portal.org", "Fix duplicate webhook delivery", "TODO"],
+			["projects/portal/portal.org", "Fix duplicate webhook delivery", "PROG"],
+			["projects/portal/portal.org", "Review the selector change", "LOOK"],
+			["projects/portal/portal.org", "Fix duplicate webhook delivery", "TODO"],
 		],
 	);
 	assert.deepEqual(await org.search("no such words", "all", 10), []);
-	const active = await org.tasks(["PROG", "LOOK"], "work", 10);
+	const active = await org.tasks(["PROG", "LOOK"], "projects", 10);
 	assert.deepEqual(active.map((t) => t.state), ["PROG", "LOOK"]);
 });
 
 test("task search lifts each hit to its task, once, with open tasks and title matches first, and skips archives", async (t) => {
 	const { org, root, cleanup } = await orgFixture();
 	t.after(cleanup);
-	await mkdir(join(root, "life"), { recursive: true });
-	await writeFile(join(root, "life/home.org"), "* DONE Fix the webhook relay\nCLOSED: [2026-12-01 Tue 10:00]\n* Webhook notes\nplain\n");
+	await mkdir(join(root, "areas"), { recursive: true });
+	await writeFile(join(root, "areas/home.org"), "* DONE Fix the webhook relay\nCLOSED: [2026-12-01 Tue 10:00]\n* Webhook notes\nplain\n");
 	const open = ["TODO", "AUTO", "PROG", "LOOK", "HOLD"];
 	const { results, more } = await org.findTasks("webhook", open, 10);
 	assert.deepEqual(results.map((r) => [r.file, r.state ?? "", r.title, r.match]), [
-		["work/studio/portal/portal.org", "PROG", "Fix duplicate webhook delivery", ""],
-		["work/studio/portal/portal.org", "TODO", "Fix duplicate webhook delivery", ""],
-		["work/studio/portal/portal.org", "LOOK", "Review the selector change", "Webhook docs need a look."],
-		["life/home.org", "DONE", "Fix the webhook relay", ""],
-		["life/home.org", "", "Webhook notes", ""],
+		["projects/portal/portal.org", "PROG", "Fix duplicate webhook delivery", ""],
+		["projects/portal/portal.org", "TODO", "Fix duplicate webhook delivery", ""],
+		["projects/portal/portal.org", "LOOK", "Review the selector change", "Webhook docs need a look."],
+		["areas/home.org", "DONE", "Fix the webhook relay", ""],
+		["areas/home.org", "", "Webhook notes", ""],
 	]);
 	assert.equal(more, false);
 	const body = await org.findTasks("retries", open, 10);
@@ -92,7 +92,7 @@ test("task search lifts each hit to its task, once, with open tasks and title ma
 test("a find whose matches overflow ripgrep's output keeps the ones read before the cut", async (t) => {
 	const { root, cleanup } = await orgFixture();
 	t.after(cleanup);
-	const file = join(root, "work/studio/portal/portal.org");
+	const file = join(root, "projects/portal/portal.org");
 	const match = (line: number, text: string) => JSON.stringify({ type: "match", data: { path: { text: file }, line_number: line, lines: { text } } });
 	const lines = (await readFile(file, "utf8")).split("\n");
 	const at = lines.findIndex((l) => /webhook/i.test(l)) + 1;
@@ -107,12 +107,17 @@ test("a find whose matches overflow ripgrep's output keeps the ones read before 
 test("project discovery uses preambles, repository links, and task headings, archived ones too, best match first", async (t) => {
 	const { org, root, cleanup } = await orgFixture();
 	t.after(cleanup);
-	const file = "work/studio/portal/portal.org";
+	const file = "projects/portal/portal.org";
 	await writeFile(join(root, file), PROJECT.replace("#+CATEGORY: portal", "#+CATEGORY: portal\n\nRepositories:\n- secondary: [[https://github.com/elsewhere/secondary][GitHub]]"));
-	await mkdir(join(root, "work/studio/portal/2026-10-26-notes"));
-	await writeFile(join(root, "work/studio/portal/2026-10-26-notes/notes.org"), "#+TITLE: Not a project");
-	await writeFile(join(root, "work/studio/client.org"), "#+TITLE: Client");
-	await writeFile(join(root, "work/studio/archive/archive.org"), "#+TITLE: Old project");
+	await mkdir(join(root, "projects/portal/2026-10-26-notes"));
+	await writeFile(join(root, "projects/portal/2026-10-26-notes/notes.org"), "#+TITLE: Not a project");
+	// An owner file, a retired project, and hidden or conflict folders are not projects.
+	await writeFile(join(root, "projects/canalta.org"), "#+TITLE: Canalta");
+	await writeFile(join(root, "projects/archive/archive.org"), "#+TITLE: Old project");
+	for (const dir of [".hidden", "stale.sync-conflict-20261025-ABC"]) {
+		await mkdir(join(root, "projects", dir));
+		await writeFile(join(root, "projects", dir, `${dir}.org`), "#+TITLE: Not a project");
+	}
 	const all = await org.projects();
 	assert.equal(all.total, 1);
 	assert.equal(all.projects[0]!.file, file);
@@ -122,24 +127,25 @@ test("project discovery uses preambles, repository links, and task headings, arc
 	assert.deepEqual((await org.projects("webhook")).projects.map((p) => p.headings), [["Fix duplicate webhook delivery"]], "a topic finds the project by its headings");
 	assert.deepEqual(await org.projects("retries"), { projects: [], total: 0 }, "task text is searched with org_search instead");
 	assert.deepEqual(await org.projects("", 0), { projects: [], total: 1 });
-	await mkdir(join(root, "work/studio/hooks"));
-	await writeFile(join(root, "work/studio/hooks/hooks.org"), "#+TITLE: Hooks\n\n* TODO Tidy\n");
-	await writeFile(join(root, "work/studio/hooks/archive.org"), "* DONE Retry webhook delivery\n* DONE Webhook signatures\n");
+	await mkdir(join(root, "projects/hooks"));
+	await writeFile(join(root, "projects/hooks/hooks.org"), "#+TITLE: Hooks\n\n* TODO Tidy\n");
+	await writeFile(join(root, "projects/hooks/archive.org"), "* DONE Retry webhook delivery\n* DONE Webhook signatures\n");
 	assert.deepEqual(
 		(await org.projects("webhook")).projects.map((p) => [p.file, p.headings]),
 		[
-			["work/studio/hooks/hooks.org", ["Retry webhook delivery (archived)", "Webhook signatures (archived)"]],
+			["projects/hooks/hooks.org", ["Retry webhook delivery (archived)", "Webhook signatures (archived)"]],
 			[file, ["Fix duplicate webhook delivery"]],
 		],
 		"more history ranks first",
 	);
-	assert.equal((await org.projects("hooks webhook")).projects[0]!.file, "work/studio/hooks/hooks.org", "a name match outranks headings");
+	assert.equal((await org.projects("hooks webhook")).projects[0]!.file, "projects/hooks/hooks.org", "a name match outranks headings");
+	assert.deepEqual(await new Org(join(root, "absent")).projects(), { projects: [], total: 0 }, "no projects/ folder is no projects");
 });
 
 test("org read returns the subtree and its Herdr sessions without touching the file", async (t) => {
 	const { org, root, cleanup } = await orgFixture();
 	t.after(cleanup);
-	const file = "work/studio/portal/portal.org";
+	const file = "projects/portal/portal.org";
 	const before = await readFile(join(root, file), "utf8");
 	const task = await org.read(file, "id:1111-aaaa");
 	assert.equal(task.line, 4);
@@ -159,7 +165,7 @@ test("org read returns the subtree and its Herdr sessions without touching the f
 test("org revisions cover full Unicode subtrees even when displayed text is truncated", async (t) => {
 	const { org, root, cleanup } = await orgFixture();
 	t.after(cleanup);
-	const file = "work/studio/portal/portal.org";
+	const file = "projects/portal/portal.org";
 	const text = `* AUTO Café 🌲\n:PROPERTIES:\n:ID: large-task\n:END:\n${"scope ".repeat(6000)}\n** Dialog\n- Jon: Keep waiting.\n`;
 	await writeFile(join(root, file), text);
 	const first = await org.read(file, "id:large-task");

@@ -4,7 +4,7 @@ import { buffers, edit, editForm, editors, fileLink, idLink, notmuchLink } from 
 import { Herdr } from "../src/tools/herdr.ts";
 
 test("a file: link gives its path and search, and nothing else is one", () => {
-	assert.deepEqual(fileLink("file:~/org/work/x.org::*Fix the thing"), { path: "~/org/work/x.org", search: "*Fix the thing" });
+	assert.deepEqual(fileLink("file:~/org/projects/x.org::*Fix the thing"), { path: "~/org/projects/x.org", search: "*Fix the thing" });
 	assert.deepEqual(fileLink("file:/home/j/org/a.org"), { path: "/home/j/org/a.org", search: "" });
 	assert.deepEqual(fileLink("file:~/a.org::12"), { path: "~/a.org", search: "12" });
 	assert.deepEqual(fileLink("file:~/a.org::*A :: B"), { path: "~/a.org", search: "*A :: B" });

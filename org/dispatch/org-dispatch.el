@@ -174,8 +174,9 @@ A UUID (Claude, Codex, pi, agy), or OpenCode's ses_ and letters and digits.")
   (split-string (org-dispatch--env "ORG_DISPATCH_AGENTS" (string-join org-dispatch-launchable " ")))
   "Agents a task may name in AGENT or a tag.")
 (defvar org-dispatch-root
-  (expand-file-name (org-dispatch--env "ORG_DISPATCH_ROOT" "~/org/work"))
-  "Directory scanned when Jon's Emacs config cannot list agenda files.")
+  (expand-file-name (org-dispatch--env "ORG_DISPATCH_ROOT" "~/org"))
+  "The Org root: projects live in its projects/, and it bounds the archive walk.
+Scanned when Jon's Emacs config cannot list agenda files.")
 (defvar org-dispatch-emacs-init
   (expand-file-name (org-dispatch--env "ORG_DISPATCH_EMACS_INIT" "~/.config/emacs/init.el"))
   "Jon's Emacs init file, loaded in batch to read `org-agenda-files'.")
@@ -1048,10 +1049,8 @@ the file fresh so concurrent edits by agents are not overwritten."
       (kill-buffer buffer))))
 
 (defun org-dispatch--org-root ()
-  "Org root above work, or the explicitly configured fixture root."
-  (let ((root (file-name-as-directory org-dispatch-root)))
-    (if (equal (file-name-nondirectory (directory-file-name root)) "work")
-        (file-name-directory (directory-file-name root)) root)))
+  "The Org root, as a directory name."
+  (file-name-as-directory org-dispatch-root))
 
 (defun org-dispatch--lookup-files (&optional agenda)
   "AGENDA and their archives, nearest directory first, up to the Org root."

@@ -51,7 +51,7 @@
           (org-dispatch-root (expand-file-name "org" root))
           (org-dispatch-state-dir (expand-file-name "state" root))
           (org-dispatch-host "kit")
-          (relaunch-agenda (list (expand-file-name "work/probe/probe.org" org-dispatch-root)))
+          (relaunch-agenda (list (expand-file-name "projects/probe/probe.org" org-dispatch-root)))
           (relaunch-workers (list (relaunch-worker)))
           (relaunch-calls nil))
      (unwind-protect

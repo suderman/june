@@ -23,7 +23,7 @@
                                          (split-string (org-dispatch--file-text cache) "\n" t)
                                          root)))
     (let ((org-directory root))
-      (when (org-edit--protected-p path)
+      (when (or (org-edit--protected-p path) (org-edit--feed-p path))
         (error "%s is rebuilt by another program" path)))
     path))
 
@@ -284,9 +284,8 @@ after it, so a rerun of a killed command can tell what happened."
                (org-author--queue-result id t))))))))))
 
 (defun org-edit-create-project ()
-  "Create a metadata-only project once, keyed by its canonical destination."
+  "Create a metadata-only project once at projects/PROJECT/PROJECT.org."
   (let* ((spec (org-author--json (car (org-edit--args 1 "create-project JSON"))))
-         (domain (alist-get 'domain spec))
          (project (alist-get 'project spec))
          (title (string-trim (org-dispatch--plan-line (alist-get 'title spec) "Project title")))
          (github (alist-get 'github spec))
@@ -294,10 +293,12 @@ after it, so a rerun of a killed command can tell what happened."
          (root (org-author--root (org-author--settings)))
          (directory root)
          (case-fold-search nil))
-    (dolist (part (list domain project))
-      (unless (and (stringp part) (string-match-p "\\`[A-Za-z0-9][A-Za-z0-9._-]*\\'" part)
-                   (not (or (equal part "archive") (string-search ".sync-conflict-" part))))
-        (error "domain and project must be plain directory names, not archive or conflict paths")))
+    (unless (and (stringp project) (string-match-p "\\`[A-Za-z0-9][A-Za-z0-9._-]*\\'" project)
+                 (not (or (equal project "archive") (string-search ".sync-conflict-" project))))
+      (error "project must be a plain directory name, not archive or a conflict path"))
+    ;; An owner file directly under projects/ groups projects and never shares a project's name.
+    (when (file-exists-p (expand-file-name (concat "projects/" project ".org") root))
+      (error "projects/%s.org is an owner file; choose another project name" project))
     (when (and github
                (not (and (string-match-p "\\`https://github\\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+\\'" github)
                          (not (string-suffix-p ".git" github)))))
@@ -307,7 +308,7 @@ after it, so a rerun of a killed command can tell what happened."
                    (not (seq-some (lambda (c) (string-search c dir)) '("\n" "\r" "[" "]")))
                    (file-directory-p (expand-file-name dir)))
         (error "dir is not an existing absolute or ~/ directory usable in an Org link")))
-    (dolist (part (list "work" domain project))
+    (dolist (part (list "projects" project))
       (setq directory (expand-file-name part directory))
       (unless (file-in-directory-p directory root) (error "Project directory leaves the Org root"))
       (make-directory directory t)

@@ -17,13 +17,13 @@ const at = (h: number, m = 0) => new Date(2026, 11, 3, h, m).getTime();
 const item = (over: Partial<Item> = {}): Item => ({ id: "a1b2c3", title: "Recipient list for the card", waiting: "june", next: "Find Donna and Ross", opened: at(14), updated: at(14), tried: 0, notes: [], ...over });
 
 test("OPEN.org keeps each item, its drawer and its lines, and what else the user wrote, through a round trip", () => {
-	const text = `#+TITLE: Open items\n\nMy list.\n\n* Recipient list for the card\n:PROPERTIES:\n:ID:       a1b2c3\n:FOR:      Alex, for Ness\n:WAITING:  user\n:OPENED:   ${stamp(at(14, 5))}\n:UPDATED:  ${stamp(at(15, 10))}\n:ASKED:    ${stamp(at(15, 12))}\n:TRIED:    2\n:END:\nNext: Re-check the older addresses\nQuestion: Which Robb?\nSource: [[file:~/org/work/card.org][card]]\nAlex added this note.\n`;
+	const text = `#+TITLE: Open items\n\nMy list.\n\n* Recipient list for the card\n:PROPERTIES:\n:ID:       a1b2c3\n:FOR:      Alex, for Ness\n:WAITING:  user\n:OPENED:   ${stamp(at(14, 5))}\n:UPDATED:  ${stamp(at(15, 10))}\n:ASKED:    ${stamp(at(15, 12))}\n:TRIED:    2\n:END:\nNext: Re-check the older addresses\nQuestion: Which Robb?\nSource: [[file:~/org/projects/card.org][card]]\nAlex added this note.\n`;
 	const { preamble, items } = parse(text);
 	assert.equal(items.length, 1);
 	const [i] = items;
 	assert.deepEqual(
 		{ id: i!.id, for: i!.for, waiting: i!.waiting, next: i!.next, question: i!.question, source: i!.source, tried: i!.tried, notes: i!.notes },
-		{ id: "a1b2c3", for: "Alex, for Ness", waiting: "user", next: "Re-check the older addresses", question: "Which Robb?", source: "[[file:~/org/work/card.org][card]]", tried: 2, notes: ["Alex added this note."] },
+		{ id: "a1b2c3", for: "Alex, for Ness", waiting: "user", next: "Re-check the older addresses", question: "Which Robb?", source: "[[file:~/org/projects/card.org][card]]", tried: 2, notes: ["Alex added this note."] },
 	);
 	assert.equal(i!.opened, at(14, 5));
 	assert.equal(i!.asked, at(15, 12));

@@ -171,11 +171,11 @@ which means waiting on something outside."
 (defun org-review--snapshot-path (round commit id)
   "Where ROUND's private clone of COMMIT lives, for task ID in this file."
   (let ((relative (file-relative-name buffer-file-name (org-dispatch--org-root))))
-    (unless (string-match "\\`work/\\([^/]+\\)/\\([^/]+\\)/[^/]+\\.org\\'" relative)
-      (error "review loops need a work/<domain>/<project>/<project>.org file"))
+    (unless (string-match "\\`projects/\\([^/]+\\)/[^/]+\\.org\\'" relative)
+      (error "review loops need a projects/<project>/<project>.org file"))
     (expand-file-name
-     (format "~/.local/state/org-work/%s/%s/review-loop/%s/%d-%s/"
-             (match-string 1 relative) (match-string 2 relative) id round commit))))
+     (format "~/.local/state/org-work/%s/review-loop/%s/%d-%s/"
+             (match-string 1 relative) id round commit))))
 
 (defun org-review--snapshot (loop commit round id)
   "A private clone, never a linked Git worktree or a source remote."

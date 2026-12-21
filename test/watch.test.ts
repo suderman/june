@@ -413,10 +413,10 @@ test("a task missing for one look keeps its news; only a second miss in a row ma
 
 test("the notice names each task once, with where it lives and what it needs", () => {
 	const text = message([
-		{ signal: "LOOK", title: "Ship", host: "kit", file: "work/a.org" },
+		{ signal: "LOOK", title: "Ship", host: "kit", file: "projects/a.org" },
 		{ signal: "missing", title: "Gone", host: "cog" },
 	]);
-	assert.match(text, /- «Ship» \(work\/a\.org\) on kit is now LOOK, ready for review\.\n- «Gone» on cog is missing\./);
+	assert.match(text, /- «Ship» \(projects\/a\.org\) on kit is now LOOK, ready for review\.\n- «Gone» on cog is missing\./);
 });
 
 test("the watch says a question needs the user and HOLD does not", () => {

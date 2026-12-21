@@ -7,7 +7,7 @@
 
 (defmacro dep-fixture (&rest body)
   `(let* ((tree (make-temp-file "org-dispatch-dependencies-" t))
-          (org-dispatch-root (expand-file-name "org/work" tree))
+          (org-dispatch-root (expand-file-name "org" tree))
           (org-dispatch-state-dir (expand-file-name "state" tree))
           (org-dispatch-settle 0)
           (org-dispatch-max-agents 5)
@@ -23,7 +23,8 @@
        (delete-directory tree t))))
 
 (defun dep-write (name text &optional archived)
-  (let ((file (expand-file-name name org-dispatch-root)))
+  "Write NAME under the Org root's projects/."
+  (let ((file (expand-file-name name (expand-file-name "projects" org-dispatch-root))))
     (make-directory (file-name-directory file) t)
     (with-temp-file file (insert text))
     (unless archived (cl-pushnew file dep-files :test #'equal))
@@ -148,10 +149,10 @@
                          (lambda () (should-not (org-entry-get nil "DISPATCH_FINISH")))))))
 
 (defun dep-spec ()
-  (copy-tree '((key . "test-plan") (title . "Launch plan") (file . "work/a/a.org")
-    (tasks . (((key . "first") (title . "Build it") (file . "work/a/a.org")
+  (copy-tree '((key . "test-plan") (title . "Launch plan") (file . "projects/a/a.org")
+    (tasks . (((key . "first") (title . "Build it") (file . "projects/a/a.org")
                (body . "Build and verify it."))
-              ((key . "second") (title . "Use it") (file . "work/b/b.org")
+              ((key . "second") (title . "Use it") (file . "projects/b/b.org")
                (body . "Use the verified build.") (depends . ("first"))))))))
 
 (defun dep-plan-files ()
@@ -282,7 +283,7 @@
                   (apply real-modes args))))
        (should-error (org-dispatch--queue-plan (dep-spec))))
      (with-temp-buffer
-       (insert-file-contents (expand-file-name "b/b.org" org-dispatch-root))
+       (insert-file-contents (expand-file-name "projects/b/b.org" org-dispatch-root))
        (should (string-search "Jon's concurrent edit." (buffer-string))))
      (should (= 2 (length (org-dispatch--queue-plan (dep-spec))))))))
 
@@ -290,7 +291,7 @@
   (dep-fixture
    (dep-plan-files)
    (let* ((path (expand-file-name "spec.json" (file-name-directory org-dispatch-root)))
-          (json "{\"key\":\"json-plan\",\"title\":\"Queue example\",\"file\":\"work/a/a.org\",\"tasks\":[{\"key\":\"one\",\"title\":\"Check it\",\"file\":\"work/b/b.org\",\"body\":\"Verify the result.\",\"review\":false,\"depends\":[]}]}")
+          (json "{\"key\":\"json-plan\",\"title\":\"Queue example\",\"file\":\"projects/a/a.org\",\"tasks\":[{\"key\":\"one\",\"title\":\"Check it\",\"file\":\"projects/b/b.org\",\"body\":\"Verify the result.\",\"review\":false,\"depends\":[]}]}")
           (command-line-args-left (list path)))
      (with-temp-file path (insert json))
      (let* ((output (with-output-to-string (org-dispatch-plan)))

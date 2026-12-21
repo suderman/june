@@ -20,13 +20,13 @@ try { execFileSync("emacs", ["--version"], { stdio: "ignore" }); hasEmacs = true
 async function fixture(overrides: NodeJS.ProcessEnv = {}) {
 	const tmp = await tempDir();
 	const root = join(tmp.dir, "org");
-	await mkdir(join(root, "work", "demo"), { recursive: true });
+	await mkdir(join(root, "projects", "demo"), { recursive: true });
 	await mkdir(join(tmp.dir, "run"));
-	const file = join(root, "work", "demo", "demo.org");
+	const file = join(root, "projects", "demo", "demo.org");
 	await writeFile(file, "#+TITLE: Demo\n\n* TODO Plan the party\nSCHEDULED: <2026-11-21 Sat 09:00>\n:PROPERTIES:\n:ID: 7d2e8f90-1111-4222-8333-444455556666\n:END:\n\n* TODO Davy’s cake\n");
 	const list = join(tmp.dir, "agenda-files");
 	await writeFile(list, `${file}\n`);
-	const env: NodeJS.ProcessEnv = { HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_ROOT: join(root, "work"), ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), HC_TERMINAL_ID: "", CLAUDECODE: "", PI_SESSION_ID: "", ...overrides };
+	const env: NodeJS.ProcessEnv = { HOME: tmp.dir, XDG_RUNTIME_DIR: join(tmp.dir, "run"), XDG_STATE_HOME: join(tmp.dir, "state"), ORG_DISPATCH_ROOT: root, ORG_DISPATCH_EMACS_INIT: join(tmp.dir, "none"), JUNE_CONFIG_DIR: join(tmp.dir, "june"), HC_TERMINAL_ID: "", CLAUDECODE: "", PI_SESSION_ID: "", ...overrides };
 	const clean = Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([k, v]) => v !== "" || !["HC_TERMINAL_ID", "CLAUDECODE", "PI_SESSION_ID"].includes(k))) as NodeJS.ProcessEnv;
 	for (const k of ["HC_TERMINAL_ID", "CLAUDECODE", "PI_SESSION_ID"]) delete clean[k];
 	const worker = new OrgWorker({ log: createLogger({ sink: () => {} }), env: clean, timeoutMs: 20_000 });
@@ -151,7 +151,7 @@ test("a dead worker is replaced on the next request, and board edits fall back t
 	const config = testConfig(f.tmp.dir, { org: { root: f.root, agendaFiles: f.list, people: join(f.root, "people.org") } });
 	const edits = new TaskEdits(config, f.run, broken);
 	// An ASCII title: the one-off command reads its arguments in the locale, and the Nix sandbox has no UTF-8 one.
-	const party: Task = { key: "id:7d2e8f90-1111-4222-8333-444455556666", id: "7d2e8f90-1111-4222-8333-444455556666", file: "work/demo/demo.org", line: 3, level: 1, title: "Plan the party", state: "TODO", tags: [], path: [], project: "Demo", sessions: [] };
+	const party: Task = { key: "id:7d2e8f90-1111-4222-8333-444455556666", id: "7d2e8f90-1111-4222-8333-444455556666", file: "projects/demo/demo.org", line: 3, level: 1, title: "Plan the party", state: "TODO", tags: [], path: [], project: "Demo", sessions: [] };
 	await edits.apply(party, { action: "state", state: "HOLD" }, "r1");
 	assert.match(await readFile(f.file, "utf8"), /^\* HOLD Plan the party$/m);
 });
@@ -174,7 +174,7 @@ test("the worker and CLI share the authoring lock and replay receipts", { skip: 
 	const task = ["add-task", f.file, JSON.stringify({ request: "fixture:1", title: "Warm TODO", scheduled: "2026-10-01", deadline: "2026-10-02" })];
 	const heading = ["add-heading", f.file, JSON.stringify({ request: "fixture:1", title: "Warm heading" })];
 	const note = ["add-note", f.file, JSON.stringify({ request: "fixture:1", heading: "Warm heading", text: "First note." })];
-	const project = ["create-project", JSON.stringify({ domain: "demo", project: "from-worker", title: "Project" })];
+	const project = ["create-project", JSON.stringify({ project: "from-worker", title: "Project" })];
 	const spec = join(f.tmp.dir, "plan.json");
 	await writeFile(spec, JSON.stringify({ key: "fixture-plan", title: "Fixture plan", file: f.file, tasks: [
 		{ key: "a", file: f.file, host: "kit", title: "Planned action", body: "Work." },
