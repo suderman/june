@@ -870,6 +870,11 @@ export function mergeQuotas(local: readonly Quota[], remote: readonly Quota[], h
 export const BACKOFF_S = 600;
 export const MIN_READ_S = 60;
 export const PROBE_S = 900;
+/**
+ * How long a probe's reading counts as fresh: about two missed probes. One ordinary reading is up to PROBE_S old before
+ * the next probe is allowed, the daemon's next read takes up to ten minutes more, and a runner's copy lags five.
+ */
+export const PROBE_FRESH_S = 3 * PROBE_S;
 
 /**
  * NEXT's rows over PREVIOUS's: a failed read keeps the account's last good windows, marked stale with why the read
@@ -1233,8 +1238,7 @@ export type Ranked = { slot: string; usable: boolean; score: number; reason: str
 export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = Date.now(), target?: BudgetTarget): Ranked[] {
 	const out = accounts.map(({ slot, quota }): Ranked & { number: number } => {
 		const base = { slot: slot.name, number: slot.number, usable: false, score: 0 };
-		// A probe is read at most every PROBE_S, and only when the daemon next asks, so it stays fresh that much longer.
-		if (!quota || quota.error || !quota.fetched || now / 1000 - quota.fetched > (quota.probe ? PROBE_S : 0) + 600) return { ...base, reason: quota?.error ?? "no fresh quota" };
+		if (!quota || quota.error || !quota.fetched || now / 1000 - quota.fetched > (quota.probe ? PROBE_FRESH_S : 600)) return { ...base, reason: quota?.error ?? "no fresh quota" };
 		const b = budget(quota, now, target);
 		if (b.missingGroup) return { ...base, reason: typeof target === "string" ? `no quota group for ${target}` : "no matching quota group", budget: b };
 		if (b.weekly === undefined) return { ...base, reason: "no quota windows", budget: b };
