@@ -84,7 +84,8 @@ Rectangle {
   readonly property bool hasRecent: canAttach && recent !== null && imageDirs.length > 0
   Instantiator {
     id: recentFolders
-    model: composer.recent !== null ? composer.imageDirs : []
+    active: composer.hasRecent && composer.visible
+    model: active ? composer.imageDirs : []
     delegate: FolderListModel {
       required property var modelData
       folder: modelData

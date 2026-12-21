@@ -134,6 +134,7 @@ Item {
     blurEnabled: scene.blur > 0
     blur: scene.blur
     blurMax: 24
+    layer.enabled: scene.blur > 0
   }
 
   Item {

@@ -913,12 +913,20 @@ Item {
       slideKey = k; slideAt = views.indexOf(view);
       cursorTo(0);
       // On the state stamp, once this task's stops are known (the band's links come before it).
-      Qt.callLater(() => { const i = page.navItems.findIndex(x => x.kind === "ticket"); if (i >= 0) page.cursorTo(i); });
+      ticketCursor.restart();
       stateCursor = 0;
       handCursor = 0;
       openEntries = ({});
       entryTabCycle = null;
       showScroll();
+    }
+  }
+  Timer {
+    id: ticketCursor
+    interval: 0
+    onTriggered: {
+      const i = page.navItems.findIndex(x => x.kind === "ticket");
+      if (i >= 0) page.cursorTo(i);
     }
   }
   // The state keys in place of the title (Jon, 2026-12-14: by the key that opens them, not down the page).
@@ -2909,8 +2917,8 @@ Item {
       DeskBar {
         id: deskBar
         objectName: "taskDetailDeskBar"
-        previousTitle: page.sheet?.previousTask?.page.detail?.title ?? ""
-        nextTitle: page.sheet?.nextTask?.page.detail?.title ?? ""
+        previousTitle: page.sheet?.previousTask?.taskTitle ?? page.sheet?.previousTask?.page?.detail?.title ?? ""
+        nextTitle: page.sheet?.nextTask?.taskTitle ?? page.sheet?.nextTask?.page?.detail?.title ?? ""
         visible: (!dock.floor || dock.shift < 0) && !page.reading
         // On a task that takes no reply it is on both tabs, and stays put.
         x: 12 + (page.editable ? dock.shift + (dock.floor ? dock.span : 0) : 0)

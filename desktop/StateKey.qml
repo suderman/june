@@ -20,15 +20,19 @@ Item {
   property bool working: false
   signal clicked()
   readonly property bool lit: working && orgState === "PROG"
-  readonly property bool moving: lit && visible && Qt.styleHints.accessibility.motionPreference !== 1
+  readonly property bool moving: lit && visible && Window.visibility !== Window.Hidden && Qt.styleHints.accessibility.motionPreference !== 1
   // How far the colour has gone from the triangle to the face, 0 to 1.
   property real glow: 0
-  SequentialAnimation on glow {
+  property real pulseMs: 0
+  Timer {
+    interval: 40
+    repeat: true
     running: key.moving
-    loops: Animation.Infinite
-    onRunningChanged: if (!running) key.glow = key.lit ? 1 : 0
-    NumberAnimation { to: 1; duration: 650; easing.type: Easing.InOutSine }
-    NumberAnimation { to: 0; duration: 650; easing.type: Easing.InOutSine }
+    onRunningChanged: if (!running) { key.pulseMs = 0; key.glow = key.lit ? 1 : 0; }
+    onTriggered: {
+      key.pulseMs = (key.pulseMs + interval) % 1300;
+      key.glow = 0.5 - 0.5 * Math.cos(Math.PI * 2 * key.pulseMs / 1300);
+    }
   }
   onLitChanged: if (!moving) glow = lit ? 1 : 0
 

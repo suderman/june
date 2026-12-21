@@ -256,7 +256,8 @@ Item {
           visible: page.kind === "picture" || page.kind === "pdf"
           fillMode: Image.PreserveAspectFit
           asynchronous: true
-          source: page.kind === "picture" ? (page.what?.url ?? "")
+          source: !page.visible ? ""
+            : page.kind === "picture" ? (page.what?.url ?? "")
             : page.kind === "pdf" && page.pages > 0 ? (page.what?.url ?? "") + "/page/" + page.pageNo : ""
           sourceSize.width: 4096
           sourceSize.height: 4096
@@ -302,7 +303,7 @@ Item {
           id: playerLoader
           objectName: "mediaPlayer"
           anchors.fill: parent
-          active: (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
+          active: page.visible && !(page.sheet?.minimized ?? false) && (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
           source: "VideoPlayer.qml"
           onLoaded: {
             item.source = Qt.binding(() => page.what?.url ?? "");

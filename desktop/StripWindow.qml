@@ -565,6 +565,8 @@ FloatingWindow {
       id: narrowAgents
       compact: true
       visible: !win.layout.columns && win.tab === "agents"
+      active: win.visible && visible
+      motionActive: active && win.shell.windowVisible
       anchors.top: toggles.bottom
       anchors.bottom: tabBar.top
       anchors.left: parent.left
@@ -588,7 +590,7 @@ FloatingWindow {
       onSnooze: (task, until) => win.shell.snoozeTask(task, until)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
-    tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
+    tasks: win.shell.allTasks
       loaded: win.shell.agentsBoard !== null
       keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "agents"
       onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
@@ -600,6 +602,7 @@ FloatingWindow {
       id: narrowProjects
       compact: true
       visible: !win.layout.columns && win.tab === "projects"
+      active: win.visible && visible
       anchors.top: toggles.bottom
       anchors.bottom: tabBar.top
       anchors.left: parent.left
@@ -647,7 +650,7 @@ FloatingWindow {
       anchors.rightMargin: 16
       anchors.topMargin: 10
       anchors.bottomMargin: 16
-      model: win.shell.stripModel
+      model: win.visible ? win.shell.stripModel : null
       activity: win.shell.activity
       poses: win.shell.poses
       now: win.shell.now
@@ -817,6 +820,8 @@ FloatingWindow {
     workspace: windowTasks
     id: wideAgents
     visible: win.layout.columns
+    active: win.visible && visible
+    motionActive: active && win.shell.windowVisible
     headBand: win.headBand
     anchors.top: parent.top
     anchors.bottom: parent.bottom
@@ -840,7 +845,7 @@ FloatingWindow {
       onSnooze: (task, until) => win.shell.snoozeTask(task, until)
       onFindLeft: win.findDone()
       onFindToRows: { win.findFromNormal = false; if (win.layout.columns) win.focusColumn = "agents"; win.enterNormal(); }
-    tasks: Object.assign({}, win.shell.agendaBoard?.tasks ?? {}, win.shell.agentsBoard?.tasks ?? {})
+    tasks: win.shell.allTasks
     loaded: win.shell.agentsBoard !== null
     keyboardFocused: normalCatcher.activeFocus && win.activeColumn === "agents"
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
@@ -851,6 +856,7 @@ FloatingWindow {
     workspace: windowTasks
     id: wideProjects
     visible: win.layout.columns
+    active: win.visible && visible
     headBand: win.headBand
     anchors.top: parent.top
     anchors.bottom: parent.bottom
@@ -944,6 +950,7 @@ FloatingWindow {
   }
   TaskWorkspace {
     id: windowTasks
+    active: win.visible
     columnFocused: normalCatcher.activeFocus || composer.fieldFocused || juneField.focused || wideAgents.findFocused || wideProjects.findFocused
     columnsVisible: win.columnTaps
     history: windowHistory

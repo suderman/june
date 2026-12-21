@@ -1887,6 +1887,65 @@ Item {
     root.syncedTaskbar=null
     sw.destroy()
   }
+  function test_lazyLoadingAndEviction() {
+    root.stored=""
+    root.syncedTaskbar=null
+    root.agendaBoard={tasks:{
+      a:{key:"a",state:"TODO",title:"Alpha task",project:"June",file:"example.org",path:[]},
+      b:{key:"b",state:"PROG",title:"Beta task",project:"June",file:"example.org",path:[]},
+      c:{key:"c",state:"LOOK",title:"Gamma task",project:"June",file:"example.org",path:[]},
+      d:{key:"d",state:"HOLD",title:"Delta task",project:"June",file:"example.org",path:[]},
+      e:{key:"e",state:"AUTO",title:"Epsilon task",project:"June",file:"example.org",path:[]}
+    }}
+    const lw=restart.createObject(root)
+    try {
+      // Synced minimized cards do not instantiate TaskDetail or MediaSheet until raised.
+      root.syncedTaskbar={revision:10, items:[
+        {kind:"task", key:"a", source:"desk"},
+        {kind:"task", key:"b", source:"floor"},
+        {kind:"media", key:"media:bot:/tmp/clip.mp4", mediaKind:"video", host:"bot", path:"/tmp/clip.mp4", name:"clip.mp4"},
+        {kind:"media", key:"media:bot:/tmp/pic.png", mediaKind:"picture", host:"bot", path:"/tmp/pic.png", name:"pic.png"}
+      ]}
+      tryVerify(() => lw.cards.length===4)
+      compare(lw.cards[0].page, null, "minimized task stays unloaded")
+      compare(lw.cards[1].page, null, "second minimized task stays unloaded")
+      compare(lw.cards[2].page, null, "minimized video stays unloaded")
+      compare(lw.cards[3].page, null, "minimized picture stays unloaded")
+      compare(lw.cards[0].taskTitle, "Alpha task")
+      compare(lw.cards[0].taskState, "TODO")
+      compare(lw.cards[2].taskTitle, "clip.mp4")
+      compare(lw.cards[2].mediaKind, "video")
+
+      // Raising loads synchronously; minimizing a media card unloads it right away.
+      lw.raise(lw.cards[3])
+      verify(lw.cards[3].page !== null)
+      lw.minimize(lw.cards[3], false)
+      compare(lw.cards[3].page, null, "minimized media card unloads")
+
+      // Open and minimize 5 task cards: warm LRU caps minimized loaded sheets at maxWarmMinimized (3).
+      const opened = ["a", "b", "c", "d", "e"].map(k => lw.open(k, "desk"))
+      opened[0].page.view = "dialog"
+      opened[0].page.folded = true
+      for (const c of opened) lw.minimize(c, false)
+      const loadedCount = lw.cards.filter(c => !c.isMedia && c.page !== null).length
+      compare(loadedCount, 3, "only 3 most recently used minimized task cards stay warm")
+      compare(opened[0].page, null, "oldest minimized task card was evicted")
+
+      // Re-raising an evicted card restores its saved view and folded state.
+      lw.raise(opened[0])
+      verify(opened[0].page !== null)
+      compare(opened[0].page.view, "dialog")
+      verify(opened[0].page.folded)
+
+      // Deactivating the workspace (hidden overlay/window) unloads all warm sheets.
+      lw.active = false
+      verify(lw.cards.every(c => c.page === null), "inactive workspace unloads all bodies")
+      lw.active = true
+    } finally {
+      root.syncedTaskbar=null
+      lw.destroy()
+    }
+  }
  }
 }
 `);
@@ -1897,7 +1956,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 6 passed, 0 failed/);
+	assert.match(output, /Totals: 7 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
@@ -2254,6 +2313,19 @@ Item {
       verify(!desk.creatingTask, "sheet closes on create");
       compare(root.openedTasks.length, 1);
       compare(root.openedTasks[0].key, "id:new-1", "opens new task sheet immediately");
+
+      // Unrelated agents updates (e.g. host CPU/tail churn) do not churn deskAgents.
+      const beforeAgents = desk.deskAgents;
+      desk.agents = { dispatch: { hosts: ["kit"], host: "kit", agents: ["pi"] }, workers: [{ taskKey: "id:1", agent: "pi", status: "idle", tail: ["changed"] }] };
+      compare(desk.deskAgents, beforeAgents, "idle/tail-only agents poll keeps deskAgents stable");
+      desk.agents = { dispatch: { hosts: ["kit"], host: "kit", agents: ["pi"] }, workers: [{ taskKey: "id:1", agent: "pi", status: "working" }] };
+      verify(desk.deskAgents !== beforeAgents, "working task change updates deskAgents");
+
+      // Inactive board clears view sections and navItems.
+      desk.active = false;
+      compare(desk.view.sections.length, 0);
+      compare(desk.navItems.length, 0);
+      desk.active = true;
     }
   }
 }

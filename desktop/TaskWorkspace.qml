@@ -13,6 +13,8 @@ Item {
   required property real sideWidth
   property real split: 0
   property bool inWindow: false
+  property bool active: true
+  property int maxWarmMinimized: 3
   property bool commandPending: false
   property bool columnFocused: false
   property var history: null
@@ -38,7 +40,32 @@ Item {
   property int serial: 0
   property bool hidden: false
   property bool overview: false
-  readonly property var tasks: Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
+  readonly property var tasks: shell?.allTasks ?? Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
+  onActiveChanged: if (!active) unloadWarm(true)
+  function evictCard(c) {
+    if (!c || !c.warm) return;
+    if (!c.isMedia && c.page) {
+      c.savedView = c.page.view ?? "";
+      c.savedTrail = c.page.trail ?? "";
+      c.savedFolded = Boolean(c.page.folded);
+    }
+    c.warm = false;
+  }
+  function unloadWarm(all) {
+    const candidates = cards.filter(c => c.warm && (all || (c.minimized && !c.visible)));
+    if (all) {
+      for (const c of candidates) evictCard(c);
+      return;
+    }
+    const taskWarm = [];
+    for (const c of candidates) {
+      if (c.isMedia) evictCard(c);
+      else taskWarm.push(c);
+    }
+    if (taskWarm.length <= maxWarmMinimized) return;
+    taskWarm.sort((a, b) => b.lastShownSeq - a.lastShownSeq);
+    for (let i = maxWarmMinimized; i < taskWarm.length; i++) evictCard(taskWarm[i]);
+  }
   readonly property var notice: shell.taskNotice ?? ({})
   readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
   property var taskbarFile: null
@@ -276,7 +303,7 @@ Item {
   function addMinimized(key, source) {
     const real = Board.findTask(tasks, key)?.key;
     if (!real) return false;
-    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
+    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real || item.taskEntry?.key === real));
     if (existing && existing === peek) {
       peek = null;
       existing.minimized = true;
@@ -296,7 +323,7 @@ Item {
   function open(key, source, preview = false, column = source) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
-    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
+    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real || item.taskEntry?.key === real));
     if (preview && existing) return null;
     const fresh = !existing;
     const c = existing ?? createCard(real, source, preview, false, column);
@@ -383,7 +410,7 @@ Item {
     if (at < 0) return null;
     for (let i = 1; i < listed.length; ++i) {
       const c = listed[(at + delta * i + listed.length) % listed.length];
-      if (!wide || (c.minimized && (c.isMedia || c.page?.detail))) return c;
+      if (!wide || (c.minimized && (c.isMedia || c.page?.detail || c.taskEntry))) return c;
     }
     return null;
   }
@@ -406,8 +433,8 @@ Item {
   function restore(source, key, view, docs) {
     if (!key) { minimize(forSource(source)); return; }
     const c = open(key, source);
-    if (c && view) c.page.view = view;
-    if (c && docs !== undefined) c.page.trail = docs || "";
+    if (c && view) { c.savedView = view; if (c.page) c.page.view = view; }
+    if (c && docs !== undefined) { c.savedTrail = docs || ""; if (c.page) c.page.trail = docs || ""; }
   }
   function previewRow(board) {
     if (peek || hasKeys || !board) return;
@@ -433,6 +460,26 @@ Item {
       required property string column
       property var media: null
       readonly property bool isMedia: media !== null
+      property bool warm: false
+      property int lastShownSeq: 0
+      property string savedView: ""
+      property string savedTrail: ""
+      property bool savedFolded: false
+      readonly property var taskEntry: isMedia ? null : Board.findTask(workspaceRoot.tasks, key)
+      readonly property string taskTitle: isMedia ? (page?.title ?? media?.name ?? "") : (page?.detail?.title ?? taskEntry?.title ?? key)
+      readonly property string taskState: isMedia ? "" : (page ? (page.orgState ?? "") : (Board.applyEntry(taskEntry, workspaceRoot.shell?.pendingEdits?.[key], "")?.state ?? taskEntry?.state ?? ""))
+      readonly property string taskDayLabel: {
+        if (isMedia) return "";
+        if (page?.org) {
+          const o = page.org;
+          return o?.when?.label || o?.planningLabels?.scheduled || o?.planningLabels?.deadline || "";
+        }
+        const t = taskEntry;
+        if (!t) return "";
+        return Board.stampShort(t.scheduled || t.deadline || t.timestamp || "");
+      }
+      readonly property string mediaKind: isMedia ? (page?.kind ?? media?.kind ?? "picture") : ""
+      readonly property string mediaThumb: isMedia ? (page ? (page.thumbUrl ?? "") : (mediaKind === "picture" ? (media?.url ?? "") : "")) : ""
       function openMedia(item) { return workspaceRoot.openMedia(item, column); }
       property bool custom: false
       readonly property real centerX: Math.round((workspaceRoot.width - workspaceRoot.centerWidth) / 2)
@@ -451,22 +498,40 @@ Item {
       function useFrame(from) {
         const f = from.frame;
         borrowed = { posX: f.posX, posY: f.posY, span: f.span, tall: f.tall,
-                     dock: f.dock, maximized: f.maximized, view: page?.view ?? "", trail: page?.trail ?? "" };
+                     dock: f.dock, maximized: f.maximized, view: page?.view ?? savedView, trail: page?.trail ?? savedTrail };
         // Keep the arrows under the pointer even when the task came from Floor.
-        if (page && !isMedia) {
-          page.trail = "";
-          page.view = "task";
+        if (!isMedia) {
+          savedTrail = "";
+          savedView = "task";
+          if (page) {
+            page.trail = "";
+            page.view = "task";
+          }
         }
       }
       function releaseFrame() {
         if (!borrowed) return;
-        if (page && !isMedia && page.view === "task" && !page.trail) {
-          page.view = borrowed.view;
-          page.trail = borrowed.trail;
+        if (!isMedia) {
+          if (page && page.view === "task" && !page.trail) {
+            page.view = borrowed.view;
+            page.trail = borrowed.trail;
+          } else if (!page && savedView === "task" && !savedTrail) {
+            savedView = borrowed.view;
+            savedTrail = borrowed.trail;
+          }
         }
         borrowed = null;
       }
-      onVisibleChanged: if (!visible && minimized) releaseFrame()
+      Component.onCompleted: if (visible && workspaceRoot.active) { warm = true; lastShownSeq = ++workspaceRoot.serial; }
+      onVisibleChanged: {
+        if (visible && workspaceRoot.active) {
+          warm = true;
+          lastShownSeq = ++workspaceRoot.serial;
+        } else if (!visible && minimized) {
+          releaseFrame();
+          workspaceRoot.unloadWarm(false);
+        }
+      }
       function detachColumn() {
         if (borrowed) {
           posX = borrowed.posX;
@@ -698,33 +763,49 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 4
         height: Math.max(0, parent.height - y - 3)
+        active: workspaceRoot.active && (card.visible || card.warm)
         sourceComponent: card.isMedia ? mediaBody : taskBody
+        onLoaded: {
+          if (!card.isMedia && item) {
+            if (card.savedView !== "") item.view = card.savedView;
+            if (card.savedTrail !== "") item.trail = card.savedTrail;
+            if (card.savedFolded) item.folded = true;
+          }
+        }
       }
       Component {
         id: taskBody
         TaskDetail {
-          id: detail
+          id: taskPage
           sheet: card
           backLabel: ""
-          home: card.source === "desk" ? "task" : "dialog"
+          home: card.savedView !== "" ? card.savedView : (card.source === "desk" ? "task" : "dialog")
           keyboardFocused: catcher.activeFocus
           threads: workspaceRoot.shell
           attach: threads.replyAttach
           keeper: threads.replyDrafts ?? null
-          dispatch: threads.agentsBoard?.dispatch ?? null
-          roster: threads.clankerCards ?? threads.agentsView?.roster ?? []
+          readonly property bool sheetLive: workspaceRoot.active && card.visible
+          property var lastDispatch: null
+          property var lastRoster: []
+          property var lastDetail: null
+          dispatch: sheetLive ? (threads.agentsBoard?.dispatch ?? null) : lastDispatch
+          roster: sheetLive ? (threads.clankerCards ?? threads.agentsView?.roster ?? []) : lastRoster
           user: threads.agentsBoard?.user ?? ""
           today: threads.agendaBoard?.today ?? ""
-          detail: Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? [])
-          heading: threads.headings[detail?.key ?? card.key] ?? null
-          readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === detail?.key
+          detail: sheetLive ? Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? []) : lastDetail
+          onDispatchChanged: if (sheetLive) lastDispatch = taskPage.dispatch
+          onRosterChanged: if (sheetLive) lastRoster = taskPage.roster
+          onDetailChanged: if (sheetLive) lastDetail = taskPage.detail
+          Component.onCompleted: if (sheetLive) { lastDispatch = taskPage.dispatch; lastRoster = taskPage.roster; lastDetail = taskPage.detail; }
+          heading: threads.headings[taskPage.detail?.key ?? card.key] ?? null
+          readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === taskPage.detail?.key
           undo: noticed ? workspaceRoot.notice.undo ?? null : null
           notice: noticed ? workspaceRoot.notice.text ?? "" : ""
           hasNext: card.nextTask !== null
           onFlip: delta => card.flip(delta)
           // The next review or question in needs you opens over this one, which goes to the taskbar, kept for its undo.
           onNextNeed: {
-            const next = Board.nextNeed(threads.agentsView, detail?.key ?? card.key);
+            const next = Board.nextNeed(threads.agentsView, taskPage.detail?.key ?? card.key);
             if (next === "") return;
             const opened = workspaceRoot.open(next, card.source);
             if (opened && opened !== card) workspaceRoot.minimize(card);
@@ -733,7 +814,7 @@ Item {
           onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
           onCopyText: text => workspaceRoot.copyText(text)
           onRestoreFocus: card.focusKeys()
-          onEdit: change => workspaceRoot.edited(threads.editTask(detail?.key ?? card.key, change))
+          onEdit: change => workspaceRoot.edited(threads.editTask(taskPage.detail?.key ?? card.key, change))
           onEditTask: (key, change) => workspaceRoot.edited(threads.editTask(key, change))
           onWantHeading: key => threads.fetchHeading(key)
         }
@@ -856,12 +937,11 @@ Item {
         readonly property bool selected: workspaceRoot.current === ticket && !workspaceRoot.hidden
         readonly property bool keyed: selected && workspaceRoot.hasKeys
         readonly property bool isMedia: ticket?.isMedia ?? false
-        readonly property string title: isMedia ? (ticket?.page?.title ?? ticket?.media?.name ?? "") : (ticket?.page?.detail?.title ?? ticket?.key ?? "")
+        readonly property string title: ticket?.taskTitle ?? ""
         // Tabs of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
         readonly property string day: {
-          if (isMedia || title === "" || workspaceRoot.listed.filter(c => !c.isMedia && (c.page?.detail?.title ?? c.key) === title).length < 2) return "";
-          const o = ticket?.page?.org;
-          const label = o?.when?.label || o?.planningLabels?.scheduled || o?.planningLabels?.deadline || "";
+          if (isMedia || title === "" || workspaceRoot.listed.filter(c => !c.isMedia && c.taskTitle === title).length < 2) return "";
+          const label = ticket?.taskDayLabel ?? "";
           return label.split(" · ")[0].replace(/ \d{1,2}:\d{2}(–\d{1,2}:\d{2})?$/, "");
         }
         property bool held: false
@@ -900,12 +980,12 @@ Item {
         Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
         border.width: held || keyed ? 2 : 1
         border.color: held || keyed ? Theme.accent : Theme.rule
-        StateKey { visible: !chip.isMedia; x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.page?.orgState ?? "" }
+        StateKey { visible: !chip.isMedia; x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.taskState ?? "" }
         Rectangle {
           visible: chip.isMedia
           x: 7; anchors.verticalCenter: parent.verticalCenter
           width: 22; height: 22; radius: 4
-          color: (chip.ticket?.page?.kind ?? chip.ticket?.media?.kind) === "evidence"
+          color: (chip.ticket?.mediaKind ?? "") === "evidence"
             ? (chip.ticket?.page?.evidenceLook?.mine ?? "#2a6f4e")
             : "#1b1e2b"
           border.width: 1; border.color: Theme.rule
@@ -917,17 +997,17 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             sourceSize.width: 48; sourceSize.height: 48
-            source: chip.isMedia ? (chip.ticket?.page?.thumbUrl ?? "") : ""
+            source: chip.isMedia ? (chip.ticket?.mediaThumb ?? "") : ""
           }
           Text {
             visible: chipThumb.status !== Image.Ready
             anchors.centerIn: parent
-            color: (chip.ticket?.page?.kind ?? chip.ticket?.media?.kind) === "evidence"
+            color: (chip.ticket?.mediaKind ?? "") === "evidence"
               ? (chip.ticket?.page?.evidenceLook?.mineInk ?? "#ffffff")
               : "#e4e8f2"
             font.pixelSize: 11; font.bold: true
             text: {
-              const k = chip.ticket?.page?.kind ?? chip.ticket?.media?.kind ?? "";
+              const k = chip.ticket?.mediaKind ?? "";
               if (k === "evidence") {
                 const s = chip.ticket?.page?.evidenceSource ?? "";
                 return s === "email" ? "✉" : s === "calendar" ? "◫" : s === "slack" ? "#" : "◈";

@@ -14,6 +14,10 @@ Item {
   // agentsView's shape; empty until the daemon's board arrives.
   property var view: ({ summary: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [] })
   property bool loaded: false
+  property bool active: visible
+  property bool motionActive: active
+  readonly property bool activityActive: active && query === "" && mode === "activity"
+  readonly property bool crewActive: active && query === "" && mode === "crew"
   property var openSections: ({ needs: true, snoozed: false, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
   function sectionOpen(name) { return openSections[name] !== undefined ? Boolean(openSections[name]) : name !== "idle" && name !== "snoozed"; }
@@ -159,7 +163,7 @@ Item {
   property alias findText: findField.text
   readonly property bool findFocused: findField.focused
   readonly property string query: findField.text.trim()
-  readonly property var found: Board.floorFind(board.view, query)
+  readonly property var found: board.active && query !== "" ? Board.floorFind(board.view, query) : []
   // The field gave its keys back: Escape, Down, or a row opened from it.
   signal findLeft()
   // Return with several rows found: the keys go to the rows, NORMAL's j and k, from the first (Jon, 2026-12-10).
@@ -172,7 +176,7 @@ Item {
   }
   function focusFind() { findField.focusField(); }
   onQueryChanged: { cursorIndex = 0; flick.contentY = 0; }
-  readonly property var navItems: query !== "" ? found : KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections })
+  readonly property var navItems: !board.active ? [] : query !== "" ? found : KeyNav.agentsItems(board.view, board.mode, { openSections: board.openSections })
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
   signal copyText(string text)
   signal restoreFocus()
@@ -452,7 +456,8 @@ Item {
       FloorRail {
         visible: board.loaded
         width: parent.width
-        heads: board.view.rail ?? ({ move: [], walk: [], rest: [] })
+        moving: Qt.styleHints.accessibility.motionPreference !== 1 && visible && board.motionActive
+        heads: board.active ? (board.view.rail ?? ({ move: [], walk: [], rest: [] })) : ({ move: [], walk: [], rest: [] })
         onPicked: head => board.pickHead(head)
       }
   }
@@ -486,8 +491,8 @@ Item {
           color: Theme.muted
         }
         Repeater {
-          model: [["sessions", "TERMINALS"], ["clankers", "CLANKERS"], ["hosts", "HOSTS"], ["tasks", "TODAY'S TASKS"]]
-            .map(g => ({ name: g[1], rows: board.found.filter(r => r.group === g[0]) })).filter(g => g.rows.length > 0)
+          model: board.active && board.query !== "" ? [["sessions", "TERMINALS"], ["clankers", "CLANKERS"], ["hosts", "HOSTS"], ["tasks", "TODAY'S TASKS"]]
+            .map(g => ({ name: g[1], rows: board.found.filter(r => r.group === g[0]) })).filter(g => g.rows.length > 0) : []
           delegate: Column {
             id: foundGroup
             required property var modelData
@@ -525,7 +530,7 @@ Item {
       CrewView {
         visible: board.query === "" && board.mode === "crew"
         width: parent.width
-        view: board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })
+        view: board.crewActive ? (board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })) : ({ title: "", hosts: [], accounts: [], clankers: [] })
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)
         onHost: name => board.hostKey = name
@@ -553,7 +558,7 @@ Item {
           onClicked: board.toggleSection("needs")
         }
         Repeater {
-          model: board.sectionOpen("needs") ? board.view.needs : []
+          model: board.activityActive && board.sectionOpen("needs") ? board.view.needs : []
           delegate: NeedCard {
             id: needCard
             required property var modelData
@@ -587,7 +592,7 @@ Item {
         Pad {
           visible: board.sectionOpen("snoozed") && (board.view.snoozed ?? []).length > 0
           Repeater {
-            model: board.sectionOpen("snoozed") ? (board.view.snoozed ?? []) : []
+            model: board.activityActive && board.sectionOpen("snoozed") ? (board.view.snoozed ?? []) : []
             delegate: PadRow {
               id: snoozedRow
               workspace: board.workspace; task: modelData.task ?? ""
@@ -615,7 +620,7 @@ Item {
           onClicked: board.toggleSection("working")
         }
         Repeater {
-          model: board.sectionOpen("working") ? board.view.working : []
+          model: board.activityActive && board.sectionOpen("working") ? board.view.working : []
           delegate: WorkTile {
             id: workTile
             required property var modelData
@@ -640,7 +645,7 @@ Item {
         Pad {
           visible: board.sectionOpen("idle") && board.view.idle.length > 0
           Repeater {
-            model: board.sectionOpen("idle") ? board.view.idle : []
+            model: board.activityActive && board.sectionOpen("idle") ? board.view.idle : []
             delegate: PadRow {
               id: idleRow
               workspace: board.workspace; task: modelData.task ?? ""
@@ -671,7 +676,7 @@ Item {
         Pad {
           visible: board.sectionOpen("recent") && board.view.recent.length > 0
           Repeater {
-            model: board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
+            model: board.activityActive && board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
             delegate: PadRow {
               id: recRow
               workspace: board.workspace; task: modelData.task ?? ""
@@ -700,7 +705,7 @@ Item {
         Pad {
           visible: board.sectionOpen("reviewing") && board.view.reviewing.length > 0
           Repeater {
-            model: board.sectionOpen("reviewing") ? board.view.reviewing : []
+            model: board.activityActive && board.sectionOpen("reviewing") ? board.view.reviewing : []
             delegate: PadRow {
               id: revRow
               workspace: board.workspace; task: modelData.task ?? ""

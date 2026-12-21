@@ -18,6 +18,15 @@ Item {
   readonly property real gap: 10
   readonly property real ground: height - 16
   readonly property var walk: heads.walk ?? []
+  readonly property bool hasMovingHeads: (heads.move ?? []).some(h => h.mood !== "rest") || walk.length > 0
+  property real clockMs: 0
+  Timer {
+    // Step ambient bob and patrol motion at 25 FPS instead of monitor vsync (160 Hz on 4K).
+    interval: 40
+    repeat: true
+    running: rail.moving && rail.hasMovingHeads && rail.Window.visibility !== Window.Hidden
+    onTriggered: rail.clockMs += interval
+  }
   // Where each fits (board.mjs railFit): the sides' step, the middle the walkers pace, right of the waiting ones and
   // left of the resting ones, and whether they pace or stand.
   readonly property var fit: Board.railFit({ width: width - 4, head: size, gap: gap, margin: 16, move: (heads.move ?? []).length, walk: walk.length, rest: (heads.rest ?? []).length })
@@ -31,7 +40,17 @@ Item {
     id: head
     property var spec
     property int facing: 1
-    property real bob: 0
+    // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
+    readonly property real bob: {
+      if (!rail.moving || !spec || spec.mood === "rest") return 0;
+      if (spec.mood === "alert") {
+        const p = rail.clockMs % 2000;
+        if (p < 140) return -5 * (0.5 - 0.5 * Math.cos(Math.PI * p / 140));
+        if (p < 300) return -5 * (0.5 + 0.5 * Math.cos(Math.PI * (p - 140) / 160));
+        return 0;
+      }
+      return -3 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * (rail.clockMs % 2800) / 2800));
+    }
     // Fanned or standing close, the names would sit on each other: put away.
     property bool named: true
     // Under the pointer it holds still, so a walker can be clicked.
@@ -62,14 +81,6 @@ Item {
     TapHandler { onTapped: rail.picked(head.spec) }
     property var hintPress: () => rail.picked(head.spec)
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
-    SequentialAnimation on bob {
-      running: rail.moving && head.spec.mood !== "rest"
-      loops: Animation.Infinite
-      NumberAnimation { to: head.spec.mood === "alert" ? -5 : -3; duration: head.spec.mood === "alert" ? 140 : 1400; easing.type: Easing.InOutSine }
-      NumberAnimation { to: 0; duration: head.spec.mood === "alert" ? 160 : 1400; easing.type: Easing.InOutSine }
-      PauseAnimation { duration: head.spec.mood === "alert" ? 1700 : 0 }
-    }
   }
 
   Row {
@@ -98,20 +109,22 @@ Item {
       readonly property real laneWidth: rail.walk.length > 0 ? span / rail.walk.length : 0
       readonly property real from: rail.laneStart + index * laneWidth
       readonly property real to: from + Math.max(0, laneWidth - rail.size - 8)
-      property real t: 0.5
+      readonly property real legMs: 9000 + walker.index * 2300
+      property real walkMs: 0
+      readonly property bool pacing: rail.moving && rail.fit.pace && walker.to > walker.from
+      readonly property real phase: walkMs % (2 * legMs)
+      readonly property real t: !pacing ? 0.5
+        : phase < legMs ? (0.5 - 0.5 * Math.cos(Math.PI * phase / legMs))
+        : (0.5 + 0.5 * Math.cos(Math.PI * (phase - legMs) / legMs))
       named: rail.fit.walkNamed
       x: rail.fit.pace ? from + (to - from) * t : 2 + rail.fit.walkStart + index * rail.fit.walkStep
       y: rail.ground - rail.size - 4
-      facing: forward ? 1 : -1
-      property bool forward: true
-      SequentialAnimation on t {
-        running: rail.moving && rail.fit.pace && walker.to > walker.from
-        paused: running && walker.hovered
-        loops: Animation.Infinite
-        ScriptAction { script: walker.forward = true }
-        NumberAnimation { from: 0; to: 1; duration: 9000 + walker.index * 2300; easing.type: Easing.InOutSine }
-        ScriptAction { script: walker.forward = false }
-        NumberAnimation { from: 1; to: 0; duration: 9000 + walker.index * 2300; easing.type: Easing.InOutSine }
+      facing: !pacing || phase < legMs ? 1 : -1
+      Connections {
+        target: rail
+        function onClockMsChanged() {
+          if (walker.pacing && !walker.hovered) walker.walkMs += 40;
+        }
       }
     }
   }

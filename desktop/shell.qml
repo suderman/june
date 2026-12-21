@@ -346,9 +346,10 @@ ShellRoot {
   property bool boardsWanted: false
   property var agendaBoard: null
   property var agentsBoard: null
+  readonly property var allTasks: Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {})
   property var boardRevisions: ({ agenda: "", agents: "" })
   property real boardNow: Date.now()
-  readonly property var agentsView: Board.agentsView(agentsBoard, boardNow, agendaBoard?.today ?? "", agentsBoard?.user ?? "", pendingEdits)
+  readonly property var agentsView: Board.agentsView(agentsBoard, Math.max(boardNow, agentsBoard?.generatedAt ?? 0), agendaBoard?.today ?? "", agentsBoard?.user ?? "", pendingEdits)
   function wantBoards() {
     if (boardsWanted) return;
     boardsWanted = true;
@@ -717,15 +718,17 @@ ShellRoot {
     setPending(next);
   }
   // Saved edits stop overlaying once a board newer than the save has arrived.
-  function settlePending() {
+  function settlePending(clearSeen = false) {
     if (agentsFetching) return;
+    let changed = false;
     const next = Object.assign({}, pendingEdits);
+    if (clearSeen && (pendingEdits.seen ?? []).length > 0) { delete next.seen; changed = true; }
     for (const k of Object.keys(pendingEdits)) {
       if (k === "seen") continue;
-      if (pendingEdits[k].done) delete next[k];
-      else if ((pendingEdits[k].applied ?? []).length > 0) next[k] = Object.assign({}, pendingEdits[k], { applied: [] });
+      if (pendingEdits[k].done) { delete next[k]; changed = true; }
+      else if ((pendingEdits[k].applied ?? []).length > 0) { next[k] = Object.assign({}, pendingEdits[k], { applied: [] }); changed = true; }
     }
-    setPending(next);
+    if (changed) setPending(next);
   }
   Timer {
     interval: 1000; repeat: true; running: Object.keys(root.pendingEdits).length > 0
@@ -1818,13 +1821,11 @@ ShellRoot {
       if (reply.type === "error") return;
     }
     if (reply.type === "agents") {
+      agentsFetching = false;
+      settlePending(true);
       agentsBoard = reply.agents;
       readCache.keep("agents", reply.agents, reply.revision);
-      boardNow = Date.now();
       boardRevisions = Object.assign({}, boardRevisions, { agents: reply.revision });
-      agentsFetching = false;
-      if ((pendingEdits.seen ?? []).length > 0) { const next = Object.assign({}, pendingEdits); delete next.seen; setPending(next); }
-      settlePending();
       return;
     }
     if (reply.type === "view") {
@@ -2515,6 +2516,8 @@ ShellRoot {
             id: overlayAgents
             compact: true
             visible: !boardsPaper.fits && root.overlayTab === "agents"
+            active: root.shown && visible
+            motionActive: active
             anchors.top: masthead.bottom
             anchors.bottom: overlayTabBar.top
             anchors.left: parent.left
@@ -2535,7 +2538,7 @@ ShellRoot {
             onSettle: (host, terminal) => root.settleSession(host, terminal)
             onSnooze: (task, until) => root.snoozeTask(task, until)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
-            tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
+            tasks: root.allTasks
             loaded: root.agentsBoard !== null
             keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "agents"
             onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
@@ -2549,6 +2552,7 @@ ShellRoot {
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
             compact: true
             visible: !boardsPaper.fits && root.overlayTab === "projects"
+            active: root.shown && visible
             anchors.top: masthead.bottom
             anchors.bottom: overlayTabBar.top
             anchors.left: parent.left
@@ -2593,7 +2597,7 @@ ShellRoot {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             anchors.topMargin: 16
-            model: strip
+            model: root.shown ? strip : null
             activity: root.activity
             poses: root.poses
             now: root.now
@@ -2777,6 +2781,8 @@ ShellRoot {
         AgentsBoard {
           workspace: overlayTasks
           id: wideAgents
+          active: root.shown && boardsPaper.fits
+          motionActive: active
           onFindLeft: window.keysBack()
           width: boardsPaper.layout.side
           height: parent.height
@@ -2794,7 +2800,7 @@ ShellRoot {
             onSettle: (host, terminal) => root.settleSession(host, terminal)
             onSnooze: (task, until) => root.snoozeTask(task, until)
             onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
-    tasks: Object.assign({}, root.agendaBoard?.tasks ?? {}, root.agentsBoard?.tasks ?? {})
+    tasks: root.allTasks
           loaded: root.agentsBoard !== null
           keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "agents"
           onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
@@ -2825,6 +2831,7 @@ ShellRoot {
         ProjectsBoard {
           workspace: overlayTasks
           id: wideProjects
+          active: root.shown && boardsPaper.fits
           onFindLeft: window.keysBack()
           onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
           width: boardsPaper.layout.side
@@ -2874,6 +2881,7 @@ ShellRoot {
     }
     TaskWorkspace {
       id: overlayTasks
+      active: root.shown
       columnFocused: overlayNormalCatcher.activeFocus || composer.fieldFocused || overlayField.focused || wideAgents.findFocused || wideProjects.findFocused
       columnsVisible: boardsPaper.fits && !root.terminalOpen && !root.editorOpen
       history: overlayHistory

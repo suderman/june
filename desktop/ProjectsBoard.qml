@@ -14,6 +14,20 @@ Item {
   property var agenda: null
   property var agents: null
   property bool loaded: false
+  property bool active: visible
+  property var deskAgents: null
+  property string deskAgentsKey: ""
+  function syncDeskAgents() {
+    const workers = (agents?.workers ?? []).filter(w => w && w.taskKey && w.status === "working").map(w => ({ taskKey: w.taskKey, agent: w.agent, status: "working" }));
+    const slice = { workers, snoozed: agents?.snoozed ?? [], reviewing: agents?.reviewing ?? [] };
+    const nextKey = JSON.stringify(slice);
+    if (nextKey !== deskAgentsKey) {
+      deskAgentsKey = nextKey;
+      deskAgents = slice;
+    }
+  }
+  onAgentsChanged: syncDeskAgents()
+  Component.onCompleted: syncDeskAgents()
   property string host: ""
   property real generatedAt: 0
   // The lens: agenda, tasks (named so since it shows DONE too; it was "open") or projects; and each lens's pick on its rail.
@@ -79,12 +93,13 @@ Item {
   property bool keyboardFocused: false
   property int cursorIndex: 0
 
-  readonly property var view: Board.deskView(board.agenda, {
+  readonly property var emptyView: ({ lens: board.mode, summary: { open: 0, overdue: 0 }, rail: [], sections: [], queued: 0, query: "", searching: false, waiting: false, more: false, project: null, canCreate: board.canCreate })
+  readonly property var view: board.active ? Board.deskView(board.agenda, {
     lens: board.mode, day: board.day, state: board.pickState, area: board.pickArea, project: board.pickProject,
-    query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.agents, now: Date.now(), needsAll: board.needsAll,
+    query: board.query, found: board.found, pending: board.pending, user: board.user, agents: board.deskAgents, now: Date.now(), needsAll: board.needsAll,
     archived: board.archived, archive: board.archive, trash: board.trash, shelf: board.shelf, canCreate: board.canCreate
-  })
-  readonly property var navItems: KeyNav.deskItems(board.view)
+  }) : emptyView
+  readonly property var navItems: board.active ? KeyNav.deskItems(board.view) : []
   readonly property string activeItemKey: navItems.length > 0 ? navItems[Math.max(0, Math.min(navItems.length - 1, cursorIndex))].key : ""
   signal copyText(string text)
   signal restoreFocus()

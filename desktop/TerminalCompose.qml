@@ -74,7 +74,8 @@ Rectangle {
 
   Instantiator {
     id: folders
-    model: bar.imageDirs
+    active: bar.visible
+    model: active ? bar.imageDirs : []
     delegate: FolderListModel {
       required property var modelData
       folder: modelData

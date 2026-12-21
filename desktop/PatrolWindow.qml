@@ -43,6 +43,13 @@ PanelWindow {
   // True while any clanker on patrol is hovered (keeps the mask tall enough for the tooltip above the bot).
   property int hoverCount: 0
   readonly property bool anyHovered: hoverCount > 0
+  property real bobMs: 0
+  Timer {
+    interval: 40
+    repeat: true
+    running: win.visible && patrolModel.count > 0 && Qt.styleHints.accessibility.motionPreference !== 1
+    onTriggered: win.bobMs += interval
+  }
 
   visible: active && patrolModel.count > 0
 
@@ -273,12 +280,12 @@ PanelWindow {
             // Lean subtly into the direction of travel while cruising, straighten when paused or hovered.
             rotation: bot.cruising && !botHover.hovered ? (bot.facing * 9) : 0
             Behavior on rotation { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            SequentialAnimation on y {
-              running: win.visible && !bot.leaving
-              loops: Animation.Infinite
-              PauseAnimation { duration: (Math.max(0, bot.index) * 370) % 900 }
-              NumberAnimation { from: bot.expanded ? 6 : 2; to: 0; duration: 1300; easing.type: Easing.InOutSine }
-              NumberAnimation { from: 0; to: bot.expanded ? 6 : 2; duration: 1300; easing.type: Easing.InOutSine }
+            y: {
+              const amp = bot.expanded ? 6 : 2;
+              if (!win.visible || bot.leaving || Qt.styleHints.accessibility.motionPreference === 1) return amp;
+              const offset = (Math.max(0, bot.index) * 370) % 900;
+              const t = (win.bobMs + offset) % 2600;
+              return amp * (0.5 + 0.5 * Math.cos(Math.PI * 2 * t / 2600));
             }
           }
 

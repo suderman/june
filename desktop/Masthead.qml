@@ -113,12 +113,16 @@ Item {
       font.pixelSize: Theme.type.meta.size
       color: Theme.tone("AUTO")
       anchors.verticalCenter: parent.verticalCenter
-      SequentialAnimation on opacity {
-        running: dot.visible && masthead.motion
-        loops: Animation.Infinite
-        onRunningChanged: if (!running) dot.opacity = 1
-        NumberAnimation { to: 0.35; duration: 800; easing.type: Easing.InOutSine }
-        NumberAnimation { to: 1; duration: 800; easing.type: Easing.InOutSine }
+      property real pulseMs: 0
+      Timer {
+        interval: 40
+        repeat: true
+        running: dot.visible && masthead.motion && dot.Window.visibility !== Window.Hidden
+        onRunningChanged: if (!running) { dot.pulseMs = 0; dot.opacity = 1; }
+        onTriggered: {
+          dot.pulseMs = (dot.pulseMs + interval) % 1600;
+          dot.opacity = 0.675 + 0.325 * Math.cos(Math.PI * 2 * dot.pulseMs / 1600);
+        }
       }
     }
     Text {
