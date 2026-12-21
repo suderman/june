@@ -18,7 +18,7 @@ import { attachView, openTestDaemon, tempDir, testConfig, until } from "./helper
 const SESSION = "0a1b2c3d-0000-4000-8000-000000000001";
 
 function task(key: string, extra: Partial<Task> = {}): Task {
-	return { key, file: "work/demo/demo.org", line: 1, level: 1, title: key, tags: [], path: [], project: "Demo", sessions: [], ...extra };
+	return { key, file: "projects/demo/demo.org", line: 1, level: 1, title: key, tags: [], path: [], project: "Demo", sessions: [], ...extra };
 }
 
 function agenda(tasks: Task[]): Agenda {
@@ -57,7 +57,7 @@ test("the agenda splits today's overdue items from today, and shows a deadline t
 	assert.equal(a.tasks["a.org::*P/t7"]!.file, "a.org");
 	assert.deepEqual(a.counts, { TODO: 4, PROG: 1 });
 	assert.deepEqual(a.projects, [{ file: "a.org", title: "A", area: "other", counts: { TODO: 4, PROG: 1 }, changed: 1234 }]);
-	assert.deepEqual(["work/suderman/june/june.org", "life/house.org", "finance/finance.org", "todo.org", "calendar/family.org", "work.org"].map(areaOf), ["work", "life", "finance", "todo", "other", "other"]);
+	assert.deepEqual(["projects/june/june.org", "projects/canalta.org", "areas/house.org", "finance/finance.org", "todo.org", "calendar/family.org", "feeds/asana.org", "projects.org"].map(areaOf), ["projects", "projects", "areas", "finance", "todo", "other", "other", "other"]);
 });
 
 test("a session linked from several tasks is the one in progress, else one still open, never one already done first", () => {
@@ -322,10 +322,10 @@ test("the Emacs export follows Org's agenda and reads tasks, AUTO defaults, what
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const root = join(tmp.dir, "org");
-	await mkdir(join(root, "work", "demo"), { recursive: true });
+	await mkdir(join(root, "projects", "demo"), { recursive: true });
 	await mkdir(join(tmp.dir, "june"));
 	await writeFile(join(tmp.dir, "june", "config.json"), JSON.stringify({ dispatch: { hosts: ["kit", "cog"], host: "cog", agent: "claude" } }));
-	const file = join(root, "work", "demo", "demo.org");
+	const file = join(root, "projects", "demo", "demo.org");
 	await writeFile(file, `#+TITLE: Demo
 
 * TODO Overdue thing
@@ -391,7 +391,7 @@ CLOSED: [2026-01-01 Thu 10:00]
 	const { at: heldAt, ...held } = hold.headline!;
 	assert.deepEqual(held, { text: "Which branch should it use?", state: "HOLD" });
 	assert.ok(Math.abs(heldAt! - new Date(2026, 10, 18, 15, 40).getTime()) <= 3_600_000);
-	assert.equal(byTitle["Today thing"]!.key, "work/demo/demo.org::*Today thing");
+	assert.equal(byTitle["Today thing"]!.key, "projects/demo/demo.org::*Today thing");
 	assert.equal(byTitle["Today thing"]!.line, 6);
 	assert.equal(byTitle["Today thing"]!.project, "Demo");
 	assert.deepEqual(a.counts, { TODO: 3, AUTO: 1, HOLD: 1, LOOK: 1, DONE: 1 });
@@ -635,15 +635,15 @@ test("a change to the agenda alone tells clients, and a refresh after an edit re
 	let state = "TODO";
 	let release: () => void = () => {};
 	let slow = false;
-	const run = exportRun(() => ({ "/o/asana.org::1": { file: "/o/asana.org", line: 1, level: 1, title: "Mirrored", state, tags: [], path: [], sessions: [] }, "/o/w.org::1": { file: "/o/w.org", line: 1, level: 1, title: "Party", state, tags: [], path: [], sessions: [] } }));
+	const run = exportRun(() => ({ "/o/feeds/asana.org::1": { file: "/o/feeds/asana.org", line: 1, level: 1, title: "Mirrored", state, tags: [], path: [], sessions: [] }, "/o/w.org::1": { file: "/o/w.org", line: 1, level: 1, title: "Party", state, tags: [], path: [], sessions: [] } }));
 	const herdr = new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] }));
 	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }),
 		run: async (argv, ms) => { const out = await run(argv); if (slow) await new Promise<void>((r) => { release = r; }); return out; } });
 	t.after(() => boards.stop());
 	const agents = await boards.agents();
 	assert.deepEqual(agents.value.dispatch, { hosts: ["kit", "cog"], host: "cog", agents: ["pi", "claude"] }, "the agents board says who a task can go to");
-	assert.equal(agents.value.tasks["asana.org::*Mirrored"], undefined);
-	assert.equal((await boards.agenda()).value.tasks["asana.org::*Mirrored"]?.protected, true, "asana.org is protected without config");
+	assert.equal(agents.value.tasks["feeds/asana.org::*Mirrored"], undefined);
+	assert.equal((await boards.agenda()).value.tasks["feeds/asana.org::*Mirrored"]?.protected, true, "feeds/asana.org is protected without config");
 	assert.equal((await boards.agenda()).value.tasks["w.org::*Party"]?.protected, undefined);
 	assert.deepEqual((await boards.agenda()).value.reminders, { dateOnly: "09:00" }, "the phone learns when a deadline without a time reminds");
 	let told = 0;

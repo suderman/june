@@ -2246,12 +2246,12 @@ Item {
       overdue: [],
       days: [{ date: "2026-12-20", entries: [] }],
       tasks: {
-        "id:1": { key: "id:1", id: "1", file: "work/suderman/june/june.org", line: 10, level: 1, title: "Existing task", state: "TODO", tags: [], path: [], project: "June", sessions: [] }
+        "id:1": { key: "id:1", id: "1", file: "projects/june/june.org", line: 10, level: 1, title: "Existing task", state: "TODO", tags: [], path: [], project: "June", sessions: [] }
       },
       counts: { TODO: 1 },
-      projects: [{ file: "work/suderman/june/june.org", title: "June", area: "work", counts: { TODO: 1 }, changed: 200 }],
+      projects: [{ file: "projects/june/june.org", title: "June", area: "projects", counts: { TODO: 1 }, changed: 200 }],
       files: [
-        { file: "work/suderman/june/june.org", title: "June", area: "work", changed: 200 },
+        { file: "projects/june/june.org", title: "June", area: "projects", changed: 200 },
         { file: "todo.org", title: "Todo", area: "todo", changed: 100 }
       ]
     })
@@ -2270,7 +2270,7 @@ Item {
       // Drill into June project instead of jumping straight to Editor.
       desk.show(desk.view.sections[0].rows[0]);
       wait(20);
-      compare(desk.pickProject, "work/suderman/june/june.org");
+      compare(desk.pickProject, "projects/june/june.org");
       compare(desk.view.project.title, "June");
       compare(desk.view.sections[0].rows[0].title, "Existing task");
       compare(root.openedLinks.length, 0);
@@ -2279,7 +2279,7 @@ Item {
       const editorBtn = findChild(desk, "deskProjectEditor");
       verify(editorBtn !== null && editorBtn.visible);
       mouseClick(editorBtn, editorBtn.width / 2, editorBtn.height / 2);
-      compare(root.openedLinks[0], "file:~/org/work/suderman/june/june.org");
+      compare(root.openedLinks[0], "file:~/org/projects/june/june.org");
 
       // Click + button on the Desk's bottom bar: prefills current project.
       const addBtn = findChild(desk, "deskNewTaskButton");
@@ -2305,7 +2305,7 @@ Item {
       const submitBtn = findChild(desk, "createSubmit");
       verify(submitBtn.enabled);
       mouseClick(submitBtn, submitBtn.width / 2, submitBtn.height / 2);
-      compare(root.createdSpec.file, "work/suderman/june/june.org");
+      compare(root.createdSpec.file, "projects/june/june.org");
       compare(root.createdSpec.title, "Manual task");
       compare(root.createdSpec.state, "AUTO");
       compare(root.createdSpec.agent, "pax");

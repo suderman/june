@@ -158,7 +158,7 @@ const PREVIEW = 3;
 /** How many of what needs the user the agenda shows before "all N ›". */
 const NEEDS_PREVIEW = 5;
 /** The projects lens's areas (src/board.ts areaOf), as its rail names them. */
-const AREAS = [["work", "WORK"], ["life", "LIFE"], ["finance", "FINANCE"], ["todo", "TODO.ORG"], ["other", "OTHER"]];
+const AREAS = [["projects", "PROJECTS"], ["areas", "AREAS"], ["finance", "FINANCE"], ["todo", "TODO.ORG"], ["other", "OTHER"]];
 const COUNT_WORDS = { PROG: "in progress", LOOK: "review", HOLD: "on hold", AUTO: "queued", TODO: "to do" };
 
 /**
@@ -181,7 +181,7 @@ export const CREATE_STATES = ["TODO", "HOLD", "PROG", "AUTO"];
 
 /**
  * Writable destination files for creating a task by hand (from agenda.files, falling back to agenda.projects):
- * excludes protected files (asana.org), inbox.org, and archives. Pinned order: todo.org first, then active projects
+ * excludes protected files (feeds/asana.org), generated feeds, inbox.org, and archives. Pinned order: todo.org first, then active projects
  * (those with open tasks) by last change, then other writable agenda files by last change. Filtered by QUERY tokens.
  */
 export function createFiles(agenda, query) {
@@ -200,7 +200,7 @@ export function createFiles(agenda, query) {
 		if (!file || seen[file] || f.protected === true) continue;
 		const base = file.indexOf("/") >= 0 ? file.slice(file.lastIndexOf("/") + 1) : file;
 		if (base === "asana.org" || base === "inbox.org" || base === "archive.org") continue;
-		if (file.indexOf("/archive/") >= 0 || file.indexOf(".sync-conflict-") >= 0) continue;
+		if (file.indexOf("/archive/") >= 0 || file.indexOf(".sync-conflict-") >= 0 || file.indexOf("feeds/") === 0) continue;
 		seen[file] = true;
 		const dir = file.indexOf("/") >= 0 ? file.slice(0, file.lastIndexOf("/")) : file;
 		all.push({

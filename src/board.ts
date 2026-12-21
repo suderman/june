@@ -118,14 +118,14 @@ export type Agenda = {
 	files?: AgendaFile[];
 };
 
-/** Where an Org file sits, for the desk's projects lens: a project under work/, a life or finance file, todo.org. */
-export type Area = "work" | "life" | "finance" | "todo" | "other";
+/** Where an Org file sits, for the desk's projects lens: a project or owner file under projects/, an area or finance file, todo.org. */
+export type Area = "projects" | "areas" | "finance" | "todo" | "other";
 
 /** FILE's area, from its path under the Org root. */
 export function areaOf(file: string): Area {
 	const top = file.split("/")[0];
 	if (file === "todo.org") return "todo";
-	return top === "work" || top === "life" || top === "finance" ? top : "other";
+	return top === "projects" || top === "areas" || top === "finance" ? top : "other";
 }
 
 export type Worker = AgentSummary & { /** The Org task it works on, by key. */ taskKey?: string };
