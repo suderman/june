@@ -2,7 +2,7 @@
 name: project-org-tasks
 description: >
   Maintains Jon's Org work record for substantive project work. Maps active
-  work to a logical project at ~/org/work/<domain>/<project>/<project>.org,
+  work to a logical project at ~/org/projects/<project>/<project>.org,
   where a project may reference zero, one, or many repositories. Creates or
   resumes task threads, tracks scope, checklists, follow-ups, verification, and
   TODO state, links agent sessions (herdr: links), and follows the rules for autonomous
@@ -30,8 +30,10 @@ synchronize the project file before the final report.
 ## Layout
 
 ```text
-~/org/work/<domain>/
-├── northwind.org                       client file
+~/org/projects/
+├── northwind.org                       owner file
+├── archive.org                         archived tasks
+├── archive/                            retired projects, old material
 └── portal/
     ├── portal.org                      project file
     ├── checkout.org                    feature file, linked from it
@@ -39,13 +41,19 @@ synchronize the project file before the final report.
     └── 2026-09-20-update-selector/     task directory
 ```
 
-- A domain groups related work. Its direct child Org files are client files;
-  its direct child directories are projects, each with a same-named project
-  file.
+- Each direct child directory of `~/org/projects` holding a same-named Org
+  file is a project. Each direct child Org file is an owner file, grouping
+  the projects that share a client or owner. An owner file is never a
+  project and never shares a project's name.
+- `archive.org` and `archive/` are reserved: neither projects nor owner
+  files. Nothing else goes loose in `~/org/projects`.
 - A project is a logical workstream, not a repository. It may reference zero,
   one, or many repositories, and a repository may serve more than one project.
-  A project's client does not change its path; projects are never nested under
-  a client directory.
+  A project's owner does not change its path; projects are never nested under
+  an owner.
+- Ongoing family and household responsibilities live in `~/org/areas/*.org`,
+  and small one-offs in `~/org/todo.org` or the matching area file. Create a
+  project only for work that spans sessions.
 - A project's `notes.org` holds what anyone working on it should know and
   does not change task to task: systems, environments, quirks, gotchas,
   people's preferences. Agents read it before working on the project and
@@ -55,7 +63,7 @@ synchronize the project file before the final report.
   contributors or public, so they hold only what suits everyone there, and
   change only when Jon approves.
 - Repositories keep their real hosting namespace, for GitHub
-  `~/src/<owner>/<repository>`. Never reshape `~/src` to mirror `~/org/work`,
+  `~/src/<owner>/<repository>`. Never reshape `~/src` to mirror `~/org/projects`,
   or the reverse. Matching names are a convention, not an invariant.
 - Repository-local `work/` directories are not part of this system. Never look
   for, create, or use them.
@@ -63,12 +71,12 @@ synchronize the project file before the final report.
 ## Find the project file
 
 1. Honor a project file or directory Jon names.
-2. Inside `~/org/work/<domain>/<project>/`, use that project's file.
+2. Inside `~/org/projects/<project>/`, use that project's file.
 3. In a Git repository, find the project whose repository link resolves to the
    nearest Git root. If several match, pick the one that fits the request; ask
    only when it is genuinely ambiguous.
 4. For `~/src/<namespace>/<repository>`, an existing
-   `~/org/work/<namespace>/<repository>/<repository>.org` is a strong default.
+   `~/org/projects/<repository>/<repository>.org` is a strong default.
 5. With no reliable mapping, ask for the project rather than inventing one from
    repository ownership. A repository basename is only a candidate name.
 
@@ -101,9 +109,9 @@ Repositories:
   invent one. Omit `Repositories` for a project without any.
 - List every repository that is part of the project in one file. Never create a
   second project file for a secondary repository.
-- Link a matching client file when one exists. Never create a client file as a
-  side effect. Edit a client file only for work that belongs to the client
-  generally, or when Jon asks.
+- Link a matching owner file when one exists, as `Client:` above. Never create
+  an owner file as a side effect. Edit an owner file only for work that
+  belongs to the client or owner generally, or when Jon asks.
 - Always set `#+CATEGORY`: the project slug when it is clear and at most 10
   characters, otherwise a recognizable name of at most 10 characters.
 - Preserve existing metadata unless it is missing or demonstrably stale.
@@ -153,8 +161,11 @@ repository. That covers capture payloads, replay trees, fixtures, databases,
 audit scripts, logs, machine state, and manifests. Put them in:
 
 ```text
-~/.local/state/org-work/<domain>/<project>/<YYYY-MM-DD-slug>/
+~/.local/state/org-work/<project>/<YYYY-MM-DD-slug>/
 ```
+
+For a task in an Org file outside `~/org/projects`, such as an area file or
+`todo.org`, `<project>` is that file's base name: `org-work/vehicles/`.
 
 This directory survives reboots and is neither synced nor in Git. Keep private
 material owner-only. Link to it from the thread when useful instead of copying
@@ -199,7 +210,7 @@ host holds it. When a result can be seen or heard, show it instead of
 describing where it is:
 
 - In a reply, write the file's full path, absolute or from `~/`, such as
-  `~/.local/state/org-work/studio/portal/2026-09-20-x/after.png`. A relative
+  `~/.local/state/org-work/portal/2026-09-20-x/after.png`. A relative
   path is not previewed. Name the few that matter; a message shows eight.
 - In the thread, link it: `[[file:~/...][kit: after]]`.
 - Keep it under `~/org`, `~/.local/state/org-work`, `~/src` or `/tmp`; other
@@ -245,7 +256,7 @@ ambiguity instead of silently choosing.
 Never modify supplied files unless Jon asks. Do not create planning, status, or
 README files to document agent activity; the task heading is the record. When a
 task reveals durable knowledge, record it in the project's `notes.org`, or the
-client file when it applies across projects. Propose a change to a
+owner file when it applies across its projects. Propose a change to a
 repository's `AGENTS.md`, its skills, or a personal skill to Jon instead of
 making it unasked.
 
@@ -472,12 +483,13 @@ through its `REPEAT_TO_STATE` property, which the dispatcher adds.
 
 ## Asana tasks
 
-`~/org/asana.org` mirrors Jon's open Asana tasks. A sync on bot rebuilds every
+`~/org/feeds/asana.org` mirrors Jon's open Asana tasks. A sync on bot rebuilds every
 open task from Asana on each run, and marking one of its headings `DONE`
 completes that task in Asana, where clients see it.
 
-- Never edit `asana.org`. Text under an open task is lost on the next sync,
-  and a state change publishes to Asana. Only Jon closes those headings.
+- Never edit `asana.org`, or any other generated file in `~/org/feeds`. Text
+  under an open task is lost on the next sync, and a state change publishes
+  to Asana. Only Jon closes those headings.
 - Track an Asana task in its project file under a first-level heading with no
   TODO keyword, tagged `:asana:`, so the Agenda lists the task once. Link the
   entry by its ID, which is `asana-` followed by its `:ASANA_ID:`:
@@ -502,7 +514,7 @@ completes that task in Asana, where clients see it.
 
 Prefer a small, accurate record over ceremonial project management. Capture a
 real follow-up when it will matter later, but do not manufacture tasks,
-directories, client records, hierarchy, or status documents to satisfy the
+directories, owner files, hierarchy, or status documents to satisfy the
 structure. Editing one project file is not permission to change unrelated
-project or client files. ~/org/work is not a Git repository; never run Git
+project or owner files. ~/org/projects is not a Git repository; never run Git
 operations there.

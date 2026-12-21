@@ -9,13 +9,13 @@ Generate coherent June characters from fresh noise with reference conditioning, 
 
 ## Begin
 
-1. Resolve the checkout with `git rev-parse --show-toplevel`. Read the matching Org project and current authorization before work. On Jon's host the art project file is `~/org/work/suderman/june/art.org`, part of `june.org` beside it.
+1. Resolve the checkout with `git rev-parse --show-toplevel`. Read the matching Org project and current authorization before work. On Jon's host the art project file is `~/org/projects/june/art.org`, part of `june.org` beside it.
 2. Read `references/identity-and-records.org`. Locate the canonical sheet and the exact inventory entry, not a similar-looking experimental image. Inspect the images yourself.
 3. Read `references/environment.org`; check the live service, model hashes, required node schemas and saved workflow before selecting settings. Do not install or restart things merely because an endpoint or optional node fails.
 4. Read `lessons/general.org` and the lessons for your pipeline. Before setting LOOK, add what this job taught you, including what failed. Use `june-art run` (`references/runner.org`) rather than writing a submit script.
 5. Read only the task's next reference below. Keep generated artwork and weights outside this skill and repository. Store fresh machine records under host-local state, not synced Org.
 
-This is Jon's personal June art skill. `~/org/work/` is synchronized across his workstations; **kit** is the designated ComfyUI host with the NVIDIA GPU. Read synced records elsewhere, but run ComfyUI/GPU operations on kit. Portability to unrelated environments is not a goal.
+This is Jon's personal June art skill. `~/org/` is synchronized across his workstations; **kit** is the designated ComfyUI host with the NVIDIA GPU. Read synced records elsewhere, but run ComfyUI/GPU operations on kit. Portability to unrelated environments is not a goal.
 
 All bundled paths below are relative to this skill directory. External paths in the references belong to the existing personal environment, not this checkout. Stop and report missing inputs rather than replacing canon with guessed references.
 

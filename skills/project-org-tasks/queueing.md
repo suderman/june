@@ -25,7 +25,7 @@ on a pass, and leaves it to Jon only for named human checks or a decision.
 unattended, as it stops at its trust prompt in each new snapshot),
 `REVIEW_CHECKS` the agent checks, and `REVIEW_HUMAN` the human checks,
 separated by semicolons. Only Jon sets these, or June at his request. A task may sit at
-any level, such as under a heading in a `~/org/life` file; its `:SESSIONS:`
+any level, such as under a heading in a `~/org/areas` file; its `:SESSIONS:`
 drawer is its own, under its other drawers.
 
 ## Dependencies

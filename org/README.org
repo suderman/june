@@ -137,7 +137,7 @@ Apply this tool by updating June's Nix input and activating the updated =org-edi
 ** Dependencies and plans
 A task with =:DEPENDS: id:UUID id:UUID= stays AUTO until every prerequisite is DONE. LOOK never unlocks another task, even with a =DEPENDS_ON_STATE= property. Review belongs to the current task: Jon or an authorized agent reviewer accepts it after checking the evidence. Required review still ends at LOOK; with =REVIEW: no=, an agent should use DONE once its checks verify the requested work. Name any remaining human judgment, visual review, or physical check instead of leaving generic testing for Jon.
 
-The dispatcher resolves IDs in the agenda files and their =archive.org= and =archive/= directories, walking parent directories up to the Org root. It skips Syncthing conflict copies. Missing or duplicate IDs, malformed references, HOLD prerequisites, and cycles block the dependent without changing its state. =org-dispatch scan= reports =waiting on HEADING (STATE)= or =blocked on REASON=, including transitive root blockers. A waiting task consumes no agent slot, working-directory slot, or RETRY budget. Run notifies once per dependent and blocker until it clears or changes; scan never sends those notices. Existing SCHEDULED, settling, and concurrency rules still apply after dependencies are satisfied. Launch rechecks readiness before starting a terminal; changing a prerequisite after launch does not cancel work already started.
+The dispatcher resolves IDs in the agenda files and their =archive.org= and =archive/= directories, walking parent directories up to the Org root (=ORG_DISPATCH_ROOT=, =~/org= by default, which holds =projects/=; with neither Jon's Emacs config nor the cached list, the dispatcher scans it for agenda files). It skips Syncthing conflict copies. Missing or duplicate IDs, malformed references, HOLD prerequisites, and cycles block the dependent without changing its state. =org-dispatch scan= reports =waiting on HEADING (STATE)= or =blocked on REASON=, including transitive root blockers. A waiting task consumes no agent slot, working-directory slot, or RETRY budget. Run notifies once per dependent and blocker until it clears or changes; scan never sends those notices. Existing SCHEDULED, settling, and concurrency rules still apply after dependencies are satisfied. Launch rechecks readiness before starting a terminal; changing a prerequisite after launch does not cancel work already started.
 
 The brief includes each immediate prerequisite's title, file, state, finish note and Outcome. The finish note is the prerequisite's newest entry in its LOGBOOK not written by Jon, June or the dispatcher, or the =DISPATCH_FINISH= an older or archived task still has. Tasks without one still supply their Outcome. Repeating tasks return to AUTO, so a completed iteration is not a permanently satisfied prerequisite. Use a separate one-off acceptance task when that is the intended gate.
 
@@ -147,17 +147,17 @@ When Jon explicitly requests a new plan, June or a coding agent may queue its ne
 {
   "key": "portal-launch-20261101",
   "title": "Portal launch plan",
-  "file": "work/studio/portal/portal.org",
+  "file": "projects/portal/portal.org",
   "tasks": [
     {
       "key": "build",
-      "file": "work/studio/portal/portal.org",
+      "file": "projects/portal/portal.org",
       "title": "Build the portal",
       "body": "Queued at Jon's request.\n\n** Scope\nBuild and verify the portal.\n\n** Checklist\n- [ ] Build and run the portal tests."
     },
     {
       "key": "check",
-      "file": "work/studio/portal/portal.org",
+      "file": "projects/portal/portal.org",
       "title": "Check the built portal",
       "body": "Queued at Jon's request.\n\n** Scope\nVerify the accepted build against the launch requirements.",
       "depends": ["build", "id:00000000-0000-0000-0000-000000000001"]
@@ -247,7 +247,7 @@ org-edit review human FILE id:DEVELOPMENT '{"revision":"ORG_SHA256","commit":"FU
 
 =start= needs a one-off LOOK development task, its current =org_read_task= revision, a clean local Git source branch at the full 40-character commit, and settled/exited linked agents. First start also requires the contract fields above, including =human: []= if no human checks remain. Later starts use the stored contract. Each command runs on the task's dispatcher host under the same non-waiting local launch lock. Source assignment and branch cannot silently change. Live IDs must be unique, files must be in the agenda and Syncthing conflict copies must be resolved first.
 
-=start= creates one ordinary AUTO review task and its =REVIEW_PARENT=/=REVIEW_COMMIT= link in the same atomic file save as the development task's =DEV_REVIEW= contract/pointer and round history. No session is inherited by the review task. Snapshots live on that host at =~/.local/state/org-work/<domain>/<project>/review-loop/<development-id>/<round>-<commit>/=; the development record names the host and path. Git clone uses =--no-local=, removes origin and checks out the exact detached commit. Existing snapshots must already match and be clean without remotes. Partial/dirty snapshots fail for inspection, never automatic deletion or reset. A crash after a completed clone but before the Org save can replay against that clone. Source changes during review invalidate acceptance rather than modifying the reviewed snapshot.
+=start= creates one ordinary AUTO review task and its =REVIEW_PARENT=/=REVIEW_COMMIT= link in the same atomic file save as the development task's =DEV_REVIEW= contract/pointer and round history. No session is inherited by the review task. Snapshots live on that host at =~/.local/state/org-work/<project>/review-loop/<development-id>/<round>-<commit>/=, for a development task in =projects/<project>/=; the development record names the host and path. Git clone uses =--no-local=, removes origin and checks out the exact detached commit. Existing snapshots must already match and be clean without remotes. Partial/dirty snapshots fail for inspection, never automatic deletion or reset. A crash after a completed clone but before the Org save can replay against that clone. Source changes during review invalidate acceptance rather than modifying the reviewed snapshot.
 
 Only the current dispatcher's reviewer terminal and session can record =verdict=, and it must be distinct from every development session in the original task. The snapshot must still be clean at the exact commit. Verdicts are =pass=, =fixes= or =blocked= and cannot be overwritten. Reviewers record full evidence and findings in Outcome, then record the one-line verdict and finish LOOK normally. This records a report, not proof that every claimed test ran. June must read and evaluate the evidence before advancing it. She never treats an ordinary LOOK without a verdict as approval.
 

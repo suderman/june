@@ -17,7 +17,7 @@ Export new graphs from ComfyUI with Export (API). Set a pipeline to =proven= onl
 
 ** A job
 #+begin_src sh
-RUN=~/.local/state/org-work/DOMAIN/PROJECT/YYYY-MM-DD-slug/run
+RUN=~/.local/state/org-work/PROJECT/YYYY-MM-DD-slug/run
 art() { nix run ~/src/suderman/june#art -- run "$@"; }
 
 art init "$RUN" --budget 12 --group-limit 4 --watch ~/org/june/avatar

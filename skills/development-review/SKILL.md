@@ -71,7 +71,7 @@ A loop startup error or a `starting` receipt older than ten minutes parks HOLD w
 
 Retired terminals do not erase records. The dispatcher can resume the original developer from its recorded native session, or reconstruct context from Org when its configured launcher uses fresh sessions. An unavailable session/launcher or crashed reviewer is a blocker to inspect, not permission for unlimited retries. The loop caps revision reviews at three, including revisions changed while awaiting human checks.
 
-Snapshots live under `~/.local/state/org-work/<domain>/<project>/review-loop/` on the dispatcher host. Org records the host and path. Keep them while reviews or human checks need them. After acceptance and confirmed reviewer exit, remove disposable snapshots without touching source or Org evidence. No daemon or real service is started for verification.
+Snapshots live under `~/.local/state/org-work/<project>/review-loop/` on the dispatcher host. Org records the host and path. Keep them while reviews or human checks need them. After acceptance and confirmed reviewer exit, remove disposable snapshots without touching source or Org evidence. No daemon or real service is started for verification.
 
 ## Availability
 
