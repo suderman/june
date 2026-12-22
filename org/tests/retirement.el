@@ -13,15 +13,25 @@
 (defvar retirement-final nil "Function returning the terminal for the final get, or nil.")
 (defvar retirement-gets 0 "gets so far; the final check is the third in a one-worker run.")
 (defvar retirement-reopenable t)
+(defconst retirement-board
+  (expand-file-name "../../src/board.ts" (file-name-directory (or load-file-name buffer-file-name))))
+
+(defun retirement-ms (seconds-ago)
+  (- (truncate (* 1000 (float-time))) (* 1000 seconds-ago)))
+
+(defun retirement-stamp (seconds-ago)
+  (format-time-string "[%Y-%m-%d %a %H:%M]" (- (float-time) seconds-ago)))
+
+(defvar retirement-closed nil "CLOSED of the tasks written, or nil for an hour ago; `none' leaves it out.")
 
 (defun retirement-worker (&optional status agent labels)
   ;; Copy: tests edit records in place, and backquote shares constant cells.
   (copy-tree
-   `((address . "t7") (state . "live") (pid . 70) (turn . 4) (status_ms . 40)
+   `((address . "t7") (state . "live") (pid . 70) (foreground . ((pid . 70))) (turn . 4) (status_ms . ,(retirement-ms 3600))
      (status . ,(and (not (equal status "unknown")) `((state . ,(or status "idle")))))
      (labels . ,(or labels
                     `((org.dispatch . "kit") (org.task . ,retirement-id) (org.run . "run-1")
-                      (org.agent . ,(or agent "pi")) (org.session . ,retirement-session)))))
+                      (org.agent . ,(or agent "pi")) (org.session . ,retirement-session) (org.launch . "run-0")))))
    t))
 
 (defun retirement-hc (&rest args)
@@ -44,8 +54,10 @@
 (defun retirement-task (file todo &optional id agent)
   (make-directory (file-name-directory file) t)
   (with-temp-file file
-    (insert (format "* %s Probe\n:PROPERTIES:\n:ID: %s\n:END:\n:SESSIONS:\n- [[herdr:kit/%s:%s@t7][probe]]\n:END:\n"
-                    todo (or id retirement-id) (or agent "pi") retirement-session))))
+    (insert (format "* %s Probe\n%s:PROPERTIES:\n:ID: %s\n:END:\n:SESSIONS:\n- [[herdr:kit/%s:%s@t7][probe]]\n:END:\n"
+                    todo (if (or (not (equal todo "DONE")) (eq retirement-closed 'none)) ""
+                           (format "CLOSED: %s\n" (or retirement-closed (retirement-stamp 3600))))
+                    (or id retirement-id) (or agent "pi") retirement-session))))
 
 (defun retirement-state ()
   (list :id retirement-id :file (car retirement-agenda) :agent "pi" :session retirement-session
@@ -124,13 +136,20 @@
 
 (ert-deftest retirement-any-change-between-runs-restarts-the-wait ()
   (retirement-fixture
-   (dolist (change '((turn . 5) (status_ms . 41) (pid . 71) (status (state . "done"))))
+   (dolist (change `((turn . 5) (status_ms . ,(retirement-ms 3000)) (status (state . "done"))))
      (setq retirement-workers (list (retirement-worker)))
      (should-not (retirement-run))
      (setf (alist-get (car change) (car retirement-workers)) (cdr change))
      (should-not (retirement-run))
      (should (equal (retirement-run) '("t7"))))
-   (should (= 4 (length (retirement-kills))))))
+   (should (= 3 (length (retirement-kills))))
+   ;; The same terminal running another program.
+   (setq retirement-workers (list (retirement-worker)))
+   (should-not (retirement-run))
+   (setf (alist-get 'pid (car retirement-workers)) 71
+         (alist-get 'pid (alist-get 'foreground (car retirement-workers))) 71)
+   (should-not (retirement-run))
+   (should (equal (retirement-run) '("t7")))))
 
 (ert-deftest retirement-final-check-keeps-workers-that-changed-or-vanished ()
   (retirement-fixture
@@ -195,6 +214,73 @@
      (with-temp-file file (insert text))
      (should-not (org-dispatch--todo-state state))
      (should (retirement-reason "duplicate task ID")))))
+
+(ert-deftest retirement-waits-a-full-quarter-hour-after-done-and-rest ()
+  (retirement-fixture
+   (cl-flet ((at (closed rested now)
+               (let ((retirement-closed closed))
+                 (retirement-task (car retirement-agenda) "DONE"))
+               (setf (alist-get 'status_ms (car retirement-workers)) (truncate (* 1000 rested)))
+               (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
+                 (plist-get (retirement-row) :eligible))))
+     (let* ((stamp "[2026-12-21 Mon 19:18]")
+            (closed (org-dispatch--stamp-time stamp))
+            (long-ago (- closed 5400)) (due (+ closed 60 900)))
+       ;; At rest since long before DONE: counted from the end of the CLOSED minute.
+       (should-not (at stamp long-ago (+ closed 120)))
+       (should-not (at stamp long-ago (- due 1)))
+       (should (at stamp long-ago due))
+       ;; A turn after DONE starts the quarter hour again.
+       (should-not (at stamp (+ closed 2400) (+ closed 2400 899)))
+       (should (at stamp (+ closed 2400) (+ closed 2400 900)))
+       ;; A clock behind the one that wrote CLOSED only waits longer.
+       (should-not (at stamp long-ago (- closed 600)))
+       (dolist (bad '(none "[2026-12-21 Mon]" "[soon]"))
+         (should-not (at bad long-ago (+ closed 864000)))
+         (should (retirement-reason "no exact time")))
+       (should (at stamp long-ago due))
+       (setf (alist-get 'status_ms (car retirement-workers)) nil)
+       (should (retirement-reason "no exact time"))))))
+
+(ert-deftest retirement-grace-is-junes ()
+  "Both ways a finished session's terminal closes wait the same time."
+  (with-temp-buffer
+    (insert-file-contents retirement-board)
+    (should (re-search-forward "^export const SETTLE_DONE_MS = \\([0-9]+\\) \\* 60_000;$" nil t))
+    (should (= org-dispatch-retire-grace (* 60 (string-to-number (match-string 1)))))))
+
+(ert-deftest retirement-within-the-grace-never-kills-however-many-runs ()
+  (retirement-fixture
+   (let ((retirement-closed (retirement-stamp 120))) (retirement-task (car retirement-agenda) "DONE"))
+   (dotimes (_ 4) (should-not (retirement-run)))
+   (should-not (retirement-kills))
+   (retirement-task (car retirement-agenda) "DONE")
+   (should-not (retirement-run))
+   (should (equal (retirement-run) '("t7")))))
+
+(ert-deftest retirement-leaves-terminals-the-dispatcher-did-not-start ()
+  (retirement-fixture
+   (dolist (change (list
+                    ;; A shell Jon opened, running the agent; adopted before and after org.launch.
+                    (lambda (w) (setf (alist-get 'pid (alist-get 'foreground w)) 71))
+                    ;; A session Jon reopened from its link is its terminal's own program.
+                    (lambda (w) (setf (alist-get 'labels w) (assq-delete-all 'org.launch (alist-get 'labels w))))
+                    (lambda (w) (setf (alist-get 'foreground w) nil))
+                    (lambda (w) (setf (alist-get 'pid w) nil))
+                    (lambda (w) (setf (alist-get 'pid w) nil (alist-get 'foreground w) nil))))
+     (setq retirement-workers (list (retirement-worker)))
+     (funcall change (car retirement-workers))
+     (should (retirement-reason "not started by the dispatcher"))
+     (dotimes (_ 3) (should-not (retirement-run))))
+   (should-not (retirement-kills))
+   ;; Its foreground program changing before the kill keeps it too.
+   (setq retirement-workers (list (retirement-worker)))
+   (should-not (retirement-run))
+   (let ((retirement-gets 0)
+         (retirement-final (lambda () (let ((w (copy-tree (car retirement-workers) t)))
+                                        (setf (alist-get 'pid (alist-get 'foreground w)) 71) w))))
+     (should-not (retirement-run)))
+   (should-not (retirement-kills))))
 
 (ert-deftest retirement-keeps-every-unaccepted-and-repeating-state ()
   (retirement-fixture

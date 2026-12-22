@@ -785,6 +785,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
          (should (member "org.dispatch=kit" run))
          (should (member (concat "org.task=" (plist-get task :id)) run))
          (should (member (concat "org.run=" (plist-get state :run)) run))
+         (should (member (concat "org.launch=" (plist-get state :run)) run))
          (should (member (concat "org.agent=" test-agent) run))
          (should (member (concat "org.session=" session) run))
          (should (string-match-p "\\`[0-9a-f]\\{8\\}-" session))
@@ -852,6 +853,8 @@ cat >"$fixture/launch-tests.el" <<'EOF'
          (should (equal (plist-get state :session) test-session))
          ;; The live terminal now carries this run's labels, and got the task by send.
          (should (org-dispatch--owns-p state (test-hc "get" "t-live"))))
+       ;; But not that the dispatcher started it: closing it stays Jon's.
+       (should-not (org-dispatch--label (test-hc "get" "t-live") 'org.launch))
        (should (test-sent "Test launch"))
        (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                            (lambda () (should (= 2 (how-many "herdr:kit/" (point-min) (point-max))))
@@ -1767,6 +1770,7 @@ When LOG is given, each invocation's arguments are appended there."
                (should (string-search "ran out of quota" (car (last argv))))
                (should (member "june.agent=bolt" run))
                (should (member (concat "org.run=" (plist-get state :run)) run))
+               (should (member (concat "org.launch=" (plist-get state :run)) run))
                (should (member "herdr.space=sp-moved" run))
                (org-dispatch--edit (plist-get task :file) (plist-get task :id)
                                    (lambda ()
@@ -1837,6 +1841,7 @@ esac
                (should (equal (plist-get state :agent) "codex"))
                (should (equal (plist-get state :handoffs) 1))
                (should (member "june.agent=rivet" run))
+               (should (member (concat "org.launch=" (plist-get state :run)) run))
                (should (equal (car argv) "codex"))
                (should (string-search "taking over this Org task from" (car (last argv))))
                ;; A fresh agent needs the rules, its permissions and how to finish.

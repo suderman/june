@@ -36,6 +36,8 @@ export type Terminal = {
 	cwd?: string;
 	title?: string;
 	turn?: number;
+	/** The terminal's own program: a shell in a tab, or the agent itself when it was started as one. */
+	pid?: number;
 	foreground?: { name?: string; cwd?: string; pid?: number } | null;
 	/** When the status last changed, in Unix milliseconds. */
 	status_ms?: number;
@@ -339,6 +341,10 @@ export type AgentSummary = {
 	limit?: Limit;
 	/** The dispatcher started it (its org.dispatch label): the dispatcher, not the board, carries it past a limit. */
 	dispatched?: boolean;
+	/** The dispatcher's own terminal too: every label it gives a worker, org.launch included, which only a terminal it
+	 * started has, and the agent is the terminal's program. One it adopted, from a shell or a session the user opened, is
+	 * dispatched, but the terminal is still theirs. */
+	ownTerminal?: boolean;
 	/** What the user will likely say next to it, while it rests after a turn (src/suggest.ts); the board adds it. */
 	suggestion?: string;
 };
@@ -363,6 +369,8 @@ function summarize(host: string, prefix: string, row: any, full: Terminal | unde
 		...(labels["org.task"] ? { task: labels["org.task"] } : {}),
 		...(labels["june.agent"] ? { rosterAgent: labels["june.agent"] } : {}),
 		...(labels["org.dispatch"] ? { dispatched: true } : {}),
+		...(labels["org.dispatch"] && labels["org.task"] && labels["org.run"] && labels["org.launch"] && session && typeof full?.pid === "number" && full.pid === full.foreground?.pid
+			? { ownTerminal: true } : {}),
 		...(full?.title ? { title: String(full.title).slice(0, 120) } : {}),
 		...(typeof full?.status_ms === "number" ? { changedAt: full.status_ms } : {}),
 		...(typeof full?.foreground?.pid === "number" ? { pid: full.foreground.pid } : {}),

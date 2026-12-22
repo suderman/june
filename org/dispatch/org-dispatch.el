@@ -744,6 +744,7 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                                        "--label" (concat "org.run=" run)
                                        "--label" (concat "org.agent=" new-harness)
                                        "--label" (concat "org.session=" session)
+                                       "--label" (concat "org.launch=" run)
                                        (append (when space (list "--label" (concat "herdr.space=" space)))
                                                (when slug (list "--label" (concat "june.agent=" slug)))
                                                (list "--")
@@ -823,6 +824,7 @@ Sessions are shared between a harness's accounts, so the agent carries on."
                            "--label" (concat "org.run=" (plist-get state :run))
                            "--label" (concat "org.agent=" agent)
                            "--label" (concat "org.session=" (plist-get state :session))
+                           "--label" (concat "org.launch=" (plist-get state :run))
                            (append (when space (list "--label" (concat "herdr.space=" space)))
                                    (when slug (list "--label" (concat "june.agent=" slug)))
                                    (list "--")
@@ -2723,7 +2725,8 @@ project's repository yet, the agent starts in the task file's folder and
                       (org-dispatch--dialog-block task resume)))
              address)
         (when live
-          ;; Adopt the running terminal: it becomes this run's worker.
+          ;; Adopt the running terminal: it becomes this run's worker. It gets no
+          ;; org.launch label, so one Jon opened is never closed as the dispatcher's own.
           (setq state (plist-put state :session resume)))
         (org-dispatch--save-state state)
         (condition-case err
@@ -2746,6 +2749,7 @@ project's repository yet, the agent starts in the task file's folder and
                                        "--label" (concat "org.run=" run)
                                        "--label" (concat "org.agent=" agent)
                                        "--label" (concat "org.session=" (plist-get state :session))
+                                       "--label" (concat "org.launch=" run)
                                        (append
                                         (when space (list "--label" (concat "herdr.space=" space)))
                                         ;; The roster agent's, so June shows it busy while it works here.
@@ -3101,11 +3105,32 @@ kept in DEV_REVIEW."
 ;;; Worker retirement
 
 ;; The dispatcher labels each worker org.dispatch=HOST with its task, run,
-;; agent and session. A finished task's worker is retired, killed and removed,
-;; only when those labels, the task's Org session link and an unchanged
-;; observation from the previous run all agree, after one last read. Input
+;; agent and session, and org.launch on a terminal it started itself. A finished
+;; task's worker is retired, killed and removed, only in a terminal of the
+;; dispatcher's own, `org-dispatch-retire-grace' after the later of its task's
+;; CLOSED time and its coming to rest, when those labels, the task's Org session
+;; link and an unchanged observation from the previous run all agree, after one
+;; last read. June's own settle keeps the same rule (dueToSettle in src/board.ts). Input
 ;; reaching the terminal between that read and the kill is lost with the turn it
 ;; started. Saved history is never touched; the Org link reopens the session.
+
+(defvar org-dispatch-retire-grace (* 15 60)
+  "Seconds a worker stays after its task is DONE and it rests, for a follow-up.
+The same as SETTLE_DONE_MS in src/board.ts, June's own settle.")
+
+(defun org-dispatch--own-terminal-p (terminal)
+  "Non-nil when the dispatcher started TERMINAL, with the agent as its program.
+One it adopted, from a shell or a session Jon opened, is still Jon's."
+  (let ((pid (alist-get 'pid terminal)))
+    (and (org-dispatch--label terminal 'org.launch)
+         (numberp pid) (equal pid (org-dispatch--get terminal 'foreground 'pid)))))
+
+(defun org-dispatch--closed-time (stamp)
+  "When the minute of a CLOSED STAMP ends, in epoch seconds.
+Org drops the seconds, so the end is the earliest certain time. Nil without a
+time of day or for a stamp that cannot be read."
+  (when (and stamp (string-match-p "\\`\\[[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\} [^]\n]* [0-9]\\{1,2\\}:[0-9]\\{2\\}\\]\\'" stamp))
+    (ignore-errors (+ 60 (org-dispatch--stamp-time stamp)))))
 
 (defun org-dispatch--retirement-records (agenda &optional needles)
   "Read task identities and local session links across AGENDA and archives.
@@ -3134,7 +3159,7 @@ only files whose text contains one of those strings."
                      (push (cons (match-string 1 text) (match-string 2 text)) sessions)
                      (setq start (match-end 0)))
                    (push (list :id (org-entry-get nil "ID") :file file :hash hash
-                               :todo (org-dispatch-heading-state) :repeat (and (org-get-repeat) t)
+                               :todo (org-dispatch-heading-state) :closed (org-entry-get nil "CLOSED") :repeat (and (org-get-repeat) t)
                                :review-loop (and (or (org-entry-get nil "DEV_REVIEW") (org-entry-get nil "REVIEW_PHASE")
                                                      (org-entry-get nil "REVIEW_PARENT")) t)
                                :conflict (and conflict t) :sessions (delete-dups sessions))
@@ -3145,7 +3170,8 @@ only files whose text contains one of those strings."
   "Identity and lifecycle fields of a worker TERMINAL that must not change."
   (list (alist-get 'address terminal) (alist-get 'state terminal)
         (org-dispatch--owner terminal) (org-dispatch--get terminal 'status 'state)
-        (alist-get 'turn terminal) (alist-get 'status_ms terminal) (alist-get 'pid terminal)))
+        (alist-get 'turn terminal) (alist-get 'status_ms terminal) (alist-get 'pid terminal)
+        (org-dispatch--get terminal 'foreground 'pid)))
 
 (defun org-dispatch--id8 (id)
   (let ((hex (replace-regexp-in-string "[^0-9a-f]" "" (or id ""))))
@@ -3217,16 +3243,22 @@ SEEN, the previous run's observations, holds the same observation."
                    (tasks (and task-id (seq-filter (lambda (record) (equal task-id (plist-get record :id))) records)))
                    (task (car tasks))
                    (status (org-dispatch--status terminal))
+                   (closed (org-dispatch--closed-time (plist-get task :closed)))
+                   (rested (alist-get 'status_ms terminal))
                    (observation (org-dispatch--normal-observation (org-dispatch--worker-observation terminal)))
                    (reasons nil))
         (unless (and task-id run session) (push "missing dispatcher identity labels" reasons))
+        (unless (org-dispatch--own-terminal-p terminal) (push "terminal was not started by the dispatcher" reasons))
         (when (and task-id run session)
           (unless tasks (push "no task with this worker's ID" reasons))
           (when (cdr tasks) (push "duplicate task ID" reasons))
           (when task
             (unless (member session (plist-get task :sessions)) (push "task does not link this session" reasons))
-            (unless (equal (plist-get task :todo) "DONE")
-              (push (concat "task is " (or (plist-get task :todo) "without TODO state")) reasons))
+            (cond ((not (equal (plist-get task :todo) "DONE"))
+                   (push (concat "task is " (or (plist-get task :todo) "without TODO state")) reasons))
+                  ((not (and closed (numberp rested))) (push "no exact time for DONE or for coming to rest" reasons))
+                  ((< (- (float-time) (max closed (/ rested 1000.0))) org-dispatch-retire-grace)
+                   (push "DONE or at rest too recently" reasons)))
             (when (plist-get task :repeat) (push "repeating task has future runs" reasons))
             (when (plist-get task :review-loop) (push "linked review workflow needs coordinator" reasons))
             (when (plist-get task :conflict) (push "task file has a Syncthing conflict copy" reasons)))

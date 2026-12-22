@@ -486,7 +486,7 @@ export const SUGGEST_FRESH_MS = 12 * 60 * 60 * 1000;
 
 /** June settles a session left resting this long on her own. */
 export const SETTLE_RESTED_MS = 3 * DAY;
-/** And one whose task is DONE once it has rested this long, so a follow-up typed just after it stopped has time. */
+/** And a dispatched one this long after its task was DONE and it came to rest, so a follow-up has time. */
 export const SETTLE_DONE_MS = 15 * 60_000;
 
 /** A session rests while its agent is idle or done: neither at work nor waiting on a dialog. */
@@ -501,17 +501,35 @@ export function resumable(worker: Pick<AgentSummary, "agent" | "session">): bool
 }
 
 /**
- * Resting sessions June settles on her own, and why: one whose task is DONE, once it has rested SETTLE_DONE_MS, and
- * any left resting SETTLE_RESTED_MS. Only one she can resume, so closing its terminal loses nothing.
+ * When the work of a session the dispatcher started was finished (epoch ms): the latest CLOSED among the tasks that
+ * link it. Undefined unless that is certain: its terminal is the dispatcher's own, the task it was started for links
+ * it, and every task linking it is DONE with a CLOSED that gives a time. Org drops the seconds, so a minute counts from its end.
  */
-export function dueToSettle(workers: readonly Worker[], tasks: Record<string, Task>, now = Date.now()): { worker: Worker; reason: "done" | "rested" }[] {
+function finishedAt(worker: Worker, tasks: Record<string, Task>, zone?: string): number | undefined {
+	if (!worker.ownTerminal) return undefined;
+	const linked = Object.values(tasks).filter((t) => t.state !== undefined && t.sessions.some((link) => link.includes(`:${worker.session}`)));
+	if (!linked.some((t) => t.id === worker.task)) return undefined;
+	let latest = 0;
+	for (const task of linked) {
+		const closed = task.state === "DONE" && task.closed !== undefined && / \d{1,2}:\d{2}\]$/.test(task.closed) ? orgTime(task.closed, zone) : undefined;
+		if (closed === undefined) return undefined;
+		latest = Math.max(latest, closed + 60_000);
+	}
+	return latest;
+}
+
+/**
+ * Resting sessions June settles on her own, and why: one the dispatcher started, SETTLE_DONE_MS after the later of its
+ * work being DONE (finishedAt) and its coming to rest; and any left resting SETTLE_RESTED_MS, the user's own included.
+ * Only one she can resume, so closing its terminal loses nothing. ZONE is the one Org's stamps are in.
+ */
+export function dueToSettle(workers: readonly Worker[], tasks: Record<string, Task>, now = Date.now(), zone?: string): { worker: Worker; reason: "done" | "rested" }[] {
 	const due: { worker: Worker; reason: "done" | "rested" }[] = [];
 	for (const worker of workers) {
 		if (!resting(worker) || worker.changedAt === undefined || !resumable(worker) || waitsForReset(worker, now)) continue;
-		const rested = now - worker.changedAt;
-		const done = worker.taskKey !== undefined && tasks[worker.taskKey]?.state === "DONE";
-		if (done && rested >= SETTLE_DONE_MS) due.push({ worker, reason: "done" });
-		else if (rested >= SETTLE_RESTED_MS) due.push({ worker, reason: "rested" });
+		const finished = finishedAt(worker, tasks, zone);
+		if (finished !== undefined && now - Math.max(finished, worker.changedAt) >= SETTLE_DONE_MS) due.push({ worker, reason: "done" });
+		else if (now - worker.changedAt >= SETTLE_RESTED_MS) due.push({ worker, reason: "rested" });
 	}
 	return due;
 }
@@ -853,11 +871,12 @@ export class Boards {
 		return this.agents();
 	}
 
-	async #settleOne(host: string, terminal: string, reason: string, session?: string): Promise<boolean> {
+	/** With SEEN, June's own settle: only while it is still the session she saw, at rest since the same moment. */
+	async #settleOne(host: string, terminal: string, reason: string, seen?: Worker): Promise<boolean> {
 		const herdr = this.#o.herdr;
 		const live = await herdr.terminal(host, terminal);
 		if (live === undefined || live.state !== "live") return false;
-		if (session !== undefined && live.labels?.["org.session"] !== undefined && live.labels["org.session"] !== session) return false;
+		if (seen !== undefined && (live.status_ms !== seen.changedAt || (live.labels?.["org.session"] !== undefined && live.labels["org.session"] !== seen.session))) return false;
 		const status = live.status?.state;
 		if (live.status?.app === "june") throw new Error(`${host}/${terminal} is June's own terminal client`);
 		if (status !== "idle" && status !== "done") throw new Error(`${host}/${terminal} is ${status ?? "not an agent"}; only a resting session is settled`);
@@ -948,12 +967,12 @@ export class Boards {
 			await Promise.resolve();
 			const agents = this.#agents.value;
 			const agenda = this.#agenda?.value.tasks ?? agents.tasks;
-			for (const { worker, reason } of dueToSettle(agents.workers, agenda)) {
+			for (const { worker, reason } of dueToSettle(agents.workers, agenda, Date.now(), this.#o.config.topology?.zone)) {
 				const key = `${worker.host}/${worker.terminal}/${worker.session}`;
 				if (Date.now() - (this.#settleTried.get(key) ?? 0) < 3_600_000) continue;
 				this.#settleTried.set(key, Date.now());
 				try {
-					if (await this.#settleOne(worker.host, worker.terminal, reason, worker.session)) settled++;
+					if (await this.#settleOne(worker.host, worker.terminal, reason, worker)) settled++;
 				} catch (error) {
 					this.#o.log.warn("session_settle_failed", { host: worker.host, terminal: worker.terminal, reason, error: (error as Error).message.slice(0, 200) });
 				}

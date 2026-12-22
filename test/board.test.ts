@@ -131,13 +131,75 @@ test("a snoozed review stays off needs you until its SCHEDULED time, then comes 
 	assert.deepEqual(shapeAgents({ workers: [], hosts: [], agenda: board, seen: new Set(), now }).snoozed, [], "nothing snoozed by default");
 });
 
-test("June settles a resting session she can resume: soon after its task is DONE, or once it has rested for days", () => {
+test("June settles a dispatched session a full quarter hour after its work is DONE and it rests, and any session after three days", () => {
+	const zone = "America/Edmonton";
+	const at = (stamp: string) => orgTime(stamp, zone)!;
+	const DONE_AT = "[2026-12-21 Mon 19:18]";
+	const link = (n: number) => `herdr:kit/claude:${SESSION.replace(/1$/, String(n))}@t${n}`;
+	const mine = { status: "done", session: SESSION, task: "own", taskKey: "id:own", dispatched: true, ownTerminal: true };
+	const rested = at("[2026-12-21 Mon 17:47]");
+	const own = (extra: Partial<Task> = {}) => task("id:own", { id: "own", state: "DONE", closed: DONE_AT, sessions: [link(1)], ...extra });
+	const due = (now: number, extra: object = {}, tasks: Task[] = [own()]) =>
+		dueToSettle([{ host: "kit", terminal: "t1", agent: "claude", cwd: "/w", changedAt: rested, ...mine, ...extra } as never], agenda(tasks).tasks, now, zone)[0]?.reason;
+	// The stamp has no seconds, so the quarter hour counts from the end of its minute.
+	const end = at(DONE_AT) + 60_000 + SETTLE_DONE_MS;
+
+	// t7k, 2026-12-21: at rest since 17:47, its task DONE at 19:18:16, closed 14 seconds later.
+	assert.equal(due(at(DONE_AT) + 30_000), undefined, "DONE starts the quarter hour of a session already at rest");
+	assert.equal(due(end - 1), undefined);
+	assert.equal(due(end), "done");
+	assert.equal(due(end, { status: "idle" }), "done");
+	// A turn after DONE starts it again.
+	const later = at(DONE_AT) + 40 * 60_000;
+	assert.equal(due(later + SETTLE_DONE_MS - 1, { changedAt: later }), undefined);
+	assert.equal(due(later + SETTLE_DONE_MS, { changedAt: later }), "done");
+
+	// t7h, 2026-12-21: started by hand in a shell, linked from finished tasks, its last turn at 18:52:15.
+	const days = rested + SETTLE_RESTED_MS;
+	for (const [why, extra] of Object.entries({
+		"started by hand": { dispatched: undefined, ownTerminal: undefined, task: undefined },
+		"a shell of the user's the dispatcher adopted": { ownTerminal: undefined },
+		"another session than its task links": { session: SESSION.replace(/1$/, "2") },
+	})) {
+		assert.equal(due(days - 1, extra), undefined, why);
+		assert.equal(due(days, extra), "rested", `${why}: three days still apply`);
+	}
+
+	const other = (extra: Partial<Task>) => task("id:other", { id: "other", sessions: [link(1)], ...extra });
+	for (const state of ["TODO", "AUTO", "WORK", "LOOK", "HOLD"]) {
+		assert.equal(due(days - 1, {}, [own({ state })]), undefined, state);
+		assert.equal(due(days - 1, {}, [own(), other({ state })]), undefined, `another task linking it is ${state}`);
+	}
+	assert.equal(due(days - 1, {}, []), undefined, "its task is not on the board");
+	const last = "[2026-12-21 Mon 20:05]";
+	assert.equal(due(end, {}, [own(), other({ state: "DONE", closed: last })]), undefined, "the last task to finish counts");
+	assert.equal(due(at(last) + 60_000 + SETTLE_DONE_MS, {}, [own(), other({ state: "DONE", closed: last })]), "done");
+	assert.equal(due(end, {}, [own(), other({})]), "done", "a heading without a state is no open work");
+	for (const closed of [undefined, "[2026-12-21 Mon]", "19:18", "soon"]) {
+		assert.equal(due(days - 1, {}, [own({ closed })]), undefined, `CLOSED ${closed}`);
+		assert.equal(due(days - 1, {}, [own(), other({ state: "DONE", closed })]), undefined, `another's CLOSED ${closed}`);
+		assert.equal(due(days, {}, [own({ closed })]), "rested");
+	}
+});
+
+test("a terminal is the dispatcher's own with every label it gives a worker and the agent as its program", async () => {
+	const labels = { "org.dispatch": "kit", "org.task": "t", "org.run": "r", "org.agent": "claude", "org.session": SESSION, "org.launch": "r" };
+	const without = (label: string) => ({ labels: Object.fromEntries(Object.entries(labels).filter(([k]) => k !== label)) });
+	const own = async (extra: object = {}) => {
+		const record = { address: "t1", agent: "claude", state: "live", status: { state: "done" }, pid: 100, foreground: { pid: 100 }, labels, ...extra };
+		const herdr = new Herdr(testConfig("/w").herdr, async (argv) => JSON.stringify(argv.includes("ls") ? { terminals: [{ ...record, status: "done" }] } : record));
+		return (await herdr.agents("kit"))[0]!.ownTerminal === true;
+	};
+	assert.equal(await own(), true);
+	for (const label of ["org.dispatch", "org.task", "org.run", "org.session", "org.launch"]) assert.equal(await own(without(label)), false, label);
+	for (const extra of [{ foreground: { pid: 101 } }, { foreground: null }, { pid: undefined }, { pid: undefined, foreground: null }]) assert.equal(await own(extra), false, JSON.stringify(extra));
+});
+
+test("three days at rest settle any session June can resume, and none at work, on a dialog or without a time", () => {
 	const now = Date.UTC(2026, 11, 18, 20);
 	const tasks = agenda([task("id:done", { state: "DONE" }), task("id:open", { state: "LOOK" })]).tasks;
 	const w = (terminal: string, extra: object) => ({ host: "kit", terminal, agent: "claude", status: "done", cwd: "/w", session: SESSION, ...extra });
 	const workers = [
-		w("t1", { taskKey: "id:done", changedAt: now - SETTLE_DONE_MS }),
-		w("t2", { taskKey: "id:done", changedAt: now - SETTLE_DONE_MS + 60_000 }),
 		w("t3", { taskKey: "id:open", changedAt: now - SETTLE_RESTED_MS }),
 		w("t4", { taskKey: "id:open", changedAt: now - SETTLE_RESTED_MS + 60_000 }),
 		w("t5", { status: "idle", changedAt: now - SETTLE_RESTED_MS }),
@@ -147,35 +209,55 @@ test("June settles a resting session she can resume: soon after its task is DONE
 		w("t9", { agent: "opencode", changedAt: now - SETTLE_RESTED_MS }),
 		w("ta", { taskKey: "id:done" }),
 	];
-	assert.deepEqual(dueToSettle(workers, tasks, now).map((d) => [d.worker.terminal, d.reason]), [["t1", "done"], ["t3", "rested"], ["t5", "rested"]],
-		"never one at work or on a dialog, one without a saved session, one its harness cannot resume, or one with no time");
+	assert.deepEqual(dueToSettle(workers, tasks, now).map((d) => [d.worker.terminal, d.reason]), [["t3", "rested"], ["t5", "rested"]]);
 });
 
-test("settling closes a resting session's terminal and refuses one at work; June settles a DONE task's session herself", async (t) => {
+test("settling closes a resting session's terminal and refuses one at work; June settles only the dispatcher's own once DONE", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
-	const config = testConfig(tmp.dir);
-	const old = Date.now() - SETTLE_RESTED_MS - 60_000;
-	const live: Record<string, { status: string; at: number }> = { t1: { status: "done", at: Date.now() }, t2: { status: "working", at: old }, t3: { status: "done", at: Date.now() - SETTLE_DONE_MS - 60_000 } };
+	const zone = "America/Edmonton";
+	const base = testConfig(tmp.dir);
+	const config = { ...base, topology: { ...base.topology, zone } } as typeof base;
+	const old = Date.now() - 60 * 60_000;
+	const session = (address: string) => SESSION.replace(/1$/, address.slice(1));
+	const stamp = (ms: number) => `[${new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short" }).format(ms)} Mon ${new Intl.DateTimeFormat("sv-SE", { timeZone: zone, timeStyle: "short" }).format(ms)}]`;
+	// t3 is the dispatcher's own; t4 the same, but DONE only now; t5 a shell of the user's it adopted; t6 started by
+	// hand; t7 the dispatcher's own, which answers a follow-up between June's look and her settling it; t8 a session the
+	// user reopened from its link, so the agent is its terminal's program, and the dispatcher then adopted.
+	const live: Record<string, { status: string; at: number; run?: true; shell?: true; opened?: true }> = {
+		t1: { status: "done", at: Date.now() }, t2: { status: "working", at: old },
+		t3: { status: "done", at: old, run: true }, t4: { status: "done", at: old, run: true },
+		t5: { status: "done", at: old, run: true, shell: true }, t6: { status: "done", at: old, shell: true }, t7: { status: "done", at: old, run: true },
+		t8: { status: "done", at: old, run: true, opened: true },
+	};
 	const killed: string[] = [];
-	const record = (address: string) => ({ address, state: "live", status: { state: live[address]!.status }, status_ms: live[address]!.at, labels: { "org.session": SESSION.replace(/1$/, address.slice(1)), ...(address === "t3" ? { "org.task": "d" } : {}) } });
+	const gets: Record<string, number> = {};
+	const record = (address: string) => {
+		const l = live[address]!;
+		return { address, state: "live", status: { state: l.status }, status_ms: address === "t7" && gets[address]! > 1 ? Date.now() : l.at, pid: 100, foreground: { pid: l.shell ? 101 : 100 },
+			labels: { "org.session": session(address), ...(l.run ? { "org.dispatch": "kit", "org.run": "r", "org.task": address, ...(l.opened ? {} : { "org.launch": "r" }) } : {}) } };
+	};
 	const herdr = new Herdr(config.herdr, async (argv) => {
 		if (argv.includes("ls")) return JSON.stringify({ terminals: Object.keys(live).map((address) => ({ address, agent: "claude-code", state: "live", status: live[address]!.status })) });
 		if (argv.includes("kill")) { const address = argv[argv.indexOf("kill") + 1]!; killed.push(address); delete live[address]; return "{}"; }
-		if (argv.includes("get")) { const address = argv[argv.indexOf("get") + 1]!; return live[address] ? JSON.stringify(record(address)) : ""; }
+		if (argv.includes("get")) { const address = argv[argv.indexOf("get") + 1]!; gets[address] = (gets[address] ?? 0) + 1; return live[address] ? JSON.stringify(record(address)) : ""; }
 		return "";
 	});
-	const tasks = { "id:d": { file: "/o/w.org", line: 1, level: 1, title: "Finished", id: "d", state: "DONE", tags: [], path: [], sessions: [] } };
+	const tasks = Object.fromEntries(["t3", "t4", "t5", "t6", "t7", "t8"].map((id, line) => [`id:${id}`, { file: "/o/w.org", line, level: 1, title: id, id, state: "DONE", tags: [], path: [],
+		closed: stamp(id === "t4" ? Date.now() : old), sessions: [`herdr:kit/claude:${session(id)}@${id}`] }]));
 	const boards = new Boards({ config: { ...config, org: { ...config.org, root: "/o" } }, herdr, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => tasks) });
 	t.after(() => boards.stop());
-	await boards.agents(0);
-	await until(() => killed.includes("t3"));
-	assert.deepEqual(killed, ["t3"], "its task is DONE and it has rested a quarter hour");
+	const first = await boards.agents(0);
+	assert.deepEqual(first.value.workers.filter((w) => w.ownTerminal).map((w) => w.terminal), ["t3", "t4", "t7"]);
+	assert.equal(first.value.workers.find((w) => w.terminal === "t5")?.dispatched, true, "an adopted shell is still the dispatcher's run");
+	await until(() => killed.includes("t3") && gets.t7! > 1);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	assert.deepEqual(killed, ["t3"], "only the dispatcher's own, at rest and DONE a quarter hour");
 	await assert.rejects(boards.settle("kit", "t2"), /working; only a resting session is settled/);
-	const after = await boards.settle("kit", "t1");
+	for (const terminal of ["t1", "t5", "t6"]) await boards.settle("kit", terminal);
 	await assert.rejects(boards.settle("kit", "t1"), /kit\/t1 is already closed/, "a second settle says so");
-	assert.deepEqual(killed, ["t3", "t1"]);
-	assert.deepEqual(after.value.workers.map((w) => w.terminal), ["t2"]);
+	assert.deepEqual(killed, ["t3", "t1", "t5", "t6"], "the user settles any session at rest, at once");
+	assert.deepEqual((await boards.agents(0)).value.workers.map((w) => w.terminal), ["t2", "t4", "t7", "t8"]);
 });
 
 test("June resumes a hand-started session once its account's limit resets, and leaves it to settle until then", () => {
@@ -441,6 +523,7 @@ CLOSED: [2026-01-01 Thu 10:00]
 	assert.equal(hold.key, "id:5b0c6c4e-1111-4222-8333-444455556666");
 	assert.deepEqual(hold.dialog, [{ who: "Agent", at: "[2026-11-18 Wed 15:40]", text: "Which branch? Main or release." }]);
 	assert.deepEqual(hold.sessions, [`herdr:kit/claude:${SESSION}@t9`]);
+	assert.equal(byTitle["Finished recently"]!.closed, stamp(-1, "10:00", "[", "]"), "CLOSED comes through with its time, for dueToSettle");
 	// The time of its LOGBOOK entry; its zone is Emacs's, whose tzdata may differ from Node's.
 	const { at: heldAt, ...held } = hold.headline!;
 	assert.deepEqual(held, { text: "Which branch should it use?", state: "HOLD" });
