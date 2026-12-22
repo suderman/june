@@ -17,7 +17,7 @@ export type Run = (argv: readonly string[], timeoutMs: number) => Promise<string
 
 export const runProcess: Run = (argv, timeoutMs) =>
 	new Promise((resolve, reject) => {
-		execFile(argv[0]!, argv.slice(1), { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+		const child = execFile(argv[0]!, argv.slice(1), { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
 			if (!error) return resolve(stdout);
 			const failure = new Error(`${argv.slice(0, 4).join(" ")}: ${(stderr || error.message).trim().slice(0, 500)}`);
 			// Past maxBuffer the program is killed; STDOUT holds what it wrote until then.
@@ -25,6 +25,8 @@ export const runProcess: Run = (argv, timeoutMs) =>
 			const timedOut = error.killed === true && !truncated;
 			reject(Object.assign(failure, { exitCode: typeof error.code === "number" ? error.code : undefined, stdout, stderr, ...(truncated ? { truncated } : {}), ...(timedOut ? { timedOut } : {}) }));
 		});
+		// Nothing is ever written to it, and a program that reads an open one waits: claude -p for three seconds.
+		child.stdin?.end();
 	});
 
 /** An hc terminal record, as `hc get` prints it. */

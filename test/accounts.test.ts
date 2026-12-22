@@ -264,6 +264,28 @@ test("a Claude account's one-year token stands in for its ended sign-in, and is 
 	assert.deepEqual([row!.loggedIn, row!.email, row!.problems], [true, "a@x", []]);
 });
 
+test("a probe of a Claude account at its limit reads the windows Claude Code printed before it failed", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const p = places(tmp.dir);
+	mkdirSync(join(tmp.dir, ".claude"), { recursive: true });
+	const config = accountsConfig({ claude: 1 });
+	apply(config, p);
+	writeFileSync(join(p.root, "claude1/.oauth-token"), "sk-ant-oat-one-year\n");
+	const people = parseAccountsOrg("| Number | Label | Anthropic |\n| 1 | personal | a@x |\n");
+	const fails = (...events: unknown[]): Run => async () => {
+		throw Object.assign(new Error("env JUNE_TRUSTED=1 claude1 -p: Command failed"), { exitCode: 1, stdout: events.map((e) => JSON.stringify(e)).join("\n"), stderr: "" });
+	};
+	const limit = { type: "rate_limit_event", rate_limit_info: { status: "rejected", unifiedWindows: { five_hour: { utilization: 1.01, resetsAt: 1797988800 }, seven_day: { utilization: 0.21, resetsAt: 1798506000 } } } };
+	const [spent] = await quotas(config, people, { places: p, run: fails(limit, { type: "result", is_error: true, result: "You've hit your 5-hour limit" }) });
+	assert.deepEqual([spent!.error, spent!.probe, spent!.windows.map((w) => [w.name, w.remaining, w.resetAt])], [undefined, true, [["5 hour", 0, 1797988800], ["Weekly", 79, 1798506000]]]);
+	// Without windows, the row says what Claude Code said, or else how the command failed.
+	const [refused] = await quotas(config, people, { places: p, run: fails({ type: "result", is_error: true, result: "Invalid bearer token" }) });
+	assert.deepEqual([refused!.error, refused!.windows], ["claude1: Invalid bearer token", []]);
+	const [broken] = await quotas(config, people, { places: p, run: fails() });
+	assert.equal(broken!.error, "claude1: env JUNE_TRUSTED=1 claude1 -p: Command failed");
+});
+
 test("each harness signs in through its own wrapper, by device code where it can", () => {
 	const [claude2, codex3, pi1, opencode2, agy1] = slots(accountsConfig({ claude: 2, codex: 3, pi: 1, opencode: 2, agy: 1 }), places("/h")).filter((s) =>
 		["claude2", "codex3", "pi1", "opencode2", "agy1"].includes(s.name),

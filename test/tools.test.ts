@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { Client } from "../src/protocol.ts";
-import { createHerdrExtension, Herdr } from "../src/tools/herdr.ts";
+import { createHerdrExtension, Herdr, runProcess } from "../src/tools/herdr.ts";
 import { around, Org, outline, parseHeading } from "../src/tools/org.ts";
 import { ask, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
 
@@ -37,6 +37,10 @@ async function orgFixture() {
 	await writeFile(join(tmp.dir, "secret.org"), "* TODO outside\n");
 	return { ...tmp, root, org: new Org(root) };
 }
+
+test("a command June runs finds its input ended, so one that reads it does not wait", async () => {
+	assert.equal(await runProcess(["cat"], 5000), "");
+});
 
 test("headings parse with state, title, and tags", () => {
 	assert.deepEqual(parseHeading("** AUTO Check mail :kit:", 3), { line: 3, level: 2, state: "AUTO", title: "Check mail", tags: ["kit"] });

@@ -630,23 +630,30 @@ const titleCase = (slug: string) =>
 /**
  * A one-year token may only run models: oauth/usage answers 403 for want of user:profile. A one-word Haiku request
  * through the account's own wrapper reports the same windows in Claude Code's rate_limit_event, for a sliver of quota.
+ * An account at its limit reports them too, then fails, so a failed run's output is read as well.
  */
 async function anthropicProbe(l: Login, run: Run, p: Places): Promise<{ windows: Window[]; probe: true }> {
 	// JUNE_TRUSTED skips the wrapper's trust step; nothing is saved, and no settings, hooks or MCP servers load. The
 	// one-line system prompt in place of Claude Code's (about 3,900 tokens) makes a probe about a fifth the cost.
+	let failure: Error | undefined;
 	const out = await run(
 		["env", "JUNE_TRUSTED=1", join(p.bin, l.source), "-p", "Reply with OK", "--system-prompt", "Reply with OK.", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1", "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""],
 		120_000,
-	);
+	).catch((error: Error & { stdout?: string }) => {
+		failure = error;
+		return error.stdout ?? "";
+	});
 	let info: any;
 	for (const line of out.split("\n")) {
 		try {
 			const event = JSON.parse(line);
 			if (event?.type === "rate_limit_event" && event.rate_limit_info?.unifiedWindows) info = event.rate_limit_info.unifiedWindows;
+			// Claude Code says why it failed here, not on stderr.
+			if (event?.type === "result" && event.is_error && event.result) failure = new Error(String(event.result).slice(0, 500));
 		} catch {}
 	}
 	const windows = [window("5 hour", percent(info?.five_hour?.utilization), info?.five_hour?.resetsAt, 18000), window("Weekly", percent(info?.seven_day?.utilization), info?.seven_day?.resetsAt, 604800)].filter((w): w is Window => !!w);
-	if (!windows.length) throw new Error("claude reported no rate limit windows");
+	if (!windows.length) throw failure ?? new Error("claude reported no rate limit windows");
 	return { windows, probe: true };
 }
 
